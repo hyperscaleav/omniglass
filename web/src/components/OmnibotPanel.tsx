@@ -1,4 +1,5 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import Drawer from "./Drawer";
 import OmnibotThought from "./OmnibotThought";
@@ -13,7 +14,7 @@ import {
   groupThoughts,
   type Block,
   initialRun,
-  omnibotFacts,
+  omnibotFactsQuery,
   reduce,
   runOmnibot,
   RunRefused,
@@ -92,9 +93,9 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
   const [leftOut, setLeftOut] = createSignal<string>();
   const page = () => (props.page && props.page.ref !== leftOut() ? props.page : undefined);
   // What omnibot answers from: a recording plays only its prompts (#2443).
-  const [facts] = createResource(() => props.open || undefined, omnibotFacts);
-  const replay = () => facts()?.mode === "replay";
-  const recorded = () => (replay() ? (facts()?.prompts ?? []) : []);
+  const facts = useRead(omnibotFactsQuery, () => props.open && ([] as const), { keepPrevious: true, refetchOnFocus: false });
+  const replay = () => facts.data?.mode === "replay";
+  const recorded = () => (replay() ? (facts.data?.prompts ?? []) : []);
   let controller: AbortController | undefined;
   let end: HTMLDivElement | undefined;
   let composer: HTMLTextAreaElement | undefined;

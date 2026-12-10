@@ -1,7 +1,6 @@
 import { uuidFor } from "../lib/testids";
 import { describe, it, expect, afterEach } from "vitest";
 import { screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ActionRules from "./ActionRules";
 import { type Me } from "../lib/auth";
 import { type ActionRule, type Notification } from "../lib/action_rules";
@@ -56,11 +55,10 @@ async function mount(me: Me = admin, recent: Notification[] = [], over: Table = 
     ...over,
   });
   current = server;
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", "/action-rules");
   renderRoutes([
     { path: "/action-rules", component: () => <SignedIn><ActionRules /></SignedIn> },
-  ], { root: (props) => <QueryClientProvider client={qc}>{props.children}</QueryClientProvider> });
+  ]);
   await server.settle();
   return server;
 }

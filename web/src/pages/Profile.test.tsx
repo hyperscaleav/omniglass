@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Profile from "./Profile";
 import { type Me } from "../lib/auth";
 import { answerConfirms } from "../lib/confirm.testkit";
@@ -34,11 +33,8 @@ async function mount(hasAvatar: boolean, email?: string, routes: Table = {}) {
     "/users/{id}": { id: "u-me", groups: [] },
     ...routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn><Profile /></SignedIn>
-    </QueryClientProvider>
+    <SignedIn><Profile /></SignedIn>
   ));
   await server.settle();
   return Object.assign(r, { server });

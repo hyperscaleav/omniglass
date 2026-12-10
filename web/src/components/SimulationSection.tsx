@@ -1,7 +1,6 @@
 import { Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useNavigate } from "../lib/base";
-import { useQuery } from "@tanstack/solid-query";
 import Eyebrow from "./Eyebrow";
 import Button from "./Button";
 import SimComponentDrawer from "./SimComponentDrawer";
@@ -10,7 +9,8 @@ import { FlaskConical } from "./icons";
 import { can, useMe } from "../lib/auth";
 import { useShowcase } from "../lib/authStatus";
 import { fmtCount, rel } from "../lib/format";
-import { componentSimKey, getComponentSim, componentSimPollMs } from "../lib/simulation";
+import { useRead } from "../lib/read";
+import { componentSimQuery, componentSimPollMs } from "../lib/simulation";
 
 // SimulationSection: a component's own page says when the component is a
 // simulated component (#890), with where it is served, what has reached it and
@@ -22,13 +22,10 @@ export default function SimulationSection(props: { componentId: string }): JSX.E
   // A showcase (#3225) hides the whole card, its Open simulation action with
   // it: the card is the simulator's own facts, which a real install has none of.
   const showcase = useShowcase();
-  const sim = useQuery(() => ({
-    queryKey: componentSimKey(props.componentId),
-    queryFn: () => getComponentSim(props.componentId),
-    enabled: can(me.data, "simulation", "read") && !showcase(),
-    refetchInterval: (q) => componentSimPollMs(q.state.data),
+  const sim = useRead(componentSimQuery, () => can(me.data, "simulation", "read") && !showcase() && ([props.componentId] as const), {
+    refetchInterval: (data) => componentSimPollMs(data),
     retry: false,
-  }));
+  });
   const [open, setOpen] = createSignal(false);
   const navigate = useNavigate();
   return (

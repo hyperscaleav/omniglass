@@ -1,10 +1,10 @@
 import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import Eyebrow from "./Eyebrow";
 import NotificationStatusPill from "./NotificationStatusPill";
-import { RECENT_SHOWN, listRecentNotifications, ofRule, recentNotificationsKey } from "../lib/action_rules";
+import { RECENT_SHOWN, ofRule, recentNotificationsQuery } from "../lib/action_rules";
 import { PILL_NEUTRAL, TRANSITION_PILL } from "../lib/subscriptions";
 import { describeError, fmtTime, rel } from "../lib/format";
 import Tooltip from "./ui/Tooltip";
@@ -24,11 +24,7 @@ import { withBase } from "../lib/base";
 const POLL_MS = 10_000;
 
 export default function RecentNotifications(p: { rule?: string; target?: string; hint: string }): JSX.Element {
-  const q = useQuery(() => ({
-    queryKey: recentNotificationsKey({ target: p.target }),
-    queryFn: () => listRecentNotifications({ target: p.target }),
-    refetchInterval: POLL_MS,
-  }));
+  const q = useRead(recentNotificationsQuery, () => [{ target: p.target }] as const, { refetchInterval: POLL_MS });
   const rows = () => {
     const ns = q.data ?? [];
     return p.rule ? ofRule(ns, p.rule) : ns.slice(0, RECENT_SHOWN);

@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SlotEditor from "./SlotEditor";
 import { type DeclaredSlot } from "../lib/system_slots";
 import { type ComponentType } from "../lib/component_types";
@@ -49,17 +48,14 @@ async function mount(opts: { me?: Me; namespace?: string; official?: boolean; ro
     "/auth/me": opts.me ?? owner,
     ...opts.routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const edit = createEditSlot();
   if (opts.editing ?? true) edit.begin();
   const result = render(() => (
-    <QueryClientProvider client={qc}>
-      <BladeEditContext value={edit}>
-        <SignedIn>
-          <SlotEditor namespace={opts.namespace ?? "local"} id="meeting-room" official={opts.official ?? false} />
-        </SignedIn>
-      </BladeEditContext>
-    </QueryClientProvider>
+    <BladeEditContext value={edit}>
+      <SignedIn>
+        <SlotEditor namespace={opts.namespace ?? "local"} id="meeting-room" official={opts.official ?? false} />
+      </SignedIn>
+    </BladeEditContext>
   ));
   await server.settle();
   return { ...result, edit, server };

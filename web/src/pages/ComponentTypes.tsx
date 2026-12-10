@@ -1,7 +1,8 @@
 import { Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
@@ -17,10 +18,9 @@ import ComponentTypeSelect from "../components/ComponentTypeSelect";
 import { Plus, resolveIcon } from "../components/icons";
 import {
   type ComponentType,
-  COMPONENT_TYPES_KEY,
+  componentTypesQuery,
   componentTypeTree,
   flattenComponentTypeTree,
-  listComponentTypes,
   createComponentType,
   updateComponentType,
   deleteComponentType,
@@ -100,7 +100,7 @@ function IconCell(p: { row: ComponentType; resolvedIcon: string }): JSX.Element 
 
 export default function ComponentTypes() {
   const me = useMe();
-  const types = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
+  const types = useRead(componentTypesQuery);
 
   // Tree order (parent immediately followed by its children, each level
   // alphabetical), not a flat alphabetical list: the catalog's nesting is
@@ -170,7 +170,7 @@ export const componentTypeBlade: BladeDef = {
 };
 
 function useComponentTypeRow(id: string): () => ComponentType | undefined {
-  const types = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
+  const types = useRead(componentTypesQuery);
   return () => findCatalogRow(types.data, id);
 }
 
@@ -180,7 +180,6 @@ function ComponentTypeBladeTitle(p: { id: string }): JSX.Element {
 }
 
 function ComponentTypeBladeBody(p: { id: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -213,7 +212,7 @@ function ComponentTypeBladeBody(p: { id: string }): JSX.Element {
     try {
       await deleteComponentType(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: COMPONENT_TYPES_KEY });
+      await revalidate(componentTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -229,7 +228,7 @@ function ComponentTypeBladeBody(p: { id: string }): JSX.Element {
     setErr(null);
     try {
       await restoreComponentType(r);
-      await qc.invalidateQueries({ queryKey: COMPONENT_TYPES_KEY });
+      await revalidate(componentTypesQuery.key);
       edit.reseed();
     } catch (e) {
       setErr(describeError(e));
@@ -261,7 +260,7 @@ function ComponentTypeBladeBody(p: { id: string }): JSX.Element {
         abbrev: abbrev().trim(),
         icon: icon().trim(),
       });
-      await qc.invalidateQueries({ queryKey: COMPONENT_TYPES_KEY });
+      await revalidate(componentTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -358,8 +357,7 @@ function ComponentTypeBladeBody(p: { id: string }): JSX.Element {
 // position in the tree is set. Stem, abbrev, and icon are optional
 // overrides; left blank, the type inherits its parent's.
 export function CreateComponentTypeForm(p: { onCreated: (t: ComponentType) => void }): JSX.Element {
-  const qc = useQueryClient();
-  const types = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
+  const types = useRead(componentTypesQuery);
   const identity = createIdentity();
   const { display, name } = identity;
   const [parentId, setParentId] = createSignal("");
@@ -389,7 +387,7 @@ export function CreateComponentTypeForm(p: { onCreated: (t: ComponentType) => vo
         abbrev: abbrev().trim() || undefined,
         icon: icon().trim() || undefined,
       });
-      await qc.invalidateQueries({ queryKey: COMPONENT_TYPES_KEY });
+      await revalidate(componentTypesQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

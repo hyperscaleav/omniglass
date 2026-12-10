@@ -1,23 +1,22 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { catalogAddress, findCatalogRow, type CatalogIdRef, type CatalogNameRef } from "../lib/catalog_key";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
-import { PROPERTIES_KEY, listProperties } from "../lib/properties";
-import { METRICS_KEY, listMetricTypes } from "../lib/metric_types";
+import { propertiesQuery } from "../lib/properties";
+import { metricTypesQuery } from "../lib/metric_types";
 import {
   CLASSIFIER_RESOURCE,
-  classifierProperties,
-  classifierPropertiesKey,
+  classifierPropertiesQuery,
   deleteClassifierProperty,
   setClassifierProperty,
   type ClassifierKind,
   type SetClassifierProperty,
 } from "../lib/classifier_properties";
 import {
-  classifierMetrics,
-  classifierMetricsKey,
+  classifierMetricsQuery,
   deleteClassifierMetric,
   setClassifierMetric,
 } from "../lib/classifier_metrics";
@@ -124,10 +123,7 @@ type catalogRow = { name: string; data_type: string; label?: string };
 type laneConfig = {
   heading: string;
   copy: Record<ClassifierKind, ContractCopy>;
-  catalogKey: readonly unknown[];
-  listCatalog: () => Promise<catalogRow[]>;
-  key: (kind: ClassifierKind, ref: CatalogIdRef) => readonly unknown[];
-  list: (kind: ClassifierKind, parent: CatalogIdRef) => Promise<contractLine[]>;
+  key: (kind: ClassifierKind, ref: CatalogIdRef) => string;
   set: (kind: ClassifierKind, parent: CatalogIdRef, line: CatalogNameRef, body: SetClassifierProperty) => Promise<unknown>;
   del: (kind: ClassifierKind, parent: CatalogIdRef, line: CatalogNameRef) => Promise<void>;
   nameOf: (line: contractLine) => string;
@@ -142,10 +138,7 @@ const LANES: Record<ContractLane, laneConfig> = {
   property: {
     heading: "Declared properties",
     copy: CONTRACT_COPY,
-    catalogKey: PROPERTIES_KEY,
-    listCatalog: listProperties,
-    key: classifierPropertiesKey,
-    list: classifierProperties,
+    key: (kind, ref) => classifierPropertiesQuery.keyFor(kind, ref.namespace, ref.id),
     set: setClassifierProperty,
     del: deleteClassifierProperty,
     nameOf: (line) => line.property_type_name ?? "",
@@ -158,10 +151,7 @@ const LANES: Record<ContractLane, laneConfig> = {
   metric: {
     heading: "Declared metrics",
     copy: METRIC_CONTRACT_COPY,
-    catalogKey: METRICS_KEY,
-    listCatalog: listMetricTypes,
-    key: classifierMetricsKey,
-    list: classifierMetrics,
+    key: (kind, ref) => classifierMetricsQuery.keyFor(kind, ref.namespace, ref.id),
     set: setClassifierMetric,
     del: deleteClassifierMetric,
     nameOf: (line) => line.metric_type_name ?? "",
@@ -189,25 +179,26 @@ export default function ContractEditor(props: {
   official: boolean;
   lane?: ContractLane;
 }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const lane = () => LANES[props.lane ?? "property"];
   const copy = () => lane().copy[props.classifier];
   const parentRef = (): CatalogIdRef => ({ namespace: props.namespace, id: props.id });
   const key = () => lane().key(props.classifier, parentRef());
-  const q = useQuery(() => ({
-    queryKey: key(),
-    queryFn: () => lane().list(props.classifier, parentRef()),
-    // Lines are edited inline; a background window-focus refetch would rebuild the
-    // list and discard an in-progress edit.
-    refetchOnWindowFocus: false,
-  }));
-  const catalog = useQuery(() => ({ queryKey: lane().catalogKey, queryFn: () => lane().listCatalog() }));
+  const isProperty = () => (props.lane ?? "property") === "property";
+  const lineArgs = () => [props.classifier, props.namespace, props.id] as const;
+  // Lines are edited inline; a background window-focus refetch would rebuild the
+  // list and discard an in-progress edit.
+  const propertyLines = useRead(classifierPropertiesQuery, () => isProperty() && lineArgs(), { refetchOnFocus: false });
+  const metricLines = useRead(classifierMetricsQuery, () => !isProperty() && lineArgs(), { refetchOnFocus: false });
+  const q = () => (isProperty() ? propertyLines : metricLines) as { data: contractLine[] | undefined; error: unknown; isLoading: boolean };
+  const propertyCatalog = useRead(propertiesQuery, () => isProperty() && ([] as const));
+  const metricCatalog = useRead(metricTypesQuery, () => !isProperty() && ([] as const));
+  const catalog = () => (isProperty() ? propertyCatalog : metricCatalog);
   // A line's key in its namespace (ADR-0318): a declared line binds a catalog
   // row by uuid, so it is read as that row (a shipped builtin row an operator's
   // local row of the same name shadows stays itself); a line not yet declared
   // (the picker's choice) is read as its bare name would be, local before builtin.
-  const catalogRows = () => (catalog.data ?? []) as unknown as (catalogRow & { id?: string; namespace: string; name: string })[];
+  const catalogRows = () => (catalog().data ?? []) as unknown as (catalogRow & { id?: string; namespace: string; name: string })[];
   const lineId = (line: contractLine) => line.property_type_id ?? line.metric_type_id;
   // The catalog row a line binds: by its uuid, else (a line not yet declared,
   // the picker's choice) as its bare name reads, local before builtin.
@@ -217,7 +208,7 @@ export default function ContractEditor(props: {
   // A row is keyed by the catalog row it binds (its uuid), since a contract
   // may declare both builtin/x and local/x: two lines of one name.
   const rows = createMemo<ContractRow[]>(() =>
-    (q.data ?? [])
+    (q().data ?? [])
       .map((line) => {
         const name = lane().nameOf(line);
         const id = lineId(line);
@@ -243,7 +234,7 @@ export default function ContractEditor(props: {
   // at most once, so the picker cannot offer a duplicate. A declared line takes
   // the row it binds (by uuid), so builtin/x stays declarable beside a local/x line.
   const declarable = createMemo(() => {
-    const lines = q.data ?? [];
+    const lines = q().data ?? [];
     const takenIds = new Set(lines.map(lineId).filter(Boolean));
     const takenNames = new Set(lines.map((r) => lane().nameOf(r)));
     return catalogRows()
@@ -313,7 +304,7 @@ export default function ContractEditor(props: {
     setErr(null);
     try {
       await lane().set(props.classifier, parentRef(), ref, body);
-      await qc.invalidateQueries({ queryKey: key() });
+      await revalidate(key());
       after();
     } catch (e) {
       setErr(describeError(e));
@@ -344,7 +335,7 @@ export default function ContractEditor(props: {
     setErr(null);
     try {
       await lane().del(props.classifier, parentRef(), r.ref);
-      await qc.invalidateQueries({ queryKey: key() });
+      await revalidate(key());
       if (editing() === r.key) setEditing(null);
     } catch (e) {
       setErr(describeError(e));
@@ -366,11 +357,11 @@ export default function ContractEditor(props: {
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{err()}</span></div>
       </Show>
-      <Show when={q.error}>
-        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{describeError(q.error)}</span></div>
+      <Show when={q().error}>
+        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{describeError(q().error)}</span></div>
       </Show>
 
-      <Show when={!q.isLoading && !q.error && !rows().length}>
+      <Show when={!q().isLoading && !q().error && !rows().length}>
         <p class="text-sm text-faint">{copy().empty}</p>
       </Show>
 

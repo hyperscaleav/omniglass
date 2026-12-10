@@ -1,6 +1,6 @@
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import Page from "../components/Page";
 import Eyebrow from "../components/Eyebrow";
 import InfoTip from "../components/InfoTip";
@@ -14,17 +14,16 @@ import Tooltip from "../components/ui/Tooltip";
 import { Plus, Sliders, Trash } from "../components/icons";
 import { PLATFORM_HEALTH_NAME } from "../lib/nav";
 import { useFormActions } from "../lib/formactions";
-import { SYSTEM_TYPES_KEY, listSystemTypes } from "../lib/system_types";
+import { systemTypesQuery } from "../lib/system_types";
 import { entityLabel } from "../lib/entities";
 import { fmtCount } from "../lib/format";
 import {
   BASIS_OPTIONS,
-  CAPACITY_KEY,
+  capacityQuery,
   SCALE_TEXT,
   BASIS_TEXT,
   barWidth,
   capacityRefusal,
-  capacityView,
   costHostsText,
   diskNote,
   diskWhen,
@@ -76,7 +75,7 @@ function estimatedName(key: string): string {
 const FILL: Record<Tone, string> = { ok: "bg-primary", near: "bg-warning", full: "bg-error" };
 
 export default function PlatformCapacity() {
-  const view = useQuery(() => ({ queryKey: CAPACITY_KEY, queryFn: capacityView, retry: retryCapacity }));
+  const view = useRead(capacityQuery, undefined, { retry: retryCapacity });
   const [whatIf, setWhatIf] = createSignal(false);
   const status = () => (view.error as { status?: number } | null)?.status;
   return (
@@ -130,7 +129,7 @@ function CapacityView(props: { body: Capacity; whatIf?: boolean; onWhatIf?: () =
       <Show when={(b().queues ?? []).length > 0}>
         <Card testid="queues" label="Queues" action={props.onWhatIf && <Button icon={Sliders} size="sm" onClick={props.onWhatIf}>What if</Button>} hint="100% is the most a queue can keep up with: past it, its backlog grows without end. Its target is where its work starts to land late: the busiest the bench ran it while it still met its deadline.">
           <ul class="flex flex-col divide-y divide-base-300">
-            <For each={b().queues ?? []}>{(q) => <QueueRow queue={q} />}</For>
+            <For each={b().queues ?? []} keyed={(q) => q.queue}>{(q) => <QueueRow queue={q()} />}</For>
           </ul>
         </Card>
       </Show>
@@ -362,15 +361,15 @@ function Roles(props: { body: Capacity }) {
           </tr>
         </thead>
         <tbody>
-          <For each={props.body.roles ?? []}>
+          <For each={props.body.roles ?? []} keyed={(r) => r.role}>
             {(r) => (
-              <tr data-testid="role" data-role={r.role}>
-                <td>{r.role}</td>
-                <Figure state={r.cores_state}>{fmtCores(r.cores)}</Figure>
-                <Figure state={r.ram_state}>{fmtBytes(r.ram_bytes)}</Figure>
-                <Figure state={r.disk_state}>
-                  {fmtBytes(r.disk_bytes)}
-                  <Show when={diskWhen(r)}>
+              <tr data-testid="role" data-role={r().role}>
+                <td>{r().role}</td>
+                <Figure state={r().cores_state}>{fmtCores(r().cores)}</Figure>
+                <Figure state={r().ram_state}>{fmtBytes(r().ram_bytes)}</Figure>
+                <Figure state={r().disk_state}>
+                  {fmtBytes(r().disk_bytes)}
+                  <Show when={diskWhen(r())}>
                     {(w) => <span class="block font-sans text-xs text-faint" data-testid="disk-when">{w()}</span>}
                   </Show>
                 </Figure>
@@ -413,11 +412,11 @@ function NotCalibrated(props: { keys: string[] | null | undefined }) {
     <Show when={(props.keys ?? []).length > 0}>
       <Card testid="not-calibrated" label="Not yet calibrated" hint="Figures the unit-cost table has no measurement for. Each is left out of the forecast, never counted as free.">
         <ul class="flex flex-col gap-1 text-sm">
-          <For each={missingGroups(props.keys)}>
+          <For each={missingGroups(props.keys)} keyed={(g) => g.label}>
             {(g) => (
               <li data-testid="missing-group">
-                <span class="font-medium">{g.label}: </span>
-                <span class="text-muted">{g.items.join("; ")}</span>
+                <span class="font-medium">{g().label}: </span>
+                <span class="text-muted">{g().items.join("; ")}</span>
               </li>
             )}
           </For>
@@ -435,7 +434,7 @@ function NotCalibrated(props: { keys: string[] | null | undefined }) {
 // WhatIfForm: volumes in, the queues they load back, nothing changed. The rail
 // is the Drawer's; the body registers what it does.
 function WhatIfForm(props: { close: () => void }) {
-  const types = useQuery(() => ({ queryKey: SYSTEM_TYPES_KEY, queryFn: listSystemTypes }));
+  const types = useRead(systemTypesQuery);
   const [rows, setRows] = createSignal<TypeRow[]>([{ type: "", count: "" }]);
   const [standards, setStandards] = createSignal("");
   const [drivers, setDrivers] = createSignal("");

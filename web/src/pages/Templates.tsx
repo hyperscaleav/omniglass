@@ -1,7 +1,7 @@
 import { Show, createContext, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useNavigate } from "../lib/base";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
@@ -18,9 +18,8 @@ import { type Chip } from "../lib/predicate";
 import { type BladeDef, createBladeController, useBladeEdit } from "../lib/blades";
 import {
   type Template,
-  TEMPLATES_KEY,
+  templatesQuery,
   TEMPLATE_HINT,
-  listTemplates,
   permText,
   startMissing,
   templateSummary,
@@ -46,7 +45,7 @@ const TemplatesUiContext = createContext<TemplatesUi | null>(null);
 
 export default function Templates(): JSX.Element {
   const navigate = useNavigate();
-  const templates = useQuery(() => ({ queryKey: TEMPLATES_KEY, queryFn: listTemplates }));
+  const templates = useRead(templatesQuery);
   const rows = createMemo(() => templates.data ?? []);
   const blades = createBladeController();
 
@@ -93,7 +92,7 @@ export default function Templates(): JSX.Element {
 }
 
 function useTemplateRow(name: string): () => Template | undefined {
-  const templates = useQuery(() => ({ queryKey: TEMPLATES_KEY, queryFn: listTemplates }));
+  const templates = useRead(templatesQuery);
   return () => (templates.data ?? []).find((t) => t.name === name);
 }
 
@@ -110,7 +109,7 @@ export const templateBlade: BladeDef = {
 function TemplateBladeBody(p: { name: string }): JSX.Element {
   const me = useMe();
   const ui = useContext(TemplatesUiContext) ?? undefined;
-  const templates = useQuery(() => ({ queryKey: TEMPLATES_KEY, queryFn: listTemplates }));
+  const templates = useRead(templatesQuery);
   const row = () => (templates.data ?? []).find((t) => t.name === p.name);
   // The parent named as the Creates column names it: its template's label.
   const parentLabel = (name: string) => {

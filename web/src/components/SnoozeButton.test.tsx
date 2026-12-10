@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SnoozeButton, { SnoozedBadge, SNOOZE_TIP } from "./SnoozeButton";
 import { type Me } from "../lib/auth";
 import { snoozedUntilWords, timelineWhat } from "../lib/alarms";
@@ -22,13 +21,12 @@ async function mount(me: Me, alarm: { id: string; snoozed_until?: string; snooze
     "POST /components/{name}/alarms/{id}:unsnooze": { id: "a-1" },
     ...routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const r = render(() => (
-    <QueryClientProvider client={qc}>
+    <>
       <SnoozeButton componentId="disp-1" alarm={alarm} surface="a" />
       <SnoozeButton componentId="disp-1" alarm={alarm} surface="b" />
       <SnoozedBadge alarm={alarm} />
-    </QueryClientProvider>
+    </>
   ));
   await server.settle();
   return { ...r, server };

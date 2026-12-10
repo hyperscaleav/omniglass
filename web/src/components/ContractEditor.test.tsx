@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, fireEvent, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { render, fireEvent, waitFor, cleanup } from "../testing/render";
 import ContractEditor from "./ContractEditor";
 import { type ClassifierKind, type ClassifierProperty } from "../lib/classifier_properties";
 import { type ClassifierMetric } from "../lib/classifier_metrics";
@@ -57,15 +56,12 @@ function api(kind: ClassifierKind, lane: Lane, me: Me, lines: unknown[], catalog
 }
 
 function host(server: Server, kind: ClassifierKind, opts: { lane?: Lane; official?: boolean; editing?: boolean }) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const edit = createEditSlot();
   if (opts.editing ?? true) edit.begin();
   const result = render(() => (
-    <QueryClientProvider client={qc}>
-      <BladeEditContext value={edit}>
-        <ContractEditor namespace="local" classifier={kind} lane={opts.lane} id="meeting-room" official={opts.official ?? false} />
-      </BladeEditContext>
-    </QueryClientProvider>
+    <BladeEditContext value={edit}>
+      <ContractEditor namespace="local" classifier={kind} lane={opts.lane} id="meeting-room" official={opts.official ?? false} />
+    </BladeEditContext>
   ));
   return { ...result, edit, server };
 }
@@ -191,6 +187,8 @@ describe("ContractEditor on a location type", () => {
     const locationWriter: Me = { user: { id: "l", kind: "person" }, permissions: ["*:read", "location:update", "location:delete"], grants: [] };
     const typeWriter: Me = { user: { id: "t", kind: "person" }, permissions: ["*:read", "location_type:update", "location_type:delete"], grants: [] };
     expect((await mount("location-type", { me: locationWriter })).queryByLabelText("Property to declare")).toBeNull();
+    // Each person is a fresh page: the router keeps the first person's reads for a moment.
+    cleanup();
     expect((await mount("location-type", { me: typeWriter })).getByLabelText("Property to declare")).toBeTruthy();
   });
 

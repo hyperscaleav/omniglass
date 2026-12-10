@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, fireEvent, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ReachabilityPanel from "./ReachabilityPanel";
 import { type Reachability } from "../lib/reachability";
 import { type Me } from "../lib/auth";
@@ -28,12 +27,7 @@ function hook(over: Partial<NonNullable<Reachability["endpoints"][number]["webho
 async function mount(data: Reachability, permissions: string[]) {
   const me = { user: { id: "p", kind: "person" }, permissions, grants: [] } as Me;
   const server = serve({ "/auth/me": me, "/components/{name}/reachability": data });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <ReachabilityPanel name={data.component} />
-    </QueryClientProvider>
-  ));
+  const r = render(() => <ReachabilityPanel name={data.component} />);
   await server.settle();
   return r;
 }

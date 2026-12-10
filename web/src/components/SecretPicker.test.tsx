@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, waitFor, fireEvent } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { createSignal } from "solid-js";
 import SecretPicker from "./SecretPicker";
 import { type Me } from "../lib/auth";
@@ -33,14 +32,13 @@ async function mount() {
     "/components": { components: [] },
     "/secret-types": async () => ({ secret_types: await kindsArrive }),
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const [value, setValue] = createSignal("");
   render(() => (
-    <QueryClientProvider client={qc}>
+    <>
       <label for="community">community</label>
       <SecretPicker id="community" secretType="snmp-community" value={value()} onChange={setValue} />
       <output data-testid="value">{value()}</output>
-    </QueryClientProvider>
+    </>
   ));
   await server.settle();
   return server;

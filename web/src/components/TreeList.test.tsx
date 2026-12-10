@@ -1,7 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import TreeList, { type ListConfig, type ListNode } from "./TreeList";
 import { type Me } from "../lib/auth";
 import { serve } from "../testing/server";
@@ -32,7 +30,6 @@ const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: 
 
 async function mount(flat: boolean, onOpenNode = vi.fn()) {
   const server = serve({ "/auth/me": admin });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const nodes = [node("alpha", [node("beta")]), node("gamma")];
   const config: ListConfig<N> = {
     entity: { name: "file", plural: "Files" },
@@ -48,11 +45,7 @@ async function mount(flat: boolean, onOpenNode = vi.fn()) {
     onOpenNode,
   };
   render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <TreeList config={config} />} />
-      </Router>
-    </QueryClientProvider>
+    <TreeList config={config} />
   ));
   await server.settle();
   return onOpenNode;

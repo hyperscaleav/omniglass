@@ -4,11 +4,12 @@ import { entityLabel } from "../lib/entities";
 import { For, Show, createEffect, createMemo, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
+import { ownerPropertiesKeys } from "../lib/component_properties";
 import {
   clearOwnerProperty,
-  ownerProperties,
-  ownerPropertiesKey,
+  ownerPropertiesQuery,
   setOwnerProperty,
   type EffectiveProperty,
   type PropertyOwner,
@@ -132,17 +133,11 @@ export default function PropertiesPanel(
   },
 ): JSX.Element {
   const me = useMe();
-  const qc = useQueryClient();
   const owner = createMemo(() => ownerOf(props));
   const copy = () => OWNER_COPY[owner().kind];
-  const key = () => ownerPropertiesKey(owner().kind, owner().name);
-  const q = useQuery(() => ({
-    queryKey: key(),
-    queryFn: () => ownerProperties(owner().kind, owner().name),
-    // Rows are edited inline; a background window-focus refetch would rebuild them
-    // and discard an in-progress edit, so this panel does not refetch on focus.
-    refetchOnWindowFocus: false,
-  }));
+  // Rows are edited inline; a background window-focus refetch would rebuild them
+  // and discard an in-progress edit, so this panel does not refetch on focus.
+  const q = useRead(ownerPropertiesQuery, () => [owner().kind, owner().name] as const, { refetchOnFocus: false });
   // A key the owner only observes or was told (#1297) has no declared or
   // calculated value: nothing here to show or edit, so it stands in the
   // Reconciliation panel, which reads these same rows, and not in this one.
@@ -234,7 +229,7 @@ export default function PropertiesPanel(
         if (!firstErr) firstErr = msg;
       }
     }
-    await qc.invalidateQueries({ queryKey: key() });
+    await revalidate(ownerPropertiesKeys(owner().kind, owner().name));
     if (firstErr) throw new Error(firstErr);
   };
   const off = props.edit?.onSave(flush);
@@ -242,33 +237,33 @@ export default function PropertiesPanel(
 
   // One row: the shared control, plus this property's write error when the last
   // flush could not commit it.
-  const propRow = (p: EffectiveProperty, first: () => boolean) => (
-    <div data-property={p.property_type_name}>
+  const propRow = (p: () => EffectiveProperty, first: () => boolean) => (
+    <div data-property={p().property_type_name}>
       <FieldControl
-        label={entityLabel({ name: p.property_type_name, label: p.label })}
-        dataType={p.data_type as ValueType}
-        resolved={resolvedStr(p)}
-        isSet={p.is_set}
-        required={p.required}
+        label={entityLabel({ name: p().property_type_name, label: p().label })}
+        dataType={p().data_type as ValueType}
+        resolved={resolvedStr(p())}
+        isSet={p().is_set}
+        required={p().required}
         editing={editable()}
-        overriding={overridingOf(p)}
-        draft={draftOf(p)}
-        invalid={invalid[p.property_type_name]}
+        overriding={overridingOf(p())}
+        draft={draftOf(p())}
+        invalid={invalid[p().property_type_name]}
         canToggle={canWrite()}
         canRevert={canWrite()}
-        onToggle={(on) => setOverriding((s) => { s[p.property_type_name] = on; })}
-        onInput={(v) => setDrafts((s) => { s[p.property_type_name] = v; })}
-        onDrillIn={props.onOpen ? () => props.onOpen?.(p.property_type_name) : undefined}
+        onToggle={(on) => setOverriding((s) => { s[p().property_type_name] = on; })}
+        onInput={(v) => setDrafts((s) => { s[p().property_type_name] = v; })}
+        onDrillIn={props.onOpen ? () => props.onOpen?.(p().property_type_name) : undefined}
         first={first()}
-        aside={hasValue(p) ? <ValueOrigin quiet noRule origin={p.value_origin} /> : undefined}
+        aside={hasValue(p()) ? <ValueOrigin quiet noRule origin={p().value_origin} /> : undefined}
       />
-      <Show when={p.source_rule_id && !p.is_set}>
+      <Show when={p().source_rule_id && !p().is_set}>
         <div class="px-3 pb-2 text-[11px] text-faint">
-          calculated <CalcRuleLink name={p.source_rule!} id={p.source_rule_id!} />
+          calculated <CalcRuleLink name={p().source_rule!} id={p().source_rule_id!} />
         </div>
       </Show>
-      <Show when={errs[p.property_type_name]}>
-        <div class="px-3 pb-2 text-[11px] text-error">{errs[p.property_type_name]}</div>
+      <Show when={errs[p().property_type_name]}>
+        <div class="px-3 pb-2 text-[11px] text-error">{errs[p().property_type_name]}</div>
       </Show>
     </div>
   );
@@ -290,7 +285,7 @@ export default function PropertiesPanel(
       </Show>
       <Show when={contract().length}>
         <div class="overflow-hidden rounded-box border border-base-300">
-          <For each={contract()}>{(p, i) => propRow(p, () => i() === 0)}</For>
+          <For each={contract()} keyed={(p) => p.property_type_name}>{(p, i) => propRow(p, () => i() === 0)}</For>
         </div>
       </Show>
       {/* Off-contract values are the owner's own, so they group apart behind a
@@ -302,12 +297,12 @@ export default function PropertiesPanel(
             <span class="text-[10.5px] text-faint">Derived by a calc rule; change the rule, not the value.</span>
           </div>
           <div class="overflow-hidden rounded-box border border-base-300">
-            <For each={calculated()}>
+            <For each={calculated()} keyed={(p) => p.property_type_name}>
               {(p, i) => (
-                <div data-property={p.property_type_name} class={["flex items-baseline gap-2 px-3 py-2 text-sm", { "border-t border-base-300": i() > 0 }]}>
-                  <span class="text-base-content/70">{entityLabel({ name: p.property_type_name, label: p.label })}</span>
-                  <span class="font-data text-[12px]">{resolvedStr(p)}</span>
-                  <span class="ml-auto flex items-baseline gap-1.5"><CalcRuleLink name={p.source_rule!} id={p.source_rule_id!} /><Show when={hasValue(p)}><ValueOrigin quiet noRule origin={p.value_origin} /></Show></span>
+                <div data-property={p().property_type_name} class={["flex items-baseline gap-2 px-3 py-2 text-sm", { "border-t border-base-300": i() > 0 }]}>
+                  <span class="text-base-content/70">{entityLabel({ name: p().property_type_name, label: p().label })}</span>
+                  <span class="font-data text-[12px]">{resolvedStr(p())}</span>
+                  <span class="ml-auto flex items-baseline gap-1.5"><CalcRuleLink name={p().source_rule!} id={p().source_rule_id!} /><Show when={hasValue(p())}><ValueOrigin quiet noRule origin={p().value_origin} /></Show></span>
                 </div>
               )}
             </For>
@@ -321,7 +316,7 @@ export default function PropertiesPanel(
             <span class="text-[10.5px] text-faint">{copy().offContract}</span>
           </div>
           <div class="overflow-hidden rounded-box border border-dashed border-base-300">
-            <For each={adhoc()}>{(p, i) => propRow(p, () => i() === 0)}</For>
+            <For each={adhoc()} keyed={(p) => p.property_type_name}>{(p, i) => propRow(p, () => i() === 0)}</For>
           </div>
         </div>
       </Show>
@@ -360,11 +355,7 @@ export const propertyResolutionBlade: BladeDef = {
 
 function usePropertyOf(id: () => string) {
   const parts = createMemo(() => splitPropertyBladeId(id()));
-  const q = useQuery(() => ({
-    queryKey: ownerPropertiesKey(parts().owner.kind, parts().owner.name),
-    queryFn: () => ownerProperties(parts().owner.kind, parts().owner.name),
-    refetchOnWindowFocus: false,
-  }));
+  const q = useRead(ownerPropertiesQuery, () => [parts().owner.kind, parts().owner.name] as const, { refetchOnFocus: false });
   const property = createMemo<EffectiveProperty | undefined>(() =>
     (q.data ?? []).find((p) => p.property_type_name === parts().property),
   );

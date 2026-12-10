@@ -4,7 +4,7 @@ import Page from "../components/Page";
 import { useSearchParams } from "@solidjs/router";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import AlarmDuration from "../components/AlarmDuration";
-import { keepPreviousData, useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Button from "../components/Button";
 import SeverityBadge from "../components/SeverityBadge";
@@ -12,7 +12,7 @@ import AlarmActions from "../components/AlarmActions";
 import { SnoozedBadge } from "../components/SnoozeButton";
 import AlarmTimeline from "../components/AlarmTimeline";
 import KVStacked from "../components/KVStacked";
-import { FLEET_ALARMS_PAGE, alarmDuration, alarmOwnerName, fleetAlarms, fleetAlarmsKey, isSystemAlarm, slotWords, type Alarm } from "../lib/alarms";
+import { FLEET_ALARMS_PAGE, alarmDuration, alarmOwnerName, fleetAlarmsQuery, isSystemAlarm, slotWords, type Alarm } from "../lib/alarms";
 import { drawerHref } from "../lib/drawer_address";
 import { alarmFilterKeys, chipsFromParams, paramsFromChips, queryFromChips, stateFromParams, type AlarmState } from "../lib/alarmqueue";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
@@ -107,13 +107,8 @@ export default function Alarms() {
   };
   const [pages, setPages] = createSignal(1);
 
-  const queue = useQuery(() => ({
-    queryKey: fleetAlarmsKey(queryFromChips(chips(), state()), pages()),
-    queryFn: () => fleetAlarms(queryFromChips(chips(), state()), pages()),
-    refetchInterval: LEAF_POLL_MS,
-    // A new filter or page keeps the rows in view until the new ones land.
-    placeholderData: keepPreviousData,
-  }));
+  // A new filter or page keeps the rows in view until the new ones land.
+  const queue = useRead(fleetAlarmsQuery, () => [queryFromChips(chips(), state()), pages()], { refetchInterval: LEAF_POLL_MS, keepPrevious: true });
   const groups = createMemo(() => groupByRoot(queue.data?.alarms ?? []));
   const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set());
   const toggle = (id: string) => {
@@ -125,9 +120,12 @@ export default function Alarms() {
   const rows = () => groups().flatMap((g) => (g.root ? [g.root, ...(opened().has(g.root.id) ? g.children : [])] : g.children));
   const canAck = () => can(me.data, "alarm", "acknowledge");
   const canSnooze = () => can(me.data, "alarm", "snooze");
-  // Reading dataUpdatedAt ties the relative times to each poll; it is never
-  // later than the clock, so the value is the current time.
-  const now = () => Math.max(queue.dataUpdatedAt, Date.now());
+  // Reading the data ties the relative times to each poll; the value is the
+  // current time.
+  const now = () => {
+    void queue.data;
+    return Date.now();
+  };
 
   const columns: FlatColumn<Alarm>[] = [
     { key: "severity", label: "Severity", width: "80px", cell: (a) => <SeverityBadge name={a.severity} /> },

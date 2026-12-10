@@ -1,6 +1,6 @@
 import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 
 import Collapsible from "./ui/Collapsible";
 import Eyebrow from "./Eyebrow";
@@ -10,11 +10,11 @@ import ReachLadder from "./ReachLadder";
 import SessionNotice from "./SessionNotice";
 import PollTest from "./PollTest";
 import { AvailabilityStrip, GateBreakdown, PILL } from "./EndpointGate";
-import { ENDPOINTS_KEY, listEndpoints, endpointTarget } from "../lib/endpoints";
-import { REACHABILITY_KEY, getReachability, endpointWord, lastSeenAt } from "../lib/reachability";
-import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
-import { effectiveMetricsKey, effectiveMetrics } from "../lib/component_metrics";
-import { effectivePropertiesKey, effectiveProperties } from "../lib/component_properties";
+import { endpointsQuery, endpointTarget } from "../lib/endpoints";
+import { reachabilityQuery, endpointWord, lastSeenAt } from "../lib/reachability";
+import { driversQuery } from "../lib/drivers";
+import { effectiveMetricsQuery } from "../lib/component_metrics";
+import { effectivePropertiesQuery } from "../lib/component_properties";
 import { drawerHref } from "../lib/drawer_address";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
@@ -73,31 +73,16 @@ export default function EndpointDetail(props: {
   fixLabel?: string;
 }) {
   const now = createClock(CLOCK_TICK_MS);
-  const endpoints = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: () => listEndpoints() }));
+  const endpoints = useRead(endpointsQuery);
   const ep = createMemo(() => endpoints.data?.find((x) => x.id === props.id));
-  const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers }));
+  const drivers = useRead(driversQuery);
   const driver = createMemo(() => drivers.data?.find((d) => d.name === ep()?.driver));
   const cid = () => ep()?.component_id ?? "";
-  const reach = useQuery(() => ({
-    queryKey: REACHABILITY_KEY(cid()),
-    queryFn: () => getReachability(cid()),
-    enabled: !!cid(),
-    refetchInterval: LEAF_POLL_MS,
-  }));
+  const reach = useRead(reachabilityQuery, () => !!cid() && ([cid()] as const), { refetchInterval: LEAF_POLL_MS });
   const held = createMemo(() => (reach.data?.endpoints ?? []).find((e) => e.id === props.id) ?? (reach.data?.endpoints ?? []).find((e) => !e.id && e.endpoint === ep()?.name));
-  const metricsQ = useQuery(() => ({
-    queryKey: effectiveMetricsKey(cid()),
-    queryFn: () => effectiveMetrics(cid()),
-    enabled: !!cid(),
-    refetchInterval: LEAF_POLL_MS,
-  }));
+  const metricsQ = useRead(effectiveMetricsQuery, () => !!cid() && ([cid()] as const), { refetchInterval: LEAF_POLL_MS });
 
-  const propsQ = useQuery(() => ({
-    queryKey: effectivePropertiesKey(cid()),
-    queryFn: () => effectiveProperties(cid()),
-    enabled: !!cid(),
-    refetchInterval: LEAF_POLL_MS,
-  }));
+  const propsQ = useRead(effectivePropertiesQuery, () => !!cid() && ([cid()] as const), { refetchInterval: LEAF_POLL_MS });
 
   const inputs = createMemo(() => (ep() ? inputRows(ep()!, driver()?.spec) : []));
   const params = createMemo(() => (ep() ? paramRows(ep()!) : []));

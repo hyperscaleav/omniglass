@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, cleanup } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Files from "./Files";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
@@ -15,11 +14,8 @@ const file = { id: uuidFor("f1"), name: "firmware.bin", content_type: "applicati
 
 async function mount() {
   const server = serve({ "/auth/me": me, "/files": { files: [file] } });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Files />
-    </QueryClientProvider>
+    <Files />
   ));
   await server.settle();
   return r;

@@ -1,14 +1,14 @@
 import { Show, createEffect, createMemo } from "solid-js";
 import { useLocation, useParams } from "@solidjs/router";
 import { useNavigate } from "../lib/base";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import Page from "../components/Page";
 import DetailGate from "../components/DetailGate";
 import LocationDetail from "../components/LocationDetail";
 import BladeStack from "../components/BladeStack";
 import { BladesContext, createBladeController } from "../lib/blades";
 import { fleetRegistry } from "../lib/fleetBlades";
-import { FLEET_VIEW_KEY, ancestors, fleetView, locationIndex } from "../lib/fleet";
+import { fleetViewQuery, ancestors, locationIndex } from "../lib/fleet";
 import { landingFor } from "../lib/detail";
 import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
@@ -35,7 +35,7 @@ export default function LocationZoom() {
   const id = () => params.id;
   const blades = createBladeController();
 
-  const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
+  const view = useRead(fleetViewQuery);
 
   const location = createMemo(() => (view.data ? locationIndex(view.data).get(id()) : undefined));
   // A name-shaped address resolves to the uuid, query kept (#759's rule).

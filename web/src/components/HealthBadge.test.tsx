@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import HealthBadge from "./HealthBadge";
 import { type FleetHealth } from "../lib/health";
 import { serve, type Table } from "../testing/server";
@@ -11,8 +10,7 @@ import { serve, type Table } from "../testing/server";
 // so each row's badge owns its query and shares the panel's cache key).
 async function mount(el: () => unknown, routes: Table = {}) {
   const server = serve(routes);
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => <QueryClientProvider client={qc}>{el() as never}</QueryClientProvider>);
+  const r = render(() => el() as never);
   await server.settle();
   return r;
 }

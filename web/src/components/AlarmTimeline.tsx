@@ -1,10 +1,11 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import NotificationStatusPill from "./NotificationStatusPill";
 import { Clock } from "./icons";
-import { ALARM_TIMELINE_POLL_MS, ageWords, alarmTimeline, alarmTimelineKey, retryNotification, timelineWhat, timelineWho, type AlarmTimelineEntry } from "../lib/alarms";
+import { ALARM_TIMELINE_POLL_MS, ageWords, alarmTimelineQuery, retryNotification, timelineWhat, timelineWho, type AlarmTimelineEntry } from "../lib/alarms";
 import { useMe, can } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
 import { createToggles } from "../lib/toggles";
@@ -37,13 +38,7 @@ const KIND_CHIP: Record<string, { word: string; tip: string; cls: string }> = {
 // the action rule, labelled. A row a snooze suppressed reads "snoozed" with
 // its reason (#1318).
 export default function AlarmTimeline(props: { component: string; alarmId: string; id?: string; label: string }): JSX.Element {
-  const q = useQuery(() => ({
-    queryKey: alarmTimelineKey(props.component, props.alarmId),
-    queryFn: () => alarmTimeline(props.component, props.alarmId),
-    refetchInterval: ALARM_TIMELINE_POLL_MS,
-    refetchOnWindowFocus: false,
-    retry: false,
-  }));
+  const q = useRead(alarmTimelineQuery, () => [props.component, props.alarmId] as const, { refetchInterval: ALARM_TIMELINE_POLL_MS, refetchOnFocus: false, retry: false });
   const now = createMemo(() => (q.data, Date.now()));
   const [retryErr, setRetryErr] = createSignal<string | null>(null);
   return (
@@ -67,18 +62,18 @@ export default function AlarmTimeline(props: { component: string; alarmId: strin
             fallback={<span class="text-[11px] text-faint">Nothing recorded about this alarm yet.</span>}
           >
             <ol class="flex flex-col gap-1" aria-label={props.label}>
-              <For each={entries()}>
+              <For each={entries()} keyed={(e) => `${e.at}|${e.kind}|${e.what}|${e.notification ?? ""}|${e.message ?? ""}`}>
                 {(e) => (
                   <li class="grid grid-cols-[5.5rem_3.25rem_minmax(0,1fr)] items-baseline gap-x-2 text-[11.5px]">
-                    <Tooltip as="span" tabIndex={0} class="tabular-nums text-faint" content={fmtTime(e.at)}>{ageWords(e.at, now())}</Tooltip>
+                    <Tooltip as="span" tabIndex={0} class="tabular-nums text-faint" content={fmtTime(e().at)}>{ageWords(e().at, now())}</Tooltip>
                     <Tooltip as="span" tabIndex={0}
-                      class={`badge badge-xs w-full justify-center ${(KIND_CHIP[e.kind] ?? KIND_CHIP.audit).cls}`}
-                      content={(KIND_CHIP[e.kind] ?? KIND_CHIP.audit).tip}
+                      class={`badge badge-xs w-full justify-center ${(KIND_CHIP[e().kind] ?? KIND_CHIP.audit).cls}`}
+                      content={(KIND_CHIP[e().kind] ?? KIND_CHIP.audit).tip}
                     >
-                      {(KIND_CHIP[e.kind] ?? KIND_CHIP.audit).word}
+                      {(KIND_CHIP[e().kind] ?? KIND_CHIP.audit).word}
                     </Tooltip>
-                    <Show when={e.kind === "notification"} fallback={<Sentence e={e} />}>
-                      <NotifyRow e={e} component={props.component} alarmId={props.alarmId} onRetryError={setRetryErr} />
+                    <Show when={e().kind === "notification"} fallback={<Sentence e={e()} />}>
+                      <NotifyRow e={e()} component={props.component} alarmId={props.alarmId} onRetryError={setRetryErr} />
                     </Show>
                   </li>
                 )}
@@ -152,7 +147,6 @@ function NotifyRow(props: { e: AlarmTimelineEntry; component: string; alarmId: s
 // (notification:retry). It is its own component so the caller's permissions
 // are read only where a failed notification is on screen.
 function RetryButton(props: { id: string; component: string; alarmId: string; onError: (msg: string | null) => void }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const [busy, setBusy] = createSignal(false);
   async function retry() {
@@ -160,7 +154,7 @@ function RetryButton(props: { id: string; component: string; alarmId: string; on
     props.onError(null);
     try {
       await retryNotification(props.id);
-      await qc.invalidateQueries({ queryKey: alarmTimelineKey(props.component, props.alarmId) });
+      await revalidate(alarmTimelineQuery.keyFor(props.component, props.alarmId));
     } catch (e) {
       props.onError(describeError(e));
     } finally {

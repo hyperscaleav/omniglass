@@ -1,8 +1,8 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, createTrackedEffect, onCleanup } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
-import { useSearchParams } from "@solidjs/router";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate, useSearchParams } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import FieldRow from "./FieldRow";
 import Eyebrow from "./Eyebrow";
@@ -38,19 +38,19 @@ import {
   type FlowIO,
   type StepKey,
 } from "../lib/add_component_flow";
-import { PRODUCTS_KEY, listProducts } from "../lib/products";
-import { COMPONENT_TYPES_KEY, listComponentTypes } from "../lib/component_types";
-import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
-import { SYSTEMS_KEY, listSystems } from "../lib/systems";
-import { LOCATIONS_KEY, listLocations } from "../lib/locations";
-import { LOCATION_TYPES_KEY, listLocationTypes } from "../lib/location_types";
-import { OUTPOSTS_KEY, listOutposts } from "../lib/outposts";
-import { COMPONENTS_KEY, createComponent, deleteComponent } from "../lib/components";
-import { ENDPOINTS_KEY, createEndpoint, deleteEndpoint } from "../lib/endpoints";
-import { assignSlot, systemSlots, systemSlotsKey } from "../lib/system_slots";
-import { FLEET_VIEW_KEY } from "../lib/fleet";
+import { productsQuery } from "../lib/products";
+import { componentTypesQuery } from "../lib/component_types";
+import { driversQuery } from "../lib/drivers";
+import { systemsQuery } from "../lib/systems";
+import { locationsQuery } from "../lib/locations";
+import { locationTypesQuery } from "../lib/location_types";
+import { outpostsQuery } from "../lib/outposts";
+import { componentsQuery, createComponent, deleteComponent } from "../lib/components";
+import { endpointsQuery, createEndpoint, deleteEndpoint } from "../lib/endpoints";
+import { assignSlot, systemSlotsQuery } from "../lib/system_slots";
+import { fleetViewQuery } from "../lib/fleet";
 import { useShowcase } from "../lib/authStatus";
-import { SIMULATION_KEY, getSimulation, planSimComponent, simComponentPlanKey } from "../lib/simulation";
+import { simulationQuery, planSimComponent, simComponentPlanQuery } from "../lib/simulation";
 import { bindableSystemNodes } from "../lib/members";
 import { locationTreeNodes } from "../lib/location_tree";
 import { bucketPhrase, createPen, nameBucket, penIncomplete } from "../lib/namegen";
@@ -96,7 +96,6 @@ const IO: FlowIO = {
 
 export default function AddComponentFlow(): JSX.Element {
   const navigate = useNavigate();
-  const qc = useQueryClient();
   const me = useMe();
   const [params] = useSearchParams();
   const param = (k: string) => {
@@ -104,13 +103,13 @@ export default function AddComponentFlow(): JSX.Element {
     return (Array.isArray(v) ? v[0] : v) || "";
   };
 
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
-  const types = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
-  const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers }));
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems }));
-  const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
-  const locationTypes = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
-  const outposts = useQuery(() => ({ queryKey: OUTPOSTS_KEY, queryFn: () => listOutposts() }));
+  const products = useRead(productsQuery);
+  const types = useRead(componentTypesQuery);
+  const drivers = useRead(driversQuery);
+  const systems = useRead(systemsQuery);
+  const locations = useRead(locationsQuery);
+  const locationTypes = useRead(locationTypesQuery);
+  const outposts = useRead(outpostsQuery);
   // A showcase (#3225) hides the lab's simulator: the flow offers no simulated device.
   const showcase = useShowcase();
   const mayReadSim = () => can(me.data, "simulation", "read") && !showcase();
@@ -118,7 +117,7 @@ export default function AddComponentFlow(): JSX.Element {
   // A new simulated device answers from the simulator's next pull, so the
   // test waits until the simulator reports serving it (simWait, below).
   const [simWait, setSimWait] = createSignal(false);
-  const sim = useQuery(() => ({ queryKey: SIMULATION_KEY, queryFn: getSimulation, enabled: mayReadSim(), refetchInterval: simWait() ? 1000 : false }));
+  const sim = useRead(simulationQuery, () => mayReadSim() && ([] as const), { refetchInterval: () => (simWait() ? 1000 : false) });
 
   const [d, setD] = createStore<FlowDraft>({ ...emptyDraft(), product: param("product"), system: param("system"), location: param("under") });
   const namePen = createPen();
@@ -176,7 +175,7 @@ export default function AddComponentFlow(): JSX.Element {
   const bindable = createMemo(() => bindableSystemNodes(systems.data ?? []));
   const mayBind = () => can(me.data, "system", "update") && bindable().length > 0;
   const systemRow = () => systems.data?.find((s) => s.id === d.system);
-  const slots = useQuery(() => ({ queryKey: systemSlotsKey(d.system), queryFn: () => systemSlots(d.system), enabled: !!d.system }));
+  const slots = useRead(systemSlotsQuery, () => !!d.system && [d.system]);
   const fitting = createMemo(() => slotsFor(slots.data ?? [], product(), types.data ?? []));
   const inherited = () => inheritedLocation(systems.data ?? [], d.system);
   function chooseSystem(id: string) {
@@ -198,12 +197,20 @@ export default function AddComponentFlow(): JSX.Element {
   // (its free address, and the driver attach the simulator answers to).
   const simOutpost = () => simOutpostFor(sim.data?.outposts ?? [], outposts.data ?? [], locations.data ?? [], d.location);
   const simulatedKin = createMemo(() => (sim.data?.outposts ?? []).flatMap((o) => (o.components ?? []).filter((c) => c.product === d.product)));
-  const plan = useQuery(() => ({
-    queryKey: simComponentPlanKey(simOutpost(), d.product),
-    queryFn: () => planSimComponent(simOutpost(), d.product),
-    enabled: mayReadSim() && !!simOutpost() && !!d.product && step() === "endpoint",
-    retry: false,
-  }));
+  // The plan is read on the Endpoint step. Once read it stays for the steps
+  // after (the commit reads it to know a simulated device is in use) for as
+  // long as the product and outpost are the same.
+  let planHeld: readonly [string, string] | undefined;
+  const planArgs = () => {
+    if (!mayReadSim() || !simOutpost() || !d.product) return false;
+    const want = [simOutpost(), d.product] as const;
+    if (step() === "endpoint") {
+      planHeld = want;
+      return want;
+    }
+    return planHeld && planHeld[0] === want[0] && planHeld[1] === want[1] ? want : false;
+  };
+  const plan = useRead(simComponentPlanQuery, planArgs, { retry: false });
   const simulated = createMemo(() => (plan.data ? simChoice(plan.data) : null));
   const usingSim = () => !!simulated() && d.inputs.host === simulated()!.address && d.outpost === simulated()!.outpost;
   function useSimulated() {
@@ -223,7 +230,7 @@ export default function AddComponentFlow(): JSX.Element {
     try {
       await undoCreated(made, IO);
     } finally {
-      await Promise.all([qc.invalidateQueries({ queryKey: [...COMPONENTS_KEY] }), qc.invalidateQueries({ queryKey: [...ENDPOINTS_KEY] }), qc.invalidateQueries({ queryKey: [...FLEET_VIEW_KEY] })]);
+      await revalidate([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
     }
   }
   // Leaving the page before the end takes the half-made component with it.
@@ -256,7 +263,7 @@ export default function AddComponentFlow(): JSX.Element {
       // by) is not sent: the Where step said so, and the server would refuse it.
       const send = { ...draft, system: mayBind() ? draft.system : "", slot: mayBind() ? draft.slot : "" };
       const made = sim ? await commitReplanning(send, IO, replan) : await commitFlow(send, IO);
-      await qc.invalidateQueries({ queryKey: [...ENDPOINTS_KEY] });
+      await revalidate(endpointsQuery.key);
       setSimWait(sim);
       setCreated(made);
       setStep("test");
@@ -300,7 +307,7 @@ export default function AddComponentFlow(): JSX.Element {
     const made = created();
     if (!made) return;
     setFinished(true);
-    await Promise.all([qc.invalidateQueries({ queryKey: [...COMPONENTS_KEY] }), qc.invalidateQueries({ queryKey: [...FLEET_VIEW_KEY] })]);
+    await revalidate([componentsQuery.key, fleetViewQuery.key]);
     // Its values are on Telemetry (#3093): the flow lands there.
     navigate(`/components/${encodeURIComponent(made.component)}?tab=telemetry`);
   }
@@ -325,21 +332,25 @@ export default function AddComponentFlow(): JSX.Element {
 
   const ready = () => stepReady(step(), d, driver()) && (step() !== "product" || !penIncomplete(!!labelDraft.data?.name, namePen));
   const actions = createFormActions();
-  createTrackedEffect(() => {
-    const s = step();
-    actions.bind({
-      submitLabel: s === "credentials" ? "Create and test" : s === "test" ? (anyRead() ? "Open the component" : "Keep it untested") : "Next",
-      submitIcon: s === "credentials" ? Zap : s === "test" ? Check : ArrowRight,
-      submit: () => {
-        if (s === "credentials") return void commit();
-        if (s === "test") return void finish();
-        setStep(STEPS[stepIndex() + 1].key);
-      },
-      busy,
-      disabled: () => busy() || !mayAdd() || !ready() || (s === "test" && simWait()),
-      cancel: () => void cancel(),
-      secondary: () => (s === "product" ? undefined : { label: "Back", icon: ChevronLeft, onClick: () => void back() }),
-    });
+  actions.bind({
+    get submitLabel() {
+      const s = step();
+      return s === "credentials" ? "Create and test" : s === "test" ? (anyRead() ? "Open the component" : "Keep it untested") : "Next";
+    },
+    get submitIcon() {
+      const s = step();
+      return s === "credentials" ? Zap : s === "test" ? Check : ArrowRight;
+    },
+    submit: () => {
+      const s = step();
+      if (s === "credentials") return void commit();
+      if (s === "test") return void finish();
+      setStep(STEPS[stepIndex() + 1].key);
+    },
+    busy,
+    disabled: () => busy() || !mayAdd() || !ready() || (step() === "test" && simWait()),
+    cancel: () => void cancel(),
+    secondary: () => (step() === "product" ? undefined : { label: "Back", icon: ChevronLeft, onClick: () => void back() }),
   });
 
   return (

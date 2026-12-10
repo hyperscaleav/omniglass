@@ -1,31 +1,31 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import Picker, { type PickerOption } from "./ui/Picker";
 import { Check, Pencil, Plus, X } from "./icons";
 import EffectiveRules from "./EffectiveRules";
 import { invalidateRuleReads } from "./RuleBindings";
 import {
-  catalogRuleKey,
+  catalogRuleQuery,
   changedFields,
   createStandardRule,
-  getCatalogRule,
   fillOutcome,
-  previewStandardRules,
+  previewStandardRulesQuery,
   readingWords,
   ruleLabel,
-  standardRulesKey,
+  standardRulesKeys,
   updateStandardRule,
   type StandardRule,
   type StandardRuleFill,
 } from "../lib/standard_rules";
-import { SYSTEMS_KEY, listSystems } from "../lib/systems";
+import { systemsQuery } from "../lib/systems";
 import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
 import { FLEET_ALARMS_PREFIX } from "../lib/alarms";
 import { entityLabel } from "../lib/entities";
 import { useMe, can } from "../lib/auth";
-import { effectiveKey, listEffective } from "../lib/rule_bindings";
+import { effectiveQuery } from "../lib/rule_bindings";
 import { ErrorLine, RuleDraftFields, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDraft";
 import { BladeEditContext } from "../lib/blades";
 import { describeError } from "../lib/format";
@@ -51,11 +51,7 @@ import { describeError } from "../lib/format";
 function RuleEditForm(p: { std: { namespace: string; id: string }; rule: StandardRule; onWritten: () => Promise<unknown>; onClose: () => void }): JSX.Element {
   // The edit starts from the rule as the catalog holds it, never the values a
   // binding overrides here, and sends only what the author changed.
-  const catalog = useQuery(() => ({
-    queryKey: catalogRuleKey(p.rule.rule_namespace, p.rule.name),
-    queryFn: () => getCatalogRule(p.rule),
-    staleTime: 0,
-  }));
+  const catalog = useRead(catalogRuleQuery, () => [p.rule.rule_namespace, p.rule.name] as const);
   const [draft, setDraft] = createSignal<RuleDraft | null>(null);
   createEffect(
     () => (draft() === null ? catalog.data : undefined),
@@ -179,7 +175,6 @@ function FillRow(p: { b: StandardRuleFill }): JSX.Element {
 }
 
 export default function StandardRulesPanel(props: { namespace: string; id: string; standardId: string; official: boolean }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const std = () => ({ namespace: props.namespace, id: props.id });
   // The standard by its uuid: a builtin and a local standard of one name are
@@ -187,11 +182,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
   const entity = () => ({ kind: "standard" as const, id: props.standardId, namespace: props.namespace });
   // The same read the effective-rules list makes, shared through the cache:
   // the preview evaluates exactly the rows it shows.
-  const q = useQuery(() => ({
-    queryKey: effectiveKey("system-event", "standard", props.standardId),
-    queryFn: () => listEffective("system-event", entity()),
-    refetchOnWindowFocus: false,
-  }));
+  const q = useRead(effectiveQuery, () => ["system-event", "standard", props.standardId, props.namespace] as const, { refetchOnFocus: false });
   const rows = createMemo(() => [...(q.data?.rules ?? [])].map((r) => r.raw as StandardRule).map((r) => ({ ...r, name: r.rule })));
   // By namespace and name: a builtin and a local rule may share a name.
   const keyOf = (r: { rule_namespace: string; rule: string }) => `${r.rule_namespace}/${r.rule}`;
@@ -214,27 +205,21 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
 
   // A rule's write closes or raises system alarms: the health and the queue
   // read them, so both refresh with the lists.
-  const refresh = () => Promise.all([
-    invalidateRuleReads(qc),
-    qc.invalidateQueries({ queryKey: standardRulesKey(std()) }),
-    qc.invalidateQueries({ queryKey: [...SYSTEM_HEALTH_PREFIX] }),
-    qc.invalidateQueries({ queryKey: [...FLEET_ALARMS_PREFIX] }),
-  ]);
+  const refresh = () =>
+    Promise.all([
+      invalidateRuleReads(),
+      revalidate([...standardRulesKeys(std()), catalogRuleQuery.key, SYSTEM_HEALTH_PREFIX, FLEET_ALARMS_PREFIX]),
+    ]);
 
   // The preview: a conforming system, chosen by the reader, evaluated as it reads now.
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems }));
+  const systems = useRead(systemsQuery);
   const conforming = createMemo<PickerOption[]>(() =>
     (systems.data ?? [])
       .filter((s) => (s.standard_id ? s.standard_id === props.standardId : s.standard === props.id))
       .map((s) => ({ value: s.path || s.name, label: entityLabel(s), detail: s.path || s.name })),
   );
   const [system, setSystem] = createSignal<string | null>(null);
-  const preview = useQuery(() => ({
-    queryKey: [...standardRulesKey(std()), "preview", system() ?? "", rows().map((r) => keyOf(r)).join(",")],
-    queryFn: () => previewStandardRules(rows(), system()!),
-    enabled: !!system(),
-    staleTime: 0,
-  }));
+  const preview = useRead(previewStandardRulesQuery, () => !!system() && ([props.namespace, props.id, system()!, rows().map((r) => keyOf(r)).join(",")] as const));
   const labelOf = (pr: { namespace: string; rule: string }) => {
     const r = rowOf(pr);
     return r ? ruleLabel(r) : pr.rule;
@@ -256,13 +241,13 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
         <Show when={preview.data}>
           {(d) => (
             <div data-testid="rule-preview" class="divide-y divide-base-300 rounded-box border border-base-300">
-              <For each={d()}>
+              <For each={d()} keyed={(pr) => `${pr.namespace}/${pr.rule}`}>
                 {(pr) => (
                   <div class="flex flex-col px-3 py-2">
-                    <span class="text-sm">{labelOf(pr)}</span>
-                    <Show when={pr.error}>{(e) => <span class="text-xs text-warning">Does not compile: {e()}</span>}</Show>
+                    <span class="text-sm">{labelOf(pr())}</span>
+                    <Show when={pr().error}>{(e) => <span class="text-xs text-warning">Does not compile: {e()}</span>}</Show>
                     <div class="divide-y divide-base-300/60">
-                      <For each={pr.fills}>{(b) => <FillRow b={b} />}</For>
+                      <For each={pr().fills}>{(b) => <FillRow b={b} />}</For>
                     </div>
                   </div>
                 )}

@@ -1,12 +1,12 @@
 import { Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery } from "@tanstack/solid-query";
 import Picker from "./ui/Picker";
 import Button from "./Button";
 import Drawer from "./Drawer";
 import CreateSecretForm from "./CreateSecretForm";
 import { Plus } from "./icons";
-import { SECRETS_KEY, listSecrets } from "../lib/secrets";
+import { secretsQuery } from "../lib/secrets";
+import { useRead } from "../lib/read";
 import { secretOptions } from "../lib/add_component_flow";
 import { can, useMe } from "../lib/auth";
 
@@ -25,7 +25,7 @@ export default function SecretPicker(props: {
   disabled?: boolean;
 }): JSX.Element {
   const me = useMe();
-  const secrets = useQuery(() => ({ queryKey: SECRETS_KEY, queryFn: listSecrets }));
+  const secrets = useRead(secretsQuery);
   const options = createMemo(() => secretOptions(secrets.data ?? [], props.secretType));
   const [creating, setCreating] = createSignal<string | null>(null);
   const mayCreate = () => can(me.data, "secret", "create");

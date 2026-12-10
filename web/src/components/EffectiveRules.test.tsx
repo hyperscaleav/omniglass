@@ -1,8 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import EffectiveRules from "./EffectiveRules";
 import { type Me } from "../lib/auth";
 import { SEEDED_LEVELS } from "../lib/testseverity";
@@ -59,7 +57,6 @@ const catalogEvent = [
 const catalogCalc = [{ namespace: "local", name: "tcp-worst", label: "Slowest TCP", official: false, enabled: true }];
 
 async function mount(opts: { me?: Me; actions?: string[]; rules?: unknown[]; calc?: unknown[]; fail?: boolean } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   // What the caller may do here is the server's answer, sent with the read.
   const actions = opts.actions ?? ["bind"];
   const down = () => reply({ title: "Internal Server Error", status: 500, detail: "the database is away" }, 500);
@@ -81,15 +78,7 @@ async function mount(opts: { me?: Me; actions?: string[]; rules?: unknown[]; cal
     "POST /calc-rules/{namespace}/{name}/bindings": {},
     "DELETE /event-rules/{namespace}/{name}/bindings/{binding}": () => reply(null, 204),
   });
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router root={(props) => <>{props.children}</>}>
-        <Route path="*" component={() => (
-          <EffectiveRules entity={{ kind: "component", id: COMP }} parent="Kestrel VRoom" />
-        )} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  render(() => <EffectiveRules entity={{ kind: "component", id: COMP }} parent="Kestrel VRoom" />);
   await server.settle();
   return server;
 }

@@ -1,6 +1,6 @@
 import { Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { useRead, setRead } from "../lib/read";
 import Button from "./Button";
 import { Plug, X } from "./icons";
 import { can, useMe } from "../lib/auth";
@@ -8,7 +8,7 @@ import { useShowcase } from "../lib/authStatus";
 import { describeError } from "../lib/format";
 import { pushToast } from "../lib/toast";
 import { applyFaultSteps, activeFaults, age, restoreSteps, skippedRestores, type HeldFault } from "../lib/simfaults";
-import { componentSimKey, getComponentSim, componentSimPollMs, toImpairment, type SimComponent } from "../lib/simulation";
+import { componentSimQuery, getComponentSim, componentSimPollMs, toImpairment, type SimComponent } from "../lib/simulation";
 import Tooltip from "./ui/Tooltip";
 
 // SimFaultChip: what an operator has broken on a simulated device, as one chip
@@ -29,7 +29,6 @@ export default function SimFaultChip(props: {
   name?: string;
   size?: "xs" | "sm";
 }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const [busy, setBusy] = createSignal(false);
   const faults = () => (props.sim ? activeFaults(props.sim) : []);
@@ -41,9 +40,11 @@ export default function SimFaultChip(props: {
     try {
       // The surface says which route puts each held path back; a row has none
       // of it, so the clear reads it (the drawer and page already hold it).
-      const surfaces = (await qc.fetchQuery({ queryKey: componentSimKey(props.componentId), queryFn: () => getComponentSim(props.componentId), staleTime: 0 })).surface ?? [];
+      const fresh = await getComponentSim(props.componentId);
+      setRead(componentSimQuery, [props.componentId], fresh);
+      const surfaces = fresh.surface ?? [];
       const held: HeldFault[] = (props.sim.faults ?? []).map((f) => ({ path: f.path, value: f.value, default: f.default, since: f.since }));
-      await applyFaultSteps(qc, props.componentId, restoreSteps(surfaces, { impairment: toImpairment(props.sim.impairment), faults: held }));
+      await applyFaultSteps(props.componentId, restoreSteps(surfaces, { impairment: toImpairment(props.sim.impairment), faults: held }));
       const left = skippedRestores(surfaces, held);
       if (left.length) pushToast({ tone: "warning", title: "Some values could not be set back", body: () => <>No route accepts the default for {left.join(", ")}.</> });
     } catch (e) {
@@ -98,13 +99,10 @@ export default function SimFaultChip(props: {
 export function SimFaultChipFor(props: { componentId: string; name?: string }): JSX.Element {
   const me = useMe();
   const showcase = useShowcase();
-  const sim = useQuery(() => ({
-    queryKey: componentSimKey(props.componentId),
-    queryFn: () => getComponentSim(props.componentId),
-    enabled: can(me.data, "simulation", "read") && !showcase(),
-    refetchInterval: (q) => componentSimPollMs(q.state.data),
+  const sim = useRead(componentSimQuery, () => can(me.data, "simulation", "read") && !showcase() && [props.componentId], {
+    refetchInterval: componentSimPollMs,
     retry: false,
-  }));
+  });
   return (
     <Show when={!showcase() && sim.data?.simulated ? sim.data.activity : undefined}>
       {(a) => <SimFaultChip componentId={props.componentId} sim={a()} name={props.name} />}

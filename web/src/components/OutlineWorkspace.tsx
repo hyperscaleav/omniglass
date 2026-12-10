@@ -1,7 +1,7 @@
 import { createMemo, createSignal, createTrackedEffect, For, Show } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 import { useNavigate } from "../lib/base";
-import { useQueries, useQuery } from "@tanstack/solid-query";
+import { useRead, useReads } from "../lib/read";
 import Popover from "./ui/Popover";
 import ListShell from "./ListShell";
 import Button from "./Button";
@@ -9,15 +9,15 @@ import Outline, { DetailText, HealthSlots, OUTLINE_COLS, NARROW_HIDDEN, OUTLINE_
 import { LayoutDashboard, Plus, resolveIcon } from "./icons";
 import { can, useMe } from "../lib/auth";
 import { useBlades } from "../lib/blades";
-import { FLEET_VIEW_KEY, fleetView } from "../lib/fleet";
-import { COMPONENTS_KEY, listComponents } from "../lib/components";
-import { SYSTEMS_KEY, listSystems } from "../lib/systems";
-import { LOCATIONS_KEY, listLocations } from "../lib/locations";
-import { LOCATION_TYPES_KEY, listLocationTypes } from "../lib/location_types";
-import { STANDARDS_KEY, listStandards } from "../lib/standards";
-import { PRODUCTS_KEY, listProducts } from "../lib/products";
-import { COMPONENT_TYPES_KEY, listComponentTypes, resolveComponentTypeIcon } from "../lib/component_types";
-import { systemHealth, systemHealthKey } from "../lib/health";
+import { fleetViewQuery } from "../lib/fleet";
+import { componentsQuery } from "../lib/components";
+import { systemsQuery } from "../lib/systems";
+import { locationsQuery } from "../lib/locations";
+import { locationTypesQuery } from "../lib/location_types";
+import { standardsQuery } from "../lib/standards";
+import { productsQuery } from "../lib/products";
+import { componentTypesQuery, resolveComponentTypeIcon } from "../lib/component_types";
+import { systemHealthQuery } from "../lib/health";
 import { canHoldChildren } from "../lib/location_type_graph";
 import { ancestorsOf, buildOutline, entriesOf, rootAt, type OutlineEntry, type LocationNode } from "../lib/outline";
 import { buildPredicate, parseChips, tagFilterKeys, type Chip, type FilterKey } from "../lib/predicate";
@@ -64,14 +64,14 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
   const setSearch = (next: Record<string, string | undefined>) => (inBlade ? setLocal((p) => ({ ...p, ...next })) : setUrlSearch(next));
   const param = (k: string) => { const v = search()[k]; return Array.isArray(v) ? v[0] : v; };
 
-  const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents, enabled: can(me.data, "component", "read") }));
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems, enabled: can(me.data, "system", "read") }));
-  const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
-  const types = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
-  const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards }));
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
-  const componentTypes = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
+  const view = useRead(fleetViewQuery);
+  const components = useRead(componentsQuery, () => can(me.data, "component", "read") && ([] as const));
+  const systems = useRead(systemsQuery, () => can(me.data, "system", "read") && ([] as const));
+  const locations = useRead(locationsQuery);
+  const types = useRead(locationTypesQuery);
+  const standards = useRead(standardsQuery);
+  const products = useRead(productsQuery);
+  const componentTypes = useRead(componentTypesQuery);
 
   const [open, setOpenSignal] = createSignal<Set<string>>(readOpen());
   const setOpen = (next: Set<string>) => {
@@ -150,13 +150,11 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
     roots().forEach(walk);
     return ids;
   });
-  const health = useQueries(() => ({
-    queries: troubled().map((id) => ({ queryKey: systemHealthKey(id), queryFn: () => systemHealth(id), staleTime: 30_000, retry: false })),
-  }));
+  const health = useReads(systemHealthQuery, () => troubled().map((id) => [id] as const), { staleTime: 30_000, retry: false });
   // A report names an alarm's component by name and by uuid; the outline keys on the uuid.
   const alarms = createMemo(() => {
     const out = new Map<string, string>();
-    for (const q of health) for (const slot of q.data?.slots ?? []) for (const a of slot.alarms ?? []) {
+    for (const q of health()) for (const slot of q.data?.slots ?? []) for (const a of slot.alarms ?? []) {
       if (a.component_id && !out.has(a.component_id)) out.set(a.component_id, a.message);
     }
     return out;

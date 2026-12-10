@@ -1,6 +1,6 @@
 import { For, Show, createMemo } from "solid-js";
-import { useQuery } from "@tanstack/solid-query";
-import { ownerProperties, ownerPropertiesKey, type EffectiveProperty } from "../lib/owner_properties";
+import { useRead } from "../lib/read";
+import { ownerPropertiesQuery, type EffectiveProperty } from "../lib/owner_properties";
 import { displayValue } from "../lib/variables";
 import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
@@ -42,13 +42,9 @@ function Cell(p: { value: unknown; instance?: string; origin?: ValueOriginBody |
 
 export default function ReconciliationPanel(p: { component?: string; system?: string }) {
   const owner = createMemo(() => ownerOf(p));
-  const q = useQuery(() => ({
-    queryKey: ownerPropertiesKey(owner().kind, owner().name),
-    queryFn: () => ownerProperties(owner().kind, owner().name),
-    // Shares the Properties panel's entry, which is edited inline; a focus
-    // refetch would rebuild its rows mid-edit.
-    refetchOnWindowFocus: false,
-  }));
+  // Shares the Properties panel's entry, which is edited inline; a focus
+  // refetch would rebuild its rows mid-edit.
+  const q = useRead(ownerPropertiesQuery, () => [owner().kind, owner().name] as const, { refetchOnFocus: false });
   const rows = createMemo(() => (q.data ?? []).filter(isReconciled));
   const driftCount = createMemo(() => rows().filter((r) => r.reconciliation.drift).length);
   return (

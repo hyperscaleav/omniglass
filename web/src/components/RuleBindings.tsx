@@ -1,7 +1,8 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import EntityLink from "./EntityLink";
@@ -13,11 +14,11 @@ import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { confirmAction } from "../lib/confirm";
 import { catalogAddress, type CatalogNameRef } from "../lib/catalog_key";
-import { PRODUCTS_KEY, listProducts } from "../lib/products";
-import { STANDARDS_KEY, listStandards } from "../lib/standards";
-import { COMPONENTS_KEY, listComponents } from "../lib/components";
-import { SYSTEMS_KEY, listSystems } from "../lib/systems";
-import { TRANSPORTS_KEY, listTransports } from "../lib/endpoints";
+import { productsQuery } from "../lib/products";
+import { standardsQuery } from "../lib/standards";
+import { componentsQuery } from "../lib/components";
+import { systemsQuery } from "../lib/systems";
+import { transportsQuery } from "../lib/endpoints";
 import { placeOf } from "../lib/rule_form";
 import {
   BINDINGS_PREFIX,
@@ -29,10 +30,8 @@ import {
   boundNowhereWords,
   bindRule,
   bindingWords,
-  bindOptionsKey,
-  bindingsKey,
-  listBindOptions,
-  listBindings,
+  bindOptionsQuery,
+  bindingsQuery,
   unbindRule,
   type EntityKind,
   type PointKind,
@@ -75,11 +74,11 @@ export const POINT_WORDS: Record<PointKind, string> = {
 type PointRow = { id: string; label: string; detail: string; address: string };
 
 function usePointRows(point: () => PointKind | null) {
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts, enabled: point() === "product" }));
-  const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards, enabled: point() === "standard" }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents, enabled: point() === "component" }));
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems, enabled: point() === "system" }));
-  const transports = useQuery(() => ({ queryKey: TRANSPORTS_KEY, queryFn: listTransports, enabled: point() === "transport" }));
+  const products = useRead(productsQuery, () => point() === "product" && ([] as const));
+  const standards = useRead(standardsQuery, () => point() === "standard" && ([] as const));
+  const components = useRead(componentsQuery, () => point() === "component" && ([] as const));
+  const systems = useRead(systemsQuery, () => point() === "system" && ([] as const));
+  const transports = useRead(transportsQuery, () => point() === "transport" && ([] as const));
   const catalog = (r: { id: string; name: string; namespace: string; label?: string }): PointRow =>
     ({ id: r.id, label: entityLabel(r), detail: catalogAddress(r), address: catalogAddress(r) });
   const fleet = (r: { id: string; name: string; label?: string }, detail: string): PointRow =>
@@ -125,18 +124,12 @@ export function PointRef(p: { point: PointKind; id?: string; name: string }): JS
 
 // The caches a binding write moves: every bindings list and effective read,
 // the standards' rules panel, and the rule lists' live counts.
-export function invalidateRuleReads(qc: ReturnType<typeof useQueryClient>) {
-  return Promise.all([
-    qc.invalidateQueries({ queryKey: [...BINDINGS_PREFIX] }),
-    qc.invalidateQueries({ queryKey: [...EFFECTIVE_PREFIX] }),
-    qc.invalidateQueries({ queryKey: ["event_rules"] }),
-    qc.invalidateQueries({ queryKey: ["calc_rules"] }),
-  ]);
+export function invalidateRuleReads() {
+  return revalidate([BINDINGS_PREFIX, EFFECTIVE_PREFIX, "event_rules", "calc_rules"]);
 }
 
 export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; label?: string }): JSX.Element {
-  const qc = useQueryClient();
-  const q = useQuery(() => ({ queryKey: bindingsKey(p.kind, p.rule), queryFn: () => listBindings(p.kind, p.rule) }));
+  const q = useRead(bindingsQuery, () => [p.kind, p.rule.namespace, p.rule.name] as const);
   const rows = createMemo(() => q.data?.bindings ?? []);
   // The server says where the caller may bind; the list never works it out.
   const allowed = () => q.data?.bindPoints ?? [];
@@ -149,11 +142,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
   const pointRows = usePointRows(() => (open() ? point() : null));
   // The picker offers only the points the view says: the rule fits them, by
   // its bind's own fit, and the caller may bind there.
-  const offered = useQuery(() => ({
-    queryKey: bindOptionsKey(p.kind, p.rule, point()),
-    queryFn: () => listBindOptions(p.kind, p.rule, point()),
-    enabled: open(),
-  }));
+  const offered = useRead(bindOptionsQuery, () => open() && ([p.kind, p.rule.namespace, p.rule.name, point()] as const));
   const options = createMemo<PickerOption[]>(() => {
     const ids = new Set(offered.data ?? []);
     return pointRows().filter((r) => ids.has(r.id)).map((r) => ({ value: r.id, label: r.label, detail: r.detail }));
@@ -173,7 +162,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
     try {
       await bindRule(p.kind, p.rule, bindBody(point(), t));
       setOpen(false);
-      await invalidateRuleReads(qc);
+      await invalidateRuleReads();
     } catch (e) {
       setErr(describeError(e));
     } finally {
@@ -193,7 +182,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
     setErr(null);
     try {
       await unbindRule(p.kind, p.rule, b.id);
-      await invalidateRuleReads(qc);
+      await invalidateRuleReads();
     } catch (e) {
       setErr(describeError(e));
     }

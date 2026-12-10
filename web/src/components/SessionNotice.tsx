@@ -1,5 +1,5 @@
 import { Show, createSignal, type Component } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import PinnedKeyNotice, { TrustKeyButton } from "./PinnedKeyNotice";
@@ -7,19 +7,19 @@ import { RotateCcw, Sliders } from "./icons";
 import { useMe } from "../lib/auth";
 import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
-import { ENDPOINTS_KEY } from "../lib/endpoints";
-import { REACHABILITY_KEY, type ReachEndpoint } from "../lib/reachability";
+import { endpointsQuery } from "../lib/endpoints";
+import { reachabilityQuery, type ReachEndpoint } from "../lib/reachability";
 import {
-  RETRY_PENDING_KEY,
   endpointNotice,
   keyChangedHint,
   keyNoun,
   keyRefusal,
+  markRetryPending,
   retryEndpoint,
+  retryPending,
   retryMark,
   retryRefusal,
   retryWaiting,
-  type RetryPending,
 } from "../lib/session";
 
 // SessionNotice says why an endpoint is refused or its held session down
@@ -65,22 +65,13 @@ export default function SessionNotice(props: {
   fixIcon?: Component<{ size?: number }>;
 }) {
   const me = useMe();
-  const qc = useQueryClient();
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
-  // Read only, never fetched: a retry sets it (below), every notice for the
-  // endpoint observes it.
-  const pending = useQuery(() => ({
-    queryKey: RETRY_PENDING_KEY(props.iface.id ?? ""),
-    queryFn: (): RetryPending | null => null,
-    enabled: false,
-    staleTime: Infinity,
-  }));
   const notice = () => endpointNotice(props.iface, props.now);
   const rejected = () => notice()?.kind === "rejected";
   const keys = () => (rejected() ? keyRefusal(props.iface) : null);
   const refusal = () => retryRefusal(me.data);
-  const waiting = () => retryWaiting(pending.data, retryMark(props.iface), props.now);
+  const waiting = () => retryWaiting(retryPending(props.iface.id ?? ""), retryMark(props.iface), props.now);
 
   async function retry() {
     const id = props.iface.id;
@@ -92,11 +83,8 @@ export default function SessionNotice(props: {
     setErr(null);
     try {
       await retryEndpoint(id);
-      qc.setQueryData<RetryPending>([...RETRY_PENDING_KEY(id)], { ts: mark, at: Date.now() });
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: [...REACHABILITY_KEY(props.component)] }),
-        qc.invalidateQueries({ queryKey: [...ENDPOINTS_KEY] }),
-      ]);
+      markRetryPending(id, { ts: mark, at: Date.now() });
+      await revalidate([reachabilityQuery.keyFor(props.component), endpointsQuery.key]);
     } catch (e) {
       setErr(describeError(e));
     } finally {

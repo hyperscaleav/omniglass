@@ -1,18 +1,18 @@
 import { useNavigate } from "../lib/base";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import ComponentDetail from "./ComponentDetail";
 import SystemDetail from "./SystemDetail";
 import LocationDetail from "./LocationDetail";
 import { Maximize } from "./icons";
 import { useBlades, type BladeDef } from "../lib/blades";
-import { FLEET_VIEW_KEY, fleetView, locationIndex } from "../lib/fleet";
+import { fleetViewQuery, locationIndex } from "../lib/fleet";
 import { systemAddress } from "../lib/system_name";
 import SystemName from "./SystemName";
 import { Show } from "solid-js";
 import { entityLabel } from "../lib/entities";
-import { LOCATIONS_KEY, listLocations } from "../lib/locations";
-import { COMPONENTS_KEY, listComponents } from "../lib/components";
+import { locationsQuery } from "../lib/locations";
+import { componentsQuery } from "../lib/components";
 
 // The fleet blades (#799, refit in #826): ONE blade per fleet kind, where an
 // operator lands from a row. Since #2423 a fleet blade's body IS the kind's
@@ -41,7 +41,7 @@ function ExpandButton(props: { to: string }) {
 
 export const systemBlade: BladeDef = {
   Title: (p) => {
-    const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
+    const view = useRead(fleetViewQuery);
     const s = () => view.data?.systems?.find((x) => x.id === p.id);
     // A blade has no path, so the system's name carries its address (#2757).
     const address = () => (s() ? systemAddress(s()!, s()!.location ? locationIndex(view.data!).get(s()!.location!) : undefined) : undefined);
@@ -54,7 +54,7 @@ export const systemBlade: BladeDef = {
 
 export const componentBlade: BladeDef = {
   Title: (p) => {
-    const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
+    const components = useRead(componentsQuery);
     const c = () => (components.data ?? []).find((x) => x.id === p.id);
     return <>{c() ? entityLabel(c()!) : "Component"}</>;
   },
@@ -65,7 +65,7 @@ export const componentBlade: BladeDef = {
 
 export const locationBlade: BladeDef = {
   Title: (p) => {
-    const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
+    const locations = useRead(locationsQuery);
     const l = () => (locations.data ?? []).find((x) => x.id === p.id);
     return <>{l() ? entityLabel(l()!) : "Location"}</>;
   },

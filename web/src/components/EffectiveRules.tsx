@@ -1,7 +1,6 @@
 import RuleSeverity from "./RuleSeverity";
 import { For, Show, createMemo, createSignal, createUniqueId } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import EntityLink from "./EntityLink";
@@ -13,18 +12,17 @@ import { ChevronDown, Plus, RefreshCw, Trash, X } from "./icons";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { confirmAction } from "../lib/confirm";
+import { useRead } from "../lib/read";
 import {
   ENTITIES,
   KINDS,
   an,
   bindBody,
   bindRule,
-  catalogKey,
-  effectiveKey,
-  listCatalog,
-  listEffective,
+  effectiveQuery,
   overriddenHere,
   patchBinding,
+  ruleCatalogQuery,
   transportOf,
   unbindRule,
   viaWords,
@@ -83,14 +81,9 @@ export default function EffectiveRules(
 function RuleGroup(
   p: { kind: RuleKind; entity: EntityRef; parent?: string } & EffectiveRulesSlots,
 ): JSX.Element {
-  const qc = useQueryClient();
-  const q = useQuery(() => ({
-    queryKey: effectiveKey(p.kind, p.entity.kind, p.entity.id),
-    queryFn: () => listEffective(p.kind, p.entity),
-    // Overridden inline: a focus refetch would rebuild a row under an edit.
-    refetchOnWindowFocus: false,
-  }));
-  const catalog = useQuery(() => ({ queryKey: catalogKey(p.kind), queryFn: () => listCatalog(p.kind) }));
+  // Overridden inline: a focus refetch would rebuild a row under an edit.
+  const q = useRead(effectiveQuery, () => [p.kind, p.entity.kind, p.entity.id] as const, { refetchOnFocus: false });
+  const catalog = useRead(ruleCatalogQuery, () => [p.kind] as const);
   // An event or calc rule's effective read carries no label: the catalog's does.
   const labelOf = (r: EffectiveRule) => {
     const c = catalog.data?.find((x) => x.namespace === r.namespace && x.name === r.rule);
@@ -129,7 +122,7 @@ function RuleGroup(
       await bindRule(p.kind, { namespace, name }, bindBody(p.entity.kind, targetOf(p.entity)));
       setAdding(false);
       setPick(null);
-      await invalidateRuleReads(qc);
+      await invalidateRuleReads();
     } catch (e) {
       setErr(describeError(e));
     } finally {
@@ -204,7 +197,6 @@ function RuleGroup(
 function RuleRow(
   p: { kind: RuleKind; rule: EffectiveRule; label?: string; entity: EntityRef; parent?: string; canEdit: boolean; viaShared?: boolean } & EffectiveRulesSlots,
 ): JSX.Element {
-  const qc = useQueryClient();
   const [open, setOpen] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
   const panelId = createUniqueId();
@@ -223,7 +215,7 @@ function RuleRow(
     const at = mine();
     if (at) await patchBinding(p.kind, ref(), at, body);
     else await bindRule(p.kind, ref(), bindBody(here(), targetOf(p.entity), body));
-    await invalidateRuleReads(qc);
+    await invalidateRuleReads();
   }
   async function unbindHere() {
     const at = mine();
@@ -240,7 +232,7 @@ function RuleRow(
     setErr(null);
     try {
       await unbindRule(p.kind, ref(), at);
-      await invalidateRuleReads(qc);
+      await invalidateRuleReads();
     } catch (e) {
       setErr(describeError(e));
     }

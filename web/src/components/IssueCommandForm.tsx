@@ -1,25 +1,24 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useNavigate } from "../lib/base";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { setRead, useRead } from "../lib/read";
 import FieldRow from "./FieldRow";
 import { Zap } from "./icons";
 import { useFormActions } from "../lib/formactions";
-import { COMMAND_TYPES_KEY, listCommandTypes } from "../lib/command_types";
-import { PROPERTIES_KEY, listProperties } from "../lib/properties";
-import { METRICS_KEY, listMetricTypes } from "../lib/metric_types";
+import { commandTypesQuery } from "../lib/command_types";
+import { propertiesQuery } from "../lib/properties";
+import { metricTypesQuery } from "../lib/metric_types";
 import { commandControls, tableRowsOf, initialDraft, rangeWords, readDraft, type ControlSpec, type Draft } from "../lib/command_form";
-import { componentInstances, componentInstancesKey } from "../lib/component_instances";
+import { componentInstancesQuery } from "../lib/component_instances";
 import {
   PHASE_WORDS,
-  commandKey,
+  commandQuery,
   commandsPollMs,
-  componentCommandsKey,
-  getCommand,
+  componentCommandsQuery,
   inFlight,
   issueCommand,
   phaseBadge,
-  type Command,
   type IssueCommand,
 } from "../lib/commands";
 import { commandsOverPrefix } from "../lib/timeline_reads";
@@ -36,13 +35,12 @@ import { describeError } from "../lib/format";
 // reply or observation, then settled, failed or timed out) and opens its row in
 // the component's commands.
 export default function IssueCommandForm(props: { component: string; name: string; componentId?: string; types: string[]; close: () => void }): JSX.Element {
-  const qc = useQueryClient();
   const navigate = useNavigate();
-  const catalog = useQuery(() => ({ queryKey: COMMAND_TYPES_KEY, queryFn: listCommandTypes }));
+  const catalog = useRead(commandTypesQuery);
   // The types a command targets describe its value (an enum, a range, a unit).
   // A caller who cannot read them gets the free-text value of old, not an error.
-  const properties = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties, retry: false }));
-  const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes, retry: false }));
+  const properties = useRead(propertiesQuery, undefined, { retry: false });
+  const metrics = useRead(metricTypesQuery, undefined, { retry: false });
   const [typeName, setTypeName] = createSignal(props.types.length === 1 ? props.types[0] : "");
   const [draft, setDraft] = createSignal<Draft>({});
   const [touched, setTouched] = createSignal(false);
@@ -55,12 +53,7 @@ export default function IssueCommandForm(props: { component: string; name: strin
   // its target's table holds on this component (the architect's ruling of
   // 2026-11-30 on #2910): the instance read, live then missing.
   const instancesOf = () => props.componentId ?? props.component;
-  const rowsQ = useQuery(() => ({
-    queryKey: componentInstancesKey(instancesOf(), target()),
-    queryFn: () => componentInstances(instancesOf(), target()),
-    enabled: !!chosen()?.instance_param && !!target(),
-    retry: false,
-  }));
+  const rowsQ = useRead(componentInstancesQuery, () => !!chosen()?.instance_param && !!target() && ([instancesOf(), target()] as const), { retry: false });
   const rows = createMemo(() => tableRowsOf((rowsQ.data ?? []).find((x) => x.key === target())));
   const controls = createMemo(() => {
     const ct = chosen();
@@ -95,12 +88,12 @@ export default function IssueCommandForm(props: { component: string; name: strin
       if (r.value !== undefined) body.value = r.value;
       if (r.params) body.params = r.params;
       const cmd = await issueCommand(props.component, body);
-      qc.setQueryData(commandKey(props.component, cmd.id), cmd);
-      await qc.invalidateQueries({ queryKey: componentCommandsKey(props.component), exact: true });
+      setRead(commandQuery, [props.component, cmd.id], cmd);
+      await revalidate(componentCommandsQuery.keyFor(props.component));
       // The Timeline's Commands lane reads by window, under its own keys; the
       // component is addressed by name or id, so both are refreshed.
       for (const owner of new Set([props.component, props.componentId ?? props.component])) {
-        await qc.invalidateQueries({ queryKey: commandsOverPrefix(owner) });
+        await revalidate(commandsOverPrefix(owner));
       }
       const where = props.componentId ?? props.component;
       pushToast({
@@ -194,11 +187,9 @@ function ControlInput(props: { c: ControlSpec; value: string; onChange: (v: stri
 // CommandToastBody follows one command live inside its toast: its phase, and
 // once terminal, why.
 function CommandToastBody(props: { component: string; id: number }): JSX.Element {
-  const q = useQuery(() => ({
-    queryKey: commandKey(props.component, props.id),
-    queryFn: () => getCommand(props.component, props.id),
-    refetchInterval: (query) => commandsPollMs(query.state.data ? [query.state.data as Command] : [{ status: "issued" }]),
-  }));
+  const q = useRead(commandQuery, () => [props.component, props.id], {
+    refetchInterval: (data) => commandsPollMs(data ? [data] : [{ status: "issued" }]),
+  });
   return (
     <Show when={q.data}>
       {(c) => (

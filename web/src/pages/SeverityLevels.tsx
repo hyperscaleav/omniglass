@@ -1,7 +1,8 @@
 import { For, Show, createContext, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
@@ -25,22 +26,21 @@ import {
   emptyLevelDraft,
   levelCreateBody,
   levelUpdateBody,
-  listSeverityLevels,
   HEALTH_EFFECTS,
   deriveEffect,
   effectOf,
   rankPlace,
   readRank,
   severityBadge,
-  severityLevelsKey,
+  severityLevelsQuery,
   updateSeverityLevel,
   validateLevelDraft,
 } from "../lib/severity";
 import { EVENT_RULES_KEY } from "../lib/event_rules";
-import { LOCATION_HEALTH_PREFIX, SYSTEM_HEALTH_PREFIX, SYSTEM_HEALTHS_KEY } from "../lib/health";
+import { LOCATION_HEALTH_PREFIX, SYSTEM_HEALTH_PREFIX, systemHealthsQuery } from "../lib/health";
 import { COMPONENT_ALARMS_PREFIX } from "../lib/alarms";
-import { FLEET_VIEW_KEY } from "../lib/fleet";
-import { COMPONENTS_KEY } from "../lib/components";
+import { fleetViewQuery } from "../lib/fleet";
+import { componentsQuery } from "../lib/components";
 import { useMe, canFleet, fleetView } from "../lib/auth";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
@@ -106,7 +106,7 @@ const LevelsUiContext = createContext<LevelsUi | null>(null);
 
 export default function SeverityLevels(): JSX.Element {
   const me = useMe();
-  const levels = useQuery(() => ({ queryKey: severityLevelsKey, queryFn: listSeverityLevels }));
+  const levels = useRead(severityLevelsQuery);
   // Worst first.
   const rows = () => [...(levels.data ?? [])].sort((a, b) => b.rank - a.rank);
   const canCreate = () => canFleet(me.data, "severity_level", "create");
@@ -160,7 +160,7 @@ export default function SeverityLevels(): JSX.Element {
 }
 
 function useLevelRow(name: string): () => SeverityLevel | undefined {
-  const levels = useQuery(() => ({ queryKey: severityLevelsKey, queryFn: listSeverityLevels }));
+  const levels = useRead(severityLevelsQuery);
   return () => findCatalogRow(levels.data, name);
 }
 
@@ -175,7 +175,6 @@ export const severityLevelBlade: BladeDef = {
 };
 
 function SeverityLevelBladeBody(p: { name: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const ui = useContext(LevelsUiContext) ?? undefined;
@@ -190,7 +189,7 @@ function SeverityLevelBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteSeverityLevel(l);
       blades.close();
-      await qc.invalidateQueries({ queryKey: severityLevelsKey });
+      await revalidate(severityLevelsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -267,15 +266,15 @@ const EFFECT_OPTION: Record<HealthEffect, string> = {
 // The query prefixes a level write moves: the levels themselves, the rules
 // naming them, every component's alarms, every system's and location's health,
 // the fleet health results and the fleet view.
-const LEVEL_DEPENDENTS: readonly (readonly string[])[] = [
-  severityLevelsKey,
+const LEVEL_DEPENDENTS: string[] = [
+  severityLevelsQuery.key,
   EVENT_RULES_KEY,
   COMPONENT_ALARMS_PREFIX,
   SYSTEM_HEALTH_PREFIX,
   LOCATION_HEALTH_PREFIX,
-  SYSTEM_HEALTHS_KEY,
-  FLEET_VIEW_KEY,
-  COMPONENTS_KEY,
+  systemHealthsQuery.key,
+  fleetViewQuery.key,
+  componentsQuery.key,
 ];
 
 // LevelForm authors a level, on create and on edit alike; a Drawer hosts it and
@@ -283,8 +282,7 @@ const LEVEL_DEPENDENTS: readonly (readonly string[])[] = [
 // beside its field once touched, and gates the submit. Beside the rank it says,
 // live, where the typed rank sits among the levels and what an alarm at it does.
 function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved: (l: SeverityLevel) => void }): JSX.Element {
-  const qc = useQueryClient();
-  const levels = useQuery(() => ({ queryKey: severityLevelsKey, queryFn: listSeverityLevels }));
+  const levels = useRead(severityLevelsQuery);
   const all = () => levels.data ?? [];
   const [d, setD] = createStore<LevelDraft>(p.level ? draftFromLevel(p.level) : emptyLevelDraft());
   const [touched, setTouched] = createStore<Record<string, boolean>>({});
@@ -323,7 +321,7 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
       // A rename moves the name every alarm chip and rule reads, and a re-rank
       // can move a component across the outage line (the server recomputes
       // its health): every view that caches either is stale now.
-      await Promise.all(LEVEL_DEPENDENTS.map((queryKey) => qc.invalidateQueries({ queryKey })));
+      await revalidate(LEVEL_DEPENDENTS);
       p.onSaved(saved);
     } catch (e) {
       setFormErr(describeError(e));

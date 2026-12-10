@@ -1,4 +1,4 @@
-import { Show, For, createSignal, createEffect, createResource } from "solid-js";
+import { Show, For, createSignal, createEffect } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import InfoTip from "../components/InfoTip";
@@ -12,12 +12,13 @@ import { useFormActions } from "../lib/formactions";
 import SessionsList from "../components/SessionsList";
 import SelfIdentityLinks from "../components/SelfIdentityLinks";
 import { passwordError, isPasswordPolicyMessage, tokenTtlError } from "../lib/validate";
-import { can, useMe, useUpdateProfile, useChangePassword, setMyAvatar, removeMyAvatar, fetchMyAvatar } from "../lib/auth";
+import { can, useMe, useUpdateProfile, useChangePassword, setMyAvatar, removeMyAvatar, myAvatarQuery } from "../lib/auth";
 import { useSessions, useRevokeSession, useRevokeAllSelfSessions, createSelfToken, type Session } from "../lib/sessions";
 import { Bell, Check, Copy, Key, LogOut, Plus, Save, Trash } from "../components/icons";
-import { kindLabel, getUser } from "../lib/users";
+import { kindLabel, myGroupsQuery } from "../lib/users";
 import { scopeWords, permissionLabel } from "../lib/access";
-import { useQuery } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import { confirmAction } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
 import { withBase } from "../lib/base";
@@ -40,7 +41,7 @@ export default function Profile() {
   const me = useMe();
   // The caller's own groups, read from their user record; a caller who may not read
   // it simply gets no Groups row rather than a wrong "none".
-  const groups = useQuery(() => ({ queryKey: ["users", "me-groups", me.data?.user.id], queryFn: async () => (await getUser(me.data!.user.id)).groups ?? [], enabled: !!me.data?.user.id, retry: false }));
+  const groups = useRead(myGroupsQuery, () => !!me.data?.user.id && ([me.data!.user.id] as const), { retry: false });
   const updateProfile = useUpdateProfile();
   const changePassword = useChangePassword();
   const sessions = useSessions();
@@ -179,10 +180,8 @@ export default function Profile() {
   // The avatar image, fetched as base64 and wrapped in a data URL, only when the
   // user actually has one (has_avatar rides on /auth/me, so no fetch fires
   // for a user without a picture). A change refetches both the flag and the image.
-  const [avatarUrl, { refetch: refetchAvatar }] = createResource(
-    () => human()?.has_avatar ?? false,
-    (has) => (has ? fetchMyAvatar() : Promise.resolve(null)),
-  );
+  const avatar = useRead(myAvatarQuery, () => !!human()?.has_avatar && ([] as const));
+  const avatarUrl = () => avatar.data;
   const [avatarMsg, setAvatarMsg] = createSignal<Note>(null);
   let avatarFileInput: HTMLInputElement | undefined;
 
@@ -192,7 +191,7 @@ export default function Profile() {
     const r = await setMyAvatar(file);
     if (r.ok) {
       await me.refetch?.(); // refresh has_avatar so the flag and image agree
-      await refetchAvatar();
+      revalidate(myAvatarQuery.key);
       setAvatarMsg({ tone: "success", text: "Profile picture updated." });
     } else {
       setAvatarMsg({ tone: "error", text: r.message });
@@ -203,7 +202,7 @@ export default function Profile() {
     const r = await removeMyAvatar();
     if (r.ok) {
       await me.refetch?.();
-      await refetchAvatar();
+      revalidate(myAvatarQuery.key);
       setAvatarMsg(null);
     } else {
       setAvatarMsg({ tone: "error", text: r.message });

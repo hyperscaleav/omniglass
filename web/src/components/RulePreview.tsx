@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import Eyebrow from "./Eyebrow";
 import FieldRow from "./FieldRow";
 import Button from "./Button";
@@ -10,10 +10,10 @@ import Tooltip from "./ui/Tooltip";
 import { X } from "./icons";
 import { entityLabel } from "../lib/entities";
 import { describeError, fmtTime, rel } from "../lib/format";
-import { PRODUCTS_KEY, listProducts } from "../lib/products";
-import { COMPONENTS_KEY, listComponents } from "../lib/components";
-import { STANDARDS_KEY, listStandards } from "../lib/standards";
-import { SYSTEMS_KEY, listSystems } from "../lib/systems";
+import { productsQuery } from "../lib/products";
+import { componentsQuery } from "../lib/components";
+import { standardsQuery } from "../lib/standards";
+import { systemsQuery } from "../lib/systems";
 import { componentOptions } from "../lib/rule_form";
 import type { PreviewAnswer, PreviewTone } from "../lib/rule_preview";
 import { withBase } from "../lib/base";
@@ -45,10 +45,10 @@ const byLabel = <T extends { name: string; label?: string }>(xs: readonly T[] | 
 // system built to a standard.
 export function usePointChoices(tier: () => PreviewTier): () => PickerOption[] {
   const comp = () => tier() === "component";
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts, enabled: comp() }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents, enabled: comp() }));
-  const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards, enabled: !comp() }));
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems, enabled: !comp() }));
+  const products = useRead(productsQuery, () => comp() && ([] as const));
+  const components = useRead(componentsQuery, () => comp() && ([] as const));
+  const standards = useRead(standardsQuery, () => !comp() && ([] as const));
+  const systems = useRead(systemsQuery, () => !comp() && ([] as const));
   return createMemo<PickerOption[]>(() => comp()
     ? [
       ...byLabel(products.data).map((x) => ({ value: `product:${x.id}`, label: entityLabel(x), detail: "every component built from it", group: "Products" })),

@@ -1,7 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,14 +65,7 @@ afterEach(() => {
 
 function open(prompt?: string, page?: Subject | Accessor<Subject | undefined>) {
   const looking = typeof page === "function" ? page : () => page;
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <OmnibotPanel open onClose={() => {}} prompt={prompt} page={looking()} />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  return render(() => <OmnibotPanel open onClose={() => {}} prompt={prompt} page={looking()} />);
 }
 
 function send(text: string) {
@@ -463,14 +454,7 @@ describe("the omnibot panel", () => {
   it("reads the mode again each time it opens, so a model configured meanwhile ends the demo", async () => {
     facts = { conversations: [], omnibot: { mode: "replay", prompts: ["Tag it"] } };
     const [isOpen, setOpen] = createSignal(true);
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router>
-          <Route path="*" component={() => <OmnibotPanel open={isOpen()} onClose={() => {}} />} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    render(() => <OmnibotPanel open={isOpen()} onClose={() => {}} />);
     await screen.findByTestId("omnibot-replay");
     expect(factReads).toBe(1);
     setOpen(false);

@@ -2,7 +2,6 @@ import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "../testing/render";
 import { useLocation } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Alarms from "./Alarms";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
@@ -58,7 +57,6 @@ function api(who: Me, list: (req: Req) => unknown, over: Table = {}) {
 async function mount(who: Me, at = "/", alarms: unknown[] = seed) {
   const s = api(who, () => ({ alarms }));
   window.history.pushState({}, "", at);
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   let search = () => "";
   const Probe = () => {
     const loc = useLocation();
@@ -66,9 +64,7 @@ async function mount(who: Me, at = "/", alarms: unknown[] = seed) {
     return <Alarms />;
   };
   render(() => (
-    <QueryClientProvider client={qc}>
-      <Probe />
-    </QueryClientProvider>
+    <Probe />
   ));
   await s.settle();
   return { search: () => search() };
@@ -159,11 +155,8 @@ describe("Alarms page", () => {
         "/components/{name}/alarms/{id}:timeline": byUuid(() => ({ component: "panel-1", alarm_id: "x", entries: [] })),
       });
       window.history.pushState({}, "", "/");
-      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       render(() => (
-        <QueryClientProvider client={qc}>
-          <Alarms />
-        </QueryClientProvider>
+        <Alarms />
       ));
       await s.settle();
     };
@@ -229,7 +222,6 @@ describe("Alarms page history (#2426)", () => {
       return { alarms: state === "cleared" ? [gone] : state === "all" ? [open, gone] : [open] };
     });
     window.history.pushState({}, "", at);
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     let search = () => "";
     const Probe = () => {
       const loc = useLocation();
@@ -237,9 +229,7 @@ describe("Alarms page history (#2426)", () => {
       return <Alarms />;
     };
     render(() => (
-      <QueryClientProvider client={qc}>
-        <Probe />
-      </QueryClientProvider>
+      <Probe />
     ));
     await s.settle();
     return { search: () => search() };

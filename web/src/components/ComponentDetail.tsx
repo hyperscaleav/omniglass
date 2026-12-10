@@ -1,7 +1,8 @@
 import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
 import AlarmInstance from "./AlarmInstance";
 import { useSearchParams } from "@solidjs/router";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { keyPrefix, useRead, useReads } from "../lib/read";
 import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
 import DependenciesPanel from "./DependenciesPanel";
@@ -27,37 +28,37 @@ import PollTest from "./PollTest";
 import { CalcRuleLink } from "./RuleLink";
 import TelemetryTab from "./TelemetryTab";
 import EffectiveRules from "./EffectiveRules";
-import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, removeInstance, instanceTableKeys } from "../lib/component_instances";
+import { COMPONENT_INSTANCES_PREFIX, componentInstancesQuery, removeInstance, instanceTableKeys } from "../lib/component_instances";
 import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
 import { configureTab, createTabState, type DetailHost } from "../lib/tabstate";
 import { useEntityDelete } from "../lib/entity_delete";
 import { useSeverity } from "../lib/severity";
 import { ladderObserved } from "../lib/session";
-import { FLEET_VIEW_KEY, fleetView } from "../lib/fleet";
-import { COMPONENTS_KEY, deleteComponent, listComponents, type Component as FleetComponent } from "../lib/components";
-import { componentSystemsKey, componentSystems } from "../lib/members";
-import { REACHABILITY_KEY, getReachability, lastSeenAt, type ReachEndpoint } from "../lib/reachability";
-import { componentAlarmsRead, componentAlarmsReadKey, splitAlarms } from "../lib/alarms";
+import { fleetViewQuery } from "../lib/fleet";
+import { componentsQuery, deleteComponent, type Component as FleetComponent } from "../lib/components";
+import { componentSystemsQuery } from "../lib/members";
+import { reachabilityQuery, lastSeenAt, type ReachEndpoint } from "../lib/reachability";
+import { componentAlarmsReadQuery, splitAlarms } from "../lib/alarms";
 import { lifecycleRows } from "../lib/lifecycle";
-import { effectiveProperties, effectivePropertiesKey } from "../lib/component_properties";
-import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics";
+import { effectivePropertiesQuery } from "../lib/component_properties";
+import { effectiveMetricsQuery } from "../lib/component_metrics";
 import { durationText } from "../lib/timeline";
 import TimelineOverlay from "./TimelineOverlay";
 import type { CommandTarget } from "./IssueCommand";
 import TimeRangePicker from "./TimeRangePicker";
 import { CursorProvider } from "../lib/cursor";
 import { DEFAULT_RANGE, useHostTimeRange, type TimeRange } from "../lib/time_range";
-import { getOutpost, outpostKey } from "../lib/outposts";
-import { PRODUCTS_KEY, listProducts } from "../lib/products";
-import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
-import { PROPERTIES_KEY, listProperties } from "../lib/properties";
+import { outpostQuery } from "../lib/outposts";
+import { productsQuery } from "../lib/products";
+import { endpointsQuery } from "../lib/endpoints";
+import { propertiesQuery } from "../lib/properties";
 import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, runningDriverIds, runningDrivers, leafAlarmSince, membershipRows, probeRows } from "../lib/component_leaf";
-import { componentGlance, componentGlanceKey, starredOf } from "../lib/glance";
+import { componentGlanceQuery, starredOf } from "../lib/glance";
 import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
-import { systemSlots, systemSlotsKey, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
-import { SYSTEM_HEALTH_PREFIX, SYSTEM_HEALTHS_KEY, componentHealth as readComponentHealth, componentHealthKey } from "../lib/health";
+import { systemSlotsQuery, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
+import { SYSTEM_HEALTH_PREFIX, systemHealthsQuery, componentHealthQuery } from "../lib/health";
 import { isRoomOf, slotsOf } from "../lib/detail";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
@@ -101,7 +102,6 @@ function ageWords(ts: string, now: number = Date.now()): string {
 export default function ComponentDetail(props: { id: string; host: DetailHost }) {
   const id = () => props.id;
   const navigate = useNavigate();
-  const qc = useQueryClient();
   const me = useMe();
   // The ambient stack: the page's own, or the stack this blade sits on, so a
   // nested open stacks on whichever host it is in.
@@ -148,59 +148,30 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
         }
       : undefined;
 
-  const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
+  const view = useRead(fleetViewQuery);
+  const components = useRead(componentsQuery);
+  const products = useRead(productsQuery);
   // The property types' own labels name the probe rows on Telemetry (#1729); a
   // caller who cannot read the catalog sees the check's name.
-  const propertyTypes = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties, enabled: can(me.data, "property", "read") }));
+  const propertyTypes = useRead(propertiesQuery, () => can(me.data, "property", "read") && ([] as const));
   const component = createMemo<FleetComponent | undefined>(() => (components.data ?? []).find((c) => c.id === id()));
   // The endpoints list is the cache the commands panel and the endpoint blade
   // also read; the Driver row reads which drivers this component runs.
-  const endpointsQ = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: listEndpoints, enabled: !!component() }));
+  const endpointsQ = useRead(endpointsQuery, () => !!component() && ([] as const));
   const drivers = createMemo(() => runningDrivers(endpointsQ.data ?? [], component()?.id ?? id()));
   const driverIds = createMemo(() => runningDriverIds(endpointsQ.data ?? [], component()?.id ?? id()));
   // At a glance (#3069): the starred values the component holds, picked by
   // the server from each value's provenance; polled with the values beside it.
-  const glanceQ = useQuery(() => ({
-    queryKey: componentGlanceKey(id()),
-    queryFn: () => componentGlance(id()),
-    enabled: !!component(),
-    refetchInterval: LEAF_POLL_MS,
-  }));
-  const starred = createMemo(() => starredOf(glanceQ.data), [], { equals: (a, b) => a.map((s) => s.key).join() === b.map((s) => s.key).join() });
+  const glanceQ = useRead(componentGlanceQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
+  const starred = createMemo(() => starredOf(glanceQ.data), { equals: (a, b) => a.map((s) => s.key).join() === b.map((s) => s.key).join() });
 
-  const memberships = useQuery(() => ({
-    queryKey: componentSystemsKey(id()),
-    queryFn: () => componentSystems(id()),
-    enabled: !!component(),
-  }));
-  const reach = useQuery(() => ({
-    queryKey: REACHABILITY_KEY(id()),
-    queryFn: () => getReachability(id()),
-    enabled: !!component(),
-    refetchInterval: LEAF_POLL_MS,
-  }));
-  const alarmsQ = useQuery(() => ({
-    queryKey: componentAlarmsReadKey(id()),
-    queryFn: () => componentAlarmsRead(id()),
-    enabled: !!component(),
-    refetchInterval: LEAF_POLL_MS,
-  }));
+  const memberships = useRead(componentSystemsQuery, () => !!component() && ([id()] as const));
+  const reach = useRead(reachabilityQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
+  const alarmsQ = useRead(componentAlarmsReadQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
   // Polled like the metrics beside it: a property a poll or a command moves
   // (an input switched, firmware updated) lands without a reload.
-  const propsQ = useQuery(() => ({
-    queryKey: effectivePropertiesKey(id()),
-    queryFn: () => effectiveProperties(id()),
-    enabled: !!component(),
-    refetchInterval: LEAF_POLL_MS,
-  }));
-  const metricsQ = useQuery(() => ({
-    queryKey: effectiveMetricsKey(id()),
-    queryFn: () => effectiveMetrics(id()),
-    enabled: !!component(),
-    refetchInterval: LEAF_POLL_MS,
-  }));
+  const propsQ = useRead(effectivePropertiesQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
+  const metricsQ = useRead(effectiveMetricsQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
   // Every age on the card reads one ticking clock: a poll that returns the
   // same data changes nothing a query can see, so an age pinned to the data
   // would keep reading fresh after its outpost died.
@@ -220,34 +191,23 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // view's dot (read once, for the location and the path) stands in until then.
   // The cause beside the badge (#3102): an impacted component names the
   // upstream outage behind it. Read only while something pulls it down.
-  const causeQ = useQuery(() => ({
-    queryKey: componentHealthKey(component()?.id ?? id()),
-    queryFn: () => readComponentHealth(component()?.id ?? id()),
-    enabled: activeAlarms().some((a) => a.consequential),
-    refetchInterval: LEAF_POLL_MS,
-    retry: false,
-  }));
+  const causeQ = useRead(componentHealthQuery, () => activeAlarms().some((a) => a.consequential) && ([component()?.id ?? id()] as const), { refetchInterval: LEAF_POLL_MS, retry: false });
   const componentHealth = createMemo(() => alarmsQ.data?.health ?? (view.data ? dotHealth(view.data, component()?.id ?? "") : null));
   // A key read as a table, or declared with static instances (#2889), is
   // listed by its instances on Telemetry, so What it is leaves it out.
-  const instancesQ = useQuery(() => ({
-    queryKey: componentInstancesKey(id()),
-    queryFn: () => componentInstances(id()),
-    enabled: !!component(),
-    refetchInterval: LEAF_POLL_MS,
-  }));
+  const instancesQ = useRead(componentInstancesQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
   const instanceKeys = createMemo(() => instanceTableKeys(instancesQ.data));
   const canUpdate = () => can(me.data, "component", "update") && (Array.isArray(component()?.actions) ? component()!.actions!.includes("update") : true);
   // An operator's remove (the audited soft DELETE): the instance leaves the table, and
   // the reads that count instances or hold an alarm on one read it again.
   const removeRow = async (instance: string, reads: { endpoint: string; poll: string }[]) => {
     await removeInstance(id(), instance, reads);
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: [...COMPONENT_INSTANCES_PREFIX] }),
-      qc.invalidateQueries({ queryKey: effectiveMetricsKey(id()) }),
-      qc.invalidateQueries({ queryKey: effectivePropertiesKey(id()) }),
-      qc.invalidateQueries({ queryKey: componentAlarmsReadKey(id()) }),
-      qc.invalidateQueries({ queryKey: componentGlanceKey(id()) }),
+    await revalidate([
+      COMPONENT_INSTANCES_PREFIX,
+      keyPrefix(effectiveMetricsQuery, id()),
+      keyPrefix(effectivePropertiesQuery, id()),
+      keyPrefix(componentAlarmsReadQuery, id()),
+      keyPrefix(componentGlanceQuery, id()),
     ]);
   };
   const identity = createMemo(() => identityRows(propsQ.data ?? []).filter((r) => !instanceKeys().has(r.name)));
@@ -261,34 +221,26 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const rows = createMemo(() => (view.data && memberships.data ? membershipRows(memberships.data, view.data) : []));
   // The outpost behind each endpoint, read one by one: a component has an outpost
   // or two, the fleet has many, and only these are on the card.
-  const outpostNames = createMemo(() => [...new Set((reach.data?.endpoints ?? []).map((e) => e.outpost).filter((n): n is string => !!n))], undefined, {
+  const outpostNames = createMemo(() => [...new Set((reach.data?.endpoints ?? []).map((e) => e.outpost).filter((n): n is string => !!n))], {
     equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
   });
-  const outpostReads = useQueries(() => ({
-    queries: outpostNames().map((n) => ({ queryKey: outpostKey(n), queryFn: () => getOutpost(n), refetchInterval: LEAF_OUTPOST_POLL_MS })),
-  }));
-  const outpostByName = createMemo(() => new Map(outpostReads.filter((q) => q.data).map((q) => [q.data!.name, q.data!])));
+  const outpostReads = useReads(outpostQuery, () => outpostNames().map((n) => [n] as const), { refetchInterval: LEAF_OUTPOST_POLL_MS });
+  const outpostByName = createMemo(() => new Map(outpostReads().filter((q) => q.data).map((q) => [q.data!.name, q.data!])));
   // The collection rows are kept by endpoint id, never by the objects a poll
   // hands back (each poll is fresh: last_seen moves), so a row's ladder
   // tooltip and a retry waiting on its session survive the next poll (#1059).
   const reachKey = (it: ReachEndpoint, i: number) => it.id ?? `${it.endpoint}#${i}`;
-  const reachKeys = createMemo(() => (reach.data?.endpoints ?? []).map(reachKey), undefined, {
+  const reachKeys = createMemo(() => (reach.data?.endpoints ?? []).map(reachKey), {
     equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
   });
   const reachByKey = createMemo(() => new Map((reach.data?.endpoints ?? []).map((it, i) => [reachKey(it, i), it])));
   // The slot this component fills in each system it serves: a membership
   // says THAT it belongs; the system's declared slots say what it does there.
-  const slotReads = useQueries(() => ({
-    queries: rows().filter((r) => r.systemId).map((r) => ({
-      queryKey: systemSlotsKey(r.systemId!),
-      queryFn: () => systemSlots(r.systemId!),
-      staleTime: 30_000,
-    })),
-  }));
+  const slotReads = useReads(systemSlotsQuery, () => rows().filter((r) => r.systemId).map((r) => [r.systemId!] as const), { staleTime: 30_000 });
   const slotsIn = (systemId: string | null) => {
     if (!systemId) return [];
     const i = rows().filter((r) => r.systemId).findIndex((r) => r.systemId === systemId);
-    const data = i >= 0 ? slotReads[i]?.data : undefined;
+    const data = i >= 0 ? slotReads()[i]?.data : undefined;
     return data ? slotsOf(component()?.name ?? "", data) : [];
   };
 
@@ -314,13 +266,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     remove: (cid) => deleteComponent(cid),
     onDeleted: () => (props.host === "blade" ? blades.close() : navigate("/explore")),
     invalidate: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: [...COMPONENTS_KEY] }),
-        qc.invalidateQueries({ queryKey: [...FLEET_VIEW_KEY] }),
-        qc.invalidateQueries({ queryKey: [...SYSTEM_SLOTS_PREFIX] }),
-        qc.invalidateQueries({ queryKey: [...SYSTEM_HEALTH_PREFIX] }),
-        qc.invalidateQueries({ queryKey: [...SYSTEM_HEALTHS_KEY] }),
-      ]),
+      revalidate([componentsQuery.key, fleetViewQuery.key, SYSTEM_SLOTS_PREFIX, SYSTEM_HEALTH_PREFIX, systemHealthsQuery.key]),
   });
   // A blade has no gate of its own above it: the body says pending and miss.
   const pending = () => view.isPending || components.isPending;

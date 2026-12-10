@@ -1,7 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { cleanup, fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
+import { revalidate } from "@solidjs/router";
 import SystemZoom from "../pages/SystemZoom";
 import { SYSTEM_LEGACY_TABS } from "./SystemDetail";
 import BladeStack from "./BladeStack";
@@ -127,50 +126,44 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
   };
 }
 
-const client = () => new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-
 async function mountPage(path = `/web/systems/${SID}`, table: Table = world()) {
   window.history.pushState({}, "", path);
   const server = serve(table);
-  const qc = client();
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/systems/:id" component={SystemZoom} />
-        <Route path="/explore" component={() => <div data-testid="explore-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes(
+    [
+      { path: "/systems/:id", component: SystemZoom },
+      { path: "/explore", component: () => <div data-testid="explore-page" /> },
+    ],
+    { base: "/web" },
+  );
   await server.settle();
-  return { qc, server };
+  return { server };
 }
 
 async function mountBlade(path = "/web/explore", table: Table = world()) {
   window.history.pushState({}, "", path);
   const server = serve(table);
-  const qc = client();
   let controller!: BladeController;
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route
-          path="/explore"
-          component={() => {
-            controller = createBladeController();
-            controller.push({ kind: "system", id: SID });
-            return (
-              <BladesContext value={controller}>
-                <BladeStack controller={controller} registry={fleetRegistry} />
-              </BladesContext>
-            );
-          }}
-        />
-        <Route path="/systems/:id" component={() => <div data-testid="system-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes(
+    [
+      {
+        path: "/explore",
+        component: () => {
+          controller = createBladeController();
+          controller.push({ kind: "system", id: SID });
+          return (
+            <BladesContext value={controller}>
+              <BladeStack controller={controller} registry={fleetRegistry} />
+            </BladesContext>
+          );
+        },
+      },
+      { path: "/systems/:id", component: () => <div data-testid="system-page" /> },
+    ],
+    { base: "/web" },
+  );
   await server.settle();
-  return { qc, server, controller: () => controller };
+  return { server, controller: () => controller };
 }
 
 const sections = (root: HTMLElement) => [...root.querySelectorAll("[data-testid]")].map((e) => e.getAttribute("data-testid")!).filter((t) => !t.startsWith("alarm-marker-"));
@@ -770,10 +763,11 @@ describe("a system's At a glance", () => {
   });
 
   it("keeps each member's card across a report that rebuilds the member rows", async () => {
-    const { qc, server } = await mountPage(`/web/systems/${SID}`, glancing());
+    const { server } = await mountPage(`/web/systems/${SID}`, glancing());
     const card = await screen.findByTestId("at-a-glance");
     server.set("/systems/{name}/members", { members: [{ system: "boardroom", system_id: SID, component: "mic-1", component_id: MIC, primary: true, system_count: 1, component_health: "outage" }] });
-    await server.reload(qc);
+    await revalidate();
+    await server.settle();
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByTestId("at-a-glance")).toBe(card);
   });

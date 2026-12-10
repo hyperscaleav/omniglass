@@ -2,15 +2,15 @@ import { Show } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 
 import { can, useMe } from "../lib/auth";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import TagPills from "./TagPills";
 import { resolveIcon } from "./icons";
 import { useBlades } from "../lib/blades";
-import { FLEET_VIEW_KEY, ancestors, fleetView, locationIndex } from "../lib/fleet";
-import { LOCATIONS_KEY, listLocations } from "../lib/locations";
-import { LOCATION_TYPES_KEY, listLocationTypes } from "../lib/location_types";
+import { fleetViewQuery, ancestors, locationIndex } from "../lib/fleet";
+import { locationsQuery } from "../lib/locations";
+import { locationTypesQuery } from "../lib/location_types";
 import { entityLabel } from "../lib/entities";
 import { systemsAtLocation } from "../lib/detail";
 import Tooltip from "./ui/Tooltip";
@@ -37,9 +37,9 @@ export default function LocationCard(props: {
 }) {
   const blades = useBlades();
   const me = useMe();
-  const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
-  const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
-  const types = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
+  const view = useRead(fleetViewQuery);
+  const locations = useRead(locationsQuery);
+  const types = useRead(locationTypesQuery);
   const location = () => (view.data?.locations ?? []).find((l) => l.id === props.locationId);
   const type = () => (types.data ?? []).find((t) => t.name === location()?.location_type);
   const tags = () => (locations.data ?? []).find((l) => l.id === props.locationId)?.effective_tags ?? {};

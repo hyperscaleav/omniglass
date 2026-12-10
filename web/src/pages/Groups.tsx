@@ -1,12 +1,12 @@
 import { Show, createSignal } from "solid-js";
 import Page from "../components/Page";
-import { useSearchParams } from "@solidjs/router";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate, useSearchParams } from "@solidjs/router";
+import { useRead, setRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import { identityColumn } from "../components/IdentityCell";
 import { createIdentity } from "../lib/entities";
 import type { FilterKey } from "../lib/predicate";
-import { type Group, GROUPS_KEY, groupName, listGroups, createGroup } from "../lib/groups";
+import { type Group, GROUPS_KEY, groupName, groupsQuery, groupQuery, groupMembersQuery, groupGrantsQuery, createGroup } from "../lib/groups";
 import { identityRegistry } from "../lib/identityBlades";
 import { useMe, can } from "../lib/auth";
 import { describeError } from "../lib/format";
@@ -36,7 +36,7 @@ const filterKeys: FilterKey<Group>[] = [
 export default function Groups() {
   const me = useMe();
   const [, setParams] = useSearchParams();
-  const groups = useQuery(() => ({ queryKey: GROUPS_KEY, queryFn: listGroups }));
+  const groups = useRead(groupsQuery);
   // ?open=<id> deep-links to a group (the drawer address, #2429); the older ?g=<id> still opens it.
 
   return (
@@ -89,7 +89,6 @@ function EmptyGroups(props: { create?: () => void }) {
 // invalidates the list and hands the created group to onCreated, which opens its
 // detail blade, so an admin lands on it to add members and grants.
 function CreateGroupForm(props: { onCreated: (g: Group) => void; onClose: () => void }) {
-  const qc = useQueryClient();
   // Label leads and the name follows it, stopping the moment the operator
   // edits the name by hand (lib/entities).
   const { display, setDisplay, name, setName, nameDerived } = createIdentity();
@@ -114,10 +113,10 @@ function CreateGroupForm(props: { onCreated: (g: Group) => void; onClose: () => 
       // Seed the new group's detail caches so its blade opens instantly (no loading
       // flash), then hand it to onCreated, whose URL (#762) carries the
       // open-in-edit intent.
-      qc.setQueryData([...GROUPS_KEY, g.id], g);
-      qc.setQueryData([...GROUPS_KEY, g.id, "members"], []);
-      qc.setQueryData([...GROUPS_KEY, g.id, "grants"], []);
-      await qc.invalidateQueries({ queryKey: GROUPS_KEY });
+      setRead(groupQuery, [g.id], g);
+      setRead(groupMembersQuery, [g.id], []);
+      setRead(groupGrantsQuery, [g.id], []);
+      await revalidate(GROUPS_KEY);
       props.onCreated(g);
     } catch (e2) {
       setErr(describeError(e2));

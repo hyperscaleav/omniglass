@@ -2,7 +2,6 @@ import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach } from "vitest";
 import { render, cleanup } from "../testing/render";
 import { Show, createSignal } from "solid-js";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import AlarmActions from "./AlarmActions";
 import { SendCommandHost } from "./SendCommandButton";
 import { type Me } from "../lib/auth";
@@ -11,7 +10,6 @@ import { type Driver } from "../lib/drivers";
 import { serve } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 import { fireEvent, screen, waitFor } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 
 const me = (permissions: string[]): Me => ({ user: { id: "p", kind: "person" }, person: { username: "ada" }, permissions, grants: [] });
 const alarm = { id: "a-1", message: "no signal", component: "cam-1", raised_at: "2026-11-23T00:00:00Z" };
@@ -36,13 +34,8 @@ function api(who: Me, drivers: Driver[], properties: unknown[]) {
 
 async function mount(who: Me, show: Parameters<typeof AlarmActions>[0]["show"], drivers: Driver[] = driver(["set-power"])) {
   const server = api(who, drivers, [powerState]);
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <><AlarmActions componentId="u-1" alarm={alarm} show={show} /><SendCommandHost /></>} />
-      </Router>
-    </QueryClientProvider>
+    <><AlarmActions componentId="u-1" alarm={alarm} show={show} /><SendCommandHost /></>
   ));
   await server.settle();
   return r;
@@ -84,14 +77,9 @@ describe("AlarmActions", async () => {
   // (and what was typed in it) outlives the row that opened it.
   it("keeps the form open when the row that opened it is gone", async () => {
     const [shown, setShown] = createSignal(true);
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     const server = api(me(["command:issue"]), driver(["set-power"]), []);
     render(() => (
-      <QueryClientProvider client={qc}>
-        <Router>
-          <Route path="*" component={() => <><Show when={shown()}><AlarmActions componentId="u-1" alarm={alarm} show={{ command: true }} /></Show><SendCommandHost /></>} />
-        </Router>
-      </QueryClientProvider>
+      <><Show when={shown()}><AlarmActions componentId="u-1" alarm={alarm} show={{ command: true }} /></Show><SendCommandHost /></>
     ));
     await server.settle();
     fireEvent.click(await screen.findByRole("button", { name: "Send command" }));

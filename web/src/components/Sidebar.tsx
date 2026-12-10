@@ -1,9 +1,9 @@
-import { For, Show, createMemo, createResource } from "solid-js";
+import { For, Show, createMemo } from "solid-js";
 import { useLinkState, useLocation } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import { navItems, filterNav, filterWhen, navAllow, type NavItem } from "../lib/nav";
-import { SIMULATION_KEY, getSimulation, sidebarPollMs, simulatorConnected } from "../lib/simulation";
-import { useMe, useLogout, can, fetchMyAvatar } from "../lib/auth";
+import { simulationQuery, sidebarPollMs, simulatorConnected } from "../lib/simulation";
+import { useMe, useLogout, can, myAvatarQuery } from "../lib/auth";
 import { useShowcase } from "../lib/authStatus";
 import { userName } from "../lib/users";
 import { PanelLeft, LogOut } from "./icons";
@@ -27,10 +27,8 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
   // self route, so a scoped viewer who cannot read others' avatars still sees their
   // own), falling back to initials. Reacting to has_avatar keeps it in step with an
   // upload or removal on the profile page.
-  const [avatarUrl] = createResource(
-    () => me.data?.person?.has_avatar ?? false,
-    (has) => (has ? fetchMyAvatar() : Promise.resolve(null)),
-  );
+  const avatar = useRead(myAvatarQuery, () => (me.data?.person?.has_avatar ?? false) && ([] as const));
+  const avatarUrl = () => avatar.data ?? null;
   const rel = () => {
     const p = location.pathname.startsWith(BASE) ? location.pathname.slice(BASE.length) : location.pathname;
     return p === "" ? "/" : p;
@@ -56,13 +54,10 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
   // faster while it is open. A user who cannot read simulation never asks.
   // A showcase (#3225) hides the door, so it does not ask either.
   const showcase = useShowcase();
-  const sim = useQuery(() => ({
-    queryKey: SIMULATION_KEY,
-    queryFn: getSimulation,
-    enabled: can(me.data, "simulation", "read") && !showcase(),
-    refetchInterval: (q) => sidebarPollMs(q.state.data),
+  const sim = useRead(simulationQuery, () => can(me.data, "simulation", "read") && !showcase() && ([] as const), {
+    refetchInterval: sidebarPollMs,
     retry: false,
-  }));
+  });
   const items = createMemo(() =>
     filterWhen(filterNav(navItems, navAllow(me.data)), (c) => c === "simulator" && simulatorConnected(me.data, sim.data, showcase())),
   );

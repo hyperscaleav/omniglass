@@ -1,26 +1,26 @@
 import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import EntityLink from "./EntityLink";
 import type { DrawerKind } from "../lib/drawer_address";
 import type { Labelled } from "../lib/entities";
-import { VENDORS_KEY, listVendors } from "../lib/vendors";
-import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
-import { PRODUCTS_KEY, listProducts } from "../lib/products";
-import { COMPONENT_TYPES_KEY, listComponentTypes } from "../lib/component_types";
-import { STANDARDS_KEY, listStandards } from "../lib/standards";
-import { SYSTEM_TYPES_KEY, listSystemTypes } from "../lib/system_types";
-import { LOCATION_TYPES_KEY, listLocationTypes } from "../lib/location_types";
-import { severityLevelsKey, listSeverityLevels } from "../lib/severity";
-import { NOTIFICATION_TYPES_KEY, listNotificationTypes } from "../lib/notification_types";
-import { EVENT_RULES_KEY, listEventRules } from "../lib/event_rules";
-import { CALC_RULES_KEY, listCalcRules } from "../lib/calc_rules";
-import { ACTION_RULES_KEY, listActionRules } from "../lib/action_rules";
-import { METRICS_KEY, listMetricTypes } from "../lib/metric_types";
-import { PROPERTIES_KEY, listProperties } from "../lib/properties";
-import { EVENT_TYPES_KEY, listEventTypes } from "../lib/event_types";
-import { COMMAND_TYPES_KEY, listCommandTypes } from "../lib/command_types";
-import { NOTIFICATION_TARGETS_KEY, listNotificationTargets } from "../lib/notification_targets";
+import { vendorsQuery } from "../lib/vendors";
+import { driversQuery } from "../lib/drivers";
+import { productsQuery } from "../lib/products";
+import { componentTypesQuery } from "../lib/component_types";
+import { standardsQuery } from "../lib/standards";
+import { systemTypesQuery } from "../lib/system_types";
+import { locationTypesQuery } from "../lib/location_types";
+import { severityLevelsQuery } from "../lib/severity";
+import { notificationTypesQuery } from "../lib/notification_types";
+import { eventRulesQuery } from "../lib/event_rules";
+import { calcRulesQuery } from "../lib/calc_rules";
+import { actionRulesQuery } from "../lib/action_rules";
+import { metricTypesQuery } from "../lib/metric_types";
+import { propertiesQuery } from "../lib/properties";
+import { eventTypesQuery } from "../lib/event_types";
+import { commandTypesQuery } from "../lib/command_types";
+import { notificationTargetsQuery } from "../lib/notification_targets";
 
 // CatalogRef is a catalog drawer's reference to another catalog row (#2430): the
 // stored handle, as a link that opens the row, reading as the row's label when the
@@ -32,33 +32,35 @@ import { NOTIFICATION_TARGETS_KEY, listNotificationTargets } from "../lib/notifi
 // not read) links by its handle alone.
 // match narrows a catalog two kinds share to the kind's own rows: the calc
 // rule list carries both tiers, and a name may be held in each.
-type Catalog = { key: readonly unknown[]; list: () => Promise<Labelled[]>; match?: (r: Labelled) => boolean };
+type Catalog = { read: (() => Promise<Labelled[]>) & { keyFor: () => string }; match?: (r: Labelled) => boolean };
 const tierOf = (tier: string) => (r: Labelled) => (r as Labelled & { owner_kind?: string }).owner_kind === tier;
 
+const noCatalog = Object.assign(async (): Promise<Labelled[]> => [], { keyFor: () => "catalog-ref" });
+
 const CATALOGS: Partial<Record<DrawerKind, Catalog>> = {
-  vendor: { key: VENDORS_KEY, list: listVendors },
-  driver: { key: DRIVERS_KEY, list: listDrivers },
-  product: { key: PRODUCTS_KEY, list: listProducts },
-  component_type: { key: COMPONENT_TYPES_KEY, list: listComponentTypes },
-  standard: { key: STANDARDS_KEY, list: listStandards },
-  system_type: { key: SYSTEM_TYPES_KEY, list: listSystemTypes },
-  location_type: { key: LOCATION_TYPES_KEY, list: listLocationTypes },
-  severity_level: { key: severityLevelsKey, list: listSeverityLevels },
-  notification_type: { key: NOTIFICATION_TYPES_KEY, list: listNotificationTypes },
-  event_rule: { key: EVENT_RULES_KEY, list: listEventRules },
-  calc_rule: { key: CALC_RULES_KEY, list: listCalcRules, match: tierOf("component") },
-  system_calc_rule: { key: CALC_RULES_KEY, list: listCalcRules, match: tierOf("system") },
-  action_rule: { key: ACTION_RULES_KEY, list: listActionRules },
-  metric: { key: METRICS_KEY, list: listMetricTypes },
-  property: { key: PROPERTIES_KEY, list: listProperties },
-  command_type: { key: COMMAND_TYPES_KEY, list: listCommandTypes },
-  event_type: { key: EVENT_TYPES_KEY, list: listEventTypes },
-  notification_target: { key: NOTIFICATION_TARGETS_KEY, list: listNotificationTargets },
+  vendor: { read: vendorsQuery },
+  driver: { read: driversQuery },
+  product: { read: productsQuery },
+  component_type: { read: componentTypesQuery },
+  standard: { read: standardsQuery },
+  system_type: { read: systemTypesQuery },
+  location_type: { read: locationTypesQuery },
+  severity_level: { read: severityLevelsQuery },
+  notification_type: { read: notificationTypesQuery },
+  event_rule: { read: eventRulesQuery },
+  calc_rule: { read: calcRulesQuery, match: tierOf("component") },
+  system_calc_rule: { read: calcRulesQuery, match: tierOf("system") },
+  action_rule: { read: actionRulesQuery },
+  metric: { read: metricTypesQuery },
+  property: { read: propertiesQuery },
+  command_type: { read: commandTypesQuery },
+  event_type: { read: eventTypesQuery },
+  notification_target: { read: notificationTargetsQuery },
 };
 
 export default function CatalogRef(props: { kind: DrawerKind; name: string | undefined | null }): JSX.Element {
   const catalog = CATALOGS[props.kind];
-  const rows = useQuery(() => ({ queryKey: catalog?.key ?? ["catalog-ref", props.kind], queryFn: catalog?.list ?? (async () => []), enabled: !!catalog }));
+  const rows = useRead(catalog?.read ?? noCatalog, () => !!catalog && ([] as const));
   const row = () => (rows.data ?? []).find((r) => r.name === props.name && (catalog?.match?.(r) ?? true));
   return (
     <Show when={props.name}>
@@ -74,8 +76,8 @@ export default function CatalogRef(props: { kind: DrawerKind; name: string | und
 // property when that has it. A key neither catalog holds yet (the catalogs still
 // loading, or a key since deleted) reads as plain text rather than a link to nothing.
 export function KeyRef(props: { name: string }): JSX.Element {
-  const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes }));
-  const properties = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties }));
+  const metrics = useRead(metricTypesQuery);
+  const properties = useRead(propertiesQuery);
   const kind = (): DrawerKind | undefined =>
     (metrics.data ?? []).some((m) => m.name === props.name) ? "metric" : (properties.data ?? []).some((x) => x.name === props.name) ? "property" : undefined;
   return (

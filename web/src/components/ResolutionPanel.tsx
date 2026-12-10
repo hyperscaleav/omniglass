@@ -1,10 +1,10 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery } from "@tanstack/solid-query";
-import { componentSystemsKey, componentSystems, type Member } from "../lib/members";
+import { useRead } from "../lib/read";
+import { componentSystemsQuery, type Member } from "../lib/members";
 import {
-  bandLabel, byName, effectiveSecrets, effectiveSecretsKey, effectiveTags, effectiveTagsKey,
-  effectiveVariables, effectiveVariablesKey, mergeResolved, type ValueKind,
+  bandLabel, byName, effectiveSecretsQuery, effectiveTagsQuery,
+  effectiveVariablesQuery, mergeResolved, type ValueKind,
 } from "../lib/resolution";
 
 // ResolutionPanel shows a component's effective tags as the cascade actually
@@ -36,29 +36,13 @@ function KindChip(props: { kind: ValueKind }): JSX.Element {
 export default function ResolutionPanel(props: { component: string }): JSX.Element {
   const [forSystem, setForSystem] = createSignal("");
 
-  const memberships = useQuery(() => ({
-    queryKey: componentSystemsKey(props.component),
-    queryFn: () => componentSystems(props.component),
-    refetchOnWindowFocus: false,
-  }));
-  const tags = useQuery(() => ({
-    queryKey: effectiveTagsKey(props.component, forSystem()),
-    queryFn: () => effectiveTags(props.component, forSystem()),
-    refetchOnWindowFocus: false,
-  }));
+  const memberships = useRead(componentSystemsQuery, () => [props.component] as const, { refetchOnFocus: false });
+  const tags = useRead(effectiveTagsQuery, () => [props.component, forSystem()] as const, { refetchOnFocus: false });
   // Variables and secrets do not take a system: the variable cascade seeds its
   // system band from the PRIMARY membership and the secret cascade has no system
-  // band at all, so neither refetches when the selector moves.
-  const variables = useQuery(() => ({
-    queryKey: effectiveVariablesKey(props.component),
-    queryFn: () => effectiveVariables(props.component),
-    refetchOnWindowFocus: false,
-  }));
-  const secrets = useQuery(() => ({
-    queryKey: effectiveSecretsKey(props.component),
-    queryFn: () => effectiveSecrets(props.component),
-    refetchOnWindowFocus: false,
-  }));
+  // band at all, so neither reads again when the selector moves.
+  const variables = useRead(effectiveVariablesQuery, () => [props.component] as const, { refetchOnFocus: false });
+  const secrets = useRead(effectiveSecretsQuery, () => [props.component] as const, { refetchOnFocus: false });
 
   const systems = createMemo<Member[]>(() => memberships.data ?? []);
   const shared = createMemo(() => systems().length > 1);

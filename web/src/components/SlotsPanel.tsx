@@ -2,20 +2,21 @@ import { entityLabel } from "../lib/entities";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import { Check, GripVertical, Pencil, Trash, X } from "./icons";
 import { SlotDeclareRow, SlotEditForm, type SlotOwner } from "./SlotEditor";
 import { describeError } from "../lib/format";
-import { COMPONENTS_KEY, listComponents, type Component as Comp } from "../lib/components";
+import { componentsQuery, type Component as Comp } from "../lib/components";
 import {
   assignSlot,
   deleteSystemSlot,
   staffingLabel,
   swapPath,
   swapSlotPositions,
-  systemSlots,
-  systemSlotsKey,
+  systemSlotsKeys,
+  systemSlotsQuery,
   unassignSlot,
   type EffectiveSlot,
 } from "../lib/system_slots";
@@ -24,9 +25,9 @@ import {
   impactPhrase,
   inactiveSlots as inactiveSlotsOf,
   quorumLabel,
-  systemHealth,
-  systemHealthKey,
-  SYSTEM_HEALTHS_KEY,
+  systemHealthKeys,
+  systemHealthQuery,
+  systemHealthsQuery,
   type HealthSlot,
 } from "../lib/health";
 import { confirmAction } from "../lib/confirm";
@@ -86,23 +87,13 @@ const impactBadgeClass = (impact: string) => IMPACT_BADGE[impact] ?? "badge-ghos
 // system by uuid now, since its name is scoped to placement, not reliably
 // unique; systemSlots/systemHealth dual-accept either, ADR-0062).
 export default function SlotsPanel(props: { system: string; canUpdate: boolean }): JSX.Element {
-  const qc = useQueryClient();
-  const key = () => systemSlotsKey(props.system);
-  const q = useQuery(() => ({
-    queryKey: key(),
-    queryFn: () => systemSlots(props.system),
-    refetchOnWindowFocus: false,
-  }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
+  const q = useRead(systemSlotsQuery, () => [props.system] as const, { refetchOnFocus: false });
+  const components = useRead(componentsQuery);
   // The health read carries the occupancy-aware arithmetic (short, spare,
   // satisfying, down, impact) this panel needs; the slots read alone is
   // health-blind. See the header note above and health.ts's own warning
   // about not recomputing what the API already sends.
-  const healthQ = useQuery(() => ({
-    queryKey: systemHealthKey(props.system),
-    queryFn: () => systemHealth(props.system),
-    refetchOnWindowFocus: false,
-  }));
+  const healthQ = useRead(systemHealthQuery, () => [props.system] as const, { refetchOnFocus: false });
   // Split active from inactive (#626 choices): a slot whose alternate LOST
   // its choice can still read impaired on its own terms, but its own figures
   // did not move the health, so it must never render through the same
@@ -183,22 +174,15 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       // readout since task 9, come from the health read, not the slots read:
       // an assign, unassign, or reorder that only invalidated slots left
       // those badges frozen at their pre-write values (finding C6).
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: key() }),
-        qc.invalidateQueries({ queryKey: systemHealthKey(props.system) }),
-        qc.invalidateQueries({ queryKey: SYSTEM_HEALTHS_KEY }),
-      ]);
+      await refreshSlots();
       setBusy(false);
     }
   }
 
   // A declaration changes the slots read and everything health derives from it.
-  const refreshSlots = () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: key() }),
-      qc.invalidateQueries({ queryKey: systemHealthKey(props.system) }),
-      qc.invalidateQueries({ queryKey: SYSTEM_HEALTHS_KEY }),
-    ]);
+  const refreshSlots = async () => {
+    await revalidate([...systemSlotsKeys(props.system), ...systemHealthKeys(props.system), systemHealthsQuery.key]);
+  };
   const withdraw = async (slot: string) => {
     if (!(await confirmAction({ title: `Withdraw "${slot}" from this system?`, body: "Everything assigned to it is unassigned.", confirmLabel: "Withdraw slot", tone: "danger" }))) return;
     return run(slot, () => deleteSystemSlot(props.system, slot));
@@ -227,9 +211,9 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     });
   };
 
-  const slotRow = (r: EffectiveSlot, first: () => boolean) => {
-    const h = () => activeByName().get(r.name);
-    const inactiveHealth = () => inactiveByName().get(r.name);
+  const slotRow = (r: () => EffectiveSlot, first: () => boolean) => {
+    const h = () => activeByName().get(r().name);
+    const inactiveHealth = () => inactiveByName().get(r().name);
     // Whether an alarm took a component down is a fact about the COMPONENT,
     // not about whether this slot's choice is the one currently answering
     // it, so an inactive slot still marks its down occupants: only the
@@ -247,19 +231,19 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     const [dragIdx, setDragIdx] = createSignal<number | null>(null);
     const canReorder = () =>
       props.canUpdate &&
-      (r.assigned_to ?? []).length > 1 &&
-      (r.positions ?? []).length === (r.assigned_to ?? []).length;
+      (r().assigned_to ?? []).length > 1 &&
+      (r().positions ?? []).length === (r().assigned_to ?? []).length;
     return (
     <div class={["flex flex-col gap-1.5 px-3 py-2.5", { "border-t border-base-300": !first() }]}>
       <div class="flex flex-wrap items-baseline gap-2">
-        <span class="text-sm font-medium">{entityLabel(r)}</span>
-        <span class="font-data text-[11px] text-faint">{r.name}</span>
+        <span class="text-sm font-medium">{entityLabel(r())}</span>
+        <span class="font-data text-[11px] text-faint">{r().name}</span>
         <span class="flex-1" />
-        <Show when={props.canUpdate && !r.from_standard}>
-          <Show when={editingSlot() !== r.name}>
-            <Button square size="xs" icon={Pencil} label={`Edit ${r.name}`} title="Edit" onClick={() => setEditingSlot(r.name)} />
+        <Show when={props.canUpdate && !r().from_standard}>
+          <Show when={editingSlot() !== r().name}>
+            <Button square size="xs" icon={Pencil} label={`Edit ${r().name}`} title="Edit" onClick={() => setEditingSlot(r().name)} />
           </Show>
-          <Button square size="xs" icon={Trash} label={`Withdraw ${r.name}`} title="Withdraw" disabled={busy()} onClick={() => void withdraw(r.name)} />
+          <Button square size="xs" icon={Trash} label={`Withdraw ${r().name}`} title="Withdraw" disabled={busy()} onClick={() => void withdraw(r().name)} />
         </Show>
         {/* short/spare are occupancy-aware (health read); understaffed is pure
             assignment arithmetic (slots read) and only falls back here while
@@ -274,7 +258,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             <Show
               when={inactiveHealth()}
               fallback={
-                <Show when={r.understaffed > 0}>
+                <Show when={r().understaffed > 0}>
                   <span class="badge badge-warning badge-soft badge-sm">understaffed</span>
                 </Show>
               }
@@ -305,31 +289,31 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
           )}
         </Show>
         <span class="tnum shrink-0 text-[11px] text-faint">
-          <Show when={h()} fallback={staffingLabel(r)}>
+          <Show when={h()} fallback={staffingLabel(r())}>
             {(hr) => quorumLabel(hr())}
           </Show>
         </span>
       </div>
 
       <Show
-        when={props.canUpdate && !r.from_standard && editingSlot() === r.name}
+        when={props.canUpdate && !r().from_standard && editingSlot() === r().name}
         fallback={
       <div class="flex flex-col gap-1">
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="text-[10.5px] uppercase tracking-wide text-faint">accepts</span>
           <Show
-            when={(r.accepted_types ?? []).length}
+            when={(r().accepted_types ?? []).length}
             fallback={<span class="text-[11px] italic text-faint">any type</span>}
           >
-            <For each={r.accepted_types ?? []}>
+            <For each={r().accepted_types ?? []}>
               {(c) => <span class="badge badge-ghost badge-sm font-data">{c}</span>}
             </For>
           </Show>
         </div>
-        <Show when={(r.pinned_products ?? []).length}>
+        <Show when={(r().pinned_products ?? []).length}>
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-[10.5px] uppercase tracking-wide text-faint">pinned to</span>
-            <For each={r.pinned_products ?? []}>
+            <For each={r().pinned_products ?? []}>
               {(c) => <span class="badge badge-ghost badge-sm font-data">{c}</span>}
             </For>
           </div>
@@ -340,10 +324,10 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             OWN position number, so pairing label[i] with assigned_to[i] would
             mislabel the moment a lower position is vacant (TestUnassignLeavesGap
             leaves exactly that kind of gap). */}
-        <Show when={(r.position_labels ?? []).length}>
+        <Show when={(r().position_labels ?? []).length}>
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-[10.5px] uppercase tracking-wide text-faint">positions</span>
-            <For each={r.position_labels ?? []}>
+            <For each={r().position_labels ?? []}>
               {(pl, i) => <span class="badge badge-ghost badge-sm">{i() + 1}. {pl}</span>}
             </For>
           </div>
@@ -353,7 +337,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       >
         <SlotEditForm
           owner={owner()}
-          slot={r}
+          slot={r()}
           onWritten={async () => { await refreshSlots(); }}
           onClose={() => setEditingSlot(null)}
         />
@@ -364,10 +348,10 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
           filled by{canReorder() ? " · drag to reorder" : ""}
         </span>
         <Show
-          when={(r.assigned_to ?? []).length}
+          when={(r().assigned_to ?? []).length}
           fallback={<span class="text-[11px] italic text-faint">nobody yet</span>}
         >
-          <For each={r.assigned_to ?? []}>
+          <For each={r().assigned_to ?? []}>
             {(c, i) => (
               <Tooltip as="span" tabIndex={0}
                 class={[`badge badge-sm gap-1 font-data ${down().has(c) ? "badge-error badge-soft" : "badge-outline"}`, { "cursor-grab": canReorder(), "opacity-40": canReorder() && dragIdx() === i() }]}
@@ -377,7 +361,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
                 onDragOver={(e) => { if (canReorder()) e.preventDefault(); }}
                 onDrop={() => {
                   const from = dragIdx();
-                  if (canReorder() && from !== null && from !== i()) void reorder(r.name, r.positions ?? [], from, i());
+                  if (canReorder() && from !== null && from !== i()) void reorder(r().name, r().positions ?? [], from, i());
                   setDragIdx(null);
                 }}
                 onDragEnd={() => setDragIdx(null)}
@@ -391,9 +375,9 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
                   <button
                     type="button"
                     class="ml-0.5 inline-flex opacity-60 hover:opacity-100"
-                    aria-label={`Unassign ${c} from ${r.name}`}
+                    aria-label={`Unassign ${c} from ${r().name}`}
                     disabled={busy()}
-                    onClick={() => void unassign(r.name, c)}
+                    onClick={() => void unassign(r().name, c)}
                   >
                     <X size={11} />
                   </button>
@@ -408,14 +392,14 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         <div class="flex items-center gap-1.5">
           <select
             class="select select-bordered select-sm min-w-0 flex-1"
-            aria-label={`Component to fill ${r.name}`}
-            value={picked[r.name] ?? ""}
-            onChange={(e) => { const v = e.currentTarget.value; setPicked((p) => { p[r.name] = v; }); }}
+            aria-label={`Component to fill ${r().name}`}
+            value={picked[r().name] ?? ""}
+            onChange={(e) => { const v = e.currentTarget.value; setPicked((p) => { p[r().name] = v; }); }}
           >
             <option value="">Assign a component…</option>
-            <For each={candidates(r)}>
+            <For each={candidates(r())} keyed={(c) => c.id}>
               {(c) => {
-                const holder = heldElsewhere(c);
+                const holder = () => heldElsewhere(c());
                 return (
                   // The uuid, not the name (#627 review, the pre-existing
                   // surface): assignSlot resolves the component within the
@@ -425,8 +409,8 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
                   // components share. A bare name here would contradict the
                   // duplicate-named-component promise Task 15 already made
                   // on every other write in this console.
-                  <option value={c.id} disabled={!!holder}>
-                    {label(c)}{holder ? ` (already fills ${holder} here)` : ""}
+                  <option value={c().id} disabled={!!holder()}>
+                    {label(c())}{holder() ? ` (already fills ${holder()} here)` : ""}
                   </option>
                 );
               }}
@@ -437,17 +421,17 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             size="sm"
             intent="action"
             icon={Check}
-            label={`Assign to ${r.name}`}
+            label={`Assign to ${r().name}`}
             title="Assign"
-            disabled={busy() || !picked[r.name]}
-            onClick={() => void assign(r.name)}
+            disabled={busy() || !picked[r().name]}
+            onClick={() => void assign(r().name)}
           />
         </div>
       </Show>
 
       {/* The refusal, verbatim: what the component is, and what the slot wants. */}
-      <Show when={errs[r.name]}>
-        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{errs[r.name]}</span></div>
+      <Show when={errs[r().name]}>
+        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{errs[r().name]}</span></div>
       </Show>
     </div>
     );
@@ -470,7 +454,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       </Show>
       <Show when={inherited().length}>
         <div class="overflow-hidden rounded-box border border-base-300">
-          <For each={inherited()}>{(r, i) => slotRow(r, () => i() === 0)}</For>
+          <For each={inherited()} keyed={(r) => r.name}>{(r, i) => slotRow(r, () => i() === 0)}</For>
         </div>
       </Show>
       {/* Ad-hoc slots are the system's own, so they group apart behind a dashed
@@ -485,7 +469,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
           </div>
           <Show when={adhoc().length}>
             <div class="overflow-hidden rounded-box border border-dashed border-base-300">
-              <For each={adhoc()}>{(r, i) => slotRow(r, () => i() === 0)}</For>
+              <For each={adhoc()} keyed={(r) => r.name}>{(r, i) => slotRow(r, () => i() === 0)}</For>
             </div>
           </Show>
           <Show when={props.canUpdate}>

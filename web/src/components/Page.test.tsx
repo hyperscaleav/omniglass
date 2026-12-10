@@ -1,7 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Page from "./Page";
 import TopBar from "./TopBar";
 import { pageHeader } from "../lib/handover";
@@ -11,14 +9,7 @@ import { navByPath } from "../lib/nav";
 // route gets both from the nav metadata, so the sidebar, the top bar and the page
 // say the same words (#2447).
 function wrap(inner: () => any) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={inner} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  return render(inner);
 }
 
 function shell(page: () => any, section = "Admin") {

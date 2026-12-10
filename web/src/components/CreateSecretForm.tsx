@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import { createIdentity, entityLabel } from "../lib/entities";
 import TreeSelect from "./TreeSelect";
 import LocationSelect from "./LocationSelect";
@@ -8,9 +9,9 @@ import FieldRow from "./FieldRow";
 import { useFormActions } from "../lib/formactions";
 import { Plus } from "./icons";
 import { type TreeNode } from "../lib/treeselect";
-import { type Secret, type OwnerKind, SECRETS_KEY, createSecret } from "../lib/secrets";
-import { SECRET_TYPES_KEY, listSecretTypes } from "../lib/secret_types";
-import { COMPONENTS_KEY, listComponents } from "../lib/components";
+import { type Secret, type OwnerKind, secretsQuery, createSecret } from "../lib/secrets";
+import { secretTypesQuery } from "../lib/secret_types";
+import { componentsQuery } from "../lib/components";
 import { useMe, platformTierGap, platformAuthorityHint } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { bindSelectValue } from "../lib/selectvalue";
@@ -21,10 +22,9 @@ const OWNER_KINDS: OwnerKind[] = ["platform", "location", "component"];
 // fields. Shared by the secrets directory and omnibot's credential field
 // (#1167), which hands omnibot only the new secret's name. Secret fields use a password input; the values are sealed server-side.
 export default function CreateSecretForm(p: { onCreated: (s: Secret) => void; type?: string; label?: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
-  const types = useQuery(() => ({ queryKey: SECRET_TYPES_KEY, queryFn: listSecretTypes }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
+  const types = useRead(secretTypesQuery);
+  const components = useRead(componentsQuery);
 
   // The operator types the label and the cascade name follows it, until they
   // take the name over by hand (createIdentity, the catalog-page affordance).
@@ -94,7 +94,7 @@ export default function CreateSecretForm(p: { onCreated: (s: Secret) => void; ty
         owner: ownerKind() === "platform" ? undefined : owner() || undefined,
         fields: fields(),
       });
-      await qc.invalidateQueries({ queryKey: SECRETS_KEY });
+      await revalidate(secretsQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

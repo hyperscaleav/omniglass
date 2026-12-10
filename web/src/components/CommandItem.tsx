@@ -1,7 +1,7 @@
 import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import InfoTip from "./InfoTip";
@@ -22,8 +22,8 @@ import {
   windowWords,
   type Command,
 } from "../lib/commands";
-import { COMMAND_TYPES_KEY, listCommandTypes } from "../lib/command_types";
-import { componentInstances, componentInstancesKey } from "../lib/component_instances";
+import { commandTypesQuery } from "../lib/command_types";
+import { componentInstancesQuery } from "../lib/component_instances";
 import { rowNoun } from "../lib/instance_groups";
 import { fmtClock, fmtTime, rel } from "../lib/format";
 import Tooltip from "./ui/Tooltip";
@@ -42,15 +42,10 @@ import { withBase } from "../lib/base";
 // as "to" the value it intends (#2915). The catalog and the component's tables
 // are the console's cached reads, so a list of items shares them.
 export default function CommandItem(props: { c: Command; now: number; open: boolean; onToggle: () => void; id?: string; href?: string }): JSX.Element {
-  const types = useQuery(() => ({ queryKey: COMMAND_TYPES_KEY, queryFn: listCommandTypes }));
+  const types = useRead(commandTypesQuery);
   const type = createMemo(() => (types.data ?? []).find((t) => t.name === props.c.command_type));
   const owner = () => props.c.component_id;
-  const tables = useQuery(() => ({
-    queryKey: componentInstancesKey(owner()),
-    queryFn: () => componentInstances(owner()),
-    enabled: !!type()?.instance_param && !!owner(),
-    retry: false,
-  }));
+  const tables = useRead(componentInstancesQuery, () => !!type()?.instance_param && !!owner() && ([owner()] as const), { retry: false });
   const noun = () => {
     const k = (tables.data ?? []).find((x) => x.key === props.c.target);
     return k ? rowNoun(k) : "";

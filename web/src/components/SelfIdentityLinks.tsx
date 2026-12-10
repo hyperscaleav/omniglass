@@ -1,6 +1,6 @@
-import { Show, createSignal, createResource } from "solid-js";
+import { Show, createSignal } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
-import { api } from "../api/client";
+import { useAuthStatus } from "../lib/authStatus";
 import Button from "./Button";
 import IdentityLinksList from "./IdentityLinksList";
 import { useMyIdentityLinks, useUnlinkSelf, startSelfLink, type IdentityLink } from "../lib/identityLinks";
@@ -16,10 +16,8 @@ export default function SelfIdentityLinks() {
   const [params] = useSearchParams();
   const links = useMyIdentityLinks();
   const unlinkSelf = useUnlinkSelf();
-  const [status] = createResource(async () => {
-    const { data } = await api.GET("/auth/status");
-    return (data?.sso_providers ?? []) as string[];
-  });
+  const authStatus = useAuthStatus();
+  const providers = () => (authStatus.data?.sso_providers ?? []) as string[];
   const [password, setPassword] = createSignal("");
   const [pending, setPending] = createSignal<"link" | IdentityLink | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -28,7 +26,7 @@ export default function SelfIdentityLinks() {
   // A refused self-link comes back with a code (?sso_error=), shown as its
   // fixed message.
   const callbackError = () => ssoErrorMessage(params.sso_error);
-  const visible = () => (status() ?? []).length > 0 || (links.data ?? []).length > 0;
+  const visible = () => providers().length > 0 || (links.data ?? []).length > 0;
 
   function ask(what: "link" | IdentityLink) {
     setPending(what);
@@ -61,7 +59,7 @@ export default function SelfIdentityLinks() {
         <div class="card-body gap-3">
           <div class="flex items-center justify-between gap-2">
             <h2 class="card-title text-base">Single sign-on</h2>
-            <Show when={(status() ?? []).length > 0 && pending() === null}>
+            <Show when={providers().length > 0 && pending() === null}>
               <Button intent="action" size="xs" onClick={() => ask("link")}>Link your identity</Button>
             </Show>
           </div>

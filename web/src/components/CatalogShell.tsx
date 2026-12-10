@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, type ParentComponent } from "solid-js";
 import { useLinkState, useLocation } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import { ChevronDown } from "./icons";
 import { useMe, can } from "../lib/auth";
@@ -122,7 +122,7 @@ function Entry(props: { entry: CatalogEntry }) {
 // until it resolves and quiet on failure (never an invented zero; the page
 // itself owns the error surface).
 function EntryCount(props: { entry: CatalogEntry }) {
-  const q = useQuery(() => ({ queryKey: [...props.entry.key!], queryFn: props.entry.list! }));
+  const q = useRead(props.entry.read!);
   return (
     <Show when={q.data}>
       {(rows) => (

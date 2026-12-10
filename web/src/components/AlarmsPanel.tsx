@@ -1,7 +1,8 @@
 import { For, Show, createMemo, createSignal, createUniqueId } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import AlarmInstance from "./AlarmInstance";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import { Siren } from "./icons";
 import AlarmTimeline, { createTimelineToggles } from "./AlarmTimeline";
@@ -9,8 +10,8 @@ import { describeError, rel } from "../lib/format";
 import {
   ALARM_TIMELINE_PREFIX,
   clearAlarm,
-  componentAlarms,
-  componentAlarmsKey,
+  componentAlarmsKeys,
+  componentAlarmsQuery,
   raiseAlarm,
   splitAlarms,
   unacknowledgedCount,
@@ -56,13 +57,7 @@ import Tooltip from "./ui/Tooltip";
 // each level's label and color through SeverityBadge.
 
 export default function AlarmsPanel(props: { component: string; canUpdate: boolean; canAcknowledge?: boolean; canSnooze?: boolean }): JSX.Element {
-  const qc = useQueryClient();
-  const key = () => componentAlarmsKey(props.component);
-  const q = useQuery(() => ({
-    queryKey: key(),
-    queryFn: () => componentAlarms(props.component),
-    refetchOnWindowFocus: false,
-  }));
+  const q = useRead(componentAlarmsQuery, () => [props.component], { refetchOnFocus: false });
 
   const scale = useSeverity();
   const split = createMemo(() => splitAlarms(q.data ?? [], scale().levels));
@@ -89,7 +84,7 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
     try {
       await write();
       // An open timeline shows the write at once (#950).
-      await Promise.all([qc.invalidateQueries({ queryKey: key() }), qc.invalidateQueries({ queryKey: [...ALARM_TIMELINE_PREFIX] })]);
+      await revalidate([...componentAlarmsKeys(props.component), ALARM_TIMELINE_PREFIX]);
       after?.();
     } catch (e) {
       setErr(describeError(e));

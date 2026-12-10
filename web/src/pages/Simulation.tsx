@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import { useSearchParams } from "@solidjs/router";
 import Page from "../components/Page";
 import Button from "../components/Button";
@@ -25,18 +26,16 @@ import { can, useMe } from "../lib/auth";
 import { describeError, fmtCount, rel } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { parseChips, type Chip, type FilterKey } from "../lib/predicate";
-import { COMPONENTS_KEY, listComponents, type Component as FleetComponent } from "../lib/components";
+import { componentsQuery, type Component as FleetComponent } from "../lib/components";
 import LocationSelect from "../components/LocationSelect";
 import Picker, { PICKER_CLASS } from "../components/ui/Picker";
 import {
   BLINK_MS,
   PAGE_POLL_MS,
-  SIMULATION_KEY,
-  SIM_PROFILES_KEY,
+  simulationQuery,
+  simProfilesQuery,
   addSimComponent,
   connectedOutposts,
-  getSimulation,
-  listSimProfiles,
   productGroups,
   risenHits,
   simStatus,
@@ -67,17 +66,8 @@ import { withBase } from "../lib/base";
 // highlight and its focus each time.
 export default function Simulation(): JSX.Element {
   const me = useMe();
-  const sim = useQuery(() => ({
-    queryKey: SIMULATION_KEY,
-    queryFn: getSimulation,
-    refetchInterval: PAGE_POLL_MS,
-    retry: false,
-  }));
-  const components = useQuery(() => ({
-    queryKey: COMPONENTS_KEY,
-    queryFn: listComponents,
-    enabled: can(me.data, "component", "read"),
-  }));
+  const sim = useRead(simulationQuery, undefined, { refetchInterval: PAGE_POLL_MS, retry: false });
+  const components = useRead(componentsQuery, () => can(me.data, "component", "read") && ([] as const));
   const byId = createMemo(() => new Map((components.data ?? []).map((c) => [c.id, c])));
 
   const canAdd = () => can(me.data, "simulation", "update") && can(me.data, "component", "create") && can(me.data, "endpoint", "create");
@@ -535,12 +525,11 @@ function SimRow(props: { id: string; row: SimRowData; component?: FleetComponent
 // endpoint the collector reaches it through; the operator chooses where it is
 // served, what it is, and its name.
 function AddComponentForm(props: { outposts: string[]; close: () => void }) {
-  const qc = useQueryClient();
   const me = useMe();
   // Placing is optional, so a user who cannot read locations adds unplaced components
   // and is never shown (or sent for) a list it would be refused.
   const canReadLocations = () => can(me.data, "location", "read");
-  const profiles = useQuery(() => ({ queryKey: SIM_PROFILES_KEY, queryFn: listSimProfiles }));
+  const profiles = useRead(simProfilesQuery);
   const [draft, setDraft] = createSignal<AddComponentDraft>({ outpost: props.outposts.length === 1 ? props.outposts[0] : "", product: "", name: "", location: "" });
   const [touched, setTouched] = createSignal<Partial<Record<keyof AddComponentDraft, boolean>>>({});
   const [busy, setBusy] = createSignal(false);
@@ -573,10 +562,7 @@ function AddComponentForm(props: { outposts: string[]; close: () => void }) {
     const d = draft();
     try {
       await addSimComponent(d.outpost, { name: d.name.trim(), product: d.product, ...(d.location ? { location: d.location } : {}) });
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: SIMULATION_KEY, exact: true }),
-        qc.invalidateQueries({ queryKey: COMPONENTS_KEY }),
-      ]);
+      await revalidate([simulationQuery.keyFor(), componentsQuery.key]);
       props.close();
     } catch (e) {
       setErr(describeError(e));

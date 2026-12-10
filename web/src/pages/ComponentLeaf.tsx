@@ -1,16 +1,16 @@
 import { For, Show, createEffect, createMemo } from "solid-js";
 import { useLocation, useParams } from "@solidjs/router";
 import { useNavigate } from "../lib/base";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import Page from "../components/Page";
 import BladeStack from "../components/BladeStack";
 import DetailGate from "../components/DetailGate";
 import ComponentDetail from "../components/ComponentDetail";
 import { BladesContext, createBladeController } from "../lib/blades";
 import { fleetRegistry } from "../lib/fleetBlades";
-import { FLEET_VIEW_KEY, fleetView } from "../lib/fleet";
-import { COMPONENTS_KEY, listComponents, type Component as FleetComponent } from "../lib/components";
-import { componentSystemsKey, componentSystems } from "../lib/members";
+import { fleetViewQuery } from "../lib/fleet";
+import { componentsQuery, type Component as FleetComponent } from "../lib/components";
+import { componentSystemsQuery } from "../lib/members";
 import { membershipRows } from "../lib/component_leaf";
 import { entityLabel } from "../lib/entities";
 import { FleetLink } from "../components/EntityLink";
@@ -31,8 +31,8 @@ export default function ComponentLeaf() {
   const id = () => params.id;
   const blades = createBladeController();
 
-  const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
+  const view = useRead(fleetViewQuery);
+  const components = useRead(componentsQuery);
 
   const component = createMemo<FleetComponent | undefined>(() => {
     const all = components.data ?? [];
@@ -56,11 +56,7 @@ export default function ComponentLeaf() {
   );
 
   // The path: the component's location, or its primary system's standing in.
-  const memberships = useQuery(() => ({
-    queryKey: componentSystemsKey(component()?.id ?? id()),
-    queryFn: () => componentSystems(component()?.id ?? id()),
-    enabled: !!component(),
-  }));
+  const memberships = useRead(componentSystemsQuery, () => !!component() && ([component()?.id ?? id()] as const));
   const rows = createMemo(() => (view.data && memberships.data ? membershipRows(memberships.data, view.data) : []));
   const primary = createMemo(() => rows().find((r) => r.primary) ?? rows()[0]);
   const locationId = () => {

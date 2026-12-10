@@ -1,5 +1,4 @@
 import { Show, createMemo } from "solid-js";
-import { useQuery } from "@tanstack/solid-query";
 import { useSearchParams } from "@solidjs/router";
 import { useNavigate } from "../lib/base";
 import Button from "./Button";
@@ -8,7 +7,8 @@ import { EntityCreateForm } from "./EntityForm";
 import { CreateModeChoice, useTemplateChoice } from "./TemplateCreate";
 import SystemFromStandardForm from "./SystemFromStandardForm";
 import { FormActionsContext, createFormActions } from "../lib/formactions";
-import { LOCATIONS_KEY, listLocations } from "../lib/locations";
+import { locationsQuery } from "../lib/locations";
+import { useRead } from "../lib/read";
 import { entityLabel } from "../lib/entities";
 import { pushToast } from "../lib/toast";
 
@@ -34,7 +34,7 @@ export default function CreatePage(props: { kind: "location" | "system" | "compo
   const under = () => (Array.isArray(params.under) ? params.under[0] : params.under) || undefined;
   // Back goes to the place the operator pressed + on, and says so; with no
   // place named it is the outline, which lists everything.
-  const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations, enabled: !!under() }));
+  const locations = useRead(locationsQuery, () => !!under() && ([] as const));
   const origin = createMemo(() => {
     const id = under();
     const place = id ? (locations.data ?? []).find((l) => l.id === id || l.name === id) : undefined;
