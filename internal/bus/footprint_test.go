@@ -382,8 +382,17 @@ func TestIngestFootprint(t *testing.T) {
 // The run in #3382 did, and its window put rows in two day partitions. The
 // window must still sit in one.
 func TestIngestFootprintJustBeforeMidnight(t *testing.T) {
-	now := time.Now().UTC().Truncate(24 * time.Hour).Add(time.Hour - 32*time.Second)
-	measureIngestFootprint(t, now)
+	midnight := time.Now().UTC().Truncate(24 * time.Hour)
+	// The window starts at that midnight (footprintStart), and a sample more
+	// than 23 hours old makes the landing check it against its series' window,
+	// two more statements a batch (tooOldSlack, #3490). That is a late-data
+	// path, not the on-time one this test counts. In the day's last hour the
+	// midnight is that old, so the test has nothing to measure; the pure
+	// TestFootprintStartStaysInOneDay still holds the edge then.
+	if age := time.Since(midnight); age > 22*time.Hour {
+		t.Skipf("the day's midnight is %s old, so its samples would take the late-data path; the edge is held by TestFootprintStartStaysInOneDay", age.Round(time.Minute))
+	}
+	measureIngestFootprint(t, midnight.Add(time.Hour-32*time.Second))
 }
 
 // TestCheckPageDensity holds the page check to its promise without a database:
