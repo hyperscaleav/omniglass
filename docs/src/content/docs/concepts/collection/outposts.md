@@ -284,7 +284,7 @@ outpost behind NAT cannot, so a webhook endpoint takes no outpost and its URL is
 
 The **server collects by default** ([ADR-3513](/developer/architecture/decisions/adr-3513/)). An
 endpoint with no outpost is collected by the server, and an endpoint can be pinned to the server
-(`server: true` on create or update; `server: false` clears the pin). The server is a placement, not an
+(`pinned_to_server: true` on create or update; `false` clears the pin). The server is a placement, not an
 outpost. It runs the same engine in its own process as one hidden, built-in outpost, because the
 engine and the telemetry tables key on an outpost identity. That row is never listed or read through
 the API, CLI, MCP or console, is never offered in a picker, and cannot be enrolled, updated or

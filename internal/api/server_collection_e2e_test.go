@@ -67,7 +67,7 @@ func TestServerCollectionOverHTTP(t *testing.T) {
 	}
 	params := map[string]any{"target": "203.0.113.5:22"}
 	unplaced := read(c.do(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "tcp", "component": "sc-a", "params": params}, http.StatusCreated))
-	pinned := read(c.do(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "tcp", "component": "sc-b", "params": params, "server": true}, http.StatusCreated))
+	pinned := read(c.do(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "tcp", "component": "sc-b", "params": params, "pinned_to_server": true}, http.StatusCreated))
 	placed := read(c.do(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "tcp", "component": "sc-c", "params": params, "outpost": "edge-a"}, http.StatusCreated))
 
 	if unplaced.CollectedBy != "server" || unplaced.Outpost != nil || unplaced.PinnedToServer {
@@ -81,11 +81,11 @@ func TestServerCollectionOverHTTP(t *testing.T) {
 	}
 	// An outpost and a pin together, and a pin on an outpost named for the
 	// server's own, are refused.
-	c.do(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "tcp", "component": "sc-a", "params": params, "server": true, "outpost": "edge-a"}, http.StatusUnprocessableEntity)
+	c.do(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "tcp", "component": "sc-a", "params": params, "pinned_to_server": true, "outpost": "edge-a"}, http.StatusUnprocessableEntity)
 	c.do(ownerTok, http.MethodPatch, "/endpoints/"+unplaced.ID, map[string]any{"outpost": "_server"}, http.StatusUnprocessableEntity)
 
 	// The pin can be moved and cleared through the update.
-	cleared := read(c.do(ownerTok, http.MethodPatch, "/endpoints/"+pinned.ID, map[string]any{"server": false}, http.StatusOK))
+	cleared := read(c.do(ownerTok, http.MethodPatch, "/endpoints/"+pinned.ID, map[string]any{"pinned_to_server": false}, http.StatusOK))
 	if cleared.PinnedToServer || cleared.CollectedBy != "server" {
 		t.Fatalf("pin cleared = %+v, want unplaced and still the server's", cleared)
 	}

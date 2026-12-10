@@ -151,7 +151,7 @@ type createEndpointInput struct {
 		Label     string          `json:"label,omitempty" maxLength:"200" doc:"What an operator reads in lists (Control processor). Settable here because the name is derived from the transport, so it says how the device is reached and never what the connection is for"`
 		Component *string         `json:"component,omitempty" doc:"Owning component, by name or id; omit for a server-hosted endpoint (needs an all-scoped grant)"`
 		Outpost   *string         `json:"outpost,omitempty" doc:"Outpost placement, by name or id. Omit it to leave the endpoint to the server, which collects any endpoint no outpost holds"`
-		Server    bool            `json:"server,omitempty" doc:"Pin the endpoint to the server: it is collected there on purpose, whatever is placed later. Not with outpost, and not on a webhook"`
+		Server    bool            `json:"pinned_to_server,omitempty" doc:"Pin the endpoint to the server: it is collected there on purpose, whatever is placed later. Not with outpost, and not on a webhook"`
 		Params    json.RawMessage `json:"params,omitempty" doc:"Address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss); an attach derives them from the inputs instead"`
 		Driver    *string         `json:"driver,omitempty" doc:"Attach this driver (by name or id): the spec derives the transport and params, and the endpoint's tasks derive from the spec's functions"`
 		Inputs    inputScalars    `json:"inputs,omitempty" doc:"The inputs the driver's spec declares (host, port, credentials as secret reference names); required ones must be supplied, defaults fill the rest"`
@@ -163,7 +163,7 @@ type updateEndpointInput struct {
 	Endpoint string `path:"endpoint" doc:"The endpoint, as <component>/<endpoint name> (the component by name, dotted address or uuid) or by its uuid. The slash is percent-encoded in a URL, as the CLI does" example:"boi.17c.415a.$comp.display-1/https"`
 	Body     struct {
 		Outpost   *string         `json:"outpost,omitempty" doc:"Reassign the outpost placement, by name or id"`
-		Server    *bool           `json:"server,omitempty" doc:"true pins the endpoint to the server; false takes the pin off, leaving the endpoint with no outpost. Not true together with outpost"`
+		Server    *bool           `json:"pinned_to_server,omitempty" doc:"true pins the endpoint to the server; false takes the pin off, leaving the endpoint with no outpost. Not true together with outpost"`
 		Label     *string         `json:"label,omitempty" maxLength:"200" doc:"A new label; an empty string clears it, and the surface falls back to the derived name. Omit to leave it alone"`
 		Params    json.RawMessage `json:"params,omitempty" doc:"Replace the address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss). On a driver-attached endpoint only the timeout is set here: its address derives from its host and port inputs"`
 		Inputs    inputScalars    `json:"inputs,omitempty" doc:"A driver-attached endpoint's inputs, edited in place (#1061): the host, the port, an attached secret's reference name, any input the driver declares. Merged over the stored inputs and validated against the driver; a value it refuses is a 400 naming the input. Changing where a credential is sent needs the caller to hold secret:bind on it, a 403 naming secret:bind without it"`

@@ -30,7 +30,7 @@ Creates an endpoint owned by a component (or a server-hosted one, which needs an
 | `--out-of-band` | bool | `false` | Mark the endpoint a management path (a BMC, a management port) that answers through a reboot of its device, so a reboot's hold leaves its gate open |
 | `--outpost` | string | (none) | Outpost placement, by name or id. Omit it to leave the endpoint to the server, which collects any endpoint no outpost holds |
 | `--params` | string | (none) | Address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss); an attach derives them from the inputs instead |
-| `--server` | bool | `false` | Pin the endpoint to the server: it is collected there on purpose, whatever is placed later. Not with outpost, and not on a webhook |
+| `--pinned-to-server` | bool | `false` | Pin the endpoint to the server: it is collected there on purpose, whatever is placed later. Not with outpost, and not on a webhook |
 | `--transport` | string | (none) | A transport name from the built-in transports (GET /transports); the endpoint is named by it, unique within the component. Exactly one of transport (a bare probe endpoint) or driver (an attach) is set |
 
 Example:
@@ -180,7 +180,7 @@ Arguments:
 | `--out-of-band` | bool | `false` | Mark the endpoint a management path that answers through a reboot of its device (true), or an ordinary one (false). Omit to leave it alone |
 | `--outpost` | string | (none) | Reassign the outpost placement, by name or id |
 | `--params` | string | (none) | Replace the address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss). On a driver-attached endpoint only the timeout is set here: its address derives from its host and port inputs |
-| `--server` | bool | `false` | true pins the endpoint to the server; false takes the pin off, leaving the endpoint with no outpost. Not true together with outpost |
+| `--pinned-to-server` | bool | `false` | true pins the endpoint to the server; false takes the pin off, leaving the endpoint with no outpost. Not true together with outpost |
 | `--transport` | string | (none) | The transport: a driver-attached endpoint takes only one its driver speaks |
 
 Example:

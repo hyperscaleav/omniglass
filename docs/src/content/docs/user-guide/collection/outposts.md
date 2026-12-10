@@ -77,7 +77,7 @@ omniglass component reachability list <component>
 ```
 
 Until step 3, the server probes the endpoint. To pin it there on purpose, run
-`omniglass endpoint update <endpoint> --server`; `--server=false` clears the pin. If you turn
+`omniglass endpoint update <endpoint> --pinned-to-server`; `--pinned-to-server=false` clears the pin. If you turn
 `collection.server_enabled` off, an endpoint with no outpost reads `"reachability": null` and
 `"pending": "no-outpost"`: nothing is assigned to probe it. Before the first probe lands, an endpoint
 reads `"pending": "awaiting-probe"`, and the field is gone once a reachability exists. The console's Endpoints panel says

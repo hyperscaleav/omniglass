@@ -3644,7 +3644,7 @@ export type CreateEndpointInputBody = {
   /** Address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss); an attach derives them from the inputs instead */
   params?: unknown;
   /** Pin the endpoint to the server: it is collected there on purpose, whatever is placed later. Not with outpost, and not on a webhook */
-  server?: boolean;
+  pinned_to_server?: boolean;
   /** A transport name from the built-in transports (GET /transports); the endpoint is named by it, unique within the component. Exactly one of transport (a bare probe endpoint) or driver (an attach) is set */
   transport?: string;
 };
@@ -11525,7 +11525,7 @@ export type UpdateEndpointInputBody = {
   /** Replace the address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss). On a driver-attached endpoint only the timeout is set here: its address derives from its host and port inputs */
   params?: unknown;
   /** true pins the endpoint to the server; false takes the pin off, leaving the endpoint with no outpost. Not true together with outpost */
-  server?: boolean;
+  pinned_to_server?: boolean;
   /** The transport: a driver-attached endpoint takes only one its driver speaks */
   transport?: string;
 };

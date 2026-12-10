@@ -178,9 +178,9 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
     // unchanged: the API has no clear-placement, so an empty outpost would FK-fault (422).
     const patch: UpdateEndpoint = {};
     if (outpost() === SERVER_PIN) {
-      if (!iface.pinned_to_server) patch.server = true;
+      if (!iface.pinned_to_server) patch.pinned_to_server = true;
     } else if (outpost() && outpost() !== (iface.outpost ?? "")) patch.outpost = outpost();
-    else if (!outpost() && iface.pinned_to_server) patch.server = false;
+    else if (!outpost() && iface.pinned_to_server) patch.pinned_to_server = false;
     // A driver-attached endpoint's target derives from its host and port
     // inputs (edited below, #1061), so a raw target patch is a bare probe
     // endpoint's alone.
@@ -394,14 +394,14 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
               label: label().trim() || undefined,
               component: component() || undefined,
               outpost: outpost() && outpost() !== SERVER_PIN ? outpost() : undefined,
-              server: outpost() === SERVER_PIN ? true : undefined,
+              pinned_to_server: outpost() === SERVER_PIN ? true : undefined,
             }
           : {
               transport: type(),
               label: label().trim() || undefined,
               component: component() || undefined,
               outpost: outpost() && outpost() !== SERVER_PIN ? outpost() : undefined,
-              server: outpost() === SERVER_PIN ? true : undefined,
+              pinned_to_server: outpost() === SERVER_PIN ? true : undefined,
               params: target().trim() ? { target: target().trim() } : undefined,
             },
       );

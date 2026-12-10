@@ -87,7 +87,7 @@ export type CreateEndpoint = {
   component?: string;
   outpost?: string;
   // Pin the endpoint to the server (#3513); not with an outpost.
-  server?: boolean;
+  pinned_to_server?: boolean;
   params?: EndpointParams;
   // Attach: the driver (by name) whose spec derives the transport, params, and
   // tasks, and the inputs its spec declares.
@@ -105,7 +105,7 @@ export async function createEndpoint(body: CreateEndpoint): Promise<Endpoint> {
 // transport, and owning component are set at creation). An empty label clears it;
 // omitting it leaves it alone. Addressed by the surrogate id.
 // A driver-attached endpoint also takes its inputs in place (#1061).
-export type UpdateEndpoint = { outpost?: string; server?: boolean; params?: EndpointParams; label?: string; inputs?: Record<string, string> };
+export type UpdateEndpoint = { outpost?: string; pinned_to_server?: boolean; params?: EndpointParams; label?: string; inputs?: Record<string, string> };
 
 export async function updateEndpoint(id: string, body: UpdateEndpoint): Promise<Endpoint> {
   const { data, error } = await api.PATCH("/endpoints/{endpoint}", { params: { path: { endpoint: id } }, body });
