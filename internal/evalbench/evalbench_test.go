@@ -70,11 +70,26 @@ func streamHash(cfg StreamConfig, secs int) string {
 	units, n := testFleet()
 	s := NewStream(cfg, units, n)
 	h := sha256.New()
-	fmt.Fprint(h, s.Prime())
+	fmt.Fprint(h, hashed(s.Prime()))
 	for sec := range secs {
-		fmt.Fprint(h, sec, s.Step(sec))
+		fmt.Fprint(h, sec, hashed(s.Step(sec)))
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// hashed is samples as the pinned hashes print them: the fields a sample
+// had before a churn was marked on it (#3454), which a stream with no churn
+// never sets.
+func hashed(samples []Sample) any {
+	type sample struct {
+		Series, Unit, Level int
+		Changed             bool
+	}
+	out := make([]sample, len(samples))
+	for i, s := range samples {
+		out[i] = sample{s.Series, s.Unit, s.Level, s.Changed}
+	}
+	return out
 }
 
 func TestStreamIsDeterministicBySeed(t *testing.T) {
@@ -207,7 +222,7 @@ func TestOutcomesAwaitAndTimeWhatAChangeSets(t *testing.T) {
 		Firing: []firingExpect{{Kind: storage.EvalComponentEvent, Rule: "r", Owner: "c", Want: []int{0, 1}}},
 		Calc:   []calcExpect{{Kind: storage.EvalComponentCalc, Rule: "peak", Owner: "c", Series: 0}}}
 	commit := time.Unix(100, 0)
-	es := expectationsOf(f, u, 1, commit)
+	es := expectationsOf(f, u, 1, false, commit)
 	if len(es) != 2 || !es[0].wantFiring || es[1].wantValue != 0.99 {
 		t.Fatalf("expectations = %+v, want a firing and the value 0.99", es)
 	}

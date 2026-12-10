@@ -409,6 +409,9 @@ func TestProbeAndPlatformRulesFireAndClear(t *testing.T) {
 	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.PrimaryDSN = 20, 90, 30, db.dsn
 	cfg.SweepEvery, cfg.sustainCap = 1, 2*time.Second
 	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	// The window dial brings the bench's windowed rules, which the digest
+	// leaves out (checkDigestRows).
+	cfg.Load.WindowShare = 0.5
 	cfg.Candidates = storage.EvaluatorNames()[:1]
 	cfg.Now, cfg.Log = time.Now(), testLog{t}
 	rep, err := Run(ctx, cfg)

@@ -109,9 +109,6 @@ func prepare(ctx context.Context, dsn string, systems int, fleet fleetOf) (Fleet
 		return FleetSeed{}, err
 	}
 	if have >= systems {
-		if err := seedWindowCalcRules(ctx, gw, dsn); err != nil {
-			return FleetSeed{}, err
-		}
 		if err := seedProbeLane(ctx, gw, dsn); err != nil {
 			return FleetSeed{}, err
 		}
@@ -144,9 +141,6 @@ func prepare(ctx context.Context, dsn string, systems int, fleet fleetOf) (Fleet
 		have += n
 	}
 	if err := seedBenchCalcRules(ctx, gw, dsn); err != nil {
-		return FleetSeed{}, err
-	}
-	if err := seedWindowCalcRules(ctx, gw, dsn); err != nil {
 		return FleetSeed{}, err
 	}
 	if err := seedProbeLane(ctx, gw, dsn); err != nil {
@@ -400,7 +394,10 @@ func seedComponentCalc(ctx context.Context, gw *storage.PG, k keyProducts, name,
 // windowCalcPrefix names the component calc rules that read a window, which
 // the bench adds so the cost of an evaluation can be told by window class
 // (#3353). Their outputs are not scripted: discovery (benchCalcPrefix) does
-// not take them, so they are evaluated and costed, not asserted.
+// not take them, so they are evaluated and costed, not asserted. No fleet
+// holds them: they are the window dial's (#3454), seeded with its rules into
+// a profile's copy of the fleet (seedProfile), so a run that does not ask for
+// windowed rules evaluates none the bench made up.
 const windowCalcPrefix = "winbench-"
 
 // windowCalcKeys is how many metric keys get a windowed rule of each class.

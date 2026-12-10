@@ -3,6 +3,7 @@ package evalbench
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 )
 
 // The sample stream (pure): the fleet's units sampled at the production
@@ -47,6 +48,10 @@ type Sample struct {
 	Unit    int
 	Level   int
 	Changed bool
+	// Churn is set when the unit's last change was a churn (a new healthy
+	// value at its product's rate, #3454), not a scripted fault, recovery
+	// or calc move: no rule's firing is awaited on it.
+	Churn bool
 }
 
 // Stream is the stream over one fleet.
@@ -58,6 +63,8 @@ type Stream struct {
 	until []int // a faulted unit's recovery second, -1 for none
 	next  []int // the first second a unit may change again
 	last  []int // each series' last emitted level, -1 for none
+	// churned marks the units whose last change was a churn.
+	churned []bool
 	// burst marks the units the burst faulted this step, so their samples are
 	// emitted off their phase second.
 	burst map[int]bool
@@ -67,7 +74,8 @@ type Stream struct {
 // series) at every unit's level 0.
 func NewStream(cfg StreamConfig, units []Unit, nSeries int) *Stream {
 	s := &Stream{cfg: cfg, units: units, rng: rand.New(rand.NewPCG(cfg.Seed, cfg.Seed^0x9e3779b97f4a7c15)),
-		level: make([]int, len(units)), until: make([]int, len(units)), next: make([]int, len(units)), last: make([]int, nSeries)}
+		level: make([]int, len(units)), until: make([]int, len(units)), next: make([]int, len(units)), last: make([]int, nSeries),
+		churned: make([]bool, len(units))}
 	for i := range s.until {
 		s.until[i] = -1
 	}
@@ -90,40 +98,84 @@ func (s *Stream) Prime() []Sample {
 // Step moves the script to second sec and returns the samples due then, in
 // unit order, a unit's series together.
 func (s *Stream) Step(sec int) []Sample {
-	cadence := max(1, s.cfg.Cadence)
 	for ui, u := range s.units {
 		if u.Levels < 2 {
 			continue
 		}
+		every := s.every(u)
 		// One draw per second, used only on the unit's phase second: a draw
-		// there moves it once in ChangeEvery seconds on average.
-		draw := s.rng.IntN(max(1, s.cfg.ChangeEvery/cadence))
-		if ui%cadence != sec%cadence {
+		// there moves it once in ChangeEvery seconds on average. A unit that
+		// churns draws its churn too, every second.
+		draw := s.rng.IntN(max(1, s.cfg.ChangeEvery/every))
+		churn := u.Churn > 0 && s.rng.Float64() < u.Churn
+		if s.phase(ui, u)%every != sec%every {
 			continue
 		}
 		switch {
+		case u.Kind == unitFiller:
+			if churn {
+				s.churn(ui, u)
+			}
+		case u.Kind == unitSystemCalc && u.Churn > 0:
+			// A calc member at its product's rate moves on its churn alone,
+			// with no hold: an outcome a later move overtakes is superseded.
+			if churn {
+				s.level[ui], s.churned[ui] = (s.level[ui]+1)%u.Levels, true
+			}
 		case u.Kind != unitSystemCalc && s.level[ui] == 1:
 			if sec >= s.until[ui] {
-				s.level[ui], s.until[ui], s.next[ui] = 0, -1, sec+s.cfg.FaultHold
+				s.level[ui], s.until[ui], s.next[ui], s.churned[ui] = 0, -1, sec+s.cfg.FaultHold, false
 			}
-		case sec < s.next[ui] || draw != 0:
-		default:
+		case sec < s.next[ui]:
+		case draw == 0:
 			s.move(ui, u, sec)
+		case churn:
+			s.churn(ui, u)
 		}
 	}
 	s.burst = s.burstAt(sec)
 	var out []Sample
 	for ui, u := range s.units {
-		if ui%cadence == sec%cadence || s.burst[ui] {
+		if every := s.every(u); s.phase(ui, u)%every == sec%every || s.burst[ui] {
 			out = s.emit(out, ui, u)
 		}
 	}
 	return out
 }
 
+// every is unit u's seconds between samples: its own (its product's poll,
+// on a standard run) or the stream's cadence.
+func (s *Stream) every(u Unit) int {
+	if u.Every > 0 {
+		return u.Every
+	}
+	return max(1, s.cfg.Cadence)
+}
+
+// phase is the second, modulo its every, unit ui is sampled on: its own
+// (on a standard run, its component's, so a device's keys land together as
+// one poll lands them) or its place in the fleet.
+func (s *Stream) phase(ui int, u Unit) int {
+	if u.Every > 0 {
+		return u.Phase
+	}
+	return ui
+}
+
+// churn moves unit ui to the next of its healthy levels (#3454): a new value
+// that fires no rule, at its product's rate.
+func (s *Stream) churn(ui int, u Unit) {
+	if len(u.Healthy) < 2 {
+		return
+	}
+	i := slices.Index(u.Healthy, s.level[ui])
+	s.level[ui], s.churned[ui] = u.Healthy[(i+1)%len(u.Healthy)], true
+}
+
 // move is one scripted change of unit ui at sec: a calc unit to its next
 // level, held FaultHold; any other unit faulted until FaultHold from now.
 func (s *Stream) move(ui int, u Unit, sec int) {
+	s.churned[ui] = false
 	if u.Kind == unitSystemCalc {
 		s.level[ui], s.next[ui] = (s.level[ui]+1)%u.Levels, sec+s.cfg.FaultHold
 		return
@@ -145,10 +197,10 @@ func (s *Stream) burstAt(sec int) map[int]bool {
 		if len(hit) >= n {
 			break
 		}
-		if !faultable(u) || s.level[ui] != 0 || sec < s.next[ui] {
+		if !faultable(u) || s.level[ui] == 1 || sec < s.next[ui] {
 			continue
 		}
-		s.level[ui], s.until[ui], s.next[ui] = 1, sec+s.cfg.FaultHold, sec+s.cfg.FaultHold
+		s.level[ui], s.until[ui], s.next[ui], s.churned[ui] = 1, sec+s.cfg.FaultHold, sec+s.cfg.FaultHold, false
 		hit[ui] = true
 	}
 	return hit
@@ -156,7 +208,7 @@ func (s *Stream) burstAt(sec int) map[int]bool {
 
 // faultable is whether the script can fault unit u: an event unit of two
 // levels or more.
-func faultable(u Unit) bool { return u.Kind != unitSystemCalc && u.Levels >= 2 }
+func faultable(u Unit) bool { return u.Kind != unitSystemCalc && u.Kind != unitFiller && u.Levels >= 2 }
 
 // bursts is whether the stream scripts a burst.
 func (c StreamConfig) bursts() bool { return c.BurstUnits > 0 || c.BurstShare > 0 }
@@ -203,7 +255,7 @@ func (s *Stream) Level(unit int) int { return s.level[unit] }
 func (s *Stream) emit(out []Sample, ui int, u Unit) []Sample {
 	for _, si := range u.Series {
 		lvl := s.level[ui]
-		out = append(out, Sample{Series: si, Unit: ui, Level: lvl, Changed: s.last[si] != lvl})
+		out = append(out, Sample{Series: si, Unit: ui, Level: lvl, Changed: s.last[si] != lvl, Churn: s.churned[ui]})
 		s.last[si] = lvl
 	}
 	return out

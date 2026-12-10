@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/statebench"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -82,6 +83,10 @@ type Settings struct {
 	// Standard is the one standard every system of the fleet was made of,
 	// empty for the scenario's mix (#3391).
 	Standard string `json:"standard,omitempty"`
+	// Estimate is the standard's estimated work a second per system
+	// (capacity.EstimateStandard), the figures each candidate's PerSystem is
+	// read beside (#3454); nil on a run of a scenario's mix.
+	Estimate *capacity.SystemLoad `json:"standard_estimate,omitempty"`
 	// Load is the run's load profile (#3391), every dial, on every run.
 	Load      LoadProfile `json:"load_profile"`
 	Replicas  int         `json:"replicas"`
@@ -147,11 +152,14 @@ type Candidate struct {
 	EventLinesPerS  float64 `json:"event_lines_per_s,omitempty"`
 	WindowEvalsPerS float64 `json:"window_evaluations_per_s"`
 	// Burst is a scripted burst as the outcomes saw it, on a run with one.
-	Burst       *BurstFigures `json:"burst,omitempty"`
-	EvalsPerS   float64       `json:"evaluations_per_s"`
-	Ingest      Latency       `json:"ingest_latency"`
-	CalcTickLag Latency       `json:"calc_tick_lag"`
-	SweepLag    Latency       `json:"sweep_lag"`
+	Burst     *BurstFigures `json:"burst,omitempty"`
+	EvalsPerS float64       `json:"evaluations_per_s"`
+	// PerSystem is the run's work a second per system, by the kinds a
+	// standard's estimate counts (#3454).
+	PerSystem   *SystemRates `json:"per_system,omitempty"`
+	Ingest      Latency      `json:"ingest_latency"`
+	CalcTickLag Latency      `json:"calc_tick_lag"`
+	SweepLag    Latency      `json:"sweep_lag"`
 	// SteadySweepLag is the sweeps outside a scripted burst (from its start
 	// until its queue drained), and SweepBurst the burst's own; both nil
 	// with no burst. The capacity verdict reads the steady state.

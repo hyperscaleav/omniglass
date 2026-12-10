@@ -210,10 +210,10 @@ func (o *outcomes) observe(ctx context.Context, conn *pgx.Conn, phaseEnd time.Ti
 }
 
 // expectationsOf are the outcomes a unit's change at level awaits.
-func expectationsOf(f *Fleet, u Unit, level int, committed time.Time) []expectation {
+func expectationsOf(f *Fleet, u Unit, level int, churn bool, committed time.Time) []expectation {
 	var out []expectation
 	for _, fe := range u.Firing {
-		if level >= len(fe.Want) || fe.Want[level] < 0 {
+		if churn || level >= len(fe.Want) || fe.Want[level] < 0 {
 			continue
 		}
 		out = append(out, expectation{kind: fe.Kind, rule: fe.Rule, owner: fe.Owner, wantFiring: fe.Want[level] == 1, committed: committed})

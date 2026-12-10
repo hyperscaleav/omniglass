@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -65,6 +66,9 @@ type loop struct {
 	res        *meter
 	// burstChanges are the samples that changed in the burst's second.
 	burstChanges int
+	// platformSamples and platformChanges are the samples, and those that
+	// changed, of the platform's own keys: no system's work (#3454).
+	platformSamples, platformChanges int64
 	// act is the action rules' state (#3354); nil with actions off.
 	act *actionRun
 	// enqueued is the samples handed to the landing slots, and probes the
@@ -96,7 +100,7 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 		return Candidate{}, 0, err
 	}
 	defer closeAct()
-	reps, closeReps, err := openReplicas(ctx, cfg, dsn, name, fleet.RuleClasses)
+	reps, closeReps, err := openReplicas(ctx, cfg, dsn, name, fleet.RuleClasses, fleet.apart())
 	if err != nil {
 		return Candidate{}, 0, err
 	}
@@ -541,10 +545,12 @@ func (l *loop) prime(ctx context.Context, samples []Sample) error {
 			return err
 		}
 	}
-	for _, b := range batches(samples, l.cfg.BatchRows) {
-		l.batch++
-		if _, err := l.ev.Land(ctx, l.ingestBatch(fmt.Sprintf("evalbench:prime:%d", l.batch), now, b)); err != nil {
-			return fmt.Errorf("prime: %w", err)
+	for _, g := range primeGroups(samples, l.primeSpan()) {
+		for _, b := range batches(g.samples, l.cfg.BatchRows) {
+			l.batch++
+			if _, err := l.ev.Land(ctx, l.ingestBatch(fmt.Sprintf("evalbench:prime:%d", l.batch), now.Add(-time.Duration(g.age)*time.Second), b)); err != nil {
+				return fmt.Errorf("prime: %w", err)
+			}
 		}
 	}
 	for range 1000 {
@@ -557,6 +563,63 @@ func (l *loop) prime(ctx context.Context, samples []Sample) error {
 		}
 	}
 	return l.ev.Sweep(ctx, now)
+}
+
+// primeSpan is the seconds the prime's samples are spread back over: a
+// windowed rule's window (shareWindow) when the run seeds any (#3454), else
+// none. A window comes due when its oldest sample leaves it, so a fleet
+// primed in one second would have every windowed rule fall due in one
+// second a window later, a burst no install sees.
+func (l *loop) primeSpan() int {
+	if l.cfg.Load.WindowShare > 0 {
+		return int(shareWindow / time.Second)
+	}
+	return 0
+}
+
+// primeGroup is the prime's samples landed at one age, in seconds before
+// the prime.
+type primeGroup struct {
+	age     int
+	samples []Sample
+}
+
+// primeGroups spreads samples over span seconds by their series (primeAge),
+// oldest first, each group in the samples' order; a span under 2 is one
+// group at age 0.
+func primeGroups(samples []Sample, span int) []primeGroup {
+	if span < 2 {
+		return []primeGroup{{0, samples}}
+	}
+	by := map[int][]Sample{}
+	for _, s := range samples {
+		a := primeAge(s.Series, span)
+		by[a] = append(by[a], s)
+	}
+	out := make([]primeGroup, 0, len(by))
+	for a, ss := range by {
+		out = append(out, primeGroup{a, ss})
+	}
+	slices.SortFunc(out, func(x, y primeGroup) int { return y.age - x.age })
+	return out
+}
+
+// primeAge is how many seconds before the prime series s's first sample
+// lands: a stride through the span that is prime to it, so consecutive
+// series fall far apart and every second of the span holds about as many.
+func primeAge(series, span int) int {
+	stride := 61
+	for gcd(stride, span) != 1 {
+		stride++
+	}
+	return series * stride % span
+}
+
+func gcd(a, b int) int {
+	for b != 0 {
+		a, b = b, a%b
+	}
+	return a
 }
 
 // land lands one second's samples in batches on the first replica, each
@@ -593,25 +656,32 @@ func (l *loop) landOne(ctx context.Context, r int, obs *pgx.Conn, sec int, now t
 	l.c.Samples += int64(len(b))
 	l.c.Refused += len(res.Refused)
 	l.mu.Unlock()
-	changed := map[int]int{}
+	changed := map[int]Sample{}
 	for _, s := range b {
 		if s.Changed {
-			changed[s.Unit] = s.Level
+			changed[s.Unit] = s
 		}
 	}
 	burst := l.cfg.Stream.bursts() && sec == l.cfg.Stream.BurstAt
 	l.mu.Lock()
 	for _, s := range b {
+		platform := l.fleet.Series[s.Series].Writer == WriterPlatform
+		if platform {
+			l.platformSamples++
+		}
 		if s.Changed {
 			l.c.Changes++
+			if platform {
+				l.platformChanges++
+			}
 			if burst {
 				l.burstChanges++
 			}
 		}
 	}
 	l.mu.Unlock()
-	for u, lvl := range changed {
-		for _, e := range expectationsOf(l.fleet, l.fleet.Units[u], lvl, end) {
+	for u, s := range changed {
+		for _, e := range expectationsOf(l.fleet, l.fleet.Units[u], s.Level, s.Churn, end) {
 			e.burst = burst
 			l.out.expect(e)
 		}
@@ -811,8 +881,10 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 	}
 	c.Costs = costsOf(&all, runT)
 	var classes [nKinds][nClasses]classTotals
+	var apart [nApart][nKinds][nClasses]int64
 	for _, rp := range l.reps {
 		rp.led.addClassTotals(&classes)
+		rp.led.addApartTotals(&apart)
 	}
 	c.WindowCosts = windowCosts(c.Costs, classes)
 	var windowed int64
@@ -865,6 +937,8 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 		c.Phases = append(c.Phases, pc)
 	}
 	c.EvalsPerS = rate(evals, wall)
+	c.PerSystem = perSystem(runCounts{c: c, classes: classes, apart: apart, platformSamples: l.platformSamples, platformChanges: l.platformChanges},
+		l.cfg.SimSeconds, l.cfg.Systems)
 	c.Own = ownFigures(statsOf(l.reps), l.primed, c.Batches)
 	if c.Digest, err = readDigest(ctx, l.obs); err != nil {
 		return err
@@ -1032,7 +1106,7 @@ type replica struct {
 // every evaluation key, or cfg.Replicas holding disjoint keys by a static hash
 // of each key (storage.HashEvalKey), each on a pool of its own. The placement
 // leader that would hand keys out (#3269) is not built.
-func openReplicas(ctx context.Context, cfg Config, dsn, name string, classes map[string]string) ([]replica, func(), error) {
+func openReplicas(ctx context.Context, cfg Config, dsn, name string, classes map[string]string, apart map[string]int) ([]replica, func(), error) {
 	n := max(1, cfg.Replicas)
 	var keys []storage.EvalKey
 	if n > 1 {
@@ -1056,7 +1130,7 @@ func openReplicas(ctx context.Context, cfg Config, dsn, name string, classes map
 		}
 	}
 	for i := range n {
-		led := &ledger{classes: classes}
+		led := &ledger{classes: classes, apart: apart}
 		opts := []storage.Option{secretOption(), storage.WithQueryTracer(led)}
 		held := 0
 		if n > 1 {

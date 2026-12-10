@@ -41,6 +41,16 @@ func TestEstimateStandardCountsEachKindOfWork(t *testing.T) {
 			t.Errorf("%s: %v, want %v", k, got.rate(k), want.rate(k))
 		}
 	}
+	// The engine marks a system once for a change of any key its event rules
+	// read, then evaluates every one of them (#3454): two rules reading the
+	// display's power and count cost two evaluations on each mark, and a slot's
+	// keys polled together mark it at the rate of its fastest-changing key.
+	two := twoSlotStandard()
+	two.Slots[0].Product.Keys[1].ChangesPerS = 1.0 / 120
+	two.Rules = append(two.Rules, SystemRule{Name: "too-hot", Reads: []SlotRead{{"display", "temperature"}, {"bar", "count"}}})
+	if g, w := EstimateStandard(two).EventRuleEvalsPerS, 1.0/60+2*(1.0/60+0.05); !near(g, w) {
+		t.Errorf("two system rules: %v event rule evaluations a second, want %v", g, w)
+	}
 	// A rule on a key no product reports, or a slot left empty, costs nothing.
 	s := twoSlotStandard()
 	s.Slots[0].Rules = append(s.Slots[0].Rules, KeyRule{Key: "absent"})

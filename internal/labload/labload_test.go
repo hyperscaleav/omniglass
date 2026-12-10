@@ -10,7 +10,10 @@ import (
 
 // Every standard of the scenario has a shape, and the reference standards
 // span the sizes: each fills at least as many slots and makes more samples
-// and at least as many rule evaluations as the one before it. A standard
+// than the one before it. Its rule evaluations follow the rules it binds,
+// not its size: the engine evaluates every system event rule of a system on
+// each mark (#3454), so a classroom with two projection rules can make more
+// than a larger room with fewer. A standard
 // whose products report no key a room calc rule reads (a sign, a flat-panel
 // classroom) makes no calc evaluation.
 func TestReferenceStandardsSpanTheSizes(t *testing.T) {
@@ -33,7 +36,7 @@ func TestReferenceStandardsSpanTheSizes(t *testing.T) {
 		if l.SamplesPerS <= 0 || l.ChangesPerS <= 0 || l.EventRuleEvalsPerS <= 0 {
 			t.Errorf("%s: %+v, want samples, changes and event rule evaluations", n, l)
 		}
-		if i > 0 && (len(s.Slots) < prevSlots || l.SamplesPerS <= prev.SamplesPerS || l.EventRuleEvalsPerS < prev.EventRuleEvalsPerS) {
+		if i > 0 && (len(s.Slots) < prevSlots || l.SamplesPerS <= prev.SamplesPerS) {
 			t.Errorf("%s (%d slots, %+v) is not larger than the reference before it (%d slots, %+v)", n, len(s.Slots), l, prevSlots, prev)
 		}
 		prev, prevSlots = l, len(s.Slots)

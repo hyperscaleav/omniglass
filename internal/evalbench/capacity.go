@@ -57,7 +57,10 @@ type CapacityStep struct {
 	ChangesPerS     float64 `json:"changes_per_s"`
 	WindowEvalsPerS float64 `json:"window_evaluations_per_s"`
 	EventLinesPerS  float64 `json:"event_lines_per_s,omitempty"`
-	Unresolved      int     `json:"unresolved_outcomes"`
+	// PerSystem is the step's work a second per system (#3454), read beside
+	// the standard's estimate on a standard run.
+	PerSystem  *SystemRates `json:"per_system,omitempty"`
+	Unresolved int          `json:"unresolved_outcomes"`
 	// DBMsPerS is each phase's database time per second of the run: how many
 	// connections' worth of Postgres each phase keeps busy.
 	DBMsPerS map[string]float64 `json:"db_ms_per_s"`
@@ -206,7 +209,7 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config) CapacityStep {
 	st := CapacityStep{Systems: systems, Load: cfg.Load, Units: len(fleet.Units), Series: len(fleet.Series), Held: held, Verdict: "held",
 		WallSeconds: c.WallSeconds, CalcTickLag: c.CalcTickLag, SweepLag: steadySweepLag(c), Burst: c.SweepBurst, IngestStartLag: c.IngestStartLag,
 		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{},
-		ChangesPerS: c.ChangesPerS, WindowEvalsPerS: c.WindowEvalsPerS, EventLinesPerS: c.EventLinesPerS, BurstOutcomes: c.Burst}
+		ChangesPerS: c.ChangesPerS, WindowEvalsPerS: c.WindowEvalsPerS, EventLinesPerS: c.EventLinesPerS, BurstOutcomes: c.Burst, PerSystem: c.PerSystem}
 	st.Queues = stepQueues(c, cfg)
 	for _, o := range c.Outcome {
 		st.Unresolved += o.Unresolved
@@ -421,7 +424,7 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 				return fail(step, -1, err)
 			}
 		}
-		fleet, err := discoverAt(ctx, stepDSN)
+		fleet, err := discoverFor(ctx, stepDSN, stepCfg)
 		if err != nil {
 			return fail(step, -1, err)
 		}

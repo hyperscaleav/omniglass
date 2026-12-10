@@ -96,7 +96,21 @@ type ledger struct {
 	// cls the evaluations and wall time of each kind in each class.
 	classes map[string]string
 	cls     [nKinds][nClasses]classBucket
+	// apart is each rule kept apart from a system's work, by rule id: the
+	// bench's own (apartBench, Fleet.BenchRules) and the platform's
+	// (apartPlatform, Fleet.PlatformRules); apartCls their evaluations by
+	// kind and class (#3454). The rest are the shipped rules a system binds.
+	apart    map[string]int
+	apartCls [nApart][nKinds][nClasses]atomic.Int64
 }
+
+// The rules kept apart from a system's work.
+const (
+	apartNone = iota
+	apartBench
+	apartPlatform
+	nApart
+)
 
 // classBucket is one kind's evaluations in one window class.
 type classBucket struct{ evaluations, nanos atomic.Int64 }
@@ -107,6 +121,18 @@ func (l *ledger) addClassTotals(t *[nKinds][nClasses]classTotals) {
 		for c := range nClasses {
 			t[k][c].evaluations += l.cls[k][c].evaluations.Load()
 			t[k][c].nanos += l.cls[k][c].nanos.Load()
+		}
+	}
+}
+
+// addApartTotals adds l's evaluations of the rules kept apart, by kind and
+// class, to t.
+func (l *ledger) addApartTotals(t *[nApart][nKinds][nClasses]int64) {
+	for a := range nApart {
+		for k := range nKinds {
+			for c := range nClasses {
+				t[a][k][c] += l.apartCls[a][k][c].Load()
+			}
 		}
 	}
 }
@@ -132,6 +158,9 @@ func (l *ledger) bookClasses(c storage.EvalCost) {
 	for id, n := range c.Rules {
 		b := &l.cls[ki][classIndex(l.classes[id])]
 		b.evaluations.Add(int64(n))
+		if a := l.apart[id]; a != apartNone {
+			l.apartCls[a][ki][classIndex(l.classes[id])].Add(int64(n))
+		}
 		b.nanos.Add(int64(c.Took) * int64(n) / int64(max(total, c.Evaluations)))
 	}
 	if rest := c.Evaluations - total; rest > 0 {

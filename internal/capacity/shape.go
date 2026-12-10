@@ -67,18 +67,8 @@ type StandardFacts struct {
 func ShapeOf(f StandardFacts) StandardShape {
 	out := StandardShape{Name: f.Name}
 	for _, s := range f.Slots {
-		keys := KeysFromPolls(s.Product.Polls)
-		changes := s.Product.ChangesPerS
-		if !s.Product.ChangesKnown {
-			changes = 0
-			for _, k := range keys {
-				changes += k.SamplesPerS
-			}
-			if len(keys) > 0 {
-				out.ChangesUpperBound = true
-			}
-		}
-		p := ProductLoad{Product: s.Product.Product, Keys: SpreadChanges(keys, changes), EventLinesPerS: s.Product.EventLinesPerS}
+		p, upper := ProductLoadOf(s.Product)
+		out.ChangesUpperBound = out.ChangesUpperBound || upper
 		for i := range max(s.Count, 1) {
 			name := s.Slot
 			if i > 0 {
@@ -100,6 +90,25 @@ func ShapeOf(f StandardFacts) StandardShape {
 		out.Rules = append(out.Rules, sr)
 	}
 	return out
+}
+
+// ProductLoadOf is what one product reports, from its facts: each key's
+// samples a second from its driver's polls, the product's changes spread
+// over its keys (SpreadChanges), and its event lines. Unknown changes are
+// every sample, and upper is then true (for a product that reports a key).
+// ShapeOf reads each slot's product through it, and the bench drives each
+// component at the same rates (#3454), so the two cannot differ.
+func ProductLoadOf(pf ProductFacts) (load ProductLoad, upper bool) {
+	keys := KeysFromPolls(pf.Polls)
+	changes := pf.ChangesPerS
+	if !pf.ChangesKnown {
+		changes = 0
+		for _, k := range keys {
+			changes += k.SamplesPerS
+		}
+		upper = len(keys) > 0
+	}
+	return ProductLoad{Product: pf.Product, Keys: SpreadChanges(keys, changes), EventLinesPerS: pf.EventLinesPerS}, upper
 }
 
 // PollsOfDriver is a driver's polls as the shape reads them: each poll's
@@ -183,8 +192,9 @@ func ReadsWindowOrAge(exprs ...string) bool {
 	return false
 }
 
-// slotKey matches a system rule's read of a key on a slot: slot["s"]["k"].
-var slotKey = regexp.MustCompile(`slot\["([^"]+)"\]\["([^"]+)"\]`)
+// slotKey matches a system rule's read of a key on a slot, the slot named
+// in brackets or as a field: slot["s"]["k"] or slot.s["k"].
+var slotKey = regexp.MustCompile(`slot(?:\["([^"]+)"\]|\.([A-Za-z_][A-Za-z0-9_]*))\["([^"]+)"\]`)
 
 // SlotReadsOf are the slot reads system rule criteria make, each once, in
 // the order written.
@@ -193,7 +203,7 @@ func SlotReadsOf(exprs ...string) []SlotRead {
 	var out []SlotRead
 	for _, e := range exprs {
 		for _, m := range slotKey.FindAllStringSubmatch(e, -1) {
-			rd := SlotRead{Slot: m[1], Key: m[2]}
+			rd := SlotRead{Slot: m[1] + m[2], Key: m[3]}
 			if !seen[rd] {
 				seen[rd] = true
 				out = append(out, rd)

@@ -31,6 +31,10 @@ const (
 	unitComponentKey unitKind = iota
 	unitSystemPicture
 	unitSystemCalc
+	// unitFiller is a key no driven rule reads, landed at its product's rate
+	// on a standard run (#3454) so the fleet reports what the product does:
+	// it churns between two values and nothing is awaited on it.
+	unitFiller
 )
 
 // Fleet is the discovered load: units in a fixed order, each with its
@@ -51,6 +55,11 @@ type Fleet struct {
 	// RuleClasses is each rule's window class by rule id (ClassifyWindow), for
 	// the cost of an evaluation by class.
 	RuleClasses map[string]string
+	// BenchRules are the rules the bench made, by rule id (its peak and
+	// windowed calc rules and a load profile's copies), and PlatformRules
+	// the rules on the platform's own keys: their evaluations are reported
+	// apart from the shipped rules a system binds (#3454).
+	BenchRules, PlatformRules map[string]bool
 	// Devices are the components a component key unit lands for, each once,
 	// in unit order: the devices a profile's event lines land on (#3391).
 	Devices []string
@@ -71,6 +80,20 @@ type Unit struct {
 	// Calc are the calc rules the unit recomputes, each reading one series
 	// whose value it should then hold.
 	Calc []calcExpect
+	// Every is the unit's seconds between samples, 0 for the stream's
+	// cadence; Churn is the chance a sample due carries a new healthy value,
+	// and Healthy the levels a churn moves between in turn. A standard run
+	// sets them from the unit's product (driveAtProductRates, #3454); the
+	// rest leave them zero, and their stream is the one it always was.
+	Every   int
+	Churn   float64
+	Healthy []int
+	// Phase is, with Every set, the second (modulo Every) the unit is
+	// sampled on.
+	Phase int
+	// alt is a second value of a component key unit that fires none of its
+	// rules, nil when none was found: the level a churn moves to.
+	alt any
 }
 
 type firingExpect struct {
@@ -158,6 +181,9 @@ func discover(ctx context.Context, conn *pgx.Conn) (*Fleet, error) {
 	if f.RuleClasses, err = readRuleClasses(ctx, conn); err != nil {
 		return nil, err
 	}
+	if f.BenchRules, f.PlatformRules, err = readApartRules(ctx, conn); err != nil {
+		return nil, err
+	}
 	sort.Slice(f.Undriven, func(i, j int) bool { return f.Undriven[i].What < f.Undriven[j].What })
 	f.Undriven = slices.CompactFunc(f.Undriven, func(a, b Omission) bool { return a.What == b.What })
 	if err := conn.QueryRow(ctx, `select coalesce(max(s), 0)::float8 from (
@@ -181,7 +207,8 @@ type componentRule struct {
 	id, name, lane, key, dataType string
 	fire, clear                   []byte
 	comp, compName                string
-	instance                      string // the endpoint a transport binding reaches the component by
+	instance                      string   // the endpoint a transport binding reaches the component by
+	enum                          []string // the values its property key's type allows, nil for any
 }
 
 func discoverComponentKeys(ctx context.Context, conn *pgx.Conn, f *Fleet) error {
@@ -191,6 +218,7 @@ func discoverComponentKeys(ctx context.Context, conn *pgx.Conn, f *Fleet) error 
 	// under.
 	rows, err := conn.Query(ctx, `select distinct r.id::text, r.name, r.sample_lane, r.sample_key,
 			coalesce((select t.data_type from property_type t where t.name = r.sample_key order by t.official desc limit 1), ''),
+			coalesce((select t.validation -> 'enum' from property_type t where t.name = r.sample_key order by t.official desc limit 1), '[]'::jsonb),
 			r.fire_criteria, coalesce(r.clear_criteria, 'null'::jsonb), c.id::text, c.name, inst
 		from component_event_rule r
 		join component_event_rule_binding b on b.rule_id = r.id and coalesce(b.enabled, true)
@@ -206,7 +234,12 @@ func discoverComponentKeys(ctx context.Context, conn *pgx.Conn, f *Fleet) error 
 	var bound []componentRule
 	for rows.Next() {
 		var r componentRule
-		if err := rows.Scan(&r.id, &r.name, &r.lane, &r.key, &r.dataType, &r.fire, &r.clear, &r.comp, &r.compName, &r.instance); err != nil {
+		var enum []byte
+		if err := rows.Scan(&r.id, &r.name, &r.lane, &r.key, &r.dataType, &enum, &r.fire, &r.clear, &r.comp, &r.compName, &r.instance); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := json.Unmarshal(enum, &r.enum); err != nil {
 			rows.Close()
 			return err
 		}
@@ -253,6 +286,9 @@ func discoverComponentKeys(ctx context.Context, conn *pgx.Conn, f *Fleet) error 
 			}
 			f.Series = append(f.Series, s)
 			f.Units = append(f.Units, Unit{Kind: unitComponentKey, Owner: r.comp, OwnerName: r.compName, Levels: levels, Series: []int{len(f.Series) - 1}})
+			if levels == 2 {
+				f.Units[len(f.Units)-1].alt = altValue(r, vals[0], vals[1])
+			}
 			ui = len(f.Units) - 1
 			units[k] = ui
 			if rule, ok := calc[k.comp+"|"+k.key]; ok && s.Lane == rules.LaneMetric {
@@ -278,6 +314,9 @@ func discoverComponentKeys(ctx context.Context, conn *pgx.Conn, f *Fleet) error 
 				v = s.Text[lvl]
 			}
 			w[lvl] = decideWant(r, v)
+		}
+		if u.alt != nil && !altFits(r, u.alt) {
+			u.alt = nil // a second rule on the key fires on it
 		}
 		u.Firing = append(u.Firing, firingExpect{Kind: storage.EvalComponentEvent, Rule: r.id, Owner: r.comp, Want: w})
 		f.Driven[storage.EvalComponentEvent] = append(f.Driven[storage.EvalComponentEvent], r.name)
@@ -365,6 +404,57 @@ func ruleValues(r componentRule) (vals []any, want []int, steady, why string) {
 		return []any{clear}, nil, "", ""
 	}
 	return []any{clear, fire}, []int{0, 1}, "", ""
+}
+
+// altValue is a value of r's key, other than its clearing and firing
+// values, that r does not fire on: one it clears on first, else one it
+// holds on (decides nothing). It is drawn from the key's allowed values when
+// its type names them, else from the palette; nil when none is found.
+func altValue(r componentRule, clear, fire any) any {
+	var cands []any
+	switch {
+	case rules.Lane(r.lane) == rules.LaneMetric:
+		for _, v := range numberPalette {
+			cands = append(cands, v)
+		}
+	case len(r.enum) > 0:
+		for _, v := range r.enum {
+			cands = append(cands, v)
+		}
+	default:
+		for _, v := range textPalette {
+			cands = append(cands, v)
+		}
+	}
+	j, err := compileRule(r)
+	if err != nil {
+		return nil
+	}
+	var held any
+	for _, v := range cands {
+		if v == clear || v == fire {
+			continue
+		}
+		a, err := j.Decide(rules.Sample{Value: v, Key: r.key})
+		switch {
+		case err != nil:
+		case a == rules.Clear:
+			return v
+		case a == rules.Hold && held == nil:
+			held = v
+		}
+	}
+	return held
+}
+
+// altFits is whether r reads v without error and does not fire on it.
+func altFits(r componentRule, v any) bool {
+	j, err := compileRule(r)
+	if err != nil {
+		return false
+	}
+	a, err := j.Decide(rules.Sample{Value: v, Key: r.key})
+	return err == nil && a != rules.Fire
 }
 
 // writerOf is the writer class that lands r's key: the push lane for a

@@ -207,6 +207,10 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		return Report{}, err
 	}
 	cfg.Scenario, cfg.Standard = named.Scenario, named.Standard
+	estimate, err := standardEstimate(cfg)
+	if err != nil {
+		return Report{}, err
+	}
 	switch cfg.Clock {
 	case ClockWall:
 		cfg.Speed = 1
@@ -241,7 +245,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		DigestVersion: DigestVersion,
 		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
 			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Actions: cfg.Actions, Connection: conn, Candidates: names,
-			DrainLimitS: cfg.DrainLimit, Load: cfg.Load, Scenario: cfg.Scenario, Standard: cfg.Standard},
+			DrainLimitS: cfg.DrainLimit, Load: cfg.Load, Scenario: cfg.Scenario, Standard: cfg.Standard, Estimate: estimate},
 		Accounting:  measureOverhead(100000),
 		NotMeasured: notMeasured(),
 	}
@@ -290,7 +294,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if fleetDSN, err = withDatabase(db.dsn, fleetDB); err != nil {
 		return Report{}, err
 	}
-	fleet, err := discoverAt(ctx, fleetDSN)
+	fleet, err := discoverFor(ctx, fleetDSN, cfg)
 	if err != nil {
 		return Report{}, err
 	}
@@ -454,6 +458,25 @@ func discoverAt(ctx context.Context, dsn string) (*Fleet, error) {
 	}
 	defer func() { _ = c.Close(ctx) }()
 	return discover(ctx, c)
+}
+
+// discoverFor discovers the fleet at dsn as cfg's run drives it: on a
+// standard run, each component at its product's rates (#3454).
+func discoverFor(ctx context.Context, dsn string, cfg Config) (*Fleet, error) {
+	products, err := standardProducts(cfg)
+	if err != nil {
+		return nil, err
+	}
+	c, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = c.Close(ctx) }()
+	f, err := discover(ctx, c)
+	if err != nil || products == nil {
+		return f, err
+	}
+	return f, driveAtProductRates(ctx, c, f, products)
 }
 
 // withDatabase is dsn naming database db.

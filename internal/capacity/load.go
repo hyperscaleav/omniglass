@@ -106,9 +106,14 @@ type StandardShape struct {
 
 // EstimateStandard is the load one system of s makes each second. A
 // component rule costs an evaluation on each change of its key (on each
-// sample when it reads a window); a system rule costs one on each change of
-// any key it reads on any of its slots (each sample when it reads a window);
-// a read of a slot s does not fill adds nothing.
+// sample when it reads a window). The engine marks a system once for a
+// change of any key its event rules read and then evaluates every one of
+// them (#3454), and a slot's keys are polled together, so a system's event
+// rules cost, each, an evaluation per mark, a slot marking the system at the
+// rate of its fastest-changing read key. A system calc rule costs one on
+// each change of any key it reads on any of its slots; a system rule that
+// reads a window, one on each sample. A read of a slot s does not fill adds
+// nothing.
 func EstimateStandard(s StandardShape) SystemLoad {
 	var out SystemLoad
 	bySlot := map[string]map[string]KeyRate{}
@@ -125,10 +130,22 @@ func EstimateStandard(s StandardShape) SystemLoad {
 			out = out.Add(ruleLoad(r.Calc, r.Window, keys[r.Key]))
 		}
 	}
+	events := 0
+	marks := map[string]float64{}
 	for _, r := range s.Rules {
-		for _, rd := range r.Reads {
-			out = out.Add(ruleLoad(r.Calc, r.Window, bySlot[rd.Slot][rd.Key]))
+		if r.Calc || r.Window {
+			for _, rd := range r.Reads {
+				out = out.Add(ruleLoad(r.Calc, r.Window, bySlot[rd.Slot][rd.Key]))
+			}
+			continue
 		}
+		events++
+		for _, rd := range r.Reads {
+			marks[rd.Slot] = max(marks[rd.Slot], bySlot[rd.Slot][rd.Key].ChangesPerS)
+		}
+	}
+	for _, m := range marks {
+		out.EventRuleEvalsPerS += float64(events) * m
 	}
 	return out
 }

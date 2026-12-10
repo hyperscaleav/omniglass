@@ -39,6 +39,12 @@ func seedProfile(ctx context.Context, dsn string, p LoadProfile) error {
 	if err := seedShareWindowRules(ctx, gw, dsn, p.WindowShare); err != nil {
 		return err
 	}
+	if p.WindowShare > 0 {
+		// The two window classes' own rules come with the dial (#3454).
+		if err := seedWindowCalcRules(ctx, gw, dsn); err != nil {
+			return err
+		}
+	}
 	if err := copySystemRules(ctx, gw, p.SystemRules); err != nil {
 		return err
 	}

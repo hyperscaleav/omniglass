@@ -164,6 +164,23 @@ func Facts(ref string) (capacity.StandardFacts, error) {
 	return out, nil
 }
 
+// ProductLoads are what each lab product reports, by its name: each key's
+// samples and changes a second and its event lines (capacity.ProductLoadOf),
+// the rates a standard's estimate is read from. The bench drives each
+// component of a standard run at its product's (#3454).
+func ProductLoads() (map[string]capacity.ProductLoad, error) {
+	facts, err := productFacts()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]capacity.ProductLoad, len(facts))
+	for name, pf := range facts {
+		pf.Product = name
+		out[name], _ = capacity.ProductLoadOf(pf)
+	}
+	return out, nil
+}
+
 // productFacts is what each lab product reports: its driver's polls, and
 // the changes and event lines its simulator makes.
 func productFacts() (map[string]capacity.ProductFacts, error) {

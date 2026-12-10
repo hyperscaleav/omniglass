@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/labload"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -101,6 +102,15 @@ func TestLoadProfileSeedsItsRules(t *testing.T) {
 	}
 	if n := count(fleetDB, `select (select count(*) from component_event_rule where name like 'loadbench-%') + (select count(*) from system_event_rule where name like 'loadbench-%')`); n != 0 {
 		t.Errorf("the fleet's own database holds %d profile rules", n)
+	}
+	// The bench's two window classes' rules come with the window dial alone
+	// (#3454): the fleet holds none, the window share's copy all four.
+	const winbench = `select count(*) from component_calc_rule where name like 'winbench-%'`
+	if n := count(fleetDB, winbench); n != 0 {
+		t.Errorf("the fleet's own database holds %d of the bench's windowed rules, want none", n)
+	}
+	if n := count(name, winbench); n != windowCalcKeys*len(windowCalcSpans) {
+		t.Errorf("the window share's copy holds %d of the bench's windowed rules, want %d", n, windowCalcKeys*len(windowCalcSpans))
 	}
 }
 
@@ -289,5 +299,72 @@ func TestFleetOfOneStandard(t *testing.T) {
 	}
 	if rulesMin != sysEvent || rulesMax != sysEvent {
 		t.Errorf("each system is bound %d to %d system event rules; its estimate reads %d", rulesMin, rulesMax, sysEvent)
+	}
+}
+
+// rateMargin is how far a standard run's measured work a second per system
+// may be from its estimate, kind by kind (#3454).
+const rateMargin = 0.2
+
+// TestStandardRunMeetsItsEstimate runs a fleet of one reference standard on
+// the simulated clock and holds what each system did a second to the
+// standard's estimate (labload.Shape, capacity.EstimateStandard): its
+// samples, changes, event rule, calc and window evaluations of the shipped
+// rules and event lines each within rateMargin, the bench's own rules apart.
+// Every component reports at its product's rates, so the fleet is as busy as
+// the estimate says, not as the bench-wide change time makes it.
+func TestStandardRunMeetsItsEstimate(t *testing.T) {
+	// Serial: a container and a simulated-clock run.
+	if testing.Short() {
+		t.Skip("starts a Postgres container")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	const ref = "classroom/medium"
+	cfg := DefaultConfig()
+	cfg.Clock, cfg.Scenario, cfg.Standard = ClockSim, labload.Scenario, ref
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 10, 900, 60
+	cfg.Candidates = storage.EvaluatorNames()[:1]
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	est := rep.Settings.Estimate
+	shape, err := labload.Shape(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := capacity.EstimateStandard(shape); est == nil || *est != want {
+		t.Fatalf("the report's estimate %+v, want the standard's %+v", est, want)
+	}
+	c := rep.Candidates[0]
+	if c.Refused != 0 {
+		t.Fatalf("%d groups refused; want every key of every product landed", c.Refused)
+	}
+	for _, o := range c.Outcome {
+		if o.Unresolved != 0 {
+			t.Errorf("%s: %d outcomes never came", o.Kind, o.Unresolved)
+		}
+	}
+	got := c.PerSystem
+	if got == nil {
+		t.Fatal("no per-system figures")
+	}
+	t.Logf("per system a second, measured against estimated: %+v against %+v", *got, *est)
+	for _, k := range []struct {
+		name          string
+		measured, est float64
+	}{
+		{"samples", got.SamplesPerS, est.SamplesPerS},
+		{"changes", got.ChangesPerS, est.ChangesPerS},
+		{"event rule evaluations", got.EventRuleEvalsPerS, est.EventRuleEvalsPerS},
+		{"calc evaluations", got.CalcEvalsPerS, est.CalcEvalsPerS},
+		{"window evaluations", got.WindowEvalsPerS, est.WindowEvalsPerS},
+		{"event lines", got.EventLinesPerS, est.EventLinesPerS},
+	} {
+		if !capacity.Within(k.measured, k.est, rateMargin) {
+			t.Errorf("%s: %.4f a second a system, the estimate %.4f; want within %.0f%%", k.name, k.measured, k.est, rateMargin*100)
+		}
 	}
 }

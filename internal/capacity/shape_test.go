@@ -1,6 +1,7 @@
 package capacity
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
@@ -73,6 +74,14 @@ func TestSlotReadsAndWindows(t *testing.T) {
 	got := SlotReadsOf(`slot["d"]["power"] == "on" && slot["d"]["signal"] == "absent"`, `slot["d"]["power"] != "on"`)
 	if len(got) != 2 || got[0] != (SlotRead{"d", "power"}) || got[1] != (SlotRead{"d", "signal"}) {
 		t.Errorf("reads %+v", got)
+	}
+	// A slot named as a field (slot.projection) is read as one named in
+	// brackets; a slot's own fields (expected_input) are not keys.
+	got = SlotReadsOf(`slot.projection["power-state"] == "on" && slot.projection["video-input"] == slot.projection.expected_input`,
+		`slot["control-system"]["selected-source"][slot.projection.route_instance] != slot.projection["video-input"]`)
+	want := []SlotRead{{"projection", "power-state"}, {"projection", "video-input"}, {"control-system", "selected-source"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("reads %+v, want %+v", got, want)
 	}
 	if !ReadsWindowOrAge("value > 1", "slope(window) > 0") || ReadsWindowOrAge("value > 1", "windowless == 1") {
 		t.Error("ReadsWindowOrAge")
