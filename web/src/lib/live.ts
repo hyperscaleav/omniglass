@@ -1,18 +1,17 @@
 // The console's one live stream (#2731, ADR-2731). Each tab holds one hub,
 // and the hub holds one /views:watch connection for everything the page
 // follows: the view bindings' rows (createViewBinding, the row-fold path for
-// charts) and the topics' changed notices (liveQuery, the path for every
-// other read). A notice is an invalidation, not the data: liveQuery refetches
-// its query through the typed route it already reads, so authorization,
-// redaction and the response's shape stay on that route.
+// charts) and the topics' changed notices (liveRead, the path for every
+// other read). A notice is an invalidation, not the data: liveRead reads its
+// typed route again, so authorization, redaction and the response's shape
+// stay on that route.
 //
 // The hub owns the connection: it reconnects with jittered exponential
 // backoff, closes the stream in a tab hidden past a short grace and resumes
 // it on focus, and only while no stream can open does it fall back to a slow
-// refresh. This file and lib/clock.ts are the only places in web/src a timer
-// may drive a read (polling-guard.test.ts).
-import { createEffect, createMemo, on, onCleanup } from "solid-js";
-import { useQuery, useQueryClient, type QueryKey } from "@tanstack/solid-query";
+// refresh. This file, lib/read.ts and lib/clock.ts are the only places in
+// web/src a timer may drive a read (polling-guard.test.ts).
+import { liveQuery } from "@solidjs/router";
 import { sendRaw } from "../api/client";
 import type { ViewBindingBody, ViewChangedEvent, ViewGoneEvent, ViewMarkEvent, ViewResetEvent, ViewRowsEvent, ViewTailBindingBody } from "../api/api.gen";
 
@@ -420,52 +419,86 @@ export function viewHub(): ViewHub {
 // LIVE_DEBOUNCE_MS gathers a burst of notices into one refetch.
 export const LIVE_DEBOUNCE_MS = 250;
 
-// liveQuery is useQuery that follows topics: it registers them with the
-// tab's hub and refetches its query when one changes (debounced), and when
-// the hub says changes may have been missed. It never polls. A query that is
-// not enabled is only marked stale, and refetches once it is.
-export function liveQuery<TData>(
-  o: () => {
-    queryKey: QueryKey;
-    queryFn: () => Promise<TData>;
-    topics: string[];
-    enabled?: boolean;
-  },
-  hub?: ViewHub,
+// liveRead is a router liveQuery whose producer follows the read's topics on
+// the tab's one hub (#3446, ADR-3446): it registers the topics, reads the
+// typed route and yields, then reads and yields again on each notice (a burst
+// gathered into one read). The router shares one producer per key (name and
+// arguments) across every reader, keeps the latest value, and ends the
+// producer when the last reader leaves. The hub still owns the connection.
+//
+// The producer is a plain async iterator, not an async generator: the router
+// ends it with return(), and a generator parked at an await (waiting for the
+// next notice, which is where it always is) only runs its finally once that
+// await settles. It would never unhook from the hub, and every page left
+// would leave its topics on the stream.
+export function liveRead<A extends unknown[], T>(
+  name: string,
+  read: (...args: A) => Promise<T>,
+  topicsOf: (...args: A) => string[],
+  hub?: () => ViewHub,
 ) {
-  const qc = useQueryClient();
-  const q = useQuery(() => {
-    const { topics: _topics, ...rest } = o();
-    return rest;
-  });
-  // The registration keys on what it follows, so a reactive read elsewhere
-  // in o (enabled, say) does not churn the stream.
-  const follows = createMemo(() => JSON.stringify([o().queryKey, [...o().topics].sort()]));
-  createEffect(
-    on(follows, (k) => {
-      const [queryKey, topics] = JSON.parse(k) as [QueryKey, string[]];
-      if (topics.length === 0) return;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const refetch = () => void qc.invalidateQueries({ queryKey, exact: true });
-      const off = (hub ?? viewHub()).watch(topics, {
-        changed: () => {
-          clearTimeout(timer);
-          timer = setTimeout(refetch, LIVE_DEBOUNCE_MS);
-        },
-        gone: () => {
-          clearTimeout(timer);
-          timer = setTimeout(refetch, LIVE_DEBOUNCE_MS);
-        },
-        refresh: (since) => {
-          const at = qc.getQueryState(queryKey)?.dataUpdatedAt ?? 0;
-          if (since === undefined || at < since) refetch();
-        },
-      });
-      onCleanup(() => {
-        clearTimeout(timer);
-        off();
-      });
-    }),
-  );
-  return q;
+  return liveQuery((...args: A): AsyncIterable<T> => {
+    let first = true;
+    let done = false;
+    let pending = false;
+    let wake: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // readAt is when the last read answered: a refresh for changes since a
+    // moment skips a read that answered after it.
+    let readAt = 0;
+    const fire = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (wake) {
+        const w = wake;
+        wake = undefined;
+        w();
+      } else pending = true;
+    };
+    const soon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(fire, LIVE_DEBOUNCE_MS);
+    };
+    const topics = topicsOf(...args);
+    const off =
+      topics.length === 0
+        ? () => {}
+        : (hub ?? viewHub)().watch(topics, {
+            changed: soon,
+            gone: soon,
+            refresh: (since) => {
+              if (since === undefined || readAt < since) fire();
+            },
+          });
+    const stop = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      off();
+      wake?.();
+    };
+    const iterator: AsyncIterator<T> = {
+      async next() {
+        if (!first) {
+          if (pending) pending = false;
+          else await new Promise<void>((r) => (wake = r));
+        }
+        first = false;
+        if (done) return { done: true, value: undefined };
+        try {
+          const value = await read(...args);
+          readAt = Date.now();
+          return { done: false, value };
+        } catch (err) {
+          stop();
+          throw err;
+        }
+      },
+      async return() {
+        stop();
+        return { done: true, value: undefined };
+      },
+    };
+    return { [Symbol.asyncIterator]: () => iterator };
+  }, name);
 }
