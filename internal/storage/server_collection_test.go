@@ -16,7 +16,8 @@ import (
 // serverCollectionRig is a seeded gateway with one component and the three
 // kinds of bare tcp endpoint server collection tells apart.
 type serverCollectionRig struct {
-	gw *storage.PG
+	gw  *storage.PG
+	dsn string
 	// unplaced has no outpost, pinned is pinned to the server, placed is on
 	// the outpost edge-a.
 	unplaced, pinned, placed *storage.Endpoint
@@ -28,7 +29,8 @@ func newServerCollectionRig(t *testing.T) *serverCollectionRig {
 		t.Skip("integration test needs Postgres")
 	}
 	ctx := context.Background()
-	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t), storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)
 	}
@@ -40,7 +42,7 @@ func newServerCollectionRig(t *testing.T) *serverCollectionRig {
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-a"}, all, all); err != nil {
 		t.Fatal(err)
 	}
-	r := &serverCollectionRig{gw: gw}
+	r := &serverCollectionRig{gw: gw, dsn: dsn}
 	mk := func(comp string, spec storage.EndpointSpec) *storage.Endpoint {
 		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 			t.Fatal(err)

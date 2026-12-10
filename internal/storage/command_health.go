@@ -89,7 +89,7 @@ var commandHealthSQL = `
 	from outpost n
 	left join queue q on q.outpost_id = n.user_id
 	left join redelivered r on r.outpost_id = n.user_id
-	where n.platform_component_id is not null
+	where n.platform_component_id is not null and not n.built_in
 	order by n.name`
 
 // CommandQueueHealth reads every outpost's command queue (#1626) for the window
