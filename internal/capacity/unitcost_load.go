@@ -92,6 +92,47 @@ const (
 	RateSample         = "sample"
 )
 
+// RateEvaluationKind is the kind of the RateRow of one rule kind's share of
+// the evaluations a second per system ("evaluation:component_event").
+func RateEvaluationKind(kind string) string { return "evaluation:" + kind }
+
+// RateTransitionKind is the kind of the RateRow of one event kind's
+// transitions a second per system: its evaluations that open or clear a
+// mark ("transition:component_event").
+func RateTransitionKind(kind string) string { return "transition:" + kind }
+
+// PipelineRow is the evaluation pipeline's costs split for its formula
+// (#3391): each phase's passes a second and fixed time a pass, and each rule
+// kind's time an evaluation and more a transition. The bench's steps are
+// fitted for them; a figure the bench does not report is missing, its note
+// naming the bench output that fills it.
+type PipelineRow struct {
+	Phases []PipelinePhaseRow `json:"phases"`
+	Kinds  []PipelineKindRow  `json:"kinds"`
+}
+
+// PipelinePhaseRow is one phase (PipelinePhases): how many passes it runs a
+// second, the time a pass takes whatever the fleet, and the time a pass
+// takes for each system beyond its evaluations (the sweep's walk; not
+// applicable to a phase whose per-system time is its evaluations).
+type PipelinePhaseRow struct {
+	Phase              string `json:"phase"`
+	PassesPerSecond    Figure `json:"passes_per_second"`
+	FixedMsPerPass     Figure `json:"fixed_ms_per_pass"`
+	PerSystemMsPerPass Figure `json:"per_system_ms_per_pass"`
+}
+
+// PipelineKindRow is one rule kind: the time an evaluation that changes
+// nothing takes, the time more one that opens or clears a mark takes, and
+// the share of its evaluations that do on the bench's fleet (an event
+// kind's; not applicable to a calc kind).
+type PipelineKindRow struct {
+	Kind            string `json:"kind"`
+	EvaluationMs    Figure `json:"evaluation_ms"`
+	TransitionMs    Figure `json:"transition_ms"`
+	TransitionShare Figure `json:"transition_share"`
+}
+
 // ClassCosts is the cost table for one host class.
 type ClassCosts struct {
 	Host       HostRecord     `json:"host"`
@@ -103,6 +144,9 @@ type ClassCosts struct {
 	// Queues are the queues the bench drives flat out: each one's measured
 	// maximum by fleet size and its measured target.
 	Queues []QueueRow `json:"queues,omitempty"`
+	// Pipeline is the evaluation pipeline's costs for its formula; nil on a
+	// class the evaluation bench did not run on.
+	Pipeline *PipelineRow `json:"pipeline,omitempty"`
 }
 
 // QueueRow is one queue's measured capacity (#3281, #3353): the most it
@@ -218,6 +262,22 @@ func ParseUnitCosts(b []byte) (UnitCostFile, error) {
 				}
 			}
 		}
+		if p := c.Pipeline; p != nil {
+			for _, ph := range p.Phases {
+				for name, fig := range map[string]Figure{"passes_per_second": ph.PassesPerSecond, "fixed_ms_per_pass": ph.FixedMsPerPass, "per_system_ms_per_pass": ph.PerSystemMsPerPass} {
+					if err := fig.check(); err != nil {
+						return UnitCostFile{}, fmt.Errorf("parse unit costs: %s pipeline %s %s: %w", c.Host.Name, ph.Phase, name, err)
+					}
+				}
+			}
+			for _, k := range p.Kinds {
+				for name, fig := range map[string]Figure{"evaluation_ms": k.EvaluationMs, "transition_ms": k.TransitionMs, "transition_share": k.TransitionShare} {
+					if err := fig.check(); err != nil {
+						return UnitCostFile{}, fmt.Errorf("parse unit costs: %s pipeline %s %s: %w", c.Host.Name, k.Kind, name, err)
+					}
+				}
+			}
+		}
 		for _, b := range c.Bases {
 			for name, fig := range map[string]Figure{"ram_bytes": b.RAMBytes, "disk_bytes": b.DiskBytes} {
 				if err := fig.check(); err != nil {
@@ -282,5 +342,40 @@ func (c ClassCosts) UnitCosts() UnitCosts {
 		}
 		out.Retention = append(out.Retention, row)
 	}
+	return out
+}
+
+// PipelineCosts is the row in the model's types. A phase is measured when
+// its passes and its fixed time are, and its time per system is (or is not
+// applicable); a kind when its evaluation time is, and its transition time
+// is (or is not applicable). A missing figure leaves its phase or kind
+// unmeasured, never partly read.
+func (p PipelineRow) PipelineCosts() PipelineCosts {
+	var out PipelineCosts
+	for _, ph := range p.Phases {
+		c := PhaseCost{Phase: ph.Phase}
+		if ph.PassesPerSecond.State == Calibrated && ph.FixedMsPerPass.State == Calibrated && ph.PerSystemMsPerPass.settled() {
+			c.PassesPerSecond, c.FixedMsPerPass, c.PerSystemMsPerPass, c.Measured =
+				ph.PassesPerSecond.Value, ph.FixedMsPerPass.Value, ph.PerSystemMsPerPass.Value, true
+		}
+		out.Phases = append(out.Phases, c)
+	}
+	var share KindRates
+	for _, k := range p.Kinds {
+		c := KindCost{Kind: k.Kind}
+		if k.EvaluationMs.State == Calibrated && k.TransitionMs.settled() {
+			c.EvaluationMs, c.TransitionMs, c.Measured = k.EvaluationMs.Value, k.TransitionMs.Value, true
+		}
+		out.Kinds = append(out.Kinds, c)
+		if k.TransitionShare.State == Calibrated {
+			switch k.Kind {
+			case KindComponentEvent:
+				share.ComponentEvent = k.TransitionShare.Value
+			case KindSystemEvent:
+				share.SystemEvent = k.TransitionShare.Value
+			}
+		}
+	}
+	out.TransitionShare = share
 	return out
 }

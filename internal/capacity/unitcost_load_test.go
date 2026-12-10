@@ -102,3 +102,63 @@ func TestSizingFromFileReadsTheBenchRates(t *testing.T) {
 		t.Errorf("a missing rate read as %+v", c.Rates)
 	}
 }
+
+func TestSizingFromFileReadsThePipelinesParts(t *testing.T) {
+	f := sampleFile()
+	fig := func(v float64) Figure { return Figure{Value: v, State: Calibrated, Source: "s", Run: "r"} }
+	none := Figure{State: Missing, Note: "needs a run"}
+	f.Classes[0].Rates = append(f.Classes[0].Rates,
+		RateRow{Kind: RateEvaluationKind(KindComponentEvent), PerSystemPerSecond: fig(0.015)},
+		RateRow{Kind: RateEvaluationKind(KindSystemCalc), PerSystemPerSecond: fig(0.005)},
+		RateRow{Kind: RateTransitionKind(KindComponentEvent), PerSystemPerSecond: fig(0.003)})
+	f.Classes[0].Pipeline = &PipelineRow{
+		Phases: []PipelinePhaseRow{
+			{Phase: PhaseEventPass, PassesPerSecond: fig(1), FixedMsPerPass: fig(50), PerSystemMsPerPass: Figure{State: NotApplicable}},
+			{Phase: PhaseSweep, PassesPerSecond: fig(0.2), FixedMsPerPass: none, PerSystemMsPerPass: none},
+		},
+		Kinds: []PipelineKindRow{
+			{Kind: KindComponentEvent, EvaluationMs: fig(1), TransitionMs: fig(3), TransitionShare: fig(0.2)},
+			{Kind: KindSystemCalc, EvaluationMs: fig(2), TransitionMs: Figure{State: NotApplicable}, TransitionShare: Figure{State: NotApplicable}},
+			{Kind: KindSystemEvent, EvaluationMs: none, TransitionMs: none, TransitionShare: none},
+		},
+	}
+	b, err := f.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseUnitCosts(b); err != nil {
+		t.Fatal(err)
+	}
+	c := SizingFromFile(f)
+	if want := (KindRates{ComponentEvent: 0.015, SystemCalc: 0.005}); c.Rates.ByKind != want {
+		t.Errorf("by kind %+v, want %+v", c.Rates.ByKind, want)
+	}
+	if c.Rates.TransitionsByKind != (KindRates{ComponentEvent: 0.003}) || c.Rates.TransitionsFrom != TransitionsBench {
+		t.Errorf("transitions %+v from %q", c.Rates.TransitionsByKind, c.Rates.TransitionsFrom)
+	}
+	p := c.Pipeline
+	if ph, ok := p.phase(PhaseEventPass); !ok || ph.FixedMsPerPass != 50 || ph.PassesPerSecond != 1 {
+		t.Errorf("event pass %+v %v", ph, ok)
+	}
+	if _, ok := p.phase(PhaseSweep); ok {
+		t.Error("the sweep's missing fixed cost read as measured")
+	}
+	if k, ok := p.kind(KindComponentEvent); !ok || k.EvaluationMs != 1 || k.TransitionMs != 3 {
+		t.Errorf("component event %+v %v", k, ok)
+	}
+	if k, ok := p.kind(KindSystemCalc); !ok || k.EvaluationMs != 2 {
+		t.Errorf("a calc kind has no transitions to measure: %+v %v", k, ok)
+	}
+	if _, ok := p.kind(KindSystemEvent); ok {
+		t.Error("a missing kind read as measured")
+	}
+	if p.TransitionShare != (KindRates{ComponentEvent: 0.2}) {
+		t.Errorf("share %+v", p.TransitionShare)
+	}
+	// A rate row of a kind the evaluation rate is not split by does not
+	// split it: the rates by kind are dropped unless they add up.
+	f.Classes[0].Rates = f.Classes[0].Rates[:len(f.Classes[0].Rates)-2]
+	if c := SizingFromFile(f); c.Rates.ByKind.Total() != 0 {
+		t.Errorf("a partial split read as %+v", c.Rates.ByKind)
+	}
+}

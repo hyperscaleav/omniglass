@@ -75,6 +75,10 @@ type Forecast struct {
 	Estimated []string
 	// Host is the facts about this deployment's hosts the forecast read.
 	Host HostFacts
+	// Pipeline is the evaluation pipeline's formula for this fleet: its
+	// cost per system, its fixed cost per pass, its workers and its target.
+	// Once Complete, the evaluation queue is priced by it.
+	Pipeline PipelineFormula
 }
 
 func exact(k string) func(string) bool { return func(s string) bool { return s == k } }
@@ -164,6 +168,9 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	// wall is the service time of one item, in seconds; cpu its CPU, in
 	// cores at one a second. A row with no measured wall time is no price
 	// for a queue's service.
+	// An evaluation's cost is its kinds' weighted by how many of each the
+	// fleet runs, where the rate says (rates.ByKind); a row of another
+	// queue, or a rate with no split by kind, is the plain mean.
 	wall := func(rs []OperationCost, q Queue) (float64, bool) {
 		var timed []OperationCost
 		for _, r := range rs {
@@ -174,10 +181,10 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 		if len(timed) == 0 {
 			return 0, false
 		}
-		return mean(timed, func(o OperationCost) float64 { return o.WallMs }) / 1000 * scaleFor(q), true
+		return mixMean(timed, rates.ByKind, func(o OperationCost) float64 { return o.WallMs }) / 1000 * scaleFor(q), true
 	}
 	cpu := func(rs []OperationCost, q Queue) float64 {
-		return mean(rs, func(o OperationCost) float64 { return o.Millicores }) / 1000 * scaleFor(q)
+		return mixMean(rs, rates.ByKind, func(o OperationCost) float64 { return o.Millicores }) / 1000 * scaleFor(q)
 	}
 	dbCalibrated := costs.Database.State == Calibrated
 
@@ -326,7 +333,37 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 		pipelineExtra += calcArrival * calcWall
 	}
 	add(QueueIngest, ingestOK && dep.IngestSlots > 0, samples+lines, 0, ingestWall, dep.IngestSlots, 0, BasisEstimated)
-	add(QueueEvaluation, evalOK && dep.EvaluatorConcurrency > 0, evaluations, ownEvals, evalWall, dep.EvaluatorConcurrency, pipelineExtra, BasisSerial)
+	// The pipeline's formula: once the bench has measured each of its parts
+	// it prices the evaluation queue, its calc tick and sweep inside it;
+	// until then the queue is priced as above, and the formula names what
+	// it lacks.
+	tgt, _, tgtMeasured := costs.targetFor(QueueEvaluation)
+	f.Pipeline = BuildPipelineFormula(costs.Pipeline, rates, systems, dep.EvaluatorConcurrency, tgt, tgtMeasured, scaleFor(QueueEvaluation))
+	if !known {
+		f.Pipeline.Complete, f.Pipeline.Systems, f.Pipeline.Utilization = false, 0, 0
+		f.Pipeline.Missing = append(f.Pipeline.Missing, "pipeline:evaluation_rate")
+		sort.Strings(f.Pipeline.Missing)
+	}
+	if f.Pipeline.Complete {
+		pf := f.Pipeline
+		qr := QueueResult{Queue: QueueEvaluation, Action: ScaleNone, Basis: BasisSerial, Calibrated: true}
+		qr.Target, qr.ScaleAt, qr.TargetMeasured = costs.targetFor(QueueEvaluation)
+		if qr.TargetMeasured {
+			qr.LateCause = costs.Queues[QueueEvaluation].LateCause
+		}
+		qr.Forecast = pf.utilizationAt(n0)
+		// 100 percent: the evaluations a second at the fleet that keeps
+		// every worker busy the whole second.
+		qr.MaxPerSecond = nonNegative(rates.PerSystem)*PipelineSystems(pf.CostPerSystemMs, pf.FixedNotSplitMs, pf.FixedSplitMs, pf.Workers, 1) + ownEvals
+		busy[QueueEvaluation] = qr.Forecast * float64(pf.Workers)
+		if systems > 0 {
+			growth[QueueEvaluation] = pf.utilizationAt
+		}
+		qr.Headroom = HeadroomTo(qr.Forecast, qr.Target)
+		f.Queues = append(f.Queues, qr)
+	} else {
+		add(QueueEvaluation, evalOK && dep.EvaluatorConcurrency > 0, evaluations, ownEvals, evalWall, dep.EvaluatorConcurrency, pipelineExtra, BasisSerial)
+	}
 	add(QueueCalcTick, calcOK && dep.EvaluatorConcurrency > 0 && (known || dep.CalcRulesPerSystem > 0), calcArrival, ownCalc, calcWall, dep.EvaluatorConcurrency, 0, BasisSerial)
 	add(QueueSweep, sweepOK, 1/SweepTickSeconds, 0, float64(systems)*sweepWall, 1, 0, BasisSerial)
 	// The calc tick and the sweep are parts of the pipeline's one worker:
@@ -689,6 +726,25 @@ func rows(c UnitCosts, match func(string) bool) []OperationCost {
 		}
 	}
 	return out
+}
+
+// mixMean is the mean of f over rs, each "evaluation:<kind>" row weighted by
+// its kind's rate in mix: the cost of one evaluation of that mix. With no
+// mix, or no row of a kind the mix runs, it is the plain mean.
+func mixMean(rs []OperationCost, mix KindRates, f func(OperationCost) float64) float64 {
+	if mix.Total() > 0 {
+		s, w := 0.0, 0.0
+		for _, r := range rs {
+			if x := mix.Of(strings.TrimPrefix(r.Kind, "evaluation:")); x > 0 && strings.HasPrefix(r.Kind, "evaluation:") {
+				s += x * f(r)
+				w += x
+			}
+		}
+		if w > 0 {
+			return s / w
+		}
+	}
+	return mean(rs, f)
 }
 
 func mean(rs []OperationCost, f func(OperationCost) float64) float64 {

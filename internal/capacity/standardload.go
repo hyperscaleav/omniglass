@@ -75,6 +75,11 @@ func (a SystemLoad) check() error {
 			return fmt.Errorf("%s is negative", k)
 		}
 	}
+	for _, k := range RuleKinds() {
+		if a.EvaluationsByKind.Of(k) < 0 || a.TransitionsByKind.Of(k) < 0 {
+			return fmt.Errorf("%s evaluations or transitions are negative", k)
+		}
+	}
 	return nil
 }
 

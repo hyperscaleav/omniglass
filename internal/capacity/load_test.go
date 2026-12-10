@@ -41,6 +41,17 @@ func TestEstimateStandardCountsEachKindOfWork(t *testing.T) {
 			t.Errorf("%s: %v, want %v", k, got.rate(k), want.rate(k))
 		}
 	}
+	// The same evaluations by kind: the power rule and the windowed one are
+	// a component's event rules, the system rule's read a system event.
+	wantKind := KindRates{ComponentEvent: 1.0/60 + 1.0/30, SystemEvent: 1.0 / 60, ComponentCalc: 0.05}
+	for _, k := range RuleKinds() {
+		if !near(got.EvaluationsByKind.Of(k), wantKind.Of(k)) {
+			t.Errorf("%s evaluations: %v, want %v", k, got.EvaluationsByKind.Of(k), wantKind.Of(k))
+		}
+	}
+	if !near(got.EvaluationsByKind.Total(), got.Evaluations()) {
+		t.Errorf("by kind %v, all %v", got.EvaluationsByKind.Total(), got.Evaluations())
+	}
 	// A rule on a key no product reports, or a slot left empty, costs nothing.
 	s := twoSlotStandard()
 	s.Slots[0].Rules = append(s.Slots[0].Rules, KeyRule{Key: "absent"})
@@ -201,5 +212,62 @@ func TestPricedByStandardsYieldsToTheMeasuredRate(t *testing.T) {
 	live.Rates = EvaluationRates{PerSystem: 1, From: EvaluationsMeasured}
 	if got, ok := PricedByStandards(live, mix, costs); ok || got.Rates.From != EvaluationsMeasured {
 		t.Errorf("rates %+v (%v), want the install's own measured rate to stand", got.Rates, ok)
+	}
+}
+
+func TestTransitionsReadAtTheBenchsShare(t *testing.T) {
+	t.Parallel()
+	l := EstimateStandard(twoSlotStandard())
+	if l.TransitionsFrom != "" || l.TransitionsByKind.Total() != 0 {
+		t.Fatalf("a standard's facts say no transitions: %+v", l.TransitionsByKind)
+	}
+	s := l.WithTransitionShare(KindRates{ComponentEvent: 0.5, SystemEvent: 0.25, ComponentCalc: 9})
+	want := KindRates{ComponentEvent: 0.5 * (1.0/60 + 1.0/30), SystemEvent: 0.25 / 60}
+	for _, k := range RuleKinds() {
+		if !near(s.TransitionsByKind.Of(k), want.Of(k)) {
+			t.Errorf("%s transitions %v, want %v", k, s.TransitionsByKind.Of(k), want.Of(k))
+		}
+	}
+	if s.TransitionsFrom != TransitionsBenchShare {
+		t.Errorf("from %q", s.TransitionsFrom)
+	}
+	// Summed over a mix, the share stays marked; a load with no event
+	// rules has none to know and does not unmark it.
+	sum := SystemLoad{}.Add(s.Scale(2)).Add(SystemLoad{SamplesPerS: 1})
+	if sum.TransitionsFrom != TransitionsBenchShare || !near(sum.TransitionsByKind.Total(), 2*want.Total()) {
+		t.Errorf("summed: %+v from %q", sum.TransitionsByKind, sum.TransitionsFrom)
+	}
+	// One part with event rules and no transitions known: the sum knows none.
+	if u := s.Add(l); u.TransitionsFrom != "" {
+		t.Errorf("a sum with an unknown part is from %q", u.TransitionsFrom)
+	}
+}
+
+func TestStandardRatesCarryTheKindsAndTransitions(t *testing.T) {
+	t.Parallel()
+	l := EstimateStandard(twoSlotStandard()).WithTransitionShare(KindRates{ComponentEvent: 0.5, SystemEvent: 0.5})
+	mix := StandardMix{Systems: 10, Load: l.Scale(10)}
+	others := EvaluationRates{PerSystem: 0.01, ByKind: KindRates{SystemCalc: 0.01}, From: EvaluationsBench,
+		TransitionsFrom: TransitionsBench}
+	r, ok := ratesWithStandards(mix, others, 10)
+	if !ok {
+		t.Fatal("no rate")
+	}
+	want := l.EvaluationsByKind.Add(KindRates{SystemCalc: 0.01}).Scale(0.5)
+	for _, k := range RuleKinds() {
+		if !near(r.ByKind.Of(k), want.Of(k)) {
+			t.Errorf("%s: %v a system, want %v", k, r.ByKind.Of(k), want.Of(k))
+		}
+	}
+	if !near(r.ByKind.Total(), r.PerSystem) {
+		t.Errorf("by kind %v, all %v", r.ByKind.Total(), r.PerSystem)
+	}
+	if !near(r.TransitionsByKind.Total(), l.TransitionsByKind.Total()/2) || r.TransitionsFrom != TransitionsBenchShare {
+		t.Errorf("transitions %+v from %q", r.TransitionsByKind, r.TransitionsFrom)
+	}
+	// The others with no split by kind: the blend has none either.
+	others.ByKind = KindRates{}
+	if r, _ := ratesWithStandards(mix, others, 10); r.ByKind.Total() != 0 {
+		t.Errorf("a blend with a part not split: %+v", r.ByKind)
 	}
 }

@@ -46,6 +46,8 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 	landingDB, evalDB, evalRows := 0.0, 0.0, 0
 	landingOK := false
 	samples := 0.0
+	var byKind, transitions KindRates
+	transitionsKnown, pipelineRead := false, false
 	queues := map[Queue]QueueCapacity{}
 	var out0 SizingCosts
 	lineDB, lineOK := 0.0, false
@@ -80,6 +82,18 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 			case RateSample:
 				samples = r.PerSystemPerSecond.Value
 			}
+			for _, k := range RuleKinds() {
+				switch r.Kind {
+				case RateEvaluationKind(k):
+					byKind = byKind.Add(kindRate(k, r.PerSystemPerSecond.Value))
+				case RateTransitionKind(k):
+					transitions = transitions.Add(kindRate(k, r.PerSystemPerSecond.Value))
+					transitionsKnown = true
+				}
+			}
+		}
+		if c.Pipeline != nil && !pipelineRead {
+			out0.Pipeline, pipelineRead = c.Pipeline.PipelineCosts(), true
 		}
 		if c.Host.SpeedLoopNanos > 0 && out0.SpeedLoopNanos == 0 {
 			out0.SpeedLoopNanos = c.Host.SpeedLoopNanos
@@ -142,7 +156,15 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 		db = DatabaseCosts{LandingDBMs: landingDB, EvaluationDBMs: evalDB / float64(evalRows), State: Calibrated,
 			EventLineDBMs: lineDB, EventLineMeasured: lineOK}
 	}
-	out := SizingCosts{UnitCosts: u, Database: db}
+	out := SizingCosts{UnitCosts: u, Database: db, Pipeline: out0.Pipeline}
+	// The rate by kind only where the kinds add up to it, so no evaluation
+	// is left out of the split; the transitions with it.
+	if rates.Known() && byKindKnown(byKind, rates.PerSystem) {
+		rates.ByKind = byKind
+		if transitionsKnown {
+			rates.TransitionsByKind, rates.TransitionsFrom = transitions, TransitionsBench
+		}
+	}
 	if rates.Known() {
 		out.Rates = rates
 	}
@@ -168,4 +190,19 @@ func isEvaluationKind(k string) bool {
 		return true
 	}
 	return false
+}
+
+// kindRate is v as the rate of one rule kind.
+func kindRate(kind string, v float64) KindRates {
+	switch kind {
+	case KindComponentEvent:
+		return KindRates{ComponentEvent: v}
+	case KindSystemEvent:
+		return KindRates{SystemEvent: v}
+	case KindComponentCalc:
+		return KindRates{ComponentCalc: v}
+	case KindSystemCalc:
+		return KindRates{SystemCalc: v}
+	}
+	return KindRates{}
 }

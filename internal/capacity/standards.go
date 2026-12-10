@@ -1,5 +1,7 @@
 package capacity
 
+import "math"
+
 // Pricing systems by their standards (#3391). A standard's estimate
 // (EstimateStandard) says how many samples, evaluations and event lines one
 // of its systems makes a second. The model does not price that with costs of
@@ -32,7 +34,28 @@ func ratesWithStandards(mix StandardMix, others EvaluationRates, otherSystems in
 	if others.Known() {
 		r.PlatformPerSecond, r.PlatformCalcPerSecond = others.PlatformPerSecond, others.PlatformCalcPerSecond
 	}
+	// By kind, and the transitions, only where both parts say: a part that
+	// does not would leave its evaluations out of the split.
+	if byKindKnown(mix.Load.EvaluationsByKind, mix.Load.Evaluations()) && (o == 0 || byKindKnown(others.ByKind, others.PerSystem)) {
+		r.ByKind = mix.Load.EvaluationsByKind.Add(others.ByKind.Scale(o)).Scale(1 / n)
+		if mix.Load.TransitionsFrom != "" && (o == 0 || others.TransitionsFrom != "") {
+			r.TransitionsByKind = mix.Load.TransitionsByKind.Add(others.TransitionsByKind.Scale(o)).Scale(1 / n)
+			r.TransitionsFrom = mix.Load.TransitionsFrom
+			if o > 0 && others.TransitionsFrom != mix.Load.TransitionsFrom {
+				r.TransitionsFrom = TransitionsBenchShare
+			}
+		}
+	}
 	return r, true
+}
+
+// byKindKnown is whether k splits all of evaluations by kind (within a
+// rounding).
+func byKindKnown(k KindRates, evaluations float64) bool {
+	if evaluations <= 0 {
+		return k.Total() == 0
+	}
+	return math.Abs(k.Total()-evaluations) <= 1e-6*math.Max(1, evaluations)
 }
 
 // StandardSystemsPrefix names, in a what-if's SystemsByType, the systems

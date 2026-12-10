@@ -26,12 +26,121 @@ type SystemLoad struct {
 	WindowEvalsPerS float64 `json:"window_evaluations_per_s"`
 	// EventLinesPerS are event lines its devices land.
 	EventLinesPerS float64 `json:"event_lines_per_s"`
+	// EvaluationsByKind is the same evaluations (event rule, calc and
+	// window) by the rule kind that runs them: each kind runs in its own
+	// part of the pipeline at its own cost (#3391). All zero when the load
+	// does not say.
+	EvaluationsByKind KindRates `json:"evaluations_by_kind"`
+	// TransitionsByKind is the event rule evaluations that open or clear
+	// a mark, by kind: a transition costs far more than an evaluation that
+	// changes nothing. A standard's facts do not say how often a rule's
+	// state flips, so it is the bench's measured share of the evaluations
+	// (TransitionsFrom says so), or zero when not known.
+	TransitionsByKind KindRates `json:"transitions_by_kind"`
+	// TransitionsFrom says where TransitionsByKind came from:
+	// TransitionsBenchShare, or empty when it is not known.
+	TransitionsFrom string `json:"transitions_from,omitempty"`
 }
 
-// Add is a plus b.
+// TransitionsBenchShare marks transitions read as the bench's measured
+// share of a kind's evaluations, not estimated from the standard itself.
+const TransitionsBenchShare = "bench_share"
+
+// The rule kinds the pipeline evaluates, each in its own pass.
+const (
+	KindComponentEvent = "component_event"
+	KindSystemEvent    = "system_event"
+	KindComponentCalc  = "component_calc"
+	KindSystemCalc     = "system_calc"
+)
+
+// RuleKinds are the four rule kinds, in the bench's order.
+func RuleKinds() []string {
+	return []string{KindComponentEvent, KindSystemEvent, KindComponentCalc, KindSystemCalc}
+}
+
+// KindRates is a rate a second for each rule kind.
+type KindRates struct {
+	ComponentEvent float64 `json:"component_event"`
+	SystemEvent    float64 `json:"system_event"`
+	ComponentCalc  float64 `json:"component_calc"`
+	SystemCalc     float64 `json:"system_calc"`
+}
+
+// Of is the rate of one kind, 0 for a kind it does not know.
+func (k KindRates) Of(kind string) float64 {
+	switch kind {
+	case KindComponentEvent:
+		return k.ComponentEvent
+	case KindSystemEvent:
+		return k.SystemEvent
+	case KindComponentCalc:
+		return k.ComponentCalc
+	case KindSystemCalc:
+		return k.SystemCalc
+	}
+	return 0
+}
+
+// Total is every kind's rate together.
+func (k KindRates) Total() float64 {
+	return k.ComponentEvent + k.SystemEvent + k.ComponentCalc + k.SystemCalc
+}
+
+// Add is k plus o.
+func (k KindRates) Add(o KindRates) KindRates {
+	return KindRates{k.ComponentEvent + o.ComponentEvent, k.SystemEvent + o.SystemEvent, k.ComponentCalc + o.ComponentCalc, k.SystemCalc + o.SystemCalc}
+}
+
+// Scale is k times n.
+func (k KindRates) Scale(n float64) KindRates {
+	return KindRates{k.ComponentEvent * n, k.SystemEvent * n, k.ComponentCalc * n, k.SystemCalc * n}
+}
+
+// Times is each kind's rate times the same kind's in o.
+func (k KindRates) Times(o KindRates) KindRates {
+	return KindRates{k.ComponentEvent * o.ComponentEvent, k.SystemEvent * o.SystemEvent, k.ComponentCalc * o.ComponentCalc, k.SystemCalc * o.SystemCalc}
+}
+
+// Add is a plus b. Where they know their transitions from different
+// places (one not at all), the sum's are not known; a load with no event
+// rule evaluations has no transitions to know, and takes the other's.
 func (a SystemLoad) Add(b SystemLoad) SystemLoad {
-	return SystemLoad{a.SamplesPerS + b.SamplesPerS, a.ChangesPerS + b.ChangesPerS, a.EventRuleEvalsPerS + b.EventRuleEvalsPerS,
-		a.CalcEvalsPerS + b.CalcEvalsPerS, a.WindowEvalsPerS + b.WindowEvalsPerS, a.EventLinesPerS + b.EventLinesPerS}
+	out := SystemLoad{SamplesPerS: a.SamplesPerS + b.SamplesPerS, ChangesPerS: a.ChangesPerS + b.ChangesPerS,
+		EventRuleEvalsPerS: a.EventRuleEvalsPerS + b.EventRuleEvalsPerS, CalcEvalsPerS: a.CalcEvalsPerS + b.CalcEvalsPerS,
+		WindowEvalsPerS: a.WindowEvalsPerS + b.WindowEvalsPerS, EventLinesPerS: a.EventLinesPerS + b.EventLinesPerS,
+		EvaluationsByKind: a.EvaluationsByKind.Add(b.EvaluationsByKind)}
+	switch {
+	case a.TransitionsFrom == b.TransitionsFrom:
+		out.TransitionsFrom = a.TransitionsFrom
+	case a.noEvents():
+		out.TransitionsFrom = b.TransitionsFrom
+	case b.noEvents():
+		out.TransitionsFrom = a.TransitionsFrom
+	default:
+		return out
+	}
+	out.TransitionsByKind = a.TransitionsByKind.Add(b.TransitionsByKind)
+	return out
+}
+
+// noEvents is whether the load runs no event rule evaluation, by kind or
+// in all.
+func (a SystemLoad) noEvents() bool {
+	return a.EventRuleEvalsPerS == 0 && a.EvaluationsByKind.ComponentEvent == 0 && a.EvaluationsByKind.SystemEvent == 0
+}
+
+// WithTransitionShare is a with its transitions read as share (each event
+// kind's transitions per evaluation, measured on the bench) times its
+// evaluations, marked TransitionsBenchShare. A load that knows its own
+// transitions keeps them.
+func (a SystemLoad) WithTransitionShare(share KindRates) SystemLoad {
+	if a.TransitionsFrom != "" && a.TransitionsFrom != TransitionsBenchShare {
+		return a
+	}
+	a.TransitionsByKind = a.EvaluationsByKind.Times(KindRates{ComponentEvent: share.ComponentEvent, SystemEvent: share.SystemEvent})
+	a.TransitionsFrom = TransitionsBenchShare
+	return a
 }
 
 // Evaluations is the rule evaluations a second the load sets off: its event
@@ -42,7 +151,9 @@ func (a SystemLoad) Evaluations() float64 {
 
 // Scale is a times n.
 func (a SystemLoad) Scale(n float64) SystemLoad {
-	return SystemLoad{a.SamplesPerS * n, a.ChangesPerS * n, a.EventRuleEvalsPerS * n, a.CalcEvalsPerS * n, a.WindowEvalsPerS * n, a.EventLinesPerS * n}
+	return SystemLoad{SamplesPerS: a.SamplesPerS * n, ChangesPerS: a.ChangesPerS * n, EventRuleEvalsPerS: a.EventRuleEvalsPerS * n,
+		CalcEvalsPerS: a.CalcEvalsPerS * n, WindowEvalsPerS: a.WindowEvalsPerS * n, EventLinesPerS: a.EventLinesPerS * n,
+		EvaluationsByKind: a.EvaluationsByKind.Scale(n), TransitionsByKind: a.TransitionsByKind.Scale(n), TransitionsFrom: a.TransitionsFrom}
 }
 
 // KeyRate is one key a product reports: how many samples a second and how
@@ -122,26 +233,43 @@ func EstimateStandard(s StandardShape) SystemLoad {
 		bySlot[f.Slot] = keys
 		out.EventLinesPerS += f.Product.EventLinesPerS
 		for _, r := range f.Rules {
-			out = out.Add(ruleLoad(r.Calc, r.Window, keys[r.Key]))
+			out = out.Add(ruleLoad(r.Calc, r.Window, false, keys[r.Key]))
 		}
 	}
 	for _, r := range s.Rules {
 		for _, rd := range r.Reads {
-			out = out.Add(ruleLoad(r.Calc, r.Window, bySlot[rd.Slot][rd.Key]))
+			out = out.Add(ruleLoad(r.Calc, r.Window, true, bySlot[rd.Slot][rd.Key]))
 		}
 	}
 	return out
 }
 
-// ruleLoad is the evaluations one rule costs on one key's rate.
-func ruleLoad(calc, window bool, k KeyRate) SystemLoad {
+// ruleLoad is the evaluations one rule costs on one key's rate, counted
+// also under the rule's kind: a component rule's or a system rule's
+// (system), an event rule's or a calc rule's.
+func ruleLoad(calc, window, system bool, k KeyRate) SystemLoad {
+	var out SystemLoad
+	n := k.ChangesPerS
 	switch {
 	case window:
-		return SystemLoad{WindowEvalsPerS: k.SamplesPerS}
+		n = k.SamplesPerS
+		out.WindowEvalsPerS = n
 	case calc:
-		return SystemLoad{CalcEvalsPerS: k.ChangesPerS}
+		out.CalcEvalsPerS = n
+	default:
+		out.EventRuleEvalsPerS = n
 	}
-	return SystemLoad{EventRuleEvalsPerS: k.ChangesPerS}
+	switch {
+	case system && calc:
+		out.EvaluationsByKind.SystemCalc = n
+	case system:
+		out.EvaluationsByKind.SystemEvent = n
+	case calc:
+		out.EvaluationsByKind.ComponentCalc = n
+	default:
+		out.EvaluationsByKind.ComponentEvent = n
+	}
+	return out
 }
 
 // The kinds of work a load counts, by the name its JSON gives each.
