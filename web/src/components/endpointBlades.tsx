@@ -249,7 +249,9 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
               </div>
               <div>
                 <label class="eyebrow mb-1.5 block" for="edit-iface-outpost">Collected by</label>
-                <OutpostSelect id="edit-iface-outpost" value={outpost()} onChange={setOutpost} />
+                {/* An endpoint on an outpost has no "unplaced" choice: saving that would
+                    send no placement and move nothing, so it offers the pin instead. */}
+                <OutpostSelect id="edit-iface-outpost" value={outpost()} onChange={setOutpost} allowNone={!iface().outpost} />
               </div>
               {/* A driver-attached endpoint's target is DERIVED from its inputs
                   (its host and port), so it edits through them, in place

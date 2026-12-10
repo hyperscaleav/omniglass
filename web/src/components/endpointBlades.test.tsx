@@ -226,6 +226,19 @@ describe("endpoint edit blade, driver-attached", () => {
     expect(bodies[0]).toEqual({ inputs: { port: "" } });
   });
 
+  it("an endpoint on an outpost cannot be sent back to the unplaced default, which would move nothing", async () => {
+    await mountEdit({ "/endpoints": { endpoints: [{ ...row, outpost: "edge-1" }] }, "/outposts": { outposts: [{ name: "edge-1" }] } });
+    const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
+    await waitFor(() => expect([...select.options].map((o) => o.textContent)).toContain("edge-1"));
+    expect([...select.options].map((o) => o.textContent)).toEqual(["The server", "edge-1"]);
+  });
+
+  it("an unplaced endpoint still offers the server's default", async () => {
+    await mountEdit();
+    const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(["The server (default)", "The server (pinned)"]);
+  });
+
   it("a label-only edit sends no inputs", async () => {
     const bodies: unknown[] = [];
     const slot = await mountEdit({
