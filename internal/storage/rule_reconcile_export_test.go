@@ -83,9 +83,21 @@ func ExportFailEvaluation(instance string) (release func()) {
 	return func() { faults.Delete(instance) }
 }
 
-var faults sync.Map
+// ExportBeforeEvaluation runs fn once, just before the first evaluation of
+// the given instance, inside that evaluation's transaction: a test's way to
+// land a sample between an evaluation's read of the newest sample and its
+// decision. Instances are unique to a test.
+func ExportBeforeEvaluation(instance string, fn func()) {
+	before.Store(instance, fn)
+	evaluateFault.Store(&evaluateFaultFn)
+}
+
+var faults, before sync.Map
 
 var evaluateFaultFn = func(_, instance string) error {
+	if fn, ok := before.LoadAndDelete(instance); ok {
+		fn.(func())()
+	}
 	if _, ok := faults.Load(instance); ok {
 		return errors.New("injected evaluation failure")
 	}
