@@ -136,10 +136,16 @@ func (pl *Pipeline) SystemTick(ctx context.Context) error {
 // pending. A failed event pass does not hold the calc drain back, nor a failed
 // calc drain the system event pass; each is reported after.
 func (pl *Pipeline) CalcTick(ctx context.Context) (CalcDrain, error) {
+	done := pipelinePhase(ctx, PipelineEventPass)
 	evErr := pl.EventTick(ctx)
+	done()
 	e := pl.e
+	done = pipelinePhase(ctx, PipelineCalcDrain)
 	d, err := e.p.drainCalcHeld(ctx, baselineCalcBatch, func() heldKeys { return e.heldForPass(ctx) }, e.serveBatches)
+	done()
+	done = pipelinePhase(ctx, PipelineSystemPass)
 	sysErr := pl.SystemTick(ctx)
+	done()
 	// A pass that completed cleanly stamps the partitions it holds, whether
 	// it evaluated anything or only skipped (#3363).
 	var stampErr error
@@ -190,3 +196,36 @@ func (e productionEvaluator) Stats() EvaluatorStats { return e.pl.Stats() }
 // the server's calc tick goroutine, and a landing's inline settle takes the
 // same lock (evMu). It is the worker count of every rule kind's queue.
 const PipelineWorkers = 1
+
+// The phases of the pipeline's tick, by the names the capacity model reads
+// them by (#3391): the component event pass, the calc drain and the system
+// event pass. The sweep is the server's own loop beside the tick.
+const (
+	PipelineEventPass  = "event_pass"
+	PipelineCalcDrain  = "calc_drain"
+	PipelineSystemPass = "system_pass"
+)
+
+// PipelineObserver is told when each phase of a tick starts, and calls the
+// func it returns when the phase ends: the bench times the phases with it
+// and reads each one's evaluations from its own account. Nothing is
+// measured here.
+type PipelineObserver interface {
+	PipelinePhase(phase string) (done func())
+}
+
+type pipelineObserverKey struct{}
+
+// WithPipelineObserver puts o on ctx, for the pipeline's tick to tell.
+func WithPipelineObserver(ctx context.Context, o PipelineObserver) context.Context {
+	return context.WithValue(ctx, pipelineObserverKey{}, o)
+}
+
+// pipelinePhase tells ctx's observer phase starts, and returns what ends it;
+// a no-op with none.
+func pipelinePhase(ctx context.Context, phase string) func() {
+	if o, ok := ctx.Value(pipelineObserverKey{}).(PipelineObserver); ok {
+		return o.PipelinePhase(phase)
+	}
+	return func() {}
+}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/notifier"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -761,7 +762,10 @@ func (l *loop) calcPass(ctx context.Context, r int, obs *pgx.Conn) error {
 
 // sweepPass is one rule sweep at now, timed against its cadence.
 func (l *loop) sweepPass(ctx context.Context, r int, obs *pgx.Conn, now time.Time) error {
-	start, end, err := l.phaseOn(ctx, r, PhaseSweep, func(ctx context.Context) error { return l.reps[r].ev.Sweep(ctx, now) })
+	start, end, err := l.phaseOn(ctx, r, PhaseSweep, func(ctx context.Context) error {
+		defer l.reps[r].led.timePhase(capacity.PhaseSweep, PhaseSweep)()
+		return l.reps[r].ev.Sweep(ctx, now)
+	})
 	if err != nil {
 		return err
 	}
@@ -937,6 +941,11 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 		c.Phases = append(c.Phases, pc)
 	}
 	c.EvalsPerS = rate(evals, wall)
+	leds := make([]*ledger, len(l.reps))
+	for i, rp := range l.reps {
+		leds[i] = rp.led
+	}
+	c.PipelinePhases = pipelinePhases(leds)
 	c.PerSystem = perSystem(runCounts{c: c, classes: classes, apart: apart, platformSamples: l.platformSamples, platformChanges: l.platformChanges},
 		l.cfg.SimSeconds, l.cfg.Systems)
 	c.Own = ownFigures(statsOf(l.reps), l.primed, c.Batches)

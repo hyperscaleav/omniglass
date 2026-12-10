@@ -59,8 +59,11 @@ type CapacityStep struct {
 	EventLinesPerS  float64 `json:"event_lines_per_s,omitempty"`
 	// PerSystem is the step's work a second per system (#3454), read beside
 	// the standard's estimate on a standard run.
-	PerSystem  *SystemRates `json:"per_system,omitempty"`
-	Unresolved int          `json:"unresolved_outcomes"`
+	PerSystem *SystemRates `json:"per_system,omitempty"`
+	// PipelinePhases are the step's pipeline phases and sweep (#3391), the
+	// figures the capacity model's pipeline formula is fitted from.
+	PipelinePhases []PipelinePhase `json:"pipeline_phases,omitempty"`
+	Unresolved     int             `json:"unresolved_outcomes"`
 	// DBMsPerS is each phase's database time per second of the run: how many
 	// connections' worth of Postgres each phase keeps busy.
 	DBMsPerS map[string]float64 `json:"db_ms_per_s"`
@@ -209,7 +212,8 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config) CapacityStep {
 	st := CapacityStep{Systems: systems, Load: cfg.Load, Units: len(fleet.Units), Series: len(fleet.Series), Held: held, Verdict: "held",
 		WallSeconds: c.WallSeconds, CalcTickLag: c.CalcTickLag, SweepLag: steadySweepLag(c), Burst: c.SweepBurst, IngestStartLag: c.IngestStartLag,
 		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{},
-		ChangesPerS: c.ChangesPerS, WindowEvalsPerS: c.WindowEvalsPerS, EventLinesPerS: c.EventLinesPerS, BurstOutcomes: c.Burst, PerSystem: c.PerSystem}
+		ChangesPerS: c.ChangesPerS, WindowEvalsPerS: c.WindowEvalsPerS, EventLinesPerS: c.EventLinesPerS, BurstOutcomes: c.Burst, PerSystem: c.PerSystem,
+		PipelinePhases: c.PipelinePhases}
 	st.Queues = stepQueues(c, cfg)
 	for _, o := range c.Outcome {
 		st.Unresolved += o.Unresolved

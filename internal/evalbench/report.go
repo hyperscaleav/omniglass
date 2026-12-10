@@ -156,10 +156,13 @@ type Candidate struct {
 	EvalsPerS float64       `json:"evaluations_per_s"`
 	// PerSystem is the run's work a second per system, by the kinds a
 	// standard's estimate counts (#3454).
-	PerSystem   *SystemRates `json:"per_system,omitempty"`
-	Ingest      Latency      `json:"ingest_latency"`
-	CalcTickLag Latency      `json:"calc_tick_lag"`
-	SweepLag    Latency      `json:"sweep_lag"`
+	PerSystem *SystemRates `json:"per_system,omitempty"`
+	// PipelinePhases are the pipeline's phases and the sweep over the run
+	// (#3391): passes, wall time and evaluations and transitions by kind.
+	PipelinePhases []PipelinePhase `json:"pipeline_phases,omitempty"`
+	Ingest         Latency         `json:"ingest_latency"`
+	CalcTickLag    Latency         `json:"calc_tick_lag"`
+	SweepLag       Latency         `json:"sweep_lag"`
 	// SteadySweepLag is the sweeps outside a scripted burst (from its start
 	// until its queue drained), and SweepBurst the burst's own; both nil
 	// with no burst. The capacity verdict reads the steady state.

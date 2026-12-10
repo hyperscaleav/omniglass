@@ -383,8 +383,9 @@ func likePrefixes(ps []string) []string {
 // (#3454), beside the standard's estimate on a standard run: its samples,
 // changes and event lines, and the evaluations of the shipped rules it
 // binds by kind (the estimate's kinds: event rules and calc rules that read
-// no window, and rules that read one). The bench's own rules' evaluations
-// and every rule's transitions are apart; the platform's own keys and rules
+// no window, and rules that read one, and the same by rule kind). The
+// bench's own rules' evaluations are apart, and the transitions (by kind
+// and in all) are every rule's; the platform's own keys and rules
 // (the server's and an outpost's health) are in none of them.
 type SystemRates struct {
 	capacity.SystemLoad
@@ -410,9 +411,11 @@ func perSystem(r runCounts, seconds, systems int) *SystemRates {
 	}
 	per := func(n float64) float64 { return math.Round(n/float64(seconds)/float64(systems)*1e6) / 1e6 }
 	var event, calc, window, own, transitions float64
+	byKind, transByKind := map[storage.EvalKind]float64{}, map[storage.EvalKind]float64{}
 	for k, kind := range storage.EvalKinds() {
 		for cl, class := range windowClasses {
 			n := float64(r.classes[k+1][cl].evaluations - r.apart[apartBench][k+1][cl] - r.apart[apartPlatform][k+1][cl])
+			byKind[kind] += n
 			own += float64(r.apart[apartBench][k+1][cl])
 			switch {
 			case class == WindowShort || class == WindowLong:
@@ -428,11 +431,17 @@ func perSystem(r runCounts, seconds, systems int) *SystemRates {
 	for _, k := range c.Costs {
 		if k.Role == RoleEvaluation {
 			transitions += float64(k.Transitions)
+			transByKind[k.Kind] += float64(k.Transitions)
 		}
+	}
+	rates := func(m map[storage.EvalKind]float64) capacity.KindRates {
+		return capacity.KindRates{ComponentEvent: per(m[storage.EvalComponentEvent]), SystemEvent: per(m[storage.EvalSystemEvent]),
+			ComponentCalc: per(m[storage.EvalComponentCalc]), SystemCalc: per(m[storage.EvalSystemCalc])}
 	}
 	return &SystemRates{SystemLoad: capacity.SystemLoad{SamplesPerS: per(float64(c.Samples - r.platformSamples)),
 		ChangesPerS: per(float64(c.Changes - r.platformChanges)), EventRuleEvalsPerS: per(event), CalcEvalsPerS: per(calc),
-		WindowEvalsPerS: per(window), EventLinesPerS: per(float64(c.EventLines))},
+		WindowEvalsPerS: per(window), EventLinesPerS: per(float64(c.EventLines)),
+		EvaluationsByKind: rates(byKind), TransitionsByKind: rates(transByKind)},
 		BenchRuleEvalsPerS: per(own), TransitionsPerS: per(transitions)}
 }
 

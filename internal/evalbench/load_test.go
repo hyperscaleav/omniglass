@@ -183,7 +183,8 @@ func TestHeavyProfileMatchesTheBaseline(t *testing.T) {
 
 // TestCapacityDialStepsTheLoad runs the capacity mode over a dial on the wall
 // clock at a small fleet: each step is the one fleet at the dial's value,
-// carries its profile and its rates, and the result names the dial.
+// carries its profile, its rates and its pipeline phases, and the result
+// names the dial.
 func TestCapacityDialStepsTheLoad(t *testing.T) {
 	// Serial: a container and two wall-clock runs.
 	if testing.Short() {
@@ -212,6 +213,41 @@ func TestCapacityDialStepsTheLoad(t *testing.T) {
 	for i, st := range res.Steps {
 		if st.Systems != 20 || st.Value != cfg.CapacityDialSteps[i] || st.Load.RulesPerKey != int(st.Value) || st.EvalsPerS <= 0 || st.ChangesPerS <= 0 {
 			t.Errorf("step %d: %+v, want 20 systems at rules per key %v with its rates", i, st, cfg.CapacityDialSteps[i])
+		}
+	}
+	// Every step reports the pipeline's phases and the sweep (#3391): each
+	// with its passes, its time and the evaluations of the kinds it runs.
+	runs := map[string][]storage.EvalKind{
+		storage.PipelineEventPass:  {storage.EvalComponentEvent},
+		storage.PipelineCalcDrain:  {storage.EvalComponentCalc, storage.EvalSystemCalc},
+		storage.PipelineSystemPass: {storage.EvalSystemEvent},
+		capacity.PhaseSweep:        {storage.EvalComponentEvent},
+	}
+	for i, st := range res.Steps {
+		got := map[string]PipelinePhase{}
+		for _, ph := range st.PipelinePhases {
+			got[ph.Phase] = ph
+		}
+		for phase, kinds := range runs {
+			ph, ok := got[phase]
+			if !ok || ph.Passes == 0 || ph.WallMs <= 0 {
+				t.Errorf("step %d: phase %s %+v, want passes and their time", i, phase, ph)
+				continue
+			}
+			for _, k := range kinds {
+				if ph.Evaluations[string(k)] == 0 {
+					t.Errorf("step %d: phase %s evaluated no %s: %+v", i, phase, k, ph)
+				}
+			}
+		}
+		var trans int64
+		for _, ph := range st.PipelinePhases {
+			for _, n := range ph.Transitions {
+				trans += n
+			}
+		}
+		if trans == 0 {
+			t.Errorf("step %d: no transitions in any phase: %+v", i, st.PipelinePhases)
 		}
 	}
 	if len(res.Steps) == 2 && res.Steps[1].Units != res.Steps[0].Units {

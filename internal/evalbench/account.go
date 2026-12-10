@@ -102,6 +102,8 @@ type ledger struct {
 	// kind and class (#3454). The rest are the shipped rules a system binds.
 	apart    map[string]int
 	apartCls [nApart][nKinds][nClasses]atomic.Int64
+	// pipe is the pipeline's phases' totals (pipeline.go).
+	pipe pipeLedger
 }
 
 // The rules kept apart from a system's work.
@@ -173,6 +175,9 @@ func (l *ledger) bookClasses(c storage.EvalCost) {
 // on puts phase and its account on ctx.
 func (l *ledger) on(ctx context.Context, p Phase) context.Context {
 	ctx = context.WithValue(ctx, phaseKey{}, p)
+	if p == PhaseCalc {
+		ctx = storage.WithPipelineObserver(ctx, l)
+	}
 	return storage.WithEvalAccount(ctx, phaseAccount{l, p})
 }
 

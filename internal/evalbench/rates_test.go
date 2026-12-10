@@ -121,7 +121,8 @@ func TestPerSystemSplitsTheShippedRules(t *testing.T) {
 	r := runCounts{c: c, classes: classes, apart: apart, platformSamples: 100, platformChanges: 20}
 	got := perSystem(r, 10, 10)
 	want := &SystemRates{SystemLoad: capacity.SystemLoad{SamplesPerS: 10, ChangesPerS: 4, EventRuleEvalsPerS: 1.2, CalcEvalsPerS: 0.2,
-		WindowEvalsPerS: 0, EventLinesPerS: 0.1}, BenchRuleEvalsPerS: 0.9, TransitionsPerS: 0.06}
+		WindowEvalsPerS: 0, EventLinesPerS: 0.1, EvaluationsByKind: capacity.KindRates{ComponentEvent: 1, SystemEvent: 0.2, ComponentCalc: 0.1, SystemCalc: 0.1},
+		TransitionsByKind: capacity.KindRates{ComponentEvent: 0.06}}, BenchRuleEvalsPerS: 0.9, TransitionsPerS: 0.06}
 	if *got != *want {
 		t.Fatalf("per system %+v, want %+v", *got, *want)
 	}
