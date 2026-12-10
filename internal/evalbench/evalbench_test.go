@@ -247,6 +247,23 @@ func TestOutcomesAwaitAndTimeWhatAChangeSets(t *testing.T) {
 	}
 }
 
+// An outcome never reached is named by its rule, owner, series, the level
+// its change set and the second it landed in, so a run's drain can say which
+// ones it waited on (#3476).
+func TestAwaitedLinesNameEachOutcomeStillAwaited(t *testing.T) {
+	t.Parallel()
+	f := &Fleet{Series: []Series{{Lane: rules.LaneMetric, Key: "battery-charge", Num: []float64{0.5, 0.05}}},
+		Units: []Unit{{Kind: unitComponentKey, OwnerName: "stage-mic-1", Levels: 2, Series: []int{0}}}}
+	o := newOutcomes()
+	o.expect(expectation{kind: storage.EvalComponentEvent, rule: "battery-low", owner: "c", wantFiring: true, unit: 0, level: 1, sec: 300,
+		committed: time.Unix(100, 0).UTC(), burst: true})
+	got := awaitedLines(f, o.awaited())
+	want := "component_event rule battery-low on c (stage-mic-1), unit 0 [battery-charge@-] to level 1: want fire, from second 300 committed 1970-01-01T00:01:40Z, burst true"
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("awaitedLines = %q, want [%q]", got, want)
+	}
+}
+
 // A rule's normal and fault values are found from its compiled criteria.
 func TestRuleValuesFindAClearAndAFireValue(t *testing.T) {
 	t.Parallel()

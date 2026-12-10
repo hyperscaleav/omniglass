@@ -1,10 +1,13 @@
 package evalbench
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,6 +40,10 @@ type expectation struct {
 	// burst marks an outcome a burst's second set (#3391), whose latest
 	// arrival is the time the burst took to drain.
 	burst bool
+	// unit and level are the unit whose change set it and the level it
+	// changed to, sec the stream second it landed in: what the listing of
+	// outcomes never reached names (#3476).
+	unit, level, sec int
 }
 
 type outcomeKey struct {
@@ -238,6 +245,46 @@ func expectationsOf(f *Fleet, u Unit, level int, churn bool, committed time.Time
 			continue
 		}
 		out = append(out, expectation{kind: ce.Kind, rule: ce.Rule, owner: ce.Owner, wantValue: s.Num[level], committed: committed})
+	}
+	return out
+}
+
+// awaited is a copy of the outcomes still awaited, in a stable order.
+func (o *outcomes) awaited() []expectation {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := make([]expectation, 0, len(o.pending))
+	for _, e := range o.pending {
+		out = append(out, e)
+	}
+	slices.SortFunc(out, func(a, b expectation) int {
+		return cmp.Or(cmp.Compare(a.kind, b.kind), cmp.Compare(a.rule, b.rule), cmp.Compare(a.owner, b.owner))
+	})
+	return out
+}
+
+// awaitedLines names each outcome still awaited (#3476): its kind, rule,
+// owner, the unit's series (key and instance) and the level the change set,
+// the firing or value it wants, the second its sample landed and when its
+// batch committed.
+func awaitedLines(f *Fleet, es []expectation) []string {
+	out := make([]string, 0, len(es))
+	for _, e := range es {
+		u := f.Units[e.unit]
+		var series []string
+		for _, si := range u.Series {
+			s := f.Series[si]
+			series = append(series, s.Key+"@"+cmp.Or(s.Instance, "-"))
+		}
+		want := fmt.Sprintf("value %v", e.wantValue)
+		if e.kind == storage.EvalComponentEvent || e.kind == storage.EvalSystemEvent {
+			want = "clear"
+			if e.wantFiring {
+				want = "fire"
+			}
+		}
+		out = append(out, fmt.Sprintf("%s rule %s on %s (%s), unit %d [%s] to level %d: want %s, from second %d committed %s, burst %v",
+			e.kind, e.rule, e.owner, u.OwnerName, e.unit, strings.Join(series, " "), e.level, want, e.sec, e.committed.Format(time.RFC3339Nano), e.burst))
 	}
 	return out
 }

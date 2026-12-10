@@ -683,7 +683,7 @@ func (l *loop) landOne(ctx context.Context, r int, obs *pgx.Conn, sec int, now t
 	l.mu.Unlock()
 	for u, s := range changed {
 		for _, e := range expectationsOf(l.fleet, l.fleet.Units[u], s.Level, s.Churn, end) {
-			e.burst = burst
+			e.burst, e.unit, e.level, e.sec = burst, u, s.Level, sec
 			l.out.expect(e)
 		}
 	}
@@ -843,6 +843,9 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 		}
 	}
 	unresolved := l.out.unresolved()
+	for _, line := range awaitedLines(l.fleet, l.out.awaited()) {
+		l.cfg.logf("candidate %s: never reached: %s", l.name, line)
+	}
 	for _, k := range storage.EvalKinds() {
 		c.Outcome = append(c.Outcome, KindOutcome{Kind: k, Latency: Summarize(l.out.latency[k]), Unresolved: unresolved[k], Superseded: l.out.superseded[k]})
 	}
