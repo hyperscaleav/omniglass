@@ -242,7 +242,7 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
             }
           >
             <div class="flex flex-col gap-3">
-              <p class="text-xs text-faint">Set the label an operator reads, reassign the outpost placement, or change where the endpoint connects. The name, type, and component are fixed after creation.</p>
+              <p class="text-xs text-faint">Set the label an operator reads, change who collects it, or change where the endpoint connects. The name, type, and component are fixed after creation.</p>
               <div>
                 <label class="eyebrow mb-1.5 block" for="edit-iface-label">Label</label>
                 <input id="edit-iface-label" autocomplete="off" class="input input-bordered w-full" value={label()} placeholder="Control processor" onInput={(e) => setLabel(e.currentTarget.value)} />
