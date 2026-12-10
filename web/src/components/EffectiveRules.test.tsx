@@ -132,7 +132,9 @@ describe("an entity's effective rules (#3257)", () => {
     const server = await mount();
     open("too-hot");
     fireEvent.click(screen.getByRole("button", { name: "Override Severity for too-hot" }));
-    fireEvent.change(screen.getByLabelText("Severity for too-hot"), { target: { value: "warning" } });
+    const pick = (await screen.findByLabelText("Severity for too-hot")) as HTMLSelectElement;
+    await waitFor(() => expect([...pick.options].some((o) => o.value === "warning")).toBe(true));
+    fireEvent.change(pick, { target: { value: "warning" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Severity for too-hot" }));
     await waitFor(() => expect(server.calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(server.calls.find((c) => c.method === "PATCH")).toMatchObject({ path: `/event-rules/local/too-hot/bindings/${CB}`, body: { severity: "warning" } });
@@ -144,7 +146,9 @@ describe("an entity's effective rules (#3257)", () => {
     const server = await mount();
     open("lamp-hours");
     fireEvent.click(screen.getByRole("button", { name: "Override Severity for lamp-hours" }));
-    fireEvent.change(screen.getByLabelText("Severity for lamp-hours"), { target: { value: "high" } });
+    const pick = (await screen.findByLabelText("Severity for lamp-hours")) as HTMLSelectElement;
+    await waitFor(() => expect([...pick.options].some((o) => o.value === "high")).toBe(true));
+    fireEvent.change(pick, { target: { value: "high" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Severity for lamp-hours" }));
     await waitFor(() => expect(server.calls.some((c) => c.method !== "GET")).toBe(true));
     expect(server.calls.some((c) => c.path.endsWith(`/bindings/${TB}`))).toBe(false);
@@ -226,5 +230,27 @@ describe("an entity's effective rules (#3257)", () => {
     const before = server.calls.length;
     fireEvent.click(within(alerts[0]).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(server.calls.length).toBeGreaterThan(before));
+  });
+});
+
+// A product is a catalog row, addressed by namespace and uuid: a builtin
+// product's effective rules are read from its own namespace, never "local"
+// (#3446 kept the namespace in the read).
+describe("an official product's effective rules", () => {
+  it("reads them from the product's namespace", async () => {
+    const PROD = uuidFor("product-official");
+    const server = serve({
+      "/auth/me": owner,
+      "/severity-levels": { severity_levels: SEEDED_LEVELS },
+      "/views/products/{namespace}/{id}/event-rules": { event_rules: [], actions: [] },
+      "/views/products/{namespace}/{id}/calc-rules": { calc_rules: [], actions: [] },
+      "/event-rules": { event_rules: catalogEvent },
+      "/calc-rules": { calc_rules: catalogCalc },
+    });
+    render(() => <EffectiveRules entity={{ kind: "product", id: PROD, namespace: "builtin" }} />);
+    await server.settle();
+    const paths = server.calls.map((c) => c.path).filter((p) => p.includes("/views/products/"));
+    expect(paths.length).toBeGreaterThan(0);
+    for (const p of paths) expect(p).toContain(`/views/products/builtin/${PROD}/`);
   });
 });

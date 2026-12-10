@@ -82,7 +82,7 @@ function RuleGroup(
   p: { kind: RuleKind; entity: EntityRef; parent?: string } & EffectiveRulesSlots,
 ): JSX.Element {
   // Overridden inline: a focus refetch would rebuild a row under an edit.
-  const q = useRead(effectiveQuery, () => [p.kind, p.entity.kind, p.entity.id] as const, { refetchOnFocus: false });
+  const q = useRead(effectiveQuery, () => [p.kind, p.entity.kind, p.entity.id, p.entity.namespace] as const, { refetchOnFocus: false });
   const catalog = useRead(ruleCatalogQuery, () => [p.kind] as const);
   // An event or calc rule's effective read carries no label: the catalog's does.
   const labelOf = (r: EffectiveRule) => {
