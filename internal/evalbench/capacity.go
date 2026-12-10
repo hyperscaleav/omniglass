@@ -48,6 +48,7 @@ type CapacityStep struct {
 	// the pipeline's tick (its three phases) and the sweep were busy.
 	Backlogs       []StepBacklog  `json:"backlogs,omitempty"`
 	Lateness       []KindLateness `json:"lateness,omitempty"`
+	Stages         *StageReport   `json:"stages,omitempty"`
 	DrainSeconds   float64        `json:"drain_seconds"`
 	TickBusyShare  float64        `json:"tick_busy_share"`
 	SweepBusyShare float64        `json:"sweep_busy_share"`
@@ -240,7 +241,7 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config, heldBusy float64
 		WallSeconds: c.WallSeconds, CalcTickLag: c.CalcTickLag, SweepLag: steadySweepLag(c), Burst: c.SweepBurst, IngestStartLag: c.IngestStartLag,
 		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{},
 		ChangesPerS: c.ChangesPerS, WindowEvalsPerS: c.WindowEvalsPerS, EventLinesPerS: c.EventLinesPerS, BurstOutcomes: c.Burst, PerSystem: c.PerSystem,
-		PipelinePhases: c.PipelinePhases, Backlogs: c.Backlogs, Lateness: c.Lateness, DrainSeconds: c.DrainSeconds}
+		PipelinePhases: c.PipelinePhases, Backlogs: c.Backlogs, Lateness: c.Lateness, Stages: c.Stages, DrainSeconds: c.DrainSeconds}
 	st.TickBusyShare, st.SweepBusyShare = busyShares(c.PipelinePhases, cfg.SimSeconds)
 	st.BusiestHeldTickShare = heldBusy
 	f := factsOf(st)
