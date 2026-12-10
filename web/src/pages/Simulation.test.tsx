@@ -25,6 +25,7 @@ import { pickInPicker } from "../components/ui/Picker.testkit";
 import type { SimProfile } from "../lib/simulation";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { tipOf } from "../test-tip";
+import { ago, freezeClock } from "../testing/clock";
 import { serve, reply } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 
@@ -145,6 +146,9 @@ afterEach(() => {
   current = { fleet: fleet([0, 0]) };
   status = labStatus;
 });
+
+// The clock stands still (#3482), so the fault chip's age is exact on a busy machine.
+freezeClock();
 
 describe("the Simulation sidebar door", () => {
   it("is hidden while no simulator is connected", async () => {
@@ -1128,7 +1132,7 @@ async function openTab(name: string) {
 // One-click faults (#2462): the menu a profile generates, the chip the
 // simulator's own read raises, and the list that filters as it is typed and
 // keeps its view in the address.
-const SINCE = new Date(Date.now() - 4 * 60_000).toISOString();
+const SINCE = ago(4 * 60_000);
 const powerSurface = [
   {
     name: "web-admin", protocol: "http", port: 10080, fireable: true,

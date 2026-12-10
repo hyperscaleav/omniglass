@@ -1,6 +1,7 @@
 import { uuidFor } from "../lib/testids";
-import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
+import { ago, freezeClock } from "../testing/clock";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import AlarmsPanel from "./AlarmsPanel";
 import { type Alarm } from "../lib/alarms";
@@ -15,8 +16,6 @@ import { reply, serve, type Table } from "../testing/server";
 // that impairs its own health wholesale (#626). The fake server answers the
 // alarm reads; a test that drives a raise, clear or acknowledge says what that
 // write answers.
-const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
-
 const alarms: Alarm[] = [
   {
     id: "a-1",
@@ -87,26 +86,12 @@ function mount(opts: { rows?: Alarm[]; canUpdate?: boolean; canAcknowledge?: boo
   return server.settle().then(() => Object.assign(view, { server }));
 }
 
-// A busy machine stalls a test for seconds, so every wait gets a generous
-// budget (the default is 1s). The first test also pays for the cold start of
-// the whole panel, so it gets the longest limit. A wait that succeeds returns
-// at once, so a big budget costs nothing when the machine is quiet.
-const WAIT = { timeout: 5_000 };
-const SLOW_TEST = 20_000;
-
 const alarmRow = (label: HTMLElement) => label.closest("div.flex-col") as HTMLElement;
 
 describe("AlarmsPanel", () => {
-  // The clock stands still, so "2m 14s ago" is exact however long a busy
-  // machine takes to render. Only Date is frozen: the timers stay real.
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date());
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
+  // The clock stands still, so "2m 14s ago" is exact however long a busy machine takes to render.
+  freezeClock();
+  afterEach(() => vi.restoreAllMocks());
 
   it("opens an alarm's timeline in place as a disclosure: its events and audit rows, oldest first, each aged to the second", async () => {
     const { getByText, getByRole, server } = await mount({
@@ -127,7 +112,7 @@ describe("AlarmsPanel", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.hasAttribute("aria-pressed")).toBe(false);
     fireEvent.click(toggle);
-    const list = await waitFor(() => getByRole("list", { name: "Timeline of Lamp hours exceeded" }), WAIT);
+    const list = await waitFor(() => getByRole("list", { name: "Timeline of Lamp hours exceeded" }));
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     const controls = toggle.getAttribute("aria-controls")!;
     expect(controls).toBeTruthy();
@@ -144,9 +129,9 @@ describe("AlarmsPanel", () => {
     expect(items[2]).toMatch(/2m 14s ago/);
     expect(server.callsTo("GET", "/components/disp-1/alarms/a-1:timeline")).toHaveLength(1);
     fireEvent.click(toggle);
-    await waitFor(() => expect(() => getByRole("list", { name: "Timeline of Lamp hours exceeded" })).toThrow(), WAIT);
+    await waitFor(() => expect(() => getByRole("list", { name: "Timeline of Lamp hours exceeded" })).toThrow());
     expect(getByText("Lamp hours exceeded")).toBeTruthy();
-  }, SLOW_TEST);
+  });
 
   it("refreshes an open timeline when the alarm is acknowledged, so the line appears at once", async () => {
     let acked = false;
@@ -164,11 +149,11 @@ describe("AlarmsPanel", () => {
       },
     });
     fireEvent.click(getByRole("button", { name: "Timeline of HDMI board failed" }));
-    const list = await waitFor(() => getByRole("list", { name: "Timeline of HDMI board failed" }), WAIT);
+    const list = await waitFor(() => getByRole("list", { name: "Timeline of HDMI board failed" }));
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     fireEvent.click(within(alarmRow(getAllByText("HDMI board failed")[0])).getByRole("button", { name: "Acknowledge" }));
-    await waitFor(() => expect(within(getByRole("list", { name: "Timeline of HDMI board failed" })).getAllByRole("listitem")).toHaveLength(2), WAIT);
-  }, SLOW_TEST);
+    await waitFor(() => expect(within(getByRole("list", { name: "Timeline of HDMI board failed" })).getAllByRole("listitem")).toHaveLength(2));
+  });
 
   it("lists an active alarm with its severity and message", async () => {
     const { getByText } = await mount();
@@ -255,7 +240,7 @@ describe("AlarmsPanel", () => {
     });
     fireEvent.click(getByText("Raise alarm"));
 
-    const alert = await waitFor(() => getAllByRole("alert")[0], WAIT);
+    const alert = await waitFor(() => getAllByRole("alert")[0]);
     expect(alert.textContent).toBe("unknown severity level \"bogus\"");
     expect(queryByText("The operation failed.")).toBeNull();
   });
@@ -368,7 +353,7 @@ describe("AlarmsPanel", () => {
   });
 
   it("shows a snoozed alarm on every row of it, active or cleared, and offers Snooze only with alarm:snooze (#1318)", async () => {
-    const until = new Date(Date.now() + 3_600_000).toISOString();
+    const until = ago(-3_600_000);
     const rows = alarms.map((a) => (a.id === "a-1" || a.id === "a-0" ? { ...a, snoozed_until: until, snoozed_by: "jordan" } : a));
     const viewer = await mount({ rows, canSnooze: false });
     expect(viewer.getAllByText(/^snoozed until/)).toHaveLength(2);
@@ -408,7 +393,7 @@ describe("AlarmsPanel", () => {
       over: { "POST /components/{name}/alarms/{alarm}:acknowledge": () => reply({ title: "Bad", detail: "boom" }, 500) },
     });
     fireEvent.click(getAllByRole("button", { name: "Acknowledge" })[0]);
-    const alert = await findByRole("alert", {}, WAIT);
+    const alert = await findByRole("alert");
     for (let n: HTMLElement | null = alert; n && n !== container; n = n.parentElement) {
       expect(n.className).not.toContain("overflow-hidden");
     }
