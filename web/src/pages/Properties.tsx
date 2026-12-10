@@ -1,6 +1,7 @@
 import { createIdentity, entityLabel } from "../lib/entities";
-import { For, Show, createSignal, type JSX } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
@@ -16,8 +17,7 @@ import {
   type PropertyRow,
   type PropertyDataType,
   PROPERTY_DATA_TYPES,
-  PROPERTIES_KEY,
-  listProperties,
+  propertiesQuery,
   createProperty,
   updateProperty,
   deleteProperty,
@@ -60,7 +60,7 @@ const columns: FlatColumn<PropertyRow>[] = [
 
 export default function Properties(): JSX.Element {
   const me = useMe();
-  const properties = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties }));
+  const properties = useRead(propertiesQuery);
   const rows = () => (properties.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const canCreate = () => can(me.data, "property_type", "create");
 
@@ -109,12 +109,11 @@ function PropertyBladeTitle(p: { name: string }): JSX.Element {
 }
 
 function usePropertyRow(name: string): () => PropertyRow | undefined {
-  const properties = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties }));
+  const properties = useRead(propertiesQuery);
   return () => findCatalogRow(properties.data, name);
 }
 
 function PropertyBladeBody(p: { name: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -140,7 +139,7 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteProperty(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: PROPERTIES_KEY });
+      await revalidated(propertiesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -152,7 +151,7 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
     setErr(null);
     try {
       await updateProperty(r, { label: label(), description: description() });
-      await qc.invalidateQueries({ queryKey: PROPERTIES_KEY });
+      await revalidated(propertiesQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -213,7 +212,6 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
 // CreatePropertyForm: register a custom property. Name and data type are required;
 // the data types are the non-numeric lane (a numeric signal is a metric type).
 export function CreatePropertyForm(p: { onCreated: (r: PropertyRow) => void }): JSX.Element {
-  const qc = useQueryClient();
   const identity = createIdentity();
   const { display, name } = identity;
   const [dataType, setDataType] = createSignal<PropertyDataType>("string");
@@ -239,7 +237,7 @@ export function CreatePropertyForm(p: { onCreated: (r: PropertyRow) => void }): 
         label: display().trim() || undefined,
         description: description().trim() || undefined,
       });
-      await qc.invalidateQueries({ queryKey: PROPERTIES_KEY });
+      await revalidated(propertiesQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

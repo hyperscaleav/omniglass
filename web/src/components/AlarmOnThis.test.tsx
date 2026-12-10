@@ -1,7 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import AlarmOnThis from "./AlarmOnThis";
 import { type Me } from "../lib/auth";
 import { serve } from "../testing/server";
@@ -11,12 +9,7 @@ const viewer: Me = { user: { id: "v", kind: "person" }, person: { username: "v" 
 
 async function mount(me: Me) {
   const server = serve({ "/auth/me": me });
-  const qc = new QueryClient();
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router><Route path="*" component={() => <AlarmOnThis reads="temperature-c" componentId="c-1" label="Temperature" />} /></Router>
-    </QueryClientProvider>
-  ));
+  render(() => <AlarmOnThis reads="temperature-c" componentId="c-1" label="Temperature" />);
   await server.settle();
 }
 

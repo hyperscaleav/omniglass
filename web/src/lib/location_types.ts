@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { CatalogIdRef } from "./catalog_key";
+import { query } from "@solidjs/router";
 
 // The location_type catalog data layer: typed wrappers over /location-types.
 // One classifier, one module: the old lib/types.ts aggregated this catalog with
@@ -84,7 +85,7 @@ export type LocationType = {
 
 // The one cache key for the catalog, shared by the LocationTypes page and the
 // location form's type picker, so a CRUD invalidation here refetches both.
-export const LOCATION_TYPES_KEY = ["location_types"] as const;
+export const locationTypesQuery = query(listLocationTypes, "location_types");
 
 export async function listLocationTypes(): Promise<LocationType[]> {
   const { data, error } = await api.GET("/location-types");

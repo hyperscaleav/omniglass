@@ -691,6 +691,7 @@ dev: all
 # this after every merge and opens the recapture PR (#2561): a PR does not commit
 # re-rendered existing shots (a guard fails it), only a new shot for a new id.
 docs-shots: all
+	cd web && pnpm install --frozen-lockfile
 	bash docs/screenshots/capture.sh
 
 # Freshness gate for the screenshots, the visual sibling of `make gen`: recapture
@@ -704,6 +705,7 @@ docs-shots: all
 # mask is proven to hold (#1081).
 # The temp dirs are repo-relative so they land inside the capture container's mount.
 docs-shots-check: all
+	@cd web && pnpm install --frozen-lockfile
 	@tmp=.docs-shots-tmp; mkdir -p $$tmp/clean $$tmp/baseline; \
 	  DOCS_SHOTS_OUT=$$tmp/clean DOCS_SHOTS_BASELINE=$$tmp/baseline bash docs/screenshots/capture.sh && \
 	  node web/e2e/docs-shots-diff.mjs $$tmp/baseline docs/screenshots/baseline; \

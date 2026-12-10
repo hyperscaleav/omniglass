@@ -40,7 +40,7 @@ classes as defaults, a props API in the console's terms (not a re-export of Koba
 focus goes), and a row in the design-system table. Then consume it.
 
 **Import Kobalte's named exports, never its namespaces.** `import { Content, Root, Title } from
-"@kobalte/core/dialog"`, not `Dialog.Content`. Kobalte 0.13 builds each namespace with
+"@kobalte/core/dialog"`, not `Dialog.Content`. Kobalte (0.13, and still 2.x) builds each namespace with
 `Object.assign` onto a root function, and `Dialog` and `AlertDialog` share that root: whichever
 module loaded last owned `Dialog.Content`, and every Drawer announced itself as an alertdialog until
 `ModalDialog` moved to the named exports. The same shape can bite any two primitives sharing a root.
@@ -114,6 +114,8 @@ await screen.findByText(helpText);
 ```
 
 - For the hover path and final positioning, verify in the **built app** (Playwright/`web/e2e/shot.mjs`), because jsdom does not lay out or run the pointer heuristics. A hover bug like the label problem above only shows up in a real browser; a focus-only unit test will pass while the feature is broken.
+- **Release the key you pressed.** Kobalte 2's Escape is a shortcut that fires only while no other key is held, and it tracks held keys on the window. A test that sends `keyDown` Enter without a `keyUp` leaves Enter held, so a later Escape does nothing. Send the `keyUp` to `document.activeElement`: a detail swap (the `Menu`) removes the element the key went down on, and a release sent to a detached node never reaches the window.
+- **Kobalte 2 differences the wrappers absorb.** A popover moves focus into itself only when modal, so `Popover` focuses its own first field (or `initialFocus`) and hands focus back to the opener on close. `Toast`'s Alt+T hotkey does not fire in 2.1.0, so `Toaster` listens for it itself. A tooltip sets one zero-delay timer on mount; a test that counts timers advances 0 ms first.
 - **Native radio arrows do not run in jsdom.** `SegmentedControl` (and any radio group) moves on the arrow keys through the browser's own radio-group behavior, which jsdom does not implement; assert the shared `name` and the click path in vitest, and drive the arrows in a real browser.
 - **A Select or Combobox moves the focus onto the option (Select) or keeps it in the input with a highlight (Combobox).** Send the next key to `document.activeElement` for a Select, to the input for a Picker; read the highlight from `[data-highlighted]`.
 - **Drivers:** `ui/Picker.testkit.ts` (`typeInPicker`, `pickInPicker`) and `TreeSelect.testkit.ts` drive those fields the way a keyboard user does; use them in a consumer's test instead of reaching into the parts.

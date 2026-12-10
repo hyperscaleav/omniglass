@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render } from "../testing/render";
+import { render, flush } from "../testing/render";
 import { createSignal } from "solid-js";
 import BladeTitle from "./BladeTitle";
 import { type Labelled } from "../lib/entities";
@@ -64,6 +64,8 @@ describe("BladeTitle", () => {
     expect(getByText("Acme AV")).toBeTruthy();
 
     setRow({ name: "acme-av", label: "Acme Audio Visual" });
+
+    flush();
     expect(getByText("Acme Audio Visual")).toBeTruthy();
     expect(queryByText("Acme AV")).toBeNull();
   });
@@ -74,6 +76,8 @@ describe("BladeTitle", () => {
     expect(getByText("acme-av").className).toContain("font-data");
 
     setRow({ name: "acme-av", label: "Acme AV" });
+
+    flush();
     const resolved = getByText("Acme AV");
     expect(resolved.className).not.toContain("font-data");
   });

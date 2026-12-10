@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import OutsideSlotNotice from "./OutsideSlotNotice";
 import type { HealthMemberBody } from "../api/api.gen";
 
@@ -12,11 +11,7 @@ const m = (name: string, outside: boolean, alarms = 0): HealthMemberBody =>
 
 function mount(members: HealthMemberBody[], placeHref?: string) {
   window.history.pushState({}, "", "/systems/s1");
-  return render(() => (
-    <Router>
-      <Route path="/systems/:id" component={() => <OutsideSlotNotice members={members} placeHref={placeHref} />} />
-    </Router>
-  ));
+  return render(() => <OutsideSlotNotice members={members} placeHref={placeHref} />);
 }
 
 describe("OutsideSlotNotice", () => {

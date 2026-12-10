@@ -35,13 +35,12 @@ export default function ColumnMenu(props: ColumnMenuProps) {
           <ul class="flex flex-col">
             <For each={props.cols()}>
               {(k, i) => (
-                <li
-                  draggable={true}
+                <li class={{ "opacity-40": drag() === i() }}
+                  draggable="true"
                   onDragStart={() => setDrag(i())}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => { const from = drag(); if (from !== null && from !== i()) props.onMove(from, i()); setDrag(null); }}
                   onDragEnd={() => setDrag(null)}
-                  classList={{ "opacity-40": drag() === i() }}
                 >
                   <div class="flex items-center gap-2 px-2 py-1.5">
                     <span class="cursor-grab text-faint"><GripVertical size={13} /></span>

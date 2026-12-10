@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SeverityBadge from "./SeverityBadge";
 import { MAJOR_LEVEL, SEEDED_LEVELS } from "../lib/testseverity";
 import { serve } from "../testing/server";
@@ -12,12 +11,7 @@ import { tipOf } from "../test-tip";
 // answers, so the badge stays in its loading face.
 async function mount(name: string, levels = SEEDED_LEVELS, loaded = true) {
   const server = serve({ "/severity-levels": loaded ? { severity_levels: levels } : () => new Promise(() => {}) });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <SeverityBadge name={name} />
-    </QueryClientProvider>
-  ));
+  const r = render(() => <SeverityBadge name={name} />);
   if (loaded) await server.settle();
   return r;
 }

@@ -85,7 +85,7 @@ func TestASystemBatchTakesNoSystemsHealthLockAfterALocations(t *testing.T) {
 		tick <- err
 	}()
 	// The batch reaches room-102's health lock and waits on it.
-	h.awaitWaiter(t, tick)
+	h.awaitWaiter(t, "health/system/"+sys2.ID, tick)
 	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := h.try(wait, "health/location/"+hq); err != nil {
@@ -136,7 +136,7 @@ func TestAnUnassignTakesNoComponentsHealthLockAfterItsSystems(t *testing.T) {
 	go func() {
 		done <- f.gw.UnassignSlot(ctx, "", "room-101", "projection", f.projectorN, f.all, f.all, f.all, f.all)
 	}()
-	h.awaitWaiter(t, done)
+	h.awaitWaiter(t, "health/component/"+f.projector, done)
 	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := h.try(wait, "health/system/"+f.sysID); err != nil {
@@ -194,34 +194,62 @@ func (h *lockHolder) lock(ctx context.Context, t *testing.T, keys ...string) {
 	}
 }
 
-// awaitWaiter returns once another session of the database waits on an
-// advisory lock, and past the deadlock detector's one check for that wait,
-// so a cycle the holder's next wait closes is found on the holder's side,
-// every time. done is the writer's result: it ending first fails the test.
-func (h *lockHolder) awaitWaiter(t *testing.T, done <-chan error) {
+// awaitWaiter returns once another session of the database waits on the
+// advisory lock key hashes to, and past the deadlock detector's one check for
+// that wait, so a cycle the holder's next wait closes is found on the holder's
+// side, every time. done is the writer's result: it ending first fails the
+// test.
+//
+// The wait is read from pg_locks, never pg_stat_activity: inside the holder's
+// transaction pg_stat_activity is a snapshot of the sessions there were at its
+// first read, so a writer whose pool connects after that is never seen to wait
+// (#3515).
+func (h *lockHolder) awaitWaiter(t *testing.T, key string, done <-chan error) {
 	t.Helper()
-	ctx := context.Background()
 	deadline := time.Now().Add(30 * time.Second)
-	for {
-		var waiting bool
-		if err := h.tx.QueryRow(ctx, `select exists (select 1 from pg_stat_activity
-			where datname = current_database() and pid <> pg_backend_pid() and wait_event_type = 'Lock' and wait_event = 'advisory')`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting {
-			break
-		}
+	for !h.waits(t, key) {
 		select {
 		case err := <-done:
-			t.Fatalf("the writer ended (%v) without waiting on a held health lock", err)
+			t.Fatalf("the writer ended (%v) without waiting on %s", err, key)
 		default:
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the writer never waited on a held health lock")
+			t.Fatalf("the writer never waited on %s", key)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	time.Sleep(h.deadlock + 500*time.Millisecond)
+}
+
+// The lock holder sees a writer that queues on its lock from a connection
+// opened after the holder started looking, as a pool that dials a new
+// connection on a busy machine does (#3515). A look at pg_stat_activity
+// inside the holder's transaction keeps the sessions of its first read, so
+// it never saw this writer and the test failed at its deadline.
+func TestALockHolderSeesAWriterThatConnectsLate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	const key = "health/component/late"
+	h := newLockHolder(t, dsn)
+	h.lock(ctx, t, key)
+	done := make(chan error, 1)
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		conn, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			done <- err
+			return
+		}
+		defer func() { _ = conn.Close(ctx) }()
+		_, err = conn.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, key)
+		done <- err
+	}()
+	h.awaitWaiter(t, key, done)
+	h.commit(ctx, t)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (h *lockHolder) commit(ctx context.Context, t *testing.T) {
@@ -243,6 +271,65 @@ func (h *lockHolder) waits(t *testing.T, key string) bool {
 		t.Fatal(err)
 	}
 	return waiting
+}
+
+// waitsOnTx reports whether another session waits for tx to end, as a writer
+// does when it queues on a row tx holds a lock on. It reads pg_locks, never
+// pg_stat_activity, for the reason awaitWaiter gives (#3516). tx must hold the
+// row lock already, so it has a transaction id.
+func waitsOnTx(t *testing.T, tx pgx.Tx) bool {
+	t.Helper()
+	var waiting bool
+	if err := tx.QueryRow(context.Background(), `select exists (select 1 from pg_locks w
+		join pg_locks m on m.locktype = 'transactionid' and m.granted and m.pid = pg_backend_pid()
+		where w.locktype = 'transactionid' and not w.granted and w.pid <> pg_backend_pid()
+		  and w.transactionid = m.transactionid)`).Scan(&waiting); err != nil {
+		t.Fatal(err)
+	}
+	return waiting
+}
+
+// A writer that queues on a row from a connection opened after the holder
+// started looking is seen to wait (#3516), as with an advisory lock.
+func TestARowLockHolderSeesAWriterThatConnectsLate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	setup, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = setup.Close(context.Background()) })
+	if _, err := setup.Exec(ctx, `create table late_row (id int primary key); insert into late_row values (1)`); err != nil {
+		t.Fatal(err)
+	}
+	h := newLockHolder(t, dsn)
+	if _, err := h.tx.Exec(ctx, `select id from late_row where id = 1 for update`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		conn, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			done <- err
+			return
+		}
+		defer func() { _ = conn.Close(ctx) }()
+		_, err = conn.Exec(ctx, `select id from late_row where id = 1 for update`)
+		done <- err
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for !waitsOnTx(t, h.tx) {
+		if time.Now().After(deadline) {
+			t.Fatal("the writer never waited on the row the holder locks")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	h.commit(ctx, t)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 }
 
 // A level's health effect edit recomputes every component with an open alarm

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render } from "../testing/render";
+import { render, flush } from "../testing/render";
 import { createSignal } from "solid-js";
 import BladeField from "./BladeField";
 import { BladeEditContext, createEditSlot, type BladeEdit } from "../lib/blades";
@@ -8,6 +8,7 @@ import { BladeEditContext, createEditSlot, type BladeEdit } from "../lib/blades"
 function editingSlot(): BladeEdit {
   const slot = createEditSlot();
   slot.begin();
+  flush();
   return slot;
 }
 
@@ -48,9 +49,9 @@ describe("BladeField", () => {
     it("renders an input for a single-line field while the blade is editing", () => {
       const slot = editingSlot();
       const { container } = render(() => (
-        <BladeEditContext.Provider value={slot}>
+        <BladeEditContext value={slot}>
           <BladeField label="Support phone" value={() => "+1 800 555 0100"} onInput={() => {}} />
-        </BladeEditContext.Provider>
+        </BladeEditContext>
       ));
       const input = container.querySelector("input")!;
       expect(input).toBeTruthy();
@@ -61,11 +62,11 @@ describe("BladeField", () => {
     it("renders the caller's own control when children are given", () => {
       const slot = editingSlot();
       const { container } = render(() => (
-        <BladeEditContext.Provider value={slot}>
+        <BladeEditContext value={slot}>
           <BladeField label="Kind" read={<span>manufacturer</span>}>
             <select><option>manufacturer</option></select>
           </BladeField>
-        </BladeEditContext.Provider>
+        </BladeEditContext>
       ));
       expect(container.querySelector("select")).toBeTruthy();
     });
@@ -73,9 +74,9 @@ describe("BladeField", () => {
     it("associates the label with the control it renders", () => {
       const slot = editingSlot();
       const { getByText, container } = render(() => (
-        <BladeEditContext.Provider value={slot}>
+        <BladeEditContext value={slot}>
           <BladeField label="Website" value={() => "https://example.com"} onInput={() => {}} />
-        </BladeEditContext.Provider>
+        </BladeEditContext>
       ));
       const label = getByText("Website") as HTMLLabelElement;
       const input = container.querySelector("input")!;
@@ -88,9 +89,9 @@ describe("BladeField", () => {
       const slot = editingSlot();
       let typed = "";
       const { container } = render(() => (
-        <BladeEditContext.Provider value={slot}>
+        <BladeEditContext value={slot}>
           <BladeField label="Icon" value={() => ""} onInput={(v) => (typed = v)} />
-        </BladeEditContext.Provider>
+        </BladeEditContext>
       ));
       const input = container.querySelector("input")!;
       input.value = "crestron-logo";
@@ -123,9 +124,9 @@ describe("BladeField", () => {
     it("edits in a textarea rather than a single-line input", () => {
       const slot = editingSlot();
       const { container } = render(() => (
-        <BladeEditContext.Provider value={slot}>
+        <BladeEditContext value={slot}>
           <BladeField label="Description" multiline value={() => "long"} onInput={() => {}} />
-        </BladeEditContext.Provider>
+        </BladeEditContext>
       ));
       expect(container.querySelector("textarea")).toBeTruthy();
       expect(container.querySelector("input")).toBeNull();
@@ -167,7 +168,7 @@ describe("BladeField", () => {
       const slot = createEditSlot();
       const [draft, setDraft] = createSignal("");
       const { queryByRole, getByRole } = render(() => (
-        <BladeEditContext.Provider value={slot}>
+        <BladeEditContext value={slot}>
           <BladeField
             label="Stem"
             value={() => ""}
@@ -175,16 +176,19 @@ describe("BladeField", () => {
             onInput={setDraft}
             provenance={(text) => (text === "" ? "ceiling-mic" : "")}
           />
-        </BladeEditContext.Provider>
+        </BladeEditContext>
       ));
       expect(getByRole("button", { name: /Stem is inherited from ceiling-mic/ })).toBeTruthy();
       slot.begin();
+      flush();
       expect(getByRole("button", { name: /Stem is inherited from ceiling-mic/ })).toBeTruthy();
       // The draft, not the persisted value: the box now holds a value of its
       // own, so this field no longer takes one from anywhere.
       setDraft("carray");
+      flush();
       expect(queryByRole("button", { name: /is inherited from/ })).toBeNull();
       setDraft("");
+      flush();
       expect(getByRole("button", { name: /Stem is inherited from ceiling-mic/ })).toBeTruthy();
     });
 
@@ -219,14 +223,16 @@ describe("BladeField", () => {
     it("follows the slot as it enters and leaves edit mode", () => {
       const slot = createEditSlot();
       const { container } = render(() => (
-        <BladeEditContext.Provider value={slot}>
+        <BladeEditContext value={slot}>
           <BladeField label="Icon" value={() => "crestron-logo"} onInput={() => {}} />
-        </BladeEditContext.Provider>
+        </BladeEditContext>
       ));
       expect(container.querySelector("input")).toBeNull();
       slot.begin();
+      flush();
       expect(container.querySelector("input")).toBeTruthy();
       slot.cancel();
+      flush();
       expect(container.querySelector("input")).toBeNull();
     });
   });

@@ -2,7 +2,6 @@ import { uuidFor } from "../lib/testids";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
 import { ago, freezeClock } from "../testing/clock";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import AlarmsPanel from "./AlarmsPanel";
 import { type Alarm } from "../lib/alarms";
 import { MAJOR_LEVEL, SEEDED_LEVELS } from "../lib/testseverity";
@@ -72,16 +71,13 @@ function mount(opts: { rows?: Alarm[]; canUpdate?: boolean; canAcknowledge?: boo
     "DELETE /components/{name}/alarms/{alarm}": () => reply(null, 204),
     ...opts.over,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const view = render(() => (
-    <QueryClientProvider client={qc}>
-      <AlarmsPanel
-        component="disp-1"
-        canUpdate={opts.canUpdate ?? true}
-        canAcknowledge={opts.canAcknowledge ?? true}
-        canSnooze={opts.canSnooze}
-      />
-    </QueryClientProvider>
+    <AlarmsPanel
+      component="disp-1"
+      canUpdate={opts.canUpdate ?? true}
+      canAcknowledge={opts.canAcknowledge ?? true}
+      canSnooze={opts.canSnooze}
+    />
   ));
   return server.settle().then(() => Object.assign(view, { server }));
 }

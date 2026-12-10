@@ -1,12 +1,11 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
 import Metrics from "./Metrics";
 import { type MetricRow } from "../lib/metric_types";
 import { useMe, type Me } from "../lib/auth";
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { serve } from "../testing/server";
 
 // The Metrics page is a single FlatList over the /metric-types catalog: the
@@ -52,11 +51,8 @@ async function mount(me: Me = admin, rows: MetricRow[] = seed) {
     "/calc-rules": { calc_rules: [] },
     "/system-calc-rules": { calc_rules: [] },
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router><Route path="*" component={() => <Known><Metrics /></Known>} /></Router>
-    </QueryClientProvider>
+    <Known><Metrics /></Known>
   ));
   await server.settle();
   return r;
@@ -67,6 +63,8 @@ async function openBlade(rowText: string): Promise<HTMLElement> {
   return waitFor(() => {
     const el = asides()[0];
     if (!el) throw new Error("no blade yet");
+    // The blade reads the catalog itself, so its body lands a moment after it opens.
+    if (/not found/i.test(el.textContent ?? "")) throw new Error("blade still reading");
     return el as HTMLElement;
   });
 }
@@ -85,6 +83,7 @@ describe("Metrics page", () => {
     const blade = await waitFor(() => {
       const el = document.querySelectorAll("aside[data-blade]")[0];
       if (!el) throw new Error("no blade yet");
+      if (/not found/i.test(el.textContent ?? "")) throw new Error("blade still reading");
       return el as HTMLElement;
     });
     expect(within(blade).getByText(/Written by calc rule/)).toBeTruthy();
@@ -183,6 +182,7 @@ describe("Metrics page, a name in two namespaces", () => {
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
+      if (/not found/i.test(el.textContent ?? "")) throw new Error("blade still reading");
       return el as HTMLElement;
     });
     expect(bladeKey(blade)).toBe("local/temperature");

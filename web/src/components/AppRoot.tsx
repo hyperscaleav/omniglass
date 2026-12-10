@@ -1,5 +1,5 @@
 import { type ParentComponent, Show } from "solid-js";
-import { useNavigate } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import LabBanner from "./LabBanner";
 import ImpersonationBanner from "./ImpersonationBanner";
 import ConfirmHost from "./ConfirmHost";

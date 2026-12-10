@@ -1,11 +1,13 @@
-import { For, Show, createSignal, type JSX } from "solid-js";
-import { A } from "@solidjs/router";
+import { For, Show, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+
 import Button from "./Button";
 import ReachLadder from "./ReachLadder";
 import { entityLabel } from "../lib/entities";
 import { argSummary, stepFailed, type Step } from "../lib/assistant";
 import { ChevronRight, TriangleAlert, Wrench } from "./icons";
 import type { Reachability } from "../lib/reachability";
+import { withBase } from "../lib/base";
 
 // OmnibotStep is one tool call in the omnibot panel (#1167): the tool, its
 // arguments, and its result. A tool in STEP_RENDERERS shows its result the way
@@ -37,9 +39,9 @@ function isRef(v: unknown): v is Ref {
 
 function ComponentLink(p: { c: Ref }) {
   return (
-    <A href={`/components/${p.c.id}`} class="link link-hover font-medium">
+    <a href={withBase(`/components/${p.c.id}`)} class="link link-hover font-medium">
       {entityLabel(p.c)}
-    </A>
+    </a>
   );
 }
 

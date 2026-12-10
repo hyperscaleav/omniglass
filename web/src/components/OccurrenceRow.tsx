@@ -1,4 +1,5 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { fmtTime } from "../lib/format";
 import Time from "./Time";
 import { formatAttributes } from "../lib/events";
@@ -73,7 +74,7 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean }
           type="button"
           class="grid min-w-0 flex-1 cursor-pointer items-center gap-x-3 text-left"
           style={{ "grid-template-columns": columns() }}
-          aria-expanded={open()}
+          aria-expanded={open() ? "true" : "false"}
           aria-controls={detailId}
           onClick={() => setOpen((v) => !v)}
         >

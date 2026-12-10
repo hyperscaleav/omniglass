@@ -1,8 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
+import { renderRoutes, fireEvent, screen, waitFor, within } from "../testing/render";
 import Standards from "./Standards";
 import { type Standard } from "../lib/standards";
 import { type ClassifierProperty } from "../lib/classifier_properties";
@@ -73,14 +71,12 @@ async function mount(me: Me = admin, path = "/standards", routes: Table = {}) {
     ] },
     ...routes,
   });
-  const r = render(() => (
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })}>
-      <Router>
-        <Route path="/standards" component={() => <SignedIn><Standards /></SignedIn>} />
-        <Route path="/templates" component={() => <div data-testid="templates-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = renderRoutes(
+    [
+      { path: "/standards", component: () => <SignedIn><Standards /></SignedIn> },
+      { path: "/templates", component: () => <div data-testid="templates-page" /> },
+    ],
+  );
   settleLast = () => server.settle();
   await server.settle();
   return r;
@@ -124,7 +120,7 @@ describe("Standards page", () => {
     expect(within(blade).getByRole("button", { name: /^delete$/i })).toBeInTheDocument();
     // The picker offers the other standards, never the row itself (no self-variant).
     const picker = within(blade).getByLabelText("Variant of") as HTMLSelectElement;
-    expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "meeting-room"]);
+    await waitFor(() => expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "meeting-room"]));
     expect(picker.value).toBe("meeting-room"); // seeded from the row
   });
 
@@ -237,6 +233,8 @@ describe("Standards page", () => {
     await waitFor(() => expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "huddle"]));
     fireEvent.change(picker, { target: { value: "huddle" } });
     expect(await screen.findByTestId("template-create-preview")).toBeInTheDocument();
+    // The form reads who the caller is as it opens; Create is held until that answers.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Create standard" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Create standard" }));
     await waitFor(() => expect(url).toMatch(/\/standards:createFromTemplate$/));
     await waitFor(() => expect(sent).toEqual({ template: "huddle" }));

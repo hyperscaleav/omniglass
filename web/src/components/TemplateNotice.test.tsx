@@ -1,8 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../testing/render";
-import { Router, Route, useLocation } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { useLocation } from "@solidjs/router";
 import TemplateNotice from "./TemplateNotice";
 import { serve } from "../testing/server";
 
@@ -23,15 +22,8 @@ function Host() {
 
 async function mount(path: string) {
   const server = serve({ "/templates": { templates: [{ kind: "standard_template", name: "mr55", label: "Meeting Room 55" }] } });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/standards" component={Host} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = render(() => <Host />);
   await server.settle();
   return r;
 }

@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import { nameCheckOf, type NameCheck } from "./namecheck";
+import { query } from "@solidjs/router";
 
 // The systems data layer: thin typed wrappers over the generated client. Systems
 // form a tree (parent_id) and are placed at a location. Components reference a
@@ -52,7 +53,7 @@ export type System = {
   effective_tags?: Record<string, string>;
 };
 
-export const SYSTEMS_KEY = ["systems"] as const;
+export const systemsQuery = query(listSystems, "systems");
 
 export async function listSystems(): Promise<System[]> {
   const { data, error } = await api.GET("/systems");

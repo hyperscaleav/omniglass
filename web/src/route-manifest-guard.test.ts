@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import { ROUTE_MANIFEST } from "./lib/routemanifest";
 import { PAGES } from "./routes";
 
-// The route manifest is the single source the router renders from (routes.tsx maps
-// it into <Route> elements) and the e2e smoke spec drives from (web/e2e/routes.spec.ts
+// The route manifest is the single source the router renders from (routeTable.ts turns
+// it into route definitions) and the e2e smoke spec drives from (web/e2e/routes.spec.ts
 // imports the same array), so a route cannot exist without a smoke address. These
 // pins hold the construction together: every entry resolves to a real page, no
 // entry is a stub (nothing in the console says "soon", #2445), and every entry carries a concrete address the spec can visit.

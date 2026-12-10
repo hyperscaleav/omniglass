@@ -170,7 +170,7 @@ export default function Picker(props: PickerProps) {
       id={props.id}
       aria-label={props["aria-label"]}
       aria-labelledby={props["aria-labelledby"]}
-      aria-required={props["aria-required"]}
+      aria-required={props["aria-required"] === undefined ? undefined : String(props["aria-required"]) as "true" | "false"}
       data-field-target=""
       class="min-w-24 flex-1 bg-transparent py-1 text-sm outline-none placeholder:text-faint"
     />

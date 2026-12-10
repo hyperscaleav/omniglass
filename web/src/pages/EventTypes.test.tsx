@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import EventTypes from "./EventTypes";
 import { type EventTypeRow } from "../lib/event_types";
 import { type Me } from "../lib/auth";
@@ -21,13 +20,10 @@ const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username:
 
 async function mount(me: Me = admin) {
   const server = serve({ "/auth/me": me, "/event-types": { event_types: seed } });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn>
-        <EventTypes />
-      </SignedIn>
-    </QueryClientProvider>
+    <SignedIn>
+      <EventTypes />
+    </SignedIn>
   ));
   await server.settle();
   return r;

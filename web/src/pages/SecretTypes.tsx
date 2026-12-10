@@ -1,11 +1,12 @@
 import { byLabel, entityLabel } from "../lib/entities";
-import { For, Show, type JSX } from "solid-js";
-import { useQuery } from "@tanstack/solid-query";
+import { For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import { identityColumn } from "../components/IdentityCell";
 import KVStacked from "../components/KVStacked";
-import { type SecretType, SECRET_TYPES_KEY, listSecretTypes } from "../lib/secret_types";
+import { type SecretType, secretTypesQuery } from "../lib/secret_types";
 import { type BladeDef, useBladeEdit } from "../lib/blades";
 import { READ_ONLY_KIND_LOCK } from "../lib/catalog";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
@@ -35,7 +36,7 @@ const columns: FlatColumn<SecretType>[] = [
 ];
 
 export default function SecretTypes() {
-  const types = useQuery(() => ({ queryKey: SECRET_TYPES_KEY, queryFn: listSecretTypes }));
+  const types = useRead(secretTypesQuery);
 
   // byLabel stays here (#757): ListSecretTypes serves `order by name`, not the
   // label rule, so the order the operator reads is composed client-side.
@@ -74,7 +75,7 @@ export const secretTypeBlade: BladeDef = {
 };
 
 function useSecretTypeRow(id: string): () => SecretType | undefined {
-  const types = useQuery(() => ({ queryKey: SECRET_TYPES_KEY, queryFn: listSecretTypes }));
+  const types = useRead(secretTypesQuery);
   return () => findCatalogRow(types.data, id);
 }
 

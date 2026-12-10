@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import fixture from "./label_order.fixture.json";
 import { byLabel, createIdentity, deriveName, entityLabel, hasLabel, labelIsName } from "./entities";
 import { createPen } from "./namegen";
+import { flush } from "../testing/render";
 import { seedLabelPen } from "../components/LabelPenField";
 
 describe("entityLabel", () => {
@@ -133,6 +134,7 @@ describe("the pen, on the surfaces that ask about it", () => {
     // What the BLADE does with it: open the label field locked, or editable.
     const pen = createPen();
     seedLabelPen(pen, entity);
+    flush();
     expect(pen.overridden()).toBe(!locked);
   });
 });
@@ -183,8 +185,10 @@ describe("createIdentity", () => {
   it("derives the name from the label as it is typed", () => {
     const id = createIdentity();
     id.setDisplay("HQ Boardroom");
+    flush();
     expect(id.name()).toBe("hq-boardroom");
     id.setDisplay("HQ Boardroom DSP");
+    flush();
     expect(id.name()).toBe("hq-boardroom-dsp");
     expect(id.nameDerived()).toBe(true);
   });
@@ -195,12 +199,15 @@ describe("createIdentity", () => {
   it("stops following once the operator edits the name by hand", () => {
     const id = createIdentity();
     id.setDisplay("HQ Boardroom");
+    flush();
     expect(id.name()).toBe("hq-boardroom");
 
     id.setName("boardroom-a");
+    flush();
     expect(id.nameDerived()).toBe(false);
 
     id.setDisplay("HQ Boardroom DSP");
+    flush();
     expect(id.name()).toBe("boardroom-a");
     expect(id.display()).toBe("HQ Boardroom DSP");
   });
@@ -211,12 +218,14 @@ describe("createIdentity", () => {
     const id = createIdentity({ display: "HQ Boardroom", name: "boardroom-a" });
     expect(id.nameDerived()).toBe(false);
     id.setDisplay("Something Else Entirely");
+    flush();
     expect(id.name()).toBe("boardroom-a");
   });
 
   it("leaves the name empty when the label derives to nothing", () => {
     const id = createIdentity();
     id.setDisplay("---");
+    flush();
     expect(id.name()).toBe("");
   });
 });

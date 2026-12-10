@@ -1,8 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { AuthGuard } from "./AuthGuard";
 import { type Me } from "../lib/auth";
 import { serve } from "../testing/server";
@@ -16,20 +14,10 @@ function mount(me: Me, status: () => Promise<Response> = () => Promise.resolve(R
   serve({ "/auth/me": me, "/auth/status": () => status() });
   // The console's own client defaults (index.tsx), retries included: a status
   // read that retried would hold the shell for seconds.
-  const qc = new QueryClient();
   return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route
-          path="*"
-          component={() => (
-            <AuthGuard>
-              <div>the app shell</div>
-            </AuthGuard>
-          )}
-        />
-      </Router>
-    </QueryClientProvider>
+    <AuthGuard>
+      <div>the app shell</div>
+    </AuthGuard>
   ));
 }
 

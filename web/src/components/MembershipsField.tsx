@@ -1,4 +1,5 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import BladeField, { EMPTY_VALUE } from "./BladeField";
 import Picker, { type PickerOption } from "./ui/Picker";
 import { X } from "./icons";
@@ -120,7 +121,7 @@ export default function MembershipsField(props: {
                 <span class="flex flex-wrap items-center gap-1.5">
                   <For each={chips()}>
                     {(c) => (
-                      <span class="badge badge-sm gap-1" classList={{ "badge-outline": c.staged }}>
+                      <span class={["badge badge-sm gap-1", { "badge-outline": c.staged }]}>
                         {c.label}
                         <Show when={c.id === primaryId()}><span class="text-faint">primary</span></Show>
                         <Show when={c.staged}><span class="text-faint">new</span></Show>

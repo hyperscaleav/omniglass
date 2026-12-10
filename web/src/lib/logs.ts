@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import type { ListComponentLogsParams, LogBody } from "../api/api.gen";
-import { rangeKey, rangeQuery, type TimeRange } from "./time_range";
+import { rangeQuery, type TimeRange } from "./time_range";
+import { query } from "@solidjs/router";
 
 // The logs data layer: a thin typed wrapper over the generated client for a
 // component's recent raw log lines (ADR-0066, the ingest lane, distinct from the
@@ -33,8 +34,6 @@ export type LogFilter = { severity?: LogSeverity | ""; source?: string; q?: stri
 
 const NO_FILTER: LogFilter = {};
 
-export const LOGS_KEY = (name: string, f: LogFilter = NO_FILTER) => ["logs", name, f.severity ?? "", f.source ?? "", f.q ?? "", rangeKey(f.range)] as const;
-
 // logQuery renders a filter as the read's query parameters, leaving out what is
 // empty so an unfiltered read asks for nothing.
 export function logQuery(f: LogFilter = NO_FILTER, now: number = Date.now()): { severity?: LogSeverity; source?: string; q?: string; since?: string; until?: string } {
@@ -52,18 +51,21 @@ export async function getLogs(name: string, f: LogFilter = NO_FILTER): Promise<C
   return { component: data?.component ?? name, logs: (data?.logs ?? []) as ComponentLog[], sources: data?.sources ?? [] };
 }
 
+// The filter rides as its four fields and the range, so the key names the read.
+export const logsQuery = query((name: string, severity: LogSeverity | "", source: string, q: string, range?: TimeRange) => getLogs(name, { severity, source, q, range }), "logs");
+
 // An outpost's own self-logs (ADR-0066): the same raw log line, owner-bound to the
 // outpost instead of a component. The outpost's operational story (connected, worklist
 // pulled, a task skipped) shipped back over the telemetry lane.
 export type OutpostLogs = { outpost: string; logs: ComponentLog[] };
-
-export const OUTPOST_LOGS_KEY = (name: string) => ["outpost-logs", name] as const;
 
 export async function getOutpostLogs(name: string): Promise<OutpostLogs> {
   const { data, error } = await api.GET("/outposts/{name}/logs", { params: { path: { name } } });
   if (error) throw error;
   return { outpost: data?.outpost ?? name, logs: (data?.logs ?? []) as ComponentLog[] };
 }
+
+export const outpostLogsQuery = query(getOutpostLogs, "outpost-logs");
 
 // severityVariant maps a severity onto a daisyUI badge variant, so an error or a
 // warning line reads at a glance: the canonical RFC 5424 words a component's line

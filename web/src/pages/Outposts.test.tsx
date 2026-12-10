@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
+import { render, fireEvent, screen, waitFor, within, cleanup } from "../testing/render";
 import Outposts from "./Outposts";
 import { type Outpost } from "../lib/outposts";
 import { type Task } from "../lib/tasks";
@@ -14,6 +12,8 @@ import { toasts } from "../lib/toast";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Table, type Req } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+import { revalidated } from "../lib/read";
+import { ago, freezeClock } from "../testing/clock";
 
 // The Outposts page is a config over the shared FlatList: a row per collection outpost,
 // each labelled by its label (the name/key is the subtitle), a row opening
@@ -21,12 +21,13 @@ import { SignedIn } from "../testing/signed_in";
 // Enroll / Re-enroll in the kebab), and a create Drawer. The fake
 // server answers the reads; the enroll / update writes are answered where a
 // test drives them.
-const now = Date.now();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
 const seed: Outpost[] = [
-  { name: "edge-hq", label: "HQ Edge Outpost", location: "hq", enrolled: true, description: "HQ closet", last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.4.0", tags: { environment: "prod" } }, // up
-  { name: "edge-east", label: "East Edge", enrolled: true, last_heartbeat_at: new Date(now - 11 * 60_000).toISOString(), release_version: "v9.0.0", release_refusal: "x", server_release: "v0.4.0", tags: {} }, // down (stale), on another release
-  { name: "edge-old", enrolled: true, last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.1.0", release_refusal: "x", server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // upgrade required
-  { name: "edge-patch", enrolled: true, last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.4.1", release_mismatch: true, server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // up, a patch apart
+  { name: "edge-hq", label: "HQ Edge Outpost", location: "hq", enrolled: true, description: "HQ closet", last_heartbeat_at: ago(0), release_version: "v0.4.0", tags: { environment: "prod" } }, // up
+  { name: "edge-east", label: "East Edge", enrolled: true, last_heartbeat_at: ago(11 * 60_000), release_version: "v9.0.0", release_refusal: "x", server_release: "v0.4.0", tags: {} }, // down (stale), on another release
+  { name: "edge-old", enrolled: true, last_heartbeat_at: ago(0), release_version: "v0.1.0", release_refusal: "x", server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // upgrade required
+  { name: "edge-patch", enrolled: true, last_heartbeat_at: ago(0), release_version: "v0.4.1", release_mismatch: true, server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // up, a patch apart
   { name: "edge-new", enrolled: false, tags: {} }, // never checked in, no label -> labels by key
 ];
 const locSeed: Location[] = [
@@ -63,16 +64,11 @@ async function mount(me: Me, lateLocations = false, over: Table = {}) {
     "/outposts/{name}/logs": (req: Req) => ({ outpost: req.params.name, logs: [] }),
     ...over,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const view = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <SignedIn><Outposts /></SignedIn>} />
-      </Router>
-    </QueryClientProvider>
+    <SignedIn><Outposts /></SignedIn>
   ));
   await server.settle();
-  return Object.assign(view, { qc, server });
+  return Object.assign(view, { server });
 }
 
 describe("Outposts page", () => {
@@ -141,9 +137,10 @@ describe("Outposts page", () => {
   });
 
   it("hides the create affordance without outpost:create, shows it with", async () => {
-    const { queryByText, unmount } = await mount(reader);
+    const { queryByText } = await mount(reader);
     expect(queryByText("New outpost")).toBeNull();
-    unmount();
+    // A different person is a fresh page: cleanup also drops the router's kept reads.
+    cleanup();
     await mount(owner);
     expect(screen.getByText("New outpost")).toBeTruthy();
   });
@@ -153,7 +150,7 @@ describe("Outposts page", () => {
     fireEvent.click(screen.getByText("HQ Edge Outpost"));
     const blade = await screen.findByRole("dialog");
     // Read mode shows the identity; the name (key) is present but not an input.
-    expect(within(blade).getByText("HQ closet")).toBeTruthy();
+    expect(await within(blade).findByText("HQ closet")).toBeTruthy();
 
     fireEvent.click(within(blade).getByLabelText("Edit"));
     // The label input carries the current value; the name is not editable.
@@ -171,16 +168,17 @@ describe("Outposts page", () => {
     // "(unplaced)" on a placed outpost (#772); the location tree derives its
     // selection from value and options together. Delivered by hand, so the gap
     // is deterministic, never a sleep.
-    const { qc, server } = await mount(owner, true);
+    const { server } = await mount(owner, true);
     fireEvent.click(screen.getByText("HQ Edge Outpost"));
     const blade = await screen.findByRole("dialog");
-    fireEvent.click(within(blade).getByLabelText("Edit"));
+    fireEvent.click(await within(blade).findByLabelText("Edit"));
     await server.settle();
     const picker = () => within(blade).getByLabelText("Location");
     await waitFor(() => expect(treeValue(picker())).toBe("(unplaced)"));
 
     server.set("/locations", { locations: locSeed });
-    await server.reload(qc);
+    await revalidated();
+    await server.settle();
 
     await waitFor(() => expect(treeValue(picker())).toBe("HQ"));
   });
@@ -200,7 +198,7 @@ describe("Outposts page", () => {
     const { server } = await mount(owner, false, { "DELETE /outposts/edge-hq": () => reply(null, 204) });
     fireEvent.click(screen.getByText("HQ Edge Outpost"));
     const blade = await screen.findByRole("dialog");
-    fireEvent.click(within(blade).getByText("Delete"));
+    fireEvent.click(await within(blade).findByText("Delete"));
 
     await waitFor(() => {
       expect(confirmSpy).toHaveBeenCalled();
@@ -227,7 +225,7 @@ describe("Outposts page", () => {
     fireEvent.click(screen.getByText("HQ Edge Outpost"));
     const blade = await screen.findByRole("dialog");
     // Re-enroll is a secondary action in the kebab, not the primary slot.
-    fireEvent.click(within(blade).getByLabelText("More actions"));
+    fireEvent.click(await within(blade).findByLabelText("More actions"));
     fireEvent.click(within(blade).getByText("Re-enroll"));
 
     expect(await screen.findByDisplayValue("og_tok_SECRET")).toBeTruthy();

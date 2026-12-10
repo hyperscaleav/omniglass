@@ -1,4 +1,6 @@
-import { For, Index, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import Drawer from "./Drawer";
 import OmnibotThought from "./OmnibotThought";
@@ -13,7 +15,7 @@ import {
   groupThoughts,
   type Block,
   initialRun,
-  omnibotFacts,
+  omnibotFactsQuery,
   reduce,
   runOmnibot,
   RunRefused,
@@ -92,23 +94,32 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
   const [leftOut, setLeftOut] = createSignal<string>();
   const page = () => (props.page && props.page.ref !== leftOut() ? props.page : undefined);
   // What omnibot answers from: a recording plays only its prompts (#2443).
-  const [facts] = createResource(() => props.open || undefined, omnibotFacts);
-  const replay = () => facts()?.mode === "replay";
-  const recorded = () => (replay() ? (facts()?.prompts ?? []) : []);
+  const facts = useRead(omnibotFactsQuery, () => props.open && ([] as const), { keepPrevious: true, refetchOnFocus: false });
+  // Each opening reads it again: a model configured meanwhile ends the demo.
+  createEffect(
+    () => props.open,
+    (open, was) => {
+      if (open && was === false) revalidate(omnibotFactsQuery.key);
+    },
+  );
+  const replay = () => facts.data?.mode === "replay";
+  const recorded = () => (replay() ? (facts.data?.prompts ?? []) : []);
   let controller: AbortController | undefined;
   let end: HTMLDivElement | undefined;
   let composer: HTMLTextAreaElement | undefined;
 
   // A prompt handed in (the command palette's query) seeds the composer.
-  createEffect(() => {
-    if (props.open && props.prompt) setDraft(props.prompt);
-  });
+  createEffect(
+    () => (props.open ? props.prompt : undefined),
+    (prompt) => {
+      if (prompt) setDraft(prompt);
+    },
+  );
   onCleanup(() => controller?.abort());
 
   // The latest item stays in view as the run streams: the drawer's body is
   // what scrolls, so the transcript's last element brings itself into it.
-  createEffect(() => {
-    state();
+  createEffect(state, () => {
     end?.scrollIntoView?.({ block: "end" });
   });
 
@@ -170,12 +181,17 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
   }
 
   // A triage asked for from outside the panel runs once the panel is open.
-  createEffect(() => {
-    const s = pendingTriage();
-    if (!props.open || !s || busy()) return;
-    requestTriage(undefined);
-    triage(s);
-  });
+  createEffect(
+    () => {
+      const s = pendingTriage();
+      return props.open && s && !busy() ? s : undefined;
+    },
+    (s) => {
+      if (!s) return;
+      requestTriage(undefined);
+      triage(s);
+    },
+  );
 
   function decide(approved: boolean) {
     const id = state().interrupt?.id;
@@ -285,8 +301,8 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
               </p>
             </div>
           </Show>
-          {/* Index, not For: groupThoughts builds fresh blocks each event, and keying by reference would rebuild (and shut) an opened block (#2457). */}
-          <Index each={blocks()}>
+          {/* Non-keyed For: groupThoughts builds fresh blocks each event, and keying by reference would rebuild (and shut) an opened block (#2457). */}
+          <For each={blocks()} keyed={false}>
             {(block, idx) => (
               <Switch>
                 <Match when={ofKind(block(), "user")}>
@@ -317,7 +333,7 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
                 </Match>
               </Switch>
             )}
-          </Index>
+          </For>
           <Show when={state().interrupt}>
             {(i) => (
               <div data-testid="omnibot-ask" class="rounded-box border border-warning/50 bg-warning/5 p-3 text-sm">

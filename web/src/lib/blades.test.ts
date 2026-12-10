@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { createRoot } from "solid-js";
+import { flush } from "../testing/render";
 import { createBladeController, createEditSlot } from "./blades";
 
 describe("blade controller", () => {
@@ -7,11 +8,15 @@ describe("blade controller", () => {
     createRoot((dispose) => {
       const c = createBladeController();
       c.push({ kind: "user", id: "a" });
+      flush();
       c.push({ kind: "group", id: "x" });
+      flush();
       expect(c.stack().map((r) => r.id)).toEqual(["a", "x"]);
       c.pop();
+      flush();
       expect(c.stack().map((r) => r.id)).toEqual(["a"]);
       c.close();
+      flush();
       expect(c.stack()).toEqual([]);
       dispose();
     }));
@@ -20,8 +25,11 @@ describe("blade controller", () => {
     createRoot((dispose) => {
       const c = createBladeController();
       c.push({ kind: "user", id: "a" });
+      flush();
       c.push({ kind: "group", id: "x" });
+      flush();
       c.push({ kind: "user", id: "a" }); // revisit root -> fold back to it
+      flush();
       expect(c.stack()).toEqual([{ kind: "user", id: "a" }]);
       dispose();
     }));
@@ -30,10 +38,14 @@ describe("blade controller", () => {
     createRoot((dispose) => {
       const c = createBladeController();
       c.push({ kind: "user", id: "a" });
+      flush();
       c.push({ kind: "group", id: "x" });
+      flush();
       c.filter((r) => r.id !== "x"); // x deleted upstream
+      flush();
       expect(c.stack().map((r) => r.id)).toEqual(["a"]);
       c.filter(() => true); // nothing to drop
+      flush();
       expect(c.stack().map((r) => r.id)).toEqual(["a"]);
       // isTop reflects the current top
       expect(c.isTop(0)).toBe(true);
@@ -52,11 +64,14 @@ describe("edit slot", () => {
     // No bind yet: not editable, no pencil.
     expect(slot.editable()).toBe(false);
     slot.bind({ save: async () => { saved++; } });
+    flush();
     expect(slot.editable()).toBe(true); // bound with no predicate -> editable
     expect(slot.editing()).toBe(false);
     slot.begin();
+    flush();
     expect(slot.editing()).toBe(true);
     await slot.save();
+    flush();
     expect(saved).toBe(1);
     expect(slot.editing()).toBe(false);
     disposeFn();
@@ -71,9 +86,11 @@ describe("edit slot", () => {
       const slot = createEditSlot();
       const seenEditing: boolean[] = [];
       slot.bind({ save: async () => {}, seed: () => seenEditing.push(slot.editing()) });
+      flush();
       expect(seenEditing).toHaveLength(0); // binding alone seeds nothing
       slot.begin();
       // Seeded once, and while still out of edit, so the controls mount holding
+      flush();
       // the row's values rather than being filled a tick after they appear.
       expect(seenEditing).toEqual([false]);
       dispose();
@@ -84,9 +101,12 @@ describe("edit slot", () => {
       const slot = createEditSlot();
       let seeded = 0;
       slot.bind({ save: async () => {}, seed: () => { seeded++; } });
+      flush();
       slot.begin();
+      flush();
       expect(seeded).toBe(1);
       slot.reseed();
+      flush();
       expect(seeded).toBe(2);
       expect(slot.editing()).toBe(true); // restore keeps the blade in edit
       dispose();
@@ -98,9 +118,12 @@ describe("edit slot", () => {
     createRoot((dispose) => {
       const slot = createEditSlot();
       slot.bind({ save: async () => {} });
+      flush();
       slot.begin();
+      flush();
       expect(slot.editing()).toBe(true);
       slot.reseed();
+      flush();
       expect(slot.editing()).toBe(true);
       dispose();
     }));
@@ -109,6 +132,7 @@ describe("edit slot", () => {
     createRoot((dispose) => {
       const slot = createEditSlot();
       slot.bind({ editable: () => false, save: async () => {} });
+      flush();
       expect(slot.editable()).toBe(false);
       dispose();
     }));
@@ -119,9 +143,12 @@ describe("edit slot", () => {
       let cancelled = 0;
       let saved = 0;
       slot.bind({ save: async () => { saved++; }, cancel: () => { cancelled++; } });
+      flush();
       slot.begin();
+      flush();
       expect(slot.editing()).toBe(true);
       slot.cancel();
+      flush();
       expect(cancelled).toBe(1);
       expect(saved).toBe(0);
       expect(slot.editing()).toBe(false);
@@ -133,16 +160,21 @@ describe("edit slot", () => {
     let disposeFn = () => {};
     const slot = createRoot((dispose) => { disposeFn = dispose; return createEditSlot(); });
     slot.bind({ save: async () => { order.push("primary"); } });
+    flush();
     const off = slot.onSave(async () => { order.push("contrib"); });
     slot.begin();
+    flush();
     await slot.save();
+    flush();
     expect(order).toEqual(["contrib", "primary"]); // contributors flush first
     expect(slot.editing()).toBe(false);
     // Unregister: the contributor no longer runs.
     order.length = 0;
     off();
     slot.begin();
+    flush();
     await slot.save();
+    flush();
     expect(order).toEqual(["primary"]);
     disposeFn();
   });
@@ -152,9 +184,12 @@ describe("edit slot", () => {
     let disposeFn = () => {};
     const slot = createRoot((dispose) => { disposeFn = dispose; return createEditSlot(); });
     slot.bind({ save: async () => { primary++; } });
+    flush();
     slot.onSave(async () => { throw new Error("field flush failed"); });
     slot.begin();
+    flush();
     await expect(slot.save()).rejects.toThrow("field flush failed");
+    flush();
     expect(primary).toBe(0); // the primary save is not reached
     expect(slot.editing()).toBe(true); // stays in edit so the operator can retry
     expect(slot.saving()).toBe(false); // the saving flag is cleared in finally
@@ -166,27 +201,38 @@ describe("edit slot", () => {
     let fail = true;
     const slot = createRoot(() => createEditSlot());
     slot.bind({ save: async () => { if (fail) throw { detail: "component name already exists" }; } });
+    flush();
     expect(slot.saveError()).toBeNull();
     slot.begin();
+    flush();
     await expect(slot.save()).rejects.toBeTruthy();
+    flush();
     expect(slot.saveError()).toBe("component name already exists");
     expect(slot.editing()).toBe(true);
     fail = false;
+    flush();
     await slot.save();
+    flush();
     expect(slot.saveError()).toBeNull();
     fail = true;
     slot.begin();
+    flush();
     await expect(slot.save()).rejects.toBeTruthy();
+    flush();
     slot.cancel();
+    flush();
     expect(slot.saveError()).toBeNull();
   });
 
   it("reports a contributor's failure the same way", async () => {
     const slot = createRoot(() => createEditSlot());
     slot.bind({ save: async () => {} });
+    flush();
     slot.onSave(async () => { throw new Error("field flush failed"); });
     slot.begin();
+    flush();
     await expect(slot.save()).rejects.toThrow();
+    flush();
     expect(slot.saveError()).toBe("The operation failed.");
   });
 
@@ -195,19 +241,24 @@ describe("edit slot", () => {
     const slot = createRoot(() => createEditSlot());
     expect(slot.dirty()).toBe(false); // unbound
     slot.bind({ save: async () => {}, dirty: () => changed });
+    flush();
     expect(slot.dirty()).toBe(false); // not editing
     slot.begin();
+    flush();
     expect(slot.dirty()).toBe(false);
     changed = true;
     expect(slot.dirty()).toBe(true);
     slot.cancel();
+    flush();
     expect(slot.dirty()).toBe(false);
   });
 
   it("a body that binds no dirty predicate is never dirty", () => {
     const slot = createRoot(() => createEditSlot());
     slot.bind({ save: async () => {} });
+    flush();
     slot.begin();
+    flush();
     expect(slot.dirty()).toBe(false);
   });
 });

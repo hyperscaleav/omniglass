@@ -1,5 +1,6 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import FieldRow from "../components/FieldRow";
 import IdentityFields from "../components/IdentityFields";
@@ -14,8 +15,7 @@ import {
   type Tag,
   type EntityKind,
   ENTITY_KINDS,
-  TAGS_KEY,
-  listTags,
+  tagsQuery,
   createTag,
   updateTag,
   deleteTag,
@@ -55,7 +55,7 @@ const columns: FlatColumn<Tag>[] = [
 
 export default function Tags() {
   const me = useMe();
-  const tags = useQuery(() => ({ queryKey: TAGS_KEY, queryFn: listTags }));
+  const tags = useRead(tagsQuery);
 
   // Rendered in the order ListTags serves: by label, unlabelled keys last, the
   // name breaking ties (`order by label nulls last, name`, #613, #757).
@@ -98,7 +98,7 @@ export const tagBlade: BladeDef = {
 // The blade addresses a tag by its key name (the row id is the name, and the
 // write paths key on the name); look it up by name from the cached list.
 function useTagByName(name: string): () => Tag | undefined {
-  const tags = useQuery(() => ({ queryKey: TAGS_KEY, queryFn: listTags }));
+  const tags = useRead(tagsQuery);
   return () => (tags.data ?? []).find((t) => t.name === name);
 }
 
@@ -111,7 +111,6 @@ function TagBladeTitle(p: { name: string }): JSX.Element {
 }
 
 function TagBladeBody(p: { name: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -146,7 +145,7 @@ function TagBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteTag(t.name);
       blades.close();
-      await qc.invalidateQueries({ queryKey: TAGS_KEY });
+      await revalidated(tagsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -158,7 +157,7 @@ function TagBladeBody(p: { name: string }): JSX.Element {
     setErr(null);
     try {
       await updateTag(t.name, { label: label(), applies_to: appliesTo(), propagates: propagates(), allowed_values: isEnum() ? allowedValues() : [] });
-      await qc.invalidateQueries({ queryKey: TAGS_KEY });
+      await revalidated(tagsQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -238,7 +237,6 @@ function PropagatesToggle(p: { value: boolean; onChange: (v: boolean) => void })
 // CreateTagForm: name the key (a normalized lowercase identifier), pick the
 // entity kinds it applies to and whether it cascades, then mint it.
 export function CreateTagForm(p: { onCreated: (t: Tag) => void; initialName?: string }): JSX.Element {
-  const qc = useQueryClient();
   const identity = createIdentity({ name: p.initialName });
   const { display, name } = identity;
   const [appliesTo, setAppliesTo] = createSignal<EntityKind[]>([]);
@@ -267,7 +265,7 @@ export function CreateTagForm(p: { onCreated: (t: Tag) => void; initialName?: st
         propagates: propagates(),
         allowed_values: isEnum() ? allowedValues() : [],
       });
-      await qc.invalidateQueries({ queryKey: TAGS_KEY });
+      await revalidated(tagsQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

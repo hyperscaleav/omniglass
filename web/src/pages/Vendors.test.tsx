@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Vendors from "./Vendors";
 import { type Vendor } from "../lib/vendors";
 import { type Me } from "../lib/auth";
@@ -32,12 +31,7 @@ async function mount(me: Me = admin, over: Table = {}, vendors: Vendor[] = seed)
     "/products": { products: [] },
     ...over,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const view = render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn><Vendors /></SignedIn>
-    </QueryClientProvider>
-  ));
+  const view = render(() => <SignedIn><Vendors /></SignedIn>);
   await server.settle();
   return Object.assign(view, { server });
 }
@@ -75,7 +69,7 @@ describe("Vendors page", () => {
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    expect(within(blade).getByTestId("footer-note").textContent).toBe("Official, read-only");
+    expect((await within(blade).findByTestId("footer-note")).textContent).toBe("Official, read-only");
     expect(within(blade).queryByLabelText("Edit")).toBeNull();
     expect(within(blade).queryByText("Delete")).toBeNull();
 
@@ -93,7 +87,7 @@ describe("Vendors page", () => {
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    expect(within(blade).getByLabelText("Edit")).toBeInTheDocument();
+    expect(await within(blade).findByLabelText("Edit")).toBeInTheDocument();
     fireEvent.click(within(blade).getByLabelText("Edit"));
     expect(within(blade).getByRole("button", { name: /delete/i })).toBeInTheDocument();
   });
@@ -153,7 +147,7 @@ describe("Vendors page", () => {
     });
     // The heading starts on the row the operator clicked.
     const heading = blade.querySelector("header .truncate") as HTMLElement;
-    expect(heading.textContent).toBe("Acme AV");
+    await waitFor(() => expect(heading.textContent).toBe("Acme AV"));
 
     fireEvent.click(within(blade).getByText("Edit"));
     const input = await within(blade).findByDisplayValue("Acme AV");

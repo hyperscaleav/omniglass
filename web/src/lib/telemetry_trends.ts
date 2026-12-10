@@ -8,12 +8,13 @@ import { api } from "../api/client";
 import type { ViewBindingBody, ViewResultBody } from "../api/api.gen";
 import type { ChartBucket } from "./chart";
 import { gridWindow } from "./metrics_grid";
-import { rangeKey, type TimeRange } from "./time_range";
+import type { TimeRange } from "./time_range";
 import { PROPERTY_KEYS_MAX } from "./timeline_reads";
 import { propertyBands, spanAt, type ValueSpan } from "./timeline_lanes";
 import type { KeyRow, TelemetryItem } from "./telemetry";
 import { nounWords } from "./instance_groups";
 import { metricAt, readoutMany, readoutOne } from "./trends";
+import { liveRead } from "./live";
 
 export type TelemetryTrends = {
   from: number;
@@ -29,8 +30,21 @@ export const seriesId = (key: string, instance: string) => `${key}\u0000${instan
 // Whose values: a component's, or a system's own (#3097).
 export type TrendOwner = "components" | "systems";
 
-export const telemetryTrendsKey = (id: string, metrics: readonly string[], properties: readonly string[], range: TimeRange, owner: TrendOwner = "components") =>
-  ["telemetry-trends", owner, id, [...metrics].sort().join(","), [...properties].sort().join(","), rangeKey(range)] as const;
+// trendsArgs is a trends read's arguments. The keys ride as sorted, comma-joined
+// text, so the same keys in any order are one read; follow is the topic to
+// follow when it is not the owner's own (a glance following its system's).
+export const trendsArgs = (id: string, metrics: readonly string[], properties: readonly string[], range: TimeRange, owner: TrendOwner = "components", follow = "") =>
+  [id, [...metrics].sort().join(","), [...properties].sort().join(","), range, owner, follow] as const;
+
+const splitKeys = (s: string): string[] => (s ? s.split(",") : []);
+
+// telemetryTrendsLive follows the owner's topic on the tab's stream (never a timer).
+export const telemetryTrendsLive = liveRead(
+  "telemetry-trends",
+  (id: string, metrics: string, properties: string, range: TimeRange, owner: TrendOwner, _follow: string) =>
+    telemetryTrends(id, splitKeys(metrics), splitKeys(properties), range, owner),
+  (id, _metrics, _properties, _range, owner, follow) => [follow || `${owner === "systems" ? "system" : "component"}:${id}`],
+);
 
 const chunks = <T,>(xs: readonly T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 

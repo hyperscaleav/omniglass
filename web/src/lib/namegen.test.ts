@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { createRoot } from "solid-js";
+import { flush } from "../testing/render";
 import {
   bucketPhrase,
   createPen,
@@ -102,8 +103,11 @@ describe("the pen", () => {
     // are the same state rather than two that have to be kept in step.
     withPen((p) => {
       p.setOverridden(true);
+      flush();
       p.setValue("front-mic");
+      flush();
       p.setOverridden(false);
+      flush();
       expect(p.value()).toBe("");
     });
   });
@@ -113,6 +117,7 @@ describe("the pen", () => {
     // choosing a classification that can: the value is the stronger signal.
     withPen((p) => {
       p.setValue("one-off");
+      flush();
       expect(penState(true, p)).toBe("overridden");
     });
   });
@@ -134,6 +139,7 @@ describe("the pen", () => {
       // Nothing will generate and the operator has typed nothing: incomplete.
       expect(penIncomplete(false, p)).toBe(true);
       p.setValue("one-off");
+      flush();
       expect(penIncomplete(false, p)).toBe(false);
     });
   });

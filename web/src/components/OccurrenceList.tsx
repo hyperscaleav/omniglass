@@ -1,8 +1,8 @@
 import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js";
-import { useQuery } from "@tanstack/solid-query";
-import { EVENTS_KEY, getEvents, type ComponentEvents } from "../lib/events";
-import { LOGS_KEY, OUTPOST_LOGS_KEY, getLogs, getOutpostLogs, type ComponentLog, type ComponentLogs, type OutpostLogs } from "../lib/logs";
-import { systemEvents, systemEventsKey, systemLogs, systemLogsKey, type SystemEvent, type SystemLog, type SystemLogs } from "../lib/system_activity";
+import { useRead } from "../lib/read";
+import { eventsQuery, type ComponentEvents } from "../lib/events";
+import { logsQuery, outpostLogsQuery, type ComponentLog, type ComponentLogs, type OutpostLogs } from "../lib/logs";
+import { systemEventsQuery, systemLogsQuery, type SystemEvent, type SystemLog, type SystemLogs } from "../lib/system_activity";
 import { EMPTY_FILTER, fromEvent, fromLog, isFiltered, keepRows, type Occurrence, type OccurrenceFilter } from "../lib/occurrence";
 import { DEFAULT_RANGE, rangePhrase, type TimeRange } from "../lib/time_range";
 import Eyebrow from "./Eyebrow";
@@ -18,20 +18,9 @@ import OccurrenceRow from "./OccurrenceRow";
 // wrote it.
 export type OccurrenceScope = { type: "component" | "system" | "outpost"; name: string };
 
-// The query caches each lane's own response, so the list shares its cache entries
+// Each lane's own response is cached by its query, so the list shares its entries
 // with every other reader of the same read; the rows are normalized from it.
 type Raw = ComponentEvents | SystemEvent[] | ComponentLogs | SystemLogs | OutpostLogs;
-
-function read(kind: "events" | "logs", scope: OccurrenceScope, f: OccurrenceFilter, range: TimeRange): Promise<Raw> {
-  if (kind === "events") {
-    const ef = { key: f.key, source: f.source, q: f.q, range };
-    return scope.type === "system" ? systemEvents(scope.name, ef) : getEvents(scope.name, ef);
-  }
-  const lf = { severity: f.severity, source: f.source, q: f.q, range };
-  if (scope.type === "system") return systemLogs(scope.name, lf);
-  if (scope.type === "outpost") return getOutpostLogs(scope.name);
-  return getLogs(scope.name, lf);
-}
 
 function normalize(kind: "events" | "logs", scope: OccurrenceScope, raw: Raw | undefined): { rows: Occurrence[]; sources: string[] } {
   if (!raw) return { rows: [], sources: [] };
@@ -41,12 +30,6 @@ function normalize(kind: "events" | "logs", scope: OccurrenceScope, raw: Raw | u
   }
   const r = raw as { logs?: (ComponentLog | SystemLog)[]; sources?: string[] };
   return { rows: (r.logs ?? []).map(fromLog), sources: r.sources ?? [] };
-}
-
-function keyFor(kind: "events" | "logs", scope: OccurrenceScope, f: OccurrenceFilter, range: TimeRange): readonly unknown[] {
-  if (kind === "events") return scope.type === "system" ? systemEventsKey(scope.name, { ...f, range }) : EVENTS_KEY(scope.name, { ...f, range });
-  if (scope.type === "outpost") return OUTPOST_LOGS_KEY(scope.name);
-  return scope.type === "system" ? systemLogsKey(scope.name, { ...f, range }) : LOGS_KEY(scope.name, { ...f, range });
 }
 
 export default function OccurrenceList(p: {
@@ -64,16 +47,39 @@ export default function OccurrenceList(p: {
   const phrase = () => (p.scope.type === "outpost" ? "the last 24 hours" : rangePhrase(range()));
   const [filter, setFilter] = createSignal<OccurrenceFilter>(EMPTY_FILTER);
   const filterable = () => p.scope.type !== "outpost";
-  const q = useQuery(() => ({
-    queryKey: [...keyFor(p.kind, p.scope, filter(), range())],
-    queryFn: () => read(p.kind, p.scope, filter(), range()),
-    refetchInterval: p.refetchMs,
-    // A changed filter keeps the last answer on screen until the new one lands,
-    // so the list does not flash empty between them.
-    placeholderData: (prev: Raw | undefined) => prev,
-  }));
+  // Each lane is its own read; only the one this list shows is on. A changed
+  // filter keeps the last answer on screen until the new one lands, so the list
+  // does not flash empty between them.
+  const opts = { refetchInterval: p.refetchMs, keepPrevious: true };
+  const on = (kind: "events" | "logs", type: OccurrenceScope["type"]) => p.kind === kind && p.scope.type === type;
+  const events = useRead(
+    eventsQuery,
+    () => on("events", "component") && ([p.scope.name, filter().key ?? "", filter().source ?? "", filter().q ?? "", range()] as const),
+    opts,
+  );
+  const systemEvents = useRead(
+    systemEventsQuery,
+    () => on("events", "system") && ([p.scope.name, filter().key ?? "", filter().source ?? "", filter().q ?? "", range()] as const),
+    opts,
+  );
+  const logs = useRead(
+    logsQuery,
+    () => on("logs", "component") && ([p.scope.name, filter().severity ?? "", filter().source ?? "", filter().q ?? "", range()] as const),
+    opts,
+  );
+  const systemLogs = useRead(
+    systemLogsQuery,
+    () => on("logs", "system") && ([p.scope.name, filter().severity ?? "", filter().source ?? "", filter().q ?? "", range()] as const),
+    opts,
+  );
+  const outpostLogs = useRead(outpostLogsQuery, () => on("logs", "outpost") && ([p.scope.name] as const), opts);
+  const q = () => {
+    if (p.kind === "events") return p.scope.type === "system" ? systemEvents : events;
+    if (p.scope.type === "outpost") return outpostLogs;
+    return p.scope.type === "system" ? systemLogs : logs;
+  };
   const view = createMemo<{ rows: Occurrence[]; sources: string[] }>((prev) => {
-    const v = normalize(p.kind, p.scope, q.data);
+    const v = normalize(p.kind, p.scope, q().data as Raw | undefined);
     // A re-read keeps the rows it already built, so an open detail stays open (#2936).
     return { rows: keepRows(prev?.rows ?? [], v.rows), sources: v.sources };
   });
@@ -99,8 +105,8 @@ export default function OccurrenceList(p: {
         fallback={
           <div class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-faint">
             <Switch fallback={isFiltered(filter()) ? `No ${noun()} matches the filter in ${phrase()}.` : `No ${what()} in ${phrase()}.`}>
-              <Match when={q.isLoading}>Loading {what()}…</Match>
-              <Match when={q.isError}>Could not load {what()}.</Match>
+              <Match when={q().isLoading}>Loading {what()}…</Match>
+              <Match when={q().isError}>Could not load {what()}.</Match>
             </Switch>
           </div>
         }

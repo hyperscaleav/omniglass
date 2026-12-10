@@ -3,19 +3,21 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 // The console follows state over its one live stream (#2731, ADR-2731): a
-// read refetches when the server says what it shows changed (liveQuery in
+// read refetches when the server says what it shows changed (liveRead in
 // lib/live.ts), never on a timer. This guard bars polling from web/src: a
 // refetchInterval, a setInterval, a second stream (new EventSource), and a
-// setTimeout that re-schedules a read. Two files may keep a timer: lib/clock.ts
-// (the UI's tick, which moves ages, not reads) and lib/live.ts (the hub's
-// reconnect and its fallback refresh).
+// setTimeout that re-schedules a read. Three files may keep a timer:
+// lib/clock.ts (the UI's tick, which moves ages, not reads), lib/live.ts (the
+// hub's reconnect and its fallback refresh) and lib/read.ts (useRead's retry
+// backoff, and the timer behind a refetchInterval, which only the pages on the
+// allowlist below may ask for).
 //
 // polling-allowlist.json names the files that still poll while their pages
 // move over. It only shrinks: a file not on it that polls fails, and a file on
 // it that no longer polls fails until it is taken off.
 
 const SRC = join(__dirname);
-const ALLOWED = new Set(["lib/clock.ts", "lib/live.ts"]);
+const ALLOWED = new Set(["lib/clock.ts", "lib/live.ts", "lib/read.ts"]);
 const STILL_POLLING: string[] = JSON.parse(readFileSync(join(SRC, "polling-allowlist.json"), "utf8"));
 
 // The line patterns: each a way to read on a timer.

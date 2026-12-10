@@ -2,6 +2,7 @@ import { api } from "../api/client";
 import type { CreateNotificationTargetInputBody, NotificationTargetBody, TestNotificationTargetOutputBody, UpdateNotificationTargetInputBody } from "../api/api.gen";
 import { entityNameError } from "./names";
 import { EMAIL_RE } from "./validate";
+import { query } from "@solidjs/router";
 
 // The notification targets data layer (#1346, the console half of #618 and
 // #1341): thin typed wrappers over /notification-targets plus the pure rules
@@ -16,7 +17,7 @@ export type NotificationTarget = NotificationTargetBody;
 export type TargetKind = NotificationTarget["kind"];
 export type TargetTest = TestNotificationTargetOutputBody;
 
-export const NOTIFICATION_TARGETS_KEY = ["notification_targets"] as const;
+export const notificationTargetsQuery = query(listNotificationTargets, "notification_targets");
 
 // The kinds the create form offers. A role target (#1987) is read and edited
 // here but created through the API and the CLI for now (TODO(#2017): a role

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen } from "../testing/render";
-import { Route, Router, useLocation } from "@solidjs/router";
+import { cleanup, fireEvent, renderRoutes, screen } from "../testing/render";
+import { useLocation } from "@solidjs/router";
 import { useHostTimeRange, useTimeRange } from "./time_range";
 
 // useTimeRange over the router's search params (#2304): it reads what the
@@ -21,11 +21,7 @@ function Probe() {
 
 const mount = (path: string) => {
   window.history.pushState({}, "", path);
-  render(() => (
-    <Router base="/web">
-      <Route path="/p" component={Probe} />
-    </Router>
-  ));
+  renderRoutes([{ path: "/p", component: Probe }], { base: "/web" });
 };
 
 afterEach(cleanup);
@@ -73,11 +69,7 @@ function BladeProbe() {
 describe("useHostTimeRange", () => {
   it("a blade opens on the page's range and keeps its own picks out of the address", async () => {
     window.history.pushState({}, "", "/web/b?range=6h");
-    render(() => (
-      <Router base="/web">
-        <Route path="/b" component={BladeProbe} />
-      </Router>
-    ));
+    renderRoutes([{ path: "/b", component: BladeProbe }], { base: "/web" });
     expect(screen.getByTestId("range").textContent).toBe(JSON.stringify({ kind: "preset", preset: "6h" }));
     fireEvent.click(screen.getByText("7d"));
     await screen.findByText(JSON.stringify({ kind: "preset", preset: "7d" }));
@@ -102,11 +94,7 @@ function GivenProbe(props: { host: "page" | "blade" }) {
 describe("useHostTimeRange's given range (#2741)", () => {
   const mountGiven = (path: string, host: "page" | "blade") => {
     window.history.pushState({}, "", path);
-    render(() => (
-      <Router base="/web">
-        <Route path="/g" component={() => <GivenProbe host={host} />} />
-      </Router>
-    ));
+    renderRoutes([{ path: "/g", component: () => <GivenProbe host={host} /> }], { base: "/web" });
   };
 
   it("a page with no range in the address has none given, and a pick of the default leaves the address bare", async () => {

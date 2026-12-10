@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, within, fireEvent, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Tags, { CreateTagForm } from "./Tags";
 import Drawer from "../components/Drawer";
 import { type Tag } from "../lib/tags";
@@ -8,6 +7,7 @@ import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { serve } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+import { revalidated } from "../lib/read";
 
 // The Tags page is a single FlatList over the /tags key catalog. A fake API
 // server answers the reads.
@@ -29,14 +29,9 @@ const seed: Tag[] = [
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
 
-async function mount(me: Me = admin, rows: Tag[] = seed, client?: QueryClient) {
+async function mount(me: Me = admin, rows: Tag[] = seed) {
   const server = serve({ "/tags": { tags: rows }, "/auth/me": me });
-  const qc = client ?? new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn><Tags /></SignedIn>
-    </QueryClientProvider>
-  ));
+  const r = render(() => <SignedIn><Tags /></SignedIn>);
   await server.settle();
   return Object.assign(r, { server });
 }
@@ -135,13 +130,10 @@ describe("CreateTagForm binding", () => {
       if (req.method === "POST") bodies.push(await req.clone().json());
       return new Response(JSON.stringify({ id: uuidFor("tag-new"), name: "cost-center", applies_to: [], propagates: false, allowed_values: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(() => (
-      <QueryClientProvider client={qc}>
-        <Drawer open onClose={() => {}} title="New tag">
-          <CreateTagForm onCreated={() => {}} initialName="cost-center" />
-        </Drawer>
-      </QueryClientProvider>
+      <Drawer open onClose={() => {}} title="New tag">
+        <CreateTagForm onCreated={() => {}} initialName="cost-center" />
+      </Drawer>
     ));
     const sw = screen.getByRole("switch", { name: /Cascades to descendants/ }) as HTMLInputElement;
     expect(sw.checked).toBe(true);
@@ -157,14 +149,13 @@ describe("CreateTagForm binding", () => {
 // refetches). The New tag button follows them (#3465).
 describe("Tags page create button follows the session", () => {
   it("appears when the session gains tag:create, and goes when it is lost", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    const server = (await mount(viewer, seed, qc)).server;
+    const server = (await mount(viewer, seed)).server;
     expect(screen.queryByText("New tag")).toBeNull();
     server.set("/auth/me", admin);
-    await qc.invalidateQueries();
+    await revalidated();
     expect(await screen.findByText("New tag")).toBeTruthy();
     server.set("/auth/me", viewer);
-    await qc.invalidateQueries();
+    await revalidated();
     await waitFor(() => expect(screen.queryByText("New tag")).toBeNull());
   });
 });

@@ -1,14 +1,16 @@
-import { For, Show, createSignal, type JSX } from "solid-js";
-import { A, useNavigate } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { For, Show, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+
+import { useRead } from "../lib/read";
 import Page from "../components/Page";
 import Button from "../components/Button";
 import InfoTip from "../components/InfoTip";
 import { Bell, Check, Plus, RotateCcw } from "../components/icons";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime, rel } from "../lib/format";
-import { INBOX_PAGE, inboxEntryHref, inboxListKey, listInbox, useInboxMarks, type InboxEntry } from "../lib/inbox";
+import { INBOX_PAGE, inboxEntryHref, inboxListQuery, useInboxMarks, type InboxEntry } from "../lib/inbox";
 import Tooltip from "../components/ui/Tooltip";
+import { useNavigate, withBase } from "../lib/base";
 
 // The console inbox (#1355, epic #1341): the notifications addressed to the
 // signed-in person on the inbox channel, newest first. Each entry says what
@@ -35,12 +37,7 @@ export default function Inbox(): JSX.Element {
   const canRead = () => can(me.data, "notification", "read");
   const canSubscribe = () => can(me.data, "notification", "subscribe");
   const [unreadOnly, setUnreadOnly] = createSignal(false);
-  const inbox = useQuery(() => ({
-    queryKey: inboxListKey(unreadOnly()),
-    queryFn: () => listInbox({ unread: unreadOnly(), limit: INBOX_PAGE }),
-    enabled: canRead(),
-    retry: false,
-  }));
+  const inbox = useRead(inboxListQuery, () => canRead() && [unreadOnly(), INBOX_PAGE], { retry: false });
   const entries = () => inbox.data?.notifications ?? [];
   const unread = () => inbox.data?.unread ?? 0;
 
@@ -153,9 +150,9 @@ export default function Inbox(): JSX.Element {
               <span>unread</span>
             </div>
             <ul class="divide-y divide-base-300">
-              <For each={entries()}>
-                {(e) => (
-                  <InboxRow entry={e} busy={marking() === e.id} disabled={marking() !== null} onMark={() => void markOne(e)} onFollow={() => follow(e)} />
+              <For each={entries()} keyed={(e) => e.id}>
+                {(row) => (
+                  <InboxRow entry={row()} busy={marking() === row().id} disabled={marking() !== null} onMark={() => void markOne(row())} onFollow={() => follow(row())} />
                 )}
               </For>
             </ul>
@@ -176,8 +173,7 @@ function InboxRow(props: { entry: InboxEntry; busy: boolean; disabled: boolean; 
   const isUnread = () => !e().read_at;
   return (
     <li
-      class="flex items-start gap-3 px-4 py-3"
-      classList={{ "bg-base-100/40": isUnread() }}
+      class={["flex items-start gap-3 px-4 py-3", { "bg-base-100/40": isUnread() }]}
       data-testid="inbox-entry"
       data-unread={isUnread() ? "true" : "false"}
     >
@@ -189,7 +185,7 @@ function InboxRow(props: { entry: InboxEntry; busy: boolean; disabled: boolean; 
       <div class="flex min-w-0 flex-1 flex-col gap-1">
         <div class="flex min-w-0 items-baseline gap-2">
           <span class="sr-only">{isUnread() ? "Unread: " : "Read: "}</span>
-          <span class="truncate text-sm" classList={{ "font-semibold": isUnread(), "text-base-content/70": !isUnread() }}>
+          <span class={["truncate text-sm", { "font-semibold": isUnread(), "text-base-content/70": !isUnread() }]}>
             {e().subject || "(no subject)"}
           </span>
         </div>
@@ -197,7 +193,7 @@ function InboxRow(props: { entry: InboxEntry; busy: boolean; disabled: boolean; 
           <p class="line-clamp-2 whitespace-pre-line text-xs text-faint" data-testid="inbox-entry-text">{e().text}</p>
         </Show>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted" data-testid="inbox-entry-meta">
-          <Tooltip as={A} href={inboxEntryHref(e())} class="link link-hover font-data text-base-content/80" onClick={props.onFollow} content="Open the component's activity, where this alarm sits">
+          <Tooltip as="a" href={withBase(inboxEntryHref(e()))} class="link link-hover font-data text-base-content/80" onClick={props.onFollow} content="Open the component's activity, where this alarm sits">
             {e().component}
           </Tooltip>
           <span class={TRANSITION_PILL[e().transition] ?? "badge badge-sm badge-ghost"}>{e().transition}</span>

@@ -1,6 +1,7 @@
-import { For, Show, createMemo, type JSX } from "solid-js";
-import { useQuery } from "@tanstack/solid-query";
-import { A } from "@solidjs/router";
+import { For, Show, createMemo } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { useRead } from "../lib/read";
+
 import Collapsible from "./ui/Collapsible";
 import Eyebrow from "./Eyebrow";
 import KVStacked from "./KVStacked";
@@ -9,11 +10,11 @@ import ReachLadder from "./ReachLadder";
 import SessionNotice from "./SessionNotice";
 import PollTest from "./PollTest";
 import { AvailabilityStrip, GateBreakdown, PILL } from "./EndpointGate";
-import { ENDPOINTS_KEY, listEndpoints, endpointTarget } from "../lib/endpoints";
-import { REACHABILITY_KEY, getReachability, endpointWord, lastSeenAt } from "../lib/reachability";
-import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
-import { effectiveMetricsKey, effectiveMetrics } from "../lib/component_metrics";
-import { effectivePropertiesKey, effectiveProperties } from "../lib/component_properties";
+import { endpointsQuery, endpointTarget } from "../lib/endpoints";
+import { reachabilityQuery, endpointWord, lastSeenAt } from "../lib/reachability";
+import { driversQuery } from "../lib/drivers";
+import { effectiveMetricsQuery } from "../lib/component_metrics";
+import { effectivePropertiesQuery } from "../lib/component_properties";
 import { drawerHref } from "../lib/drawer_address";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
@@ -22,6 +23,7 @@ import { rel } from "../lib/format";
 import { inputRows, paramRows, boundSecrets, pollRows } from "../lib/endpoint_detail";
 import { valueWords } from "../lib/value_format";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // EndpointDetail (#2436): the one body that tells an endpoint's whole story.
 // The component page's endpoint row (expanded) and the endpoint drawer both
@@ -71,31 +73,16 @@ export default function EndpointDetail(props: {
   fixLabel?: string;
 }) {
   const now = createClock(CLOCK_TICK_MS);
-  const endpoints = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: () => listEndpoints() }));
+  const endpoints = useRead(endpointsQuery);
   const ep = createMemo(() => endpoints.data?.find((x) => x.id === props.id));
-  const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers }));
+  const drivers = useRead(driversQuery);
   const driver = createMemo(() => drivers.data?.find((d) => d.name === ep()?.driver));
   const cid = () => ep()?.component_id ?? "";
-  const reach = useQuery(() => ({
-    queryKey: REACHABILITY_KEY(cid()),
-    queryFn: () => getReachability(cid()),
-    enabled: !!cid(),
-    refetchInterval: LEAF_POLL_MS,
-  }));
+  const reach = useRead(reachabilityQuery, () => !!cid() && ([cid()] as const), { refetchInterval: LEAF_POLL_MS });
   const held = createMemo(() => (reach.data?.endpoints ?? []).find((e) => e.id === props.id) ?? (reach.data?.endpoints ?? []).find((e) => !e.id && e.endpoint === ep()?.name));
-  const metricsQ = useQuery(() => ({
-    queryKey: effectiveMetricsKey(cid()),
-    queryFn: () => effectiveMetrics(cid()),
-    enabled: !!cid(),
-    refetchInterval: LEAF_POLL_MS,
-  }));
+  const metricsQ = useRead(effectiveMetricsQuery, () => !!cid() && ([cid()] as const), { refetchInterval: LEAF_POLL_MS });
 
-  const propsQ = useQuery(() => ({
-    queryKey: effectivePropertiesKey(cid()),
-    queryFn: () => effectiveProperties(cid()),
-    enabled: !!cid(),
-    refetchInterval: LEAF_POLL_MS,
-  }));
+  const propsQ = useRead(effectivePropertiesQuery, () => !!cid() && ([cid()] as const), { refetchInterval: LEAF_POLL_MS });
 
   const inputs = createMemo(() => (ep() ? inputRows(ep()!, driver()?.spec) : []));
   const params = createMemo(() => (ep() ? paramRows(ep()!) : []));
@@ -140,7 +127,7 @@ export default function EndpointDetail(props: {
               <Eyebrow label="Driver" hint="The driver this endpoint was attached through: it declares the inputs, the polls and the transport. A bare probe endpoint has none." />
               <Show when={e().driver} fallback={none("a bare probe endpoint: no driver")}>
                 <span class="flex flex-wrap items-baseline gap-2 text-sm">
-                  <A href={drawerHref("driver", e().driver!)} class="link link-primary font-data">{e().driver}</A>
+                  <a href={withBase(drawerHref("driver", e().driver!))} class="link link-primary font-data">{e().driver}</a>
                   <Show when={driver()?.version}>
                     <span class="font-data text-[11px] text-faint">v{driver()!.version}</span>
                   </Show>

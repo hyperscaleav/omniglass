@@ -1,7 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import EndpointDetail from "./EndpointDetail";
 import ReachabilityPanel from "./ReachabilityPanel";
 import { endpointBlade } from "./endpointBlades";
@@ -13,13 +11,16 @@ import { type Me } from "../lib/auth";
 import { ENDPOINT_FIELDS } from "../lib/endpoint_detail";
 import { uuidFor } from "../lib/testids";
 import { serve } from "../testing/server";
+import { ago, freezeClock } from "../testing/clock";
 
 // EndpointDetail (#2436): the drawer never shows less than the page, because
 // the page's expanded row and the drawer render this one body.
 
 const cid = uuidFor("ed-comp");
 const eid = uuidFor("ed-ssh");
-const now = new Date().toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const now = ago(0);
 const me: Me = { user: { id: "op", kind: "person" }, permissions: ["*:read", "endpoint:run"], grants: [] };
 
 const driver: Driver = {
@@ -50,7 +51,7 @@ const reach: Reachability = {
       { layer: "ping", check: "icmp-reachable", value: "up", ts: now },
       { layer: "port", check: "tcp-open", value: "open", ts: now },
     ],
-    history: [{ ts: new Date(Date.now() - 600_000).toISOString(), value: "up" }],
+    history: [{ ts: ago(600_000), value: "up" }],
   }],
 };
 const metrics = [
@@ -72,22 +73,16 @@ function api(over: Record<string, unknown> = {}) {
   });
 }
 
-function client() {
-  return new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-}
-
 async function mountDrawer() {
   const server = api();
   const slot = createEditSlot();
   const blades = { pop: () => {} } as unknown as BladeController;
   const r = render(() => (
-    <QueryClientProvider client={client()}>
-      <BladesContext.Provider value={blades}>
-        <BladeEditContext.Provider value={slot}>
-          <Router><Route path="/*" component={() => <endpointBlade.Body id={eid} />} /></Router>
-        </BladeEditContext.Provider>
-      </BladesContext.Provider>
-    </QueryClientProvider>
+    <BladesContext value={blades}>
+      <BladeEditContext value={slot}>
+        <endpointBlade.Body id={eid} />
+      </BladeEditContext>
+    </BladesContext>
   ));
   await server.settle();
   return r;
@@ -96,9 +91,7 @@ async function mountDrawer() {
 async function mountRow() {
   const server = api();
   const r = render(() => (
-    <QueryClientProvider client={client()}>
-      <Router><Route path="/*" component={() => <ReachabilityPanel name={cid} />} /></Router>
-    </QueryClientProvider>
+    <ReachabilityPanel name={cid} />
   ));
   await server.settle();
   fireEvent.click(screen.getByRole("button", { expanded: false }));
@@ -133,7 +126,8 @@ describe("EndpointDetail", () => {
     expect(within(document.querySelector('[data-field="availability"]') as HTMLElement).getByText(/% up/)).toBeTruthy();
     const ladder = document.querySelector('[data-field="ladder"]') as HTMLElement;
     expect(within(ladder).getByText("icmp-reachable")).toBeTruthy();
-    expect(ladder.textContent).toMatch(/\d+s ago/);
+    expect(ladder.textContent).toMatch(/(?<!\d)0s ago/);
+    expect(ladder.textContent).not.toMatch(/[1-9]\d*s ago/);
   });
 
   it("lists held gate reasons beside the session", async () => {
@@ -186,7 +180,7 @@ describe("EndpointDetail", () => {
   it("says so when the endpoint is gone", async () => {
     const server = api({ "/endpoints": { endpoints: [] } });
     render(() => (
-      <QueryClientProvider client={client()}><Router><Route path="/*" component={() => <EndpointDetail id={eid} host="blade" />} /></Router></QueryClientProvider>
+      <EndpointDetail id={eid} host="blade" />
     ));
     await server.settle();
     expect(screen.getByText(/no longer available/)).toBeTruthy();
@@ -197,9 +191,7 @@ describe("the endpoint row", () => {
   it("lights the whole row on hover, not the toggle alone", async () => {
     const server = api();
     render(() => (
-      <QueryClientProvider client={client()}>
-        <Router><Route path="/*" component={() => <ReachabilityPanel name={cid} />} /></Router>
-      </QueryClientProvider>
+      <ReachabilityPanel name={cid} />
     ));
     await server.settle();
     const toggle = screen.getByRole("button", { expanded: false });

@@ -1,6 +1,7 @@
-import { For, Show, createSignal, type JSX } from "solid-js";
-import { A, useNavigate, useSearchParams } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { For, Show, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { useSearchParams } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import Eyebrow from "../components/Eyebrow";
 import TimeseriesChart from "../components/TimeseriesChart";
 import Page from "../components/Page";
@@ -22,7 +23,7 @@ import { createViewBinding } from "../lib/binding";
 import { OPEN_PARAM, isSectionOpen, outpostsSummary, pipelineSummary, serverSummary, setSectionOpen } from "../lib/platform_sections";
 import {
   NOT_REPORTED,
-  PLATFORM_VIEW_KEY,
+  platformViewQuery,
   figureText,
   figureTinted,
   lossTinted,
@@ -40,7 +41,6 @@ import {
   panelSeriesInit,
   platformColumns,
   platformRefusal,
-  platformView,
   retryPlatformView,
   serverUptime,
   type PanelRow,
@@ -53,6 +53,7 @@ import {
   type PlatformView,
 } from "../lib/platformhealth";
 import Tooltip from "../components/ui/Tooltip";
+import { useNavigate, withBase } from "../lib/base";
 
 // Platform health (#1644): whether Omniglass itself is well. Every figure here
 // is a sample on a platform component the fleet already has (each outpost and each
@@ -92,7 +93,7 @@ const ROW_TONE: Record<string, string> = {
 // URL (?open=pipeline,server-lab-server,outposts,simulation), so a reload, a back
 // step and a shared link keep what the operator was reading.
 export default function PlatformHealth() {
-  const view = useQuery(() => ({ queryKey: PLATFORM_VIEW_KEY, queryFn: platformView, retry: retryPlatformView, refetchInterval: LEAF_POLL_MS }));
+  const view = useRead(platformViewQuery, undefined, { retry: retryPlatformView, refetchInterval: LEAF_POLL_MS });
   const [params, setParams] = useSearchParams();
   const openRaw = () => params[OPEN_PARAM];
   const isOpen = (id: string) => isSectionOpen(openRaw(), id);
@@ -102,17 +103,16 @@ export default function PlatformHealth() {
     <Page
       title={PLATFORM_HEALTH_NAME}
       actions={
-        <A href="/platform/capacity" class="btn btn-quiet btn-sm gap-1.5">
+        <a href={withBase("/platform/capacity")} class="btn btn-quiet btn-sm gap-1.5">
           Capacity
           <ArrowUpRight size={14} />
-        </A>
+        </a>
       }
     >
       <Show when={view.error}>
         <div
           role="alert"
-          class="alert alert-soft text-sm"
-          classList={{ "alert-warning": (view.error as { status?: number }).status === 403, "alert-error": (view.error as { status?: number }).status !== 403 }}
+          class={["alert alert-soft text-sm", { "alert-warning": (view.error as { status?: number }).status === 403, "alert-error": (view.error as { status?: number }).status !== 403 }]}
         >
           {platformRefusal(view.error)}
         </div>
@@ -153,12 +153,12 @@ function Header(props: { view: PlatformView }) {
       <Fact label="Platform" sub={props.view.system ? "the platform system's health" : "needs a fleet-wide system read"}>
         <Show when={props.view.system} fallback={<span class="text-faint">-</span>}>
           {(s) => (
-            <A href={`/systems/${s().id}`} class="inline-flex items-center gap-1 hover:underline">
+            <a href={withBase(`/systems/${s().id}`)} class="inline-flex items-center gap-1 hover:underline">
               <span data-testid="platform-health">
                 <HealthBadge health={s().health} size="md" />
               </span>
               <ArrowUpRight size={14} />
-            </A>
+            </a>
           )}
         </Show>
       </Fact>
@@ -166,7 +166,7 @@ function Header(props: { view: PlatformView }) {
         {(s) => (
           <>
             <Fact label="Version" sub={s().name}>
-              <Tooltip as="span" tabIndex={0} class="tnum block min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" content={s().version ?? undefined} data-testid="platform-version" classList={{ "text-faint": !s().version }}>{s().version ?? NOT_REPORTED}</Tooltip>
+              <Tooltip as="span" tabIndex={0} class={["tnum block min-w-0 overflow-hidden text-ellipsis whitespace-nowrap", { "text-faint": !s().version }]} content={s().version ?? undefined} data-testid="platform-version">{s().version ?? NOT_REPORTED}</Tooltip>
             </Fact>
             <Fact label="Up for" sub={s().started_at ? `since ${fmtTime(s().started_at!)}` : "no start time written yet"}>
               <span class="tnum" data-testid="platform-uptime">{serverUptime(props.view.read_at, s().started_at) ?? NOT_REPORTED}</span>
@@ -208,9 +208,9 @@ function OutpostTable(props: { view: PlatformView }) {
       <table class="table table-xs [&_td]:px-2 [&_th]:px-2 [&_th]:align-bottom [&_th]:leading-tight" data-testid="platform-outposts">
         <thead>
           <tr>
-            <th colSpan={2} />
+            <th colspan={2} />
             <KeyedFor each={groups()} by={(g) => g.name}>
-              {(g) => <th colSpan={(g().keys ?? []).length} class="border-l border-base-300 text-center">{g().label}</th>}
+              {(g) => <th colspan={(g().keys ?? []).length} class="border-l border-base-300 text-center">{g().label}</th>}
             </KeyedFor>
             <Show when={lossShown()}>
               <th class="border-l border-base-300 text-center">Loss</th>
@@ -242,7 +242,7 @@ function OutpostTable(props: { view: PlatformView }) {
           </tr>
         </thead>
         <tbody>
-          <KeyedFor each={props.view.outposts} by={(n) => n.name} fallback={<tr><td colSpan={width()} class="text-faint">No outposts yet.</td></tr>}>
+          <KeyedFor each={props.view.outposts} by={(n) => n.name} fallback={<tr><td colspan={width()} class="text-faint">No outposts yet.</td></tr>}>
             {(n) => <OutpostRow outpost={n()} view={props.view} />}
           </KeyedFor>
         </tbody>
@@ -263,16 +263,16 @@ function OutpostCards(props: { view: PlatformView }) {
           const pill = () => outpostPill(n(), props.view.read_at);
           const rowHealth = () => healthOf(n().health);
           return (
-            <li class="rounded-box border border-base-300 bg-base-200 p-3" classList={{ [ROW_TONE[rowHealth() ?? ""] ?? ""]: !!ROW_TONE[rowHealth() ?? ""] }} data-testid={`platform-outpost-card-${n().name}`}>
+            <li class={["rounded-box border border-base-300 bg-base-200 p-3", { [ROW_TONE[rowHealth() ?? ""] ?? ""]: !!ROW_TONE[rowHealth() ?? ""] }]} data-testid={`platform-outpost-card-${n().name}`}>
               <div class="flex flex-wrap items-center gap-2">
                 <Show when={n().component} fallback={<span class="font-medium">{entityLabel(n())}</span>}>
-                  <A href={`/components/${n().component}`} class="font-medium hover:underline">{entityLabel(n())}</A>
+                  <a href={withBase(`/components/${n().component}`)} class="font-medium hover:underline">{entityLabel(n())}</a>
                 </Show>
                 <span class={`badge badge-sm ${PILL[pill()]}`}>{outpostStatusLabel(pill())}</span>
                 <Show when={rowHealth()}>{(h) => <HealthBadge health={h()} size="xs" />}</Show>
-                <A href={`/outposts?n=${encodeURIComponent(n().name)}`} class="btn btn-quiet btn-xs btn-square ml-auto" aria-label={`Open ${n().name} in Outposts`}>
+                <a href={withBase(`/outposts?n=${encodeURIComponent(n().name)}`)} class="btn btn-quiet btn-xs btn-square ml-auto" aria-label={`Open ${n().name} in Outposts`}>
                   <ArrowUpRight size={14} />
-                </A>
+                </a>
               </div>
               <dl class="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3">
                 <KeyedFor each={platformColumns(props.view)} by={(c) => c.key}>
@@ -281,7 +281,7 @@ function OutpostCards(props: { view: PlatformView }) {
                     return (
                       <div class="flex min-w-0 items-baseline justify-between gap-2">
                         <Tooltip as="dt" class="truncate text-muted" content={c().label}>{c().label}</Tooltip>
-                        <dd class="tnum whitespace-nowrap" classList={{ "text-faint": text() === NOT_REPORTED, "font-semibold text-error": figureTinted(n(), c()) }}>{text()}</dd>
+                        <dd class={["tnum whitespace-nowrap", { "text-faint": text() === NOT_REPORTED, "font-semibold text-error": figureTinted(n(), c()) }]}>{text()}</dd>
                       </div>
                     );
                   }}
@@ -289,7 +289,7 @@ function OutpostCards(props: { view: PlatformView }) {
                 <Show when={(props.view.loss_hops ?? []).length > 0}>
                   <div class="flex min-w-0 items-baseline justify-between gap-2">
                     <dt class="truncate text-muted">Outpost Loss</dt>
-                    <dd class="tnum whitespace-nowrap" classList={{ "text-faint": n().loss === undefined, "font-semibold text-error": lossTinted(n().loss) }}>{outpostLossText(n())}</dd>
+                    <dd class={["tnum whitespace-nowrap", { "text-faint": n().loss === undefined, "font-semibold text-error": lossTinted(n().loss) }]}>{outpostLossText(n())}</dd>
                   </div>
                 </Show>
               </dl>
@@ -311,14 +311,13 @@ function OutpostRow(props: { outpost: PlatformOutpost; view: PlatformView }) {
     <tr
       data-testid={`platform-outpost-${props.outpost.name}`}
       data-health={rowHealth() ?? undefined}
-      class={ROW_TONE[rowHealth() ?? ""] ?? ""}
-      classList={{ "cursor-pointer hover:bg-base-200": !!props.outpost.component }}
+      class={[ROW_TONE[rowHealth() ?? ""] ?? "", { "cursor-pointer hover:bg-base-200": !!props.outpost.component }]}
       onClick={open}
     >
       <td class="max-w-36">
         <div class="flex flex-col">
           <Show when={props.outpost.component} fallback={<span class="font-medium">{title()}</span>}>
-            <A href={`/components/${props.outpost.component}`} class="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{title()}</A>
+            <a href={withBase(`/components/${props.outpost.component}`)} class="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{title()}</a>
           </Show>
           <Show when={props.outpost.label && props.outpost.label !== props.outpost.name}>
             <span class="text-xs text-faint">{props.outpost.name}</span>
@@ -335,21 +334,20 @@ function OutpostRow(props: { outpost: PlatformOutpost; view: PlatformView }) {
         {(c) => {
           const text = () => figureText(props.outpost, c());
           return (
-            <td class="tnum min-w-[4.5rem] whitespace-nowrap text-right" data-figure={c().key} classList={{ "text-faint": text() === NOT_REPORTED, "font-semibold text-error": figureTinted(props.outpost, c()) }}>{text()}</td>
+            <td class={["tnum min-w-[4.5rem] whitespace-nowrap text-right", { "text-faint": text() === NOT_REPORTED, "font-semibold text-error": figureTinted(props.outpost, c()) }]} data-figure={c().key}>{text()}</td>
           );
         }}
       </KeyedFor>
       <Show when={(props.view.loss_hops ?? []).length > 0}>
         <td
-          class="tnum whitespace-nowrap text-right"
+          class={["tnum whitespace-nowrap text-right", { "text-faint": props.outpost.loss === undefined, "font-semibold text-error": lossTinted(props.outpost.loss) }]}
           data-figure="loss"
-          classList={{ "text-faint": props.outpost.loss === undefined, "font-semibold text-error": lossTinted(props.outpost.loss) }}
         >
           {outpostLossText(props.outpost)}
         </td>
       </Show>
       <td class="text-right">
-        <Tooltip as={A} href={drawerHref("outpost", props.outpost.name)} class="btn btn-quiet btn-xs btn-square" aria-label={`Open ${props.outpost.name} in Outposts`} content="Open this outpost's blade on the Outposts page" onClick={(e) => e.stopPropagation()}>
+        <Tooltip as="a" href={withBase(drawerHref("outpost", props.outpost.name))} class="btn btn-quiet btn-xs btn-square" aria-label={`Open ${props.outpost.name} in Outposts`} content="Open this outpost's blade on the Outposts page" onClick={(e) => e.stopPropagation()}>
           <ArrowUpRight size={14} />
         </Tooltip>
       </td>
@@ -377,9 +375,9 @@ function ServerPanels(props: { server: PlatformServer; view: PlatformView; open:
         onOpenChange={props.onOpenChange}
       >
         <div class="mb-3 text-xs">
-          <A href={`/components/${props.server.component}?tab=telemetry`} class="inline-flex items-center gap-1 hover:underline">
+          <a href={withBase(`/components/${props.server.component}?tab=telemetry`)} class="inline-flex items-center gap-1 hover:underline">
             Open {props.server.name}'s component <ArrowUpRight size={12} />
-          </A>
+          </a>
         </div>
         <div class="grid gap-4 xl:grid-cols-2">
           <KeyedFor each={props.server.groups} by={(p) => p.name}>
@@ -403,8 +401,7 @@ function Panel(props: { panel: PlatformPanel; server: PlatformServer; view: Plat
   });
   return (
     <section
-      class="card border bg-base-200"
-      classList={{ "border-warning/60": alarms().length > 0, "border-base-300": alarms().length === 0 }}
+      class={["card border bg-base-200", { "border-warning/60": alarms().length > 0, "border-base-300": alarms().length === 0 }]}
       data-testid={`server-panel-${props.panel.name}`}
       data-panel={props.panel.name}
       data-flagged={alarms().length > 0 ? "true" : "false"}
@@ -470,7 +467,7 @@ function Section(props: { section: PanelSection; server: PlatformServer; view: P
       }
     >
       <tr>
-        <th colSpan={3} class="pt-2 text-xs font-medium text-base-content/70">
+        <th colspan={3} class="pt-2 text-xs font-medium text-base-content/70">
           <KeyTip k={props.section.key} server={props.server} />
           <Show when={props.section.ranked}>
             <span class="ml-1.5 font-normal text-faint">top {props.section.key.rank}, newest window</span>
@@ -528,28 +525,27 @@ function Row(props: { row: PanelRow; server: PlatformServer; view: PlatformView;
   );
   return (
     <>
-      <tr
+      <tr class={{ "cursor-pointer hover:bg-base-content/5 has-[:focus-visible]:bg-base-content/5 has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-primary": reported() }}
         data-testid={`panel-row-${props.row.key}`}
         data-instance={props.row.instance}
-        classList={{ "cursor-pointer hover:bg-base-content/5 has-[:focus-visible]:bg-base-content/5 has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-primary": reported() }}
         onClick={() => reported() && setExpanded(!expanded())}
       >
-        <td classList={{ "pl-5": !!props.indent }}>
+        <td class={{ "pl-5": !!props.indent }}>
           {/* The disclosure is a button, not the row: a row takes no aria-expanded outside a treegrid. The
               row's own click reaches it too, and a native button's Enter and Space arrive as that click. */}
           <Show when={reported()}>
-            <button type="button" class="sr-only" aria-label={`Chart for ${props.row.key}${props.row.instance ? ` ${props.row.instance}` : ""}`} aria-expanded={expanded()} />
+            <button type="button" class="sr-only" aria-label={`Chart for ${props.row.key}${props.row.instance ? ` ${props.row.instance}` : ""}`} aria-expanded={expanded() ? "true" : "false"} />
           </Show>
           {props.children}
         </td>
         <td class="hidden w-40 sm:table-cell">
           <Show when={reported() && props.live}>{chart(true)}</Show>
         </td>
-        <td class="tnum whitespace-nowrap text-right" classList={{ "text-faint": !reported() }}>{text()}</td>
+        <td class={["tnum whitespace-nowrap text-right", { "text-faint": !reported() }]}>{text()}</td>
       </tr>
       <Show when={expanded()}>
         <tr>
-          <td colSpan={3} class="bg-base-100">{chart(false)}</td>
+          <td colspan={3} class="bg-base-100">{chart(false)}</td>
         </tr>
       </Show>
     </>

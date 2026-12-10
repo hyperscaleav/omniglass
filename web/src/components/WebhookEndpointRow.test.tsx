@@ -1,18 +1,19 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, fireEvent, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ReachabilityPanel from "./ReachabilityPanel";
 import { type Reachability } from "../lib/reachability";
 import { type Me } from "../lib/auth";
 import { serve } from "../testing/server";
 import * as secrets from "../lib/secrets";
 import { tipOf } from "../test-tip";
+import { ago, freezeClock } from "../testing/clock";
 
 // A webhook endpoint (#1024) is a push endpoint: nothing is dialed, so its row
 // carries no ladder and no health. It reads last heard, its scheme (or
 // unsigned), and what its scheme refused; expanded, the URL a sender posts to,
 // its token masked, revealed and copied only under secret:reveal.
-const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
 
 function hook(over: Partial<NonNullable<Reachability["endpoints"][number]["webhook"]>> = {}): Reachability {
   return {
@@ -28,12 +29,7 @@ function hook(over: Partial<NonNullable<Reachability["endpoints"][number]["webho
 async function mount(data: Reachability, permissions: string[]) {
   const me = { user: { id: "p", kind: "person" }, permissions, grants: [] } as Me;
   const server = serve({ "/auth/me": me, "/components/{name}/reachability": data });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <ReachabilityPanel name={data.component} />
-    </QueryClientProvider>
-  ));
+  const r = render(() => <ReachabilityPanel name={data.component} />);
   await server.settle();
   return r;
 }
@@ -41,7 +37,7 @@ async function mount(data: Reachability, permissions: string[]) {
 describe("a webhook endpoint's row", async () => {
   it("reads last heard and its scheme, never a health or a ladder", async () => {
     const { getByText, queryByText } = await mount(hook(), []);
-    expect(getByText(/last heard/).textContent).toMatch(/1m|90s|2m/);
+    expect(getByText(/last heard/).textContent).toContain("2m ago");
     expect(getByText("hmac")).toBeTruthy();
     expect(getByText("push")).toBeTruthy();
     for (const word of ["responding", "down", "stale", "unknown"]) expect(queryByText(word)).toBeNull();

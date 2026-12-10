@@ -1,4 +1,4 @@
-import { type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import Tooltip from "./ui/Tooltip";
 
 // CatalogKey renders a catalog row's key as its address, namespace/key

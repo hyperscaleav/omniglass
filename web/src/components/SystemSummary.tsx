@@ -1,14 +1,14 @@
 import { For, Show, createMemo } from "solid-js";
 import AlarmInstance from "./AlarmInstance";
-import { useNavigate } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { useNavigate } from "../lib/base";
+import { useRead } from "../lib/read";
 import HealthBadge from "./HealthBadge";
 import SeverityBadge from "./SeverityBadge";
 import { useSeverity } from "../lib/severity";
-import { FLEET_VIEW_KEY, fleetView } from "../lib/fleet";
-import { systemHealth, systemHealthKey } from "../lib/health";
-import { STANDARDS_KEY, listStandards } from "../lib/standards";
-import { SYSTEMS_KEY, listSystems } from "../lib/systems";
+import { fleetViewQuery } from "../lib/fleet";
+import { systemHealthQuery } from "../lib/health";
+import { standardsQuery } from "../lib/standards";
+import { systemsQuery } from "../lib/systems";
 import { alarmRows, sinceOf } from "../lib/system_zoom";
 import { slotStrip } from "../lib/slot_strip";
 import { entityLabel } from "../lib/entities";
@@ -30,11 +30,11 @@ import { durationText } from "../lib/timeline";
 export default function SystemSummary(props: { systemId: string; onOpen?: (id: string) => void }) {
   const navigate = useNavigate();
   const now = Date.now();
-  const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
+  const view = useRead(fleetViewQuery);
   const system = () => (view.data?.systems ?? []).find((x) => x.id === props.systemId);
-  const health = useQuery(() => ({ queryKey: systemHealthKey(props.systemId), queryFn: () => systemHealth(props.systemId), staleTime: 30_000 }));
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems }));
-  const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards }));
+  const health = useRead(systemHealthQuery, () => [props.systemId] as const, { staleTime: 30_000 });
+  const systems = useRead(systemsQuery);
+  const standards = useRead(standardsQuery);
   const standard = createMemo(() => {
     const h = (systems.data ?? []).find((s) => s.id === props.systemId)?.standard;
     const row = h ? (standards.data ?? []).find((s) => s.name === h) : undefined;
@@ -70,12 +70,12 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
           <span data-testid="summary-hidden-occupants" class="tabular-nums text-muted">{strip()!.hiddenNote}</span>
         </Show>
       </span>
-      <For each={why()}>
+      <For each={why()} keyed={(a) => a.id}>
         {(a) => (
           <span class="flex items-baseline gap-2 text-xs">
-            <SeverityBadge name={a.severity} size="xs" />
-            <span class="font-data text-base-content/80">{a.component}</span>
-            <span class="min-w-0 flex-1 truncate text-muted">{a.message}<AlarmInstance instance={a.instance} /></span>
+            <SeverityBadge name={a().severity} size="xs" />
+            <span class="font-data text-base-content/80">{a().component}</span>
+            <span class="min-w-0 flex-1 truncate text-muted">{a().message}<AlarmInstance instance={a().instance} /></span>
           </span>
         )}
       </For>

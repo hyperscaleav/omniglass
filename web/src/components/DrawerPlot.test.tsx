@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "../testing/render";
+import { cleanup, fireEvent, flush, render, screen, within } from "../testing/render";
 import DrawerPlot from "./DrawerPlot";
 import { createCursor } from "../lib/cursor";
 
@@ -108,6 +108,7 @@ describe("lanes", () => {
     const cursor = createCursor();
     render(() => <DrawerPlot mode="lanes" label="Outlet State" from={FROM} to={TO} cursor={cursor} lanes={lanes} colorKey="outlet-state" colorOf={colorOf} />);
     cursor.set(T0 + 30 * MIN);
+    flush();
     expect(screen.getByTestId("plot-cursor")).toBeInTheDocument();
   });
 

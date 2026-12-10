@@ -1,12 +1,14 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Router, Route, useLocation } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen, waitFor, within, renderRoutes } from "../testing/render";
+import { useLocation } from "@solidjs/router";
 import Explore from "./Explore";
 import { type FleetView } from "../lib/fleet";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { serve, reply, type Table, type Req } from "../testing/server";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // Explore as an outline of locations (#861, #867): one tree of locations, each
 // location wearing the system that sits there, components directly beneath. The
@@ -125,16 +127,11 @@ async function mount(path = "/web/explore", me: Me = owner, fleet: FleetView | "
     ...panelReads,
     ...over,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/explore" component={Explore} />
-        <Route path="/:kind/create" component={() => { const l = useLocation(); return <div data-testid="create-page">{l.pathname + l.search}</div>; }} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = renderRoutes([
+    { path: "/explore", component: Explore },
+    { path: "/:kind/create", component: () => { const l = useLocation(); return <div data-testid="create-page">{l.pathname + l.search}</div>; } },
+  ], { base: "/web" });
   await server.settle();
   return { ...r, server };
 }

@@ -1,7 +1,7 @@
-import type { JSX } from "solid-js";
-import { Show, createSignal, onCleanup, onMount } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Show, createSignal, onSettled } from "solid-js";
 import { hostPlatform, shortcutModifier, shortcutHint } from "../lib/platform";
-import { A } from "@solidjs/router";
+
 import { For } from "solid-js";
 import { createPhone, SMALL_QUERY } from "../lib/viewport";
 import { collapseTrail, trailBudget, type Crumb } from "../lib/breadcrumb";
@@ -10,6 +10,7 @@ import Popover from "./ui/Popover";
 import Button from "./Button";
 import InboxIndicator from "./InboxIndicator";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // The sticky top bar (daisyUI navbar) is the page header, one row (#2575): the
 // group trail and the page's one h1 title with its hint on the left, the
@@ -20,7 +21,7 @@ function TrailLink(props: { crumb: Crumb; class?: string }) {
   return (
     <Show when={props.crumb.href} fallback={<Tooltip as="span" class={props.class} content={props.crumb.title ?? props.crumb.label}>{props.crumb.label}</Tooltip>}>
       {(href) => (
-        <Tooltip as={A} href={href()} content={props.crumb.title ?? props.crumb.label} class={`hover:text-base-content ${props.class ?? ""}`}>
+        <Tooltip as="a" href={withBase(href())} content={props.crumb.title ?? props.crumb.label} class={`hover:text-base-content ${props.class ?? ""}`}>
           {props.crumb.label}
         </Tooltip>
       )}
@@ -34,13 +35,13 @@ function TrailLink(props: { crumb: Crumb; class?: string }) {
 function Trail(props: { crumbs: Crumb[]; lead?: Crumb }) {
   const [width, setWidth] = createSignal(0);
   let el: HTMLElement | undefined;
-  onMount(() => {
+  onSettled(() => {
     const node = el;
     if (!node || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => setWidth(node.clientWidth));
     ro.observe(node);
     setWidth(node.clientWidth);
-    onCleanup(() => ro.disconnect());
+    return () => ro.disconnect();
   });
   const small = createPhone(SMALL_QUERY);
   const parts = () => collapseTrail(props.crumbs, trailBudget(width()), small());

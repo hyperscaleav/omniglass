@@ -1,6 +1,7 @@
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
-import { A, useSearchParams } from "@solidjs/router";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { revalidated, useRead } from "../lib/read";
+import { useSearchParams } from "@solidjs/router";
 import Page from "../components/Page";
 import Button from "../components/Button";
 import Drawer from "../components/Drawer";
@@ -24,18 +25,16 @@ import { can, useMe } from "../lib/auth";
 import { describeError, fmtCount, rel } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { parseChips, type Chip, type FilterKey } from "../lib/predicate";
-import { COMPONENTS_KEY, listComponents, type Component as FleetComponent } from "../lib/components";
+import { componentsQuery, type Component as FleetComponent } from "../lib/components";
 import LocationSelect from "../components/LocationSelect";
 import Picker, { PICKER_CLASS } from "../components/ui/Picker";
 import {
   BLINK_MS,
   PAGE_POLL_MS,
-  SIMULATION_KEY,
-  SIM_PROFILES_KEY,
+  simulationQuery,
+  simProfilesQuery,
   addSimComponent,
   connectedOutposts,
-  getSimulation,
-  listSimProfiles,
   productGroups,
   risenHits,
   simStatus,
@@ -48,6 +47,7 @@ import {
   type SimOutpost,
 } from "../lib/simulation";
 import Truncate from "../components/ui/Truncate";
+import { withBase } from "../lib/base";
 
 // Simulation (#890): the simulated fleet, live. Per outpost a card that answers
 // "is monitoring working": the simulator's link and what it may do (ports below
@@ -65,17 +65,8 @@ import Truncate from "../components/ui/Truncate";
 // highlight and its focus each time.
 export default function Simulation(): JSX.Element {
   const me = useMe();
-  const sim = useQuery(() => ({
-    queryKey: SIMULATION_KEY,
-    queryFn: getSimulation,
-    refetchInterval: PAGE_POLL_MS,
-    retry: false,
-  }));
-  const components = useQuery(() => ({
-    queryKey: COMPONENTS_KEY,
-    queryFn: listComponents,
-    enabled: can(me.data, "component", "read"),
-  }));
+  const sim = useRead(simulationQuery, undefined, { refetchInterval: PAGE_POLL_MS, retry: false });
+  const components = useRead(componentsQuery, () => can(me.data, "component", "read") && ([] as const));
   const byId = createMemo(() => new Map((components.data ?? []).map((c) => [c.id, c])));
 
   const canAdd = () => can(me.data, "simulation", "update") && can(me.data, "component", "create") && can(me.data, "endpoint", "create");
@@ -108,11 +99,14 @@ export default function Simulation(): JSX.Element {
     const t = Array.isArray(params.tab) ? params.tab[0] : params.tab;
     return isDrawerTab(t) ? t : null;
   };
-  createEffect(on([open, tabParam], ([id, t]) => {
-    if (!id || !t) return;
-    chooseDrawerTab(t);
-    setParams({ tab: undefined }, { replace: true });
-  }));
+  createEffect(
+    () => [open(), tabParam()] as const,
+    ([id, t]) => {
+      if (!id || !t) return;
+      chooseDrawerTab(t);
+      setParams({ tab: undefined }, { replace: true });
+    },
+  );
   // The filter is the address's ?chips= too (#2462), beside ?c=, so a link
   // carries the view it was copied from: the same filter, the same open device.
   const chips = createMemo<Chip[]>(() => parseChips(Array.isArray(params.chips) ? params.chips[0] : params.chips));
@@ -126,7 +120,7 @@ export default function Simulation(): JSX.Element {
   let seq = 0;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   onCleanup(() => timers.forEach(clearTimeout));
-  createEffect(on(() => sim.data, (d) => {
+  createEffect(() => sim.data, (d) => {
     if (!d) return;
     const risen = risenHits(seen, (d.outposts ?? []).flatMap((n) => n.components ?? []));
     if (!risen.length) return;
@@ -145,9 +139,9 @@ export default function Simulation(): JSX.Element {
       });
     }, BLINK_MS);
     timers.add(t);
-  }));
+  });
 
-  const outpostNames = createMemo(() => (sim.data?.outposts ?? []).map((n) => n.outpost), undefined, { equals: sameList });
+  const outpostNames = createMemo(() => (sim.data?.outposts ?? []).map((n) => n.outpost), { equals: sameList });
   const outpostBy = (name: string) => (sim.data?.outposts ?? []).find((n) => n.outpost === name);
   // Every simulated component by id, with the outpost that serves it; rebuilt on
   // each poll, read by the rows through their stable id.
@@ -261,7 +255,7 @@ function AddedNote(props: { result: AddSimSystemResult; onDismiss: () => void })
     <div role="status" class="alert alert-success alert-soft flex items-center justify-between text-sm" data-testid="sim-system-added">
       <span>
         Added simulated system{" "}
-        <A href={`/systems/${props.result.system_id}`} class="font-data font-semibold hover:underline">{props.result.system}</A> on{" "}
+        <a href={withBase(`/systems/${props.result.system_id}`)} class="font-data font-semibold hover:underline">{props.result.system}</a> on{" "}
         <span class="font-data">{props.result.outpost}</span>: {n()} {n() === 1 ? "component" : "components"}
         <Show when={short().length > 0}>
           , short <span data-testid="sim-system-short">{short().map((r) => `${r.slot} (${r.reason ?? "nothing simulated fits"})`).join(", ")}</span>
@@ -377,7 +371,6 @@ function SimTable(props: {
   const location = (id: string) => props.byId.get(id)?.location ?? "";
   const ids = createMemo(
     () => [...props.rowBy.keys()].sort((a, b) => label(a).localeCompare(label(b)) || location(a).localeCompare(location(b)) || a.localeCompare(b)),
-    undefined,
     { equals: sameList },
   );
   const cols = () => COLS.filter((c) => c.key !== "outpost" || props.showOutpost);
@@ -408,7 +401,7 @@ function SimTable(props: {
             <thead>
               <tr>
                 <th>Name</th>
-                <For each={cols()}>{(c) => <th classList={{ "text-right": !!c.right }}>{c.label}</th>}</For>
+                <For each={cols()}>{(c) => <th class={{ "text-right": !!c.right }}>{c.label}</th>}</For>
                 <th />
               </tr>
             </thead>
@@ -459,7 +452,7 @@ function SimRow(props: { id: string; row: SimRowData; component?: FleetComponent
   // (class off, a forced reflow, class on) instead of being swallowed by a
   // class that never left.
   let el!: HTMLTableRowElement;
-  createEffect(on(() => props.blink, (t, prev) => {
+  createEffect(() => props.blink, (t, prev) => {
     if (t === undefined) {
       el.classList.remove("og-blink");
       return;
@@ -469,7 +462,7 @@ function SimRow(props: { id: string; row: SimRowData; component?: FleetComponent
       void el.offsetWidth;
     }
     el.classList.add("og-blink");
-  }));
+  });
   return (
     <tr
       ref={el}
@@ -531,12 +524,11 @@ function SimRow(props: { id: string; row: SimRowData; component?: FleetComponent
 // endpoint the collector reaches it through; the operator chooses where it is
 // served, what it is, and its name.
 function AddComponentForm(props: { outposts: string[]; close: () => void }) {
-  const qc = useQueryClient();
   const me = useMe();
   // Placing is optional, so a user who cannot read locations adds unplaced components
   // and is never shown (or sent for) a list it would be refused.
   const canReadLocations = () => can(me.data, "location", "read");
-  const profiles = useQuery(() => ({ queryKey: SIM_PROFILES_KEY, queryFn: listSimProfiles }));
+  const profiles = useRead(simProfilesQuery);
   const [draft, setDraft] = createSignal<AddComponentDraft>({ outpost: props.outposts.length === 1 ? props.outposts[0] : "", product: "", name: "", location: "" });
   const [touched, setTouched] = createSignal<Partial<Record<keyof AddComponentDraft, boolean>>>({});
   const [busy, setBusy] = createSignal(false);
@@ -569,10 +561,7 @@ function AddComponentForm(props: { outposts: string[]; close: () => void }) {
     const d = draft();
     try {
       await addSimComponent(d.outpost, { name: d.name.trim(), product: d.product, ...(d.location ? { location: d.location } : {}) });
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: SIMULATION_KEY, exact: true }),
-        qc.invalidateQueries({ queryKey: COMPONENTS_KEY }),
-      ]);
+      await revalidated([simulationQuery.keyFor(), componentsQuery.key]);
       props.close();
     } catch (e) {
       setErr(describeError(e));
@@ -605,8 +594,7 @@ function AddComponentForm(props: { outposts: string[]; close: () => void }) {
       </FieldRow>
       <FieldRow bind="name" info="The new component's name: lowercase letters, digits and hyphens. The address is chosen for you, the lowest free one in the simulated block." hint={shown("name")}>
         <input
-          class="input input-bordered w-full font-data"
-          classList={{ "input-error": !!shown("name") }}
+          class={["input input-bordered w-full font-data", { "input-error": !!shown("name") }]}
           autocomplete="off"
           placeholder="lab-display-1"
           aria-required="true"

@@ -1,5 +1,5 @@
 import { describe, expect, it, afterEach } from "vitest";
-import { render, cleanup } from "../testing/render";
+import { render, cleanup, flush } from "../testing/render";
 import { CursorProvider, createCursor, useCursor, type Cursor } from "./cursor";
 
 // The shared cursor (#2424): one instant, or none, that every chart under a
@@ -11,8 +11,10 @@ describe("cursor", () => {
     const c = createCursor();
     expect(c.at()).toBeUndefined();
     c.set(1000);
+    flush();
     expect(c.at()).toBe(1000);
     c.set(undefined);
+    flush();
     expect(c.at()).toBeUndefined();
   });
 
@@ -32,6 +34,7 @@ describe("cursor", () => {
       </>
     ));
     a.set(42);
+    flush();
     expect(b.at()).toBe(42);
     expect(alone.at()).toBeUndefined();
   });
@@ -51,6 +54,7 @@ describe("cursor", () => {
       </CursorProvider>
     ));
     inner.set(7);
+    flush();
     expect(outer.at()).toBe(7);
   });
 });

@@ -1,8 +1,6 @@
 import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Rules from "./Rules";
 import { type EventRule } from "../lib/event_rules";
 import { type SeverityLevel } from "../lib/severity";
@@ -124,8 +122,6 @@ type Opts = {
   components?: Component[];
   own?: Record<string, { metrics: unknown[]; properties: unknown[] }>;
   routes?: Table;
-  // The default client reads fresh data for ever; a test of how often the page reads says false.
-  fresh?: boolean;
   settle?: boolean;
 };
 
@@ -152,14 +148,11 @@ async function mount(me: Me = admin, rules: EventRule[] = [reach, hot], opts: Op
     ...extra,
     ...opts.routes,
   }));
-  const qc = new QueryClient({ defaultOptions: { queries: opts.fresh ? { retry: false } : { staleTime: Infinity, retry: false } } });
   const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router><Route path="*" component={() => <SignedIn><Rules /></SignedIn>} /></Router>
-    </QueryClientProvider>
+    <SignedIn><Rules /></SignedIn>
   ));
   if (opts.settle !== false) await server.settle();
-  return Object.assign(r, { qc, server });
+  return Object.assign(r, { server });
 }
 
 // Every write lands here; a GET answers from the fixtures.
@@ -849,10 +842,9 @@ describe("Rules page", () => {
   });
 
   it("reads the rule list once per poll with a blade open, never a storm of refetches", async () => {
-    // The title once read its row through a JSX getter that minted a query
-    // observer on every read: with live (non-Infinity) staleness each new
-    // observer refetched the list at once, forever.
-    const { server } = await mount(admin, [reach, hot], { fresh: true });
+    // The title once read its row through a JSX getter that minted a new read
+    // each time it ran, and each new read fetched the list at once, forever.
+    const { server } = await mount(admin, [reach, hot]);
     const lists = () => server.callsTo("GET", "/event-rules").length;
     fireEvent.click(await screen.findByText("Reachability lost"));
     await blade();

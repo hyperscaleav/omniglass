@@ -1,11 +1,13 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, waitFor, fireEvent, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
 import Inbox from "./Inbox";
 import { type Me } from "../lib/auth";
 import { type Inbox as InboxRead, type InboxEntry } from "../lib/inbox";
 import { reply, serve, type Table, type Req } from "../testing/server";
+import { ago, freezeClock } from "../testing/clock";
+
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
 
 // The console inbox (#1355). A fake API server answers the inbox reads (the list,
 // the unread-only list and the unread count); a test adds the writes it drives
@@ -18,16 +20,16 @@ function entry(over: Partial<InboxEntry>): InboxEntry {
   return {
     id: "n-1", alarm: "a-1", component: "hq-boardroom-dsp", component_id: "c-dsp", transition: "raised", action_rule: "hq-outages",
     notification_type: "alarm-raised", target: "ada", channel: "inbox", recipient: "ada", subject: "Outage: hq-boardroom-dsp",
-    text: "The DSP stopped answering.", status: "sent", attempts: 1, created_at: new Date(Date.now() - 120_000).toISOString(),
+    text: "The DSP stopped answering.", status: "sent", attempts: 1, created_at: ago(120_000),
     ...over,
   } as InboxEntry;
 }
 
 const unreadOne = entry({ id: "n-1" });
-const readOne = entry({ id: "n-2", subject: "Cleared: hq-lobby-display", component: "hq-lobby-display", component_id: "c-lobby", transition: "cleared", read_at: new Date().toISOString() });
+const readOne = entry({ id: "n-2", subject: "Cleared: hq-lobby-display", component: "hq-lobby-display", component_id: "c-lobby", transition: "cleared", read_at: ago(0) });
 
 const NOTIFICATIONS = "/auth/me/notifications";
-const readNow = (e: InboxEntry): InboxEntry => ({ ...e, read_at: new Date().toISOString() });
+const readNow = (e: InboxEntry): InboxEntry => ({ ...e, read_at: ago(0) });
 
 // What the inbox reads answer. The unread count asks for one entry, the unread
 // list asks unread=true, and the page's list asks for neither.
@@ -45,17 +47,12 @@ async function mount(opts: { me?: Me; all?: InboxRead; unread?: InboxRead; route
     [NOTIFICATIONS]: inboxReads(opts.all ?? { notifications: [], unread: 0 }, opts.unread),
     ...opts.routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", "/inbox");
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/inbox" component={Inbox} />
-        <Route path="/profile/subscriptions" component={() => <div data-testid="subscriptions-page" />} />
-        <Route path="/components/:id" component={() => <div data-testid="component-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes([
+    { path: "/inbox", component: Inbox },
+    { path: "/profile/subscriptions", component: () => <div data-testid="subscriptions-page" /> },
+    { path: "/components/:id", component: () => <div data-testid="component-page" /> },
+  ]);
   await server.settle();
   return server;
 }

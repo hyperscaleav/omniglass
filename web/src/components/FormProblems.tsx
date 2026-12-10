@@ -1,4 +1,5 @@
-import { For, Show, type JSX } from "solid-js";
+import { For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { type FormProblem, separator } from "../lib/form_problems";
 import Tooltip from "./ui/Tooltip";
 

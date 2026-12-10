@@ -1,15 +1,15 @@
-import { Show, Suspense } from "solid-js";
-import { Dynamic } from "solid-js/web";
-import { useQuery } from "@tanstack/solid-query";
-import { useNavigate } from "@solidjs/router";
+import { Loading, Show } from "solid-js";
+import { Dynamic } from "@solidjs/web";
+import { useRead } from "../lib/read";
+import { useNavigate } from "../lib/base";
 import Page from "../components/Page";
-import { fleetView, FLEET_VIEW_KEY } from "../lib/fleet";
-import { listLocations, LOCATIONS_KEY } from "../lib/locations";
-import { listOutposts, OUTPOSTS_KEY } from "../lib/outposts";
+import { fleetViewQuery } from "../lib/fleet";
+import { locationsQuery } from "../lib/locations";
+import { outpostsQuery } from "../lib/outposts";
 import { can, canFleet, useMe } from "../lib/auth";
 import { HEALTH_HUE, healthOf } from "../lib/health";
 import { ATTENTION_CHIP, attentionCount, attentionPhrase, fleetAttentionRows } from "../lib/attention";
-import { notUpCount, platformView, PLATFORM_VIEW_KEY, retryPlatformView } from "../lib/platformhealth";
+import { notUpCount, platformViewQuery, retryPlatformView } from "../lib/platformhealth";
 
 // Home is the situation room. Every tile is a real, scoped read: locations,
 // systems and open alarms (the fleet view), collectors (the outposts list) and
@@ -18,20 +18,20 @@ import { notUpCount, platformView, PLATFORM_VIEW_KEY, retryPlatformView } from "
 export default function Home() {
   const navigate = useNavigate();
   const me = useMe();
-  const locs = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
-  const fleet = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
+  const locs = useRead(locationsQuery);
+  const fleet = useRead(fleetViewQuery);
   // The outposts list is fleet-wide: the server lists it only to an outpost read
   // that reaches the whole fleet (#3449), so a read held at some locations
   // neither asks for it nor shows the tile.
   const readsOutposts = () => canFleet(me.data, "outpost", "read");
   const readsPlatform = () => can(me.data, "platform", "read");
   // The Outposts tile counts the outposts list, which the outpost read opens.
-  const outposts = useQuery(() => ({ queryKey: OUTPOSTS_KEY, queryFn: listOutposts, enabled: readsOutposts() }));
+  const outposts = useRead(outpostsQuery, () => readsOutposts() && ([] as const));
   // The Platform tile (#1644): the platform system's health and how many
   // outposts are not up, the door to Platform health. Shown only where the page
   // itself opens, a platform read. A platform read held for only some locations is
   // refused by the view, and the tile says so rather than reading forever.
-  const platform = useQuery(() => ({ queryKey: PLATFORM_VIEW_KEY, queryFn: platformView, retry: retryPlatformView, enabled: readsPlatform() }));
+  const platform = useRead(platformViewQuery, () => readsPlatform() && ([] as const), { retry: retryPlatformView });
   const platformHealth = () => healthOf(platform.data?.system?.health);
   const platformUnit = () => {
     const v = platform.data;
@@ -49,17 +49,17 @@ export default function Home() {
   return (
     <Page title={`Welcome, ${who()}`}>
       <div class="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-4">
-        <Suspense fallback={<Stat label="Locations" value="…" unit="in scope" />}>
+        <Loading fallback={<Stat label="Locations" value="…" unit="in scope" />}>
           <Stat label="Locations" value={String(locs.data?.length ?? 0)} unit="in your scope" tone="text-primary" onClick={() => navigate("/locations")} />
-        </Suspense>
-        <Suspense fallback={<Stat label="Open alarms" testid="home-open-alarms" value="…" unit="reading alarms" />}>
+        </Loading>
+        <Loading fallback={<Stat label="Open alarms" testid="home-open-alarms" value="…" unit="reading alarms" />}>
           <Stat
             label="Open alarms"
             testid="home-open-alarms"
             {...countOf(fleet.isError, fleet.data?.open_alarms, "open now in your scope", "needs a component read")}
             onClick={() => navigate("/alarms")}
           />
-        </Suspense>
+        </Loading>
         <Show when={!fleet.isPending} fallback={<Stat label="Need attention" testid="home-attention" value="…" unit="reading the fleet" />}>
           <Stat
             label="Need attention"
@@ -70,23 +70,23 @@ export default function Home() {
             onClick={() => navigate(`/explore?chips=${encodeURIComponent(JSON.stringify([ATTENTION_CHIP]))}`)}
           />
         </Show>
-        <Suspense fallback={<Stat label="Systems" testid="home-systems" value="…" unit="in scope" />}>
+        <Loading fallback={<Stat label="Systems" testid="home-systems" value="…" unit="in scope" />}>
           <Stat
             label="Systems"
             testid="home-systems"
             {...countOf(fleet.isError, fleet.data && (fleet.data.systems ?? []).length, "in your scope")}
             onClick={() => navigate("/systems")}
           />
-        </Suspense>
+        </Loading>
         <Show when={readsOutposts()}>
-          <Suspense fallback={<Stat label="Outposts" testid="home-outposts" value="…" unit="enrolled" />}>
+          <Loading fallback={<Stat label="Outposts" testid="home-outposts" value="…" unit="enrolled" />}>
             <Stat
               label="Outposts"
               testid="home-outposts"
               {...countOf(outposts.isError, outposts.data && outposts.data.length, "in your scope")}
               onClick={() => navigate("/outposts")}
             />
-          </Suspense>
+          </Loading>
         </Show>
         <Show when={readsPlatform()}>
           <Stat
@@ -119,14 +119,13 @@ function Stat(props: { label: string; value: string; unit: string; tone?: string
     <Dynamic
       component={props.onClick ? "button" : "div"}
       type={props.onClick ? "button" : undefined}
-      class="card w-full border border-base-300 bg-base-200 text-left"
-      classList={{ "cursor-pointer hover:border-base-content/20": !!props.onClick }}
+      class={["card w-full border border-base-300 bg-base-200 text-left", { "cursor-pointer hover:border-base-content/20": !!props.onClick }]}
       onClick={props.onClick}
       data-testid={props.testid}
     >
       <div class="card-body gap-1 p-5">
         <div class="eyebrow">{props.label}</div>
-        <div class="tnum text-3xl font-semibold leading-none" classList={{ [props.tone ?? ""]: !!props.tone, "text-faint": !props.tone }}>{props.value}</div>
+        <div class={["tnum text-3xl font-semibold leading-none", { [props.tone ?? ""]: !!props.tone, "text-faint": !props.tone }]}>{props.value}</div>
         <div class="text-xs text-faint">{props.unit}</div>
       </div>
     </Dynamic>

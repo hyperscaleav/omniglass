@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Drivers from "./Drivers";
 import { type Driver } from "../lib/drivers";
 import { type Me } from "../lib/auth";
@@ -31,11 +30,8 @@ function mount(me: Me = admin, over: Record<string, unknown> = {}) {
     "/components": { components: [] },
     ...over,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   return render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn><Drivers /></SignedIn>
-    </QueryClientProvider>
+    <SignedIn><Drivers /></SignedIn>
   ));
 }
 
@@ -114,6 +110,7 @@ describe("Drivers create lands on the new row (#471)", () => {
       return el as HTMLElement;
     });
     // The handle shows in both the blade title and its Name row.
-    expect(within(blade).getAllByText("custom-x").length).toBeGreaterThan(0);
+    // The blade reads the catalog itself, so its body lands a moment after it opens.
+    await waitFor(() => expect(within(blade).getAllByText("custom-x").length).toBeGreaterThan(0));
   });
 });

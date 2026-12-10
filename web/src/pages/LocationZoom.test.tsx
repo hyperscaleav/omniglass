@@ -1,7 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { render, screen, fireEvent, within, cleanup, waitFor } from "../testing/render";
-import { A, Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { screen, fireEvent, within, cleanup, waitFor, renderRoutes } from "../testing/render";
 import Locations from "./Locations";
 import { withTopBar } from "../lib/testheader";
 import { type FleetView } from "../lib/fleet";
@@ -12,6 +10,11 @@ import { uuidFor } from "../lib/testids";
 import { pickTree, treeChoices, treeOptions, treeValue } from "../components/TreeSelect.testkit";
 import { pageHeader } from "../lib/handover";
 import { serve, reply, type Table, type Req } from "../testing/server";
+import { withBase } from "../lib/base";
+import { revalidated } from "../lib/read";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // A location's detail view (#872): systems are the unit, locations are folders. A
 // location holding one system lands on that system; a folder (no system, or a
@@ -166,21 +169,16 @@ function api(over: Table = {}, fleet: unknown = view, lateTypes = false) {
 async function mount(path = `/web/locations/${uuidFor("lz-hq")}`, opts: { lateTypes?: boolean; over?: Table; fleet?: unknown } = {}) {
   localStorage.removeItem("fleet-sumopen");
   const server = api(opts.over, opts.fleet ?? view, opts.lateTypes ?? false);
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/locations/:id" component={withTopBar(Locations)} />
-        <Route path="/explore" component={() => <div data-testid="fleet-page" />} />
-        <Route path="/start" component={() => <A data-testid="configure-link" href={`/locations/${uuidFor("lz-room")}?tab=configure`}>Configure location</A>} />
-        <Route path="/systems/:id" component={() => <div data-testid="system-page" />} />
-        <Route path="/locations/create" component={() => <div data-testid="create-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = renderRoutes([
+    { path: "/locations/:id", component: withTopBar(Locations) },
+    { path: "/explore", component: () => <div data-testid="fleet-page" /> },
+    { path: "/start", component: () => <a data-testid="configure-link" href={withBase(`/locations/${uuidFor("lz-room")}?tab=configure`)}>Configure location</a> },
+    { path: "/systems/:id", component: () => <div data-testid="system-page" /> },
+    { path: "/locations/create", component: () => <div data-testid="create-page" /> },
+  ], { base: "/web" });
   await server.settle();
-  return Object.assign(r, { qc, server });
+  return Object.assign(r, { server });
 }
 
 afterEach(cleanup);
@@ -260,7 +258,8 @@ describe("a folder location (#872)", () => {
     const next = structuredClone(view);
     next.systems!.find((x) => x.id === uuidFor("lz-s-lobby"))!.health = "degraded";
     r.server.set("/views/fleet", next);
-    await r.server.reload(r.qc);
+    await revalidated();
+    await r.server.settle();
     await waitFor(() => expect(within(screen.getByTestId(`system-summary-${uuidFor("lz-s-lobby")}`)).getByText("degraded")).toBeTruthy());
     expect(screen.getByTestId(`system-summary-${uuidFor("lz-s-lobby")}`)).toBe(before);
   });
@@ -379,8 +378,12 @@ describe("moving to another location while editing (#854)", () => {
     window.history.pushState({}, "", `/web/locations/${uuidFor("lz-b1")}?tab=configure`);
     window.dispatchEvent(new PopStateEvent("popstate"));
 
-    await waitFor(() => expect(screen.getByTestId("configure-face")).toBeTruthy());
-    const next = screen.getByTestId("configure-face");
+    // The route changes a moment after the popstate, so wait for the new face, not the old one.
+    const next = await waitFor(() => {
+      const f = screen.getByTestId("configure-face");
+      expect(f).not.toBe(face);
+      return f;
+    });
     await within(next).findByText("west");
     expect(within(screen.getByTestId("tab-rail")).queryByRole("button", { name: /save/i })).toBeNull();
     expect(within(screen.getByTestId("tab-rail")).getByRole("button", { name: "Edit" })).toBeTruthy();
@@ -409,7 +412,7 @@ describe("the miss face (#800)", () => {
 // survive that too. Delivered by hand between two assertions, never a race.
 describe("a configure select takes its value when its catalog lands (#782)", () => {
   it("keeps the stored type and parent when the type catalog answers after edit opened", async () => {
-    const { qc, server } = await mount(`/web/locations/${uuidFor("lz-b1")}?tab=configure&edit=1`, { lateTypes: true });
+    const { server } = await mount(`/web/locations/${uuidFor("lz-b1")}?tab=configure&edit=1`, { lateTypes: true });
     const face = await screen.findByTestId("configure-face");
     const typePicker = (await within(face).findByLabelText("Location type")) as HTMLSelectElement;
     expect(typePicker.options.length).toBe(0);
@@ -417,7 +420,8 @@ describe("a configure select takes its value when its catalog lands (#782)", () 
     expect(treeValue(parentPicker())).toBe("Headquarters");
 
     server.set("/location-types", { location_types: types });
-    await server.reload(qc);
+    await revalidated();
+    await server.settle();
 
     await waitFor(() => expect(typePicker.options.length).toBe(types.length));
     expect(typePicker.value).toBe("building");

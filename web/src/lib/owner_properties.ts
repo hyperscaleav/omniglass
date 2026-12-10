@@ -1,5 +1,7 @@
 import { api } from "../api/client";
 import type { EffectivePropertyBody } from "../api/api.gen";
+import { query } from "@solidjs/router";
+import { liveRead } from "./live";
 
 // The owner-properties data layer: thin typed wrappers over the generated client
 // for the VALUE side of the property model, generic over the three owner kinds
@@ -27,10 +29,6 @@ export type PropertyOwner = { kind: PropertyOwnerKind; name: string };
 
 export type EffectiveProperty = EffectivePropertyBody;
 
-// One cache namespace per owner kind, so two owners that share a name (a system
-// and a location both called "hq") never collide.
-export const ownerPropertiesKey = (kind: PropertyOwnerKind, name: string) => [`${kind}-properties`, name] as const;
-
 // ownerProperties reads an owner's effective properties: every property its
 // classifier's contract declares, resolved to the owner's own value or the
 // contract default, plus every property set directly on the owner.
@@ -44,6 +42,13 @@ export async function ownerProperties(kind: PropertyOwnerKind, name: string): Pr
   if (res.error) throw res.error;
   return (res.data?.properties ?? []) as EffectiveProperty[];
 }
+
+// The kind is the first argument, so two owners that share a name (a system
+// and a location both called "hq") never collide.
+export const ownerPropertiesQuery = query(ownerProperties, "owner-properties");
+// A system's page follows its topic on the tab's stream. A component's reads
+// are kept fresh by the page around them, so only systems have a live read.
+export const systemPropertiesLive = liveRead("owner-properties/live", (name: string) => ownerProperties("system", name), (name) => [`system:${name}`]);
 
 // setOwnerProperty declares a value for one property on an owner, overriding the
 // contract default (or adding an off-contract value when the contract does not

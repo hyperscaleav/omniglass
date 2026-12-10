@@ -1,4 +1,5 @@
-import { For, type JSX } from "solid-js";
+import { For } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Content, List, Root, Trigger } from "@kobalte/core/tabs";
 
 // Tabs: a small set of views of one thing, one shown at a time (#2485), over
@@ -39,7 +40,7 @@ export default function Tabs(props: TabsProps) {
       <List aria-label={props.label} class={`tabs ${VARIANT[props.variant ?? "box"]} ${SIZE[props.size ?? "sm"]} w-fit`}>
         <For each={props.tabs}>
           {(t) => (
-            <Trigger value={t.value} disabled={t.disabled} class="tab" classList={{ "tab-active": props.value === t.value }}>
+            <Trigger value={t.value} disabled={t.disabled} class={["tab", { "tab-active": props.value === t.value }]}>
               {t.label}
             </Trigger>
           )}

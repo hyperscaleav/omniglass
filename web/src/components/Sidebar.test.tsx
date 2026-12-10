@@ -1,7 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, screen, waitFor } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Sidebar from "./Sidebar";
 import { type Me } from "../lib/auth";
 import { serve } from "../testing/server";
@@ -24,14 +22,7 @@ function meWith(hasAvatar: boolean, roles: string[] = []): Me {
 
 function mount(hasAvatar: boolean, roles: string[] = []) {
   serve({ ...shell, "/auth/me": meWith(hasAvatar, roles), "/auth/me/avatar": { image_base64: jpegB64 } });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <Sidebar collapsed={false} onToggle={() => {}} />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  return render(() => <Sidebar collapsed={false} onToggle={() => {}} />);
 }
 
 describe("Sidebar identity avatar", () => {
@@ -59,14 +50,7 @@ describe("Sidebar identity avatar", () => {
 // viewer keeps it (the page itself permission-filters its rows).
 async function mountPerms(permissions: string[]) {
   const server = serve({ ...shell, "/auth/me": { ...meWith(false), permissions } });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <Sidebar collapsed={false} onToggle={() => {}} />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = render(() => <Sidebar collapsed={false} onToggle={() => {}} />);
   await server.settle();
   return r;
 }

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import type { JSX } from "solid-js";
+import { render, fireEvent, within, flush } from "../testing/render";
+import type { JSX } from "@solidjs/web";
 import PropertiesPanel, { propertyResolutionBlade, ownerPropertyBladeId } from "./PropertiesPanel";
 import { type EffectiveProperty, type PropertyOwnerKind } from "../lib/owner_properties";
 import { createEditSlot, type BladeEdit } from "../lib/blades";
@@ -37,14 +36,11 @@ function api(rows: EffectiveProperty[], me: Me = owner) {
   });
 }
 
-const client = () => new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-
 async function mount(kind: PropertyOwnerKind, name: string, edit?: BladeEdit, rows: EffectiveProperty[] = seed) {
   const server = api(rows);
   const panel = () =>
     kind === "system" ? <PropertiesPanel system={name} edit={edit} /> : <PropertiesPanel location={name} edit={edit} />;
-  const qc = client();
-  const r = render(() => <QueryClientProvider client={qc}>{panel()}</QueryClientProvider>);
+  const r = render(() => panel());
   await server.settle();
   return { ...r, server };
 }
@@ -76,6 +72,7 @@ describe("PropertiesPanel on a system", () => {
     const edit = createEditSlot();
     const { getByText, server } = await mount("system", "boardroom", edit);
     edit.begin();
+    flush();
 
     const seats = editCell(getByText("Seat count"));
     fireEvent.click(within(seats).getByRole("checkbox")); // Override on
@@ -110,6 +107,7 @@ describe("PropertiesPanel on a location", () => {
     const edit = createEditSlot();
     const { getByText, server } = await mount("location", "hq", edit);
     edit.begin();
+    flush();
 
     const seats = editCell(getByText("Seat count"));
     fireEvent.click(within(seats).getByRole("checkbox"));
@@ -128,14 +126,12 @@ describe("PropertiesPanel on a location", () => {
     const reader: Me = { user: { id: "r", kind: "person" }, permissions: ["*:read"], grants: [] };
     const server = api(seed, reader);
     const edit = createEditSlot();
-    const qc = client();
     const { queryAllByRole } = render(() => (
-      <QueryClientProvider client={qc}>
-        <PropertiesPanel location="hq" edit={edit} />
-      </QueryClientProvider>
+      <PropertiesPanel location="hq" edit={edit} />
     ));
     await server.settle();
     edit.begin();
+    flush();
     expect(queryAllByRole("checkbox").length).toBe(0);
   });
 });
@@ -147,8 +143,7 @@ const Body = propertyResolutionBlade.Body;
 
 async function withCache(ui: () => JSX.Element) {
   const server = api(seed);
-  const qc = client();
-  const r = render(() => <QueryClientProvider client={qc}>{ui()}</QueryClientProvider>);
+  const r = render(() => ui());
   await server.settle();
   return r;
 }

@@ -1,7 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, waitFor, within, screen } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import DependenciesPanel from "./DependenciesPanel";
 import { type Dependencies, type Dependency, type Proposal } from "../lib/dependencies";
 import { type Component as Comp } from "../lib/components";
@@ -78,16 +76,9 @@ async function mount(opts: { deps?: Dependencies; canUpdate?: boolean; canDecide
     },
     ...opts.routes?.(state),
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const result = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <DependenciesPanel component={BAR} canUpdate={opts.canUpdate ?? true} canDecide={opts.canDecide ?? opts.canUpdate ?? true} />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const result = render(() => <DependenciesPanel component={BAR} canUpdate={opts.canUpdate ?? true} canDecide={opts.canDecide ?? opts.canUpdate ?? true} />);
   await server.settle();
-  return { ...result, qc, server, state };
+  return { ...result, server, state };
 }
 
 describe("DependenciesPanel", () => {

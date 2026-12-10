@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route, useLocation } from "@solidjs/router";
+import { useLocation } from "@solidjs/router";
 import TimelineOverlay from "./TimelineOverlay";
 import { CursorProvider, createCursor } from "../lib/cursor";
 import type { TimeRange } from "../lib/time_range";
+import { ago as agoMs, freezeClock, FROZEN_NOW } from "../testing/clock";
 
 // The Properties and Metrics lanes' defaults and picks (#3061): a lane starts
 // on the keys the running drivers star (#3161), Pick offers what changed in
@@ -24,8 +24,10 @@ afterEach(() => {
 });
 
 const MIN = 60_000;
-const now = Date.now();
-const ago = (m: number) => new Date(now - m * MIN).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const now = FROZEN_NOW;
+const ago = (m: number) => agoMs(m * MIN);
 const hour: TimeRange = { kind: "preset", preset: "1h" };
 
 function stub() {
@@ -65,21 +67,12 @@ function Where() {
 }
 
 function mount(host: "page" | "blade" = "page") {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const cursor = createCursor();
   render(() => (
-    <Router
-      root={() => (
-        <QueryClientProvider client={qc}>
-          <CursorProvider cursor={cursor}>
-            <Where />
-            <TimelineOverlay starred={starredProp()} kind="components" id="disp" range={hour} host={host} />
-          </CursorProvider>
-        </QueryClientProvider>
-      )}
-    >
-      <Route path="*" component={() => null} />
-    </Router>
+    <CursorProvider cursor={cursor}>
+      <Where />
+      <TimelineOverlay starred={starredProp()} kind="components" id="disp" range={hour} host={host} />
+    </CursorProvider>
   ));
 }
 

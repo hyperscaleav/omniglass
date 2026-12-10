@@ -1,8 +1,7 @@
 import "@testing-library/jest-dom/vitest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Route, Router, useLocation } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
+import { useLocation } from "@solidjs/router";
 import TelemetryTab from "./TelemetryTab";
 import { type Me } from "../lib/auth";
 import { type ComponentInstance, type ComponentKeyInstances } from "../lib/component_instances";
@@ -11,8 +10,6 @@ import type { DetailHost } from "../lib/tabstate";
 import { answerConfirms, resetAnswers } from "../lib/confirm.testkit";
 import { axeViolations } from "../test-axe";
 import { uuidFor } from "../lib/testids";
-import { ViewHub } from "../lib/live";
-import { sendRaw } from "../api/client";
 import { DEFAULT_RANGE } from "../lib/time_range";
 import { seriesId } from "../lib/telemetry_trends";
 import { STEADY_TONE, stateTone } from "../lib/state_palette";
@@ -21,6 +18,11 @@ import type { ValueSpan } from "../lib/timeline_lanes";
 import { serve, type Req, type Server, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
+import { revalidated } from "../lib/read";
+import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // The Telemetry tab (#3093): every value of a component in one list,
 // grouped by key, instance, kind or not at all, its ⋯ menu offering only
@@ -30,7 +32,9 @@ import { idleWatch } from "../testing/idle_watch";
 // row and its remove, Alarm on this) is pinned here on the list.
 
 const CID = "c-switch";
-const iso = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const iso = (secondsAgo: number) => ago(secondsAgo * 1000);
 const root: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const noViews: Me = { user: { id: "u-nv", kind: "person" }, person: { username: "nv" }, permissions: ["component:read", "driver:read", "property:read", "rule:create"], fleet_permissions: ["rule:create"], grants: [] };
 const viewer: Me = { user: { id: "u-v", kind: "person" }, person: { username: "viewer" }, permissions: ["component:read", "driver:read"], grants: [] };
@@ -58,7 +62,7 @@ const instances = () => [
   tkey("outlet-state", "Outlet State", "property", "outlets", "outlet", [cell("1", "on")]),
 ];
 
-const TO = Date.now();
+const TO = FROZEN_NOW;
 const FROM = TO - 24 * 3600_000;
 const STEP = 300_000;
 const bucket = (i: number, avg: number) => ({ ts: new Date(FROM + i * STEP).toISOString(), count: 1, avg, min: avg, max: avg, last: avg });
@@ -147,16 +151,14 @@ let server: Server;
 async function mount(opts: { me?: Me; path?: string; host?: DetailHost; onRemove?: (i: string) => Promise<unknown>; onTimeline?: () => void; canRemove?: boolean; over?: Table } = {}) {
   window.history.pushState({}, "", opts.path ?? "/web/components/c-switch");
   server = serve(table(opts.me, opts.over));
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route
-          path="/components/:id"
-          component={() => {
-            loc = useLocation();
-            return (
-              <SignedIn>
+  const r = renderRoutes(
+    [
+      {
+        path: "/components/:id",
+        component: () => {
+          loc = useLocation();
+          return (
+            <SignedIn>
               <TelemetryTab
                 id={CID}
                 componentId={CID}
@@ -169,35 +171,17 @@ async function mount(opts: { me?: Me; path?: string; host?: DetailHost; onRemove
                 onTimeline={() => opts.onTimeline?.()}
                 range={DEFAULT_RANGE}
               />
-              </SignedIn>
-            );
-          }}
-        />
-        <Route path="/rules" component={() => <div data-testid="rules-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+            </SignedIn>
+          );
+        },
+      },
+      { path: "/rules", component: () => <div data-testid="rules-page" /> },
+    ],
+    { base: "/web" },
+  );
   await server.settle();
-  return Object.assign(r, { qc });
+  return r;
 }
-
-// The console shares one view hub, so a stream an earlier test left failing
-// retries on its own backoff and can push this test's stream open by a
-// second or more. Each test follows topics on a hub of its own instead, with
-// no settle, so a stream opens when the test asks for one and not on the
-// clock of whatever ran before.
-const hubs = vi.hoisted(() => ({ current: undefined as unknown }));
-vi.mock("../lib/live", async (importOriginal) => {
-  const live = await importOriginal<typeof import("../lib/live")>();
-  return {
-    ...live,
-    liveQuery: ((o: never, hub?: unknown) => live.liveQuery(o, (hub ?? hubs.current) as never)) as typeof live.liveQuery,
-  };
-});
-
-beforeEach(() => {
-  hubs.current = new ViewHub({ open: (url, signal) => sendRaw(url, { signal, headers: { Accept: "text/event-stream" } }), settleMs: 0 });
-});
 
 afterEach(() => {
   cleanup();
@@ -348,7 +332,7 @@ describe("TelemetryTab", () => {
     });
     const menu = await openMenu(await screen.findByTestId("key-row-uptime"));
     await choose(menu, /Calc rule up/);
-    await waitFor(() => expect(`${loc.pathname}${loc.search}`).toBe("/web/calc-rules?open=r-up"));
+    await waitFor(() => expect(`${window.location.pathname}${window.location.search}`).toBe("/web/calc-rules?open=r-up"));
   });
 
   it("leaves Alarm on this out for a viewer who may not create rules", async () => {
@@ -401,12 +385,13 @@ describe("TelemetryTab", () => {
   // pass 15): a poll hands back fresh objects, and the open menu and its
   // row stay.
   it("keeps an open menu and its row across a poll", async () => {
-    const r = await mount();
+    await mount();
     const row = await screen.findByTestId("key-row-firmware");
     const trigger = within(row).getByTestId("row-menu");
     await openMenu(row);
     server.set("/components/{name}/properties", { properties: properties().map((p) => ({ ...p, observed_at: iso(1) })) });
-    await server.reload(r.qc);
+    await revalidated();
+    await server.settle();
     expect(screen.getByTestId("key-row-firmware")).toBe(row);
     expect(within(row).getByTestId("row-menu")).toBe(trigger);
     expect(screen.getByRole("menu")).toBeInTheDocument();
@@ -430,16 +415,9 @@ describe("TelemetryTab", () => {
   });
 
   it("teaches an empty component what will land here", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     server = serve(table(root, { "/components/{name}/properties": { properties: [] }, "/components/{name}/metrics": { metrics: [] }, "/components/{name}/instances": { keys: [] } }));
     window.history.pushState({}, "", "/web/components/c-switch");
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router base="/web">
-          <Route path="/components/:id" component={() => <SignedIn><TelemetryTab id={CID} componentId={CID} host="page" probes={[]} drivers={[]} reporter="it" canRemove={false} onRemove={() => Promise.resolve()} onTimeline={() => {}} range={DEFAULT_RANGE} /></SignedIn>} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    renderRoutes([{ path: "/components/:id", component: () => <SignedIn><TelemetryTab id={CID} componentId={CID} host="page" probes={[]} drivers={[]} reporter="it" canRemove={false} onRemove={() => Promise.resolve()} onTimeline={() => {}} range={DEFAULT_RANGE} /></SignedIn> }], { base: "/web" });
     expect((await screen.findByTestId("telemetry-empty")).textContent).toContain("Nothing collected yet");
   });
 
@@ -639,17 +617,10 @@ describe("TelemetryTab on a system", () => {
       "/views:watch": idleWatch,
       ...over,
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    const r = render(() => (
-      <QueryClientProvider client={qc}>
-        <Router base="/web">
-          <Route
-            path="/systems/:id"
-            component={() => <SignedIn><TelemetryTab owner="systems" id={SID} componentId="" host="page" probes={[]} drivers={[]} reporter="the system" canRemove={false} onRemove={() => Promise.resolve()} onTimeline={onTimeline} range={DEFAULT_RANGE} /></SignedIn>}
-          />
-        </Router>
-      </QueryClientProvider>
-    ));
+    const r = renderRoutes(
+      [{ path: "/systems/:id", component: () => <SignedIn><TelemetryTab owner="systems" id={SID} componentId="" host="page" probes={[]} drivers={[]} reporter="the system" canRemove={false} onRemove={() => Promise.resolve()} onTimeline={onTimeline} range={DEFAULT_RANGE} /></SignedIn> }],
+      { base: "/web" },
+    );
     await server.settle();
     return r;
   }

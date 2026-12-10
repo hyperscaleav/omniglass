@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { cleanup, fireEvent, render, screen, waitFor, within, flush } from "../testing/render";
+import { revalidate } from "@solidjs/router";
 import EntityForm, { EntityCreateForm } from "./EntityForm";
 import { BladesContext, createBladeController, createEditSlot, type BladeEdit } from "../lib/blades";
 import { checkSystemRename, createSystem } from "../lib/systems";
@@ -19,6 +18,12 @@ import { SignedIn } from "../testing/signed_in";
 // wherever the operator meets them. These tests drive it on a bare page host.
 
 const calls: string[] = [];
+// revalidate answers as it always did; the mock only records what it was asked to read again.
+vi.mock("@solidjs/router", async (orig) => {
+  const real = await orig<typeof import("@solidjs/router")>();
+  return { ...real, revalidate: vi.fn(real.revalidate) };
+});
+const revalidated = () => vi.mocked(revalidate).mock.calls.flatMap(([k]) => (Array.isArray(k) ? k : k === undefined ? [] : [k]));
 vi.mock("../lib/locations", async (orig) => {
   const real = await orig<typeof import("../lib/locations")>();
   return {
@@ -110,29 +115,19 @@ function formApi(me: Me, systemActions: string[], over: Table = {}): Table {
 
 async function mountHost(kind: "system" | "location", id: string, host: "page" | "blade", me: Me = owner, systemActions: string[] = ["create", "update", "delete"]) {
   const server = serve(formApi(me, systemActions));
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  window.history.pushState({}, "", "/web/x");
+  window.history.pushState({}, "", "/x");
   let slot!: BladeEdit;
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route
-          path="/x"
-          component={() => {
+  render(() => {
             const blades = createBladeController();
             slot = createEditSlot();
             return (
-              <BladesContext.Provider value={blades}>
+              <BladesContext value={blades}>
                 <SignedIn><EntityForm kind={kind} id={id} slot={slot} host={host} /></SignedIn>
-              </BladesContext.Provider>
+              </BladesContext>
             );
-          }}
-        />
-      </Router>
-    </QueryClientProvider>
-  ));
+          });
   await server.settle();
-  return { slot: () => slot, qc, server };
+  return { slot: () => slot, server };
 }
 
 afterEach(() => { cleanup(); calls.length = 0; vi.clearAllMocks(); });
@@ -205,6 +200,7 @@ describe("the one form, gated by what the server says of this row", () => {
     const { slot } = await mount("location", uuidFor("ef-room"), owner);
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     await waitFor(() => expect(within(form).getByRole("button", { name: /check/i })).toBeTruthy());
   });
 });
@@ -214,18 +210,14 @@ describe("the one form, saving", () => {
   // not the kind's list. A save that refreshed only the list left every one of
   // them showing the old label until the window was refocused.
   it("refreshes the fleet view as well as the list, so what is drawn behind the form follows it", async () => {
-    const { slot, qc } = await mount("location", uuidFor("ef-room"));
+    const { slot } = await mount("location", uuidFor("ef-room"));
     await screen.findByTestId("entity-form");
-    const invalidated: string[] = [];
-    const real = qc.invalidateQueries.bind(qc);
-    qc.invalidateQueries = ((filters: { queryKey?: readonly unknown[] }) => {
-      invalidated.push(String(filters?.queryKey?.[0]));
-      return real(filters as never);
-    }) as typeof qc.invalidateQueries;
+    vi.mocked(revalidate).mockClear();
     slot().begin();
+    flush();
     await slot().save();
-    expect(invalidated).toContain("locations");
-    expect(invalidated).toContain("fleet-view");
+    expect(revalidated()).toContain("locations");
+    expect(revalidated()).toContain("fleet-view");
   });
 });
 
@@ -235,6 +227,7 @@ describe("the one form, editing", () => {
     const form = await screen.findByTestId("entity-form");
     expect(slot().editable()).toBe(true);
     slot().begin();
+    flush();
     await waitFor(() => expect(within(form).getByRole("combobox", { name: /standard/i })).toBeTruthy());
     // The owner holds rename, so the name is an input beside its precheck.
     expect(within(form).getByRole("button", { name: /check/i })).toBeTruthy();
@@ -245,6 +238,7 @@ describe("the one form, editing", () => {
     const form = await screen.findByTestId("entity-form");
     expect(slot().editable()).toBe(true);
     slot().begin();
+    flush();
     await waitFor(() => expect(within(form).getByRole("combobox", { name: /standard/i })).toBeTruthy());
     expect(within(form).queryByRole("button", { name: /check/i })).toBeNull();
     expect(within(form).queryByDisplayValue("huddle")).toBeNull();
@@ -255,7 +249,11 @@ describe("the one form, editing", () => {
     const { slot } = await mount("location", uuidFor("ef-room"));
     const form = await screen.findByTestId("entity-form");
     slot().begin();
-    await pickTree(await within(form).findByLabelText("Parent"), "Headquarters");
+    flush();
+    const par = await within(form).findByLabelText("Parent");
+    // The places arrive a moment after the form opens; the picker names the stored parent once they have.
+    await waitFor(() => expect(treeValue(par)).toBe("West Building"));
+    await pickTree(par, "Headquarters");
     const name = within(form).getByDisplayValue("huddle-room");
     fireEvent.input(name, { target: { value: "huddle-2" } });
     await slot().save();
@@ -312,22 +310,15 @@ describe("a component's memberships, editable from its own face (#767)", () => {
       "/tags": { tags: [] },
       ...routes,
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    window.history.pushState({}, "", "/web/x");
+    window.history.pushState({}, "", "/x");
     let slot!: BladeEdit;
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router base="/web">
-          <Route path="/x" component={() => {
+    render(() => {
             slot = createEditSlot();
-            return <BladesContext.Provider value={createBladeController()}><SignedIn><EntityForm kind="component" id={comp} slot={slot} host="blade" /></SignedIn></BladesContext.Provider>;
-          }} />
-        </Router>
-      </QueryClientProvider>
-    ));
+            return <BladesContext value={createBladeController()}><SignedIn><EntityForm kind="component" id={comp} slot={slot} host="blade" /></SignedIn></BladesContext>;
+          });
     await server.settle();
     const writes = () => server.calls.filter((c) => c.method !== "GET" && c.path.includes("/members/")).map((c) => ({ method: c.method, path: c.path }));
-    return { slot: () => slot, qc, server, writes };
+    return { slot: () => slot, server, writes };
   }
 
   const alsoServes = (form: HTMLElement) => within(form).findByRole("combobox", { name: "Also serves..." });
@@ -336,6 +327,7 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const { slot } = await mountComponent();
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     await alsoServes(form);
     expect(within(form).getByRole("button", { name: /remove alpha room/i })).toBeTruthy();
     expect(within(form).getByRole("button", { name: /remove gamma room/i })).toBeTruthy();
@@ -350,6 +342,7 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const { slot, writes } = await mountComponent(owner, undefined, memberWrites());
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     await pickInPicker(await alsoServes(form), "Beta Room");
     await slot().save();
     expect(writes()).toEqual([{ method: "PUT", path: `/systems/${beta}/members/${comp}` }]);
@@ -360,6 +353,7 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const { slot } = await mountComponent();
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     const options = await typeInPicker(await alsoServes(form), "Room");
     expect(options.map((o) => o.replace(/\s.*$/, ""))).toEqual(["Beta"]);
   });
@@ -368,6 +362,7 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const { slot, writes } = await mountComponent(owner, undefined, memberWrites());
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     await pickInPicker(await alsoServes(form), "Beta Room");
     fireEvent.change(within(form).getByRole("combobox", { name: "Primary system" }), { target: { value: beta } });
     await slot().save();
@@ -381,6 +376,7 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const { slot, writes } = await mountComponent(owner, undefined, memberWrites());
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     fireEvent.change(await within(form).findByRole("combobox", { name: "Primary system" }), { target: { value: gamma } });
     await slot().save();
     expect(writes()).toEqual([{ method: "POST", path: `/systems/${gamma}/members/${comp}:setPrimary` }]);
@@ -390,6 +386,7 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const { slot, writes } = await mountComponent(owner, undefined, memberWrites());
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     fireEvent.change(await within(form).findByRole("combobox", { name: "Primary system" }), { target: { value: gamma } });
     fireEvent.click(await within(form).findByRole("button", { name: /remove gamma/i }));
     await slot().save();
@@ -402,6 +399,7 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const { slot, writes } = await mountComponent(owner, [member(alpha, "alpha", true)], memberWrites());
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     fireEvent.click(await within(form).findByRole("button", { name: /remove alpha room/i }));
     await slot().save();
     expect(writes()).toEqual([{ method: "DELETE", path: `/systems/${alpha}/members/${comp}` }]);
@@ -411,6 +409,7 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const { slot, writes } = await mountComponent(owner, undefined, memberWrites());
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     fireEvent.click(await within(form).findByRole("button", { name: /remove gamma room/i }));
     await slot().save();
     expect(writes()).toEqual([{ method: "DELETE", path: `/systems/${gamma}/members/${comp}` }]);
@@ -422,6 +421,7 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const { slot } = await mountComponent();
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     expect(slot().dirty()).toBe(false);
     await pickInPicker(await alsoServes(form), "Beta Room");
     expect(slot().dirty()).toBe(true);
@@ -431,6 +431,7 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const { slot } = await mountComponent();
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     expect(slot().dirty()).toBe(false);
     fireEvent.click(await within(form).findByRole("button", { name: /remove gamma room/i }));
     expect(slot().dirty()).toBe(true);
@@ -440,6 +441,7 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const { slot, writes } = await mountComponent(owner, undefined, memberWrites());
     await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     await slot().save();
     expect(writes()).toEqual([]);
   });
@@ -448,6 +450,7 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const { slot } = await mountComponent(readerOnly);
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     await waitFor(() => expect(within(form).getByText("Alpha Room")).toBeTruthy());
     expect(within(form).getByText("Gamma Room")).toBeTruthy();
     expect(within(form).queryByRole("combobox", { name: "Also serves..." })).toBeNull();
@@ -461,6 +464,7 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const { slot } = await mountComponent(owner, undefined, memberWrites({ status: 403, detail: "you may read system beta but not update it" }));
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     await pickInPicker(await alsoServes(form), "Beta Room");
     await expect(slot().save()).rejects.toBeTruthy();
     expect(slot().saveError()).toContain("you may read system beta but not update it");
@@ -468,20 +472,16 @@ describe("a component's memberships, editable from its own face (#767)", () => {
   });
 
   it("refreshes both ends of the relation, so a system's member list follows without a reload", async () => {
-    const { slot, qc } = await mountComponent(owner, undefined, memberWrites());
+    const { slot } = await mountComponent(owner, undefined, memberWrites());
     const form = await screen.findByTestId("entity-form");
-    const invalidated: string[] = [];
-    const real = qc.invalidateQueries.bind(qc);
-    qc.invalidateQueries = ((filters: { queryKey?: readonly unknown[] }) => {
-      invalidated.push(String(filters?.queryKey?.[0]));
-      return real(filters as never);
-    }) as typeof qc.invalidateQueries;
+    vi.mocked(revalidate).mockClear();
     slot().begin();
+    flush();
     await pickInPicker(await alsoServes(form), "Beta Room");
     await slot().save();
-    expect(invalidated).toContain("system-members");
-    expect(invalidated).toContain("component-systems");
-    expect(invalidated).toContain("components");
+    expect(revalidated()).toContain("system-members");
+    expect(revalidated()).toContain("component-systems");
+    expect(revalidated()).toContain("components");
   });
 });
 
@@ -540,27 +540,21 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
       "/systems/{name}/properties": { properties: [] },
       ...routes,
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    window.history.pushState({}, "", "/web/x");
+    window.history.pushState({}, "", "/x");
     let slot!: BladeEdit;
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router base="/web">
-          <Route path="/x" component={() => {
+    render(() => {
             slot = createEditSlot();
-            return <BladesContext.Provider value={createBladeController()}><SignedIn><EntityForm kind={kind} id={kind === "component" ? comp : alpha} slot={slot} host="page" /></SignedIn></BladesContext.Provider>;
-          }} />
-        </Router>
-      </QueryClientProvider>
-    ));
+            return <BladesContext value={createBladeController()}><SignedIn><EntityForm kind={kind} id={kind === "component" ? comp : alpha} slot={slot} host="page" /></SignedIn></BladesContext>;
+          });
     await server.settle();
-    return { slot: () => slot, qc, server, moves: () => server.calls.filter((c) => c.path.endsWith(":move")).map((c) => ({ method: c.method, path: c.path, body: c.body })), calls: () => server.calls as Call[] };
+    return { slot: () => slot, server, moves: () => server.calls.filter((c) => c.path.endsWith(":move")).map((c) => ({ method: c.method, path: c.path, body: c.body })), calls: () => server.calls as Call[] };
   }
 
   it("a component's face moves it to another place through :move, by uuid, with the place's ancestry shown", async () => {
     const { slot, moves } = await mountKind("component", mover);
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     fireEvent.click(await within(form).findByRole("button", { name: "Move to..." }));
     const dest = within(form).getByRole("combobox", { name: "Destination" });
     const offered = await typeInPicker(dest, "Boardroom B");
@@ -576,6 +570,7 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
     const { slot, moves } = await mountKind("system", mover);
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     fireEvent.click(await within(form).findByRole("button", { name: "Move to..." }));
     await pickInPicker(within(form).getByRole("combobox", { name: "Destination" }), "Boardroom B");
     fireEvent.click(within(form).getByRole("button", { name: "Move" }));
@@ -586,6 +581,7 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
     const { slot } = await mountKind("system", mover, moveWrites({ status: 422, detail: "the destination location is outside your scope" }));
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     fireEvent.click(await within(form).findByRole("button", { name: "Move to..." }));
     await pickInPicker(within(form).getByRole("combobox", { name: "Destination" }), "Boardroom B");
     fireEvent.click(within(form).getByRole("button", { name: "Move" }));
@@ -594,23 +590,23 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
   });
 
   it("a move refreshes the entity, the fleet view and the memberships", async () => {
-    const { slot, qc } = await mountKind("component", mover);
+    const { slot } = await mountKind("component", mover);
     const form = await screen.findByTestId("entity-form");
-    const invalidated: string[] = [];
-    const real = qc.invalidateQueries.bind(qc);
-    qc.invalidateQueries = ((f: { queryKey?: readonly unknown[] }) => { invalidated.push(String(f?.queryKey?.[0])); return real(f as never); }) as typeof qc.invalidateQueries;
+    vi.mocked(revalidate).mockClear();
     slot().begin();
+    flush();
     fireEvent.click(await within(form).findByRole("button", { name: "Move to..." }));
     await pickInPicker(within(form).getByRole("combobox", { name: "Destination" }), "Boardroom B");
     fireEvent.click(within(form).getByRole("button", { name: "Move" }));
-    await waitFor(() => expect(invalidated).toContain("components"));
-    expect(invalidated).toContain("component-systems");
+    await waitFor(() => expect(revalidated()).toContain("components"));
+    expect(revalidated()).toContain("component-systems");
   });
 
   it("a move drops the staged membership drafts so Save cannot undo it", async () => {
     const { slot, calls } = await mountKind("component", mover);
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     await pickInPicker(await within(form).findByRole("combobox", { name: "Also serves..." }), "Beta");
     expect(slot().dirty()).toBe(true);
     fireEvent.click(await within(form).findByRole("button", { name: "Move to..." }));
@@ -626,6 +622,7 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
     const { slot } = await mountKind("component", noMove);
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     await within(form).findByRole("combobox", { name: "Also serves..." });
     expect(within(form).queryByRole("button", { name: "Move to..." })).toBeNull();
   });
@@ -634,6 +631,7 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
     const { slot, calls } = await mountKind("component", mover);
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     await pickInPicker(await within(form).findByRole("combobox", { name: "Also serves..." }), "Beta");
     await slot().save();
     expect(calls().some((c) => c.path.endsWith(":move"))).toBe(false);
@@ -660,15 +658,8 @@ describe("the one form, empty", () => {
       "POST /systems:renderLabel": { name: "my-system", label: "My System", rule: "global" },
       ...routes,
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    window.history.pushState({}, "", "/web/x");
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router base="/web">
-          <Route path="/x" component={() => <SignedIn><EntityCreateForm kind={kind} under={under} onCreated={() => {}} onCancel={onCancel} /></SignedIn>} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    window.history.pushState({}, "", "/x");
+    render(() => <SignedIn><EntityCreateForm kind={kind} under={under} onCreated={() => {}} onCancel={onCancel} /></SignedIn>);
     await server.settle();
     return server;
   }
@@ -909,32 +900,23 @@ describe("the one form, system rename precheck", () => {
       "/standards": { standards: [] },
       "/system-types": { system_types: [] },
     }));
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
 
-    window.history.pushState({}, "", "/web/x");
+    window.history.pushState({}, "", "/x");
     let slot!: BladeEdit;
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router base="/web">
-          <Route
-            path="/x"
-            component={() => {
+    render(() => {
               const blades = createBladeController();
               slot = createEditSlot();
               return (
-                <BladesContext.Provider value={blades}>
+                <BladesContext value={blades}>
                   <SignedIn><EntityForm kind="system" id={uuidFor("child-sys")} slot={slot} host="page" /></SignedIn>
-                </BladesContext.Provider>
+                </BladesContext>
               );
-            }}
-          />
-        </Router>
-      </QueryClientProvider>
-    ));
+            });
     await server.settle();
 
     const form = await screen.findByTestId("entity-form");
     slot.begin();
+    flush();
     const nameInput = within(form).getByDisplayValue("child") as HTMLInputElement;
     fireEvent.input(nameInput, { target: { value: "sibling-name" } });
     const checkButton = within(form).getByRole("button", { name: /check/i });
@@ -952,6 +934,7 @@ describe("the one form, system rename precheck", () => {
     const { slot } = await mount("system", uuidFor("ef-sys"));
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     const nameInput = within(form).getByDisplayValue("huddle") as HTMLInputElement;
     fireEvent.input(nameInput, { target: { value: "test-name" } });
     const checkButton = within(form).getByRole("button", { name: /check/i });
@@ -969,6 +952,7 @@ describe("the one form, system rename precheck", () => {
     const { slot } = await mount("system", uuidFor("ef-sys"));
     const form = await screen.findByTestId("entity-form");
     slot().begin();
+    flush();
     const nameInput = within(form).getByDisplayValue("huddle") as HTMLInputElement;
     fireEvent.input(nameInput, { target: { value: "sibling-name" } });
     const checkButton = within(form).getByRole("button", { name: /check/i });
@@ -998,32 +982,23 @@ describe("the one form, location rename precheck", () => {
       "/locations/{name}/properties": { properties: [] },
       "/tags": { tags: [] },
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
 
-    window.history.pushState({}, "", "/web/x");
+    window.history.pushState({}, "", "/x");
     let slot!: BladeEdit;
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router base="/web">
-          <Route
-            path="/x"
-            component={() => {
+    render(() => {
               const blades = createBladeController();
               slot = createEditSlot();
               return (
-                <BladesContext.Provider value={blades}>
+                <BladesContext value={blades}>
                   <SignedIn><EntityForm kind="location" id={uuidFor("child-loc")} slot={slot} host="page" /></SignedIn>
-                </BladesContext.Provider>
+                </BladesContext>
               );
-            }}
-          />
-        </Router>
-      </QueryClientProvider>
-    ));
+            });
     await server.settle();
 
     const form = await screen.findByTestId("entity-form");
     slot.begin();
+    flush();
     const nameInput = within(form).getByDisplayValue("child") as HTMLInputElement;
     fireEvent.input(nameInput, { target: { value: "sibling-name" } });
     const checkButton = within(form).getByRole("button", { name: /check/i });

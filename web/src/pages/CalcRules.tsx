@@ -1,7 +1,9 @@
-import { For, Index, Show, createContext, createMemo, createSignal, createUniqueId, useContext, type JSX } from "solid-js";
-import { createStore } from "solid-js/store";
-import { A } from "@solidjs/router";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createContext, createMemo, createSignal, createUniqueId, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createStore } from "solid-js";
+
+import { revalidate } from "@solidjs/router";
+import { revalidated, setRead, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
@@ -22,27 +24,25 @@ import { useMe, canFleet, fleetView } from "../lib/auth";
 import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
-import { PROPERTIES_KEY, PROPERTY_DATA_TYPES, type PropertyDataType, type PropertyRow, createProperty, listProperties } from "../lib/properties";
-import { METRICS_KEY, type MetricRow, createMetricType, listMetricTypes } from "../lib/metric_types";
+import { propertiesQuery, PROPERTY_DATA_TYPES, type PropertyDataType, createProperty } from "../lib/properties";
+import { metricTypesQuery, createMetricType } from "../lib/metric_types";
 import {
   type CalcDraft,
   type CalcOwnerState,
   type CalcRule,
   type OwnerKind,
-  CALC_RULES_KEY,
+  calcRulesQuery,
   boundInputs,
-  calcStateKey,
+  calcStateQuery,
   calcStarters,
   createCalcBody,
   createCalcRule,
   deleteCalcRule,
   draftFromCalcRule,
   emptyCalcDraft,
-  getCalcState,
   hasErrors,
   hiddenWords,
   inputKeyLabel,
-  listCalcRules,
   liveWords,
   previewCalcBody,
   previewCalcRule,
@@ -65,6 +65,7 @@ import TierFilter from "../components/TierFilter";
 import type { Chip } from "../lib/predicate";
 import RulePreview, { pointBody } from "../components/RulePreview";
 import { fromCalcPreview } from "../lib/rule_preview";
+import { withBase } from "../lib/base";
 
 // Calc rules (Catalog > Actions > Calc rules, #999, #1018; epic #525): the
 // calc rule catalog, a sibling of Rules and Severity in the catalog's Actions
@@ -188,12 +189,11 @@ function CalcLive(p: { rule: CalcRule }): JSX.Element {
 }
 
 type CalcUi = { openEdit: (name: string) => void };
-const CalcUiContext = createContext<CalcUi>();
+const CalcUiContext = createContext<CalcUi | null>(null);
 
 export default function CalcRules(): JSX.Element {
   const me = useMe();
-  const qc = useQueryClient();
-  const rules = useQuery(() => ({ queryKey: CALC_RULES_KEY, queryFn: listCalcRules, refetchInterval: LIST_POLL_MS }));
+  const rules = useRead(calcRulesQuery, undefined, { refetchInterval: LIST_POLL_MS });
   const rows = () => (rules.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const canCreate = () => canFleet(me.data, "rule", "create");
   const blades = createBladeController();
@@ -223,7 +223,7 @@ export default function CalcRules(): JSX.Element {
   ];
 
   return (
-    <CalcUiContext.Provider value={{ openEdit: (id) => { blades.close(); setEditing(id); } }}>
+    <CalcUiContext value={{ openEdit: (id) => { blades.close(); setEditing(id); } }}>
       <div class="flex min-h-full flex-col gap-4">
         <FlatList<CalcRule>
           config={{
@@ -274,14 +274,14 @@ export default function CalcRules(): JSX.Element {
               mode="edit"
               rule={r()}
               onSaved={async (saved) => {
-                await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
+                await revalidated(calcRulesQuery.key);
                 backToBlade(calcRowId(saved));
               }}
             />
           </Drawer>
         )}
       </Show>
-    </CalcUiContext.Provider>
+    </CalcUiContext>
   );
 }
 
@@ -289,7 +289,7 @@ export default function CalcRules(): JSX.Element {
 // rule's carries system:) or a uuid, and whether the list has loaded, so a
 // blade says "not found" only once it knows.
 function useCalcLookup(ref: string): { row: () => CalcRule | undefined; loaded: () => boolean } {
-  const rules = useQuery(() => ({ queryKey: CALC_RULES_KEY, queryFn: listCalcRules }));
+  const rules = useRead(calcRulesQuery);
   return { row: () => findCalcRow(rules.data, ref), loaded: () => rules.isSuccess };
 }
 
@@ -335,7 +335,7 @@ function StateRow(p: { o: CalcOwnerState }): JSX.Element {
   return (
     <li class="flex flex-col gap-1 px-3 py-2 text-sm" data-owner={p.o.owner}>
       <span class="flex items-baseline gap-2">
-        <A href={href()} class="truncate font-medium hover:underline">{p.o.owner}</A>
+        <a href={withBase(href())} class="truncate font-medium hover:underline">{p.o.owner}</a>
         <Show when={p.o.value !== undefined && p.o.value !== null}>
           <span class="font-data text-[12px]">{stateValue(p.o.value)}</span>
         </Show>
@@ -370,7 +370,7 @@ function StateRow(p: { o: CalcOwnerState }): JSX.Element {
               {(m, i) => (
                 <>
                   {i() > 0 ? ", " : ""}
-                  <A href={`/components/${m.component_id}`} class="hover:underline">{m.component}</A>
+                  <a href={withBase(`/components/${m.component_id}`)} class="hover:underline">{m.component}</a>
                 </>
               )}
             </For>
@@ -393,25 +393,22 @@ function StateRow(p: { o: CalcOwnerState }): JSX.Element {
 }
 
 function CalcBladeBody(p: { name: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
-  const ui = useContext(CalcUiContext);
+  const ui = useContext(CalcUiContext) ?? undefined;
   const lookup = useCalcLookup(p.name);
   const row = lookup.row;
   const [err, setErr] = createSignal<string | null>(null);
   const ruleName = () => row()?.name ?? p.name.replace(/^system:/, "");
   const stateRef = () => ({ namespace: row()?.namespace ?? "local", name: ruleName() });
   const [stateLimit, setStateLimit] = createSignal(STATE_ROWS);
-  const state = useQuery(() => ({
-    queryKey: calcStateKey(stateRef(), stateLimit(), row()?.owner_kind),
-    queryFn: () => getCalcState(stateRef(), stateLimit(), row()?.owner_kind),
-    refetchInterval: DETAIL_POLL_MS,
-    enabled: !!row(),
-    // Asking for more keeps the owners shown until the longer answer lands.
-    placeholderData: (prev: Awaited<ReturnType<typeof getCalcState>> | undefined) => prev,
-  }));
+  // Asking for more keeps the owners shown until the longer answer lands.
+  const state = useRead(
+    calcStateQuery,
+    () => { const r = row(); return r ? ([r.owner_kind, stateRef().namespace, stateRef().name, stateLimit()] as const) : false; },
+    { refetchInterval: DETAIL_POLL_MS, keepPrevious: true },
+  );
   const canUpdate = () => canFleet(me.data, "rule", "update");
   const canDelete = () => canFleet(me.data, "rule", "delete");
 
@@ -419,7 +416,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
     setErr(null);
     try {
       await updateCalcRule(r, { enabled: !r.enabled });
-      await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
+      await revalidated(calcRulesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -431,7 +428,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteCalcRule(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
+      await revalidated(calcRulesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -550,7 +547,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
                 {/* In the server's order: failing, pending, missing an input,
                     valued, each by name. */}
                 <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
-                  <For each={state.data!.owners}>{(o) => <StateRow o={o} />}</For>
+                  <For each={state.data!.owners} keyed={(o) => o.owner_id}>{(o) => <StateRow o={o()} />}</For>
                 </ul>
                 <Show when={state.data!.total > state.data!.owners.length}>
                   <Button
@@ -600,7 +597,6 @@ function BindingLine(p: { outputKey: string; ownerKind: OwnerKind }): JSX.Elemen
 // name, a label, a data type), through the create route the Metrics and
 // Properties pages use, its refusals shown at the fields they name.
 function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string) => void; onCancel: () => void }): JSX.Element {
-  const qc = useQueryClient();
   const noun = p.lane;
   const [name, setName] = createSignal("");
   const [label, setLabel] = createSignal("");
@@ -620,13 +616,13 @@ function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string
       if (p.lane === "metric") {
         const u = unit().trim() || undefined;
         const row = await createMetricType({ name: name().trim(), data_type: "float", ...(lbl ? { label: lbl } : {}), ...(u ? { unit: u } : {}) });
-        qc.setQueryData<MetricRow[]>([...METRICS_KEY], (rows) => [...(rows ?? []), row]);
-        void qc.invalidateQueries({ queryKey: METRICS_KEY });
+        setRead(metricTypesQuery, [], [...(await metricTypesQuery()), row]);
+        void revalidate(metricTypesQuery.key);
         p.onCreated(row.name);
       } else {
         const row = await createProperty({ name: name().trim(), data_type: dataType(), ...(lbl ? { label: lbl } : {}) });
-        qc.setQueryData<PropertyRow[]>([...PROPERTIES_KEY], (rows) => [...(rows ?? []), row]);
-        void qc.invalidateQueries({ queryKey: PROPERTIES_KEY });
+        setRead(propertiesQuery, [], [...(await propertiesQuery()), row]);
+        void revalidate(propertiesQuery.key);
         p.onCreated(row.name);
       }
     } catch (e) {
@@ -663,8 +659,7 @@ function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string
           aria-label={`New ${noun} name`}
           aria-invalid={err("name") ? "true" : undefined}
           aria-describedby={err("name") ? `${id}-name` : undefined}
-          class="input input-bordered input-sm w-full font-data"
-          classList={{ "input-error": !!err("name") }}
+          class={["input input-bordered input-sm w-full font-data", { "input-error": !!err("name") }]}
           placeholder={p.lane === "metric" ? "tcp-worst" : "in-use"}
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
@@ -728,9 +723,8 @@ function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string
 // (lib/calc_rules, the alias rules generated from the server's) and gates
 // the submit, with the expression's own verdict.
 export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSaved: (r: CalcRule) => void }): JSX.Element {
-  const qc = useQueryClient();
-  const properties = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties }));
-  const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes }));
+  const properties = useRead(propertiesQuery);
+  const metrics = useRead(metricTypesQuery);
   const [d, setD] = createStore<CalcDraft>(p.rule ? draftFromCalcRule(p.rule) : emptyCalcDraft());
   const [touched, setTouched] = createSignal(false);
   // Leaving the name says what is wrong with the name alone: revealing every
@@ -776,7 +770,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
     try {
       if (p.mode === "create") {
         const saved = await createCalcRule(createCalcBody(d), d.ownerKind);
-        await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
+        await revalidated(calcRulesQuery.key);
         p.onSaved(saved);
         return;
       }
@@ -786,11 +780,11 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
       let saved = was;
       if (to === was.name || Object.keys(body).length > 0) saved = await updateCalcRule(was, body);
       if (to !== was.name) saved = await renameCalcRule(was, to);
-      await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
+      await revalidated(calcRulesQuery.key);
       p.onSaved(saved);
     } catch (e) {
       setFormErr(describeError(e));
-      if (p.mode === "edit") await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
+      if (p.mode === "edit") await revalidated(calcRulesQuery.key);
     } finally {
       setBusy(false);
     }
@@ -800,7 +794,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
   // and puts the focus on its key, the one thing left to choose.
   function bindName(name: string) {
     const n = d.inputs.length + 1;
-    setD("inputs", [...d.inputs, { alias: name, key: "", aliasEdited: true }]);
+    setD((s) => { s.inputs = [...d.inputs, { alias: name, key: "", aliasEdited: true }]; });
     setTimeout(() => (document.querySelector(`[aria-label="Input ${n} key"]`) as HTMLElement | null)?.focus(), 0);
   }
 
@@ -808,8 +802,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
     <select
       aria-label={q.label}
       ref={bindSelectValue(() => q.value, () => keyOptions())}
-      class="select select-bordered w-full"
-      classList={{ "select-error": !!q.invalid }}
+      class={["select select-bordered w-full", { "select-error": !!q.invalid }]}
       onChange={(e) => q.onChange(e.currentTarget.value)}
     >
       <option value="" disabled>Choose a property or metric…</option>
@@ -829,16 +822,15 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{formErr()}</span></div>
       </Show>
       <FieldRow bind="label">
-        <input class="input input-bordered w-full" value={d.label} placeholder="Busy" onInput={(e) => setD("label", e.currentTarget.value)} />
+        <input class="input input-bordered w-full" value={d.label} placeholder="Busy" onInput={(e) => setD((s) => { s.label = e.currentTarget.value; })} />
       </FieldRow>
       <FieldRow bind="name" info={CALC_HINTS.name}>
         <input
-          class="input input-bordered w-full font-data"
-          classList={{ "input-error": !!nameErr() }}
+          class={["input input-bordered w-full font-data", { "input-error": !!nameErr() }]}
           aria-required="true"
           value={d.name}
           placeholder="busy-flag"
-          onInput={(e) => setD("name", e.currentTarget.value)}
+          onInput={(e) => setD((s) => { s.name = e.currentTarget.value; })}
           onBlur={() => setNameTouched(true)}
         />
         <Show when={nameErr()}>{(m) => <p class="text-[11px] text-error">{m()}</p>}</Show>
@@ -849,7 +841,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           ref={bindSelectValue(() => d.ownerKind, () => true)}
           class="select select-bordered w-full"
           disabled={p.mode === "edit"}
-          onChange={(e) => setD({ ownerKind: e.currentTarget.value as OwnerKind })}
+          onChange={(e) => setD((s) => { Object.assign(s, { ownerKind: e.currentTarget.value as OwnerKind }); })}
         >
           <option value="component">Each component</option>
           <option value="system">Each system, from its members</option>
@@ -863,12 +855,12 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           <span class="inline-flex items-center gap-1 text-[11px] text-faint">Instance <InfoTip label="instance" text={CALC_HINTS.instance} /></span>
           <span class="text-[11px] text-faint">Alias in the expression</span>
           <span />
-          <Index each={d.inputs}>
+          <For keyed={false} each={d.inputs}>
             {(x, i) => {
               const errId = `calc-input-${i}-err`;
               return (
                 <>
-                  <KeySelect label={`Input ${i + 1} key`} value={x().key} onChange={(v) => setD("inputs", withInputKey(d.inputs, i, v))} invalid={!!inputErr(i) && !x().key} />
+                  <KeySelect label={`Input ${i + 1} key`} value={x().key} onChange={(v) => setD((s) => { s.inputs = withInputKey(d.inputs, i, v); })} invalid={!!inputErr(i) && !x().key} />
                   <input
                     aria-label={`Input ${i + 1} instance`}
                     class="input input-bordered w-full font-data text-[13px]"
@@ -876,23 +868,22 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
                     spellcheck={false}
                     autocomplete="off"
                     value={x().instance ?? ""}
-                    onInput={(e) => setD("inputs", i, { instance: e.currentTarget.value })}
+                    onInput={(e) => setD((s) => { Object.assign(s.inputs[i], { instance: e.currentTarget.value }); })}
                   />
                   <input
                     aria-label={`Input ${i + 1} alias`}
                     aria-invalid={inputErr(i) ? "true" : undefined}
                     aria-describedby={inputErr(i) ? errId : undefined}
-                    class="input input-bordered w-full font-data text-[13px]"
-                    classList={{ "input-error": !!inputErr(i) && !!x().key }}
+                    class={["input input-bordered w-full font-data text-[13px]", { "input-error": !!inputErr(i) && !!x().key }]}
                     placeholder="t"
                     spellcheck={false}
                     autocomplete="off"
                     value={x().alias}
-                    onInput={(e) => setD("inputs", i, { alias: e.currentTarget.value, aliasEdited: true })}
+                    onInput={(e) => setD((s) => { Object.assign(s.inputs[i], { alias: e.currentTarget.value, aliasEdited: true }); })}
                   />
                   <span class="flex w-6 justify-center">
                     <Show when={d.inputs.length > 1}>
-                      <Button intent="quiet" size="xs" square icon={X} label={`Remove input ${i + 1}`} onClick={() => setD("inputs", d.inputs.filter((_, j) => j !== i))} />
+                      <Button intent="quiet" size="xs" square icon={X} label={`Remove input ${i + 1}`} onClick={() => setD((s) => { s.inputs = d.inputs.filter((_, j) => j !== i); })} />
                     </Show>
                   </span>
                   <Show when={inputErr(i)}>
@@ -901,9 +892,9 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
                 </>
               );
             }}
-          </Index>
+          </For>
         </div>
-        <Button intent="quiet" size="xs" class="w-fit" icon={Plus} onClick={() => setD("inputs", [...d.inputs, { alias: "", key: "", aliasEdited: false }])}>
+        <Button intent="quiet" size="xs" class="w-fit" icon={Plus} onClick={() => setD((s) => { s.inputs = [...d.inputs, { alias: "", key: "", aliasEdited: false }]; })}>
           Add an input
         </Button>
       </section>
@@ -918,7 +909,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           label="Reduce"
           placeholder={sys() ? "avg(t), or count(members, .has.t && .value.t > 30) * 1.0" : "max(t), or any(call) || max(people) > 0"}
           value={d.expr}
-          onInput={(v) => setD("expr", v)}
+          onInput={(v) => setD((s) => { s.expr = v; })}
           onCheck={(ok) => setExprOk(ok)}
           starters={calcStarters(d.ownerKind)}
           onBind={bindName}
@@ -927,7 +918,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
       </FieldRow>
 
       <FieldRow label="Writes" info={CALC_HINTS.output}>
-        <KeySelect label="Writes" value={d.outputKey} onChange={(v) => setD("outputKey", v)} invalid={!!shown(errors().outputKey)} />
+        <KeySelect label="Writes" value={d.outputKey} onChange={(v) => setD((s) => { s.outputKey = v; })} invalid={!!shown(errors().outputKey)} />
         <Show when={shown(errors().outputKey)}>{(m) => <p class="text-[11px] text-error">{m()}</p>}</Show>
         <Show
           when={creating()}
@@ -944,7 +935,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
               onCancel={() => setCreating(null)}
               onCreated={(name) => {
                 setCreating(null);
-                setD("outputKey", name);
+                setD((s) => { s.outputKey = name; });
               }}
             />
           )}
@@ -952,10 +943,10 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
         <Show when={d.outputKey}>{(k) => <BindingLine outputKey={k()} ownerKind={d.ownerKind} />}</Show>
       </FieldRow>
       <FieldRow label="Description">
-        <input class="input input-bordered w-full" value={d.description} onInput={(e) => setD("description", e.currentTarget.value)} />
+        <input class="input input-bordered w-full" value={d.description} onInput={(e) => setD((s) => { s.description = e.currentTarget.value; })} />
       </FieldRow>
       <FieldRow label="Enabled" info={CALC_HINTS.enabled}>
-        <input type="checkbox" class="toggle toggle-sm" checked={d.enabled} onChange={(e) => setD("enabled", e.currentTarget.checked)} />
+        <input type="checkbox" class="toggle toggle-sm" checked={d.enabled} onChange={(e) => setD((s) => { s.enabled = e.currentTarget.checked; })} />
       </FieldRow>
 
       <RulePreview

@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import TagAdder from "./TagAdder";
 import { type Tag, type TagBinding, type EntityKind } from "../lib/tags";
 import { uuidFor } from "../lib/testids";
@@ -14,16 +13,11 @@ const catalog: Tag[] = [
 
 async function mount(opts: { kind?: EntityKind; canUpdate?: boolean; canCreateKey?: boolean; bindings?: TagBinding[] } = {}) {
   const kind = opts.kind ?? "component";
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const server = serve({
     "/tags": { tags: catalog },
     [`/${kind}s/{name}:listTags`]: { tags: opts.bindings ?? [{ key: "environment", value: "prod" }] },
   });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <TagAdder kind={kind} name="codec" canUpdate={opts.canUpdate ?? true} canCreateKey={opts.canCreateKey ?? false} />
-    </QueryClientProvider>
-  ));
+  const r = render(() => <TagAdder kind={kind} name="codec" canUpdate={opts.canUpdate ?? true} canCreateKey={opts.canCreateKey ?? false} />);
   await server.settle();
   return r;
 }

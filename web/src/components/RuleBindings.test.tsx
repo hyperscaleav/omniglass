@@ -1,8 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import RuleBindings from "./RuleBindings";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
@@ -72,13 +70,8 @@ async function mount(opts: { me?: Me; bindings?: RuleBinding[]; kind?: RuleKind;
       ],
     },
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   render(() => (
-    <QueryClientProvider client={qc}>
-      <Router root={(props) => <>{props.children}</>}>
-        <Route path="*" component={() => <RuleBindings kind={kind} rule={RULE} label="Too hot" />} />
-      </Router>
-    </QueryClientProvider>
+    <RuleBindings kind={kind} rule={RULE} label="Too hot" />
   ));
   await server.settle();
   return server;

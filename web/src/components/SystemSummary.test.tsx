@@ -1,7 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SystemSummary from "./SystemSummary";
 import { type FleetView } from "../lib/fleet";
 import { type FleetHealth } from "../lib/health";
@@ -42,12 +40,7 @@ async function mount() {
     "/standards": { standards: [] },
     "/severity-levels": { severity_levels: [...SEEDED_LEVELS, MAJOR_LEVEL] },
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router><Route path="*" component={() => <SystemSummary systemId={sys} />} /></Router>
-    </QueryClientProvider>
-  ));
+  const r = render(() => <SystemSummary systemId={sys} />);
   await server.settle();
   return r;
 }

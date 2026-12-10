@@ -1,16 +1,15 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SlotsPanel from "./SlotsPanel";
-import { systemSlotsKey, type EffectiveSlot } from "../lib/system_slots";
+import { type EffectiveSlot } from "../lib/system_slots";
 import { type Component as Comp } from "../lib/components";
 import { type System } from "../lib/systems";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
-import { systemHealthKey, type FleetHealth } from "../lib/health";
+import { type FleetHealth } from "../lib/health";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { tipOf } from "../test-tip";
-import { reply, serve, type Table } from "../testing/server";
+import { reply, serve, type Server, type Table } from "../testing/server";
 
 // The panel resolves a system's slots: what its standard declares plus what the
 // system declares of its own, each with the typed-slot guard (#626) it enforces
@@ -126,15 +125,13 @@ async function mount(opts: { rows?: EffectiveSlot[]; canUpdate?: boolean; health
     "POST /systems/{name}/slots/{slot}:swapPositions": () => reply(null, 204),
     ...opts.routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const result = render(() => (
-    <QueryClientProvider client={qc}>
-      <SlotsPanel system="boardroom" canUpdate={opts.canUpdate ?? true} />
-    </QueryClientProvider>
-  ));
+  const result = render(() => <SlotsPanel system="boardroom" canUpdate={opts.canUpdate ?? true} />);
   await server.settle();
-  return { ...result, qc, server };
+  return { ...result, server };
 }
+
+// How many times the panel has read the system's slots or its health.
+const readsOf = (server: Server, what: "slots" | "health") => server.callsTo("GET", `/systems/boardroom/${what}`).length;
 
 // A slot's row is the block its label sits in.
 const slotRow = (label: HTMLElement) => label.closest("div.flex-col") as HTMLElement;
@@ -382,17 +379,17 @@ describe("SlotsPanel", () => {
   // review, finding C6): a slot reading "short 1" that just got its
   // component assigned kept showing "short 1" with two occupant chips below
   // it, since nothing ever told the health query it was stale.
-  it("invalidates the health key too, not just the slots key, on a successful write", async () => {
-    const { qc, getByLabelText } = await mount();
-    const spy = vi.spyOn(qc, "invalidateQueries");
+  it("reads the health again too, not just the slots, on a successful write", async () => {
+    const { server, getByLabelText } = await mount();
+    expect(readsOf(server, "slots")).toBe(1);
+    expect(readsOf(server, "health")).toBe(1);
 
     fireEvent.change(getByLabelText("Component to fill table-mic"), { target: { value: uuidFor("c-2") } });
     fireEvent.click(getByLabelText("Assign to table-mic"));
 
     await waitFor(() => {
-      const invalidated = spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
-      expect(invalidated).toContain(JSON.stringify(systemSlotsKey("boardroom")));
-      expect(invalidated).toContain(JSON.stringify(systemHealthKey("boardroom")));
+      expect(readsOf(server, "slots")).toBe(2);
+      expect(readsOf(server, "health")).toBe(2);
     });
   });
 
@@ -401,17 +398,17 @@ describe("SlotsPanel", () => {
   // swaps applied server-side. Invalidating only on success left the console
   // showing the pre-drag order while the server held a partly reordered one
   // (task 9 review, finding C4).
-  it("invalidates both keys even when the write fails, so a partial reorder is not hidden", async () => {
-    const { qc, getByLabelText } = await mount({ routes: { "PUT /systems/{name}/slots/{slot}/assignments/{component}": () => reply({ detail: "refused" }, 422) } });
-    const spy = vi.spyOn(qc, "invalidateQueries");
+  it("reads both again even when the write fails, so a partial reorder is not hidden", async () => {
+    const { server, getByLabelText } = await mount({ routes: { "PUT /systems/{name}/slots/{slot}/assignments/{component}": () => reply({ detail: "refused" }, 422) } });
+    expect(readsOf(server, "slots")).toBe(1);
+    expect(readsOf(server, "health")).toBe(1);
 
     fireEvent.change(getByLabelText("Component to fill table-mic"), { target: { value: uuidFor("c-2") } });
     fireEvent.click(getByLabelText("Assign to table-mic"));
 
     await waitFor(() => {
-      const invalidated = spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
-      expect(invalidated).toContain(JSON.stringify(systemSlotsKey("boardroom")));
-      expect(invalidated).toContain(JSON.stringify(systemHealthKey("boardroom")));
+      expect(readsOf(server, "slots")).toBe(2);
+      expect(readsOf(server, "health")).toBe(2);
     });
   });
 

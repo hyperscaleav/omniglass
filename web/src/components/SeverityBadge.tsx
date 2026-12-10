@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { useSeverity } from "../lib/severity";
 import Tooltip from "./ui/Tooltip";
 

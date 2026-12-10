@@ -1,7 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { screen, waitFor, fireEvent, renderRoutes } from "../testing/render";
 import Locations from "./Locations";
 import { type Location } from "../lib/locations";
 import { type LocationType } from "../lib/location_types";
@@ -76,17 +74,12 @@ async function mount(path: string, extraLocations: Location[] = [], meOverride: 
     ...routes,
   });
   routes = {};
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/locations" component={Locations} />
-        <Route path="/locations/:id" component={Locations} />
-        <Route path="/explore" component={() => <div data-testid="explore-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = renderRoutes([
+    { path: "/locations", component: Locations },
+    { path: "/locations/:id", component: Locations },
+    { path: "/explore", component: () => <div data-testid="explore-page" /> },
+  ]);
   await server.settle();
   return { ...r, server };
 }

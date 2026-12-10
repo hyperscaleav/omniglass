@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "../testing/render";
+import { render, screen, flush } from "../testing/render";
 import AlarmDuration from "./AlarmDuration";
 
 // How long an alarm was raised (#2426): fixed for a cleared alarm, live for an
@@ -22,6 +22,9 @@ describe("AlarmDuration", () => {
 
   it("starts no timer for a cleared alarm, so a long history costs nothing per second", () => {
     render(() => <AlarmDuration alarm={{ raised_at: "2026-11-23T09:00:00Z", cleared_at: "2026-11-23T09:12:00Z" }} />);
+    // The tooltip's presence sets one zero-delay timeout on mount (Kobalte 2);
+    // it runs once and is gone. What must not be left is a clock.
+    vi.advanceTimersByTime(0);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -30,6 +33,7 @@ describe("AlarmDuration", () => {
     expect(screen.getByTestId("alarm-duration")).toHaveTextContent("45s");
     expect(screen.getByTestId("alarm-duration")).toHaveAttribute("data-open", "true");
     vi.advanceTimersByTime(20_000);
+    flush();
     expect(screen.getByTestId("alarm-duration")).toHaveTextContent("1m");
   });
 });

@@ -1,4 +1,5 @@
-import { For, Show, type JSX } from "solid-js";
+import { For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import Tooltip from "./ui/Tooltip";
 
 // StateStrip is the console's one horizontal state-over-time strip: a rounded bar

@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import PollTest from "./PollTest";
 import { type Me } from "../lib/auth";
 import { type Endpoint } from "../lib/endpoints";
@@ -32,11 +31,8 @@ async function mount(opts: { me?: Me | null; ep?: Endpoint; polls?: string[]; au
     "/metric-types": { metric_types: [{ name: "uptime", data_type: "int", unit: "s", precision: 0, namespace: "builtin", official: true }] },
     [RUN]: opts.run ?? ((req: Req) => json(200, run(req.params.poll))),
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const view = render(() => (
-    <QueryClientProvider client={qc}>
-      <PollTest endpoint={epId} autoRun={opts.autoRun} retryUnreachable={opts.retry} onResult={opts.onResult} />
-    </QueryClientProvider>
+    <PollTest endpoint={epId} autoRun={opts.autoRun} retryUnreachable={opts.retry} onResult={opts.onResult} />
   ));
   // A run that starts at mount may be held on purpose; the others have only reads to wait for.
   if (!opts.autoRun) await server.settle();

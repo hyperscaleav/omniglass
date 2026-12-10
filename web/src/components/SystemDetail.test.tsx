@@ -1,7 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { cleanup, fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
 import SystemZoom from "../pages/SystemZoom";
 import { SYSTEM_LEGACY_TABS } from "./SystemDetail";
 import BladeStack from "./BladeStack";
@@ -19,6 +17,14 @@ import { answerConfirms } from "../lib/confirm.testkit";
 import { fmtTime } from "../lib/format";
 import { reply, serve, type Req, type Table } from "../testing/server";
 import { idleWatch } from "../testing/idle_watch";
+import { revalidated } from "../lib/read";
+import { ago, freezeClock } from "../testing/clock";
+
+// The clock stands still (#3499), so every age and snooze below is exact.
+freezeClock();
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // SystemDetail (#2423): the system page and the system blade render ONE body,
 // so a blade shows every section, tab and action its page shows.
@@ -74,11 +80,11 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     "/systems/{name}/slots": { slots: over.slots ?? defaultSlots },
     "/systems/{name}/metrics": {
       metrics: [
-        { metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", unit: "C", value: 21.5, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m-rt", source: "calc", observed_at: new Date().toISOString(), instances: [] },
+        { metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", unit: "C", value: 21.5, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m-rt", source: "calc", observed_at: ago(0), instances: [] },
       ],
     },
     "/systems/{name}/properties": {
-      properties: [{ property_type_name: "occupancy-mode", label: "Occupancy Mode", value: "meeting", is_set: true, from_contract: true, observed_at: new Date().toISOString() }],
+      properties: [{ property_type_name: "occupancy-mode", label: "Occupancy Mode", value: "meeting", is_set: true, from_contract: true, observed_at: ago(0) }],
     },
     "/systems/{name}/members": { members: over.members ?? [] },
     "/systems/{name}/system-event-rules": { system_event_rules: over.rules ?? [] },
@@ -127,50 +133,44 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
   };
 }
 
-const client = () => new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-
 async function mountPage(path = `/web/systems/${SID}`, table: Table = world()) {
   window.history.pushState({}, "", path);
   const server = serve(table);
-  const qc = client();
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/systems/:id" component={SystemZoom} />
-        <Route path="/explore" component={() => <div data-testid="explore-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes(
+    [
+      { path: "/systems/:id", component: SystemZoom },
+      { path: "/explore", component: () => <div data-testid="explore-page" /> },
+    ],
+    { base: "/web" },
+  );
   await server.settle();
-  return { qc, server };
+  return { server };
 }
 
 async function mountBlade(path = "/web/explore", table: Table = world()) {
   window.history.pushState({}, "", path);
   const server = serve(table);
-  const qc = client();
   let controller!: BladeController;
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route
-          path="/explore"
-          component={() => {
-            controller = createBladeController();
-            controller.push({ kind: "system", id: SID });
-            return (
-              <BladesContext.Provider value={controller}>
-                <BladeStack controller={controller} registry={fleetRegistry} />
-              </BladesContext.Provider>
-            );
-          }}
-        />
-        <Route path="/systems/:id" component={() => <div data-testid="system-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes(
+    [
+      {
+        path: "/explore",
+        component: () => {
+          controller = createBladeController();
+          controller.push({ kind: "system", id: SID });
+          return (
+            <BladesContext value={controller}>
+              <BladeStack controller={controller} registry={fleetRegistry} />
+            </BladesContext>
+          );
+        },
+      },
+      { path: "/systems/:id", component: () => <div data-testid="system-page" /> },
+    ],
+    { base: "/web" },
+  );
   await server.settle();
-  return { qc, server, controller: () => controller };
+  return { server, controller: () => controller };
 }
 
 const sections = (root: HTMLElement) => [...root.querySelectorAll("[data-testid]")].map((e) => e.getAttribute("data-testid")!).filter((t) => !t.startsWith("alarm-marker-"));
@@ -285,16 +285,18 @@ describe("one body in two hosts", () => {
     expect(within(controls).getByRole("button", { name: /^Snooze/ })).toBeTruthy();
     expect(within(controls).queryByRole("button", { name: /^Unsnooze/ })).toBeNull();
     cleanup();
-    const until = new Date(Date.now() + 3_600_000).toISOString();
+    await Promise.resolve(); // a live read of the same key, left in the same tick, would be reused
+    const until = ago(-3_600_000);
     await mountPage(undefined, snoozed(until));
     controls = within(await screen.findByTestId("alarm-strip")).getByTestId("alarm-controls");
     expect(within(controls).getByRole("button", { name: /^Unsnooze/ })).toBeTruthy();
     expect(within(controls).queryByRole("button", { name: /^Snooze/ })).toBeNull();
     cleanup();
+    await Promise.resolve();
     await mountBlade(undefined, snoozed());
     const blade = await screen.findByRole("dialog");
     controls = within(await within(blade).findByTestId("alarm-strip")).getByTestId("alarm-controls");
-    expect(within(controls).getByRole("button", { name: /^Snooze/ })).toBeTruthy();
+    expect(await within(controls).findByRole("button", { name: /^Snooze/ })).toBeTruthy();
     expect(within(controls).getByRole("button", { name: /acknowledge/i })).toBeTruthy();
   });
 
@@ -728,8 +730,8 @@ describe("the Why strip holds the system's own alarms", () => {
 // member's, from the one system glance view: the server picks them from each
 // value's provenance, so the page reads no endpoint list and no driver catalog.
 describe("a system's At a glance", () => {
-  const mute = { property_type_name: "mute", label: "Mute", value: "on", is_set: false, from_contract: true, observed_at: new Date().toISOString() };
-  const callState = { property_type_name: "call-state", label: "Call State", value: "active", is_set: false, from_contract: false, observed_at: new Date().toISOString() };
+  const mute = { property_type_name: "mute", label: "Mute", value: "on", is_set: false, from_contract: true, observed_at: ago(0) };
+  const callState = { property_type_name: "call-state", label: "Call State", value: "active", is_set: false, from_contract: false, observed_at: ago(0) };
   const empty = { keys: [], properties: [], metrics: [], instances: [] };
   const glancing = (o: { own?: boolean; member?: boolean } = { member: true }, over: Parameters<typeof world>[0] = {}) =>
     world({
@@ -770,10 +772,11 @@ describe("a system's At a glance", () => {
   });
 
   it("keeps each member's card across a report that rebuilds the member rows", async () => {
-    const { qc, server } = await mountPage(`/web/systems/${SID}`, glancing());
+    const { server } = await mountPage(`/web/systems/${SID}`, glancing());
     const card = await screen.findByTestId("at-a-glance");
     server.set("/systems/{name}/members", { members: [{ system: "boardroom", system_id: SID, component: "mic-1", component_id: MIC, primary: true, system_count: 1, component_health: "outage" }] });
-    await server.reload(qc);
+    await revalidated();
+    await server.settle();
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByTestId("at-a-glance")).toBe(card);
   });

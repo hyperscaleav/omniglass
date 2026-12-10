@@ -11,13 +11,13 @@ import type { Command } from "./commands";
 import { runView, type ViewBinding } from "./binding";
 import type { ViewEventBody, ViewLogBody, ViewPropertySeriesBody } from "../api/api.gen";
 import type { LogSeverity } from "./logs";
+import { query } from "@solidjs/router";
+import { keyPrefix } from "./read";
 
 export type TimelineKind = "components" | "systems";
 const iso = (t: number) => new Date(t).toISOString();
 
 export type HealthOver = { health: string; carriedIn?: string; transitions: { ts: string; health: string }[] };
-
-export const healthOverKey = (kind: TimelineKind, id: string, from: number, to: number) => ["timeline-health", kind, id, from, to] as const;
 
 export async function healthOver(kind: TimelineKind, id: string, from: number, to: number): Promise<HealthOver> {
   const query = { since: iso(from), until: iso(to) };
@@ -29,8 +29,6 @@ export async function healthOver(kind: TimelineKind, id: string, from: number, t
   const d = res.data!;
   return { health: d.health, carriedIn: d.carried_in || undefined, transitions: d.transitions ?? [] };
 }
-
-export const alarmsOverKey = (kind: TimelineKind, id: string, from: number, to: number) => ["timeline-alarms", kind, id, from, to] as const;
 
 // Both ranged alarm reads cap at 500, newest first.
 export const ALARM_CAP = 500;
@@ -49,10 +47,9 @@ export async function alarmsOver(kind: TimelineKind, id: string, from: number, t
 }
 
 export const COMMAND_CAP = 500;
-export const commandsOverKey = (component: string, from: number, to: number) => ["timeline-commands", component, from, to] as const;
-// Every window of one component's commands lane: what an issue invalidates, so
+// Every window of one component's commands lane: what an issue revalidates, so
 // the lane shows the command the moment its toast opens it.
-export const commandsOverPrefix = (component: string) => ["timeline-commands", component] as const;
+export const commandsOverPrefix = (component: string): string => keyPrefix(commandsOverQuery, component);
 
 export async function commandsOver(component: string, from: number, to: number): Promise<{ commands: Command[]; more: boolean }> {
   const res = await api.GET("/components/{name}/commands", {
@@ -92,16 +89,12 @@ function ownerBindings(kind: TimelineKind, id: string, from: number, to: number)
 }
 
 export type TimelineEvent = ViewEventBody & { owner?: string };
-export const eventsOverKey = (kind: TimelineKind, id: string, from: number, to: number) => ["timeline-events", kind, id, from, to] as const;
-
 export async function eventsOver(kind: TimelineKind, id: string, from: number, to: number): Promise<{ events: TimelineEvent[]; more: boolean }> {
   const parts = await Promise.all(ownerBindings(kind, id, from, to).map((b) => pagedRows(b, (r) => r.events)));
   return { events: parts.flatMap((p) => p.rows), more: parts.some((p) => p.more) };
 }
 
 export type TimelineLog = ViewLogBody;
-export const logsOverKey = (kind: TimelineKind, id: string, from: number, to: number, severity: LogSeverity) => ["timeline-logs", kind, id, from, to, severity] as const;
-
 // Log lines belong to components: a system's are its members'.
 export async function logsOver(kind: TimelineKind, id: string, from: number, to: number, severity: LogSeverity): Promise<{ logs: TimelineLog[]; more: boolean }> {
   const b: ViewBinding =
@@ -114,8 +107,6 @@ export async function logsOver(kind: TimelineKind, id: string, from: number, to:
 
 // The views binding reads at most 50 keys a binding.
 export const PROPERTY_KEYS_MAX = 50;
-export const propertiesOverKey = (kind: TimelineKind, id: string, keys: readonly string[], from: number, to: number) =>
-  ["timeline-properties", kind, id, [...keys].sort().join(","), from, to] as const;
 
 // Every change of the named properties inside the range, with the value each
 // carried in: one series per key and instance.
@@ -131,3 +122,10 @@ export async function propertiesOver(kind: TimelineKind, id: string, keys: reado
   });
   return r.property ?? [];
 }
+
+export const healthOverQuery = query(healthOver, "timeline-health");
+export const alarmsOverQuery = query(alarmsOver, "timeline-alarms");
+export const commandsOverQuery = query(commandsOver, "timeline-commands");
+export const eventsOverQuery = query(eventsOver, "timeline-events");
+export const logsOverQuery = query(logsOver, "timeline-logs");
+export const propertiesOverQuery = query(propertiesOver, "timeline-properties");

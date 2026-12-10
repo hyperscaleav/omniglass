@@ -1,12 +1,14 @@
-import { For, Show, type JSX } from "solid-js";
-import { A } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+
+import { useRead } from "../lib/read";
 import Eyebrow from "./Eyebrow";
 import NotificationStatusPill from "./NotificationStatusPill";
-import { RECENT_SHOWN, listRecentNotifications, ofRule, recentNotificationsKey } from "../lib/action_rules";
+import { RECENT_SHOWN, ofRule, recentNotificationsQuery } from "../lib/action_rules";
 import { PILL_NEUTRAL, TRANSITION_PILL } from "../lib/subscriptions";
 import { describeError, fmtTime, rel } from "../lib/format";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // RecentNotifications is a blade's view of what an action rule or a target has
 // sent lately (#1346): each message's component, the edge it is about, where
@@ -22,11 +24,7 @@ import Tooltip from "./ui/Tooltip";
 const POLL_MS = 10_000;
 
 export default function RecentNotifications(p: { rule?: string; target?: string; hint: string }): JSX.Element {
-  const q = useQuery(() => ({
-    queryKey: recentNotificationsKey({ target: p.target }),
-    queryFn: () => listRecentNotifications({ target: p.target }),
-    refetchInterval: POLL_MS,
-  }));
+  const q = useRead(recentNotificationsQuery, () => [{ target: p.target }] as const, { refetchInterval: POLL_MS });
   const rows = () => {
     const ns = q.data ?? [];
     return p.rule ? ofRule(ns, p.rule) : ns.slice(0, RECENT_SHOWN);
@@ -42,7 +40,7 @@ export default function RecentNotifications(p: { rule?: string; target?: string;
                 {(n) => (
                   <li class="flex flex-col gap-1 px-3 py-2 text-sm" data-testid="recent-notification" data-status={n.status}>
                     <span class="flex min-w-0 items-center gap-2">
-                      <A href={`/components/${n.component_id}`} class="truncate font-medium hover:underline">{n.component}</A>
+                      <a href={withBase(`/components/${n.component_id}`)} class="truncate font-medium hover:underline">{n.component}</a>
                       <span class={TRANSITION_PILL[n.transition] ?? PILL_NEUTRAL}>{n.transition}</span>
                       <span class="ml-auto flex flex-none items-center gap-2">
                         <NotificationStatusPill status={n.status} reason={n.last_error} />
@@ -61,8 +59,7 @@ export default function RecentNotifications(p: { rule?: string; target?: string;
                     </span>
                     <Show when={n.last_error}>
                       <Tooltip as="span" tabIndex={0}
-                        class="line-clamp-2 text-[11px] [overflow-wrap:anywhere]"
-                        classList={{ "text-error": n.status === "failed", "text-faint": n.status !== "failed" }}
+                        class={["line-clamp-2 text-[11px] [overflow-wrap:anywhere]", { "text-error": n.status === "failed", "text-faint": n.status !== "failed" }]}
                         content={n.last_error}
                         data-testid="recent-notification-error"
                       >

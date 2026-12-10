@@ -1,12 +1,13 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { useRead } from "../lib/read";
 import Popover from "./ui/Popover";
 import { Zap } from "./icons";
 import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { pushToast } from "../lib/toast";
 import { FAULT_GROUPS, FAULT_GROUP_LABEL, applyFaultSteps, faultActions, type FaultAction, type HeldFault } from "../lib/simfaults";
-import { componentSimKey, getComponentSim, toImpairment, type SimComponent, type SimSurface } from "../lib/simulation";
+import { componentSimQuery, toImpairment, type SimComponent, type SimSurface } from "../lib/simulation";
 import Tooltip from "./ui/Tooltip";
 
 // SimFaultMenu: the named ways to break a simulated device, and Restore (#2462),
@@ -28,20 +29,13 @@ export default function SimFaultMenu(props: {
   // action out as buttons, for the drawer.
   layout?: "button" | "inline";
 }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const [open, setOpen] = createSignal(false);
   const [busy, setBusy] = createSignal<string | null>(null);
   const allowed = () => can(me.data, "simulation", "update");
   const inline = () => props.layout === "inline";
   // Read the surface only when it is wanted and not already held.
-  const read = useQuery(() => ({
-    queryKey: componentSimKey(props.componentId),
-    queryFn: () => getComponentSim(props.componentId),
-    enabled: allowed() && !props.surfaces && (open() || inline()),
-    staleTime: 30_000,
-    retry: false,
-  }));
+  const read = useRead(componentSimQuery, () => allowed() && !props.surfaces && (open() || inline()) && ([props.componentId] as const), { staleTime: 30_000, retry: false });
   const surfaces = () => props.surfaces ?? read.data?.surface ?? [];
   const held = (): HeldFault[] => (props.sim?.faults ?? []).map((f) => ({ path: f.path, value: f.value, default: f.default, since: f.since }));
   const actions = createMemo(() => faultActions(surfaces(), { impairment: toImpairment(props.sim?.impairment), faults: held() }));
@@ -53,7 +47,7 @@ export default function SimFaultMenu(props: {
     setOpen(false);
     setBusy(a.id);
     try {
-      await applyFaultSteps(qc, props.componentId, a.steps);
+      await applyFaultSteps(props.componentId, a.steps);
     } catch (e) {
       pushToast({ tone: "error", title: `${a.label} failed`, body: () => <>{describeError(e)}</> });
     } finally {
@@ -61,18 +55,17 @@ export default function SimFaultMenu(props: {
     }
   }
 
-  const item = (a: FaultAction) => (
+  const item = (a: () => FaultAction) => (
     <Tooltip
       type="button"
-      class={inline() ? "btn btn-quiet btn-sm" : "w-full px-2 py-1.5 text-left text-[12px]"}
-      classList={{ "btn-danger": inline() && a.group === "restore" }}
-      content={a.hint}
+      class={[inline() ? "btn btn-quiet btn-sm" : "w-full px-2 py-1.5 text-left text-[12px]", { "btn-danger": inline() && a().group === "restore" }]}
+      content={a().hint}
       disabled={busy() !== null}
       data-testid="sim-fault-action"
-      data-action={a.id}
-      onClick={() => void run(a)}
+      data-action={a().id}
+      onClick={() => void run(a())}
     >
-      {a.label}
+      {a().label}
     </Tooltip>
   );
 
@@ -85,11 +78,11 @@ export default function SimFaultMenu(props: {
             <Show when={!props.surfaces && read.isPending}>
               <div class="skeleton h-8 w-full" aria-busy="true" />
             </Show>
-            <For each={grouped()}>
+            <For each={grouped()} keyed={(g) => g.group}>
               {(g) => (
-                <div class="flex flex-wrap items-center gap-1.5" data-group={g.group}>
-                  <span class="eyebrow w-24 flex-none">{FAULT_GROUP_LABEL[g.group]}</span>
-                  <For each={g.items}>{item}</For>
+                <div class="flex flex-wrap items-center gap-1.5" data-group={g().group}>
+                  <span class="eyebrow w-24 flex-none">{FAULT_GROUP_LABEL[g().group]}</span>
+                  <For each={g().items} keyed={(a) => a.id}>{item}</For>
                 </div>
               )}
             </For>
@@ -110,12 +103,12 @@ export default function SimFaultMenu(props: {
               <Show when={!props.surfaces && read.isPending}>
                 <div class="skeleton m-1 h-16" aria-busy="true" />
               </Show>
-              <For each={grouped()}>
+              <For each={grouped()} keyed={(g) => g.group}>
                 {(g) => (
                   <>
-                    <p class="menu-title px-2 pb-1 pt-1.5 text-[10.5px]">{FAULT_GROUP_LABEL[g.group]}</p>
+                    <p class="menu-title px-2 pb-1 pt-1.5 text-[10.5px]">{FAULT_GROUP_LABEL[g().group]}</p>
                     <ul class="flex flex-col">
-                      <For each={g.items}>{(a) => <li>{item(a)}</li>}</For>
+                      <For each={g().items} keyed={(a) => a.id}>{(a) => <li>{item(a)}</li>}</For>
                     </ul>
                   </>
                 )}

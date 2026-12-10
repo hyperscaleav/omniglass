@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Router, Route, useLocation } from "@solidjs/router";
-import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/solid-query";
+import { cleanup, fireEvent, screen, waitFor, within, renderRoutes } from "../testing/render";
+import { query, useLocation } from "@solidjs/router";
 import Systems from "./Systems";
 import { withTopBar } from "../lib/testheader";
 import { type FleetView } from "../lib/fleet";
@@ -16,6 +15,11 @@ import { pageHeader } from "../lib/handover";
 import { serve, reply, type Req, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
+import { revalidated } from "../lib/read";
+import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // The system zoom's chrome (#636): one card per slot with the server's own
 // arithmetic, choices grouped with the active alternate marked and the losing
@@ -185,28 +189,19 @@ function world(r: Reads = {}): Table {
 
 async function mount(path = `/web/systems/${SYS}`, healthOverride: FleetHealth = health, metrics: unknown[] = [], standards: unknown[] = [], meOverride: Me = me, membersOverride?: unknown[], over: Table = {}) {
   const server = serve(world({ health: healthOverride, metrics, standards, me: meOverride, members: membersOverride, over }));
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
   const Page = withTopBar(Systems);
-  const r = render(() => (
-
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/systems/:id" component={() => <SignedIn><Page /></SignedIn>} />
-        <Route path="/locations/:id" component={() => <div data-testid="location-page" />} />
-        <Route path="/explore" component={() => <div data-testid="fleet-page" />} />
-        <Route
-          path="/components/:id"
-          component={() => {
+  const r = renderRoutes([
+    { path: "/systems/:id", component: () => <SignedIn><Page /></SignedIn> },
+    { path: "/locations/:id", component: () => <div data-testid="location-page" /> },
+    { path: "/explore", component: () => <div data-testid="fleet-page" /> },
+    { path: "/components/:id", component: () => {
             const loc = useLocation();
             return <div data-testid="component-page">{loc.pathname + loc.search}</div>;
-          }}
-        />
-      </Router>
-    </QueryClientProvider>
-  ));
+          } },
+  ], { base: "/web" });
   await server.settle();
-  return Object.assign(r, { qc, server });
+  return Object.assign(r, { server });
 }
 
 // The members read the fleet view's dots stand for: one row per member, each
@@ -220,6 +215,9 @@ function memberRowsOf(v: FleetView, systemId: string, healths: Record<string, st
 }
 
 afterEach(cleanup);
+
+// The clock stands still (#3499), so every age and range below is exact.
+freezeClock();
 
 describe("the system zoom", () => {
   // #790 reshaped the body to components-first; the behaviors the retired
@@ -353,11 +351,12 @@ describe("the system zoom", () => {
     });
 
     it("refreshes the strip: acknowledging invalidates the system health read", async () => {
-      const { qc, server } = await mount(undefined, health, [], [], responder, undefined, { "POST /components/{name}/alarms/{id}:acknowledge": { id: "al-1", acknowledged: true } });
-      const spy = vi.spyOn(qc, "invalidateQueries");
+      const { server } = await mount(undefined, health, [], [], responder, undefined, { "POST /components/{name}/alarms/{id}:acknowledge": { id: "al-1", acknowledged: true } });
+      const healthReads = () => server.calls.filter((c) => c.method === "GET" && c.path === `/systems/${uuidFor("szp-sys")}/health`).length;
+      const before = healthReads();
       fireEvent.click(within(screen.getByTestId("alarm-strip")).getByRole("button", { name: "Acknowledge" }));
       await waitFor(() => expect(server.calls.some((c) => c.method === "POST" && c.path.endsWith("/alarms/al-1:acknowledge"))).toBe(true));
-      await waitFor(() => expect(spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey))).toContain(JSON.stringify(["system-health"])));
+      await waitFor(() => expect(healthReads()).toBeGreaterThan(before));
     });
   });
 
@@ -549,7 +548,8 @@ describe("the map tab (#791)", () => {
       ...health,
       transitions: [...(health.transitions ?? []), { ts: "2026-08-16T09:00:00Z", health: "degraded" }],
     });
-    await r.server.reload(r.qc);
+    await revalidated();
+    await r.server.settle();
     expect(screen.getByTestId("mapmarker-room-mic-1")).toBe(before);
   });
 
@@ -568,7 +568,8 @@ describe("the map tab (#791)", () => {
     r.server.set("/component-types", { component_types: [{ id: uuidFor("szp-t-bar"), name: "video-bar", label: "Video Bar", official: true, forked: false, resolved_icon: "video", default_tags: [] }] });
     r.server.set("/products", { products: [{ id: uuidFor("szp-p-bar"), name: "bar-pro", label: "Bar Pro", kind: "device", component_type: "video-bar", component_type_id: uuidFor("szp-t-bar") }] });
     r.server.set("/components", { components: [{ id: uuidFor("szp-c-bar"), name: "videobar-1", label: "Video Bar 1", product: "bar-pro" }] });
-    await r.server.reload(r.qc);
+    await revalidated();
+    await r.server.settle();
     const marker = screen.getByTestId("mapmarker-room-mic-1");
     await waitFor(() => expect(marker.querySelector("[data-maplabel]")?.textContent).toBe("Video Bar 1"));
     const row = screen.getByTestId(`member-${uuidFor("szp-c-bar")}`);
@@ -659,6 +660,8 @@ describe("Overview's Uptime (#795, #3097)", () => {
     expect(figure().textContent).toBe("100%");
     expect(figure().className).toContain("text-healthy");
     r.unmount();
+    // Each mount had its own cache before; the router keeps one, and the second mount reads other data.
+    query.clear();
     await mount();
     expect(figure().className).toContain("text-error");
     expect(figure().className).not.toContain("text-healthy");
@@ -717,7 +720,7 @@ describe("Overview's Uptime (#795, #3097)", () => {
 // charts (#3097), and the picker on the rail still owns them.
 describe("the range picker on the system page (#2304)", () => {
   it("a custom range link opened without view:read reads the default and says so", async () => {
-    const to = Date.now() - 3600_000;
+    const to = FROZEN_NOW - 3600_000;
     await mount(`/web/systems/${uuidFor("szp-sys")}?from=${new Date(to - 7200_000).toISOString()}&to=${new Date(to).toISOString()}`, health, [], [], { ...me, permissions: ["system:read"] });
     expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 24 hours");
     expect(screen.getByTestId("range-denied").textContent).toMatch(/view:read/);
@@ -761,7 +764,8 @@ describe("the location is context, the system the subject (#872)", () => {
   it("says a system named for its room once", async () => {
     const r = await mount();
     r.server.set("/views/fleet", { ...view, systems: (view.systems ?? []).map((s) => (s.id === uuidFor("szp-sys") ? { ...s, label: "Boardroom A" } : s)) });
-    await r.server.reload(r.qc);
+    await revalidated();
+    await r.server.settle();
     await waitFor(() => expect(within(screen.getByTestId("header-line-1")).getByRole("heading", { level: 1 }).textContent).toBe("Boardroom A"));
   });
 
@@ -859,7 +863,7 @@ describe("the configure tab (#800)", () => {
     expect(screen.queryByRole("tab", { name: "Configure" })).toBeNull();
     fireEvent.click(within(rail).getByRole("tab", { name: "Details" }));
     const face = await screen.findByTestId("configure-face");
-    expect(face.textContent).toContain("Classification");
+    await waitFor(() => expect(face.textContent).toContain("Classification"));
     expect(within(rail).queryByRole("button", { name: "Edit" })).toBeNull();
     expect(within(rail).queryByRole("button", { name: "More actions" })).toBeNull();
   });
@@ -1049,7 +1053,7 @@ describe("the system view refreshes (#940)", () => {
   } as unknown as FleetHealth;
   // A high alarm opened on the mic: it no longer occupies its slot, and the
   // slot's impact takes the system to degraded.
-  const raisedAt = () => new Date().toISOString();
+  const raisedAt = () => ago(0);
   const moved = () => ({
     ...calm,
     health: "degraded",
@@ -1065,7 +1069,8 @@ describe("the system view refreshes (#940)", () => {
   const calmMembers = () => memberRowsOf(view, uuidFor("szp-sys"), { "mic-1": "healthy" });
 
   it("follows its topic, so a member's alarm moves the health and Why without a reload or a poll, one request per read", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(FROZEN_NOW);
     let alarmed = false;
     const { server } = await mount(undefined, calm, [], [], me, calmMembers(), {
       "/views:watch": watchResponse,
@@ -1150,7 +1155,7 @@ describe("the system view refreshes (#940)", () => {
 
   it("holds what still polls while the tab is hidden", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
-    focusManager.setFocused(false);
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     try {
       const { server } = await mount(undefined, calm, [], [], me, calmMembers(), { "/views:watch": watchResponse });
       const reads = () => server.calls.filter((c) => c.path !== "/views:watch").length;
@@ -1160,7 +1165,7 @@ describe("the system view refreshes (#940)", () => {
       await vi.advanceTimersByTimeAsync(20_000);
       expect(reads()).toBe(atMount);
     } finally {
-      focusManager.setFocused(undefined);
+      hidden.mockRestore();
     }
   });
 
@@ -1168,7 +1173,8 @@ describe("the system view refreshes (#940)", () => {
   // the ages on the card move with a clock of their own.
   it("ages the since-line with the clock when the polled report stays the same", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
-    const t0 = new Date().toISOString();
+    vi.setSystemTime(FROZEN_NOW);
+    const t0 = ago(0);
     const still = { ...calm, transitions: [{ ts: t0, health: "healthy" }] } as unknown as FleetHealth;
     // The same report answers every read: only a clock can move the line.
     await mount(undefined, still, [], [], me, calmMembers());
@@ -1192,15 +1198,10 @@ describe("the lab's system page load", () => {
       "/auth/me": { username: "admin", permissions: ["*:*"], fleet_permissions: ["*:*"] },
       "/views:watch": idleWatch,
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     window.history.pushState({}, "", `/web/systems/${id}`);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router base="/web">
-          <Route path="/systems/:id" component={Systems} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    renderRoutes([
+    { path: "/systems/:id", component: Systems },
+  ], { base: "/web" });
     await waitFor(() => expect(open.calls.some((c) => c.path === `/systems/${id}/slots`)).toBe(true));
     await open.settle();
     // The page's live stream is its one held connection, not a read the lab's load times.

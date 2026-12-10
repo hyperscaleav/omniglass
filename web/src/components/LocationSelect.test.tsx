@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { createSignal } from "solid-js";
 import { render, screen, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import LocationSelect from "./LocationSelect";
 import { type Location } from "../lib/locations";
 import { type LocationType } from "../lib/location_types";
@@ -9,6 +8,7 @@ import { uuidFor } from "../lib/testids";
 import { type Me } from "../lib/auth";
 import { serve } from "../testing/server";
 import { openTree, pickTree, treeOptions } from "./TreeSelect.testkit";
+import { revalidated } from "../lib/read";
 
 const types = [
   { name: "campus", allowed_parent_types: [] },
@@ -23,16 +23,15 @@ const locs = [
 
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
 
-async function mount(ui: () => import("solid-js").JSX.Element, seed = true, me: Me = owner) {
+async function mount(ui: () => import("@solidjs/web").JSX.Element, seed = true, me: Me = owner) {
   const server = serve({
     "/auth/me": me,
     "/locations": { locations: seed ? locs : [] },
     "/location-types": { location_types: seed ? types : [] },
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  render(() => <QueryClientProvider client={qc}>{ui()}</QueryClientProvider>);
+  render(ui);
   await server.settle();
-  return { qc, server };
+  return { server };
 }
 const trigger = () => screen.getByRole("button") as HTMLElement;
 
@@ -57,11 +56,12 @@ describe("LocationSelect", () => {
   });
 
   it("shows a selection made before the locations land, with its ancestor path", async () => {
-    const { qc, server } = await mount(() => <LocationSelect value="hq" onChange={() => {}} addressOf={(l) => l.name} rootLabel="(unplaced)" />, false);
+    const { server } = await mount(() => <LocationSelect value="hq" onChange={() => {}} addressOf={(l) => l.name} rootLabel="(unplaced)" />, false);
     expect(trigger().textContent).toBe("(unplaced)");
     server.set("/location-types", { location_types: types });
     server.set("/locations", { locations: locs });
-    await server.reload(qc);
+    await revalidated();
+    await server.settle();
     await waitFor(() => expect(trigger().textContent).toBe("HQ"));
   });
 

@@ -1,4 +1,5 @@
-import { type Context, type JSX, createContext, createSignal, useContext } from "solid-js";
+import { type Context, createContext, createSignal, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { describeError } from "./format";
 
 // The blade stack's shared state and cross-entity refs. A stack entry is a
@@ -43,7 +44,7 @@ export type BladeController = {
 const key = (r: BladeRef) => `${r.kind}:${r.id}`;
 
 export function createBladeController(): BladeController {
-  const [stack, setStack] = createSignal<BladeRef[]>([]);
+  const [stack, setStack] = createSignal<BladeRef[]>([], { ownedWrite: true });
   const guards = new Map<string, { confirmLeave: () => true | Promise<boolean> }>();
   // May these blades be dropped? Each one's guard is asked, top first; a clean
   // guard answers at once, a dirty one in the one confirm dialog (#2463). Only
@@ -90,10 +91,10 @@ export function createBladeController(): BladeController {
   return { stack, push, pop, close, filter, isTop, guard };
 }
 
-export const BladesContext: Context<BladeController | undefined> = createContext<BladeController>();
+export const BladesContext: Context<BladeController | null> = createContext<BladeController | null>(null);
 
 export function useBlades(): BladeController {
-  const c = useContext(BladesContext);
+  const c = useContext(BladesContext) ?? undefined;
   if (!c) throw new Error("useBlades called outside a BladesContext provider");
   return c;
 }
@@ -208,10 +209,11 @@ export type BladeEdit = {
 };
 
 export function createEditSlot(): BladeEdit {
-  const [editing, setEditing] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
-  const [saveError, setSaveError] = createSignal<string | null>(null);
-  const [bound, setBound] = createSignal(false);
+  const [editing, setEditing] = createSignal(false, { ownedWrite: true });
+  const [saving, setSaving] = createSignal(false, { ownedWrite: true });
+  const [saveError, setSaveError] = createSignal<string | null>(null, { ownedWrite: true });
+  // bind runs in a body's setup, an owned scope, so the write is owned.
+  const [bound, setBound] = createSignal(false, { ownedWrite: true });
   let handler: { save: () => Promise<void>; cancel: () => void } = { save: async () => {}, cancel: () => {} };
   let editablePred: () => boolean = () => false;
   let validPred: () => boolean = () => true;
@@ -283,10 +285,10 @@ export function createEditSlot(): BladeEdit {
   };
 }
 
-export const BladeEditContext: Context<BladeEdit | undefined> = createContext<BladeEdit>();
+export const BladeEditContext: Context<BladeEdit | null> = createContext<BladeEdit | null>(null);
 
 export function useBladeEdit(): BladeEdit {
-  const e = useContext(BladeEditContext);
+  const e = useContext(BladeEditContext) ?? undefined;
   if (!e) throw new Error("useBladeEdit called outside a BladeEditContext provider");
   return e;
 }

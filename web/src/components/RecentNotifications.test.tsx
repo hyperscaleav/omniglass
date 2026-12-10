@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Route, Router } from "@solidjs/router";
 import RecentNotifications from "./RecentNotifications";
 import { type Notification } from "../lib/action_rules";
 import { PILL_NEUTRAL } from "../lib/subscriptions";
@@ -22,15 +20,7 @@ const base: Notification = {
 
 async function mount(rows: Notification[]) {
   const server = serve({ "/notifications": { notifications: rows } });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  window.history.pushState({}, "", "/x");
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/x" component={() => <RecentNotifications target="ops-chat" hint="h" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  render(() => <RecentNotifications target="ops-chat" hint="h" />);
   await server.settle();
 }
 

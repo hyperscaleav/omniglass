@@ -1,4 +1,5 @@
-import { type Accessor, type JSX, For, Show, createEffect, createMemo, createSignal, untrack } from "solid-js";
+import { type Accessor, For, Show, createEffect, createMemo, createSignal, createTrackedEffect, untrack } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import ListShell from "./ListShell";
 import Drawer from "./Drawer";
 import BladeStack from "./BladeStack";
@@ -124,10 +125,15 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   // The row object a click or create just handed over, so a drawer opens before
   // the refetch that will list it (a freshly created row) lands.
   const [handed, setHanded] = createSignal<{ id: string; row: T } | null>(null);
-  createEffect(() => {
-    const h = handed();
-    if (h && rowOf(h.id)) setHanded(null);
-  });
+  createEffect(
+    () => {
+      const h = handed();
+      return !!h && !!rowOf(h.id);
+    },
+    (listed) => {
+      if (listed) setHanded(null);
+    },
+  );
   const exists = (id: string): boolean | undefined => {
     if (rowOf(id) || handed()?.id === id) return true;
     return cfg.loading?.() ? undefined : false;
@@ -165,7 +171,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   // Programmatic deep link (openId): opens the row once it is loaded. Guarded by the
   // last-opened id so closing the drawer does not immediately re-open it.
   const [openedId, setOpenedId] = createSignal<string | undefined>();
-  createEffect(() => {
+  createTrackedEffect(() => {
     const id = cfg.openId?.();
     if (!id || id === openedId() || !cfg.rowId) return;
     const row = rowOf(id);
@@ -202,7 +208,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   );
 
   return (
-    <BladesContext.Provider value={blades}>
+    <BladesContext value={blades}>
       <ListShell
         filterKeys={resolveFilterKeys(cfg.filterKeys)}
         rows={cfg.rows()}
@@ -225,13 +231,12 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
           return (
             <>
               <div
-                class="overflow-x-auto"
-                classList={{
+                class={["overflow-x-auto", {
                   // Fill mode: this region absorbs the card's surplus height and
                   // scrolls; the headers stick to its top (bg matches the card so
                   // rows pass beneath them cleanly).
                   "min-h-0 flex-1 overflow-y-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-base-200": cfg.fill,
-                }}
+                }]}
               >
                 <FlatTable
                   columns={cfg.columns}
@@ -324,6 +329,6 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
       <Show when={cfg.blades}>
         <BladeStack controller={blades} registry={cfg.blades!.registry} />
       </Show>
-    </BladesContext.Provider>
+    </BladesContext>
   );
 }

@@ -1,5 +1,6 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { useRead, revalidated } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import BladeField from "../components/BladeField";
@@ -15,14 +16,13 @@ import { createIdentity, entityLabel } from "../lib/entities";
 import {
   type NotificationPreview,
   type NotificationTypeRow,
-  NOTIFICATION_TYPES_KEY,
+  notificationTypesQuery,
   createNotificationType,
   deleteNotificationType,
-  listNotificationTypes,
   previewNotificationType,
   updateNotificationType,
 } from "../lib/notification_types";
-import { COMPONENTS_KEY, listComponents, type Component } from "../lib/components";
+import { componentsQuery, type Component } from "../lib/components";
 import { useMe, can } from "../lib/auth";
 import { catalogLock } from "../lib/catalog";
 import type { CatalogNameRef } from "../lib/catalog_key";
@@ -64,7 +64,7 @@ const columns: FlatColumn<NotificationTypeRow>[] = [
 
 export default function Notifications(): JSX.Element {
   const me = useMe();
-  const types = useQuery(() => ({ queryKey: NOTIFICATION_TYPES_KEY, queryFn: listNotificationTypes }));
+  const types = useRead(notificationTypesQuery);
   const rows = () => (types.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const canCreate = () => can(me.data, "notification_type", "create");
 
@@ -101,7 +101,7 @@ export const notificationTypeBlade: BladeDef = {
 };
 
 function useNotificationTypeRow(name: string): () => NotificationTypeRow | undefined {
-  const types = useQuery(() => ({ queryKey: NOTIFICATION_TYPES_KEY, queryFn: listNotificationTypes }));
+  const types = useRead(notificationTypesQuery);
   return () => findCatalogRow(types.data, name);
 }
 
@@ -111,7 +111,6 @@ function NotificationTypeBladeTitle(p: { name: string }): JSX.Element {
 }
 
 function NotificationTypeBladeBody(p: { name: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -139,7 +138,7 @@ function NotificationTypeBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteNotificationType(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: NOTIFICATION_TYPES_KEY });
+      await revalidated(notificationTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -151,7 +150,7 @@ function NotificationTypeBladeBody(p: { name: string }): JSX.Element {
     setErr(null);
     try {
       await updateNotificationType(r, { label: label(), description: description(), subject: subject(), text: text() });
-      await qc.invalidateQueries({ queryKey: NOTIFICATION_TYPES_KEY });
+      await revalidated(notificationTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e;
@@ -209,7 +208,7 @@ export function componentOption(c: Pick<Component, "name" | "label">): string {
 // It is the surface that teaches what a rule sees: the rendered message
 // beside every fact the rules could have read.
 export function PreviewPanel(p: { type: CatalogNameRef; drafts: () => { subject?: string; text?: string } }): JSX.Element {
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
+  const components = useRead(componentsQuery);
   const options = createMemo(() => [...(components.data ?? [])].sort((a, b) => entityLabel(a).localeCompare(entityLabel(b))) as Component[]);
   const [component, setComponent] = createSignal("");
   const [transition, setTransition] = createSignal<"" | "raised" | "cleared">("");
@@ -245,7 +244,7 @@ export function PreviewPanel(p: { type: CatalogNameRef; drafts: () => { subject?
         <FieldRow label="Component">
           <select ref={bindSelectValue(component, options)} class="select select-bordered select-sm w-full" onChange={(e) => setComponent(e.currentTarget.value)}>
             <option value="">Choose a component</option>
-            <For each={options()}>{(c) => <option value={c.id}>{componentOption(c)}</option>}</For>
+            <For each={options()} keyed={(c) => c.id}>{(c) => <option value={c().id}>{componentOption(c())}</option>}</For>
           </select>
         </FieldRow>
         <FieldRow label="Transition" info={NOTIFICATION_HINTS.transition}>
@@ -295,7 +294,6 @@ export function PreviewPanel(p: { type: CatalogNameRef; drafts: () => { subject?
 // from the official raised message's shape, so an author edits a working
 // rule rather than facing two empty boxes.
 export function CreateNotificationTypeForm(p: { onCreated: (r: NotificationTypeRow) => void }): JSX.Element {
-  const qc = useQueryClient();
   const identity = createIdentity();
   const { display, name } = identity;
   const [description, setDescription] = createSignal("");
@@ -323,7 +321,7 @@ export function CreateNotificationTypeForm(p: { onCreated: (r: NotificationTypeR
         subject: subject(),
         text: text(),
       });
-      await qc.invalidateQueries({ queryKey: NOTIFICATION_TYPES_KEY });
+      await revalidated(notificationTypesQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

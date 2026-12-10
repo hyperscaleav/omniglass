@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ReconciliationPanel from "./ReconciliationPanel";
 import type { ValueOriginBody } from "../api/api.gen";
 import { type EffectiveProperty, type PropertyOwnerKind } from "../lib/owner_properties";
@@ -40,13 +39,8 @@ const seed: EffectiveProperty[] = [
 
 async function mount(rows: EffectiveProperty[] = seed, kind: PropertyOwnerKind = "component", name = "disp-1") {
   const server = serve({ [`/${kind}s/{name}/properties`]: { properties: rows } });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const owner = kind === "system" ? { system: name } : { component: name };
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <ReconciliationPanel {...owner} />
-    </QueryClientProvider>
-  ));
+  const r = render(() => <ReconciliationPanel {...owner} />);
   await server.settle();
   return r;
 }

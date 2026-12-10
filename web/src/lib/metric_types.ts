@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { CatalogNameRef } from "./catalog_key";
+import { query } from "@solidjs/router";
 
 // The Metrics catalog data layer: thin typed wrappers over the /metric-types
 // surface, the numeric lane of the signal catalog and the twin of
@@ -31,7 +32,7 @@ export type MetricRow = {
   writer_class?: string;
 };
 
-export const METRICS_KEY = ["metric_types"] as const;
+export const metricTypesQuery = query(listMetricTypes, "metric_types");
 
 export async function listMetricTypes(): Promise<MetricRow[]> {
   const { data, error } = await api.GET("/metric-types");

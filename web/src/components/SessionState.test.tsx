@@ -1,23 +1,26 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../testing/render";
 import { createSignal } from "solid-js";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SessionPill, { SESSION_LOOK } from "./SessionPill";
 import ReachLadder from "./ReachLadder";
 import SessionNotice from "./SessionNotice";
 import { type Me } from "../lib/auth";
-import { REACHABILITY_KEY, STALENESS_WINDOW_MS, type ReachEndpoint } from "../lib/reachability";
+import { reachabilityQuery, STALENESS_WINDOW_MS, type ReachEndpoint } from "../lib/reachability";
+import { markRetryPending } from "../lib/session";
+import { useRead } from "../lib/read";
 import { uuidFor } from "../lib/testids";
 import { isOff, tipOf } from "../test-tip";
 import { reply, serve } from "../testing/server";
+import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
 
 // The held session's surfaces (#1059): the pill (state, glyph, hue, age),
 // the ladder (the layered gate, taught one rung at a time), and the notice
 // (the reason, Retry gated on endpoint:retry, the path to fix the endpoint).
 // The fake server answers the reads and the retry.
 
-const now = Date.now();
-const ago = (ms: number) => new Date(now - ms).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const now = FROZEN_NOW;
 const compId = uuidFor("comp-panel");
 const epId = uuidFor("ep-telnet");
 
@@ -53,7 +56,13 @@ function api(me: Me, iface: ReachEndpoint, retry: unknown = retried) {
   });
 }
 
-const client = () => new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+// The component page reads the reachability the notice sits on; a retry must
+// make it read again.
+const Reachability = () => {
+  useRead(reachabilityQuery, () => [compId] as const);
+  return null;
+};
+const reachReads = (server: ReturnType<typeof serve>) => server.callsTo("GET", `/components/${compId}/reachability`).length;
 
 describe("SessionPill", () => {
   it("reads each state with its own word and glyph, rejected apart from down", () => {
@@ -70,7 +79,7 @@ describe("SessionPill", () => {
 
   it("carries its age: when the state last changed", () => {
     const { getByTestId } = render(() => <SessionPill iface={rejected()} now={now} />);
-    expect(getByTestId("session-age").textContent).toMatch(/30s/);
+    expect(getByTestId("session-age").textContent).toBe("30s ago");
   });
 
   it("goes grey and says what it last read once nothing has arrived for the window", async () => {
@@ -127,24 +136,28 @@ describe("ReachLadder", () => {
 
 async function mountNotice(iface: ReachEndpoint, me: Me = operator, onFix?: () => void, retry?: unknown) {
   const server = api(me, iface, retry);
-  const qc = client();
-  const invalidate = vi.spyOn(qc, "invalidateQueries");
   const utils = render(() => (
-    <QueryClientProvider client={qc}>
+    <>
+      <Reachability />
       <SessionNotice iface={iface} component={compId} now={now} onFix={onFix} fixLabel="Edit credential" />
-    </QueryClientProvider>
+    </>
   ));
   await server.settle();
-  return { ...utils, invalidate, server };
+  return { ...utils, server };
 }
 
 const retries = (server: ReturnType<typeof serve>) => server.callsTo("POST", `/endpoints/${epId}:retry`);
 
 describe("SessionNotice", () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    // A retry in hand is kept past a test; none is in hand at the start of one.
+    markRetryPending(epId, { ts: "none", at: 0 });
+  });
 
   it("says why a rejected session was refused and retries it through :retry", async () => {
-    const { getByTestId, getByRole, invalidate, server } = await mountNotice(rejected());
+    const { getByTestId, getByRole, server } = await mountNotice(rejected());
+    expect(reachReads(server)).toBe(1);
     expect(getByTestId("session-reason").textContent).toBe("auth: auth rejected");
     const retry = getByRole("button", { name: /retry/i }) as HTMLButtonElement;
     expect(isOff(retry)).toBe(false);
@@ -152,7 +165,7 @@ describe("SessionNotice", () => {
     await waitFor(() => expect(retries(server)).toHaveLength(1));
     expect(server.calls.filter((c) => c.method !== "GET")).toHaveLength(1);
     // The pill updates through the polled read: the retry invalidates it.
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: [...REACHABILITY_KEY(compId)] }));
+    await waitFor(() => expect(reachReads(server)).toBe(2));
     // Until the session moves, the button says the retry is in hand.
     await waitFor(() => expect(isOff(getByRole("button", { name: /retry/i }))).toBe(true));
   });
@@ -173,12 +186,11 @@ describe("SessionNotice", () => {
   // from one is in hand for both, so the other cannot stack a second redial.
   it("holds a retry for every notice of the same endpoint", async () => {
     const server = api(operator, rejected());
-    const qc = client();
     render(() => (
-      <QueryClientProvider client={qc}>
+      <>
         <SessionNotice iface={rejected()} component={compId} now={now} />
         <SessionNotice iface={rejected()} component={compId} now={now} />
-      </QueryClientProvider>
+      </>
     ));
     await server.settle();
     const [first, second] = screen.getAllByRole("button", { name: /retry/i }) as HTMLButtonElement[];
@@ -216,7 +228,11 @@ describe("SessionNotice", () => {
 // and its refusal reads the same as a rejected session's: the same notice, the
 // gate's reason, Retry behind endpoint:retry, and the fix path.
 describe("SessionNotice for a probe's gate, no session held", () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    // A retry in hand is kept past a test; none is in hand at the start of one.
+    markRetryPending(epId, { ts: "none", at: 0 });
+  });
 
   const probeGated = (transport: string, rung: "responsive" | "authenticated", cls: string, reason?: string, over: Partial<ReachEndpoint> = {}): ReachEndpoint => ({
     id: epId,
@@ -240,7 +256,7 @@ describe("SessionNotice for a probe's gate, no session held", () => {
     ["ssh", "authenticated", "auth", "auth: the component refused the probe's credential"],
   ] as const)("says why a %s probe was refused and retries it through :retry", async (transport, rung, cls, reason) => {
     const onFix = vi.fn();
-    const { getByTestId, getByRole, invalidate, server } = await mountNotice(probeGated(transport, rung, cls, reason), operator, onFix, { id: epId, name: transport, transport });
+    const { getByTestId, getByRole, server } = await mountNotice(probeGated(transport, rung, cls, reason), operator, onFix, { id: epId, name: transport, transport });
     expect(getByTestId("session-notice").dataset.state).toBe("rejected");
     expect(getByTestId("session-reason").textContent).toBe(reason);
     fireEvent.click(getByRole("button", { name: "Edit credential" }));
@@ -250,7 +266,7 @@ describe("SessionNotice for a probe's gate, no session held", () => {
     fireEvent.click(retry);
     await waitFor(() => expect(retries(server)).toHaveLength(1));
     expect(server.calls.filter((c) => c.method !== "GET")).toHaveLength(1);
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: [...REACHABILITY_KEY(compId)] }));
+    await waitFor(() => expect(reachReads(server)).toBe(2));
     // Until the gate moves, the button says the retry is in hand.
     await waitFor(() => expect(isOff(getByRole("button", { name: /retry/i }))).toBe(true));
   });
@@ -277,18 +293,18 @@ describe("SessionNotice for a probe's gate, no session held", () => {
   it("offers Retry again as soon as the refusal is met again", async () => {
     const gated = probeGated("snmp", "authenticated", "auth", "auth: the agent answered authorizationError for the community");
     const server = api(operator, gated, { id: epId, name: "snmp", transport: "snmp" });
-    const qc = client();
-    const invalidate = vi.spyOn(qc, "invalidateQueries");
     const [iface, setIface] = createSignal(gated);
     render(() => (
-      <QueryClientProvider client={qc}>
+      <>
+        <Reachability />
         <SessionNotice iface={iface()} component={compId} now={now} />
-      </QueryClientProvider>
+      </>
     ));
     await server.settle();
+    expect(reachReads(server)).toBe(1);
     fireEvent.click(screen.getByRole("button", { name: /retry/i }));
     // The retry landed, and while the gate has not moved it is in hand.
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: [...REACHABILITY_KEY(compId)] }));
+    await waitFor(() => expect(reachReads(server)).toBe(2));
     await new Promise((r) => setTimeout(r, 10));
     expect(isOff(screen.getByRole("button", { name: /retry/i }))).toBe(true);
     setIface(probeGated("snmp", "authenticated", "auth", "auth: the agent answered authorizationError for the community", { rejection: { rung: "authenticated", class: "auth", ts: ago(1_000), reason: "auth: the agent answered authorizationError for the community" } }));

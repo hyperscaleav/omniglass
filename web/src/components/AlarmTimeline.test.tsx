@@ -1,11 +1,11 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import AlarmTimeline from "./AlarmTimeline";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { tipOf } from "../test-tip";
 import { serve } from "../testing/server";
+import { ago, freezeClock } from "../testing/clock";
 
 // An alarm's timeline carries the notifications its transitions queued
 // (#618): each after the edge that caused it, reading how its delivery
@@ -15,7 +15,8 @@ import { serve } from "../testing/server";
 // shared status pill and the action rule that queued it, labelled as such, so
 // a snoozed row never reads as the rule having snoozed anything. Event and
 // audit lines keep their sentences ("snoozed by alice").
-const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
 const notified = uuidFor("notification-sent");
 const failed = uuidFor("notification-failed");
 const queued = uuidFor("notification-queued");
@@ -34,12 +35,7 @@ const entries = () => [
 const timelineRoute = "/components/{name}/alarms/{id}:timeline";
 
 async function mount(me: Me, server: ReturnType<typeof serve>) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <AlarmTimeline component="disp-1" alarmId="a-1" label="Timeline of no video" />
-    </QueryClientProvider>
-  ));
+  const r = render(() => <AlarmTimeline component="disp-1" alarmId="a-1" label="Timeline of no video" />);
   await server.settle();
   return r;
 }

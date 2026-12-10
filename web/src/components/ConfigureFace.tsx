@@ -1,5 +1,5 @@
 import { Show, createSignal, onCleanup } from "solid-js";
-import { Portal } from "solid-js/web";
+import { Portal } from "@solidjs/web";
 import Popover from "./ui/Popover";
 import Button from "./Button";
 import EntityForm, { type EntityKind } from "./EntityForm";

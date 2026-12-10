@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ComponentTypes from "./ComponentTypes";
 import { type ComponentType } from "../lib/component_types";
 import { type Me } from "../lib/auth";
@@ -98,12 +97,7 @@ async function mount(me: Me = admin, routes: Table = {}, list: ComponentType[] |
     "/components": { components: [] },
     ...routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn><ComponentTypes /></SignedIn>
-    </QueryClientProvider>
-  ));
+  const r = render(() => <SignedIn><ComponentTypes /></SignedIn>);
   await server.settle();
   return Object.assign(r, { server });
 }
@@ -217,7 +211,9 @@ describe("ComponentTypes page", () => {
   it("offers the seeded tree, with Root, in the create form's Parent picker", async () => {
     await mount();
     fireEvent.click(screen.getByText("New component type"));
-    const labels = await treeOptions(await screen.findByLabelText("Parent"));
+    const parent = await screen.findByLabelText("Parent");
+    await waitFor(async () => expect(await treeOptions(parent)).toContain("Display"));
+    const labels = await treeOptions(parent);
     expect(labels[0]).toMatch(/root/i);
     expect(labels).toContain("Display");
     expect(labels).toContain("Microphone");
@@ -238,6 +234,7 @@ describe("ComponentTypes page", () => {
     });
     fireEvent.click(screen.getByText("New component type"));
     fireEvent.input(await screen.findByPlaceholderText("Wireless Microphone"), { target: { value: "Boundary Mic" } });
+    await server.settle();
     await pickTree(screen.getByLabelText("Parent"), "Microphone");
     fireEvent.click(screen.getByRole("button", { name: /create component type/i }));
     await waitFor(() => expect(server.callsTo("POST", "/component-types")).toHaveLength(1));
@@ -276,7 +273,7 @@ describe("ComponentTypes page", () => {
     fireEvent.click(screen.getByText("Display"));
     const officialBlade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     expect((within(officialBlade).getByLabelText("Edit") as HTMLButtonElement).disabled).toBe(false);
@@ -285,7 +282,7 @@ describe("ComponentTypes page", () => {
     const customBlade = await waitFor(() => {
       const els = asides();
       const el = els[els.length - 1];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     expect((within(customBlade).getByLabelText("Edit") as HTMLButtonElement).disabled).toBe(false);
@@ -296,7 +293,7 @@ describe("ComponentTypes page", () => {
     fireEvent.click(screen.getByText("Display"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     expect((within(blade).getByLabelText("Edit") as HTMLButtonElement).disabled).toBe(true);
@@ -323,7 +320,7 @@ describe("ComponentTypes page", () => {
     fireEvent.click(screen.getByText("Display"));
     const pristine = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     expect(within(pristine).queryByText("Restore default")).toBeNull();
@@ -336,7 +333,7 @@ describe("ComponentTypes page", () => {
     const forked = await waitFor(() => {
       const els = asides();
       const el = els[els.length - 1];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     expect(within(forked).queryByLabelText("Delete")).toBeNull();
@@ -370,7 +367,7 @@ describe("ComponentTypes page", () => {
     fireEvent.click(screen.getByText("Big Projector"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));
@@ -393,7 +390,7 @@ describe("ComponentTypes page", () => {
     fireEvent.click(screen.getByText("Ceiling Microphone"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));
@@ -425,7 +422,7 @@ describe("ComponentTypes page", () => {
     fireEvent.click(screen.getByText("Display"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));
@@ -448,7 +445,7 @@ describe("ComponentTypes page", () => {
     fireEvent.click(screen.getByText("Ceiling Microphone"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));
@@ -469,7 +466,7 @@ describe("ComponentTypes page", () => {
     fireEvent.click(screen.getByText("Ceiling Microphone"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));
@@ -499,7 +496,7 @@ describe("ComponentTypes page", () => {
     fireEvent.click(screen.getByText("Ceiling Array"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));
@@ -524,7 +521,7 @@ describe("ComponentTypes page", () => {
     fireEvent.click(screen.getByText("Ceiling Array"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));
@@ -549,7 +546,7 @@ describe("ComponentTypes page", () => {
     fireEvent.click(screen.getByText("Ceiling Microphone"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     const stemFact = factOf(blade, "Stem");
@@ -570,7 +567,7 @@ describe("ComponentTypes page", () => {
     fireEvent.click(screen.getByText("Ceiling Array"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     const stemFact = factOf(blade, "Stem");
@@ -592,7 +589,7 @@ describe("ComponentTypes page", () => {
     fireEvent.click(screen.getByText("Display"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));

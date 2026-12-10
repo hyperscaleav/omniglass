@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { cleanup, renderRoutes, screen } from "../testing/render";
 import { RouteGuard } from "./RouteGuard";
 import { type Me } from "../lib/auth";
 import Outposts from "../pages/Outposts";
 import { serve } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 afterEach(() => {
   cleanup();
@@ -17,16 +18,14 @@ const viewer: Me = { user: { id: "v", kind: "person" }, person: { username: "vie
 
 async function at(path: string, me: Me) {
   const server = serve({ "/auth/me": me });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", `/web${path}`);
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/" component={() => <div>home page</div>} />
-        <Route path="*" component={() => <RouteGuard><div>real page</div></RouteGuard>} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = renderRoutes(
+    [
+      { path: "/", component: () => <div>home page</div> },
+      { path: "*", component: () => <RouteGuard><div>real page</div></RouteGuard> },
+    ],
+    { base: "/web" },
+  );
   await server.settle();
   return r;
 }
@@ -57,15 +56,8 @@ describe("RouteGuard", () => {
   describe("Outposts, a fleet-wide page", () => {
     const outposts = async (me: Me) => {
       const server = serve({ "/auth/me": me, "/outposts": { outposts: [] } });
-      const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-      window.history.pushState({}, "", "/web/outposts");
-      render(() => (
-        <QueryClientProvider client={qc}>
-          <Router base="/web">
-            <Route path="/outposts" component={() => <SignedIn><RouteGuard><Outposts /></RouteGuard></SignedIn>} />
-          </Router>
-        </QueryClientProvider>
-      ));
+          window.history.pushState({}, "", "/web/outposts");
+      renderRoutes([{ path: "/outposts", component: () => <SignedIn><RouteGuard><Outposts /></RouteGuard></SignedIn> }], { base: "/web" });
       await server.settle();
       return server;
     };

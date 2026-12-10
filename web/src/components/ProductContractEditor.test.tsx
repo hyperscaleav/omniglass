@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ProductContractEditor from "./ProductContractEditor";
 import { type ClassifierProperty } from "../lib/classifier_properties";
 import { type PropertyRow } from "../lib/properties";
@@ -37,17 +36,14 @@ async function mount(opts: { me?: Me; official?: boolean; lines?: ClassifierProp
     "/auth/me": opts.me ?? owner,
     ...opts.routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const edit = createEditSlot();
   if (opts.editing ?? true) edit.begin();
   const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <BladeEditContext.Provider value={edit}>
-        <SignedIn>
-          <ProductContractEditor namespace="local" productId="tsw-1070" official={opts.official ?? false} />
-        </SignedIn>
-      </BladeEditContext.Provider>
-    </QueryClientProvider>
+    <BladeEditContext value={edit}>
+      <SignedIn>
+        <ProductContractEditor namespace="local" productId="tsw-1070" official={opts.official ?? false} />
+      </SignedIn>
+    </BladeEditContext>
   ));
   await server.settle();
   return Object.assign(r, { server });

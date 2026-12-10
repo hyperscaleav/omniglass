@@ -270,6 +270,8 @@ evaluates it again. Samples of one series that a single landing carried are eval
 streak the one before left, so a port down then up in one batch writes its fire and its clear. A repeated or
 redelivered sample changes nothing, and writes no mark unless a rule on its key reads a window, an age or
 a variable, or holds a streak on the series; a sample older than its series' newest is history and decides nothing.
+A wake that reaches its pass after a newer sample of the series landed is still evaluated, on that newest sample: the
+newer one may carry the same value, and then it wrote no mark of its own (#3476).
 
 **Sustains** hold an edge until it has lasted: `fire_sustain` before firing, `clear_sustain` before
 clearing, both defaulting to `0s` and set independently. A sample pointing at an action starts or continues a

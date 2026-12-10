@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import type { JSX } from "solid-js";
 import { useLogin, useTokenLogin, useLogout, useUpdateProfile, useChangePassword, can, type Me } from "./auth";
 import { getToken, setToken } from "../api/client";
 
@@ -62,16 +60,10 @@ describe("can", () => {
 
 // The auth hooks are the unit under test; fetch is the seam we fake, so these
 // assert the request shape (no stale bearer rides along) and the localStorage
-// side effects without a server. A fresh QueryClient backs each hook so the
-// cache priming has somewhere to land.
+// side effects without a server.
 function jsonResponse(body: unknown, status = 200): Response {
   const payload = body === null ? null : JSON.stringify(body);
   return new Response(payload, { status, headers: { "Content-Type": "application/json" } });
-}
-
-function wrapper(props: { children: JSX.Element }) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return <QueryClientProvider client={qc}>{props.children}</QueryClientProvider>;
 }
 
 const me = { user: { id: "p1", kind: "person" }, permissions: [], grants: [] };
@@ -96,7 +88,7 @@ describe("auth hooks", () => {
       return Promise.resolve(jsonResponse({}, 404));
     });
 
-    const { result } = renderHook(useLogin, { wrapper });
+    const { result } = renderHook(useLogin);
     const res = await result("dev", "dev");
 
     expect(res.ok).toBe(true);
@@ -107,7 +99,7 @@ describe("auth hooks", () => {
 
   it("useLogin reports a 401 as invalid credentials", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ detail: "bad" }, 401));
-    const { result } = renderHook(useLogin, { wrapper });
+    const { result } = renderHook(useLogin);
     const res = await result("dev", "nope");
     expect(res).toMatchObject({ ok: false });
     expect((res as { message: string }).message).toMatch(/invalid/i);
@@ -117,7 +109,7 @@ describe("auth hooks", () => {
   // screen can explain it, rather than the generic "invalid credentials".
   it("useLogin reports a 403 as an explicitly disabled account", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ detail: "account disabled" }, 403));
-    const { result } = renderHook(useLogin, { wrapper });
+    const { result } = renderHook(useLogin);
     const res = await result("dev", "correct-but-disabled");
     expect(res).toMatchObject({ ok: false });
     expect((res as { message: string }).message).toMatch(/disabled/i);
@@ -125,13 +117,13 @@ describe("auth hooks", () => {
 
   it("useTokenLogin stores a valid token and clears a rejected one", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(me, 200));
-    const ok = await renderHook(useTokenLogin, { wrapper }).result("ogp_good_token");
+    const ok = await renderHook(useTokenLogin).result("ogp_good_token");
     expect(ok.ok).toBe(true);
     expect(getToken()).toBe("ogp_good_token");
 
     vi.restoreAllMocks();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({}, 401));
-    const bad = await renderHook(useTokenLogin, { wrapper }).result("ogp_bad_token");
+    const bad = await renderHook(useTokenLogin).result("ogp_bad_token");
     expect(bad.ok).toBe(false);
     expect(getToken()).toBe(""); // a rejected token is not left behind
   });
@@ -145,7 +137,7 @@ describe("auth hooks", () => {
       return Promise.resolve(jsonResponse(null, 204));
     });
 
-    await renderHook(useLogout, { wrapper }).result();
+    await renderHook(useLogout).result();
 
     expect(calls.some((c) => c.url.endsWith("/auth/logout") && c.method === "POST")).toBe(true);
     expect(getToken()).toBe("");
@@ -159,7 +151,7 @@ describe("auth hooks", () => {
       return jsonResponse({ username: "ops", label: "Ops Lead", email: "ops@old.example" }, 200);
     });
 
-    const res = await renderHook(useUpdateProfile, { wrapper }).result({ label: "Ops Lead" });
+    const res = await renderHook(useUpdateProfile).result({ label: "Ops Lead" });
 
     expect(res.ok).toBe(true);
     expect(sent!.url.endsWith("/auth/me")).toBe(true);
@@ -169,26 +161,26 @@ describe("auth hooks", () => {
 
   it("useUpdateProfile reports a server error", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ detail: "boom" }, 500));
-    const res = await renderHook(useUpdateProfile, { wrapper }).result({ label: "x" });
+    const res = await renderHook(useUpdateProfile).result({ label: "x" });
     expect(res).toMatchObject({ ok: false });
   });
 
   it("useChangePassword maps 204, 403, and 422 to clear outcomes", async () => {
     // Success.
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(null, 204));
-    expect((await renderHook(useChangePassword, { wrapper }).result("old", "new-strong-pw")).ok).toBe(true);
+    expect((await renderHook(useChangePassword).result("old", "new-strong-pw")).ok).toBe(true);
 
     // Wrong current password.
     vi.restoreAllMocks();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ detail: "current password is incorrect" }, 403));
-    const wrong = await renderHook(useChangePassword, { wrapper }).result("bad", "new-strong-pw");
+    const wrong = await renderHook(useChangePassword).result("bad", "new-strong-pw");
     expect(wrong).toMatchObject({ ok: false });
     expect((wrong as { message: string }).message).toMatch(/current password/i);
 
     // Too-short new password.
     vi.restoreAllMocks();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ detail: "validation" }, 422));
-    const short = await renderHook(useChangePassword, { wrapper }).result("old", "short");
+    const short = await renderHook(useChangePassword).result("old", "short");
     expect(short).toMatchObject({ ok: false });
     expect((short as { message: string }).message).toMatch(/8 characters/i);
   });

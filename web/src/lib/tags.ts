@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import { query } from "@solidjs/router";
 
 // The tags data layer: thin typed wrappers over the generated client. A tag is a
 // governed key in the tenant-wide vocabulary. This layer covers the key catalog
@@ -21,7 +22,7 @@ export type Tag = {
   allowed_values: string[]; // the value enum; empty means the key is free-text
 };
 
-export const TAGS_KEY = ["tags"] as const;
+export const tagsQuery = query(listTags, "tags");
 
 export type CreateTag = {
   name: string;
@@ -78,11 +79,6 @@ export function appliesToLabel(appliesTo: string[]): string {
 
 export type TagBinding = { key: string; value: string };
 
-// entityTagsKey is the TanStack query key for one entity's direct bindings.
-export function entityTagsKey(kind: EntityKind, name: string) {
-  return ["entity-tags", kind, name] as const;
-}
-
 export async function listEntityTags(kind: EntityKind, name: string): Promise<TagBinding[]> {
   const p = { params: { path: { name } } };
   const r =
@@ -94,6 +90,8 @@ export async function listEntityTags(kind: EntityKind, name: string): Promise<Ta
   return (r.data?.tags ?? []).map((t) => ({ key: t.key, value: t.value })) as TagBinding[];
 }
 
+export const entityTagsQuery = query(listEntityTags, "entity-tags");
+
 export async function setTag(kind: EntityKind, name: string, key: string, value: string): Promise<void> {
   const p = { params: { path: { name } }, body: { key, value } };
   const r =
@@ -104,11 +102,6 @@ export async function setTag(kind: EntityKind, name: string, key: string, value:
   if (r.error) throw r.error;
 }
 
-// tagValuesKey is the TanStack query key for a key's distinct in-use values.
-export function tagValuesKey(name: string) {
-  return ["tag-values", name] as const;
-}
-
 // listTagValues returns the distinct values already bound for a key, for the
 // value-stage autocomplete on a free-text key.
 export async function listTagValues(name: string): Promise<string[]> {
@@ -116,6 +109,8 @@ export async function listTagValues(name: string): Promise<string[]> {
   if (error) throw error;
   return (data?.values ?? []) as string[];
 }
+
+export const tagValuesQuery = query(listTagValues, "tag-values");
 
 export async function removeTag(kind: EntityKind, name: string, key: string): Promise<void> {
   const p = { params: { path: { name } }, body: { key } };

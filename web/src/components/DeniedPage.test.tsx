@@ -1,17 +1,18 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import DeniedPage from "./DeniedPage";
+
+// The console is served under /web in the app; a test has no base, so pin one.
+vi.mock("../lib/base", () => ({
+  BASE: "/web",
+  withBase: (path: string) => (path === "/" ? "/web" : `/web${path}`),
+}));
 
 afterEach(cleanup);
 
 const mount = (el: () => any) => {
   window.history.pushState({}, "", "/web/x");
-  return render(() => (
-    <Router base="/web">
-      <Route path="*" component={el} />
-    </Router>
-  ));
+  return render(el, { base: "/web" });
 };
 
 // The denied face (#2442): a whole page the person may not read says so, names the

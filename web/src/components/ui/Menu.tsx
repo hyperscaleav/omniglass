@@ -1,4 +1,5 @@
-import { For, Show, createSignal, type JSX } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Content, Group, GroupLabel, Item, Portal, Root, Separator, Trigger } from "@kobalte/core/dropdown-menu";
 import type { Placement } from "./placement";
 

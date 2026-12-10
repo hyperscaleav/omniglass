@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { render, screen, waitFor, fireEvent, within } from "../testing/render";
-import { Router, Route, useLocation, useParams } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { renderRoutes, screen, waitFor, fireEvent, within } from "../testing/render";
+import { useLocation, useParams } from "@solidjs/router";
 import AddComponentFlow from "./AddComponentFlow";
 import { type Product } from "../lib/products";
 import { type ComponentType } from "../lib/component_types";
@@ -13,6 +12,7 @@ import { uuidFor } from "../lib/testids";
 import { reply, serve, type Req, type Server } from "../testing/server";
 import { pickInPicker, typeInPicker } from "./ui/Picker.testkit";
 import { pickTree } from "./TreeSelect.testkit";
+import { revalidated } from "../lib/read";
 
 // The add-a-component flow (#2460), walked as an operator walks it against a
 // stubbed API: each step, the driver the product suggests, the simulated
@@ -148,19 +148,13 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
 }
 
 async function mount(path = "/components/add") {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/components/add" component={AddComponentFlow} />
-        <Route path="/components/:id" component={() => <div data-testid="landed" data-search={useLocation().search}>{useParams().id}</div>} />
-        <Route path="/explore" component={() => <div data-testid="explore" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes([
+    { path: "/components/add", component: AddComponentFlow },
+    { path: "/components/:id", component: () => <div data-testid="landed" data-search={useLocation().search}>{useParams().id}</div> },
+    { path: "/explore", component: () => <div data-testid="explore" /> },
+  ]);
   await fake.settle();
-  return qc;
 }
 
 // The rail's primary button, pressed once it is enabled (the name draft, the
@@ -397,9 +391,10 @@ describe("AddComponentFlow", () => {
 
   it("holds every step for a caller who may not create the endpoint", async () => {
     const calls = stub();
-    const qc = await mount("/components/add?product=boreal-edge-55");
+    await mount("/components/add?product=boreal-edge-55");
     calls.server.set("/auth/me", { ...me, permissions: ["component:create", "component:read"] });
-    await calls.server.reload(qc);
+    await revalidated();
+    await calls.server.settle();
     expect(await screen.findByText(/needs/)).toBeTruthy();
     const b = await screen.findByRole("button", { name: "Next" });
     await waitFor(() => expect((b as HTMLButtonElement).disabled).toBe(true));

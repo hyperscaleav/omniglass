@@ -4,12 +4,13 @@
 // stream (lib/live.ts): the hub collects them, opens /views:watch with each
 // binding's cursor, and hands each its own rows. History and live meet at the
 // cursor the run answered, so a fold sees every row exactly once.
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { createEffect, createMemo, createSignal } from "solid-js";
+import { query, revalidate } from "@solidjs/router";
 import { api } from "../api/client";
 import type { ViewBindingBody, ViewResultBody, ViewTailBindingBody } from "../api/api.gen";
 import type { ChartBucket } from "./chart";
 import { ViewHub, bindingKey, viewHub } from "./live";
+import { useRead } from "./read";
 
 // The stream's plumbing lives in lib/live.ts; these names stay importable
 // from here for the surfaces that bind.
@@ -21,8 +22,6 @@ export type ViewResult = ViewResultBody;
 // ViewTail is one binding's share of a rows event: the rows landed for it.
 export type ViewTail = ViewTailBindingBody;
 
-export const viewRunKey = (b: ViewBinding | undefined) => ["view-run", b ? bindingKey(b) : null] as const;
-
 export async function runView(b: ViewBinding): Promise<ViewResult> {
   const res = await api.POST("/views:run", { body: { bindings: [b] } });
   if (res.error) throw res.error;
@@ -30,6 +29,9 @@ export async function runView(b: ViewBinding): Promise<ViewResult> {
   if (!result) throw new Error("views run answered no result");
   return result;
 }
+
+// The binding is the argument, so two surfaces binding the same read share one.
+export const viewRunQuery = query(runView, "view-run");
 
 // createViewBinding binds a surface to a view: it reads the binding's history
 // (shared with every surface binding the same read), then folds each live
@@ -41,33 +43,30 @@ export function createViewBinding<T>(o: {
   fold: (state: T, rows: ViewTail, now: number) => T;
   hub?: ViewHub;
 }) {
-  const qc = useQueryClient();
   // The same read rebuilt (a polled parent's new object) is the same binding:
   // its fold carries on rather than starting over from the history.
-  const binding = createMemo(o.binding, undefined, {
+  const binding = createMemo(o.binding, {
     equals: (a, b) => (a && bindingKey(a)) === (b && bindingKey(b)),
   });
-  const history = useQuery(() => ({
-    queryKey: viewRunKey(binding()),
-    queryFn: () => runView(binding()!),
-    enabled: !!binding(),
-    staleTime: Infinity,
-  }));
-  const [state, setState] = createSignal<T>();
-  createEffect(() => {
+  const history = useRead(viewRunQuery, () => {
     const b = binding();
-    const r = history.data;
-    if (!b || !r) {
-      setState(undefined);
-      return;
-    }
-    setState(() => o.init(r));
-    const off = (o.hub ?? viewHub()).subscribe(b, r.cursor, {
-      rows: (t) => setState((s) => (s === undefined ? s : o.fold(s, t, Date.now()))),
-      reset: () => void qc.invalidateQueries({ queryKey: viewRunKey(b) }),
-    });
-    onCleanup(off);
-  });
+    return b && ([b] as const);
+  }, { staleTime: Infinity });
+  const [state, setState] = createSignal<T>();
+  createEffect(
+    () => ({ b: binding(), r: history.data }),
+    ({ b, r }) => {
+      if (!b || !r) {
+        setState(undefined);
+        return;
+      }
+      setState(() => o.init(r));
+      return (o.hub ?? viewHub()).subscribe(b, r.cursor, {
+        rows: (t) => setState((s) => (s === undefined ? s : o.fold(s, t, Date.now()))),
+        reset: () => void revalidate(viewRunQuery.keyFor(b)),
+      });
+    },
+  );
   return { state, error: () => history.error };
 }
 

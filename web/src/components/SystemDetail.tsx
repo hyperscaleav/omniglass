@@ -1,8 +1,9 @@
 import Tooltip from "./ui/Tooltip";
 import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
 import AlarmInstance from "./AlarmInstance";
-import { A, useNavigate } from "@solidjs/router";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
 import { rootSuffix, rootWords } from "../lib/consequence";
@@ -16,14 +17,14 @@ import HealthReason from "./HealthReason";
 import OutsideSlotNotice from "./OutsideSlotNotice";
 import AddComponentLink from "./AddComponentLink";
 import AtAGlance from "./AtAGlance";
-import { orderMembers, starredOf, systemGlance, systemGlanceKey } from "../lib/glance";
+import { orderMembers, starredOf, systemGlanceLive } from "../lib/glance";
 import SystemEmpty from "./SystemEmpty";
 import OutlineWorkspace from "./OutlineWorkspace";
-import { FLEET_VIEW_KEY, fleetView, childrenIndex } from "../lib/fleet";
-import { systemHealth, systemHealthKey, healthOf } from "../lib/health";
-import { systemSlots, systemSlotsKey } from "../lib/system_slots";
-import { STANDARDS_KEY, listStandards } from "../lib/standards";
-import { listSystemRules, ruleLabel, systemRulesKey } from "../lib/standard_rules";
+import { fleetViewQuery, childrenIndex } from "../lib/fleet";
+import { systemHealthLive, healthOf } from "../lib/health";
+import { systemSlotsLive } from "../lib/system_slots";
+import { standardsQuery } from "../lib/standards";
+import { ruleLabel, systemRulesQuery } from "../lib/standard_rules";
 import { drawerHref } from "../lib/drawer_address";
 import { catalogAddress } from "../lib/catalog_key";
 import { mapMarkers, parseStandardMap } from "../lib/system_map";
@@ -34,10 +35,10 @@ import { configureTab, createTabState } from "../lib/tabstate";
 import ConfigureFace from "./ConfigureFace";
 import { alarmRows, componentCards, sinceOf, systemZoomVM } from "../lib/system_zoom";
 import { slotStrip } from "../lib/slot_strip";
-import { SYSTEMS_KEY, listSystems } from "../lib/systems";
-import { COMPONENTS_KEY, listComponents } from "../lib/components";
-import { PRODUCTS_KEY, listProducts } from "../lib/products";
-import { COMPONENT_TYPES_KEY, listComponentTypes, resolveComponentTypeIcon } from "../lib/component_types";
+import { systemsQuery } from "../lib/systems";
+import { componentsQuery } from "../lib/components";
+import { productsQuery } from "../lib/products";
+import { componentTypesQuery, resolveComponentTypeIcon } from "../lib/component_types";
 import { entityLabel } from "../lib/entities";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
@@ -54,16 +55,16 @@ import TimelineOverlay from "./TimelineOverlay";
 import { CursorProvider } from "../lib/cursor";
 import { DEFAULT_RANGE, rangePhrase, useHostTimeRange, type TimeRange } from "../lib/time_range";
 import { glanceMembers, memberModel, systemsAtLocation, type MemberContext } from "../lib/detail";
-import { systemMembers, systemMembersKey } from "../lib/members";
+import { systemMembersLive } from "../lib/members";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
-import { liveQuery } from "../lib/live";
 import { useBlades } from "../lib/blades";
 import { type DetailHost } from "../lib/tabstate";
 import { useEntityDelete } from "../lib/entity_delete";
 import { deleteSystem } from "../lib/systems";
-import { LOCATIONS_KEY, deleteLocation, listLocations } from "../lib/locations";
+import { deleteLocation, locationsQuery } from "../lib/locations";
 
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
+import { useNavigate, withBase } from "../lib/base";
 
 // The system's detail view (#636, reoriented in #872). Systems are the unit
 // Omniglass monitors; locations are folders and metadata; components are the
@@ -85,7 +86,7 @@ import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 // health, Why and the slots' staffing; its declared slots; its members, each
 // with its own health; its data) poll at the leaf's cadence. The fleet view
 // is read once, for the location, the path and who the members are; nothing
-// polled grows with the fleet. TanStack holds every poll while the tab is
+// polled grows with the fleet. useRead holds every poll while the tab is
 // hidden.
 // HISTORY_TICK_MS is how often the history and the charts take a new now: the
 // poll's cadence (#2723), so the record beside the header moves when the
@@ -120,7 +121,6 @@ export const SYSTEM_LEGACY_TABS = { map: "overview", data: "telemetry", activity
 export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const id = () => props.id;
   const navigate = useNavigate();
-  const qc = useQueryClient();
   const me = useMe();
   // Unsaved Configure drafts (the system's and its sole location's) the tab rail asks about.
   // Every age on the card reads one ticking clock: a poll that returns the
@@ -145,17 +145,16 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     return g && !rangeDenied() ? g : DEFAULT_RANGE;
   };
 
-  const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
+  const view = useRead(fleetViewQuery);
   // The system's health, slots and members follow its topic on the tab's one
   // live stream (#2731): every write that moves any of them recomputes the
   // system, which names it, and each read refetches then, never on a timer.
-  const topics = () => [`system:${id()}`];
-  const health = liveQuery(() => ({ queryKey: systemHealthKey(id()), queryFn: () => systemHealth(id()), topics: topics() }));
-  const declared = liveQuery(() => ({ queryKey: systemSlotsKey(id()), queryFn: () => systemSlots(id()), topics: topics() }));
+  const health = useRead(systemHealthLive, () => [id()] as const);
+  const declared = useRead(systemSlotsLive, () => [id()] as const);
   // Each member's own health, off the system's members read (a member's
   // health moving recomputes the system it staffs): the fleet view's dots
   // (read once) stand in until it answers.
-  const membersQ = liveQuery(() => ({ queryKey: systemMembersKey(id()), queryFn: () => systemMembers(id()), topics: topics() }));
+  const membersQ = useRead(systemMembersLive, () => [id()] as const);
 
   const system = createMemo(() => (view.data?.systems ?? []).find((s) => s.id === id()));
 
@@ -167,7 +166,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const hasBeneath = createMemo(() => (view.data && locationId() ? (childrenIndex(view.data).get(locationId()!) ?? []).length > 0 : false));
 
   const strip = createMemo(() => (health.data ? slotStrip(health.data) : undefined));
-  const systemsList = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems }));
+  const systemsList = useRead(systemsQuery);
   const standard = createMemo(() => (systemsList.data ?? []).find((x) => x.id === id())?.standard);
 
   const vm = createMemo(() => {
@@ -189,16 +188,12 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const inOutage = createMemo(() => alarms().some((a) => !a.outsideSlot && scale().outage(a.severity)));
   const counts = createMemo(() => alarms().some((a) => !a.outsideSlot));
   const bodyOf = createMemo(() => (vm() ? componentCards(vm()!) : undefined));
-  const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards }));
+  const standards = useRead(standardsQuery);
   const standardRow = createMemo(() => (standards.data ?? []).find((x) => x.name === standard()));
   // The system's own alarms name their rule (#3211, #3253): its label among
   // the rules bound to the system, else its name.
   const systemName = () => systemsList.data?.find((s) => s.id === id())?.name;
-  const standardRules = useQuery(() => ({
-    queryKey: systemRulesKey(id()),
-    queryFn: () => listSystemRules(systemName()!),
-    enabled: !!systemName() && can(me.data, "system", "read"),
-  }));
+  const standardRules = useRead(systemRulesQuery, () => !!systemName() && can(me.data, "system", "read") && ([systemName()!] as const));
   const ruleWords = (name: string) => {
     const r = (standardRules.data ?? []).find((x) => x.name === name);
     return r ? ruleLabel(r) : name;
@@ -254,15 +249,15 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     const v = Number(u);
     return v >= 99 ? "good" : v >= 95 ? "warn" : "bad";
   };
-  const comps = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
+  const comps = useRead(componentsQuery);
   // At a glance (#3163, #3069): the system's own starred values and each
   // member's, in one view read the server picks from each value's
   // provenance. It follows the system's topic (a member's health recompute
   // notices the system too), never a topic per member.
-  const glanceQ = liveQuery(() => ({ queryKey: systemGlanceKey(id()) as readonly unknown[], queryFn: () => systemGlance(id()), topics: [`system:${id()}`] }));
-  const starred = createMemo(() => starredOf(glanceQ.data), [], { equals: (a, b) => a.map((s) => s.key).join() === b.map((s) => s.key).join() });
-  const prods = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
-  const ctypes = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
+  const glanceQ = useRead(systemGlanceLive, () => [id()] as const);
+  const starred = createMemo(() => starredOf(glanceQ.data), { equals: (a, b) => a.map((s) => s.key).join() === b.map((s) => s.key).join() });
+  const prods = useRead(productsQuery);
+  const ctypes = useRead(componentTypesQuery);
 
   // Each member's own health, one lookup shared by the component rows and the
   // map, so the two never disagree: the polled members read first, the fleet
@@ -320,11 +315,11 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     actions: () => systemsList.data?.find((s) => s.id === props.id)?.actions ?? [],
     remove: (sid) => deleteSystem(sid),
     onDeleted: () => (props.host === "blade" ? blades.close() : navigate("/explore")),
-    invalidate: () => Promise.all([qc.invalidateQueries({ queryKey: [...SYSTEMS_KEY] }), qc.invalidateQueries({ queryKey: [...FLEET_VIEW_KEY] })]),
+    invalidate: () => revalidate([systemsQuery.key, fleetViewQuery.key]),
   });
   // A sole system's location has no page of its own (its address lands
   // here), so its section below carries the location's own Delete (#2463).
-  const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
+  const locations = useRead(locationsQuery);
   const locationRow = () => (locations.data ?? []).find((l) => l.id === locationId());
   const locationDelete = useEntityDelete({
     kindLabel: "location",
@@ -335,12 +330,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     actions: () => locationRow()?.actions ?? [],
     remove: (lid) => deleteLocation(lid),
     onDeleted: () => (props.host === "blade" ? blades.close() : navigate("/explore")),
-    invalidate: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: [...LOCATIONS_KEY] }),
-        qc.invalidateQueries({ queryKey: [...SYSTEMS_KEY] }),
-        qc.invalidateQueries({ queryKey: [...FLEET_VIEW_KEY] }),
-      ]),
+    invalidate: () => revalidate([locationsQuery.key, systemsQuery.key, fleetViewQuery.key]),
   });
   const pending = () => view.isPending || health.isPending || declared.isPending;
 
@@ -462,29 +452,28 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       </section>
                     }
                   >
-                    <section data-testid="alarm-strip" class="flex flex-col gap-1.5 rounded-box border p-3" classList={{ [WHY_SLOT]: !alarms().some((a) => timelines.isOpen(a.id)), "border-error/40 bg-error/5": inOutage(), "border-warning/40 bg-warning/5": counts() && !inOutage(), "border-base-300": !counts() }}>
+                    <section data-testid="alarm-strip" class={["flex flex-col gap-1.5 rounded-box border p-3", { [WHY_SLOT]: !alarms().some((a) => timelines.isOpen(a.id)), "border-error/40 bg-error/5": inOutage(), "border-warning/40 bg-warning/5": counts() && !inOutage(), "border-base-300": !counts() }]}>
                       <h2 class="eyebrow">Why</h2>
                       <div class="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
-                      <For each={alarms()}>
+                      <For each={alarms()} keyed={(a) => a.id}>
                         {(a) => (
                           <div
-                            class="flex flex-col gap-1.5"
-                            classList={{ "ml-3 border-l-2 border-base-300 pl-2.5": a.nested }}
-                            data-testid={a.owner === "system" ? "why-system-alarm" : undefined}
-                            data-alarm={a.id}
-                            data-nested={a.nested ? "true" : undefined}
+                            class={["flex flex-col gap-1.5", { "ml-3 border-l-2 border-base-300 pl-2.5": a().nested }]}
+                            data-testid={a().owner === "system" ? "why-system-alarm" : undefined}
+                            data-alarm={a().id}
+                            data-nested={a().nested ? "true" : undefined}
                           >
                             {/* The controls sit in one right-aligned group, so
                                 every row's buttons line up whatever the
                                 message's width. */}
                             <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
-                              <SeverityBadge name={a.severity} />
-                              <span class="min-w-0 break-words">{a.message}<AlarmInstance instance={a.instance} /></span>
+                              <SeverityBadge name={a().severity} />
+                              <span class="min-w-0 break-words">{a().message}<AlarmInstance instance={a().instance} /></span>
                               <Show
-                                when={a.owner === "system"}
+                                when={a().owner === "system"}
                                 fallback={
-                                  <Show when={a.componentId} fallback={<span class="font-mono text-xs text-muted">{a.component}</span>}>
-                                    {(cid) => <button type="button" class="cursor-pointer font-mono text-xs text-base-content/80 hover:underline" onClick={() => openComponent(cid())}>{a.component}</button>}
+                                  <Show when={a().componentId} fallback={<span class="font-mono text-xs text-muted">{a().component}</span>}>
+                                    {(cid) => <button type="button" class="cursor-pointer font-mono text-xs text-base-content/80 hover:underline" onClick={() => openComponent(cid())}>{a().component}</button>}
                                   </Show>
                                 }
                               >
@@ -492,20 +481,20 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                                     (#3211): the rule, then the slots and members it evaluated. */}
                                 {/* The rule's label only where it adds to the message:
                                     a shipped rule's label is often its message. */}
-                                <Show when={a.rule && ruleWords(a.rule).trim().toLowerCase() !== a.message.trim().toLowerCase()}>
-                                  <A data-testid="why-rule" href={ruleHref(a.rule)} class="font-data text-xs text-base-content/80 hover:underline">{ruleWords(a.rule)}</A>
+                                <Show when={a().rule && ruleWords(a().rule).trim().toLowerCase() !== a().message.trim().toLowerCase()}>
+                                  <a data-testid="why-rule" href={withBase(ruleHref(a().rule))} class="font-data text-xs text-base-content/80 hover:underline">{ruleWords(a().rule)}</a>
                                 </Show>
                                 {/* The slots by name: on the system's own page a slot
                                     names its member; the members ride the tooltip. */}
-                                <Show when={a.slotNames}>
-                                  <Tooltip as="span" tabIndex={0} data-testid="why-slots" class="font-data text-xs text-muted" content={a.slots}>{a.slotNames}</Tooltip>
+                                <Show when={a().slotNames}>
+                                  <Tooltip as="span" tabIndex={0} data-testid="why-slots" class="font-data text-xs text-muted" content={a().slots}>{a().slotNames}</Tooltip>
                                 </Show>
                               </Show>
-                              <span class="text-xs text-faint">{a.where} · {durationText(now() - Date.parse(a.raisedAt))}</span>
+                              <span class="text-xs text-faint">{a().where} · {durationText(now() - Date.parse(a().raisedAt))}</span>
                               {/* Nested under its root, the indent says what explains it. */}
-                              <Show when={a.consequential && !a.nested}>
+                              <Show when={a().consequential && !a().nested}>
                                 <span data-testid="why-root" class="text-xs text-base-content/80">
-                                  <Show when={a.root} fallback="upstream outage">
+                                  <Show when={a().root} fallback="upstream outage">
                                     {(r) => (
                                       <Show when={r().component_id} fallback={<>explained by {rootWords(r(), fmtTime)}</>}>
                                         <>upstream <button type="button" class="cursor-pointer font-mono hover:underline" onClick={() => openComponent(r().component_id)}>{r().component}</button>{rootSuffix(r(), fmtTime)}</>
@@ -514,25 +503,25 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                                   </Show>
                                 </span>
                               </Show>
-                              <Show when={a.acknowledged}>
+                              <Show when={a().acknowledged}>
                                 <span class="text-xs text-faint">
-                                  · acknowledged{a.acknowledgedBy ? ` by ${a.acknowledgedBy}` : ""}{a.acknowledgedAt ? ` ${fmtTime(a.acknowledgedAt)}` : ""}
+                                  · acknowledged{a().acknowledgedBy ? ` by ${a().acknowledgedBy}` : ""}{a().acknowledgedAt ? ` ${fmtTime(a().acknowledgedAt!)}` : ""}
                                 </span>
                               </Show>
                               <span data-testid="alarm-controls" class="ml-auto flex min-w-0 max-w-full items-center gap-1">
-                                <SnoozedBadge alarm={{ id: a.id, snoozed_until: a.snoozedUntil ?? undefined, snoozed_by: a.snoozedBy }} />
+                                <SnoozedBadge alarm={{ id: a().id, snoozed_until: a().snoozedUntil ?? undefined, snoozed_by: a().snoozedBy }} />
                                 <AlarmActions
-                                  componentId={a.componentId ?? ""}
-                                  systemId={a.owner === "system" ? id() : undefined}
-                                  alarm={{ id: a.id, message: a.message, component: a.component, raised_at: a.raisedAt, acknowledged: a.acknowledged, snoozed_until: a.snoozedUntil ?? undefined, snoozed_by: a.snoozedBy }}
+                                  componentId={a().componentId ?? ""}
+                                  systemId={a().owner === "system" ? id() : undefined}
+                                  alarm={{ id: a().id, message: a().message, component: a().component, raised_at: a().raisedAt, acknowledged: a().acknowledged, snoozed_until: a().snoozedUntil ?? undefined, snoozed_by: a().snoozedBy }}
                                   surface={snoozeSurface}
                                   wrap
-                                  show={{ ack: !!a.componentId || a.owner === "system", snooze: !!a.componentId || a.owner === "system", troubleshoot: true, command: !!a.componentId, timeline: a.componentId ? timelines : undefined }}
+                                  show={{ ack: !!a().componentId || a().owner === "system", snooze: !!a().componentId || a().owner === "system", troubleshoot: true, command: !!a().componentId, timeline: a().componentId ? timelines : undefined }}
                                 />
                               </span>
                             </div>
-                            <Show when={a.componentId && timelines.isOpen(a.id)}>
-                              <AlarmTimeline component={a.componentId!} alarmId={a.id} id={timelines.panelId(a.id)} label={timelines.label(a.message)} />
+                            <Show when={a().componentId && timelines.isOpen(a().id)}>
+                              <AlarmTimeline component={a().componentId!} alarmId={a().id} id={timelines.panelId(a().id)} label={timelines.label(a().message)} />
                             </Show>
                           </div>
                         )}
@@ -637,12 +626,11 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       <div data-testid="uptime-kpi" class="flex min-w-36 flex-col justify-between gap-1 rounded-box border border-base-300 bg-base-100 p-3.5">
                         <Eyebrow label="Uptime" hint="The healthy share of the last 30 days (or of the system's life, if younger): the availability KPI a status page leads with. It keeps its own fixed window; the Timeline's Health lane draws the same record over the page's time range." />
                         <span
-                          class="font-mono text-3xl tabular-nums"
-                          classList={{
+                          class={["font-mono text-3xl tabular-nums", {
                             "text-healthy": uptimeTone() === "good",
                             "text-warning": uptimeTone() === "warn",
                             "text-error": uptimeTone() === "bad",
-                          }}
+                          }]}
                         >
                           <Show when={uptime() !== null} fallback="–">
                             {uptime()}<span class="text-lg">%</span>

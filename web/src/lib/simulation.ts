@@ -3,6 +3,7 @@ import type * as S from "../api/api.gen";
 import { entityNameError } from "./names";
 import { fmtCount } from "./format";
 import { can, type Me } from "./auth";
+import { query } from "@solidjs/router";
 export { ENTITY_NAME_RE, entityNameError } from "./names";
 
 // The simulation data layer (#890): thin typed wrappers over the generated client
@@ -69,11 +70,13 @@ export function toggleFault(faults: readonly DeviceFault[], name: string, on: bo
 // faultWords is one planted fault as the summary says it.
 const faultWords = (f: DeviceFault) => (f.input ? `${f.name} on ${f.input}` : f.name);
 
-export const SIMULATION_KEY = ["simulation"] as const;
-export const SIM_PROFILES_KEY = ["simulation", "profiles"] as const;
-export const componentSimKey = (id: string) => ["simulation", "component", id] as const;
-export const impairmentKey = (id: string) => ["simulation", "impairment", id] as const;
-export const simPlanKey = (standard: string) => ["simulation", "plan", standard] as const;
+// Every simulation read is named under this prefix, so one revalidate reaches them all.
+export const SIMULATION_KEY = "simulation";
+export const simulationQuery = query(getSimulation, SIMULATION_KEY);
+export const simProfilesQuery = query(listSimProfiles, `${SIMULATION_KEY}/profiles`);
+export const componentSimQuery = query(getComponentSim, `${SIMULATION_KEY}/component`);
+export const impairmentQuery = query(getImpairment, `${SIMULATION_KEY}/impairment`);
+export const simPlanQuery = query(planSimSystem, `${SIMULATION_KEY}/plan`);
 
 // How often each surface reads the fleet: the sidebar only needs to know a
 // simulator is there, the page wants hits as they land.
@@ -105,7 +108,7 @@ export function simulatorConnected(me: Me | null | undefined, f: SimFleet | unde
 // simulator answers to. Creates and reserves nothing; the add-a-component flow
 // fills its endpoint from it.
 export type SimComponentPlan = S.PlanSimComponentOutputBody;
-export const simComponentPlanKey = (outpost: string, product: string) => ["simulation", "component-plan", outpost, product] as const;
+export const simComponentPlanQuery = query((outpost: string, product: string) => planSimComponent(outpost, product), `${SIMULATION_KEY}/component-plan`);
 export async function planSimComponent(outpost: string, product: string): Promise<SimComponentPlan> {
   const { data, error } = await api.GET("/outposts/{outpost}/simulation/components:plan", { params: { path: { outpost }, query: { product } } });
   if (error) throw error;

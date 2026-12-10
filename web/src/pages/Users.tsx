@@ -1,11 +1,11 @@
 import { For, Show, createSignal } from "solid-js";
 import Page from "../components/Page";
 import { useSearchParams } from "@solidjs/router";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidated, setRead, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import { useFormActions } from "../lib/formactions";
 import PasswordField from "../components/PasswordField";
-import { type User, USERS_KEY, listUsers, createUser, userName, kindBadge, kindLabel } from "../lib/users";
+import { type User, USERS_KEY, usersQuery, userQuery, createUser, userName, kindBadge, kindLabel } from "../lib/users";
 import { identityColumn } from "../components/IdentityCell";
 import { createIdentity, type Labelled } from "../lib/entities";
 import UserAvatar from "../components/UserAvatar";
@@ -90,7 +90,7 @@ export default function Users() {
   // Archived (soft-deleted) users are hidden by default; the toggle includes
   // them (a distinct query key) so an admin can re-find one to restore or purge.
   const [showArchived, setShowArchived] = createSignal(false);
-  const users = useQuery(() => ({ queryKey: [...USERS_KEY, showArchived()], queryFn: () => listUsers(undefined, showArchived()) }));
+  const users = useRead(usersQuery, () => [undefined, showArchived()] as const);
   // ?open=<id> deep-links to a user (the drawer address, #2429); the older ?u=<id> still opens it.
 
   return (
@@ -138,7 +138,6 @@ export default function Users() {
 // username derives from it, so an operator types "Jordan Rivera" without meeting the
 // handle character class, and the moment they edit the username it is theirs.
 function CreateUserForm(props: { close: () => void; onCreated: (p: User) => void }) {
-  const qc = useQueryClient();
   const { display, name: username, nameDerived, setDisplay, setName: setUsername } = createIdentity();
   const [email, setEmail] = createSignal("");
   const [password, setPassword] = createSignal("");
@@ -170,8 +169,8 @@ function CreateUserForm(props: { close: () => void; onCreated: (p: User) => void
       });
       // Seed the new user's detail cache so its blade opens instantly, then hand it
       // to onCreated, whose URL (#759) carries the open-in-edit intent.
-      qc.setQueryData([...USERS_KEY, created.id], created);
-      await qc.invalidateQueries({ queryKey: USERS_KEY });
+      setRead(userQuery, [created.id], created);
+      await revalidated(USERS_KEY);
       props.onCreated(created);
     } catch (er) {
       const msg = describeError(er);
@@ -194,14 +193,14 @@ function CreateUserForm(props: { close: () => void; onCreated: (p: User) => void
       </div>
       <div>
         <label class="eyebrow mb-1.5 block" for="new-username">Username</label>
-        <input id="new-username" autocomplete="off" class="input input-bordered w-full font-data" classList={{ "input-error": !!handleError(username()) }} value={username()} placeholder="jordan" onInput={(e) => setUsername(e.currentTarget.value)} disabled={busy()} aria-required="true" />
+        <input id="new-username" autocomplete="off" class={["input input-bordered w-full font-data", { "input-error": !!handleError(username()) }]} value={username()} placeholder="jordan" onInput={(e) => setUsername(e.currentTarget.value)} disabled={busy()} aria-required="true" />
         <Show when={handleError(username())} fallback={<p class="mt-1 text-[11px] text-faint">{nameDerived() ? "Derived from the label. Edit to set your own." : "What they sign in with."}</p>}>
           {(msg) => <p class="mt-1 text-[11px] text-error">{msg()}</p>}
         </Show>
       </div>
       <div>
         <label class="eyebrow mb-1.5 block" for="new-email">Email</label>
-        <input id="new-email" type="email" autocomplete="off" class="input input-bordered w-full" classList={{ "input-error": !!emailError(email()) }} value={email()} placeholder="jordan@example.com" onInput={(e) => setEmail(e.currentTarget.value)} disabled={busy()} />
+        <input id="new-email" type="email" autocomplete="off" class={["input input-bordered w-full", { "input-error": !!emailError(email()) }]} value={email()} placeholder="jordan@example.com" onInput={(e) => setEmail(e.currentTarget.value)} disabled={busy()} />
         <Show when={emailError(email())}>{(msg) => <p class="mt-1 text-[11px] text-error">{msg()}</p>}</Show>
       </div>
       <div>

@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ResolutionPanel from "./ResolutionPanel";
 import { type Member } from "../lib/members";
 import { type ResolvedSecret, type ResolvedTag } from "../lib/resolution";
@@ -34,12 +33,7 @@ async function mount(opts: { members?: Member[]; rows?: ResolvedTag[]; name?: st
     "/components/{name}/effective-variables": { variables: [] },
     "/components/{name}/effective-secrets": { secrets: opts.secrets ?? [] },
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <ResolutionPanel component={name} />
-    </QueryClientProvider>
-  ));
+  const r = render(() => <ResolutionPanel component={name} />);
   await server.settle();
   return { ...r, server };
 }

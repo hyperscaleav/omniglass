@@ -60,6 +60,7 @@ describe("Select keyboard contract", () => {
     const list = await screen.findByRole("listbox");
     await waitFor(() => expect(list.contains(document.activeElement)).toBe(true));
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    fireEvent.keyUp(document.activeElement!, { key: "ArrowDown" });
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
     expect(picked).toEqual([]);

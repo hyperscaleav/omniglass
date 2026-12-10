@@ -1,5 +1,6 @@
-import { useQuery } from "@tanstack/solid-query";
+import { query } from "@solidjs/router";
 import { api } from "../api/client";
+import { useRead } from "./read";
 import { describeError } from "./format";
 
 
@@ -113,12 +114,11 @@ export function renderDraftLabel(d: FleetDraft): Promise<DraftLabel> {
   }
 }
 
-// LABEL_DRAFT_KEY namespaces the draft in the query cache. The body itself is
-// the rest of the key, so changing any picker asks a new question and an
-// unchanged form asks none: the render is a pure function of the body, which is
-// what makes it cacheable at all and is the same property that lets it skip the
-// lock.
-export const LABEL_DRAFT_KEY = "label-draft";
+// labelDraftQuery names the draft in the read cache. The kind and body are the
+// arguments, so changing any picker asks a new question and an unchanged form
+// asks none: the render is a pure function of the body, which is what makes it
+// cacheable at all and is the same property that lets it skip the lock.
+export const labelDraftQuery = query((kind: FleetDraft["kind"], body: FleetDraft["body"]) => renderDraftLabel({ kind, body } as FleetDraft), "label-draft");
 
 // useLabelDraft renders the label for whatever the form currently holds, or
 // nothing at all when the form is not ready to be asked.
@@ -133,16 +133,14 @@ export const LABEL_DRAFT_KEY = "label-draft";
 // being asked again; a retry would only delay the message that names the
 // missing fact.
 export function useLabelDraft(draft: () => FleetDraft | null) {
-  return useQuery(() => {
-    const d = draft();
-    return {
-      queryKey: [LABEL_DRAFT_KEY, d?.kind, d?.body] as const,
-      queryFn: () => renderDraftLabel(d!),
-      enabled: d !== null,
-      retry: false,
-      staleTime: 30_000,
-    };
-  });
+  return useRead(
+    labelDraftQuery,
+    () => {
+      const d = draft();
+      return d !== null && ([d.kind, d.body] as const);
+    },
+    { retry: false, staleTime: 30_000 },
+  );
 }
 
 // The two refusals a create form has to ACT on, read out of the RFC 9457
