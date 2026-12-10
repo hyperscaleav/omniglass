@@ -581,7 +581,7 @@ func TestCommandHealthReadReachesTheUnexecutedIndex(t *testing.T) {
 	}
 	explain := func() accesspath.Plan {
 		t.Helper()
-		plan, err := accesspath.Explain(f.ctx, f.conn, storage.ExportCommandHealthSQL(), since)
+		plan, err := accesspath.Explain(f.ctx, f.conn, storage.ExportCommandHealthSQL(), since, "00000000-0000-0000-0000-000000000000")
 		if err != nil {
 			t.Fatalf("explain the health read: %v", err)
 		}

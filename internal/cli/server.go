@@ -422,7 +422,7 @@ func clockJobs(gw *storage.PG, log *slog.Logger, serverName, version, dataDir st
 			sso.NewSweeper(gw, egress.Options{}, log).Job(),
 			hb.Job(),
 			// The server's own collection (#3513): the outpost engine, run
-			// as the built-in outpost, on the one server holding the lease.
+			// under the server token (no outpost row), on the one server holding the lease.
 			serverCollectionJob(gw, b, version, dataDir, log),
 		}
 	}

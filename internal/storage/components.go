@@ -1240,7 +1240,7 @@ func (p *PG) ResetComponentName(ctx context.Context, actorID, name string, read,
 
 // ComponentEndpoint is one placement-bound connection owned by a component: the
 // unit the reachability panel iterates. Params is the raw endpoint jsonb (target,
-// port, and settings); OutpostName is the probing outpost, empty when it has none (the server's own outpost is never named: an endpoint with no outpost is the server's to probe while server collection is on). The verdict,
+// port, and settings); OutpostName is the probing outpost (nullable). The verdict,
 // layer signals, and history are read separately per (component, key, endpoint).
 type ComponentEndpoint struct {
 	// ID is the endpoint's uuid, the address its custom methods take
@@ -1303,7 +1303,7 @@ func (p *PG) ListComponentEndpoints(ctx context.Context, componentRef string) ([
 		return nil, err
 	}
 	rows, err := p.pool.Query(ctx, `
-		select i.id::text, i.name, coalesce(i.label, ''), i.transport, coalesce((select n.name from outpost n where n.user_id = i.outpost_id and not n.built_in), ''), i.params, l.last_seen_at,
+		select i.id::text, i.name, coalesce(i.label, ''), i.transport, coalesce((select n.name from outpost n where n.user_id = i.outpost_id), ''), i.params, l.last_seen_at,
 			i.transport <> all($2::text[]) and (exists (select 1 from task t where t.endpoint_id = i.id and t.mode = 'listen' and t.enabled)
 				or exists (select 1 from driver d where d.id = i.driver_id and d.spec ? 'session'))
 		from endpoint i

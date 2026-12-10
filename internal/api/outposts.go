@@ -274,10 +274,6 @@ func mapOutpostErr(err error) error {
 		return huma.Error409Conflict("outpost name already exists")
 	case errors.Is(err, storage.ErrOutpostForbidden):
 		return huma.Error403Forbidden("forbidden")
-	case errors.Is(err, storage.ErrOutpostBuiltIn):
-		return huma.Error403Forbidden("this is the server's own outpost: it is built in and cannot be changed, enrolled or deleted")
-	case errors.Is(err, storage.ErrOutpostNameReserved):
-		return huma.Error422UnprocessableEntity("that outpost name is reserved to the server")
 	case errors.Is(err, storage.ErrEnrollmentInvalid):
 		return huma.Error401Unauthorized("invalid enrollment token")
 	case errors.Is(err, storage.ErrEntityNameIsUUID):

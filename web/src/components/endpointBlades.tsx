@@ -248,7 +248,7 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
                 <input id="edit-iface-label" autocomplete="off" class="input input-bordered w-full" value={label()} placeholder="Control processor" onInput={(e) => setLabel(e.currentTarget.value)} />
               </div>
               <div>
-                <label class="eyebrow mb-1.5 block" for="edit-iface-outpost">Outpost</label>
+                <label class="eyebrow mb-1.5 block" for="edit-iface-outpost">Collected by</label>
                 <OutpostSelect id="edit-iface-outpost" value={outpost()} onChange={setOutpost} />
               </div>
               {/* A driver-attached endpoint's target is DERIVED from its inputs
@@ -481,7 +481,7 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
         </div>
       </Show>
       <div>
-        <label class="eyebrow mb-1.5 block" for="new-iface-outpost">Outpost</label>
+        <label class="eyebrow mb-1.5 block" for="new-iface-outpost">Collected by</label>
         <OutpostSelect id="new-iface-outpost" value={outpost()} onChange={setOutpost} disabled={busy()} />
       </div>
       <Show when={mode() === "probe"}>

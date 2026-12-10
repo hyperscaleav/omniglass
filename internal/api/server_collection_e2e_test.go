@@ -26,8 +26,8 @@ type collectorResp struct {
 // an unplaced endpoint reads as collected by the server, a pin reads the same
 // and not as an outpost, an endpoint on an outpost reads as the outpost's,
 // turning server collection off reads an unplaced endpoint as collected by no
-// one with the reason, and the built-in outpost is never listed, read,
-// changed, enrolled or claimed.
+// one with the reason, and the server is never an outpost: it is not listed or
+// read, no outpost can take its token for a name, and nothing claims it.
 func TestServerCollectionOverHTTP(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -102,7 +102,9 @@ func TestServerCollectionOverHTTP(t *testing.T) {
 		t.Fatalf("placed endpoint with server collection off = %+v, want still the outpost's", on)
 	}
 
-	// The built-in outpost: never listed, read, changed, enrolled or claimed.
+	// The server is no outpost: never listed or read, never changed or
+	// enrolled (there is no row to address), and no outpost can take its token
+	// for a name.
 	var list struct {
 		Outposts []struct {
 			Name string `json:"name"`
@@ -116,9 +118,9 @@ func TestServerCollectionOverHTTP(t *testing.T) {
 	}
 	c.do(ownerTok, http.MethodGet, "/outposts/_server", nil, http.StatusNotFound)
 	c.do(ownerTok, http.MethodGet, "/outposts/_server/logs", nil, http.StatusNotFound)
-	c.do(ownerTok, http.MethodPatch, "/outposts/_server", map[string]any{"label": "x"}, http.StatusForbidden)
-	c.do(ownerTok, http.MethodDelete, "/outposts/_server", nil, http.StatusForbidden)
-	c.do(ownerTok, http.MethodPost, "/outposts/_server:enroll", nil, http.StatusForbidden)
+	c.do(ownerTok, http.MethodPatch, "/outposts/_server", map[string]any{"label": "x"}, http.StatusNotFound)
+	c.do(ownerTok, http.MethodDelete, "/outposts/_server", nil, http.StatusNotFound)
+	c.do(ownerTok, http.MethodPost, "/outposts/_server:enroll", nil, http.StatusNotFound)
 	c.do(ownerTok, http.MethodPost, "/outposts", map[string]any{"name": "_server"}, http.StatusUnprocessableEntity)
 	c.do("", http.MethodPost, "/outposts:claim", map[string]any{"name": "_server", "token": "guess"}, http.StatusUnauthorized)
 }

@@ -19,8 +19,7 @@ import (
 
 // WorklistQuery reads each outpost's worst worklist pull loss reported in
 // (from, to], one `outpost|ratio` a line, and `outpost|` for an outpost with no
-// observed reading in the window. The built-in outpost is left out: the server
-// collecting in its own process pulls no worklist.
+// observed reading in the window.
 func WorklistQuery(from, to time.Time) string {
 	return fmt.Sprintf(`select n.name || '|' || coalesce(w.loss::text, '')
 		from outpost n
@@ -33,7 +32,6 @@ func WorklistQuery(from, to time.Time) string {
 				and m.ts > to_timestamp(%s) and m.ts <= to_timestamp(%s)
 			group by s.component_id
 		) w on w.component_id = n.platform_component_id
-		where not n.built_in
 		order by n.name`,
 		writerclass.WorklistPullLossRatio, epoch(from), epoch(to))
 }

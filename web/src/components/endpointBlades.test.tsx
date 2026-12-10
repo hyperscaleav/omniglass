@@ -89,7 +89,7 @@ describe("CreateEndpointForm", () => {
         return { id: uuidFor("e1"), name: "tcp", transport: "tcp" };
       },
     });
-    const select = (await screen.findByLabelText("Outpost")) as HTMLSelectElement;
+    const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent)).toEqual(["The server (default)", "The server (pinned)"]);
     fireEvent.input(screen.getByPlaceholderText("10.0.0.1:22"), { target: { value: "10.0.0.9:22" } });
     fireEvent.change(select, { target: { value: "@server" } });

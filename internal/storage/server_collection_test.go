@@ -6,6 +6,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -16,8 +18,9 @@ import (
 // serverCollectionRig is a seeded gateway with one component and the three
 // kinds of bare tcp endpoint server collection tells apart.
 type serverCollectionRig struct {
-	gw  *storage.PG
-	dsn string
+	gw   *storage.PG
+	dsn  string
+	conn *pgx.Conn
 	// unplaced has no outpost, pinned is pinned to the server, placed is on
 	// the outpost edge-a.
 	unplaced, pinned, placed *storage.Endpoint
@@ -42,7 +45,12 @@ func newServerCollectionRig(t *testing.T) *serverCollectionRig {
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-a"}, all, all); err != nil {
 		t.Fatal(err)
 	}
-	r := &serverCollectionRig{gw: gw, dsn: dsn}
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(ctx) })
+	r := &serverCollectionRig{gw: gw, dsn: dsn, conn: conn}
 	mk := func(comp string, spec storage.EndpointSpec) *storage.Endpoint {
 		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
@@ -77,13 +85,13 @@ func workEndpoints(t *testing.T, gw *storage.PG, outpost string) map[string]bool
 }
 
 // An endpoint with no outpost and one pinned to the server are on the
-// built-in outpost's worklist; one placed on an outpost is not (#3513).
-func TestUnplacedAndPinnedEndpointsAreOnTheBuiltInWorklist(t *testing.T) {
+// server's worklist; one placed on an outpost is not (#3513).
+func TestUnplacedAndPinnedEndpointsAreOnTheServersWorklist(t *testing.T) {
 	t.Parallel()
 	r := newServerCollectionRig(t)
-	got := workEndpoints(t, r.gw, storage.BuiltinOutpostName)
+	got := workEndpoints(t, r.gw, storage.ServerToken)
 	if !got[r.unplaced.ID] || !got[r.pinned.ID] || got[r.placed.ID] {
-		t.Fatalf("built-in worklist endpoints = %v, want the unplaced %s and the pinned %s, not the placed %s", got, r.unplaced.ID, r.pinned.ID, r.placed.ID)
+		t.Fatalf("server worklist endpoints = %v, want the unplaced %s and the pinned %s, not the placed %s", got, r.unplaced.ID, r.pinned.ID, r.placed.ID)
 	}
 	edge := workEndpoints(t, r.gw, "edge-a")
 	if !edge[r.placed.ID] || edge[r.unplaced.ID] || edge[r.pinned.ID] {
@@ -91,7 +99,7 @@ func TestUnplacedAndPinnedEndpointsAreOnTheBuiltInWorklist(t *testing.T) {
 	}
 }
 
-// A pin reads as the server, never as the built-in row's name or id; an
+// A pin reads as the server, with no outpost name or id; an
 // unplaced endpoint reads as neither placed nor pinned.
 func TestAPinnedEndpointReadsAsTheServer(t *testing.T) {
 	t.Parallel()
@@ -111,8 +119,8 @@ func TestAPinnedEndpointReadsAsTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range list {
-		if e.Outpost != nil && *e.Outpost == storage.BuiltinOutpostName {
-			t.Fatalf("list names the built-in outpost on %s", e.ID)
+		if e.Outpost != nil && *e.Outpost == storage.ServerToken {
+			t.Fatalf("list names the server on %s", e.ID)
 		}
 	}
 	// Moving the pin to an outpost, and back to the server.
@@ -135,24 +143,24 @@ func TestAPinnedEndpointReadsAsTheServer(t *testing.T) {
 	if _, err := r.gw.UpdateEndpoint(ctx, "", r.pinned.ID, storage.EndpointPatch{Outpost: &edge, Server: &on}, all, all); !errors.Is(err, storage.ErrEndpointPatchInvalid) {
 		t.Fatalf("outpost and server together = %v, want ErrEndpointPatchInvalid", err)
 	}
-	// The built-in name is not an outpost an endpoint can be placed on.
-	name := storage.BuiltinOutpostName
+	// The server token is no outpost an endpoint can be placed on.
+	name := storage.ServerToken
 	if _, err := r.gw.UpdateEndpoint(ctx, "", r.pinned.ID, storage.EndpointPatch{Outpost: &name}, all, all); !errors.Is(err, storage.ErrOutpostNotFound) {
-		t.Fatalf("placing an endpoint on the built-in name = %v, want ErrOutpostNotFound", err)
+		t.Fatalf("placing an endpoint on the server name = %v, want ErrOutpostNotFound", err)
 	}
 }
 
-// With server collection off, the built-in outpost's worklist is empty and an
+// With server collection off, the server's worklist is empty and an
 // endpoint on an outpost is untouched.
-func TestServerCollectionOffEmptiesTheBuiltInWorklist(t *testing.T) {
+func TestServerCollectionOffEmptiesTheServersWorklist(t *testing.T) {
 	t.Parallel()
 	r := newServerCollectionRig(t)
 	ctx := context.Background()
 	if _, err := r.gw.UpsertSettingBinding(ctx, "", "platform", "collection", map[string]any{"server_enabled": false}, nil); err != nil {
 		t.Fatalf("turn server collection off: %v", err)
 	}
-	if got := workEndpoints(t, r.gw, storage.BuiltinOutpostName); len(got) != 0 {
-		t.Fatalf("built-in worklist with server collection off = %v, want empty", got)
+	if got := workEndpoints(t, r.gw, storage.ServerToken); len(got) != 0 {
+		t.Fatalf("server worklist with server collection off = %v, want empty", got)
 	}
 	if got := workEndpoints(t, r.gw, "edge-a"); !got[r.placed.ID] {
 		t.Fatalf("edge-a worklist = %v, want the placed endpoint still", got)
@@ -176,13 +184,15 @@ func TestAWebhookEndpointIsOnNoWorklist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := workEndpoints(t, r.gw, storage.BuiltinOutpostName); got[hook.ID] {
-		t.Fatalf("a webhook endpoint is on the built-in worklist: %v", got)
+	if got := workEndpoints(t, r.gw, storage.ServerToken); got[hook.ID] {
+		t.Fatalf("a webhook endpoint is on the server worklist: %v", got)
 	}
 }
 
-// The built-in outpost is never listed or read, and cannot be changed.
-func TestTheBuiltInOutpostIsHiddenAndFixed(t *testing.T) {
+// The server is no outpost: no row holds it, so no list or read shows it, no
+// name rule lets an operator make one called by its token, and nothing
+// authenticates as it from the database (#3513).
+func TestTheServerIsNoOutpost(t *testing.T) {
 	t.Parallel()
 	r := newServerCollectionRig(t)
 	ctx := context.Background()
@@ -194,72 +204,83 @@ func TestTheBuiltInOutpostIsHiddenAndFixed(t *testing.T) {
 	if len(list) != 1 || list[0].Name != "edge-a" {
 		t.Fatalf("outposts list = %+v, want only edge-a", list)
 	}
-	if _, err := r.gw.GetOutpost(ctx, storage.BuiltinOutpostName, all); !errors.Is(err, storage.ErrOutpostNotFound) {
-		t.Fatalf("read the built-in outpost = %v, want not found", err)
+	if _, err := r.gw.GetOutpost(ctx, storage.ServerToken, all); !errors.Is(err, storage.ErrOutpostNotFound) {
+		t.Fatalf("read the server as an outpost = %v, want not found", err)
 	}
-	label := "x"
-	if _, err := r.gw.UpdateOutpost(ctx, "", storage.BuiltinOutpostName, storage.OutpostPatch{Label: &label}, all, all, all); !errors.Is(err, storage.ErrOutpostBuiltIn) {
-		t.Fatalf("update the built-in outpost = %v, want ErrOutpostBuiltIn", err)
+	// The token is no name an operator can give an outpost: the existing name
+	// rule refuses it, since names reject underscores.
+	if _, err := r.gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: storage.ServerToken}, all, all); !errors.Is(err, storage.ErrInvalidEntityName) {
+		t.Fatalf("create an outpost named by the server token = %v, want ErrInvalidEntityName", err)
 	}
-	if err := r.gw.DeleteOutpost(ctx, "", storage.BuiltinOutpostName, all, all); !errors.Is(err, storage.ErrOutpostBuiltIn) {
-		t.Fatalf("delete the built-in outpost = %v, want ErrOutpostBuiltIn", err)
+	if ok, err := r.gw.AuthenticateOutpost(ctx, storage.ServerToken, hashHex("anything")); err != nil || ok {
+		t.Fatalf("the server token authenticated from the database = %v, %v, want refused", ok, err)
 	}
-	if _, err := r.gw.SetEnrollmentToken(ctx, "", storage.BuiltinOutpostName, hashHex("t"), all); !errors.Is(err, storage.ErrOutpostBuiltIn) {
-		t.Fatalf("enroll the built-in outpost = %v, want ErrOutpostBuiltIn", err)
+	if _, err := r.gw.ClaimOutpost(ctx, storage.ServerToken, hashHex("anything")); !errors.Is(err, storage.ErrEnrollmentInvalid) {
+		t.Fatalf("claiming the server token = %v, want ErrEnrollmentInvalid", err)
 	}
-	if _, err := r.gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: storage.BuiltinOutpostName}, all, all); !errors.Is(err, storage.ErrOutpostNameReserved) {
-		t.Fatalf("create an outpost with the reserved name = %v, want ErrOutpostNameReserved", err)
+	var outposts int
+	if err := r.conn.QueryRow(ctx, `select count(*) from outpost`).Scan(&outposts); err != nil || outposts != 1 {
+		t.Fatalf("outpost rows = %d, %v, want only edge-a's", outposts, err)
 	}
-	// Its minted credential admits it on the bus, and the public claim
-	// exchange refuses it.
-	name, token, err := r.gw.BuiltinOutpostCredential(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ok, err := r.gw.AuthenticateOutpost(ctx, name, hashHex(token)); err != nil || !ok {
-		t.Fatalf("the built-in credential on the bus = %v, %v, want admitted", ok, err)
-	}
-	if _, err := r.gw.ClaimOutpost(ctx, name, hashHex(token)); !errors.Is(err, storage.ErrEnrollmentInvalid) {
-		t.Fatalf("claiming the built-in outpost = %v, want ErrEnrollmentInvalid", err)
-	}
-	// The seed is idempotent.
-	if err := seed.Run(ctx, r.gw); err != nil {
-		t.Fatalf("seed again: %v", err)
-	}
-	// The built-in outpost is no user an admin lists.
 	users, err := r.gw.ListUsers(ctx, all, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, u := range users {
-		if u.Outpost != nil && u.Outpost.Name == storage.BuiltinOutpostName {
-			t.Fatalf("the user list holds the built-in outpost: %+v", u)
+		if u.Outpost != nil && u.Outpost.Name == storage.ServerToken {
+			t.Fatalf("the user list holds the server as an outpost: %+v", u)
 		}
 	}
 }
 
-// A task's owner resolves for the built-in outpost when its endpoint has none,
-// and for no other outpost.
-func TestAnUnplacedTasksOwnerResolvesToTheBuiltInOutpost(t *testing.T) {
+// The pin is held in the database: it cannot sit beside an outpost, and a
+// webhook, which the server hosts and dials nothing for, cannot take it.
+func TestThePinRefusesAnOutpostAndAWebhook(t *testing.T) {
 	t.Parallel()
 	r := newServerCollectionRig(t)
 	ctx := context.Background()
-	wl, err := r.gw.OutpostWorklist(ctx, storage.BuiltinOutpostName)
+	if _, err := r.conn.Exec(ctx, `update endpoint set pinned_to_server = true, outpost_id = (select user_id from outpost where name = 'edge-a') where id = $1`, r.placed.ID); err == nil {
+		t.Fatal("a pin beside an outpost was stored, want the check to refuse it")
+	}
+	all := scope.Set{All: true}
+	comp := "rig-hook2"
+	if _, err := r.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "webhook", Component: &comp, Server: true}, all); !errors.Is(err, storage.ErrEndpointParamsInvalid) {
+		t.Fatalf("a webhook pinned to the server = %v, want ErrEndpointParamsInvalid", err)
+	}
+	hook, err := r.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "webhook", Component: &comp}, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.Exec(ctx, `update endpoint set pinned_to_server = true where id = $1`, hook.ID); err == nil {
+		t.Fatal("a webhook was pinned in the database, want the check to refuse it")
+	}
+}
+
+// A task's owner resolves for the server when its endpoint has none,
+// and for no other outpost.
+func TestAnUnplacedTasksOwnerResolvesToTheServer(t *testing.T) {
+	t.Parallel()
+	r := newServerCollectionRig(t)
+	ctx := context.Background()
+	wl, err := r.gw.OutpostWorklist(ctx, storage.ServerToken)
 	if err != nil || len(wl.Tasks) == 0 {
-		t.Fatalf("built-in worklist = %v, %v", wl, err)
+		t.Fatalf("server worklist = %v, %v", wl, err)
 	}
 	ids := []string{wl.Tasks[0].ID}
-	owners, err := r.gw.ResolveTaskOwners(ctx, storage.BuiltinOutpostName, ids)
+	owners, err := r.gw.ResolveTaskOwners(ctx, storage.ServerToken, ids)
 	if err != nil || len(owners) != 1 {
-		t.Fatalf("owners for the built-in outpost = %v, %v, want one", owners, err)
+		t.Fatalf("owners for the server = %v, %v, want one", owners, err)
 	}
-	if owners[ids[0]].OutpostID == "" {
-		t.Fatalf("the owner carries no collecting outpost id: %+v", owners[ids[0]])
+	if owners[ids[0]].OutpostID != "" {
+		t.Fatalf("the owner carries an outpost id: %+v, want none, so its samples record a null collector as the server's webhook data does", owners[ids[0]])
 	}
 	if o, err := r.gw.ResolveTaskOwners(ctx, "edge-a", ids); err != nil || len(o) != 0 {
 		t.Fatalf("owners for edge-a = %v, %v, want none (not its task)", o, err)
 	}
-	if o, ok, err := r.gw.ResolveTaskOwner(ctx, ids[0], storage.BuiltinOutpostName); err != nil || !ok || o.OutpostID == "" {
-		t.Fatalf("ResolveTaskOwner built-in = %+v, %v, %v", o, ok, err)
+	if o, ok, err := r.gw.ResolveTaskOwner(ctx, ids[0], storage.ServerToken); err != nil || !ok || o.OutpostID != "" {
+		t.Fatalf("ResolveTaskOwner server = %+v, %v, %v", o, ok, err)
 	}
 }

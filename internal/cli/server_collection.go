@@ -13,10 +13,11 @@ import (
 )
 
 // Server collection (#3513): the server collects the endpoints no outpost
-// holds by running the outpost engine in its own process, as the built-in
-// outpost. The engine is unchanged; the server hands it a credential it minted
-// for itself and the address of its own bus, so nothing is enrolled or claimed
-// and no token is handed to anyone.
+// holds by running the outpost engine in its own process. The server is no
+// outpost row: the engine logs in to the server's own bus as the server, with
+// a secret the bus made at boot, and uses the server token in its subjects.
+// Nothing is enrolled or claimed, nothing is stored, and no token is handed to
+// anyone.
 //
 // Only one server runs it at a time: it is a clock job, so the clock's lease
 // (ADR-0419) decides which. A server that loses the lease stops its engine at
@@ -24,15 +25,20 @@ import (
 // #3263.
 
 // serverCollectionRetry is how long the job waits before it tries again after
-// the engine stops on its own (a failed mint, a bus that refused it).
+// the engine stops on its own (a bus that refused it).
 const serverCollectionRetry = 15 * time.Second
 
-// credentialMinter is the gateway's side of the job: the credential for the
-// built-in outpost, and the setting that says whether the server may dial
-// private addresses.
-type credentialMinter interface {
-	BuiltinOutpostCredential(ctx context.Context) (name, token string, err error)
+// guardSettings is the gateway's side of the job: the setting that says
+// whether the server may dial private addresses.
+type guardSettings interface {
 	ServerPrivateRangesAllowed(ctx context.Context) (bool, error)
+}
+
+// serverBus is the bus's side of the job: its own address, and the login its
+// server collection engine uses.
+type serverBus interface {
+	LocalURL() string
+	ServerCollectionLogin() (name, password string)
 }
 
 // serverCollectionWatch is how often a running engine re-reads the
@@ -45,34 +51,29 @@ type engineRunner func(context.Context, outpost.Config) (collection.WorklistRepl
 
 // serverCollectionJob is the clock job that runs the engine on the server
 // holding its lease. b is the server's bus, whose own address the engine
-// dials.
-func serverCollectionJob(gw credentialMinter, bus interface{ LocalURL() string }, version, dataDir string, log *slog.Logger) clock.Job {
+// dials and whose login it uses.
+func serverCollectionJob(gw guardSettings, bus serverBus, version, dataDir string, log *slog.Logger) clock.Job {
 	return clock.Job{
 		Name:  "server-collection",
 		Every: serverCollectionRetry,
 		Run: func(ctx context.Context, _ clock.Fire) time.Duration {
-			return runServerCollection(ctx, gw, bus.LocalURL(), version, dataDir, log, outpost.Run)
+			name, password := bus.ServerCollectionLogin()
+			return runServerCollection(ctx, gw, outpost.Credentials{NatsURL: bus.LocalURL(), Username: name, Password: password}, version, dataDir, log, outpost.Run)
 		},
 	}
 }
 
-// runServerCollection mints the credential, reads the private-ranges setting
-// and runs the engine until ctx ends. While it runs it re-reads the setting;
+// runServerCollection reads the private-ranges setting and runs the engine
+// with the server's login until ctx ends. While it runs it re-reads the setting;
 // when the setting changes it stops the engine and starts it again with the new
 // guard. It returns how long to wait before the next run.
-func runServerCollection(ctx context.Context, gw credentialMinter, busURL, version, dataDir string, log *slog.Logger, run engineRunner) time.Duration {
-	name, token, err := gw.BuiltinOutpostCredential(ctx)
-	if err != nil {
-		log.Warn("server collection not started: its credential was not minted", "facility", "collection", "error", err.Error())
-		return serverCollectionRetry
-	}
+func runServerCollection(ctx context.Context, gw guardSettings, creds outpost.Credentials, version, dataDir string, log *slog.Logger, run engineRunner) time.Duration {
 	allowPrivate, err := gw.ServerPrivateRangesAllowed(ctx)
 	if err != nil {
 		// Never start without knowing the guard.
 		log.Warn("server collection not started: the private-ranges setting was not read", "facility", "collection", "error", err.Error())
 		return serverCollectionRetry
 	}
-	creds := outpost.Credentials{NatsURL: busURL, Username: name, Password: token}
 	for {
 		log.Info("server collection running", "facility", "collection", "private_ranges_allowed", allowPrivate)
 		cfg := serverCollectionConfig(creds, version, dataDir, allowPrivate)
@@ -92,7 +93,7 @@ func runServerCollection(ctx context.Context, gw credentialMinter, busURL, versi
 // true when it stopped the engine because the setting no longer matches
 // current, and false when the engine ended on its own or ctx ended. The
 // watcher ends before it returns.
-func runUntilSettingChanges(ctx context.Context, gw credentialMinter, cfg outpost.Config, current bool, log *slog.Logger, run engineRunner) (changed bool) {
+func runUntilSettingChanges(ctx context.Context, gw guardSettings, cfg outpost.Config, current bool, log *slog.Logger, run engineRunner) (changed bool) {
 	engineCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	done := make(chan struct{})
@@ -136,7 +137,7 @@ func runUntilSettingChanges(ctx context.Context, gw credentialMinter, cfg outpos
 // collection.server_private_ranges_allowed) decides the private ranges.
 func serverCollectionConfig(creds outpost.Credentials, version, dataDir string, allowPrivate bool) outpost.Config {
 	return outpost.Config{
-		Name:        storage.BuiltinOutpostName,
+		Name:        storage.ServerToken,
 		Credentials: &creds,
 		Version:     version,
 		DialGuard:   &collection.Guard{AllowPrivate: allowPrivate},

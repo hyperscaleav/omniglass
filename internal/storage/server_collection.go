@@ -2,37 +2,37 @@ package storage
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 
-	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/transport"
-	"github.com/jackc/pgx/v5"
 )
 
 // Server collection (#3513). The server collects the endpoints no outpost
-// holds. It does it by running the outpost engine in its own process, and the
-// engine and every telemetry row key on an outpost identity, so the server
-// runs as one hidden outpost row flagged built_in. It is a placement, not an
-// outpost an operator manages: no list, read, picker, enroll, update or delete
-// reaches it, and every read says "the server" where it would name it.
+// holds. It does it by running the outpost engine in its own process. The
+// server is not an outpost row: a blank outpost already means "the server
+// received this" for webhook data (a NULL collector on the sample series), and
+// server collection means the same. An endpoint with outpost_id null (and not
+// a push transport) is the server's while collection.server_enabled is on, and
+// an endpoint can be pinned to it (endpoint.pinned_to_server).
 //
-// An endpoint with no outpost (outpost_id null) resolves to that row at the
-// query (collectorSQL), never by rewriting the stored row, so a later
-// placement step can put a resolver between the two.
+// The engine still needs a name for its bus subjects. ServerToken is that
+// name, a constant and no row. Every place that turns an outpost name into an
+// outpost id goes through collectedBySQL, which reads the token as "the
+// endpoints whose outpost_id is null", so the rule lives here and in
+// CollectorOf and nowhere else.
 
-// BuiltinOutpostName is the built-in outpost's name. It begins with an
-// underscore, which the name rule refuses an operator, so no operator outpost
-// can ever hold it, and CreateOutpost refuses it by name as well.
-const BuiltinOutpostName = "_server"
+// ServerToken is the name the server's own collection engine uses on the bus,
+// in the subjects an outpost's name fills. It begins with an underscore,
+// which the name rule refuses an operator, so no outpost can ever hold it. It
+// is a routing token, never a row.
+const ServerToken = "_server"
 
-// builtinOutpostIDSQL is the SQL scalar for the built-in outpost's user id.
-const builtinOutpostIDSQL = `(select user_id from outpost where built_in)`
+// IsServerToken reports whether name is the server's routing token.
+func IsServerToken(name string) bool { return name == ServerToken }
 
 // pushTransportsSQL lists the push transports (a webhook), which the server
-// hosts and no engine dials: an endpoint on one never resolves to the
-// built-in outpost.
+// hosts and no engine dials: an endpoint on one is never collected by the
+// engine.
 var pushTransportsSQL = func() string {
 	var names []string
 	for _, t := range transport.All() {
@@ -46,86 +46,57 @@ var pushTransportsSQL = func() string {
 	return strings.Join(names, ", ")
 }()
 
-// collectorSQL is the outpost that collects an endpoint: its own outpost, or
-// the built-in one when it has none and is not a push endpoint. outpostCol and
-// transportCol are the endpoint's columns, qualified.
-func collectorSQL(outpostCol, transportCol string) string {
-	return "coalesce(" + outpostCol + ", case when " + transportCol + " not in (" + pushTransportsSQL + ") then " + builtinOutpostIDSQL + " end)"
+// serverCollectsSQL is the condition that the server's engine would collect
+// the endpoint: no outpost, and not a push endpoint. Whether server
+// collection is on is the setting, checked where the worklist is built.
+func serverCollectsSQL(outpostCol, transportCol string) string {
+	return "(" + outpostCol + " is null and " + transportCol + " not in (" + pushTransportsSQL + "))"
 }
 
-// collectedBySQL is the condition that the endpoint collects on the outpost
-// outpostIDExpr names (a SQL scalar), for the queries an index on
-// endpoint.outpost_id should still serve: the equality arm uses the index, and
-// the null arm applies only when the outpost is the built-in one.
-func collectedBySQL(outpostCol, transportCol, outpostIDExpr string) string {
-	return "(" + outpostCol + " = " + outpostIDExpr + " or (" + outpostCol + " is null and " + transportCol + " not in (" + pushTransportsSQL + ") and " + outpostIDExpr + " = " + builtinOutpostIDSQL + "))"
+// collectedBySQL is the condition that the endpoint is collected by the
+// collector nameExpr names (a SQL text scalar: an outpost's name, or the
+// server token). The equality arm lets the index on endpoint.outpost_id
+// serve; the other arm applies only to the server token.
+func collectedBySQL(outpostCol, transportCol, nameExpr string) string {
+	return "(" + outpostCol + " = (select user_id from outpost where name = " + nameExpr + ") or (" +
+		nameExpr + " = '" + ServerToken + "' and " + serverCollectsSQL(outpostCol, transportCol) + "))"
 }
 
-// EnsureBuiltinOutpost is the boot seed's step for the built-in outpost: it
-// creates the row the first time and leaves it alone after. It has no
-// platform component and no enrollment, since nothing claims it: the server
-// mints its credential in its own process (BuiltinOutpostCredential).
-func (p *PG) EnsureBuiltinOutpost(ctx context.Context) error {
-	tx, err := p.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("storage: begin ensure built-in outpost: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "built-in outpost boot"); err != nil {
-		return fmt.Errorf("storage: lock the built-in outpost step: %w", err)
-	}
-	var have bool
-	if err := tx.QueryRow(ctx, `select exists(select 1 from outpost where built_in)`).Scan(&have); err != nil {
-		return fmt.Errorf("storage: read the built-in outpost: %w", err)
-	}
-	if have {
-		return nil
-	}
-	var uid string
-	if err := tx.QueryRow(ctx, `insert into users (kind) values ('machine') returning id`).Scan(&uid); err != nil {
-		return fmt.Errorf("storage: create the built-in outpost user: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `insert into outpost (user_id, name, description, built_in) values ($1, $2, 'The server collecting the endpoints no outpost holds', true)`, uid, BuiltinOutpostName); err != nil {
-		return fmt.Errorf("storage: create the built-in outpost: %w", err)
-	}
-	return tx.Commit(ctx)
+// sameCollectorSQL is the condition that endpoints a and b (table aliases) are
+// collected by the same collector: the same outpost, or both by the server.
+func sameCollectorSQL(a, b string) string {
+	return "(" + a + ".outpost_id = " + b + ".outpost_id or (" + serverCollectsSQL(a+".outpost_id", a+".transport") + " and " + serverCollectsSQL(b+".outpost_id", b+".transport") + "))"
 }
 
-// BuiltinOutpostCredential mints a fresh credential for the built-in outpost
-// and returns it: the outpost's name and a token that is also its bus
-// password. It replaces any earlier one, so only the process that minted it
-// connects. The token is held only as a hash and is never logged or audited.
-// It exists for the server's own process: no route reaches it.
-func (p *PG) BuiltinOutpostCredential(ctx context.Context) (name, token string, err error) {
-	token, hash, _, err := auth.NewBearerToken()
-	if err != nil {
-		return "", "", fmt.Errorf("storage: mint the built-in outpost credential: %w", err)
-	}
-	tx, err := p.pool.Begin(ctx)
-	if err != nil {
-		return "", "", fmt.Errorf("storage: begin the built-in outpost credential: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	var uid string
-	if err := tx.QueryRow(ctx, `select user_id from outpost where built_in for update`).Scan(&uid); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", "", errors.New("storage: the built-in outpost is not seeded")
-		}
-		return "", "", fmt.Errorf("storage: read the built-in outpost: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `delete from credential where user_id = $1 and kind = 'bearer'`, uid); err != nil {
-		return "", "", fmt.Errorf("storage: clear the built-in outpost credential: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `insert into credential (user_id, kind, secret_hash, prefix) values ($1, 'bearer', $2, $3)`, uid, hash, BuiltinOutpostName); err != nil {
-		return "", "", fmt.Errorf("storage: set the built-in outpost credential: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `update outpost set enrolled_at = coalesce(enrolled_at, now()) where user_id = $1`, uid); err != nil {
-		return "", "", fmt.Errorf("storage: stamp the built-in outpost: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return "", "", fmt.Errorf("storage: commit the built-in outpost credential: %w", err)
-	}
-	return BuiltinOutpostName, token, nil
+// collectedByIDSQL is collectedBySQL for a collector named by its outpost id as
+// text, where the empty string is the server (the way a sample's collector is
+// carried).
+func collectedByIDSQL(outpostCol, transportCol, idExpr string) string {
+	return "(" + outpostCol + "::text = " + idExpr + " or (" + idExpr + " = '' and " + serverCollectsSQL(outpostCol, transportCol) + "))"
+}
+
+// collectorTokenSQL is the routing name of whoever collects an endpoint: its
+// outpost's name, the server token when it has none and is not a push
+// endpoint, null for a push endpoint.
+func collectorTokenSQL(outpostCol, transportCol string) string {
+	return "coalesce((select n.name from outpost n where n.user_id = " + outpostCol + "), case when " + serverCollectsSQL(outpostCol, transportCol) + " then '" + ServerToken + "' end)"
+}
+
+// collectorNameSQL is the name a read shows for whoever collects an endpoint:
+// its outpost's name, or "the server" when it has none and is not a push
+// endpoint. Null for a push endpoint.
+func collectorNameSQL(outpostCol, transportCol string) string {
+	return "coalesce((select n.name from outpost n where n.user_id = " + outpostCol + "), case when " + serverCollectsSQL(outpostCol, transportCol) + " then '" + ServerCollectorName + "' end)"
+}
+
+// announceTargetsSQL wraps a query that selects (outpost_id, transport) pairs
+// as the names a worklist change announces: each pair's outpost, and the
+// server token for a pair the server collects.
+func announceTargetsSQL(pairs string) string {
+	return `with e(outpost_id, transport) as (` + pairs + `)
+		select pg_notify($1, n.name) from outpost n where n.user_id in (select outpost_id from e)
+		union all
+		select pg_notify($1, '` + ServerToken + `') where exists (select 1 from e where ` + serverCollectsSQL("outpost_id", "transport") + `)`
 }
 
 // ServerCollectionEnabled reads the collection.server_enabled setting.
@@ -147,15 +118,9 @@ func (p *PG) ServerPrivateRangesAllowed(ctx context.Context) (bool, error) {
 	return s.Collection.ServerPrivateRangesAllowed, nil
 }
 
-// ServerCollectorName is how a read names the server where it would name the
-// built-in outpost: never the row's own name (#3513).
+// ServerCollectorName is how a read names the server where it would name an
+// outpost.
 const ServerCollectorName = "the server"
-
-// collectorNameSQL is the name a read shows for the outpost row alias: the
-// outpost's name, or "the server" for the built-in one.
-func collectorNameSQL(alias string) string {
-	return "case when " + alias + ".built_in then '" + ServerCollectorName + "' else " + alias + ".name end"
-}
 
 // queuedCollectorName is the collector a command read names. The server is
 // named for a command still queued only while server collection is on, since
@@ -212,4 +177,34 @@ func CollectorOf(e *Endpoint, serverOn bool) (kind, note string) {
 	default:
 		return CollectedByServer, ""
 	}
+}
+
+// receiptOutpost is the outpost a batch's receipt records: the publishing
+// outpost's name, and none for the push lane and for the server's own
+// collection, which are the server's and so carry the blank outpost, as the
+// samples they land do.
+func receiptOutpost(name string) *string {
+	if name == "" || IsServerToken(name) {
+		return nil
+	}
+	return &name
+}
+
+// serverComponentID is the platform component the server's own collection
+// reports its figures on: this server's, once it has booted. Empty before
+// that, when the figures have nowhere to land.
+func (p *PG) serverComponentID() string {
+	if id := p.serverComponent.Load(); id != nil {
+		return *id
+	}
+	return ""
+}
+
+// serverComponentIDFor is serverComponentID when collector is the server
+// token, and empty for an outpost, which has a component of its own.
+func (p *PG) serverComponentIDFor(collector string) string {
+	if !IsServerToken(collector) {
+		return ""
+	}
+	return p.serverComponentID()
 }

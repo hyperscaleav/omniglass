@@ -35,27 +35,27 @@ const (
 // this point in tx. A write that moves an endpoint off an outpost, or deletes it,
 // calls it before the change as well as after, so both outposts hear.
 func notifyWorklistChanged(ctx context.Context, tx pgx.Tx, endpointIDs ...string) error {
-	return announceOutpostsOf(ctx, tx, `select `+collectorSQL("outpost_id", "transport")+` from endpoint where id = any($2)`, endpointIDs)
+	return announceOutpostsOf(ctx, tx, `select outpost_id, transport from endpoint where id = any($2)`, endpointIDs)
 }
 
-// announceOutpostsOf announces each outpost whose user id endpointOutpostsSQL
-// selects (an endpoint.outpost_id column, as of this point in tx). The query's
-// own arguments start at $2: $1 is the channel. It is the one way a writer
-// names the outposts it touched, so each writer states only which ones.
-func announceOutpostsOf(ctx context.Context, tx pgx.Tx, endpointOutpostsSQL string, args ...any) error {
-	if _, err := tx.Exec(ctx, `
-		select pg_notify($1, n.name) from outpost n
-		where n.user_id in (`+endpointOutpostsSQL+`)`,
+// announceOutpostsOf announces each collector the endpoints endpointsSQL selects
+// are held by, as of this point in tx: the query selects each endpoint's
+// outpost_id and transport, and an outpost is announced by its name, the
+// server by its token. The query's own arguments start at $2: $1 is the
+// channel. It is the one way a writer names the collectors it touched, so each
+// writer states only which endpoints.
+func announceOutpostsOf(ctx context.Context, tx pgx.Tx, endpointsSQL string, args ...any) error {
+	if _, err := tx.Exec(ctx, announceTargetsSQL(endpointsSQL),
 		append([]any{worklistChangedChannel}, args...)...); err != nil {
 		return fmt.Errorf("storage: announce a worklist change: %w", err)
 	}
 	return nil
 }
 
-// announceEveryOutpost announces every outpost, for a write every worklist carries
-// (the platform report window).
+// announceEveryOutpost announces every outpost and the server, for a write every
+// worklist carries (the platform report window, the server collection switch).
 func announceEveryOutpost(ctx context.Context, tx pgx.Tx) error {
-	if _, err := tx.Exec(ctx, `select pg_notify($1, name) from outpost`, worklistChangedChannel); err != nil {
+	if _, err := tx.Exec(ctx, `select pg_notify($1, name) from outpost union all select pg_notify($1, '`+ServerToken+`')`, worklistChangedChannel); err != nil {
 		return fmt.Errorf("storage: announce a worklist change: %w", err)
 	}
 	return nil
@@ -68,7 +68,7 @@ func announceEveryOutpost(ctx context.Context, tx pgx.Tx) error {
 // secret actually wins for, which costs a spare pull at most; a shadowed
 // endpoint's worklist does not change, but an announcement it did not need is
 // harmless where a missed one is a wait.
-var secretUserOutpostsSQL = `
+const secretUserOutpostsSQL = `
 	with recursive s as (
 		select name, owner_kind, component_id, location_id from secret where id = $2
 	), comps(id) as (
@@ -78,7 +78,7 @@ var secretUserOutpostsSQL = `
 		select location_id from s where owner_kind = 'location'
 		union select l.id from location l join locs on l.parent_id = locs.id
 	)
-	select ` + collectorSQL("e.outpost_id", "e.transport") + ` from endpoint e, s
+	select e.outpost_id, e.transport from endpoint e, s
 	where exists (select 1 from jsonb_each_text(e.inputs) i where i.value = s.name)
 	  and (s.owner_kind = 'platform'
 	       or e.component in (select id from comps)
@@ -88,39 +88,39 @@ var secretUserOutpostsSQL = `
 // from component $2 to upstream $3: those where both have an in-band endpoint,
 // the join OutpostWorklist's path upstreams make.
 var pathEdgeOutpostsSQL = `
-	select ` + collectorSQL("i.outpost_id", "i.transport") + ` from endpoint i
-	join endpoint u on ` + collectorSQL("u.outpost_id", "u.transport") + ` = ` + collectorSQL("i.outpost_id", "i.transport") + ` and u.component = $3 and not u.out_of_band
+	select i.outpost_id, i.transport from endpoint i
+	join endpoint u on ` + sameCollectorSQL("u", "i") + ` and u.component = $3 and not u.out_of_band
 	where i.component = $2 and not i.out_of_band`
 
 // pathDependentOutpostsSQL selects the outposts whose worklist carries component $2
 // as a path upstream, by name: a rename changes each of them.
 var pathDependentOutpostsSQL = `
-	select ` + collectorSQL("i.outpost_id", "i.transport") + ` from component_dependency d
+	select i.outpost_id, i.transport from component_dependency d
 	join endpoint i on i.component = d.component_id and not i.out_of_band
-	join endpoint u on ` + collectorSQL("u.outpost_id", "u.transport") + ` = ` + collectorSQL("i.outpost_id", "i.transport") + ` and u.component = d.upstream_id and not u.out_of_band
+	join endpoint u on ` + sameCollectorSQL("u", "i") + ` and u.component = d.upstream_id and not u.out_of_band
 	where d.upstream_id = $2 and d.kind = 'path'`
 
 // componentOutpostsSQL selects the outposts of component $2's own endpoints: a
 // relocation changes the location secrets only they resolve.
-var componentOutpostsSQL = `select ` + collectorSQL("outpost_id", "transport") + ` from endpoint where component = $2`
+const componentOutpostsSQL = `select outpost_id, transport from endpoint where component = $2`
 
 // subtreeComponentOutpostsSQL selects the outposts of every endpoint on component
 // $2 or a descendant: a reparent changes which component secrets their
 // inputs resolve.
-var subtreeComponentOutpostsSQL = `
+const subtreeComponentOutpostsSQL = `
 	with recursive sub(id) as (
 		select $2::uuid union select c.id from component c join sub on c.parent_id = sub.id
 	)
-	select ` + collectorSQL("e.outpost_id", "e.transport") + ` from endpoint e where e.component in (select id from sub)`
+	select e.outpost_id, e.transport from endpoint e where e.component in (select id from sub)`
 
 // subtreeLocationOutpostsSQL selects the outposts of every endpoint on a component
 // placed in location $2 or below it: a location move changes the chain their
 // location secrets resolve along.
-var subtreeLocationOutpostsSQL = `
+const subtreeLocationOutpostsSQL = `
 	with recursive sub(id) as (
 		select $2::uuid union select l.id from location l join sub on l.parent_id = sub.id
 	)
-	select ` + collectorSQL("e.outpost_id", "e.transport") + ` from endpoint e join component c on c.id = e.component
+	select e.outpost_id, e.transport from endpoint e join component c on c.id = e.component
 	where c.location_id in (select id from sub)`
 
 // driverSpecOutpostsSQL selects the outposts of every endpoint attached through
@@ -129,8 +129,8 @@ var subtreeLocationOutpostsSQL = `
 // task id hashes them, so an edit to either alone re-derives no task and still
 // changes the worklist; a label edit, or a spec rewritten unchanged, selects
 // none.
-var driverSpecOutpostsSQL = `
-	select ` + collectorSQL("e.outpost_id", "e.transport") + ` from endpoint e join driver d on d.id = e.driver_id
+const driverSpecOutpostsSQL = `
+	select e.outpost_id, e.transport from endpoint e join driver d on d.id = e.driver_id
 	where d.id = $2 and d.spec is distinct from $3::jsonb`
 
 // priorDriverSpec reads the spec of the driver driverRowSQL selects ($1 and

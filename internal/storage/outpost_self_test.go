@@ -211,28 +211,63 @@ func TestOutpostSelfReportWithNoPlatformComponentIsRefused(t *testing.T) {
 	}
 }
 
-// TestTheBuiltInOutpostsSelfReportIsDroppedWithoutARefusal: the server's own
-// outpost has no platform component, so its figures of itself have nowhere to
-// land (#3513). They are dropped quietly, not refused on every window, and the
-// tick's task rows land.
-func TestTheBuiltInOutpostsSelfReportIsDroppedWithoutARefusal(t *testing.T) {
+// TestTheServersSelfReportLandsOnTheServersPlatformComponent: the server's own
+// collection is no outpost row, so its figures of itself land on this server's
+// platform component, observed, with no collector, and read as the server's
+// collection, not as an outpost (#3513). Before a server has booted there is no
+// component, and the report is dropped quietly, not refused on every window.
+func TestTheServersSelfReportLandsOnTheServersPlatformComponent(t *testing.T) {
 	t.Parallel()
 	f := newGroupFixture(t)
 	ctx := context.Background()
-	if err := f.gw.EnsureBuiltinOutpost(ctx); err != nil {
+	ts := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
+	tick := func(id string) storage.IngestBatch {
+		return storage.IngestBatch{
+			BatchID:     id,
+			Writer:      storage.OutpostWriter("", ""),
+			Groups:      []storage.IngestGroup{taskGroup("task-a", f.disp1, f.outpost, "on", ts)},
+			OutpostSelf: selfReport(storage.ServerToken, ts),
+		}
+	}
+	res, err := f.gw.LandBatch(ctx, tick("tick-server-before"))
+	if err != nil || !res.Landed || len(res.Refused) != 0 {
+		t.Fatalf("before a server booted: %+v, %v, want landed with nothing refused", res, err)
+	}
+	component, err := f.gw.EnsureServerComponent(ctx, "test-server")
+	if err != nil {
 		t.Fatal(err)
 	}
-	ts := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
-	res, err := f.gw.LandBatch(ctx, storage.IngestBatch{
-		BatchID:     "tick-server",
-		Writer:      storage.OutpostWriter("", ""),
-		Groups:      []storage.IngestGroup{taskGroup("task-a", f.disp1, f.outpost, "on", ts)},
-		OutpostSelf: selfReport(storage.BuiltinOutpostName, ts),
-	})
-	if err != nil {
-		t.Fatalf("land the tick: %v", err)
+	res, err = f.gw.LandBatch(ctx, tick("tick-server"))
+	if err != nil || !res.Landed || len(res.Refused) != 0 {
+		t.Fatalf("land the tick: %+v, %v, want landed with nothing refused", res, err)
 	}
-	if !res.Landed || len(res.Refused) != 0 {
-		t.Fatalf("result = %+v, want landed with nothing refused", res)
+	rows, err := f.conn.Query(ctx, `select t.name, m.instance, m.provenance, m.outpost_id is null, m.source
+		from `+storagetest.MetricRows+` m join metric_type t on t.id = m.metric_type_id
+		where m.component_id = $1::uuid and m.source = 'server/collection'`, component)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	got := map[[2]string]bool{}
+	for rows.Next() {
+		var key, instance, provenance, source string
+		var noCollector bool
+		if err := rows.Scan(&key, &instance, &provenance, &noCollector, &source); err != nil {
+			t.Fatal(err)
+		}
+		if provenance != "observed" || !noCollector {
+			t.Errorf("%s landed as %s with a collector %v; want observed, written by the process", key, provenance, !noCollector)
+		}
+		got[[2]string{key, instance}] = true
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range writerclass.OutpostSelfKeys() {
+		for _, inst := range selfInstances(k) {
+			if !got[[2]string{k, inst}] {
+				t.Errorf("%s[%s] did not land on the server's platform component", k, inst)
+			}
+		}
 	}
 }

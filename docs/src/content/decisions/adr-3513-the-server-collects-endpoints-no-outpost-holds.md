@@ -1,30 +1,39 @@
 ---
-title: "The server collects endpoints no outpost holds, as one hidden built-in outpost"
+title: "The server collects endpoints no outpost holds, with no outpost row"
 date: 2026-12-10
 status: Accepted
-summary: "An endpoint with no outpost is collected by the server by default. The server is a placement, not an outpost, but it runs as one hidden built-in outpost row because the engine and the telemetry tables key on an outpost identity. Settings turn it off and set whether it may reach private ranges"
+summary: "An endpoint with no outpost is collected by the server by default. The server is a placement, not an outpost, and it has no outpost row: a blank outpost already means the server, as it does for a webhook. Settings turn it off and set whether it may reach private ranges"
 refs: [3513, 3511]
 ---
 
 - **Date:** 2026-12-10 | **Status:** Accepted | **Pages:** [outposts](/concepts/collection/outposts/), [outposts and reachability](/user-guide/collection/outposts/), [quick start](/getting-started/first-ten-minutes/)
-- **Decision:** The server collects by default. An endpoint with no outpost (`outpost_id` null) is
-  collected by the server, and an endpoint can be pinned to the server on purpose. The server is a
-  placement, not an outpost: nobody lists it, enrolls it, edits it or deletes it. It runs the same
-  collection engine in its own process as one hidden built-in outpost row (`outpost.built_in`, the
-  reserved name `_server`), because the engine and every telemetry table key on an outpost identity.
-  The row is boot seed. It is never listed or read through the API, CLI, MCP or console, and never
-  offered in a picker. The server mints its own credential at start, so no enrollment token is handed
-  out. A clock lease means one replica runs it at a time. Two settings in the `collection` namespace
-  turn it off (`server_enabled`, default on) and say whether it may reach private address ranges
-  (`server_private_ranges_allowed`, default allowed). A webhook endpoint is unchanged: the server
-  already receives it, and it never resolves to the built-in outpost. The server's engine always
-  dials through an address guard: loopback, link-local and cloud metadata addresses are never
+- **Decision:** The server collects by default. An endpoint with no outpost (`outpost_id` null) and a
+  transport other than a webhook is collected by the server while `collection.server_enabled` is on.
+  An endpoint can also be pinned to the server on purpose (`endpoint.pinned_to_server`, only with no
+  outpost and never on a webhook). The server is a placement, not an outpost, and there is **no
+  outpost row for it**: nothing is stored in the outpost or credential tables, and nothing is
+  seeded. It runs the same collection engine in its own process. The routing rules live in one
+  place: the `collectorSQL`, `collectedBySQL` and `collectorNameSQL` helpers and the Go function
+  `CollectorOf`. The routing token `_server` is a constant that those rules map to "endpoints with a
+  null outpost". Outpost names cannot contain an underscore, so it cannot collide with a real name.
+  Rows the server writes carry a null outpost or collector, as webhook data already does. The server
+  logs in to the bus under that token with a random secret made at start, kept in memory only, so no
+  principal exists and nothing is logged. Its heartbeat, queue figures and command health land on the
+  server's own platform component. A clock lease means one replica runs it at a time. Two settings in
+  the `collection` namespace turn it off (`server_enabled`, default on) and say whether it may reach
+  private address ranges (`server_private_ranges_allowed`, default allowed). The server's engine
+  always dials through an address guard: loopback, link-local and cloud metadata addresses are never
   dialed, and the private ranges follow `server_private_ranges_allowed`, which applies to a running
   server within about 15 seconds. An outpost has no guard.
 - **Context:** A new install had to enroll and run an outpost before anything was collected, which is
-  the wrong first ten minutes for a tool that meets devices where they are. Making the server a real
-  outpost row would have put it in every outpost list and picker. Giving the engine a second identity
-  model would have split the telemetry tables. A hidden row keeps one model and one engine. Placement
-  is resolved at query time (`coalesce` of the endpoint's outpost and the built-in), so there is no
-  backfill and clearing a pin needs no migration. Rejected: a separate in-server collector (a second
-  engine to keep in step) and a visible "server" outpost (one more thing an operator can break).
+  the wrong first ten minutes for a tool that meets devices where they are. The first build gave the
+  server a hidden outpost row (`built_in`, the reserved name `_server`) so the engine and the
+  telemetry tables kept one identity model. It was rejected in the same slice. The hidden row cost
+  three bugs found in review (a read that hid its name made run now refuse, the picker's sentinel
+  option broke Add Component, and the row showed up in platform reads that count outposts), an
+  11-query sweep to filter it out of every read of the outpost table, and it put a standing risk on
+  every future outpost feature, which would each need to remember the row. A blank outpost already
+  means the server for webhook data, whose collector is null, so the model needed no new idea. Placement
+  is resolved at query time, so there is no backfill and clearing a pin needs no migration. Rejected:
+  a hidden outpost row (above), a visible "server" outpost (one more thing an operator can break),
+  and a separate in-server collector (a second engine to keep in step).

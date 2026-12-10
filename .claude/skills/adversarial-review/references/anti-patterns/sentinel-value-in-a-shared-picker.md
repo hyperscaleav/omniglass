@@ -1,4 +1,4 @@
-## sentinel-value-in-a-shared-picker (fixed; found by the #3513 review)
+## sentinel-value-in-a-shared-picker (history: the #3513 review found it; the picker's `@server` option stays)
 
 - **Cue:** a shared picker gains an option whose value is a placeholder, not a real record (such as
   `@server`), and only some of its consumers translate that value before they send it.

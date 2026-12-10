@@ -1130,7 +1130,7 @@ func (p *PG) ListUsers(ctx context.Context, read scope.Set, includeArchived bool
 	if !read.All {
 		return nil, ErrUserForbidden
 	}
-	rows, err := p.pool.Query(ctx, `select id, kind, active, archived_at from users where ($1 or archived_at is null) and not exists (select 1 from outpost o where o.user_id = users.id and o.built_in) order by kind <> 'person', seq`, includeArchived)
+	rows, err := p.pool.Query(ctx, `select id, kind, active, archived_at from users where ($1 or archived_at is null) order by kind <> 'person', seq`, includeArchived)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list users: %w", err)
 	}
@@ -1174,7 +1174,7 @@ func (p *PG) GetUser(ctx context.Context, id string, read scope.Set) (*User, err
 		return nil, ErrUserForbidden
 	}
 	pr := User{ID: id}
-	err := p.pool.QueryRow(ctx, `select id, kind, active, archived_at from users where id = $1 and not exists (select 1 from outpost o where o.user_id = users.id and o.built_in)`, id).Scan(&pr.ID, &pr.Kind, &pr.Active, &pr.ArchivedAt)
+	err := p.pool.QueryRow(ctx, `select id, kind, active, archived_at from users where id = $1`, id).Scan(&pr.ID, &pr.Kind, &pr.Active, &pr.ArchivedAt)
 	var pgErr *pgconn.PgError
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):

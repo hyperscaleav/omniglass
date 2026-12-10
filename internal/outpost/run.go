@@ -103,8 +103,8 @@ type Config struct {
 	// KeepDefaultLogger leaves the process's default logger as it is. An
 	// outpost process owns its process, so by default Run makes its own logger
 	// the default, which is what ships any slog call as a self-log (ADR-0066).
-	// An embedder with a log of its own (the server) sets this, so the engine
-	// ships the logs it writes through its own logger and leaves the rest.
+	// An embedder with a log of its own (the server) sets this, so the
+	// engine's lines go to that log and none is shipped as a self-log.
 	KeepDefaultLogger bool
 	// Dialer is the tcp probe primitive the outpost runs its tcp tasks with. Nil
 	// defaults to the real collection.NewTalliedTCPDialer(Tally); tests inject a fake.
@@ -184,7 +184,15 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// (many Runs in one process) does not leak a dead sink. Emitting a new
 	// self-log is one slog call, conventionally carrying a `facility` attr (and
 	// optionally `source`), which the mapping lifts into the outpost_log columns.
-	sink := newLogSink(slog.NewTextHandler(os.Stderr, nil))
+	var sink *logSink
+	if cfg.KeepDefaultLogger {
+		// An embedder's engine logs into the embedder's own log and ships
+		// nothing as self-logs (#3513).
+		sink = newLogSink(slog.Default().Handler())
+		sink.passThrough = true
+	} else {
+		sink = newLogSink(slog.NewTextHandler(os.Stderr, nil))
+	}
 	logger := slog.New(sink).With("outpost", cfg.Name)
 	if !cfg.KeepDefaultLogger {
 		defer installDefaultLogger(logger)()

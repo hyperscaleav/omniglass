@@ -34,8 +34,10 @@ type CommandQueue struct {
 }
 
 // CommandQueueRead is the fleet's command queues at one read: every outpost
-// with a platform component, an idle one at zero, and the database's time,
-// which the next read's window starts from.
+// with a platform component, and the server's own (the commands waiting for it
+// to take, named ServerToken, on this server's platform component), an idle
+// one at zero, and the database's time, which the next read's window starts
+// from.
 type CommandQueueRead struct {
 	Now      time.Time
 	Outposts []CommandQueue
@@ -73,12 +75,14 @@ var commandHealthSQL = `
 			count(*) filter (where k.ts <= now() - interval '` + deliveryTTL + `' and k.first_dispatched_at is null) as expired_undelivered,
 			count(*) filter (where k.ts <= now() - interval '` + deliveryTTL + `' and k.first_dispatched_at is not null) as expired_unexecuted
 		from candidate k
+		where k.outpost_id is not null or k.transport not in (` + pushTransportsSQL + `)
 		group by k.outpost_id
 	),
 	redelivered as (
 		select i.outpost_id, count(*) as n
 		from command c join endpoint i on i.id = c.dispatched_endpoint_id
 		where c.delivery_count > 1
+		  and (i.outpost_id is not null or i.transport not in (` + pushTransportsSQL + `))
 		  and c.dispatched_at > coalesce($1::timestamptz, now()) - interval '` + redeliveryCountLag + `'
 		  and c.dispatched_at <= now() - interval '` + redeliveryCountLag + `'
 		group by i.outpost_id
@@ -89,8 +93,16 @@ var commandHealthSQL = `
 	from outpost n
 	left join queue q on q.outpost_id = n.user_id
 	left join redelivered r on r.outpost_id = n.user_id
-	where n.platform_component_id is not null and not n.built_in
-	order by n.name`
+	where n.platform_component_id is not null
+	union all
+	select now(), '` + ServerToken + `', $2::text,
+		coalesce(q.pending, 0), q.oldest, coalesce(q.stuck, 0), coalesce(r.n, 0),
+		coalesce(q.expired_undelivered, 0), coalesce(q.expired_unexecuted, 0)
+	from (select 1) server
+	left join queue q on q.outpost_id is null
+	left join redelivered r on r.outpost_id is null
+	where $2::text <> ''
+	order by 2`
 
 // CommandQueueHealth reads every outpost's command queue (#1626) for the window
 // since the previous read's Now, in one statement for the whole fleet. A zero
@@ -101,7 +113,7 @@ func (p *PG) CommandQueueHealth(ctx context.Context, since time.Time) (CommandQu
 	if !since.IsZero() {
 		start = &since
 	}
-	rows, err := p.pool.Query(ctx, commandHealthSQL, start)
+	rows, err := p.pool.Query(ctx, commandHealthSQL, start, p.serverComponentID())
 	if err != nil {
 		return out, fmt.Errorf("storage: command queue health: %w", err)
 	}

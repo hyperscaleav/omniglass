@@ -857,7 +857,7 @@ func resolveTagBindingOwner(ctx context.Context, q querier, kind string, name *s
 			return nil, "", ErrOutpostForbidden
 		}
 		var pid string
-		err := q.QueryRow(ctx, `select user_id from outpost where name = $1 and not built_in`, *name).Scan(&pid)
+		err := q.QueryRow(ctx, `select user_id from outpost where name = $1`, *name).Scan(&pid)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, "", ErrOutpostNotFound
 		} else if err != nil {

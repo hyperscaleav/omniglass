@@ -232,7 +232,7 @@ func TestPlanEndpointRun(t *testing.T) {
 	}
 	for ref, name := range map[string]string{unplaced + "/" + ep2.Name: "unplaced", pinned + "/" + ep3.Name: "pinned"} {
 		run, err := gw.PlanEndpointRun(ctx, "", ref, "identity", all, all)
-		if err != nil || run.OutpostName != storage.BuiltinOutpostName {
+		if err != nil || run.OutpostName != storage.ServerToken {
 			t.Errorf("a run on the %s endpoint = %+v, %v, want the server's own engine", name, run, err)
 		}
 	}

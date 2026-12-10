@@ -223,7 +223,7 @@ terms:
     audience: admin
   - word: server collection
     plural: server collections
-    definition: The server collecting an endpoint that no outpost holds, by default, using one hidden built-in outpost of its own. An endpoint can also be pinned to it.
+    definition: The server collecting an endpoint that no outpost holds, by default, with no outpost row of its own. An endpoint can also be pinned to it.
     audience: admin
   - word: scene
     plural: scenes

@@ -80,12 +80,11 @@ const liveWindow = 3 * outpost.DefaultHeartbeat
 // Only an outpost's own samples count: a push or a webhook count the server
 // writes outside the lanes says nothing of them, and a sample stamped past
 // the database's clock is an outpost's clock running ahead. No live outpost that
-// collects reads as not drained. The built-in outpost is not one of them: the
-// server collecting in its own process is no outpost the lanes carry (#3513).
+// collects reads as not drained.
 func drainedQuery(at time.Time, live time.Duration) string {
 	return fmt.Sprintf(`with live as (
 			select n.user_id from outpost n
-			where not n.built_in and n.last_heartbeat_at > to_timestamp(%[2]s)
+			where n.last_heartbeat_at > to_timestamp(%[2]s)
 				and exists (select 1 from metric_series s where s.collector_outpost_id = n.user_id)
 				and coalesce((select m.value <> 0 from metric m
 					join metric_series s on s.id = m.series_id

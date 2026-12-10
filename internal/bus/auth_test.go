@@ -207,3 +207,35 @@ func TestAuthCheck(t *testing.T) {
 		t.Fatalf("empty creds: want reject")
 	}
 }
+
+// The server's own collection engine logs in under the server token with the
+// secret the bus made at boot: it needs no row, gets the server token's
+// subjects and no outpost's, and a wrong secret or a token no secret backs is
+// refused (#3513).
+func TestAuthCheckAdmitsTheServersOwnCollectionUnderItsToken(t *testing.T) {
+	sum := sha256.Sum256([]byte("enroll-secret"))
+	// The store would admit the token's own name if asked, so a pass here
+	// shows the secret decides, not the database.
+	store := fakeStore{validName: storage.ServerToken, validHashHex: hex.EncodeToString(sum[:])}
+	a := &outpostAuth{store: store, internalToken: "boot-secret", serverSecret: "server-secret"}
+
+	c := &fakeClientAuth{opts: &server.ClientOpts{Username: storage.ServerToken, Password: "server-secret"}}
+	if !a.Check(c) || c.registered == nil {
+		t.Fatalf("the server's login: want admit")
+	}
+	pub := c.registered.Permissions.Publish.Allow
+	if pub[1] != "og.v1.heartbeat."+storage.ServerToken {
+		t.Fatalf("the server's grant is not scoped to its token: %v", pub)
+	}
+	for _, s := range pub {
+		if s == ">" || s == "og.v1.heartbeat.outpost-a" {
+			t.Fatalf("the server's grant reaches beyond its token: %v", pub)
+		}
+	}
+	for _, pass := range []string{"wrong", "enroll-secret", ""} {
+		c = &fakeClientAuth{opts: &server.ClientOpts{Username: storage.ServerToken, Password: pass}}
+		if a.Check(c) || c.registered != nil {
+			t.Fatalf("the server token with password %q: want reject", pass)
+		}
+	}
+}

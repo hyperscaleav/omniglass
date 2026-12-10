@@ -246,6 +246,12 @@ func (s *Server) warnRelease(outpost, reason string) {
 
 // recordHeartbeat records outpost's heartbeat, counting it and its failure.
 func (s *Server) recordHeartbeat(ctx context.Context, outpost, release string) {
+	// The server's own collection has no outpost row to stamp, and runs the
+	// server's release: it has no silence for a check-in age to measure.
+	if storage.IsServerToken(outpost) {
+		s.request(requestHeartbeat, nil)
+		return
+	}
 	if reason := collection.ReleaseRefusal(s.release, release); reason != "" {
 		s.warnRelease(outpost, reason)
 	} else {

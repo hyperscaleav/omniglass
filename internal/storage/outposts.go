@@ -24,12 +24,6 @@ var (
 	ErrOutpostExists     = errors.New("storage: outpost name already exists")
 	ErrOutpostForbidden  = errors.New("storage: action not permitted on outposts")
 	ErrEnrollmentInvalid = errors.New("storage: enrollment token invalid")
-	// ErrOutpostBuiltIn refuses a change addressed to the server's own outpost
-	// (#3513): it is built in, so it is never updated, deleted or enrolled.
-	ErrOutpostBuiltIn = errors.New("storage: the server's built-in outpost cannot be changed")
-	// ErrOutpostNameReserved refuses an operator outpost named as the built-in
-	// one is (#3513).
-	ErrOutpostNameReserved = errors.New("storage: that outpost name is reserved to the server")
 )
 
 // Outpost is the edge runtime's server-side record: the detail row of its
@@ -60,11 +54,8 @@ type Outpost struct {
 	// registered before the boot seed created the platform system; the next
 	// boot adopts it.
 	PlatformComponentID *string
-	// BuiltIn marks the server's own outpost (#3513): the one hidden row the
-	// server's collection engine runs as. No read path returns it.
-	BuiltIn   bool
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
 }
 
 // OutpostSpec is the create input. Label is the operator label (empty falls
@@ -171,11 +162,11 @@ type Worklist struct {
 const outpostCols = `user_id, name, coalesce(label, ''), description,
 	(select l.name from location l where l.id = outpost.location_id) as location_name, location_id,
 	last_heartbeat_at, enrolled_at, orphaned_batches, last_orphaned_at, platform_component_id, created_at, updated_at,
-	release_version, built_in`
+	release_version`
 
 func scanOutpost(row pgx.Row) (*Outpost, error) {
 	var n Outpost
-	if err := row.Scan(&n.UserID, &n.Name, &n.Label, &n.Description, &n.LocationName, &n.LocationID, &n.LastHeartbeatAt, &n.EnrolledAt, &n.OrphanedBatches, &n.LastOrphanedAt, &n.PlatformComponentID, &n.CreatedAt, &n.UpdatedAt, &n.ReleaseVersion, &n.BuiltIn); err != nil {
+	if err := row.Scan(&n.UserID, &n.Name, &n.Label, &n.Description, &n.LocationName, &n.LocationID, &n.LastHeartbeatAt, &n.EnrolledAt, &n.OrphanedBatches, &n.LastOrphanedAt, &n.PlatformComponentID, &n.CreatedAt, &n.UpdatedAt, &n.ReleaseVersion); err != nil {
 		return nil, err
 	}
 	n.Enrolled = n.EnrolledAt != nil
@@ -189,9 +180,6 @@ func scanOutpost(row pgx.Row) (*Outpost, error) {
 func (p *PG) CreateOutpost(ctx context.Context, actorID string, spec OutpostSpec, create, locationRead scope.Set) (*Outpost, error) {
 	if !create.All {
 		return nil, ErrOutpostForbidden
-	}
-	if spec.Name == BuiltinOutpostName {
-		return nil, ErrOutpostNameReserved
 	}
 	if err := ValidateName("outpost", spec.Name); err != nil {
 		return nil, err
@@ -265,9 +253,6 @@ func (p *PG) UpdateOutpost(ctx context.Context, actorID, name string, patch Outp
 	} else if err != nil {
 		return nil, fmt.Errorf("storage: read outpost for update %q: %w", name, err)
 	}
-	if before.BuiltIn {
-		return nil, ErrOutpostBuiltIn
-	}
 	locationID, err := outpostLocationID(ctx, tx, patch.LocationName, locationRead)
 	if err != nil {
 		return nil, err
@@ -317,15 +302,11 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 
 	var pid string
 	var componentID *string
-	var builtIn bool
-	err = tx.QueryRow(ctx, `select user_id, platform_component_id, built_in from outpost where name = $1`, name).Scan(&pid, &componentID, &builtIn)
+	err = tx.QueryRow(ctx, `select user_id, platform_component_id from outpost where name = $1`, name).Scan(&pid, &componentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrOutpostNotFound
 	} else if err != nil {
 		return fmt.Errorf("storage: delete outpost lookup %q: %w", name, err)
-	}
-	if builtIn {
-		return ErrOutpostBuiltIn
 	}
 	// The before image carries the name. Keying on the user id is right (a rename
 	// must not orphan the row), but without the image the row is unresolvable: the
@@ -384,9 +365,6 @@ func (p *PG) SetEnrollmentToken(ctx context.Context, actorID, name, tokenHashHex
 	} else if err != nil {
 		return nil, fmt.Errorf("storage: load outpost %q: %w", name, err)
 	}
-	if before.BuiltIn {
-		return nil, ErrOutpostBuiltIn
-	}
 	// Replace any prior bearer credential so a re-enroll invalidates the old
 	// token, then install the new one. The secret is stored only as its hash; the
 	// prefix is the outpost name, a non-secret locator for scanners and audit.
@@ -427,7 +405,7 @@ func (p *PG) ClaimOutpost(ctx context.Context, name, tokenHashHex string) (*Outp
 	if err != nil {
 		return nil, err
 	}
-	if pr == nil || pr.Outpost.Name == BuiltinOutpostName {
+	if pr == nil {
 		return nil, ErrEnrollmentInvalid
 	}
 	// coalesce keeps the original enrolled_at on a re-claim (idempotent). Keyed by
@@ -529,14 +507,14 @@ var pinKeyOf = func() map[string]string {
 // the config generation. Keyed by the outpost name the server extracts from the
 // worklist subject. An unknown outpost returns an empty worklist, not an error.
 func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error) {
-	// The built-in outpost's worklist is the server's own collection (#3513):
+	// The server token's worklist is the server's own collection (#3513):
 	// the endpoints no outpost holds, and the ones pinned to the server. With
 	// server collection off it holds nothing, so the engine dials nothing.
 	plat, err := p.platformSettings(ctx, p.pool)
 	if err != nil {
 		return Worklist{}, fmt.Errorf("storage: outpost worklist %q: %w", name, err)
 	}
-	if name == BuiltinOutpostName && !plat.Collection.ServerEnabled {
+	if name == ServerToken && !plat.Collection.ServerEnabled {
 		return Worklist{ReportSeconds: plat.Collection.ReportSeconds}, nil
 	}
 	rows, err := p.pool.Query(ctx, `
@@ -545,7 +523,7 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 		from task t
 		join endpoint i on i.id = t.endpoint_id
 		left join driver d on d.id = i.driver_id
-		where `+collectedBySQL("i.outpost_id", "i.transport", "(select user_id from outpost where name = $1)")+` and t.enabled = true
+		where `+collectedBySQL("i.outpost_id", "i.transport", "$1")+` and t.enabled = true
 		order by t.id`, name)
 	if err != nil {
 		return Worklist{}, fmt.Errorf("storage: outpost worklist %q: %w", name, err)
@@ -776,7 +754,7 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 	// updated_at (epoch seconds) across the outpost's endpoints, 0 when none.
 	if err := p.pool.QueryRow(ctx, `
 		select coalesce(extract(epoch from max(updated_at))::bigint, 0)
-		from endpoint where `+collectedBySQL("outpost_id", "transport", "(select user_id from outpost where name = $1)"), name).Scan(&wl.ConfigGeneration); err != nil {
+		from endpoint where `+collectedBySQL("outpost_id", "transport", "$1"), name).Scan(&wl.ConfigGeneration); err != nil {
 		return Worklist{}, fmt.Errorf("storage: outpost config generation %q: %w", name, err)
 	}
 	wl.ReportSeconds = plat.Collection.ReportSeconds
@@ -794,8 +772,8 @@ func pathUpstreams(ctx context.Context, q querier, outpostName string) (map[stri
 		from endpoint i
 		join component_dependency d on d.component_id = i.component and d.kind = 'path'
 		join component c on c.id = d.upstream_id
-		join endpoint u on u.component = d.upstream_id and `+collectorSQL("u.outpost_id", "u.transport")+` = `+collectorSQL("i.outpost_id", "i.transport")+` and not u.out_of_band
-		where `+collectedBySQL("i.outpost_id", "i.transport", "(select user_id from outpost where name = $1)")+` and not i.out_of_band
+		join endpoint u on u.component = d.upstream_id and `+sameCollectorSQL("u", "i")+` and not u.out_of_band
+		where `+collectedBySQL("i.outpost_id", "i.transport", "$1")+` and not i.out_of_band
 		group by i.id, d.upstream_id, c.name
 		order by i.id, d.upstream_id`, outpostName)
 	if err != nil {
@@ -823,7 +801,7 @@ func (p *PG) GetOutpost(ctx context.Context, name string, read scope.Set) (*Outp
 	if !read.All {
 		return nil, ErrOutpostForbidden
 	}
-	n, err := scanOutpost(p.pool.QueryRow(ctx, `select `+outpostCols+` from outpost where name = $1 and not built_in`, name))
+	n, err := scanOutpost(p.pool.QueryRow(ctx, `select `+outpostCols+` from outpost where name = $1`, name))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrOutpostNotFound
 	} else if err != nil {
@@ -837,7 +815,7 @@ func (p *PG) ListOutposts(ctx context.Context, read scope.Set) ([]Outpost, error
 	if !read.All {
 		return nil, ErrOutpostForbidden
 	}
-	rows, err := p.pool.Query(ctx, `select `+outpostCols+` from outpost where not built_in order by name`)
+	rows, err := p.pool.Query(ctx, `select `+outpostCols+` from outpost order by name`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list outposts: %w", err)
 	}

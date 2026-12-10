@@ -173,9 +173,10 @@ func (r *serverCollectionRig) waitForReason(t *testing.T, component, want string
 
 // TestTheServerCollectsAnEndpointNoOutpostHolds runs the real server with no
 // outpost anywhere: a device endpoint with no outpost is probed by the server
-// itself (#3513), and its samples land on the component, collected by the
-// built-in outpost. The device sits on a non-loopback address, which the
-// server's guard allows by default.
+// itself (#3513), and its samples land on the component with no collector, as
+// what the server receives does. No outpost row exists, and the engine's own
+// figures land on the server's platform component. The device sits on a
+// non-loopback address, which the server's guard allows by default.
 func TestTheServerCollectsAnEndpointNoOutpostHolds(t *testing.T) {
 	ip := privateHostIP(t)
 	r := newServerCollectionRig(t)
@@ -183,13 +184,15 @@ func TestTheServerCollectsAnEndpointNoOutpostHolds(t *testing.T) {
 	r.device(t, "srv-dev", ln.Addr().String())
 	waitForWithin(t, 90*time.Second, "the server to probe the unplaced endpoint", func() bool {
 		return r.count(t, `select count(*) from `+storagetest.MetricRows+` m join metric_type t on t.id = m.metric_type_id
-			where t.name = 'tcp-connect-time' and m.value > 0 and m.component_id = (select id from component where name = 'srv-dev')`) > 0
+			where t.name = 'tcp-connect-time' and m.value > 0 and m.outpost_id is null
+			and m.component_id = (select id from component where name = 'srv-dev')`) > 0
 	})
-	waitFor(t, "the built-in outpost to check in", func() bool {
-		return r.count(t, `select count(*) from outpost where built_in and last_heartbeat_at is not null`) == 1
+	waitFor(t, "the server's collection to report its own figures on the server's platform component", func() bool {
+		return r.count(t, `select count(*) from `+storagetest.MetricRows+` m
+			where m.source = 'server/collection' and m.component_id in (select platform_component_id from platform_server)`) > 0
 	})
-	if n := r.count(t, `select count(*) from outpost where not built_in`); n != 0 {
-		t.Fatalf("%d operator outposts exist; the test runs with none", n)
+	if n := r.count(t, `select count(*) from outpost`); n != 0 {
+		t.Fatalf("%d outposts exist; the server is no outpost and the test runs with none", n)
 	}
 }
 

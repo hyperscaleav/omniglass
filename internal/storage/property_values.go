@@ -716,7 +716,7 @@ func (p *PG) ownerArcValue(ctx context.Context, q querier, ownerKind, ownerRef s
 			col = "user_id"
 		}
 		var pid string
-		if err := q.QueryRow(ctx, `select user_id from outpost where `+col+` = $1 and not built_in`, ownerRef).Scan(&pid); err != nil {
+		if err := q.QueryRow(ctx, `select user_id from outpost where `+col+` = $1`, ownerRef).Scan(&pid); err != nil {
 			return "", ErrOutpostNotFound
 		}
 		return pid, nil
@@ -814,7 +814,7 @@ func (p *PG) ownerInScope(ctx context.Context, q querier, ownerKind, ownerID str
 	case "outpost":
 		// An outpost is not a scope tree, so existence is the whole check.
 		var exists bool
-		if err := q.QueryRow(ctx, `select exists (select 1 from outpost where name = $1 and not built_in)`, ownerID).Scan(&exists); err != nil {
+		if err := q.QueryRow(ctx, `select exists (select 1 from outpost where name = $1)`, ownerID).Scan(&exists); err != nil {
 			return false, fmt.Errorf("storage: resolve outpost %q: %w", ownerID, err)
 		}
 		if !exists {

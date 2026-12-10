@@ -202,8 +202,17 @@ export default function AddComponentFlow(): JSX.Element {
     enabled: mayReadSim() && !!simOutpost() && !!d.product && step() === "endpoint",
     retry: false,
   }));
-  const simulated = createMemo(() => (plan.data ? simChoice(plan.data) : null));
+  // The server cannot reach the simulated devices, which answer only on an
+  // outpost's network, so a server choice offers none and prefills none (#3513).
+  const onServer = () => d.outpost === SERVER_PIN;
+  const simulated = createMemo(() => (plan.data && !onServer() ? simChoice(plan.data) : null));
   const usingSim = () => !!simulated() && d.inputs.host === simulated()!.address && d.outpost === simulated()!.outpost;
+  const collectorHint = () =>
+    onServer()
+      ? "The server collects it. It cannot reach this lab's simulated devices, which answer only on an outpost's network."
+      : outposts.data?.length === 1
+        ? "The only outpost, so it collects this."
+        : "The outpost on the device's network collects it.";
   function useSimulated() {
     const s = simulated();
     if (s) setD({ outpost: s.outpost, driver: s.driver, inputs: { ...s.inputs } });
@@ -487,7 +496,7 @@ export default function AddComponentFlow(): JSX.Element {
                 <input type="checkbox" class="checkbox checkbox-xs" checked={allDrivers()} onChange={(e) => setAllDrivers(e.currentTarget.checked)} />
                 Show every driver
               </label>
-              <FieldRow label="Outpost" hint={outposts.data?.length === 1 ? "The only outpost, so it collects this." : "The outpost on the device's network collects it."}>
+              <FieldRow label="Collected by" hint={collectorHint()}>
                 <OutpostSelect value={d.outpost} onChange={(v) => setD("outpost", v)} allowNone={false} />
               </FieldRow>
               <DriverInputFields

@@ -293,7 +293,7 @@ describe("AddComponentFlow", () => {
     await waitFor(() => expect(current()).toBe("Endpoint"));
     const host = (await screen.findByLabelText(/host/)) as HTMLInputElement;
     fireEvent.input(host, { target: { value: "10.0.0.5" } });
-    fireEvent.change(screen.getByLabelText("Outpost"), { target: { value: "@server" } });
+    fireEvent.change(screen.getByLabelText("Collected by"), { target: { value: "@server" } });
     await next();
     await waitFor(() => expect(current()).toBe("Credentials"));
     await pickInPicker(screen.getByLabelText("community"), "Sim community");
@@ -303,6 +303,26 @@ describe("AddComponentFlow", () => {
     expect(body.outpost).toBeUndefined();
     expect(body.pinned_to_server).toBe(true);
     expect(screen.getByText(/collected by/).textContent).toMatch(/the server/);
+  });
+
+  it("with the server chosen, says it cannot reach simulated devices and offers none (#3513)", async () => {
+    stub({ presentation: "lab" });
+    await mount("/components/add");
+    await pickInPicker(screen.getByLabelText("Product"), "Boreal Edge 55");
+    await next();
+    await waitFor(() => expect(current()).toBe("Where"));
+    await pickTree(screen.getByLabelText("System"), "Lobby AV");
+    await waitFor(() => expect(screen.getByText(/Taken from Lobby AV/)).toBeTruthy());
+    const slot = (await screen.findByLabelText("Slot")) as HTMLSelectElement;
+    await waitFor(() => expect([...slot.options].map((o) => o.textContent)).toEqual(["No slot", "Display"]));
+    fireEvent.change(slot, { target: { value: "display" } });
+    await next();
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+    expect(await screen.findByTestId("simulated-device")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Collected by"), { target: { value: "@server" } });
+    await waitFor(() => expect(screen.queryByTestId("simulated-device")).toBeNull());
+    expect(screen.getByText(/cannot reach this lab's simulated devices/)).toBeTruthy();
+    expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe("");
   });
 
   it("names a refused login and goes back to the credentials, taking the pair back out", async () => {

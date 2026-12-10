@@ -164,13 +164,18 @@ type Store interface {
 }
 
 // outpostAuth implements server.Authentication (the in-process
-// CustomClientAuthentication callback). It admits two kinds of client: the
-// server's own internal client (token = the boot secret, full permissions) and a
+// CustomClientAuthentication callback). It admits three kinds of client: the
+// server's own internal client (token = the boot secret, full permissions), the
+// server's own collection engine (username = the server token, password = a
+// secret made at boot, the subjects of that name only), and an
 // outpost (username = outpost.name, password = enrollment token), which it validates
 // against the store and registers with outpost-scoped subject permissions.
 type outpostAuth struct {
 	store         Store
 	internalToken string
+	// serverSecret is the password of the server's own collection engine
+	// (#3513), which logs in under storage.ServerToken.
+	serverSecret string
 }
 
 // Check authenticates a connecting client and, on success, registers the user's
@@ -192,6 +197,16 @@ func (a *outpostAuth) Check(c server.ClientAuthentication) bool {
 	name, pass := opts.Username, opts.Password
 	if name == "" || pass == "" {
 		return false
+	}
+	// The server's own collection engine (#3513) is no outpost: it logs in
+	// under the server token with the secret the server made at boot, held in
+	// memory, and it gets the subjects of that name and no others.
+	if storage.IsServerToken(name) {
+		if subtle.ConstantTimeCompare([]byte(pass), []byte(a.serverSecret)) != 1 {
+			return false
+		}
+		c.RegisterUser(&server.User{Username: name, Permissions: outpostPermissions(name)})
+		return true
 	}
 	sum := sha256.Sum256([]byte(pass))
 	ctx, cancel := context.WithTimeout(context.Background(), authDeadline)

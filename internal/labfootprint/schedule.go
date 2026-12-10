@@ -36,7 +36,7 @@ func ScheduleQuery(from, to time.Time) string {
 		from metric m
 		join metric_series s on s.id = m.series_id join metric_type mt on mt.id = s.metric_type_id
 		where mt.name in ('%[1]s', '%[2]s') and s.instance like 'schedule/%%'
-			and s.component_id in (select platform_component_id from outpost where not built_in)
+			and s.component_id in (select platform_component_id from outpost)
 			and m.ts > to_timestamp(%[3]s) and m.ts <= to_timestamp(%[4]s)
 		group by s.instance order by s.instance`,
 		writerclass.DeliveryInCount, writerclass.DeliveryOutCount, epoch(from), epoch(to))
@@ -140,7 +140,7 @@ func ScheduleByOutpostQuery(from, to time.Time) string {
 			coalesce(sum(m.value) filter (where mt.name = '%[1]s'), 0), coalesce(sum(m.value) filter (where mt.name = '%[2]s'), 0))
 		from metric m
 		join metric_series s on s.id = m.series_id join metric_type mt on mt.id = s.metric_type_id
-		join outpost o on o.user_id = s.collector_outpost_id and not o.built_in
+		join outpost o on o.user_id = s.collector_outpost_id
 		where mt.name in ('%[1]s', '%[2]s')
 			and m.ts > to_timestamp(%[3]s) and m.ts <= to_timestamp(%[4]s)
 		group by o.name order by o.name`,
@@ -179,7 +179,7 @@ func ParseScheduleByOutpost(out string) ([]OutpostSkips, error) {
 
 // OutpostNamesQuery lists every outpost the lab has, one name a line, so the
 // per-outpost schedule read can say which outposts it could not see.
-func OutpostNamesQuery() string { return `select name from outpost where not built_in order by name` }
+func OutpostNamesQuery() string { return `select name from outpost order by name` }
 
 // ParseOutpostNames reads what OutpostNamesQuery writes, sorted.
 func ParseOutpostNames(out string) []string {

@@ -425,7 +425,7 @@ func (p *PG) platformPipeline(ctx context.Context) (*PlatformPipeline, error) {
 	rows, err := p.pool.Query(ctx, `
 		with comps as (
 			select n.platform_component_id as id, '`+PlatformClassOutpost+`' as class from outpost n
-			where n.platform_component_id is not null and not n.built_in
+			where n.platform_component_id is not null
 			union
 			select ps.platform_component_id, '`+PlatformClassServer+`' from platform_server ps
 		)

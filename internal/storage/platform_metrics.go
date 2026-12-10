@@ -125,7 +125,7 @@ func (p *PG) OutpostCheckins(ctx context.Context) ([]OutpostCheckin, error) {
 		select name, platform_component_id::text, coalesce(last_heartbeat_at, enrolled_at),
 			coalesce(release_version, ''), last_heartbeat_at is not null
 		from outpost
-		where enrolled_at is not null and platform_component_id is not null and not built_in
+		where enrolled_at is not null and platform_component_id is not null
 		order by name`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read outpost checkins: %w", err)

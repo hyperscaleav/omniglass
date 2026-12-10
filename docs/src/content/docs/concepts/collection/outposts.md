@@ -285,15 +285,16 @@ outpost behind NAT cannot, so a webhook endpoint takes no outpost and its URL is
 The **server collects by default** ([ADR-3513](/developer/architecture/decisions/adr-3513/)). An
 endpoint with no outpost is collected by the server, and an endpoint can be pinned to the server
 (`pinned_to_server: true` on create or update; `false` clears the pin). The server is a placement, not an
-outpost. It runs the same engine in its own process as one hidden, built-in outpost, because the
-engine and the telemetry tables key on an outpost identity. That row is never listed or read through
-the API, CLI, MCP or console, is never offered in a picker, and cannot be enrolled, updated or
-deleted. Its name, `_server`, is reserved, so creating an outpost with it is refused.
+outpost, and it has no outpost row: a blank outpost already means the server, as it does for a
+webhook. It runs the same engine in its own process. Nothing about it appears in an outpost list, a
+picker or the outpost tables, and an outpost cannot take the name `_server`, which the server uses
+only as an internal routing token.
 
-- **One runner.** The server mints the built-in outpost's credential itself, so no enrollment token
-  exists. A clock lease picks the one replica that runs it, and it stops with the server.
+- **One runner.** The server logs in to the bus with a secret it makes at start and keeps in
+  memory, so there is no credential and no enrollment token. A clock lease picks the one replica
+  that runs it, and it stops with the server.
 - **Resolved when read.** The worklist, the change nudge, command routing and on-demand runs all
-  resolve an endpoint's collector as its outpost, else the built-in one. Nothing is copied onto the
+  resolve an endpoint's collector as its outpost, else the server. Nothing is copied onto the
   endpoint, so placing it on an outpost later moves it with no other step.
 - **Read as "the server".** An endpoint read carries `collected_by` (`outpost`, `server` or `none`),
   `pinned_to_server` and a `collection_note`. The console and CLI say "The server" where an outpost
@@ -510,8 +511,6 @@ The window's high-water marks (`worker-busy-count`, `dispatch-queue-depth`) are 
 so an outpost keeping its schedule logs nothing.
 
 ## Limits today
-
-- **The server's own outpost reports no self-figures and no command-queue health.** The built-in outpost has no platform component, so its heartbeat and loss ratios, and the health of the queue of commands waiting for the server to take them, are dropped, not shown. Tracked in [#3511](https://github.com/hyperscaleav/omniglass/issues/3511).
 
 - **Cadence is the driver's.** A poll's interval is its driver's `schedule.every`; an operator cannot override it. Tracked in [#1373](https://github.com/hyperscaleav/omniglass/issues/1373).
 - **One reply carries the whole worklist.** An outpost's worklist is capped by the bus's `max_payload` (1 MB), so one outpost can run only so much. Tracked in [#2606](https://github.com/hyperscaleav/omniglass/issues/2606).

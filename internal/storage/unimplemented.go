@@ -542,12 +542,6 @@ func (UnimplementedGateway) DeleteOutpost(context.Context, string, string, scope
 func (UnimplementedGateway) EnsurePlatform(context.Context) error {
 	return nil
 }
-func (UnimplementedGateway) EnsureBuiltinOutpost(context.Context) error {
-	return nil
-}
-func (UnimplementedGateway) BuiltinOutpostCredential(context.Context) (string, string, error) {
-	return "", "", nil
-}
 func (UnimplementedGateway) ServerCollectionEnabled(context.Context) (bool, error) {
 	return true, nil
 }

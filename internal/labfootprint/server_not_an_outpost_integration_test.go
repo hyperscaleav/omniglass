@@ -38,11 +38,12 @@ func lines(t *testing.T, ctx context.Context, conn *pgx.Conn, q string) []string
 	return out
 }
 
-// The server's own collection runs as a hidden built-in outpost row (#3513). It
-// is not one of the lab's outposts, so none of the lab's per-outpost reads name
-// it: not the list of outposts, not the per-outpost schedule, not the fleet's
-// schedule hop, not the poll targets, and the ingest drain does not wait on it.
-func TestIntegrationLabReadsLeaveOutTheBuiltInOutpost(t *testing.T) {
+// The server's own collection is no outpost row (#3513). It is not one of the
+// lab's outposts, so none of the lab's per-outpost reads name it: not the list
+// of outposts, not the per-outpost schedule, not the fleet's schedule hop, not
+// the poll targets, and the ingest drain does not wait on it. What the server
+// collects carries a null collector, as what it receives always has.
+func TestIntegrationLabReadsNeverNameTheServerAsAnOutpost(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dsn := storagetest.NewDSN(t)
@@ -81,14 +82,7 @@ func TestIntegrationLabReadsLeaveOutTheBuiltInOutpost(t *testing.T) {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	// The built-in outpost is given a platform component and a heartbeat, as a
-	// real outpost has, so no read can leave it out for lack of either.
 	exec(`update outpost set platform_component_id = null where name = 'edge-donor'`)
-	exec(`update outpost set platform_component_id = $1, enrolled_at = now(), last_heartbeat_at = now() where built_in`, *donor.PlatformComponentID)
-	var builtIn string
-	if err := conn.QueryRow(ctx, `select user_id::text from outpost where built_in`).Scan(&builtIn); err != nil {
-		t.Fatal(err)
-	}
 	exec(`update outpost set last_heartbeat_at = now() where name = 'edge-a'`)
 
 	var now time.Time
@@ -101,36 +95,40 @@ func TestIntegrationLabReadsLeaveOutTheBuiltInOutpost(t *testing.T) {
 		exec(storagetest.WideMetricInsert("ts, owner_kind, component_id, metric_type_id, instance, value",
 			`select $1::timestamptz, 'component', $2::uuid, id, $3::text, $5::float8 from metric_type where name = $4`),
 			ts, component, instance, key, value)
-		exec(`update metric_series set collector_outpost_id = $1::uuid
-			where instance = $2 and component_id = $3::uuid and collector_outpost_id is null`, collector, instance, component)
+		if collector != "" {
+			exec(`update metric_series set collector_outpost_id = $1::uuid
+				where instance = $2 and component_id = $3::uuid and collector_outpost_id is null`, collector, instance, component)
+		}
 	}
-	// The built-in and edge-a each count a poll due and one skipped.
-	for _, c := range []struct{ id, instance string }{{builtIn, "p-builtin"}, {edge.UserID, "p-edge"}} {
-		plant(probekeys.PollDueCount, c.instance, comp.ID, c.id, 10, now.Add(-2*time.Minute))
-		plant(probekeys.PollSkippedCount, c.instance, comp.ID, c.id, 1, now.Add(-2*time.Minute))
-	}
-	// The built-in's platform component reports a schedule hop too.
-	plant(writerclass.DeliveryInCount, "schedule/metric", *donor.PlatformComponentID, builtIn, 7, now.Add(-2*time.Minute))
-	plant(writerclass.DeliveryOutCount, "schedule/metric", *donor.PlatformComponentID, builtIn, 7, now.Add(-2*time.Minute))
+	// The server's collection counts a poll due and one skipped with a null
+	// collector, and edge-a counts the same under its own id.
+	plant(probekeys.PollDueCount, "p-server", comp.ID, "", 10, now.Add(-2*time.Minute))
+	plant(probekeys.PollSkippedCount, "p-server", comp.ID, "", 1, now.Add(-2*time.Minute))
+	plant(probekeys.PollDueCount, "p-edge", comp.ID, edge.UserID, 10, now.Add(-2*time.Minute))
+	plant(probekeys.PollSkippedCount, "p-edge", comp.ID, edge.UserID, 1, now.Add(-2*time.Minute))
+	// The server's platform component reports a schedule hop too, with no
+	// collector.
+	plant(writerclass.DeliveryInCount, "schedule/metric", *donor.PlatformComponentID, "", 7, now.Add(-2*time.Minute))
+	plant(writerclass.DeliveryOutCount, "schedule/metric", *donor.PlatformComponentID, "", 7, now.Add(-2*time.Minute))
 
 	from, to := now.Add(-5*time.Minute), now.Add(time.Minute)
 
 	for _, n := range lines(t, ctx, conn, OutpostNamesQuery()) {
-		if n == storage.BuiltinOutpostName {
-			t.Errorf("the lab's outpost names include the built-in outpost: %v", lines(t, ctx, conn, OutpostNamesQuery()))
+		if n == storage.ServerToken {
+			t.Errorf("the lab's outpost names include the server: %v", lines(t, ctx, conn, OutpostNamesQuery()))
 		}
 	}
 	for _, l := range lines(t, ctx, conn, ScheduleByOutpostQuery(from, to)) {
-		if strings.HasPrefix(l, storage.BuiltinOutpostName+"|") {
-			t.Errorf("the per-outpost schedule names the built-in outpost: %q", l)
+		if strings.HasPrefix(l, storage.ServerToken+"|") {
+			t.Errorf("the per-outpost schedule names the server: %q", l)
 		}
 	}
 	if got := lines(t, ctx, conn, ScheduleQuery(from, to)); len(got) != 0 {
-		t.Errorf("the schedule hop counts the built-in outpost's component: %v", got)
+		t.Errorf("the schedule hop counts the server's component: %v", got)
 	}
 
 	// The drain waits on live outposts that collect: edge-a has landed a sample
-	// after the time, the built-in has not. The built-in is not waited for.
+	// after the time. The server is no outpost, so it is not waited for.
 	writer := storage.OutpostWriter(comp.ID, "ssh")
 	writer.Outpost = edge.UserID
 	if err := gw.InsertMetricSamples(ctx, writer, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: comp.ID,
@@ -142,17 +140,17 @@ func TestIntegrationLabReadsLeaveOutTheBuiltInOutpost(t *testing.T) {
 		t.Fatal(err)
 	}
 	if flag != "t" {
-		t.Errorf("the drain waits on the built-in outpost: %q, want t", flag)
+		t.Errorf("the drain waits on the server: %q, want t", flag)
 	}
 
 	// An endpoint pinned to the server has a poll task; it is no outpost's target.
-	exec(`insert into endpoint (name, transport, component, outpost_id, params)
-		values ('pinned', 'tcp', $1::uuid, $2::uuid, '{"target":"10.0.0.1"}'::jsonb)`, comp.ID, builtIn)
+	exec(`insert into endpoint (name, transport, component, pinned_to_server, params)
+		values ('pinned', 'tcp', $1::uuid, true, '{"target":"10.0.0.1"}'::jsonb)`, comp.ID)
 	exec(`insert into task (id, mode, endpoint_id, spec, enabled)
 		values ('t-pinned', 'poll', (select id from endpoint where name = 'pinned'), '{}'::jsonb, true)`)
 	for _, l := range lines(t, ctx, conn, `select n from (`+pollTargetsQuery+`) q(n, c, t, e)`) {
-		if l == storage.BuiltinOutpostName {
-			t.Errorf("the poll targets name the built-in outpost")
+		if l == storage.ServerToken {
+			t.Errorf("the poll targets name the server")
 		}
 	}
 }

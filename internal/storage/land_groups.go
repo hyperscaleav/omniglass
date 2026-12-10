@@ -164,7 +164,15 @@ func (p *PG) preloadArcs(ctx context.Context, bt *batchTx, groups []landGroup, o
 	ids := map[string][]string{}
 	var outpostNames, selfOutposts []string
 	if _, ok := bt.arcs[outpostSelfArc(selfOutpost)]; selfOutpost != "" && !ok {
-		selfOutposts = append(selfOutposts, selfOutpost)
+		if IsServerToken(selfOutpost) {
+			// The server's collection has no outpost row: its figures land
+			// on this server's platform component (#3513).
+			if id := p.serverComponentID(); id != "" {
+				bt.arcs[outpostSelfArc(selfOutpost)] = id
+			}
+		} else {
+			selfOutposts = append(selfOutposts, selfOutpost)
+		}
 	}
 	seen := map[string]bool{}
 	want := func(kind, ref string) {

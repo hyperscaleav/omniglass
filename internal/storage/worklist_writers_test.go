@@ -266,8 +266,8 @@ func TestWorklistWritersReportWindow(t *testing.T) {
 	}
 	f := newWritersFixture(t)
 	ctx, gw := f.ctx, f.gw
-	// A report-window change reaches every outpost, the server's built-in one included (#3513).
-	every := []string{"edge-a", "edge-b", "edge-c", "edge-d", storage.BuiltinOutpostName}
+	// A report-window change reaches every outpost, the server's own collection included (#3513).
+	every := []string{"edge-a", "edge-b", "edge-c", "edge-d", storage.ServerToken}
 
 	if _, err := gw.UpsertSettingBinding(ctx, "", "platform", "collection", map[string]any{"report_seconds": 30}, nil); err != nil {
 		t.Fatal(err)

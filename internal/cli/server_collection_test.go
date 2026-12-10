@@ -14,10 +14,9 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/outpost"
 )
 
-type fakeMinter struct {
-	name, token string
-	err         error
-	minted      int
+// fakeSettings stands in for the gateway's guard setting. The engine's login
+// is held in the test, as the bus holds it in production.
+type fakeSettings struct {
 	// private is the private-ranges setting; it is read under mu so a test
 	// can flip it while the job runs.
 	mu         sync.Mutex
@@ -25,28 +24,26 @@ type fakeMinter struct {
 	privateErr error
 }
 
-func (f *fakeMinter) ServerPrivateRangesAllowed(context.Context) (bool, error) {
+func (f *fakeSettings) ServerPrivateRangesAllowed(context.Context) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.private, f.privateErr
 }
 
-func (f *fakeMinter) setPrivate(v bool) {
+func (f *fakeSettings) setPrivate(v bool) {
 	f.mu.Lock()
 	f.private = v
 	f.mu.Unlock()
 }
 
-func (f *fakeMinter) BuiltinOutpostCredential(context.Context) (string, string, error) {
-	f.minted++
-	return f.name, f.token, f.err
-}
+// serverLogin is the login the bus gives the engine in these tests.
+var serverLogin = outpost.Credentials{NatsURL: "nats://127.0.0.1:4222", Username: "_server", Password: "secret-token"}
 
-// The in-process engine runs as the built-in outpost with the credential the
-// server minted for itself, keeps the server's own logger, and runs until the
-// clock cancels it (#3513).
-func TestTheServerRunsTheEngineAsTheBuiltInOutpost(t *testing.T) {
-	m := &fakeMinter{name: "_server", token: "secret-token"}
+// The in-process engine logs in to the server's own bus as the server, with the
+// secret the bus made, keeps the server's own logger, and runs until the clock
+// cancels it (#3513).
+func TestTheServerRunsTheEngineUnderTheServerToken(t *testing.T) {
+	m := &fakeSettings{}
 	var got outpost.Config
 	started := make(chan struct{})
 	run := func(ctx context.Context, cfg outpost.Config) (collection.WorklistReply, error) {
@@ -60,7 +57,7 @@ func TestTheServerRunsTheEngineAsTheBuiltInOutpost(t *testing.T) {
 	var logs strings.Builder
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	go func() {
-		done <- runServerCollection(ctx, m, "nats://127.0.0.1:4222", "v9", t.TempDir(), log, run)
+		done <- runServerCollection(ctx, m, serverLogin, "v9", t.TempDir(), log, run)
 	}()
 	select {
 	case <-started:
@@ -68,10 +65,10 @@ func TestTheServerRunsTheEngineAsTheBuiltInOutpost(t *testing.T) {
 		t.Fatal("the engine did not start")
 	}
 	if got.Name != "_server" || got.Version != "v9" || !got.KeepDefaultLogger {
-		t.Fatalf("engine config = %+v, want the built-in name, the server's version and its own logger kept", got)
+		t.Fatalf("engine config = %+v, want the server token, the server's version and its own logger kept", got)
 	}
 	if got.Credentials == nil || got.Credentials.Username != "_server" || got.Credentials.Password != "secret-token" || got.Credentials.NatsURL != "nats://127.0.0.1:4222" {
-		t.Fatalf("engine credentials = %+v, want the minted ones on the server's own bus", got.Credentials)
+		t.Fatalf("engine credentials = %+v, want the bus's login on the server's own bus", got.Credentials)
 	}
 	if got.Token != "" || got.ServerURL != "" {
 		t.Fatalf("engine config names a token or server URL: %+v; it must claim nothing", got)
@@ -87,19 +84,14 @@ func TestTheServerRunsTheEngineAsTheBuiltInOutpost(t *testing.T) {
 	}
 }
 
-// A failed mint or a failed run waits and tries again; neither is logged with
-// the credential.
+// A failed run waits and tries again, and is not logged with the credential.
 func TestAFailedServerCollectionRunRetriesLater(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	bad := &fakeMinter{err: errors.New("no database")}
-	if d := runServerCollection(context.Background(), bad, "nats://x", "v", t.TempDir(), log, nil); d != serverCollectionRetry {
-		t.Fatalf("after a failed mint it waits %v, want %v", d, serverCollectionRetry)
-	}
-	ok := &fakeMinter{name: "_server", token: "t"}
+	ok := &fakeSettings{}
 	failing := func(context.Context, outpost.Config) (collection.WorklistReply, error) {
 		return collection.WorklistReply{}, errors.New("bus refused")
 	}
-	if d := runServerCollection(context.Background(), ok, "nats://x", "v", t.TempDir(), log, failing); d != serverCollectionRetry {
+	if d := runServerCollection(context.Background(), ok, serverLogin, "v", t.TempDir(), log, failing); d != serverCollectionRetry {
 		t.Fatalf("after a failed run it waits %v, want %v", d, serverCollectionRetry)
 	}
 }
@@ -121,13 +113,13 @@ func TestServerCollectionConfigAlwaysHasAGuard(t *testing.T) {
 // If the setting cannot be read the engine does not start.
 func TestServerCollectionDoesNotStartWithoutTheSetting(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	m := &fakeMinter{name: "_server", token: "t", privateErr: errors.New("no database")}
+	m := &fakeSettings{privateErr: errors.New("no database")}
 	ran := false
 	run := func(context.Context, outpost.Config) (collection.WorklistReply, error) {
 		ran = true
 		return collection.WorklistReply{}, nil
 	}
-	if d := runServerCollection(context.Background(), m, "nats://x", "v", t.TempDir(), log, run); d != serverCollectionRetry {
+	if d := runServerCollection(context.Background(), m, serverLogin, "v", t.TempDir(), log, run); d != serverCollectionRetry {
 		t.Fatalf("waits %v, want %v", d, serverCollectionRetry)
 	}
 	if ran {
@@ -142,7 +134,7 @@ func TestAChangedPrivateRangesSettingRestartsTheEngine(t *testing.T) {
 	serverCollectionWatch = 10 * time.Millisecond
 	defer func() { serverCollectionWatch = old }()
 
-	m := &fakeMinter{name: "_server", token: "t", private: true}
+	m := &fakeSettings{private: true}
 	var mu sync.Mutex
 	var guards []bool
 	run := func(ctx context.Context, cfg outpost.Config) (collection.WorklistReply, error) {
@@ -165,7 +157,7 @@ func TestAChangedPrivateRangesSettingRestartsTheEngine(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan time.Duration, 1)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	go func() { done <- runServerCollection(ctx, m, "nats://x", "v", t.TempDir(), log, run) }()
+	go func() { done <- runServerCollection(ctx, m, serverLogin, "v", t.TempDir(), log, run) }()
 	waitCount(1)
 	m.setPrivate(false)
 	waitCount(2)
@@ -181,8 +173,5 @@ func TestAChangedPrivateRangesSettingRestartsTheEngine(t *testing.T) {
 	defer mu.Unlock()
 	if len(guards) < 3 || !guards[0] || guards[1] || !guards[2] {
 		t.Fatalf("guards across starts = %v, want true, false, true", guards)
-	}
-	if m.minted != 1 {
-		t.Fatalf("minted %d times, want 1 (a restart reuses the credential)", m.minted)
 	}
 }
