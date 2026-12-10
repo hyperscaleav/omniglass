@@ -83,6 +83,9 @@ if (typeof document !== "undefined") {
   });
 }
 
+// The reads on screen, each taking the answer setRead gives its key.
+const onSet = new Set<(key: string, value: unknown) => void>();
+
 const RETRY_MAX_MS = 30_000;
 
 // retryDelay is the wait before the next try: one second, doubling, capped.
@@ -330,6 +333,18 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
     onCleanup(() => onFocus.delete(due));
   }
 
+  // setRead hands this reader its answer at once (see setRead).
+  const given = (k: string, value: unknown) => {
+    if (untrack(key) !== k) return;
+    set((d) => {
+      d.data = value as T;
+      d.error = undefined;
+      d.settled = true;
+    });
+  };
+  onSet.add(given);
+  onCleanup(() => onSet.delete(given));
+
   onCleanup(() => {
     untracked?.();
     const k = key();
@@ -370,11 +385,22 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
 }
 
 // setRead writes a read's answer from a write that already knows it (a
-// sign-in knows who signed in), and tells every reader of the key.
+// sign-in knows who signed in), and every reader of the key on screen shows it
+// at once, as TanStack's setQueryData did. A write that then reads the key
+// again (revalidate) keeps the set answer on screen until the server's lands.
+//
+// The router tells readers a key changed by moving a stamp it takes from the
+// clock, and Solid applies the moves made in one moment together. A write
+// that sets and then reads again moves it twice; when the clock reads the same
+// both times, the second move puts the stamp back where it was and no reader
+// is told to read again. The flush applies the first move on its own, so the
+// second is always news.
 export function setRead<S extends ReadSource>(source: S, args: ArgsOf<S>, value: ValueOf<S>): void {
   const k = (source.keyFor as (...a: ArgsOf<S>) => string)(...args);
   query.set(k, value as never);
+  for (const give of onSet) give(k, value);
   revalidate(k, false);
+  flush();
 }
 
 // keyPrefix is the key every read of a source shares when its first arguments

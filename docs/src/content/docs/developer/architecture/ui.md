@@ -39,7 +39,9 @@ forward buttons keep a page's answers for three minutes. There is no other cache
 every tag read again. A write that goes on to show what it made (opens the new row, closes a form
 over the list) awaits `revalidated(key)` instead, which resolves once the reads on screen under the key
 have answered again. A query's name joins its group with a slash (`user-groups/members`), so
-`revalidate("user-groups")` reaches every read of a group.
+`revalidate("user-groups")` reaches every read of a group. A write that already knows the answer (an
+inline create knows the row it made) sets it with `setRead`: every read of the key on screen shows it
+at once, and a `revalidate` after it keeps that answer up until the server's lands.
 
 ## Information architecture
 
