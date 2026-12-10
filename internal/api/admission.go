@@ -93,7 +93,18 @@ type admission struct {
 	costs   capacity.SizingCosts
 	costErr error
 	dep     capacity.Deployment
+	speed   *hostSpeed // this host's speed, retimed over time; nil when set or not read
 	log     *slog.Logger
+}
+
+// deployment is the deployment the model sizes, with this host's speed as
+// the fastest timing so far.
+func (m *admission) deployment() capacity.Deployment {
+	d := m.dep
+	if m.speed != nil {
+		d.Speed = m.speed.current()
+	}
+	return d
 }
 
 // capacityCostsOf is the cost table the routes read: the one a build set, else
@@ -145,7 +156,7 @@ func (m *admission) checkWith(ctx context.Context, build func(*storage.CapacityI
 		limit = planLimitOf(cs.PlanLimit)
 	}
 	readings, vol := liveVolume(in)
-	adm := capacity.Admit(vol, delta, m.costs, deploymentFor(m.dep, in), capacity.Calibrations(readings, m.costs), limit)
+	adm := capacity.Admit(vol, delta, m.costs, deploymentFor(m.deployment(), in), capacity.Calibrations(readings, m.costs), limit)
 	if adm.Refusal != nil {
 		return nil, planLimitRefusal(*adm.Refusal)
 	}

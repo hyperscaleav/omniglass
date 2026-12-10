@@ -52,19 +52,45 @@ func capacityDeployment(set *capacity.Deployment) capacity.Deployment {
 }
 
 // withThisHost fills in what the model reads of this server's host and was
-// not set: its memory, and its per-core speed against the bench's, timed
-// once when the server starts against the bench's timing of the same work
-// (none when the table carries no timing: the bench's times are read as
-// they are, and the answer lists the speed as estimated).
-func withThisHost(d capacity.Deployment, costs capacity.SizingCosts) capacity.Deployment {
+// not set: its memory, and its per-core speed against the bench's (none when
+// the table carries no timing: the bench's times are read as they are, and
+// the answer lists the speed as estimated). The speed is timed once here and
+// again from time to time (see hostSpeed), since a server starts at its
+// busiest and a busy host times slow. The tracker is nil when the speed is
+// set or not read; time is the loop timer and now the clock.
+func withThisHost(d capacity.Deployment, costs capacity.SizingCosts, timer func() float64, now func() time.Time) (capacity.Deployment, *hostSpeed) {
 	h := thisHost()
 	if d.RAMBytesByRole == nil && h.RAMBytes > 0 {
 		d.RAMBytesByRole = map[string]int64{capacity.RoleServer: h.RAMBytes}
 	}
-	if d.Speed.Ratio == 0 && costs.SpeedLoopNanos > 0 {
-		d.Speed = capacity.SpeedFromLoop(capacity.SpeedLoopNanos(), costs.SpeedLoopNanos)
+	if d.Speed.Ratio != 0 || costs.SpeedLoopNanos <= 0 {
+		return d, nil
 	}
-	return d
+	hs := &hostSpeed{tracker: capacity.NewSpeedTracker(timer(), now()), bench: costs.SpeedLoopNanos, timer: timer, now: now}
+	d.Speed = hs.speed()
+	return d, hs
+}
+
+// hostSpeed is this host's per-core speed as the fastest timing seen. A read
+// that finds a timing due starts one in the background, so no request waits
+// on it and no goroutine outlives its one timing.
+type hostSpeed struct {
+	tracker *capacity.SpeedTracker
+	bench   float64
+	timer   func() float64
+	now     func() time.Time
+}
+
+func (h *hostSpeed) speed() capacity.HostSpeed {
+	return capacity.SpeedFromLoop(h.tracker.Best(), h.bench)
+}
+
+// current is the speed now, and starts a timing when one is due.
+func (h *hostSpeed) current() capacity.HostSpeed {
+	if h.tracker.TryStart(h.now()) {
+		go func() { h.tracker.Observe(h.timer(), h.now()) }()
+	}
+	return h.speed()
 }
 
 // liveBacklogs are the servers' backlog depths as the model's queues: the
@@ -481,7 +507,7 @@ func applyDeployment(d capacity.Deployment, o *capacityDeploymentInput) capacity
 
 // registerCapacityRoutes wires the capacity view and the what-if.
 func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, adm *admission, log *slog.Logger) {
-	costs, costErr, dep := adm.costs, adm.costErr, adm.dep
+	costs, costErr := adm.costs, adm.costErr
 	hosts := capacity.CostHosts(costs, thisHost())
 	fleetWide := func(ctx context.Context) error {
 		if !a.scopeFor(ctx, "platform", "read").All {
@@ -509,7 +535,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			return nil, huma.Error500InternalServerError("read capacity")
 		}
 		readings, vol := liveVolume(in)
-		view := capacity.BuildViewWith(readings, vol, costs, deploymentFor(dep, in), liveBacklogs(in))
+		view := capacity.BuildViewWith(readings, vol, costs, deploymentFor(adm.deployment(), in), liveBacklogs(in))
 		return &capacityOutput{Body: toCapacityBody(view, hosts, capacity.BasisInstall, time.Now().UTC())}, nil
 	})
 	huma.Register(api, a.gated(huma.Operation{
@@ -542,7 +568,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			}
 			vol = at
 		}
-		base := dep
+		base := adm.deployment()
 		if sameAsNow(in) {
 			// A figure left empty is the live fleet's, per system: read it.
 			live, err := gw.CapacityInputs(ctx)
@@ -552,7 +578,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			}
 			_, fleet := liveVolume(live)
 			vol = capacity.AtFleetMix(fleet, vol)
-			base = deploymentFor(dep, live)
+			base = deploymentFor(base, live)
 		}
 		d := applyDeployment(base, in.Body.Deployment)
 		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(nil, vol, costs, d), hosts, basis, time.Now().UTC())}, nil
