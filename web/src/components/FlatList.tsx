@@ -1,4 +1,5 @@
-import { type Accessor, type JSX, For, Show, createEffect, createMemo, createSignal, untrack } from "solid-js";
+import { type Accessor, For, Show, createEffect, createMemo, createSignal, createTrackedEffect, untrack } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import ListShell from "./ListShell";
 import Drawer from "./Drawer";
 import BladeStack from "./BladeStack";
@@ -105,9 +106,13 @@ export type FlatConfig<T> = {
 
 export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   const cfg = props.config;
+  // `create` is read live, not through the one-time `cfg` snapshot: a page
+  // builds it from the caller's permissions, which can arrive or change after
+  // the page is open (#3465).
+  const create = () => props.config.create;
   const [sort, setSort] = createSignal<SortState>(null);
   const [selected, setSelected] = createSignal<T | null>(null);
-  const [createOpen, setCreateOpen] = createSignal(!!cfg.create?.openInitially && cfg.create.can());
+  const [createOpen, setCreateOpen] = createSignal(!!create()?.openInitially && create()!.can());
 
   // A row opens either a blade (cross-entity stack) or the single Drawer detail.
   // With a rowId the open row is the URL's `?open=` address (lib/drawer_address):
@@ -120,10 +125,15 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   // The row object a click or create just handed over, so a drawer opens before
   // the refetch that will list it (a freshly created row) lands.
   const [handed, setHanded] = createSignal<{ id: string; row: T } | null>(null);
-  createEffect(() => {
-    const h = handed();
-    if (h && rowOf(h.id)) setHanded(null);
-  });
+  createEffect(
+    () => {
+      const h = handed();
+      return !!h && !!rowOf(h.id);
+    },
+    (listed) => {
+      if (listed) setHanded(null);
+    },
+  );
   const exists = (id: string): boolean | undefined => {
     if (rowOf(id) || handed()?.id === id) return true;
     return cfg.loading?.() ? undefined : false;
@@ -161,7 +171,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   // Programmatic deep link (openId): opens the row once it is loaded. Guarded by the
   // last-opened id so closing the drawer does not immediately re-open it.
   const [openedId, setOpenedId] = createSignal<string | undefined>();
-  createEffect(() => {
+  createTrackedEffect(() => {
     const id = cfg.openId?.();
     if (!id || id === openedId() || !cfg.rowId) return;
     const row = rowOf(id);
@@ -191,14 +201,14 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   const trailing = (
     <>
       {cfg.railExtra?.()}
-      <Show when={cfg.create?.can()}>
-        <Button intent="action" icon={Plus} onClick={() => setCreateOpen(true)}>{cfg.create!.label}</Button>
+      <Show when={create()?.can()}>
+        <Button intent="action" icon={Plus} onClick={() => setCreateOpen(true)}>{create()!.label}</Button>
       </Show>
     </>
   );
 
   return (
-    <BladesContext.Provider value={blades}>
+    <BladesContext value={blades}>
       <ListShell
         filterKeys={resolveFilterKeys(cfg.filterKeys)}
         rows={cfg.rows()}
@@ -221,13 +231,12 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
           return (
             <>
               <div
-                class="overflow-x-auto"
-                classList={{
+                class={["overflow-x-auto", {
                   // Fill mode: this region absorbs the card's surplus height and
                   // scrolls; the headers stick to its top (bg matches the card so
                   // rows pass beneath them cleanly).
                   "min-h-0 flex-1 overflow-y-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-base-200": cfg.fill,
-                }}
+                }]}
               >
                 <FlatTable
                   columns={cfg.columns}
@@ -267,7 +276,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
                             }
                           >
                             <td colspan={span()} class="p-0" data-testid="list-empty">
-                              {(cfg.empty as (ctx: { create?: () => void }) => JSX.Element)({ create: cfg.create?.can() ? () => setCreateOpen(true) : undefined })}
+                              {(cfg.empty as (ctx: { create?: () => void }) => JSX.Element)({ create: create()?.can() ? () => setCreateOpen(true) : undefined })}
                             </td>
                           </Show>
                         </tr>
@@ -305,9 +314,9 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
         }}
       </Show>
 
-      <Show when={cfg.create && createOpen()}>
+      <Show when={create() && createOpen()}>
         <Drawer open={true} onClose={() => setCreateOpen(false)} title={`New ${cfg.entity.name}`}>
-          {cfg.create!.body({
+          {create()!.body({
             close: () => setCreateOpen(false),
             select: (row) => {
               openRow(row);
@@ -320,6 +329,6 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
       <Show when={cfg.blades}>
         <BladeStack controller={blades} registry={cfg.blades!.registry} />
       </Show>
-    </BladesContext.Provider>
+    </BladesContext>
   );
 }

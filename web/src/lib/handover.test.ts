@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { flush } from "../testing/render";
 import { alarmSubject, contextEntries, namePage, pageHere, pageSubject, triageCall } from "./handover";
 
 // The context builder (#2122, #2162): what omnibot is handed is the page the
@@ -28,8 +29,10 @@ describe("pageHere", () => {
   it("is the page the person is on, a detail page by the name it shows", () => {
     expect(pageHere("/alarms", "?state=active")).toEqual({ kind: "page", ref: "/alarms?state=active" });
     namePage("hq.lobby.display-1");
+    flush();
     expect(pageHere(`/components/${UUID}`, "")).toEqual({ kind: "page", ref: "/components/hq.lobby.display-1" });
     namePage(undefined);
+    flush();
     expect(pageHere(`/components/${UUID}`, "")).toBeUndefined();
   });
 });

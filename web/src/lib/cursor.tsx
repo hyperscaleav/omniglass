@@ -1,4 +1,5 @@
-import { createContext, createSignal, useContext, type Accessor, type JSX } from "solid-js";
+import { createContext, createSignal, useContext, type Accessor } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 // The shared cursor (#2424): one instant on the page's time axis, or none,
 // that every chart under a provider reads and any of them sets. Hovering one
@@ -28,11 +29,11 @@ export function createCursor(): Cursor {
   return { at, set: (t) => set(t) };
 }
 
-const CursorContext = createContext<Cursor>();
+const CursorContext = createContext<Cursor | null>(null);
 
 export function CursorProvider(props: { cursor?: Cursor; children: JSX.Element }): JSX.Element {
   const cursor = props.cursor ?? useContext(CursorContext) ?? createCursor();
-  return <CursorContext.Provider value={cursor}>{props.children}</CursorContext.Provider>;
+  return <CursorContext value={cursor}>{props.children}</CursorContext>;
 }
 
 export function useCursor(): Cursor {

@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import { query } from "@solidjs/router";
 
 // The secret_type catalog data layer: a typed wrapper over /secret-types.
 // Read-only by design: the catalog is authoritative seed-owned reference data
@@ -27,7 +28,7 @@ export type SecretType = {
   fields: SecretTypeField[];
 };
 
-export const SECRET_TYPES_KEY = ["secret_types"] as const;
+export const secretTypesQuery = query(listSecretTypes, "secret_types");
 
 export async function listSecretTypes(): Promise<SecretType[]> {
   const { data, error } = await api.GET("/secret-types");

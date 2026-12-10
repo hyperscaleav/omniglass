@@ -1,8 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { render, screen } from "../testing/render";
 import SelfIdentityLinks from "./SelfIdentityLinks";
 
 // A refused self-link comes back to the profile with ?sso_error=<code>
@@ -21,14 +19,7 @@ function mount(path: string) {
     if (p.endsWith("/auth/me/identity-links")) return Promise.resolve(Response.json({ links: [] }));
     return Promise.resolve(new Response("{}", { status: 404 }));
   }));
-  const qc = new QueryClient();
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <SelfIdentityLinks />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  return render(() => <SelfIdentityLinks />);
 }
 
 describe("SelfIdentityLinks", () => {

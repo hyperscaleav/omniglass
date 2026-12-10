@@ -373,7 +373,8 @@ func stepName(cfg Config, st capStep) string {
 // (prepare), never reseeded from zero, and a size already seeded by an
 // earlier run is reused; a step whose profile seeds rows runs on a copy with
 // them (withProfile). Every candidate that held the step before runs the
-// next; a candidate that did not hold a step stops there.
+// next; a candidate that did not hold a step stops there (unless
+// Config.pastLag).
 func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admin *pgx.Conn, names []string) (Report, error) {
 	plan, err := capacityPlan(cfg)
 	if err != nil {
@@ -476,7 +477,7 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 			cfg.logf("capacity: %s at %s: %s", name, stepName(cfg, step), st.Verdict)
 			runs[i][len(results[i].Steps)] = c
 			results[i].Steps = append(results[i].Steps, st)
-			active[i] = st.Held
+			active[i] = st.Held || cfg.pastLag
 		}
 	}
 	return finish(), nil

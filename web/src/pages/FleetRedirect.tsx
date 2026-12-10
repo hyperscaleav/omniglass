@@ -1,4 +1,4 @@
-import { Navigate } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 
 // The re-homed addresses (#798, moved by #826 and #861): the bare /locations,
 // /systems and /components URLs, the retired /fleet canvas and its list
@@ -6,5 +6,6 @@ import { Navigate } from "@solidjs/router";
 // component. Only the index addresses moved; the :id routes still render
 // their workspaces.
 export default function FleetRedirect() {
-  return <Navigate href="/explore" />;
+  useNavigate()("/explore", { replace: true });
+  return null;
 }

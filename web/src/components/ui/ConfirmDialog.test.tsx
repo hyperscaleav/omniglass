@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { render, fireEvent, screen, waitFor } from "../../testing/render";
 import ConfirmDialog from "./ConfirmDialog";
 
 // ConfirmDialog is the console's confirm for a decision that needs reading

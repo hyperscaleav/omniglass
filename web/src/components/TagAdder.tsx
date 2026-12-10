@@ -1,18 +1,17 @@
-import { For, Show, createSignal, type JSX } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { revalidate } from "@solidjs/router";
+import { keyPrefix, revalidated, useRead } from "../lib/read";
 import { X, Plus, Check } from "./icons";
 import Button from "./Button";
 import { tagHue } from "../lib/tagcolor";
 import {
   type EntityKind,
-  TAGS_KEY,
-  listTags,
-  listEntityTags,
-  listTagValues,
+  tagsQuery,
+  entityTagsQuery,
+  tagValuesQuery,
   setTag,
   removeTag,
-  entityTagsKey,
-  tagValuesKey,
 } from "../lib/tags";
 import { keySuggestions, canCoin, isEnumKey, valueOptions, valueAllowed } from "../lib/tagdraft";
 import { CreateTagForm } from "../pages/Tags";
@@ -28,9 +27,8 @@ import { describeError } from "../lib/format";
 // (each is the ordinary entity write), so there is no separate Save. The resolved
 // cascade (inherited tags) shows in the directory Tags column, not here.
 export default function TagAdder(props: { kind: EntityKind; name: string; canUpdate: boolean; canCreateKey: boolean }): JSX.Element {
-  const qc = useQueryClient();
-  const bindings = useQuery(() => ({ queryKey: entityTagsKey(props.kind, props.name), queryFn: () => listEntityTags(props.kind, props.name) }));
-  const catalog = useQuery(() => ({ queryKey: TAGS_KEY, queryFn: listTags }));
+  const bindings = useRead(entityTagsQuery, () => [props.kind, props.name]);
+  const catalog = useRead(tagsQuery);
 
   const [keyQuery, setKeyQuery] = createSignal("");
   const [keyFocused, setKeyFocused] = createSignal(false);
@@ -45,16 +43,12 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
   const boundKeys = () => (bindings.data ?? []).map((b) => b.key);
   const suggestions = () => keySuggestions(catalog.data ?? [], props.kind, boundKeys(), keyQuery());
   const coinable = () => canCoin(catalog.data ?? [], keyQuery(), props.canCreateKey);
-  const listKey = () => entityTagsKey(props.kind, props.name);
+  const listKey = () => keyPrefix(entityTagsQuery, props.kind, props.name);
 
   // The chosen key's catalog row drives the value stage: an enum key shows its
   // allowed set, a free key its distinct in-use values (fetched lazily).
   const pendTag = () => (catalog.data ?? []).find((t) => t.name === pendKey());
-  const distinctValues = useQuery(() => ({
-    queryKey: tagValuesKey(pendKey()),
-    queryFn: () => listTagValues(pendKey()),
-    enabled: !!pendKey() && !!pendTag() && !isEnumKey(pendTag()!),
-  }));
+  const distinctValues = useRead(tagValuesQuery, () => !!pendKey() && !!pendTag() && !isEnumKey(pendTag()!) && [pendKey()]);
   const valueOpts = () => {
     const t = pendTag();
     return t ? valueOptions(t, distinctValues.data ?? [], pendValue()) : [];
@@ -83,7 +77,7 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
     setErr(null);
     try {
       await setTag(props.kind, props.name, pendKey(), pendValue().trim());
-      await qc.invalidateQueries({ queryKey: listKey() });
+      await revalidated(listKey());
       resetAdd();
     } catch (e) {
       setErr(describeError(e));
@@ -96,7 +90,7 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
     setErr(null);
     try {
       await removeTag(props.kind, props.name, key);
-      await qc.invalidateQueries({ queryKey: listKey() });
+      await revalidated(listKey());
     } catch (e) {
       setErr(describeError(e));
     }
@@ -111,14 +105,14 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
         fallback={<span class="text-sm text-faint">No tags on this {props.kind}.</span>}
       >
         <div class="flex flex-wrap items-center gap-1.5">
-          <For each={bindings.data}>
-            {(b) => (
-              <span class="badge badge-sm tag-pill gap-1" style={{ "--tag-h": String(tagHue(b.key)) }}>
-                <span class="font-medium">{b.key}</span>
+          <For each={bindings.data} keyed={(b) => b.key}>
+            {(row) => (
+              <span class="badge badge-sm tag-pill gap-1" style={{ "--tag-h": String(tagHue(row().key)) }}>
+                <span class="font-medium">{row().key}</span>
                 <span class="opacity-40">=</span>
-                <span>{b.value}</span>
+                <span>{row().value}</span>
                 <Show when={props.canUpdate}>
-                  <button type="button" class="ml-0.5 inline-flex opacity-60 hover:opacity-100" aria-label={`Remove ${b.key}`} onClick={() => unbind(b.key)}>
+                  <button type="button" class="ml-0.5 inline-flex opacity-60 hover:opacity-100" aria-label={`Remove ${row().key}`} onClick={() => unbind(row().key)}>
                     <X size={11} />
                   </button>
                 </Show>
@@ -205,7 +199,7 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
       <Drawer open={coining()} onClose={() => setCoining(false)} title="New tag key">
         <CreateTagForm
           initialName={keyQuery().trim()}
-          onCreated={(t) => { setCoining(false); qc.invalidateQueries({ queryKey: TAGS_KEY }); chooseKey(t.name); }}
+          onCreated={(t) => { setCoining(false); revalidate(tagsQuery.key); chooseKey(t.name); }}
         />
       </Drawer>
     </div>

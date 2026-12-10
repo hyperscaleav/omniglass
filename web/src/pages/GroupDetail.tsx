@@ -1,6 +1,7 @@
 import { entityLabel } from "../lib/entities";
-import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { query, useSearchParams } from "@solidjs/router";
+import { revalidated, useRead } from "../lib/read";
 import GrantBuilder from "../components/GrantBuilder";
 import { RelatedList } from "../components/DetailShell";
 import KVStacked from "../components/KVStacked";
@@ -9,19 +10,18 @@ import type { BladeDef } from "../lib/blades";
 import type { TreeNode } from "../lib/treeselect";
 import type { ExistingGrant, GrantRef, ScopeOp } from "../lib/grantdraft";
 import {
-  GROUPS_KEY, groupName, memberName, memberSource, issuerHost,
-  listGroupMappings, createGroupMapping, deleteGroupMapping,
-  getGroup, updateGroup, deleteGroup,
-  listGroupMembers, addGroupMember, removeGroupMember,
-  listGroupGrants, createGroupGrant, revokeGroupGrant,
+  GROUPS_KEY, groupQuery, groupMembersQuery, groupMappingsQuery, groupGrantsQuery, groupName, memberName, memberSource, issuerHost,
+  createGroupMapping, deleteGroupMapping,
+  updateGroup, deleteGroup,
+  addGroupMember, removeGroupMember,
+  createGroupGrant, revokeGroupGrant,
 } from "../lib/groups";
-import { useSearchParams } from "@solidjs/router";
 import { useEditParam } from "../lib/editurl";
 import { firstParam } from "../lib/drawer_address";
-import { type ScopeKind, USERS_KEY, ROLES_KEY, listUsers, listRoles, userName, kindLabel } from "../lib/users";
-import { listLocations } from "../lib/locations";
-import { listSystems } from "../lib/systems";
-import { listComponents } from "../lib/components";
+import { type ScopeKind, usersQuery, rolesQuery, userName, kindLabel } from "../lib/users";
+import { locationsQuery } from "../lib/locations";
+import { systemsQuery } from "../lib/systems";
+import { componentsQuery } from "../lib/components";
 import { useMe, can } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { confirmDelete } from "../lib/confirm";
@@ -34,7 +34,6 @@ import { confirmDelete } from "../lib/confirm";
 // Save commits the whole session, Cancel reverts. The group's own edits stay
 // staged locally until Save so the operator can check their work first.
 export function GroupDetail(props: { id: string }) {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -43,10 +42,10 @@ export function GroupDetail(props: { id: string }) {
   const canGrant = () => can(me.data, "user_grant", "create");
   const canRevoke = () => can(me.data, "user_grant", "delete");
 
-  const group = useQuery(() => ({ queryKey: [...GROUPS_KEY, props.id], queryFn: () => getGroup(props.id) }));
-  const members = useQuery(() => ({ queryKey: [...GROUPS_KEY, props.id, "members"], queryFn: () => listGroupMembers(props.id) }));
-  const users = useQuery(() => ({ queryKey: USERS_KEY, queryFn: () => listUsers(), enabled: canManage() }));
-  const mappings = useQuery(() => ({ queryKey: [...GROUPS_KEY, props.id, "idp-mappings"], queryFn: () => listGroupMappings(props.id) }));
+  const group = useRead(groupQuery, () => [props.id]);
+  const members = useRead(groupMembersQuery, () => [props.id]);
+  const users = useRead(usersQuery, () => canManage() && ([] as const));
+  const mappings = useRead(groupMappingsQuery, () => [props.id]);
 
   const editing = () => edit.editing();
   const canDrillMembers = () => blades.stack()[0]?.kind === "group";
@@ -67,12 +66,12 @@ export function GroupDetail(props: { id: string }) {
 
   // Seed the profile inputs from the group when edit mode opens (untracked on the
   // group data, so a background refetch does not clobber in-progress edits).
-  createEffect(on(() => edit.editing(), (isEditing) => {
+  createEffect(() => edit.editing(), (isEditing) => {
     if (isEditing) {
       setLabel(group.data?.label ?? "");
       setDescription(group.data?.description ?? "");
     }
-  }));
+  });
 
   const userById = (id: string) => (users.data ?? []).find((p) => p.id === id);
   const memberItems = createMemo(() => {
@@ -132,12 +131,7 @@ export function GroupDetail(props: { id: string }) {
         for (const id of pendMapRemove()) await deleteGroupMapping(props.id, id);
         for (const v of pendMapAdd()) await createGroupMapping(props.id, v);
         await grantCommit();
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: [...GROUPS_KEY, props.id, "idp-mappings"] }),
-          qc.invalidateQueries({ queryKey: [...GROUPS_KEY, props.id] }),
-          qc.invalidateQueries({ queryKey: [...GROUPS_KEY, props.id, "members"] }),
-          qc.invalidateQueries({ queryKey: GROUPS_KEY }),
-        ]);
+        await revalidated(GROUPS_KEY);
         resetStaging();
       } catch (e) {
         setErr(describeError(e));
@@ -167,8 +161,8 @@ export function GroupDetail(props: { id: string }) {
       // and grants queries) and drop the dead detail caches, then refresh the list.
       // Refreshing before closing would refetch the deleted id and 404.
       blades.close();
-      qc.removeQueries({ queryKey: [...GROUPS_KEY, props.id] });
-      await qc.invalidateQueries({ queryKey: GROUPS_KEY });
+      for (const k of [groupQuery.keyFor(props.id), groupMembersQuery.keyFor(props.id), groupMappingsQuery.keyFor(props.id), groupGrantsQuery.keyFor(props.id)]) query.delete(k);
+      await revalidated(GROUPS_KEY);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -248,13 +242,12 @@ export function GroupDetail(props: { id: string }) {
 // mode it goes live and binds its commit up, so the blade's Save applies the grant
 // diff as part of one edit session.
 function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boolean; canRevoke: boolean; onBind: (h: { commit: () => Promise<void>; cancel: () => void; dirty: () => boolean }) => void }) {
-  const qc = useQueryClient();
   const needTrees = () => props.canGrant || props.canRevoke;
-  const grants = useQuery(() => ({ queryKey: [...GROUPS_KEY, props.id, "grants"], queryFn: () => listGroupGrants(props.id) }));
-  const roles = useQuery(() => ({ queryKey: ROLES_KEY, queryFn: listRoles, enabled: props.canGrant }));
-  const locations = useQuery(() => ({ queryKey: ["locations"], queryFn: listLocations, enabled: needTrees() }));
-  const systems = useQuery(() => ({ queryKey: ["systems"], queryFn: listSystems, enabled: needTrees() }));
-  const components = useQuery(() => ({ queryKey: ["components"], queryFn: listComponents, enabled: needTrees() }));
+  const grants = useRead(groupGrantsQuery, () => [props.id]);
+  const roles = useRead(rolesQuery, () => props.canGrant && ([] as const));
+  const locations = useRead(locationsQuery, () => needTrees() && ([] as const));
+  const systems = useRead(systemsQuery, () => needTrees() && ([] as const));
+  const components = useRead(componentsQuery, () => needTrees() && ([] as const));
 
   const nameOf = createMemo(() => {
     const m = new Map<string, string>();
@@ -278,7 +271,7 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
     for (const r of diff.removes) {
       await revokeGroupGrant(props.id, r.id);
     }
-    await qc.invalidateQueries({ queryKey: [...GROUPS_KEY, props.id, "grants"] });
+    await revalidated(groupGrantsQuery.keyFor(props.id));
   }
 
   return (
@@ -297,7 +290,7 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
 }
 
 function GroupTitle(props: { id: string }) {
-  const group = useQuery(() => ({ queryKey: [...GROUPS_KEY, props.id], queryFn: () => getGroup(props.id) }));
+  const group = useRead(groupQuery, () => [props.id]);
   return <>{group.data ? groupName(group.data) : "User group"}</>;
 }
 

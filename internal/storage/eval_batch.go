@@ -379,8 +379,11 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 				return err
 			}
 			ev.newestKnown = true
+			// Every transition's recompute waits for the one below, so the
+			// batch takes its health locks once, in their order (#3489).
+			hctx, deferred := deferHealth(ctx)
 			writes := &streakWrites{}
-			jctx := context.WithValue(ctx, streakWritesKey{}, writes)
+			jctx := context.WithValue(hctx, streakWritesKey{}, writes)
 			jctx, tb := withTransitions(jctx)
 			if err := ev.prepare(jctx, tx, todo, writes); err != nil {
 				return err
@@ -415,7 +418,10 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 					settled[m] = steps > 0 && !pending
 				}
 			}
-			if err := e.p.flushComponentEdges(ctx, tx, tb.comp); err != nil {
+			if err := e.p.flushComponentEdges(hctx, tx, tb.comp); err != nil {
+				return err
+			}
+			if err := deferred.flush(ctx, e.p, tx); err != nil {
 				return err
 			}
 			if err := writes.flushStreaks(jctx, tx); err != nil {

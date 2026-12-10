@@ -4,6 +4,7 @@ import type { CalcInputBody, CalcInputReadBody, CalcOwnerStateBody, ComponentCal
 import { DRAWER_ADDRESS_PREFIX, drawerHref } from "./drawer_address";
 import { entityNameError } from "./names";
 import { CALC_ALIAS_MAX, CALC_RESERVED_NAMES } from "./calc_names.gen";
+import { query } from "@solidjs/router";
 
 // The calc rules data layer (#999, #1018, epic #525; ADR-0147, ADR-0148): thin
 // typed wrappers over /calc-rules (component rules) and /system-calc-rules
@@ -39,10 +40,10 @@ export type CalcPreview = Omit<CalcPreviewOutputBody, "owners"> & { owners: Calc
 export type CreateCalcRule = CreateCalcRuleInputBody;
 export type UpdateCalcRule = UpdateCalcRuleInputBody;
 
-export const CALC_RULES_KEY = ["calc_rules"] as const;
+export const calcRulesQuery = query(listCalcRules, "calc_rules");
 // Keyed by the rule's tier, namespace and name (ADR-0318), so builtin/x and
 // local/x keep apart, and so do a component rule and a system rule of one name.
-export const calcStateKey = (ref: CatalogNameRef, limit?: number, kind: OwnerKind = "component") => ["calc_rules", kind, ref.namespace, ref.name, "state", limit ?? 0] as const;
+export const calcStateQuery = query((kind: OwnerKind, namespace: string, name: string, limit: number) => getCalcState({ namespace, name }, limit || undefined, kind), "calc_rules/state");
 
 // calcRuleHref is where a calc rule opens: the Calc rules page, its blade open.
 // The ref is the rule's name or its uuid; the page resolves either.

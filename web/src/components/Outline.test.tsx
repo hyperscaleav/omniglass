@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
-import { render } from "@solidjs/testing-library";
+import { render } from "../testing/render";
 import { HealthSlots } from "./Outline";
 import { axeViolations } from "../test-axe";
 

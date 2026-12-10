@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { CatalogNameRef } from "./catalog_key";
+import { query } from "@solidjs/router";
 
 // The Event Types catalog data layer: thin typed wrappers over the /event-types
 // surface, the twin of the Properties catalog. An event type is a registered
@@ -17,7 +18,7 @@ export type EventTypeRow = {
   official: boolean;
 };
 
-export const EVENT_TYPES_KEY = ["event_types"] as const;
+export const eventTypesQuery = query(listEventTypes, "event_types");
 
 export async function listEventTypes(): Promise<EventTypeRow[]> {
   const { data, error } = await api.GET("/event-types");

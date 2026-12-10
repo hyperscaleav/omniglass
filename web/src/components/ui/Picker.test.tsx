@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { createSignal } from "solid-js";
-import { render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { render, fireEvent, screen, waitFor, within } from "../../testing/render";
 import Picker, { type PickerOption } from "./Picker";
 import Drawer from "../Drawer";
 

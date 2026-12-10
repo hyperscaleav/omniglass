@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { render, fireEvent, screen, waitFor } from "../../testing/render";
 import Tooltip from "./Tooltip";
 
 // jsdom hover is unreliable; Kobalte opens a tooltip on focus under keyboard

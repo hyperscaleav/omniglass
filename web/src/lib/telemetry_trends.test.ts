@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldTrends, itemTrend, keyTrend, metricTrend, propertyTrend, seriesId, trendBindings, trendKeys, trendReadout, telemetryTrendsKey } from "./telemetry_trends";
+import { foldTrends, itemTrend, keyTrend, metricTrend, propertyTrend, seriesId, trendBindings, trendKeys, trendReadout, telemetryTrendsLive, trendsArgs } from "./telemetry_trends";
 
 const T0 = Date.parse("2026-12-03T12:00:00Z");
 const w = { from: T0, to: T0 + 3600_000, stepSeconds: 60 };
@@ -25,10 +25,11 @@ describe("trendBindings", () => {
   });
 });
 
-describe("telemetryTrendsKey", () => {
+describe("telemetryTrendsLive key", () => {
   it("names the keys in any order and the range, not the instant, so a refetch slides the same read", () => {
-    expect(telemetryTrendsKey("c", ["b", "a"], [], { kind: "preset", preset: "24h" })).toEqual(telemetryTrendsKey("c", ["a", "b"], [], { kind: "preset", preset: "24h" }));
-    expect(telemetryTrendsKey("c", [], [], { kind: "preset", preset: "24h" }, "systems")).not.toEqual(telemetryTrendsKey("c", [], [], { kind: "preset", preset: "24h" }));
+    const keyOf = (...a: Parameters<typeof trendsArgs>) => telemetryTrendsLive.keyFor(...trendsArgs(...a));
+    expect(keyOf("c", ["b", "a"], [], { kind: "preset", preset: "24h" })).toEqual(keyOf("c", ["a", "b"], [], { kind: "preset", preset: "24h" }));
+    expect(keyOf("c", [], [], { kind: "preset", preset: "24h" }, "systems")).not.toEqual(keyOf("c", [], [], { kind: "preset", preset: "24h" }));
   });
 });
 

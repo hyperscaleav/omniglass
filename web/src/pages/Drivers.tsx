@@ -1,5 +1,6 @@
-import { Show, createMemo, createSignal, type JSX } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
@@ -13,8 +14,7 @@ import { useFormActions } from "../lib/formactions";
 import { Plus } from "../components/icons";
 import {
   type Driver,
-  DRIVERS_KEY,
-  listDrivers,
+  driversQuery,
   createDriver,
   updateDriver,
   deleteDriver,
@@ -48,7 +48,7 @@ const columns: FlatColumn<Driver>[] = [
 
 export default function Drivers() {
   const me = useMe();
-  const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers }));
+  const drivers = useRead(driversQuery);
 
   const rows = createMemo(() => drivers.data ?? []);
 
@@ -88,7 +88,7 @@ export const driverBlade: BladeDef = {
 };
 
 function useDriverRow(id: string): () => Driver | undefined {
-  const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers }));
+  const drivers = useRead(driversQuery);
   return () => findCatalogRow(drivers.data, id);
 }
 
@@ -98,7 +98,6 @@ function DriverBladeTitle(p: { id: string }): JSX.Element {
 }
 
 function DriverBladeBody(p: { id: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -124,7 +123,7 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
     try {
       await deleteDriver(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: DRIVERS_KEY });
+      await revalidated(driversQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -139,7 +138,7 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
         label: label(),
         version: version(),
       });
-      await qc.invalidateQueries({ queryKey: DRIVERS_KEY });
+      await revalidated(driversQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -205,7 +204,6 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
 // address; the uuid is the database's to mint) follows it, until the operator
 // takes the name over by hand. Version is optional.
 export function CreateDriverForm(p: { onCreated: (d: Driver) => void }): JSX.Element {
-  const qc = useQueryClient();
   const identity = createIdentity();
   const { display, name } = identity;
   const [version, setVersion] = createSignal("");
@@ -229,7 +227,7 @@ export function CreateDriverForm(p: { onCreated: (d: Driver) => void }): JSX.Ele
         label: display().trim(),
         version: version().trim() || undefined,
       });
-      await qc.invalidateQueries({ queryKey: DRIVERS_KEY });
+      await revalidated(driversQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

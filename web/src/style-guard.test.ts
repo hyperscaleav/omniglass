@@ -55,6 +55,7 @@ describe("button vocabulary", () => {
         if (line.includes("btn-bordered")) return; // the field-adornment exception
         if (line.includes("<summary")) return; // a disclosure styled as a button
         if (/<[A-Z]\w*(\.\w+)?[\s/>]/.test(line)) return; // a framework component styled as a button (Kobalte Dialog.CloseButton / Popover.Trigger)
+        if (/<a\s[^>]*href=/.test(line)) return; // a link styled as a button: <Button> renders a button, and router 2 has no <A>
         offenders.push(`${path}:${i + 1}: ${line.trim().slice(0, 90)}`);
       });
     }

@@ -1,23 +1,21 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import Variables from "./Variables";
-import { VARIABLES_KEY, type Variable } from "../lib/variables";
-import { LOCATIONS_KEY } from "../lib/locations";
-import { SYSTEMS_KEY } from "../lib/systems";
-import { COMPONENTS_KEY } from "../lib/components";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Variable } from "../lib/variables";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { pickTree, selectedTree, treeOptions } from "../components/TreeSelect.testkit";
+import { serve } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // A variable at the `platform` tier is install-wide, so the server gates the write
 // on `platform:<action>` on top of `variable:<action>`. The console must gate the
 // same way: a fleet writer (every variable action, at the all scope) holds full
 // fleet reach and no install-wide authority, so it must not be offered the
 // Platform scope on the create form nor Edit / Delete on a tier row, and it should
-// read which capability it is missing rather than earn a 403. Data is seeded into
-// the query cache so no server is needed.
+// read which capability it is missing rather than earn a 403. The fake
+// server answers the reads.
 const seed: Variable[] = [
   { id: uuidFor("v-tier"), name: "poll-interval", value_type: "int", owner_kind: "platform", value: 60 },
   { id: uuidFor("v-below"), name: "room_poll", value_type: "int", owner_kind: "location", owner_name: "room", value: 30 },
@@ -28,18 +26,22 @@ const fleetWriter: Me = { user: { id: "u-est", kind: "person" }, person: { usern
 
 const asides = () => document.querySelectorAll("aside[data-blade]");
 
-function mount(me: Me = owner) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...VARIABLES_KEY], seed);
-  qc.setQueryData([...LOCATIONS_KEY], []);
-  qc.setQueryData([...SYSTEMS_KEY], []);
-  qc.setQueryData([...COMPONENTS_KEY], []);
-  qc.setQueryData([...ME_KEY], me);
-  return render(() => (
-    <QueryClientProvider client={qc}>
+async function mount(me: Me = owner, answers: { variables?: Variable[]; locations?: unknown[] } = {}) {
+  const server = serve({
+    "/auth/me": me,
+    "/variables": { variables: answers.variables ?? seed },
+    "/locations": { locations: answers.locations ?? [] },
+    "/location-types": { location_types: [] },
+    "/systems": { systems: [] },
+    "/components": { components: [] },
+  });
+  const r = render(() => (
+    <SignedIn>
       <Variables />
-    </QueryClientProvider>
+    </SignedIn>
   ));
+  await server.settle();
+  return Object.assign(r, { server });
 }
 
 async function openBlade(name: string): Promise<HTMLElement> {
@@ -58,7 +60,7 @@ describe("Variables page platform-tier authority", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("offers the Platform scope to a user that holds the install-wide permission", async () => {
-    mount(owner);
+    await mount(owner);
     expect(await screen.findByText("poll-interval")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /new variable/i }));
     expect(scopeOptions()).toContain("platform");
@@ -66,9 +68,11 @@ describe("Variables page platform-tier authority", () => {
   });
 
   it("withholds the Platform scope from a fleet writer and names the missing capability", async () => {
-    mount(fleetWriter);
+    const { server } = await mount(fleetWriter);
     expect(await screen.findByText("poll-interval")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /new variable/i }));
+    // The form's own read of who is signed in answers a moment after it opens.
+    await server.settle();
     // The control the server would refuse is not offered, and the default falls to
     // the most specific tier the caller may actually write at.
     expect(scopeOptions()).not.toContain("platform");
@@ -77,9 +81,10 @@ describe("Variables page platform-tier authority", () => {
   });
 
   it("hides Edit and Delete on a platform-tier row from a fleet writer and says why", async () => {
-    mount(fleetWriter);
+    const { server } = await mount(fleetWriter);
     expect(await screen.findByText("poll-interval")).toBeInTheDocument();
     const blade = await openBlade("poll-interval");
+    await server.settle();
     expect(within(blade).queryByLabelText("Edit")).not.toBeInTheDocument();
     expect(within(blade).queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
     expect(within(blade).getByText(/platform:update/)).toBeInTheDocument();
@@ -87,9 +92,10 @@ describe("Variables page platform-tier authority", () => {
   });
 
   it("keeps Edit and Delete on a row below the tier for the same fleet writer", async () => {
-    mount(fleetWriter);
+    const { server } = await mount(fleetWriter);
     expect(await screen.findByText("room_poll")).toBeInTheDocument();
     const blade = await openBlade("room_poll");
+    await server.settle();
     expect(within(blade).getByLabelText("Edit")).toBeInTheDocument();
     expect(within(blade).queryByText(/platform:update/)).not.toBeInTheDocument();
     fireEvent.click(within(blade).getByLabelText("Edit"));
@@ -97,9 +103,10 @@ describe("Variables page platform-tier authority", () => {
   });
 
   it("keeps Edit and Delete on a platform-tier row for an owner", async () => {
-    mount(owner);
+    const { server } = await mount(owner);
     expect(await screen.findByText("poll-interval")).toBeInTheDocument();
     const blade = await openBlade("poll-interval");
+    await server.settle();
     expect(within(blade).getByLabelText("Edit")).toBeInTheDocument();
     expect(within(blade).queryByText(/platform:update/)).not.toBeInTheDocument();
   });
@@ -116,19 +123,10 @@ describe("Variables create owner picker survives duplicate names (#627)", () => 
   it("offers two same-named location owners as distinct, independently selectable options", async () => {
     const annexA = { id: uuidFor("loc-annex-a"), name: "annex", location_type: "campus" };
     const annexB = { id: uuidFor("loc-annex-b"), name: "annex", location_type: "campus" };
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...VARIABLES_KEY], []);
-    qc.setQueryData([...LOCATIONS_KEY], [annexA, annexB]);
-    qc.setQueryData([...SYSTEMS_KEY], []);
-    qc.setQueryData([...COMPONENTS_KEY], []);
-    qc.setQueryData([...ME_KEY], owner);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Variables />
-      </QueryClientProvider>
-    ));
+    const { server } = await mount(owner, { variables: [], locations: [annexA, annexB] });
     fireEvent.click(screen.getByRole("button", { name: /new variable/i }));
     fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "location" } });
+    await server.settle();
     const ownerSelect = await screen.findByLabelText("Location");
     expect(await treeOptions(ownerSelect)).toEqual(["Choose…", "annex", "annex"]);
     fireEvent.keyDown(ownerSelect, { key: "Escape" });
@@ -140,21 +138,12 @@ describe("Variables create owner picker survives duplicate names (#627)", () => 
   });
 
   it("labels the location picker after the scope moves to it from another owner kind", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...VARIABLES_KEY], []);
-    qc.setQueryData([...LOCATIONS_KEY], [{ id: uuidFor("loc-hq-v"), name: "hq", label: "HQ", location_type: "campus" }]);
-    qc.setQueryData([...SYSTEMS_KEY], []);
-    qc.setQueryData([...COMPONENTS_KEY], []);
-    qc.setQueryData([...ME_KEY], owner);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Variables />
-      </QueryClientProvider>
-    ));
+    const { server } = await mount(owner, { variables: [], locations: [{ id: uuidFor("loc-hq-v"), name: "hq", label: "HQ", location_type: "campus" }] });
     fireEvent.click(screen.getByRole("button", { name: /new variable/i }));
     fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "system" } });
     expect(await screen.findByLabelText("System")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "location" } });
+    await server.settle();
     // The label must point at the picker now on screen, not the one it replaced:
     // clicking a <label for> whose target left the page does nothing.
     const label = (await screen.findByText("Location", { selector: "label" })) as HTMLLabelElement;

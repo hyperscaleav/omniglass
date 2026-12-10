@@ -1,4 +1,5 @@
-import { type Accessor, type JSX, For, Show, untrack } from "solid-js";
+import { type Accessor, For, Show, untrack } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import KeyedFor from "./KeyedFor";
 import { ChevronDown } from "./icons";
 import { NAME_MIN_W } from "./TreeList";

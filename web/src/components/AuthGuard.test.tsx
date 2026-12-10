@@ -1,43 +1,23 @@
 import "@testing-library/jest-dom/vitest";
-import { afterEach, describe, it, expect, vi } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { describe, it, expect, vi } from "vitest";
+import { render, screen } from "../testing/render";
 import { AuthGuard } from "./AuthGuard";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Me } from "../lib/auth";
+import { serve } from "../testing/server";
 
 // AuthGuard gates the console. When the caller's user carries
 // must_change_password (an admin reset), the guard replaces the whole app shell
 // with the forced change-password screen; otherwise it renders its children. The
-// user is seeded into the query cache; /auth/status is answered by a fetch
-// stub, a plain server unless a test holds it.
-afterEach(() => vi.unstubAllGlobals());
-
-function answerStatus(status: () => Promise<Response>) {
-  vi.stubGlobal("fetch", vi.fn((req: Request) =>
-    new URL(req.url).pathname.endsWith("/auth/status") ? status() : Promise.resolve(new Response("{}", { status: 404 })),
-  ));
-}
-
+// user and /auth/status are answered by the fake server, a plain answer
+// unless a test holds the status.
 function mount(me: Me, status: () => Promise<Response> = () => Promise.resolve(Response.json({ lab: false }))) {
-  answerStatus(status);
+  serve({ "/auth/me": me, "/auth/status": () => status() });
   // The console's own client defaults (index.tsx), retries included: a status
   // read that retried would hold the shell for seconds.
-  const qc = new QueryClient();
-  qc.setQueryData([...ME_KEY], me);
   return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route
-          path="*"
-          component={() => (
-            <AuthGuard>
-              <div>the app shell</div>
-            </AuthGuard>
-          )}
-        />
-      </Router>
-    </QueryClientProvider>
+    <AuthGuard>
+      <div>the app shell</div>
+    </AuthGuard>
   ));
 }
 

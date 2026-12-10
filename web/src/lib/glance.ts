@@ -3,6 +3,8 @@ import type { ComponentGlanceBody, GlanceKeyBody, SystemGlanceBody } from "../ap
 import type { EffectiveProperty } from "./owner_properties";
 import type { EffectiveMetric } from "./component_metrics";
 import type { ComponentKeyInstances } from "./component_instances";
+import { query } from "@solidjs/router";
+import { liveRead } from "./live";
 
 // At a glance (#3069) is one view read per owner: the server picks the values
 // whose producing driver stars their key, from each value's provenance, so the
@@ -29,15 +31,13 @@ const glanceOf = (b: Omit<ComponentGlanceBody, "component">): Glance => ({
   instances: (b.instances ?? []) as ComponentKeyInstances[],
 });
 
-export const componentGlanceKey = (component: string) => ["glance", "component", component] as const;
-
 export async function componentGlance(component: string): Promise<Glance> {
   const res = await api.GET("/views/components/{name}/glance", { params: { path: { name: component } } });
   if (res.error) throw res.error;
   return glanceOf(res.data as ComponentGlanceBody);
 }
 
-export const systemGlanceKey = (system: string) => ["glance", "system", system] as const;
+export const componentGlanceQuery = query(componentGlance, "glance/component");
 
 export async function systemGlance(system: string): Promise<SystemGlance> {
   const res = await api.GET("/views/systems/{name}/glance", { params: { path: { name: system } } });
@@ -45,6 +45,10 @@ export async function systemGlance(system: string): Promise<SystemGlance> {
   const b = res.data as SystemGlanceBody;
   return { ...glanceOf(b), members: (b.members ?? []).map((m) => ({ ...glanceOf(m), id: m.id, component: m.component })) };
 }
+
+// The system page's glance: fresh over the tab's stream on the system's topic
+// (a member's health recompute notices the system too), never a topic per member.
+export const systemGlanceLive = liveRead("glance/system", (system: string) => systemGlance(system), (system) => [`system:${system}`]);
 
 // starredOf is a glance's keys as the Timeline's lanes take them.
 export const starredOf = (g: Glance | undefined): StarredKey[] => (g?.keys ?? []).map((k) => ({ key: k.key, lane: k.lane }));

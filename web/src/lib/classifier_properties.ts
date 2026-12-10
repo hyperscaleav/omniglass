@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { CatalogIdRef, CatalogNameRef } from "./catalog_key";
+import { query } from "@solidjs/router";
 
 // The classifier-properties data layer: thin typed wrappers over the generated
 // client for the CONTRACT side of the property model, generic over the three
@@ -37,11 +38,10 @@ export type SetClassifierProperty = {
   required: boolean;
 };
 
-// One cache namespace per classifier kind, so two classifiers that share an id
-// never collide.
-// The classifier is keyed by its namespace and key (ADR-0318), so a shipped
-// classifier and the operator's of the same name never share an entry.
-export const classifierPropertiesKey = (kind: ClassifierKind, ref: CatalogIdRef) => [`${kind}-properties`, ref.namespace, ref.id] as const;
+// The kind is the first argument, so two classifiers that share an id never
+// collide, and the classifier is keyed by its namespace and key (ADR-0318), so
+// a shipped classifier and the operator's of the same name never share an entry.
+export const classifierPropertiesQuery = query((kind: ClassifierKind, namespace: string, id: string) => classifierProperties(kind, { namespace, id }), "classifier-properties");
 
 // The authorization resource each classifier's contract writes are gated by,
 // matching the server routes (a location type's contract is part of the

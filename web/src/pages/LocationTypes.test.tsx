@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor, within, cleanup } from "@solidjs/testing-library";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { render, fireEvent, screen, waitFor, within, cleanup } from "../testing/render";
 import LocationTypes from "./LocationTypes";
-import { LOCATION_TYPES_KEY, type LocationType } from "../lib/location_types";
-import { classifierPropertiesKey, type ClassifierProperty } from "../lib/classifier_properties";
-import { classifierMetricsKey } from "../lib/classifier_metrics";
-import { PROPERTIES_KEY, type PropertyRow } from "../lib/properties";
-import { METRICS_KEY } from "../lib/metric_types";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type LocationType } from "../lib/location_types";
+import { type ClassifierProperty } from "../lib/classifier_properties";
+import { type PropertyRow } from "../lib/properties";
+import { useMe, type Me } from "../lib/auth";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { serve, reply, type Server, type Table, type Req } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
 
@@ -16,8 +16,8 @@ import { answerConfirms } from "../lib/confirm.testkit";
 // split the old joint Types page). A shipped row is official and editable, since
 // the edit FORKS it (#703, ADR-0095); a custom row is writable for a caller
 // holding location_type:*, and its detail carries the location type's
-// declared-property contract. Data is seeded into the query cache so no server
-// is needed (except where a test says otherwise).
+// declared-property contract. A fake server answers the reads, so no server
+// is needed beyond the fake one each test starts.
 const seed: LocationType[] = [
   { id: uuidFor("lt-campus"), name: "campus", label: "Campus", namespace: "builtin", official: true, forked: false, icon: "map-pin", allowed_parent_types: [] },
   { id: uuidFor("lt-wing"), name: "wing", label: "Wing", namespace: "local", official: false, forked: false, icon: "map-pin", allowed_parent_types: ["campus", "root"] },
@@ -39,30 +39,48 @@ const asides = () => document.querySelectorAll("aside[data-blade]");
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
 
-function mount(me: Me = admin) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...LOCATION_TYPES_KEY], seed);
-  qc.setQueryData([...ME_KEY], me);
-  qc.setQueryData([...PROPERTIES_KEY], catalog);
-  qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "local", id: "wing" })], wingContract);
-  qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "builtin", id: "campus" })], []);
-  // The metric lane mounts beside the property one; empty contracts and an
-  // empty catalog keep it inert without a server.
-  qc.setQueryData([...METRICS_KEY], []);
-  qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "local", id: "wing" })], []);
-  qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "builtin", id: "campus" })], []);
+let current: Server;
+
+// The app mounts a page once the caller is known (the route guard), and this
+// page builds its New button from the caller when it mounts.
+function Known(p: { children: JSX.Element }) {
+  const me = useMe();
+  return <Show when={me.data}>{p.children}</Show>;
+}
+
+// The fake server for one mount: the catalog rows, the caller, the property
+// and metric catalogs, and each location type's contract (only wing declares
+// one). `over` adds or replaces routes.
+function host(rows: LocationType[], me: Me, over: Table = {}) {
+  // A blade an earlier mount left open is in the address; every mount starts clean.
+  window.history.pushState({}, "", "/");
+  current = serve({
+    "/auth/me": me,
+    "/location-types": { location_types: rows },
+    "/property-types": { properties: catalog },
+    "/metric-types": { metric_types: [] },
+    "/location-types/{namespace}/{id}/properties": (req: Req) => ({ properties: req.params.id === "wing" ? wingContract : [] }),
+    "/location-types/{namespace}/{id}/metrics": { metrics: [] },
+    ...over,
+  });
   return render(() => (
-    <QueryClientProvider client={qc}>
+    <Known>
       <LocationTypes />
-    </QueryClientProvider>
+    </Known>
   ));
 }
 
-describe("LocationTypes page", () => {
+async function mount(me: Me = admin, over: Table = {}, rows: LocationType[] = seed) {
+  const r = host(rows, me, over);
+  await current.settle();
+  return r;
+}
+
+describe("LocationTypes page", async () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("lists the catalog rows, alphabetical by label", () => {
-    mount();
+  it("lists the catalog rows, alphabetical by label", async () => {
+    await mount();
     expect(screen.getByText("campus")).toBeTruthy();
     expect(screen.getByText("wing")).toBeTruthy();
     const cells = screen.getAllByRole("cell").map((c) => c.textContent ?? "");
@@ -74,8 +92,8 @@ describe("LocationTypes page", () => {
 
   // One identity column carries both operator-facing identities (the label
   // above, the name beneath).
-  it("carries the label and the name in a single Name column", () => {
-    mount();
+  it("carries the label and the name in a single Name column", async () => {
+    await mount();
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent?.trim());
     expect(headers).toContain("Name");
     expect(headers.filter((h) => h === "Name")).toHaveLength(1);
@@ -83,18 +101,18 @@ describe("LocationTypes page", () => {
     expect(cell?.textContent).toContain("Machine hall");
   });
 
-  it("shows New location type for a caller holding location_type:create", () => {
-    mount(admin);
+  it("shows New location type for a caller holding location_type:create", async () => {
+    await mount(admin);
     expect(screen.getByText("New location type")).toBeTruthy();
   });
 
-  it("hides New location type for a caller without location_type:create", () => {
-    mount(viewer);
+  it("hides New location type for a caller without location_type:create", async () => {
+    await mount(viewer);
     expect(screen.queryByText("New location type")).toBeNull();
   });
 
   it("shows the allowed-parents editor on the create form, with a Root option", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New location type"));
     expect(await screen.findByText("Allowed parents")).toBeTruthy();
     expect(screen.getByText("Root (no parent)")).toBeTruthy();
@@ -104,7 +122,7 @@ describe("LocationTypes page", () => {
   // operator never has to think about the character class. A hand-edit claims the
   // name, and relabelling after that leaves it alone.
   it("derives the name from the label until the operator edits it", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New location type"));
     const display = (await screen.findByPlaceholderText("Wing")) as HTMLInputElement;
     const name = screen.getByPlaceholderText("wing") as HTMLInputElement;
@@ -120,13 +138,37 @@ describe("LocationTypes page", () => {
     expect(screen.queryByText(/Derived from the label/)).toBeNull();
   });
 
+  // A create opens the new row's blade only once the list holds it: the blade
+  // reads its row from the list, so opening it first showed "not found".
+  it("opens the new row's blade on create, never a not-found one", async () => {
+    const rows = [...seed];
+    await mount(admin, {
+      "/location-types": () => ({ location_types: rows }),
+      "POST /location-types": (req: Req) => {
+        const body = req.body as { name: string; label: string };
+        const made: LocationType = { id: uuidFor("lt-lab"), name: body.name, label: body.label, namespace: "local", official: false, forked: false, icon: "map-pin", allowed_parent_types: [] };
+        rows.push(made);
+        return made;
+      },
+    });
+    fireEvent.click(screen.getByText("New location type"));
+    fireEvent.input(await screen.findByPlaceholderText("Wing"), { target: { value: "Lab" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create location type" }));
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => { if (document.body.textContent?.includes("Location type not found.")) seen.push("not found"); });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await waitFor(() => expect(within(asides()[asides().length - 1] as HTMLElement).getAllByText("Lab").length).toBeGreaterThan(0));
+    watch.disconnect();
+    expect(seen).toEqual([]);
+  });
+
   // Regression for the nested-<label> bug: the picker used to live inside the
   // shared Field component, whose root is a for-less <label>. A click anywhere
   // in that label (the heading, the hint) forwards to the first labelable
   // descendant, which was the Root checkbox. The heading and hint must render
   // as plain, non-label text outside any wrapping <label>.
   it("clicking the Allowed parents heading or hint does not check Root", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New location type"));
     await screen.findByText("Allowed parents");
     const root = screen.getByLabelText("Root (no parent)") as HTMLInputElement;
@@ -139,26 +181,19 @@ describe("LocationTypes page", () => {
 
   it("edit blade pre-checks the existing allowed_parent_types and saving sends that set", async () => {
     let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH" && req.url.includes(`/location-types/local/${uuidFor("lt-wing")}`)) {
-        sent = JSON.parse(await req.clone().text());
-        return new Response(
-          JSON.stringify({ id: uuidFor("lt-wing"), name: "wing", label: "Wing", namespace: "local", official: false, forked: false, icon: "map-pin", allowed_parent_types: ["campus", "root"] }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      // The post-save invalidation refetches the catalog query alone.
-      return new Response(JSON.stringify({ location_types: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    await mount(admin, {
+      "PATCH /location-types/{namespace}/{id}": (req: Req) => {
+        sent = req.body;
+        return { id: uuidFor("lt-wing"), name: "wing", label: "Wing", namespace: "local", official: false, forked: false, icon: "map-pin", allowed_parent_types: ["campus", "root"] };
+      },
     });
-
-    mount();
     fireEvent.click(screen.getByText("wing"));
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
+    await current.settle();
     fireEvent.click(within(blade).getByLabelText("Edit"));
 
     // Round-trip: the existing set (campus, root) arrives pre-checked.
@@ -175,7 +210,7 @@ describe("LocationTypes page", () => {
   });
 
   it("read-only blade shows allowed parents by label, with the root sentinel labeled", async () => {
-    mount(viewer);
+    await mount(viewer);
     fireEvent.click(screen.getByText("wing"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -186,8 +221,8 @@ describe("LocationTypes page", () => {
     // root]. The chip resolves the type name to its label (Campus, not
     // the raw "campus"), and the sentinel renders as "Root", so the two read
     // consistently.
-    expect((within(blade).getByLabelText("Edit") as HTMLButtonElement).disabled).toBe(true);
-    expect(within(blade).getByText("Campus")).toBeTruthy();
+    expect(((await within(blade).findByLabelText("Edit")) as HTMLButtonElement).disabled).toBe(true);
+    expect(await within(blade).findByText("Campus")).toBeTruthy();
     expect(within(blade).getByText("Root")).toBeTruthy();
     expect(within(blade).queryByText("campus")).toBeNull();
     // No pencil means no route into edit mode: the contract panels stay facts.
@@ -199,14 +234,14 @@ describe("LocationTypes page", () => {
   // the Edit / Delete pair in place, each side naming the permission that
   // would unlock THAT button, instead of hiding the affordances.
   it("greys Edit and Delete for a viewer on a custom row, each naming its own missing permission", async () => {
-    mount(viewer);
+    await mount(viewer);
     fireEvent.click(screen.getByText("wing"));
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    const editBtn = within(blade).getByLabelText("Edit") as HTMLButtonElement;
+    const editBtn = (await within(blade).findByLabelText("Edit")) as HTMLButtonElement;
     const deleteBtn = within(blade).getByText("Delete").closest("button") as HTMLButtonElement;
     expect(editBtn.disabled).toBe(true);
     expect(deleteBtn.disabled).toBe(true);
@@ -218,13 +253,14 @@ describe("LocationTypes page", () => {
   // contract every location of the type resolves against, on the shared
   // ContractEditor (the same panel a product and a standard use).
   it("shows the location type's declared-property contract on its blade", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("wing"));
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
+    await current.settle();
     expect(within(blade).getByText("Declared properties")).toBeTruthy();
     // Both catalog lanes mount: the property contract and its metric sibling.
     expect(within(blade).getByText("Declared metrics")).toBeTruthy();
@@ -248,13 +284,14 @@ describe("LocationTypes page", () => {
   // keeps the panel quiet on a shipped row is the blade's edit mode, the same
   // rule that governs a custom row, not the official flag.
   it("keeps a shipped location type's contract writable, gated by edit mode rather than by official", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("campus"));
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
+    await current.settle();
     expect(within(blade).queryAllByText("official, read-only")).toHaveLength(0);
     expect(within(blade).getByText("This location type declares no properties.")).toBeTruthy();
     // Read mode still offers nothing; the pencil is the one route to the controls.
@@ -266,21 +303,11 @@ describe("LocationTypes page", () => {
   // The three-state origin a fork-adopting catalog shows, and the one action
   // that only a forked shipped row carries.
   it("reads origin three ways and offers Restore only on a forked shipped row", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...LOCATION_TYPES_KEY], [
+    host([
       ...seed,
       { id: uuidFor("lt-room"), name: "room", label: "Room", namespace: "builtin", official: true, forked: true, icon: "map-pin", allowed_parent_types: [] },
-    ]);
-    qc.setQueryData([...ME_KEY], admin);
-    qc.setQueryData([...PROPERTIES_KEY], catalog);
-    qc.setQueryData([...METRICS_KEY], []);
-    qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "builtin", id: "room" })], []);
-    qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "builtin", id: "room" })], []);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <LocationTypes />
-      </QueryClientProvider>
-    ));
+    ], admin);
+    await current.settle();
     const cells = screen.getAllByRole("cell").map((c) => c.textContent ?? "");
     expect(cells.some((t) => t.includes("official"))).toBe(true);
     expect(cells.some((t) => t.includes("custom"))).toBe(true);
@@ -293,6 +320,7 @@ describe("LocationTypes page", () => {
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
+    await current.settle();
     fireEvent.click(within(blade).getByLabelText("Edit"));
     expect(within(blade).queryByText("Restore default")).toBeNull();
     // Delete is present but greyed with the official sentence: a shipped row is
@@ -311,6 +339,7 @@ describe("LocationTypes page", () => {
       if (!el || el.getAttribute("aria-labelledby")?.includes("campus")) throw new Error("no room blade yet");
       return el as HTMLElement;
     });
+    await current.settle();
     fireEvent.click(within(blade).getByLabelText("Edit"));
     expect(within(blade).getByText("Restore default")).toBeTruthy();
   });
@@ -319,35 +348,24 @@ describe("LocationTypes page", () => {
   // with whatever rule the case is about, since the naming surface is per row
   // and the shared fixture deliberately carries no rule (no shipped type does,
   // after ADR-0103's reversal).
-  function mountOne(row: LocationType, onPatch?: (body: unknown) => void) {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH" && req.url.includes(`/location-types/${row.namespace}/${row.id}`)) {
-        onPatch?.(JSON.parse(await req.clone().text()));
-        return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ location_types: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+  async function mountOne(row: LocationType, onPatch?: (body: unknown) => void) {
+    host([row], admin, {
+      "PATCH /location-types/{namespace}/{id}": (req: Req) => {
+        onPatch?.(req.body);
+        return {};
+      },
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...LOCATION_TYPES_KEY], [row]);
-    qc.setQueryData([...ME_KEY], admin);
-    qc.setQueryData([...PROPERTIES_KEY], catalog);
-    qc.setQueryData([...METRICS_KEY], []);
-    qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: row.namespace, id: row.name })], []);
-    qc.setQueryData([...classifierMetricsKey("location-type", { namespace: row.namespace, id: row.name })], []);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <LocationTypes />
-      </QueryClientProvider>
-    ));
+    await current.settle();
   }
 
-  const openBlade = async () =>
-    waitFor(() => {
+  const openBlade = async () => {
+    await current.settle();
+    return waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
+  };
 
   // The summary says what a rule PRODUCES, and those strings come from the
   // server's `examples`, minted by the same nameMint a create allocates from
@@ -355,7 +373,7 @@ describe("LocationTypes page", () => {
   // would produce for this stem, so a console that re-derived them in
   // TypeScript renders "deck-1, deck-2" and fails here.
   it("reads what a rule produces from the server rather than re-deriving it", async () => {
-    mountOne({
+    await mountOne({
       id: uuidFor("lt-deck"), name: "deck", label: "Deck", namespace: "local", official: false, forked: false,
       icon: "map-pin", allowed_parent_types: [],
       name_rule: { stem: "deck", examples: ["from-the-server", "from-the-server-2"] },
@@ -371,7 +389,7 @@ describe("LocationTypes page", () => {
   // suppression flag, and the body carries the rule itself.
   it("sets a name rule on a type that had none", async () => {
     let sent: unknown;
-    mountOne({
+    await mountOne({
       id: uuidFor("lt-deck"), name: "deck", label: "Deck", namespace: "local", official: false, forked: false,
       icon: "map-pin", allowed_parent_types: [],
     }, (b) => { sent = b; });
@@ -393,7 +411,7 @@ describe("LocationTypes page", () => {
   // example of and the parking-deck case the capability was built for.
   it("sets a positional rule, with an empty stem, without falling back to no rule", async () => {
     let sent: unknown;
-    mountOne({
+    await mountOne({
       id: uuidFor("lt-deck"), name: "deck", label: "Deck", namespace: "local", official: false, forked: false,
       icon: "map-pin", allowed_parent_types: [],
     }, (b) => { sent = b; });
@@ -413,7 +431,7 @@ describe("LocationTypes page", () => {
   // this blade writes rather than name_rule alone.
   it("turns naming off from the editor with a masked clear", async () => {
     let sent: unknown;
-    mountOne({
+    await mountOne({
       id: uuidFor("lt-deck"), name: "deck", label: "Deck", namespace: "local", official: false, forked: false,
       icon: "map-pin", allowed_parent_types: [], name_rule: { stem: "", examples: ["1", "2"] },
     }, (b) => { sent = b; });
@@ -436,30 +454,10 @@ describe("LocationTypes page", () => {
   // operator has to read it where they can act on it. The blade stays in edit
   // mode, so the stem they typed is still there to fix.
   it("shows the server's refusal of a rule in the blade", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH" && req.url.includes(`/location-types/local/${uuidFor("lt-deck")}`)) {
-        return new Response(
-          JSON.stringify({ title: "Unprocessable Entity", status: 422, detail: "validation failed", errors: [{ message: "expected length <= 90", location: "body.name_rule.stem" }] }),
-          { status: 422, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      return new Response(JSON.stringify({ location_types: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
-    });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...LOCATION_TYPES_KEY], [
-      { id: uuidFor("lt-deck"), name: "deck", label: "Deck", namespace: "local", official: false, forked: false, icon: "map-pin", allowed_parent_types: [] },
-    ]);
-    qc.setQueryData([...ME_KEY], admin);
-    qc.setQueryData([...PROPERTIES_KEY], catalog);
-    qc.setQueryData([...METRICS_KEY], []);
-    qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "local", id: "deck" })], []);
-    qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "local", id: "deck" })], []);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <LocationTypes />
-      </QueryClientProvider>
-    ));
+    await mount(admin, {
+      "PATCH /location-types/{namespace}/{id}": () =>
+        reply({ title: "Unprocessable Entity", status: 422, detail: "validation failed", errors: [{ message: "expected length <= 90", location: "body.name_rule.stem" }] }, 422),
+    }, [{ id: uuidFor("lt-deck"), name: "deck", label: "Deck", namespace: "local", official: false, forked: false, icon: "map-pin", allowed_parent_types: [] }]);
     fireEvent.click(screen.getByText("deck"));
     const blade = await openBlade();
     fireEvent.click(within(blade).getByLabelText("Edit"));
@@ -478,7 +476,7 @@ describe("LocationTypes page", () => {
   // to fit the name cap) and that belongs to the server.
   it("refuses a malformed stem inline and disables Save", async () => {
     let sent: unknown;
-    mountOne({
+    await mountOne({
       id: uuidFor("lt-deck"), name: "deck", label: "Deck", namespace: "local", official: false, forked: false,
       icon: "map-pin", allowed_parent_types: [],
     }, (b) => { sent = b; });
@@ -499,7 +497,7 @@ describe("LocationTypes page", () => {
   // reaches generated location names at all.
   it("sets a rule on a shipped type, which forks it and leaves Restore default", async () => {
     let sent: unknown;
-    mountOne({
+    await mountOne({
       id: uuidFor("lt-floor"), name: "floor", label: "Floor", namespace: "builtin", official: true, forked: false,
       icon: "layers", allowed_parent_types: [],
     }, (b) => { sent = b; });
@@ -515,7 +513,7 @@ describe("LocationTypes page", () => {
     // A shipped row that now carries the operator's version offers Restore in
     // the slot a custom row puts Delete.
     cleanup();
-    mountOne({
+    await mountOne({
       id: uuidFor("lt-floor"), name: "floor", label: "Floor", namespace: "builtin", official: true, forked: true,
       icon: "layers", allowed_parent_types: [], name_rule: { stem: "level", examples: ["level-1", "level-2"] },
     });
@@ -536,28 +534,15 @@ describe("LocationTypes page", () => {
       id: uuidFor("lt-floor"), name: "floor", label: "Floor", namespace: "builtin", official: true, forked: false,
       icon: "layers", allowed_parent_types: [],
     };
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST" && req.url.includes(":restoreDefaults")) {
-        return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ location_types: [restored] }), { status: 200, headers: { "Content-Type": "application/json" } });
-    });
+    let row: LocationType = { ...restored, forked: true, name_rule: { stem: "level", bare_first: true, examples: ["level", "level-2"] } };
     answerConfirms(true);
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...LOCATION_TYPES_KEY], [{
-      ...restored, forked: true, name_rule: { stem: "level", bare_first: true, examples: ["level", "level-2"] },
-    }]);
-    qc.setQueryData([...ME_KEY], admin);
-    qc.setQueryData([...PROPERTIES_KEY], catalog);
-    qc.setQueryData([...METRICS_KEY], []);
-    qc.setQueryData([...classifierPropertiesKey("location-type", { namespace: "builtin", id: "floor" })], []);
-    qc.setQueryData([...classifierMetricsKey("location-type", { namespace: "builtin", id: "floor" })], []);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <LocationTypes />
-      </QueryClientProvider>
-    ));
+    await mount(admin, {
+      "/location-types": () => ({ location_types: [row] }),
+      "POST /location-types/{namespace}/{id}:restoreDefaults": () => {
+        row = restored;
+        return {};
+      },
+    });
     fireEvent.click(screen.getByText("floor"));
     const blade = await openBlade();
     fireEvent.click(within(blade).getByLabelText("Edit"));
@@ -574,13 +559,14 @@ describe("LocationTypes page", () => {
   // appears only after the pencil flips the blade into edit mode. Read mode
   // renders the declared lines as facts alone.
   it("keeps the contract's declare/edit/withdraw controls out of read mode until the pencil flips edit", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("wing"));
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
+    await current.settle();
     // Read mode: the declared line renders as a fact row...
     expect(within(blade).getByText("floor_area_sqm")).toBeTruthy();
     expect(within(blade).getByText("40")).toBeTruthy();
@@ -597,38 +583,24 @@ describe("LocationTypes page", () => {
   });
 
   it("declares a property on a location type, PUTting to the location-types contract route", async () => {
-    let put: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PUT") {
-        put = req.clone();
-        return new Response(JSON.stringify({ property_type_name: "seat_count", property_type_id: "seat_count-id", default_value: 12, required: false }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      return new Response(JSON.stringify({ properties: wingContract }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+    await mount(admin, {
+      "PUT /location-types/{namespace}/{id}/properties/{property_namespace}/{property}": { property_type_name: "seat_count", property_type_id: "seat_count-id", default_value: 12, required: false },
     });
-
-    mount();
     fireEvent.click(screen.getByText("wing"));
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
+    await current.settle();
     // The declare row lives behind the blade's pencil (#621).
     fireEvent.click(within(blade).getByLabelText("Edit"));
     fireEvent.change(within(blade).getByLabelText("Property to declare"), { target: { value: "seat_count" } });
     fireEvent.input(within(blade).getByLabelText("Default for the new property"), { target: { value: "12" } });
     fireEvent.click(within(blade).getByLabelText("Declare property"));
 
-    await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/location-types/local/wing/properties/builtin/seat_count");
-    expect(await put!.json()).toEqual({ required: false, default_value: 12 }); // coerced to the int data_type
+    await waitFor(() => expect(current.callsTo("PUT", "/location-types/local/wing/properties/builtin/seat_count")).toHaveLength(1));
+    expect(current.callsTo("PUT", "/location-types/local/wing/properties/builtin/seat_count")[0].body).toEqual({ required: false, default_value: 12 }); // coerced to the int data_type
   });
 });
 
@@ -637,32 +609,13 @@ describe("LocationTypes page", () => {
 // secret:read; secret is a sensitive resource off the viewer floor) lost the
 // location catalog it was entitled to. The split page must render from
 // /location-types alone and never have /secret-types on its path.
-describe("LocationTypes for a viewer-floor user (#598)", () => {
+describe("LocationTypes for a viewer-floor user (#598)", async () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("renders the catalog from /location-types alone, never fetching /secret-types", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.url.includes("/location-types")) {
-        return new Response(
-          JSON.stringify({ location_types: [{ id: uuidFor("lt-campus"), name: "campus", label: "Campus", official: false, forked: false, icon: "map-pin", allowed_parent_types: [] }] }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      // Anything else is what the server would say to this viewer: forbidden.
-      return new Response(JSON.stringify({ title: "Forbidden", status: 403 }), { status: 403, headers: { "Content-Type": "application/json" } });
-    });
-    // No seeded catalog cache: the page fetches, as the console does live.
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...ME_KEY], viewer);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <LocationTypes />
-      </QueryClientProvider>
-    ));
+    host([{ id: uuidFor("lt-campus"), name: "campus", label: "Campus", namespace: "builtin", official: false, forked: false, icon: "map-pin", allowed_parent_types: [] }], viewer);
     expect(await screen.findByText("campus")).toBeTruthy();
-    const urls = fetchMock.mock.calls.map((c) => (c[0] as Request).url);
-    expect(urls.some((u) => u.includes("/secret-types"))).toBe(false);
+    expect(current.calls.some((c) => c.path.includes("/secret-types"))).toBe(false);
   });
 });
 
@@ -670,11 +623,11 @@ describe("LocationTypes for a viewer-floor user (#598)", () => {
 // shows it, and the substring filter matches it. The server-room fixture's
 // label ("Machine hall") does not contain the handle, so the filter can
 // only find it through the name field.
-describe("LocationTypes addressing honesty (#469)", () => {
+describe("LocationTypes addressing honesty (#469)", async () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("shows the handle in the Name column and finds the row by it in the filter", async () => {
-    mount();
+    await mount();
     expect(await screen.findByText("Machine hall")).toBeTruthy();
     const row = screen.getByText("Machine hall").closest("tr")!;
     expect(within(row).getByText("server-room")).toBeTruthy();
@@ -688,11 +641,11 @@ describe("LocationTypes addressing honesty (#469)", () => {
 
 // #581. The list renders the label as the primary line (identityColumn),
 // so the blade heading must be the words the row showed, not the identifier.
-describe("LocationTypes blade heading", () => {
+describe("LocationTypes blade heading", async () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("heads the blade with the words the row showed, not the identifier", async () => {
-    mount();
+    await mount();
     fireEvent.click(await screen.findByText("Machine hall"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -700,6 +653,6 @@ describe("LocationTypes blade heading", () => {
       return el as HTMLElement;
     });
     const heading = blade.querySelector("header .truncate") as HTMLElement;
-    expect(heading.textContent).toBe("Machine hall");
+    await waitFor(() => expect(heading.textContent).toBe("Machine hall"));
   });
 });

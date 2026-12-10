@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import type { CatalogNameRef } from "./catalog_key";
 import type { NotificationTypeBody, PreviewNotificationTypeOutputBody } from "../api/api.gen";
+import { query } from "@solidjs/router";
 
 // The notification types data layer (#618): thin typed wrappers over the
 // /notification-types surface. A notification type says WHAT a message about an
@@ -11,7 +12,7 @@ import type { NotificationTypeBody, PreviewNotificationTypeOutputBody } from "..
 export type NotificationTypeRow = NotificationTypeBody;
 export type NotificationPreview = PreviewNotificationTypeOutputBody;
 
-export const NOTIFICATION_TYPES_KEY = ["notification_types"] as const;
+export const notificationTypesQuery = query(listNotificationTypes, "notification_types");
 
 export async function listNotificationTypes(): Promise<NotificationTypeRow[]> {
   const { data, error } = await api.GET("/notification-types");

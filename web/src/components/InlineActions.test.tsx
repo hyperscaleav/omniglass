@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, fireEvent, waitFor } from "../testing/render";
 import { RevealButton, CopyButton, GenerateButton } from "./InlineActions";
 
 describe("RevealButton", () => {

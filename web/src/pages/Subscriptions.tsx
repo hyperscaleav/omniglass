@@ -1,4 +1,5 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import Page from "../components/Page";
 import Button from "../components/Button";
 import Drawer from "../components/Drawer";
@@ -126,7 +127,7 @@ export default function Subscriptions(): JSX.Element {
       <Show when={canSubscribe()}>
         <Show when={note()}>
           {(n) => (
-            <div role="alert" class="alert alert-soft text-sm" classList={{ "alert-error": n().tone === "error", "alert-success": n().tone === "success" }}>
+            <div role="alert" class={["alert alert-soft text-sm", { "alert-error": n().tone === "error", "alert-success": n().tone === "success" }]}>
               <span>{n().text}</span>
             </div>
           )}
@@ -330,8 +331,7 @@ function SubscriptionForm(p: {
           <div class="flex flex-col gap-1">
             <FieldRow bind="name" info="How the API and CLI address this subscription: lowercase letters, digits and hyphens, unique among your own.">
               <input
-                class="input input-bordered w-full font-data"
-                classList={{ "input-error": !!(touched() && errors().name) || !!nameRefused() }}
+                class={["input input-bordered w-full font-data", { "input-error": !!(touched() && errors().name) || !!nameRefused() }]}
                 value={ident.name()}
                 onInput={(e) => { ident.setName(e.currentTarget.value); setNameRefused(null); }}
                 aria-required="true"
@@ -469,7 +469,7 @@ function TestPanel(p: { on: Transition[]; when: string; ready: boolean }): JSX.E
               when={ms().length > 0}
               fallback={<span class="text-[11px] text-faint">You have no recent alarms on components you can read.</span>}
             >
-              <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300" classList={{ "opacity-60": stale() }}>
+              <ul class={["flex flex-col divide-y divide-base-300 rounded-box border border-base-300", { "opacity-60": stale() }]}>
                 <For each={ms()}>{(m) => <MatchRow match={m} />}</For>
               </ul>
             </Show>
@@ -486,8 +486,7 @@ function MatchRow(p: { match: RuleMatch }): JSX.Element {
   return (
     <li class="flex items-start gap-2 px-2.5 py-2 text-xs" data-testid="sub-test-match" data-verdict={verdict()}>
       <Tooltip as="span" tabIndex={0}
-        class="mt-0.5 flex-none"
-        classList={{ "text-healthy": verdict() === "matched", "text-faint": verdict() === "missed", "text-error": verdict() === "error" }}
+        class={["mt-0.5 flex-none", { "text-healthy": verdict() === "matched", "text-faint": verdict() === "missed", "text-error": verdict() === "error" }]}
         content={verdict() === "matched" ? "Would have told you" : verdict() === "missed" ? "Would not have told you" : "Could not be judged"}
       >
         <Show when={verdict() === "matched"} fallback={<X size={14} />}>

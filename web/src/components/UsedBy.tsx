@@ -1,7 +1,9 @@
-import { For, Show, createSignal, type JSX } from "solid-js";
-import { A, RouterContext } from "@solidjs/router";
-import { useContext } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { useInRouter } from "@solidjs/router";
+
 import { USED_BY_PAGE } from "../lib/fleet_usage";
+import { withBase } from "../lib/base";
 
 // UsedBy is the one "what uses this" section a catalog drawer carries (#2430): a
 // titled list of groups, each a label, a count and the first few rows as links.
@@ -39,7 +41,7 @@ export default function UsedBy(props: { groups: UsedByGroup[]; limit?: number })
 
 function Group(props: { group: UsedByGroup; limit: number }): JSX.Element {
   const [all, setAll] = createSignal(false);
-  const inRouter = !!useContext(RouterContext);
+  const inRouter = useInRouter();
   const shown = () => (all() ? props.group.rows : props.group.rows.slice(0, props.limit));
   const hidden = () => props.group.rows.length - shown().length;
   return (
@@ -72,7 +74,7 @@ function Group(props: { group: UsedByGroup; limit: number }): JSX.Element {
               when={inRouter}
               fallback={<a class="text-primary hover:underline" href={props.group.seeAll!.href}>{props.group.seeAll!.text ?? `See all ${props.group.count}`}</a>}
             >
-              <A class="text-primary hover:underline" href={props.group.seeAll!.href}>{props.group.seeAll!.text ?? `See all ${props.group.count}`}</A>
+              <a class="text-primary hover:underline" href={withBase(props.group.seeAll!.href)}>{props.group.seeAll!.text ?? `See all ${props.group.count}`}</a>
             </Show>
           </Show>
         </div>

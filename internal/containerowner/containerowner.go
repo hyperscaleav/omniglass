@@ -27,6 +27,7 @@ import (
 	"os"
 	"strconv"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
 	"github.com/testcontainers/testcontainers-go"
 )
@@ -128,13 +129,10 @@ func Sweep(ctx context.Context) (int, error) {
 
 // isGone reports whether a remove failed only because the container is
 // already gone or already being removed: the race two concurrent sweeps run.
+// The daemon's errors carry no NotFound or Conflict method, so they are read
+// through containerd's errdefs, which maps the HTTP status.
 func isGone(err error) bool {
-	var nf interface{ NotFound() }
-	if errors.As(err, &nf) {
-		return true
-	}
-	var c interface{ Conflict() }
-	return errors.As(err, &c)
+	return cerrdefs.IsNotFound(err) || cerrdefs.IsConflict(err)
 }
 
 // hostKey identifies this process's pid namespace on this running kernel

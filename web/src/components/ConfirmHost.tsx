@@ -1,6 +1,6 @@
-import { For, Show, createEffect, createSignal, on, onCleanup } from "solid-js";
-import { render } from "solid-js/web";
-import { useQueryClient, type QueryClient } from "@tanstack/solid-query";
+import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
+import { render } from "@solidjs/web";
+import { revalidate } from "@solidjs/router";
 import type { DeleteBlocker } from "../api/api.gen";
 import ConfirmDialog from "./ui/ConfirmDialog";
 import Button from "./Button";
@@ -47,12 +47,6 @@ export function removeBlocker(b: Pick<DeleteBlocker, "kind" | "id">): Promise<vo
 
 export default function ConfirmHost(props: { navigate?: (href: string) => void }) {
   if (props.navigate) onCleanup(claimConfirmHost());
-  let qc: QueryClient | undefined;
-  try {
-    qc = useQueryClient();
-  } catch {
-    qc = undefined;
-  }
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [blockers, setBlockers] = createSignal<DeleteBlocker[]>([]);
@@ -60,15 +54,13 @@ export default function ConfirmHost(props: { navigate?: (href: string) => void }
   const [refused, setRefused] = createSignal(false);
 
   // A new request starts clean.
-  createEffect(
-    on(pendingConfirm, () => {
-      setBusy(false);
-      setError(null);
-      setBlockers([]);
-      setHidden(0);
-      setRefused(false);
-    }),
-  );
+  createEffect(pendingConfirm, () => {
+    setBusy(false);
+    setError(null);
+    setBlockers([]);
+    setHidden(0);
+    setRefused(false);
+  });
 
   // Not while the act is in flight: Escape mid-delete would answer "no" to a
   // delete that then lands, and the page would never take its way out.
@@ -105,7 +97,7 @@ export default function ConfirmHost(props: { navigate?: (href: string) => void }
 
   const removed = (b: DeleteBlocker) => {
     setBlockers((xs) => xs.filter((x) => x.id !== b.id));
-    void qc?.invalidateQueries();
+    void revalidate();
   };
 
   return (

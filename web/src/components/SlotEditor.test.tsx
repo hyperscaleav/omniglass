@@ -1,20 +1,20 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, waitFor, within } from "@solidjs/testing-library";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { describe, it, expect } from "vitest";
+import { render, fireEvent, waitFor, within } from "../testing/render";
 import SlotEditor from "./SlotEditor";
-import { standardSlotsKey, type DeclaredSlot } from "../lib/system_slots";
-import { COMPONENT_TYPES_KEY, type ComponentType } from "../lib/component_types";
-import { PRODUCTS_KEY, type Product } from "../lib/products";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type DeclaredSlot } from "../lib/system_slots";
+import { type ComponentType } from "../lib/component_types";
+import { type Product } from "../lib/products";
+import { type Me } from "../lib/auth";
 import { BladeEditContext, createEditSlot } from "../lib/blades";
 import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
+import { reply, serve, type Req, type Table } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // The editor curates the slots a standard declares: the slots every conforming
 // system needs filled, each with the typed-slot guard (#626) a filling
-// component's product must clear and how many components the slot wants. Data
-// is seeded into the query cache so no server is needed; the PATCH / DELETE
-// fetches are faked where a test drives them. The mount hosts the editor
+// component's product must clear and how many components the slot wants. A fake
+// API server answers the reads, and the PATCH / DELETE writes a test drives. The mount hosts the editor
 // inside a blade edit slot, as the standard blade does: the controls are
 // edit-state affordances (#621), so the default mount enters edit mode;
 // `editing: false` witnesses the read state.
@@ -38,35 +38,34 @@ const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grant
 // A reader of everything: it can see the declarations but never write one.
 const reader: Me = { user: { id: "r", kind: "person" }, permissions: ["*:read"], grants: [] };
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-}
+const SLOT = "/standards/{namespace}/{id}/slots/{slot}";
 
-function mount(opts: { me?: Me; namespace?: string; official?: boolean; rows?: DeclaredSlot[]; editing?: boolean } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...standardSlotsKey("meeting-room")], opts.rows ?? declared);
-  qc.setQueryData([...COMPONENT_TYPES_KEY], typeCatalog);
-  qc.setQueryData([...PRODUCTS_KEY], productCatalog);
-  qc.setQueryData([...ME_KEY], opts.me ?? owner);
+async function mount(opts: { me?: Me; namespace?: string; official?: boolean; rows?: DeclaredSlot[]; editing?: boolean; routes?: Table } = {}) {
+  const server = serve({
+    "/standards/{namespace}/{id}/slots": { slots: opts.rows ?? declared },
+    "/component-types": { component_types: typeCatalog },
+    "/products": { products: productCatalog },
+    "/auth/me": opts.me ?? owner,
+    ...opts.routes,
+  });
   const edit = createEditSlot();
   if (opts.editing ?? true) edit.begin();
   const result = render(() => (
-    <QueryClientProvider client={qc}>
-      <BladeEditContext.Provider value={edit}>
+    <BladeEditContext value={edit}>
+      <SignedIn>
         <SlotEditor namespace={opts.namespace ?? "local"} id="meeting-room" official={opts.official ?? false} />
-      </BladeEditContext.Provider>
-    </QueryClientProvider>
+      </SignedIn>
+    </BladeEditContext>
   ));
-  return { ...result, edit };
+  await server.settle();
+  return { ...result, edit, server };
 }
 
 const slotRow = (name: HTMLElement) => name.closest("div.flex-col") as HTMLElement;
 
 describe("SlotEditor on a standard", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it("lists each declared slot with its quorum and what it accepts", () => {
-    const { getByText } = mount();
+  it("lists each declared slot with its quorum and what it accepts", async () => {
+    const { getByText } = await mount();
     expect(getByText("Declared slots")).toBeTruthy();
     expect(getByText("the standard's slots")).toBeTruthy();
     const row = slotRow(getByText("table-mic"));
@@ -76,8 +75,8 @@ describe("SlotEditor on a standard", () => {
     expect(within(row).getByRole("link", { name: "Video Bar" }).getAttribute("href")).toBe("/component-types?open=video-bar");
   });
 
-  it("lists the slots in the standard's declared order, as the API serves them, not by name", () => {
-    const { getByText } = mount();
+  it("lists the slots in the standard's declared order, as the API serves them, not by name", async () => {
+    const { getByText } = await mount();
     const table = getByText("table-mic");
     const main = getByText("main-display");
     expect(table.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -91,17 +90,15 @@ describe("SlotEditor on a standard", () => {
   // control here (#640 gave it a read, not an editor), so naming it would clear
   // a slot's alternate on an unrelated edit, the exact #626 defect.
   it("names every field it owns in the update mask, and nothing it does not", async () => {
-    let patch: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH") {
-        patch = req.clone();
-        return json({ name: "main-display", label: "Main display", quorum: 1 });
-      }
-      return json({ slots: declared });
+    let patch: Req | undefined;
+    const { getByLabelText } = await mount({
+      routes: {
+        [`PATCH ${SLOT}`]: (req: Req) => {
+          patch = req;
+          return { name: "main-display", label: "Main display", quorum: 1 };
+        },
+      },
     });
-
-    const { getByLabelText } = mount();
     fireEvent.click(getByLabelText("Edit main-display"));
     // Empty the pinned set: the operator's removal is the case that needs the
     // mask to survive the round trip.
@@ -109,7 +106,7 @@ describe("SlotEditor on a standard", () => {
     fireEvent.click(getByLabelText("Save main-display"));
 
     await waitFor(() => expect(patch).toBeTruthy());
-    const body = await patch!.json();
+    const body = patch!.body as { update_mask: string[]; pinned_products: string[] };
     expect([...body.update_mask].sort()).toEqual([
       "accepted_types", "capacity", "impact", "label", "pinned_products", "position_labels", "quorum",
     ]);
@@ -117,28 +114,26 @@ describe("SlotEditor on a standard", () => {
   });
 
   it("declares a slot, patching its name, label, quorum, and typed-slot guard", async () => {
-    let put: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH") {
-        put = req.clone();
-        return json({ name: "camera", label: "Room camera", quorum: 1, accepted_types: ["video-bar"] });
-      }
-      return json({ slots: declared });
+    let put: Req | undefined;
+    const { getByLabelText, findByLabelText } = await mount({
+      routes: {
+        [`PATCH ${SLOT}`]: (req: Req) => {
+          put = req;
+          return { name: "camera", label: "Room camera", quorum: 1, accepted_types: ["video-bar"] };
+        },
+      },
     });
-
-    const { getByLabelText } = mount();
     // The rest of the form appears only once the slot is named: the name is the
     // address, and it is invented here, not picked from a catalog.
     fireEvent.input(getByLabelText("Slot name"), { target: { value: "camera" } });
     fireEvent.input(getByLabelText("Name for the new slot"), { target: { value: "Room camera" } });
     fireEvent.input(getByLabelText("Quorum for the new slot"), { target: { value: "3" } });
-    fireEvent.change(getByLabelText("Accept a component type…"), { target: { value: "video-bar" } });
+    fireEvent.change(await findByLabelText("Accept a component type…"), { target: { value: "video-bar" } });
     fireEvent.click(getByLabelText("Declare slot"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/standards/local/meeting-room/slots/camera");
-    expect(await put!.json()).toEqual({
+    expect(put!.path).toBe("/standards/local/meeting-room/slots/camera");
+    expect(put!.body).toEqual({
       update_mask: ["label", "quorum", "capacity", "position_labels", "accepted_types", "pinned_products", "impact"],
       quorum: 3,
       label: "Room camera",
@@ -150,17 +145,15 @@ describe("SlotEditor on a standard", () => {
   });
 
   it("edits a slot in place, replacing the typed-slot sets wholesale", async () => {
-    let put: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH") {
-        put = req.clone();
-        return json({ name: "main-display", label: "Main display", quorum: 2, accepted_types: ["display"] });
-      }
-      return json({ slots: declared });
+    let put: Req | undefined;
+    const { getByLabelText } = await mount({
+      routes: {
+        [`PATCH ${SLOT}`]: (req: Req) => {
+          put = req;
+          return { name: "main-display", label: "Main display", quorum: 2, accepted_types: ["display"] };
+        },
+      },
     });
-
-    const { getByLabelText } = mount();
     fireEvent.click(getByLabelText("Edit main-display"));
     const quorum = getByLabelText("Quorum for main-display") as HTMLInputElement;
     expect(quorum.value).toBe("1"); // seeded from the declaration
@@ -170,8 +163,8 @@ describe("SlotEditor on a standard", () => {
     fireEvent.click(getByLabelText("Save main-display"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/standards/local/meeting-room/slots/main-display");
-    expect(await put!.json()).toEqual({
+    expect(put!.path).toBe("/standards/local/meeting-room/slots/main-display");
+    expect(put!.body).toEqual({
       update_mask: ["label", "quorum", "capacity", "position_labels", "accepted_types", "pinned_products", "impact"],
       quorum: 2,
       label: "Main display",
@@ -187,36 +180,35 @@ describe("SlotEditor on a standard", () => {
   // "degraded" server-side, silently downgrading an outage-impact slot on any
   // unrelated edit. See build-log.md.
   it("preserves a slot's impact when only its quorum changes", async () => {
-    let put: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH") {
-        put = req.clone();
-        return json({ name: "main-display", label: "Main display", quorum: 2, accepted_types: ["display"], impact: "outage" });
-      }
-      return json({ slots: declared });
+    let put: Req | undefined;
+    const { getByLabelText } = await mount({
+      routes: {
+        [`PATCH ${SLOT}`]: (req: Req) => {
+          put = req;
+          return { name: "main-display", label: "Main display", quorum: 2, accepted_types: ["display"], impact: "outage" };
+        },
+      },
     });
-
-    const { getByLabelText } = mount();
     fireEvent.click(getByLabelText("Edit main-display"));
     const quorum = getByLabelText("Quorum for main-display") as HTMLInputElement;
     fireEvent.input(quorum, { target: { value: "2" } });
     fireEvent.click(getByLabelText("Save main-display"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    const body = await put!.json();
+    const body = put!.body as { impact: string };
     expect(body.impact).toBe("outage"); // main-display's declared impact, untouched
   });
 
   it("refuses a quorum that is not a whole number of components, before writing", async () => {
-    let put: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH") { put = req.clone(); return json({}); }
-      return json({ slots: declared });
+    let put: Req | undefined;
+    const { getByLabelText, getByRole } = await mount({
+      routes: {
+        [`PATCH ${SLOT}`]: (req: Req) => {
+          put = req;
+          return {};
+        },
+      },
     });
-
-    const { getByLabelText, getByRole } = mount();
     fireEvent.click(getByLabelText("Edit table-mic"));
     fireEvent.input(getByLabelText("Quorum for table-mic"), { target: { value: "1.5" } });
     fireEvent.click(getByLabelText("Save table-mic"));
@@ -227,24 +219,25 @@ describe("SlotEditor on a standard", () => {
 
   it("withdraws a slot after confirmation, calling DELETE", async () => {
     const confirmSpy = answerConfirms(true);
-    let del: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "DELETE") { del = req.clone(); return new Response(null, { status: 204 }); }
-      return json({ slots: declared });
+    let del: Req | undefined;
+    const { getByLabelText } = await mount({
+      routes: {
+        [`DELETE ${SLOT}`]: (req: Req) => {
+          del = req;
+          return reply(null, 204);
+        },
+      },
     });
-
-    const { getByLabelText } = mount();
     fireEvent.click(getByLabelText("Withdraw table-mic"));
 
     await waitFor(() => expect(del).toBeTruthy());
     // The confirm says what withdrawing costs: conforming systems lose the slot.
     expect(confirmSpy.mock.calls[0][0]).toContain("conforming system");
-    expect(del!.url).toContain("/standards/local/meeting-room/slots/table-mic");
+    expect(del!.path).toBe("/standards/local/meeting-room/slots/table-mic");
   });
 
-  it("renders an official standard's slots read-only", () => {
-    const { getByText, queryByLabelText } = mount({ namespace: "builtin", official: true });
+  it("renders an official standard's slots read-only", async () => {
+    const { getByText, queryByLabelText } = await mount({ namespace: "builtin", official: true });
     expect(getByText("table-mic")).toBeTruthy(); // the list still renders
     expect(getByText("official slots, read-only")).toBeTruthy();
     expect(queryByLabelText("Slot name")).toBeNull();
@@ -252,23 +245,23 @@ describe("SlotEditor on a standard", () => {
     expect(queryByLabelText("Withdraw table-mic")).toBeNull();
   });
 
-  it("hides the write controls from a user without standard:update", () => {
-    const { getByText, queryByLabelText } = mount({ me: reader });
+  it("hides the write controls from a user without standard:update", async () => {
+    const { getByText, queryByLabelText } = await mount({ me: reader });
     expect(getByText("table-mic")).toBeTruthy();
     expect(queryByLabelText("Slot name")).toBeNull();
     expect(queryByLabelText("Edit table-mic")).toBeNull();
     expect(queryByLabelText("Withdraw table-mic")).toBeNull();
   });
 
-  it("shows the empty state when a standard declares no slots", () => {
-    const { getByText } = mount({ rows: [] });
+  it("shows the empty state when a standard declares no slots", async () => {
+    const { getByText } = await mount({ rows: [] });
     expect(getByText("This standard declares no slots.")).toBeTruthy();
   });
 
   // The blade model (#621): outside blade edit mode the panel is facts alone,
   // whatever the caller may do; the pencil is the one route to the controls.
-  it("renders the slots as facts alone while the blade is in read mode", () => {
-    const { getByText, queryByLabelText } = mount({ editing: false });
+  it("renders the slots as facts alone while the blade is in read mode", async () => {
+    const { getByText, queryByLabelText } = await mount({ editing: false });
     expect(getByText("table-mic")).toBeTruthy();
     expect(getByText("2 wanted")).toBeTruthy();
     expect(queryByLabelText("Slot name")).toBeNull();
@@ -281,10 +274,8 @@ describe("SlotEditor on a standard", () => {
 // Symmetric with ContractEditor: leaving blade edit mode discards the open
 // slot drafts, so nothing resurrects on the next pencil press (#621's review).
 describe("SlotEditor drafts die with the edit session", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("closes an open slot edit when edit mode ends and stays closed on re-entry", async () => {
-    const { edit, getByLabelText, queryByLabelText } = mount();
+    const { edit, getByLabelText, queryByLabelText } = await mount();
     fireEvent.click(getByLabelText("Edit main-display"));
     expect(queryByLabelText("Name for main-display")).toBeTruthy();
     edit.cancel();

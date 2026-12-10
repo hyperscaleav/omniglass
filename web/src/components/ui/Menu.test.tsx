@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { render, fireEvent, screen, waitFor } from "../../testing/render";
 import Menu from "./Menu";
 
 // The keyboard contract (Kobalte opens a menu on pointerdown for a mouse,
@@ -73,6 +73,20 @@ describe("Menu", () => {
     fireEvent.keyDown(document.activeElement!, { key: "Enter" });
     await screen.findByText("History");
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: /Source/ })));
+  });
+
+  it("closes on Escape from an item's detail", async () => {
+    render(() => <Subject picked={[]} />);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Actions for Link Speed" }), { key: "Enter" });
+    const source = (await screen.findAllByRole("menuitem"))[0];
+    await waitFor(() => expect(document.activeElement).toBe(source));
+    fireEvent.keyDown(source, { key: "Enter" });
+    await screen.findByText("Read by the ports poll.");
+    // A browser sends the key's release to the focused element, which the swap
+    // has moved; Kobalte 2 ignores Escape while it thinks Enter is still held.
+    fireEvent.keyUp(document.activeElement ?? document.body, { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 
   it("closes on Escape and returns the focus to the trigger", async () => {

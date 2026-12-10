@@ -1,5 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { query, revalidate } from "@solidjs/router";
 import { api } from "../api/client";
+import { useRead } from "./read";
 import type { PersonalRuleBody, RuleMatchBody } from "../api/api.gen";
 import { can, useMe } from "./auth";
 import { entityNameError } from "./names";
@@ -26,8 +27,6 @@ export const TRANSITION_PILL: Record<string, string> = {
   raised: "badge badge-sm badge-soft badge-warning",
   cleared: "badge badge-sm badge-healthy",
 };
-
-export const SUBSCRIPTIONS_KEY = ["auth", "me", "action-rules"] as const;
 
 // A person may own at most this many (the server refuses the next with a 409).
 export const SUBSCRIPTION_CAP = 50;
@@ -101,13 +100,11 @@ export async function listSubscriptions(): Promise<Subscription[]> {
   return (data?.action_rules ?? []) as Subscription[];
 }
 
+export const subscriptionsQuery = query(listSubscriptions, "auth/me/action-rules");
+
 export function useSubscriptions() {
   const me = useMe();
-  return useQuery(() => ({
-    queryKey: SUBSCRIPTIONS_KEY,
-    queryFn: listSubscriptions,
-    enabled: can(me.data, "notification", "subscribe"),
-  }));
+  return useRead(subscriptionsQuery, () => can(me.data, "notification", "subscribe") && ([] as const));
 }
 
 export async function createSubscription(d: SubscriptionDraft): Promise<Subscription> {
@@ -160,8 +157,7 @@ export async function testSubscription(draft: { on: Transition[]; when: string }
 }
 
 export function useSubscriptionWrites() {
-  const qc = useQueryClient();
-  const refresh = () => qc.invalidateQueries({ queryKey: SUBSCRIPTIONS_KEY });
+  const refresh = () => revalidate(subscriptionsQuery.key);
   return {
     create: async (d: SubscriptionDraft) => {
       const s = await createSubscription(d);

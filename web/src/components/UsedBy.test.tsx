@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { fireEvent, render, screen, within } from "../testing/render";
 import UsedBy, { type UsedByGroup } from "./UsedBy";
 import EntityLink from "./EntityLink";
 

@@ -1,5 +1,6 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
-import { useQuery } from "@tanstack/solid-query";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import FieldRow from "./FieldRow";
@@ -11,7 +12,7 @@ import { RotateCcw } from "./icons";
 import { byLabel, entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { useMe, can } from "../lib/auth";
-import { TEMPLATES_KEY, TEMPLATE_HINT, listTemplates, templateSummary } from "../lib/templates";
+import { templatesQuery, TEMPLATE_HINT, templateSummary } from "../lib/templates";
 
 // The create dialogs' two ways in (#1329): from scratch (the kind's own form) or
 // a second way, From a template on the New standard drawer and From a standard
@@ -57,7 +58,7 @@ export function CreateModeChoice(props: { mode: CreateMode; onChange: (m: Create
 }
 
 export default function TemplateCreate(props: { onDone: (href: string) => void; onCancel?: () => void }): JSX.Element {
-  const templates = useQuery(() => ({ queryKey: TEMPLATES_KEY, queryFn: listTemplates }));
+  const templates = useRead(templatesQuery);
   // byLabel stays here (#757): the template catalog is served by name from the
   // binary, not by the SQL label rule, so the order is composed here.
   const options = createMemo(() => [...(templates.data ?? [])].sort(byLabel));

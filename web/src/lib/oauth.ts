@@ -1,3 +1,4 @@
+import { query } from "@solidjs/router";
 import { api } from "../api/client";
 
 // OAuth consent for MCP clients (#2048). The server's /oauth/authorize checks
@@ -56,6 +57,7 @@ export async function fetchOAuthClient(id: string): Promise<OAuthClient | null> 
   if (error || !data) throw new Error("Could not read the client.");
   return { id: data.id, client_name: data.client_name, redirect_uris: data.redirect_uris ?? [], roles: data.roles ?? [], metadata_host: data.metadata_host };
 }
+export const oauthClientQuery = query(fetchOAuthClient, "oauth-client");
 
 // answerConsent sends the person's answer and returns where the browser goes
 // next: the client's redirect, carrying a code or access_denied.

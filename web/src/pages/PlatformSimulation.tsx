@@ -1,6 +1,7 @@
-import { For, Show, createEffect, createMemo, createSignal, on as onChange, type JSX, type Signal } from "solid-js";
-import { A } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { For, Show, createEffect, createMemo, createSignal, type Signal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+
+import { useRead } from "../lib/read";
 import InfoTip from "../components/InfoTip";
 import KeyedFor from "../components/KeyedFor";
 import Pager from "../components/Pager";
@@ -10,14 +11,13 @@ import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { useShowcase } from "../lib/authStatus";
-import { SIMULATION_KEY, getSimulation, sidebarPollMs, simulatorConnected } from "../lib/simulation";
+import { simulationQuery, sidebarPollMs, simulatorConnected } from "../lib/simulation";
 import {
-  PLATFORM_SIM_KEY,
   deviceReceived,
   gapName,
   gapProtocolText,
   gapTone,
-  platformSimulation,
+  platformSimulationQuery,
   ratioText,
   retryPlatformView,
   simStateNote,
@@ -29,6 +29,7 @@ import {
   type PlatformSimOutpost,
 } from "../lib/platformhealth";
 import Tooltip from "../components/ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // Platform health's simulation section (#1647): with a simulator connected,
 // what each device saw against what the platform collected. The simulator is
@@ -64,21 +65,12 @@ const READING_BADGE: Record<string, string> = {
 export default function PlatformSimulation(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const me = useMe();
   const showcase = useShowcase();
-  const fleet = useQuery(() => ({
-    queryKey: SIMULATION_KEY,
-    queryFn: getSimulation,
-    enabled: can(me.data, "simulation", "read") && !showcase(),
-    refetchInterval: (q) => sidebarPollMs(q.state.data),
+  const fleet = useRead(simulationQuery, () => can(me.data, "simulation", "read") && !showcase() && ([] as const), {
+    refetchInterval: (d) => sidebarPollMs(d),
     retry: false,
-  }));
+  });
   const on = () => simulatorConnected(me.data, fleet.data, showcase());
-  const sim = useQuery(() => ({
-    queryKey: PLATFORM_SIM_KEY,
-    queryFn: platformSimulation,
-    enabled: on(),
-    retry: retryPlatformView,
-    refetchInterval: LEAF_POLL_MS,
-  }));
+  const sim = useRead(platformSimulationQuery, () => on() && ([] as const), { retry: retryPlatformView, refetchInterval: LEAF_POLL_MS });
   return (
     <Show when={on()}>
       <div data-testid="platform-simulation">
@@ -167,8 +159,7 @@ function Figure(props: { label: string; tip: string; value: string | null }) {
         <InfoTip text={props.tip} label={props.label} />
       </div>
       <div
-        class="tnum text-lg font-semibold"
-        classList={{ "text-faint": props.value == null }}
+        class={["tnum text-lg font-semibold", { "text-faint": props.value == null }]}
         data-figure={props.label}
       >
         {props.value ?? "-"}
@@ -203,7 +194,7 @@ function GapTable(props: { gaps: PlatformSimGap[] | null }) {
               return (
                 <tr class={ROW_TONE[tone]} data-testid="platform-sim-gap" data-gap={g.gap} data-protocol={g.protocol} data-tone={tone} data-ratio={g.ratio ?? ""}>
                   <td class="whitespace-nowrap">{gapName(g.gap)}</td>
-                  <td classList={{ "text-faint": !g.protocol }}>{gapProtocolText(g)}</td>
+                  <td class={{ "text-faint": !g.protocol }}>{gapProtocolText(g)}</td>
                   <td class={`tnum text-right ${RATIO_TONE[tone]}`}>{ratioText(g.ratio)}</td>
                   <td class="tnum whitespace-nowrap text-right text-muted">{g.count} / {g.in}</td>
                   <td><span class={`badge badge-sm ${READING_BADGE[g.reading] ?? ""}`}>{g.reading}</span></td>
@@ -238,7 +229,7 @@ function ProtocolTable(props: { outpost: PlatformSimOutpost }) {
           </tr>
         </thead>
         <tbody>
-          <For each={props.outpost.protocols ?? []} fallback={<tr><td colSpan={7} class="text-faint">No protocol drew a connection or a request over the window.</td></tr>}>
+          <For each={props.outpost.protocols ?? []} fallback={<tr><td colspan={7} class="text-faint">No protocol drew a connection or a request over the window.</td></tr>}>
             {(p) => (
               <tr data-testid="platform-sim-protocol" data-protocol={p.protocol} data-accepted={p.accepted} data-received={p.received} data-poll-targets={p.poll_targets}>
                 <td>{p.protocol}</td>
@@ -278,7 +269,13 @@ function DeviceTable(props: { outpost: PlatformSimOutpost; query: Signal<string>
   const all = createMemo(() => sortDevices(props.outpost.devices));
   const matched = createMemo(() => filterDevices(all(), query()));
   const rows = createMemo(() => pageSlice(matched(), page(), DEVICE_PAGE));
-  createEffect(onChange(query, () => setPage(0), { defer: true }));
+  createEffect(
+    query,
+    () => {
+      setPage(0);
+    },
+    { defer: true },
+  );
   return (
     <div class="flex flex-col gap-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -308,16 +305,16 @@ function DeviceTable(props: { outpost: PlatformSimOutpost; query: Signal<string>
               each={rows()}
               fallback={
                 <tr>
-                  <td colSpan={4} class="text-faint">
+                  <td colspan={4} class="text-faint">
                     {all().length === 0 ? "The simulator serves no device on this outpost." : "No device matches the filter."}
                   </td>
                 </tr>
               }
             >
               {(d) => (
-                <tr data-testid="platform-sim-device" data-component={d.component_id} data-received={deviceReceived(d)} classList={{ "bg-warning/5": d.unhit }}>
+                <tr class={{ "bg-warning/5": d.unhit }} data-testid="platform-sim-device" data-component={d.component_id} data-received={deviceReceived(d)}>
                   <td class="whitespace-nowrap align-middle">
-                    <Tooltip as={A} href={`/simulation?c=${encodeURIComponent(d.component_id)}&tab=impairments`} class="font-medium hover:underline" content="Open the device's drawer on the Simulation page">
+                    <Tooltip as="a" href={withBase(`/simulation?c=${encodeURIComponent(d.component_id)}&tab=impairments`)} class="font-medium hover:underline" content="Open the device's drawer on the Simulation page">
                       {d.component || d.component_id}
                     </Tooltip>
                   </td>

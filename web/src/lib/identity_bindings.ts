@@ -4,6 +4,7 @@ import { can, type Me } from "./auth";
 import { entityLabel } from "./entities";
 import type { Component } from "./components";
 import type { System } from "./systems";
+import { query } from "@solidjs/router";
 
 // The identity bindings data layer (#1389, ADR-1282): thin typed wrappers over
 // the generated client.
@@ -23,8 +24,8 @@ export type UnboundIdentity = UnboundIdentityBody;
 export type UnboundIdentities = UnboundIdentitiesOutputBody;
 export type OwnerKind = IdentityBinding["owner_kind"];
 
-export const identityBindingsKey = (component: string) => ["identity-bindings", component] as const;
-export const unboundIdentitiesKey = (component: string) => ["unbound-identities", component] as const;
+export const identityBindingsQuery = query(listIdentityBindings, "identity-bindings");
+export const unboundIdentitiesQuery = query(listUnboundIdentities, "unbound-identities");
 
 export async function listIdentityBindings(component: string): Promise<IdentityBindings> {
   const { data, error } = await api.GET("/components/{name}/identity-bindings", { params: { path: { name: component } } });

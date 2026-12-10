@@ -1,3 +1,4 @@
+import { query } from "@solidjs/router";
 import { api, sendRaw } from "../api/client";
 import { describeError } from "./format";
 import type { ContextEntry, SkillCall } from "./handover";
@@ -331,3 +332,5 @@ export async function omnibotFacts(): Promise<OmnibotFacts> {
     return liveFacts;
   }
 }
+
+export const omnibotFactsQuery = query(omnibotFacts, "omnibot-facts");

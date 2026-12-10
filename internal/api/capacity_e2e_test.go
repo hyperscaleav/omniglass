@@ -13,6 +13,7 @@ import (
 	"github.com/hyperscaleav/omniglass/docs/src/generated"
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/capacity"
+	"github.com/hyperscaleav/omniglass/internal/notifier"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -276,9 +277,17 @@ func TestCapacityListsATaskNeverPolledAsNotForecastYet(t *testing.T) {
 
 // sizeFleetRig is a fleet of two systems whose two driver poll tasks have
 // reported what they yield, so the live mix per system is known.
+// The server times one core of its host at start and reads the bench's times
+// through that ratio, so a loaded host (a full make test) gives a different
+// forecast for the same fleet. The rig pins the ratio so a size is the same on
+// any host: the stock install's deployment, on a core as fast as the bench's.
 func sizeFleetRig(t *testing.T) (*platformViewRig, string) {
 	t.Helper()
-	r := newPlatformViewRig(t)
+	dep := capacity.DefaultDeployment()
+	dep.EvaluatorConcurrency = storage.PipelineWorkers
+	dep.OutboxWorkers = notifier.Workers
+	dep.Speed = capacity.HostSpeed{Ratio: 1, From: capacity.SpeedFromCalibrationLoop}
+	r := newPlatformViewRig(t, api.WithCapacityDeployment(dep))
 	gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
 	if err != nil {
 		t.Fatal(err)
@@ -377,8 +386,12 @@ func TestCapacitySizeLeftEmptyUsesTheFleetMix(t *testing.T) {
 	}
 	// About twice: the pipeline's utilization is its evaluations over the
 	// most its worker completes, and the sweep's share of that worker grows
-	// with the systems too, so it rises a little faster than straight.
-	if f10 < 1.99*f5 || f10 > 2.1*f5 {
+	// with the systems too, so it rises a little faster than straight. With
+	// the sweep at a share s of the worker for 500 systems, the ratio is about
+	// 2(1-s)/(1-2s). That share is measured, so it moves with the machine: CI
+	// saw 2.11 (#3452). 2.5 allows a share up to about 0.17 and still fails a
+	// forecast that does not scale with the systems.
+	if f10 < 1.99*f5 || f10 > 2.5*f5 {
 		t.Errorf("evaluation forecast 1,000 systems = %v, 500 = %v; want about twice", f10, f5)
 	}
 }

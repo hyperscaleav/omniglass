@@ -1,5 +1,6 @@
-import { For, Show, createContext, createMemo, createSignal, useContext, type JSX } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createContext, createMemo, createSignal, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
@@ -20,17 +21,16 @@ import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
 import { PILL_NEUTRAL, TRANSITIONS, TRANSITION_PILL, toggled, whenError, type Transition } from "../lib/subscriptions";
-import { NOTIFICATION_TARGETS_KEY, listNotificationTargets } from "../lib/notification_targets";
-import { NOTIFICATION_TYPES_KEY, listNotificationTypes } from "../lib/notification_types";
+import { notificationTargetsQuery } from "../lib/notification_targets";
+import { notificationTypesQuery } from "../lib/notification_types";
 import {
-  ACTION_RULES_KEY,
+  actionRulesQuery,
   actionRuleDraftErrors,
   actionRuleDraftFrom,
   createActionRule,
   createActionRuleBody,
   deleteActionRule,
   emptyActionRuleDraft,
-  listActionRules,
   updateActionRule,
   updateActionRuleBody,
   type ActionRule,
@@ -87,12 +87,11 @@ function TargetChips(p: { targets: string[] | null | undefined; linked?: boolean
 }
 
 type RulesUi = { openEdit: (name: string) => void };
-const ActionRulesUiContext = createContext<RulesUi>();
+const ActionRulesUiContext = createContext<RulesUi | null>(null);
 
 export default function ActionRules(): JSX.Element {
   const me = useMe();
-  const qc = useQueryClient();
-  const rules = useQuery(() => ({ queryKey: ACTION_RULES_KEY, queryFn: listActionRules, refetchInterval: LIST_POLL_MS }));
+  const rules = useRead(actionRulesQuery, undefined, { refetchInterval: LIST_POLL_MS });
   const rows = () => (rules.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const canCreate = () => canFleet(me.data, "rule", "create");
   const blades = createBladeController();
@@ -122,7 +121,7 @@ export default function ActionRules(): JSX.Element {
   ];
 
   return (
-    <ActionRulesUiContext.Provider value={{ openEdit: (name) => { blades.close(); setEditing(name); } }}>
+    <ActionRulesUiContext value={{ openEdit: (name) => { blades.close(); setEditing(name); } }}>
       <div class="flex min-h-full flex-col gap-4">
         <FlatList<ActionRule>
           config={{
@@ -163,19 +162,19 @@ export default function ActionRules(): JSX.Element {
               mode="edit"
               rule={r()}
               onSaved={async (saved) => {
-                await qc.invalidateQueries({ queryKey: ACTION_RULES_KEY });
+                await revalidated(actionRulesQuery.key);
                 backToBlade(saved.name);
               }}
             />
           </Drawer>
         )}
       </Show>
-    </ActionRulesUiContext.Provider>
+    </ActionRulesUiContext>
   );
 }
 
 function useActionRuleLookup(name: string): { row: () => ActionRule | undefined; loaded: () => boolean } {
-  const rules = useQuery(() => ({ queryKey: ACTION_RULES_KEY, queryFn: listActionRules }));
+  const rules = useRead(actionRulesQuery);
   return { row: () => findCatalogRow(rules.data, name), loaded: () => rules.isSuccess };
 }
 
@@ -190,11 +189,10 @@ export const actionRuleBlade: BladeDef = {
 };
 
 function ActionRuleBladeBody(p: { name: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
-  const ui = useContext(ActionRulesUiContext);
+  const ui = useContext(ActionRulesUiContext) ?? undefined;
   const lookup = useActionRuleLookup(p.name);
   const row = lookup.row;
   const [err, setErr] = createSignal<string | null>(null);
@@ -205,7 +203,7 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
     setErr(null);
     try {
       await updateActionRule(r, { enabled: !r.enabled });
-      await qc.invalidateQueries({ queryKey: ACTION_RULES_KEY });
+      await revalidated(actionRulesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -217,7 +215,7 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteActionRule(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: ACTION_RULES_KEY });
+      await revalidated(actionRulesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -314,7 +312,6 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
 // compile before the rule saves; the targets and the notification type are
 // picked from their catalogs. The name is fixed at create.
 export function ActionRuleForm(p: { mode: "create" | "edit"; rule?: ActionRule; onSaved: (r: ActionRule) => void }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const editing = p.mode === "edit";
   const start: ActionRuleDraft = p.rule ? actionRuleDraftFrom(p.rule) : emptyActionRuleDraft();
@@ -335,7 +332,7 @@ export function ActionRuleForm(p: { mode: "create" | "edit"; rule?: ActionRule; 
   // The targets are admin-only to read, with an all-scope grant; a rule
   // writer who cannot read them (or whose read was refused) types the names.
   const canReadTargetsAtAll = () => canFleet(me.data, "notification_target", "read");
-  const targetList = useQuery(() => ({ queryKey: NOTIFICATION_TARGETS_KEY, queryFn: listNotificationTargets, enabled: canReadTargetsAtAll() }));
+  const targetList = useRead(notificationTargetsQuery, () => canReadTargetsAtAll() && ([] as const));
   const canReadTargets = () => canReadTargetsAtAll() && !targetList.error;
   const targetOptions = createMemo(() => {
     const known = (targetList.data ?? []).map((t) => t.name);
@@ -343,7 +340,7 @@ export function ActionRuleForm(p: { mode: "create" | "edit"; rule?: ActionRule; 
     // never drops it silently.
     return [...new Set([...known, ...targets()])].sort();
   });
-  const types = useQuery(() => ({ queryKey: NOTIFICATION_TYPES_KEY, queryFn: listNotificationTypes }));
+  const types = useRead(notificationTypesQuery);
   const typeOptions = createMemo(() => [...(types.data ?? [])].sort((a, b) => a.name.localeCompare(b.name)));
 
   const draft = (): ActionRuleDraft => ({
@@ -379,7 +376,7 @@ export function ActionRuleForm(p: { mode: "create" | "edit"; rule?: ActionRule; 
       const saved = editing
         ? await updateActionRule(p.rule!, updateActionRuleBody(draft(), p.rule!))
         : await createActionRule(createActionRuleBody(draft()));
-      await qc.invalidateQueries({ queryKey: ACTION_RULES_KEY });
+      await revalidated(actionRulesQuery.key);
       p.onSaved(saved);
     } catch (e) {
       const w = whenError(e);

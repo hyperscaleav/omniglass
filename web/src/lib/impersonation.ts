@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import type { QueryClient } from "@tanstack/solid-query";
+import { query } from "@solidjs/router";
 import { api, getToken, setToken, clearToken } from "../api/client";
 
 // The impersonation client: an admin views/acts as another user. The server
@@ -31,7 +31,6 @@ export { actingAs };
 // the token, saves the real admin token, swaps to the impersonation token, and
 // refetches everything so the app renders as the target.
 export async function impersonate(
-  qc: QueryClient,
   id: string,
   targetName: string,
   mode: "view_as" | "act_as",
@@ -50,11 +49,11 @@ export async function impersonate(
   const meta: ActingAs = { target: targetName, mode };
   localStorage.setItem(META_KEY, JSON.stringify(meta));
   setActingAs(meta);
-  // Clear, not just invalidate: the user changed, so every cached query is
-  // now the wrong user's. Invalidate would keep the stale data visible while
-  // refetching (and keep it forever if the refetch is refused, e.g. impersonating
+  // Clear, not just revalidate: the user changed, so every cached read is
+  // now the wrong user's. Revalidating would keep the stale data visible while
+  // reading again (and keep it forever if the read is refused, e.g. impersonating
   // a no-grant user); clearing drops it so nothing cross-user can paint.
-  qc.clear();
+  query.clear();
   // The impersonation token is persisted, so a hard reload to Home reboots the app
   // as the target: the permission-driven sidebar rebuilds from the target's grants,
   // and the current route cannot linger on a page the target may not reach. The
@@ -65,7 +64,7 @@ export async function impersonate(
 
 // stopImpersonating ends the session server-side and restores the real admin
 // token, then reboots so the app returns to the admin's own view.
-export async function stopImpersonating(qc: QueryClient): Promise<void> {
+export async function stopImpersonating(): Promise<void> {
   await api.POST("/auth/me:stopImpersonation", {}).catch(() => undefined);
   const real = localStorage.getItem(REAL_TOKEN_KEY);
   if (real) setToken(real);
@@ -74,8 +73,8 @@ export async function stopImpersonating(qc: QueryClient): Promise<void> {
   localStorage.removeItem(META_KEY);
   setActingAs(null);
   // Same as impersonate(): the user changed back, so drop every cached query
-  // rather than show the impersonated user's rows during the refetch.
-  qc.clear();
+  // rather than show the impersonated user's rows during the re-read.
+  query.clear();
   // Reboot to Home so the admin's own sidebar and access rebuild from scratch.
   reboot();
 }

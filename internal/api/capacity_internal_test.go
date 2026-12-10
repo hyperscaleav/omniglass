@@ -153,3 +153,51 @@ func TestCapacityAnswerShowsThePipelinesFormula(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A host that times slow when the server starts (it is busy: migrations, the
+// boot seed, outposts reconnecting) must not keep that slow reading for the
+// life of the server: a later, quiet timing wins.
+func TestThisHostSpeedRecoversFromASlowTimingAtStart(t *testing.T) {
+	t.Parallel()
+	const bench = 1000.0
+	now := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
+	timings := []float64{12000, 2200} // busy at start, then quiet
+	next := func() float64 { v := timings[0]; timings = timings[1:]; return v }
+	costs := capacity.SizingCosts{SpeedLoopNanos: bench}
+	d, hs := withThisHost(capacity.Deployment{}, costs, next, func() time.Time { return now })
+	if d.Speed.Ratio != 12 {
+		t.Fatalf("ratio at start %v, want 12 from the busy timing", d.Speed.Ratio)
+	}
+	adm := &admission{dep: d, speed: hs}
+	if r := adm.deployment().Speed.Ratio; r != 12 {
+		t.Fatalf("ratio right after start %v, want 12", r)
+	}
+	now = now.Add(capacity.SpeedResampleAfter(1))
+	adm.deployment() // due: starts one timing in the background
+	deadline := time.Now().Add(5 * time.Second)
+	for adm.deployment().Speed.Ratio != 2.2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("ratio stayed %v, want 2.2 once the quiet timing was read", adm.deployment().Speed.Ratio)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	// A slow timing later does not push it back up.
+	timings = []float64{9000}
+	now = now.Add(capacity.SpeedResampleMax)
+	adm.deployment()
+	time.Sleep(50 * time.Millisecond)
+	if r := adm.deployment().Speed.Ratio; r != 2.2 {
+		t.Errorf("ratio %v after a slow timing, want 2.2 kept", r)
+	}
+}
+
+// An operator-set speed is never replaced by a timing.
+func TestOperatorSetSpeedIsNotTimed(t *testing.T) {
+	t.Parallel()
+	costs := capacity.SizingCosts{SpeedLoopNanos: 1000}
+	set := capacity.Deployment{Speed: capacity.HostSpeed{Ratio: 3, From: "set"}}
+	d, hs := withThisHost(set, costs, func() float64 { t.Fatal("timed"); return 0 }, time.Now)
+	if hs != nil || d.Speed.Ratio != 3 {
+		t.Errorf("speed %+v, tracker %v: want the set 3 and no timing", d.Speed, hs)
+	}
+}

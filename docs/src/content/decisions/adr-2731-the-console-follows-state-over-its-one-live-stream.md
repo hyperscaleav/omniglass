@@ -46,7 +46,9 @@ refs: [2731, 2724, 1830, 2732]
      a newly joined binding past its history's cursor. A stream opened with no position refetches what
      was read before it opened, the one window a notice could not cover.
   7. **The hub owns the connection.** `liveQuery` (`web/src/lib/live.ts`) is `useQuery` with `topics`,
-     refetching on a notice (debounced 250 ms) and on a reset. The hub reconnects with jittered
+     refetching on a notice (debounced 250 ms) and on a reset. **Amended (#3446):** on Solid 2 it is
+     `liveRead`, the router's `liveQuery` over the same hub, read with `useRead`
+     ([ADR-3446](/developer/architecture/decisions/adr-3446/)); the hub and the stream are unchanged. The hub reconnects with jittered
      exponential backoff (1 s doubling to 30 s), closes the stream in a tab hidden 30 s and resumes it on
      focus, and refreshes every 30 s only while no stream delivers (a refused open, the per-user cap, no
      first event within 10 s behind a buffering proxy).
@@ -57,7 +59,10 @@ refs: [2731, 2724, 1830, 2732]
      takes the header and the deadline and keeps its own end.
   9. **The guard.** `web/src/polling-guard.test.ts` fails on `refetchInterval`, `setInterval`,
      `new EventSource`, and a `setTimeout` that reads or re-schedules itself, outside `lib/clock.ts`
-     (the UI tick) and `lib/live.ts`. `web/src/polling-allowlist.json` names the files still polling: a
+     (the UI tick) and `lib/live.ts`. **Amended (#3446):** `lib/read.ts` is allowed too, since the
+     shared read primitive holds the retry backoff and the timer behind a `refetchInterval`, which only
+     the files on the allowlist may ask for
+     ([ADR-3446](/developer/architecture/decisions/adr-3446/)). `web/src/polling-allowlist.json` names the files still polling: a
      file not on it that polls fails, and one on it that no longer polls fails, so the list only shrinks.
   10. **Notices publish only while a stream follows topics.** Change notices share the tail's ring, so
      a recompute storm (an alarm storm, a fleet-wide ingest) with no topic follower would land a commit per

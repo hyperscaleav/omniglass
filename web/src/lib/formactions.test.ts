@@ -1,11 +1,13 @@
 import { describe, it, expect, vi } from "vitest";
 import { createRoot } from "solid-js";
+import { flush } from "../testing/render";
 import { createFormActions } from "./formactions";
 
 describe("createFormActions", () => {
   it("starts unbound", () => {
     createRoot((dispose) => {
       const a = createFormActions();
+      flush();
       expect(a.binding()).toBeUndefined();
       dispose();
     });
@@ -15,6 +17,7 @@ describe("createFormActions", () => {
     createRoot((dispose) => {
       const a = createFormActions();
       a.bind({ submitLabel: "Create user", submit: () => {} });
+      flush();
       expect(a.binding()?.submitLabel).toBe("Create user");
       dispose();
     });
@@ -28,8 +31,10 @@ describe("createFormActions", () => {
         disposeInner = d;
         a.bind({ submitLabel: "Create user", submit: () => {} });
       });
+      flush();
       expect(a.binding()).toBeDefined();
       disposeInner();
+      flush();
       expect(a.binding()).toBeUndefined();
       outer();
     });
@@ -49,6 +54,7 @@ describe("createFormActions", () => {
       });
       a.bind({ submitLabel: "Done", submit: () => {} });
       disposeFirst();
+      flush();
       expect(a.binding()?.submitLabel).toBe("Done");
       outer();
     });
@@ -65,6 +71,7 @@ describe("createFormActions", () => {
         busy: () => true,
         disabled: () => true,
       });
+      flush();
       const b = a.binding()!;
       expect(b.busy?.()).toBe(true);
       expect(b.disabled?.()).toBe(true);

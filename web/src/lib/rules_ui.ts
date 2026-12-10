@@ -4,4 +4,4 @@ import { createContext } from "solid-js";
 // Edit closes the stack and opens it on the row's address (a system rule's
 // prefixed system:, DRAWER_ADDRESS_PREFIX).
 export type RulesUi = { openEdit: (rowId: string) => void };
-export const RulesUiContext = createContext<RulesUi>();
+export const RulesUiContext = createContext<RulesUi | null>(null);

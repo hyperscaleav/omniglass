@@ -1,17 +1,18 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "../testing/render";
 import DeniedPage from "./DeniedPage";
+
+// The console is served under /web in the app; a test has no base, so pin one.
+vi.mock("../lib/base", () => ({
+  BASE: "/web",
+  withBase: (path: string) => (path === "/" ? "/web" : `/web${path}`),
+}));
 
 afterEach(cleanup);
 
 const mount = (el: () => any) => {
   window.history.pushState({}, "", "/web/x");
-  return render(() => (
-    <Router base="/web">
-      <Route path="*" component={el} />
-    </Router>
-  ));
+  return render(el, { base: "/web" });
 };
 
 // The denied face (#2442): a whole page the person may not read says so, names the
@@ -23,6 +24,21 @@ describe("DeniedPage", () => {
     expect(await screen.findByText("You do not have access to Settings")).toBeTruthy();
     expect(screen.getByTestId("denied-needs").textContent).toContain("settings:read");
     expect(screen.getByRole("alert")).toBeTruthy();
+  });
+
+  // #3451: a page that lists something fleet-wide (Outposts) needs the
+  // permission over the whole fleet, so a person holding it at some places
+  // reads why the page is still closed to them.
+  it("says when the permission must be held for the whole fleet", async () => {
+    mount(() => <DeniedPage section="Outposts" needs={["outpost:read"]} fleet />);
+    const needs = (await screen.findByTestId("denied-needs")).textContent ?? "";
+    expect(needs).toContain("outpost:read");
+    expect(needs).toContain("held for the whole fleet");
+  });
+
+  it("says nothing about the fleet for an ordinary gate", async () => {
+    mount(() => <DeniedPage section="Settings" needs={["settings:read"]} />);
+    expect((await screen.findByTestId("denied-needs")).textContent).not.toContain("fleet");
   });
 
   it("lists alternatives when any one of several permissions opens the page", async () => {

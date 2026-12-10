@@ -1,7 +1,7 @@
 import { Show, type ParentComponent, createMemo } from "solid-js";
 import { useLocation } from "@solidjs/router";
-import { useMe, can } from "../lib/auth";
-import { routeAllowed, routeNeeds, sectionLabel } from "../lib/nav";
+import { useMe } from "../lib/auth";
+import { navAllow, routeAllowed, routeFleet, routeNeeds, sectionLabel } from "../lib/nav";
 import DeniedPage from "./DeniedPage";
 
 // RouteGuard blocks a direct hit on a route the caller cannot read. Route access
@@ -17,20 +17,28 @@ import DeniedPage from "./DeniedPage";
 // stops the console from rendering a page the caller cannot use and, under
 // impersonation, from painting the previous user's cached rows before the
 // refetch is refused. It renders inside AuthGuard's authenticated Show, so
-// me.data is set here; the loading gap is AuthGuard's to cover.
+// me.data is set here; the loading gap is AuthGuard's to cover. This guard's
+// own read of the caller answers a moment after it mounts, so it renders
+// nothing until then: the page must not mount (and ask the server for its
+// list) before the guard knows whether it may.
 export const RouteGuard: ParentComponent = (props) => {
   const me = useMe();
   const location = useLocation();
 
   const allowed = createMemo(() => {
     const m = me.data;
-    if (!m) return true; // still resolving; AuthGuard holds the loader
-    return routeAllowed(location.pathname, (tokens) => can(m, ...tokens));
+    if (!m) return true; // signed out; AuthGuard redirects
+    return routeAllowed(location.pathname, navAllow(m));
   });
 
   return (
-    <Show when={allowed()} fallback={<DeniedPage section={sectionLabel(location.pathname) || "this page"} needs={routeNeeds(location.pathname)} />}>
-      {props.children}
+    <Show when={!me.isPending}>
+      <Show
+        when={allowed()}
+        fallback={<DeniedPage section={sectionLabel(location.pathname) || "this page"} needs={routeNeeds(location.pathname)} fleet={routeFleet(location.pathname)} />}
+      >
+        {props.children}
+      </Show>
     </Show>
   );
 };

@@ -1,7 +1,8 @@
 import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
-import { Dynamic } from "solid-js/web";
-import { useNavigate } from "@solidjs/router";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { Dynamic } from "@solidjs/web";
+import { useNavigate } from "../lib/base";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import Eyebrow from "./Eyebrow";
 import TagPills from "./TagPills";
 import TabRail from "./TabRail";
@@ -16,10 +17,10 @@ import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
 import { configureTab, createTabState, type DetailHost } from "../lib/tabstate";
 import { useEntityDelete } from "../lib/entity_delete";
-import { FLEET_VIEW_KEY, ancestors, childrenIndex, fleetView, locationIndex } from "../lib/fleet";
-import { LOCATIONS_KEY, deleteLocation, listLocations } from "../lib/locations";
-import { LOCATION_TYPES_KEY, listLocationTypes } from "../lib/location_types";
-import { locationHealth, locationHealthKey } from "../lib/health";
+import { ancestors, childrenIndex, fleetViewQuery, locationIndex } from "../lib/fleet";
+import { deleteLocation, locationsQuery } from "../lib/locations";
+import { locationTypesQuery } from "../lib/location_types";
+import { locationHealthQuery } from "../lib/health";
 import { sinceOf } from "../lib/system_zoom";
 import { contentsOf, systemsAtLocation } from "../lib/detail";
 import { entityLabel } from "../lib/entities";
@@ -40,7 +41,6 @@ import { LEAF_POLL_MS } from "../lib/component_leaf";
 export default function LocationDetail(props: { id: string; host: DetailHost }) {
   const id = () => props.id;
   const navigate = useNavigate();
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const leave = createLeaveGuard();
@@ -49,10 +49,10 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
   // In a blade, closing or popping it asks the same guard a tab switch does.
   if (props.host === "blade") onCleanup(blades.guard({ kind: "location", id: props.id }, leave));
 
-  const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
-  const types = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
-  const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
-  const health = useQuery(() => ({ queryKey: locationHealthKey(id()), queryFn: () => locationHealth(id()), refetchInterval: LEAF_POLL_MS }));
+  const view = useRead(fleetViewQuery);
+  const types = useRead(locationTypesQuery);
+  const locations = useRead(locationsQuery);
+  const health = useRead(locationHealthQuery, () => [id()] as const, { refetchInterval: LEAF_POLL_MS });
 
   const location = createMemo(() => (view.data ? locationIndex(view.data).get(id()) : undefined));
   const row = () => (locations.data ?? []).find((l) => l.id === id());
@@ -60,7 +60,7 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
   const tags = () => row()?.effective_tags ?? {};
   // By id, compared by value: the cards key on these strings, so a fresh
   // fleet read updates a card in place rather than rebuilding it.
-  const systemsHere = createMemo(() => (view.data && location() ? systemsAtLocation(view.data, id()).map((s) => s.id) : []), undefined, {
+  const systemsHere = createMemo(() => (view.data && location() ? systemsAtLocation(view.data, id()).map((s) => s.id) : []), {
     equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
   });
   const hasBeneath = createMemo(() => (view.data ? (childrenIndex(view.data).get(id()) ?? []).length > 0 : false));
@@ -74,14 +74,14 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
   const tabState = createTabState(props.host, tabs);
   const tab = tabState.active;
 
-  const { destructive, err } = useEntityDelete({
+  const { destructive } = useEntityDelete({
     kindLabel: "location",
     id: props.id,
     name: () => row()?.name,
     actions: () => row()?.actions ?? [],
     remove: (lid) => deleteLocation(lid),
     onDeleted: () => (props.host === "blade" ? blades.close() : navigate("/explore")),
-    invalidate: () => Promise.all([qc.invalidateQueries({ queryKey: [...LOCATIONS_KEY] }), qc.invalidateQueries({ queryKey: [...FLEET_VIEW_KEY] })]),
+    invalidate: () => revalidate([locationsQuery.key, fleetViewQuery.key]),
   });
 
   return (
@@ -94,9 +94,6 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
       onRetry={() => void view.refetch()}
     >
       <div data-testid="location-detail" data-host={props.host} class="@container flex flex-col gap-3">
-        <Show when={err()}>
-          <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
-        </Show>
         <section data-testid="location-subject" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
           <div data-testid="location-header" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-base-300 px-4 py-3 text-sm">
             <Eyebrow label="Location" hint="A location is a folder and its facts. The systems in it, and in the locations beneath it, are what Omniglass monitors; its health is the worst of theirs." />

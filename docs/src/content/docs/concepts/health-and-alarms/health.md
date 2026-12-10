@@ -239,6 +239,13 @@ visit owners in one order: **components, then systems, then locations, each asce
 is the id because names are unique only within their parent: two rooms under different buildings may
 both be `415a`, and an order that can tie is no order at all.
 
+The order holds inside one recompute, so **a transaction recomputes once**. A transaction that ran two
+would take the second one's system lock after the first one's location lock, the reverse of every
+other writer, and Postgres would stop one of the two with a deadlock. An evaluation batch that raises
+alarms on several systems, an unassign that clears its member's alarm, and a change to a severity
+level's health effect each used to recompute more than once. Each now collects every owner its writes
+move and recomputes them together at its end, as a composite write does.
+
 ### A location rolls up from its children
 
 A location's recorded health is the worst of its **direct children's recorded health**: the systems in

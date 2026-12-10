@@ -1,9 +1,10 @@
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { useSearchParams } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import { X } from "./icons";
-import { FROM_PARAM, TEMPLATES_KEY, listTemplates } from "../lib/templates";
+import { FROM_PARAM, templatesQuery } from "../lib/templates";
 import { entityLabel } from "../lib/entities";
 import { parseRange } from "../lib/time_range";
 
@@ -21,7 +22,7 @@ export default function TemplateNotice(): JSX.Element {
     const v = params[FROM_PARAM];
     return (Array.isArray(v) ? v[0] : v) || "";
   };
-  const templates = useQuery(() => ({ queryKey: TEMPLATES_KEY, queryFn: listTemplates, enabled: !!from() }));
+  const templates = useRead(templatesQuery, () => !!from() && ([] as const));
   const label = () => {
     const t = (templates.data ?? []).find((x) => x.name === from());
     return t ? entityLabel(t) : from();

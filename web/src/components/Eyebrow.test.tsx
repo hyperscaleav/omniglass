@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@solidjs/testing-library";
+import { render, screen, cleanup, fireEvent } from "../testing/render";
 import Eyebrow from "./Eyebrow";
 
 // The section-label primitive (#790): an operator page carries no inline

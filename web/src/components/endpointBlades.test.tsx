@@ -1,15 +1,13 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor } from "@solidjs/testing-library";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
+import { describe, it, expect } from "vitest";
+import { render, fireEvent, screen, waitFor } from "../testing/render";
 import { CreateEndpointForm, endpointBlade } from "./endpointBlades";
 import { BladeEditContext, BladesContext, createEditSlot, type BladeController } from "../lib/blades";
-import { DRIVERS_KEY, type Driver } from "../lib/drivers";
-import { ENDPOINTS_KEY, TRANSPORTS_KEY, type Transport } from "../lib/endpoints";
-import { COMPONENTS_KEY } from "../lib/components";
-import { ME_KEY, type Me } from "../lib/auth";
-import { REACHABILITY_KEY, type Reachability } from "../lib/reachability";
+import { type Driver } from "../lib/drivers";
+import { type Transport } from "../lib/endpoints";
+import { type Me } from "../lib/auth";
+import { type Reachability } from "../lib/reachability";
 import { uuidFor } from "../lib/testids";
+import { reply, serve, type Table, type Req } from "../testing/server";
 
 // The endpoint create form's two faces (#813): Probe posts a transport, Attach
 // posts a driver plus its inputs. These pin the mode-dependent payload branch
@@ -37,38 +35,35 @@ const drivers: Driver[] = [
   },
 ];
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-}
-
-function mount() {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...TRANSPORTS_KEY], transports);
-  qc.setQueryData([...DRIVERS_KEY], drivers);
-  qc.setQueryData([...COMPONENTS_KEY], [{ id: uuidFor("amp-1"), name: "amp-1", label: "Amp 1" }]);
+async function mount(routes: Table = {}) {
+  const server = serve({
+    "/transports": { transports },
+    "/drivers": { drivers },
+    "/components": { components: [{ id: uuidFor("amp-1"), name: "amp-1", label: "Amp 1" }] },
+    "/outposts": { outposts: [] },
+    ...routes,
+  });
   const slot = createEditSlot();
   render(() => (
-    <QueryClientProvider client={qc}>
-      <BladeEditContext.Provider value={slot}>
-        <CreateEndpointForm component="amp-1" onCreated={() => {}} />
-      </BladeEditContext.Provider>
-    </QueryClientProvider>
+    <BladeEditContext value={slot}>
+      <CreateEndpointForm component="amp-1" onCreated={() => {}} />
+    </BladeEditContext>
   ));
+  await server.settle();
   // The form binds its primary action on the blade footer slot; invoke it the
   // way the footer button would.
   return { submit: () => slot.primary?.()?.onClick() };
 }
 
-afterEach(() => vi.restoreAllMocks());
-
 describe("CreateEndpointForm", () => {
   it("probe mode posts a transport and no driver/inputs", async () => {
     const bodies: unknown[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      bodies.push(await (input as Request).json());
-      return json({ id: uuidFor("e1"), name: "tcp", transport: "tcp" });
+    const { submit } = await mount({
+      "POST /endpoints": (req: Req) => {
+        bodies.push(req.body);
+        return { id: uuidFor("e1"), name: "tcp", transport: "tcp" };
+      },
     });
-    const { submit } = mount();
     // Probe is the default face; a target makes it a full create.
     const target = screen.getByPlaceholderText("10.0.0.1:22") as HTMLInputElement;
     fireEvent.input(target, { target: { value: "10.0.0.9:22" } });
@@ -83,11 +78,12 @@ describe("CreateEndpointForm", () => {
 
   it("attach mode posts a driver and its inputs, no transport/params", async () => {
     const bodies: unknown[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      bodies.push(await (input as Request).json());
-      return json({ id: uuidFor("e2"), name: "snmp", transport: "snmp", driver: "snmp-generic" });
+    const { submit } = await mount({
+      "POST /endpoints": (req: Req) => {
+        bodies.push(req.body);
+        return { id: uuidFor("e2"), name: "snmp", transport: "snmp", driver: "snmp-generic" };
+      },
     });
-    const { submit } = mount();
     fireEvent.click(screen.getByText("Attach a driver"));
     // Pick the SNMP driver, fill its two inputs.
     const driverSel = screen.getByLabelText("Driver") as HTMLSelectElement;
@@ -106,11 +102,12 @@ describe("CreateEndpointForm", () => {
 
   it("switching drivers clears an input the new driver does not declare", async () => {
     const bodies: unknown[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      bodies.push(await (input as Request).json());
-      return json({ id: uuidFor("e3"), name: "tcp", transport: "tcp", driver: "line-proto" });
+    const { submit } = await mount({
+      "POST /endpoints": (req: Req) => {
+        bodies.push(req.body);
+        return { id: uuidFor("e3"), name: "tcp", transport: "tcp", driver: "line-proto" };
+      },
     });
-    const { submit } = mount();
     fireEvent.click(screen.getByText("Attach a driver"));
     const driverSel = screen.getByLabelText("Driver") as HTMLSelectElement;
     // Pick SNMP, type its community, then switch to the line driver (no community).
@@ -146,33 +143,39 @@ describe("endpoint edit blade, driver-attached", () => {
     inputs: { host: "10.0.0.5", port: "2399", login: "panel-login" },
   };
 
-  function mountEdit() {
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...ENDPOINTS_KEY], [row]);
-    qc.setQueryData([...DRIVERS_KEY], [telnet]);
+  async function mountEdit(routes: Table = {}) {
+    const server = serve({
+      "/endpoints": { endpoints: [row] },
+      "/drivers": { drivers: [telnet] },
+      "/auth/me": () => reply({ detail: "not signed in" }, 401),
+      "/components/{name}/reachability": { component: "panel-1", endpoints: [] },
+      "/components/{name}/metrics": { metrics: [] },
+      "/components/{name}/properties": { properties: [] },
+      "/outposts": { outposts: [] },
+      ...routes,
+    });
     const slot = createEditSlot();
     const blades = { pop: () => {} } as unknown as BladeController;
     render(() => (
-      <QueryClientProvider client={qc}>
-        <BladesContext.Provider value={blades}>
-          <BladeEditContext.Provider value={slot}>
-            <Router><Route path="/*" component={() => <endpointBlade.Body id={row.id} />} /></Router>
-          </BladeEditContext.Provider>
-        </BladesContext.Provider>
-      </QueryClientProvider>
+      <BladesContext value={blades}>
+        <BladeEditContext value={slot}>
+          <endpointBlade.Body id={row.id} />
+        </BladeEditContext>
+      </BladesContext>
     ));
+    await server.settle();
     slot.begin();
     return slot;
   }
 
   it("sends only the inputs changed, in place", async () => {
     const bodies: unknown[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH") bodies.push(await req.json());
-      return json(row);
+    const slot = await mountEdit({
+      "PATCH /endpoints/{endpoint}": (req: Req) => {
+        bodies.push(req.body);
+        return row;
+      },
     });
-    const slot = mountEdit();
     const port = (await screen.findByLabelText("port")) as HTMLInputElement;
     expect(port.value).toBe("2399");
     fireEvent.input(port, { target: { value: "23" } });
@@ -184,12 +187,12 @@ describe("endpoint edit blade, driver-attached", () => {
 
   it("a cleared input is sent empty, so the server clears it (or refuses a required one)", async () => {
     const bodies: unknown[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH") bodies.push(await req.json());
-      return json(row);
+    const slot = await mountEdit({
+      "PATCH /endpoints/{endpoint}": (req: Req) => {
+        bodies.push(req.body);
+        return row;
+      },
     });
-    const slot = mountEdit();
     fireEvent.input(await screen.findByLabelText("port"), { target: { value: "" } });
     await slot.save();
     await waitFor(() => expect(bodies.length).toBe(1));
@@ -198,12 +201,12 @@ describe("endpoint edit blade, driver-attached", () => {
 
   it("a label-only edit sends no inputs", async () => {
     const bodies: unknown[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH") bodies.push(await req.json());
-      return json(row);
+    const slot = await mountEdit({
+      "PATCH /endpoints/{endpoint}": (req: Req) => {
+        bodies.push(req.body);
+        return row;
+      },
     });
-    const slot = mountEdit();
     fireEvent.input(await screen.findByLabelText("Label"), { target: { value: "Lobby panel" } });
     await slot.save();
     await waitFor(() => expect(bodies.length).toBe(1));
@@ -243,28 +246,31 @@ describe("endpoint blade, held session", () => {
   const operator: Me = { user: { id: "op", kind: "person" }, permissions: ["*:read", "endpoint:update", "endpoint:retry"], grants: [] };
   const viewer: Me = { user: { id: "vw", kind: "person" }, permissions: ["*:read"], grants: [] };
 
-  function mountHeld(me: Me) {
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...ENDPOINTS_KEY], [row]);
-    qc.setQueryData([...DRIVERS_KEY], [telnet]);
-    qc.setQueryData([...ME_KEY], me);
-    qc.setQueryData([...REACHABILITY_KEY(compId)], reach);
+  async function mountHeld(me: Me) {
+    const server = serve({
+      "/endpoints": { endpoints: [row] },
+      "/drivers": { drivers: [telnet] },
+      "/auth/me": me,
+      "/components/{name}/reachability": reach,
+      "/components/{name}/metrics": { metrics: [] },
+      "/components/{name}/properties": { properties: [] },
+      "/outposts": { outposts: [] },
+    });
     const slot = createEditSlot();
     const blades = { pop: () => {} } as unknown as BladeController;
     render(() => (
-      <QueryClientProvider client={qc}>
-        <BladesContext.Provider value={blades}>
-          <BladeEditContext.Provider value={slot}>
-            <Router><Route path="/*" component={() => <endpointBlade.Body id={row.id} />} /></Router>
-          </BladeEditContext.Provider>
-        </BladesContext.Provider>
-      </QueryClientProvider>
+      <BladesContext value={blades}>
+        <BladeEditContext value={slot}>
+          <endpointBlade.Body id={row.id} />
+        </BladeEditContext>
+      </BladesContext>
     ));
+    await server.settle();
     return slot;
   }
 
-  it("reads the session rejected, with its reason and its ladder", () => {
-    mountHeld(operator);
+  it("reads the session rejected, with its reason and its ladder", async () => {
+    await mountHeld(operator);
     expect(screen.getByTestId("session-pill").dataset.state).toBe("rejected");
     expect(screen.getByTestId("session-reason").textContent).toBe("auth: auth rejected");
     expect(screen.getAllByTestId("ladder-rung").map((r) => r.dataset.status)).toEqual(["pass", "pass", "held"]);
@@ -272,7 +278,7 @@ describe("endpoint blade, held session", () => {
   });
 
   it("fixes the refused credential in place: the blade's own edit, the secret input focused", async () => {
-    const slot = mountHeld(operator);
+    const slot = await mountHeld(operator);
     fireEvent.click(screen.getByRole("button", { name: "Edit credential" }));
     expect(slot.editing()).toBe(true);
     const login = (await screen.findByLabelText("login")) as HTMLInputElement;
@@ -280,8 +286,8 @@ describe("endpoint blade, held session", () => {
     await waitFor(() => expect(document.activeElement).toBe(login));
   });
 
-  it("greys Retry for a viewer and offers no edit", () => {
-    mountHeld(viewer);
+  it("greys Retry for a viewer and offers no edit", async () => {
+    await mountHeld(viewer);
     expect((screen.getByRole("button", { name: /retry/i }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByLabelText(/needs the endpoint:retry permission/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Edit credential" })).toBeNull();
@@ -319,22 +325,25 @@ describe("endpoint blade, a probe's gate with no held session", () => {
   const operator: Me = { user: { id: "op", kind: "person" }, permissions: ["*:read", "endpoint:update", "endpoint:retry"], grants: [] };
 
   it("reads the refusal and fixes the community in place", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...ENDPOINTS_KEY], [row]);
-    qc.setQueryData([...DRIVERS_KEY], [snmp]);
-    qc.setQueryData([...ME_KEY], operator);
-    qc.setQueryData([...REACHABILITY_KEY(compId)], reach);
+    const server = serve({
+      "/endpoints": { endpoints: [row] },
+      "/drivers": { drivers: [snmp] },
+      "/auth/me": operator,
+      "/components/{name}/reachability": reach,
+      "/components/{name}/metrics": { metrics: [] },
+      "/components/{name}/properties": { properties: [] },
+      "/outposts": { outposts: [] },
+    });
     const slot = createEditSlot();
     const blades = { pop: () => {} } as unknown as BladeController;
     render(() => (
-      <QueryClientProvider client={qc}>
-        <BladesContext.Provider value={blades}>
-          <BladeEditContext.Provider value={slot}>
-            <Router><Route path="/*" component={() => <endpointBlade.Body id={row.id} />} /></Router>
-          </BladeEditContext.Provider>
-        </BladesContext.Provider>
-      </QueryClientProvider>
+      <BladesContext value={blades}>
+        <BladeEditContext value={slot}>
+          <endpointBlade.Body id={row.id} />
+        </BladeEditContext>
+      </BladesContext>
     ));
+    await server.settle();
     expect(screen.queryByTestId("session-pill")).toBeNull();
     expect(screen.getByTestId("session-reason").textContent).toBe("auth: the agent answered authorizationError for the community");
     expect((screen.getByRole("button", { name: /retry/i }) as HTMLButtonElement).disabled).toBe(false);

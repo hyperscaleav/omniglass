@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { metricBuckets, metricBucketsKey, metricSeriesRange, metricSeriesRefresh, propertyBuckets, REFRESH_OVERLAP_MS } from "./series";
+import { metricBuckets, metricBucketsQuery, metricSeriesRange, metricSeriesRefresh, propertyBuckets, REFRESH_OVERLAP_MS } from "./series";
 
 // The bucketed reads' request shape (#1485): a bucket is one instance, so the
 // instance travels when the caller names one, the empty string included (the
@@ -57,8 +57,8 @@ describe("bucketed series reads", () => {
   });
 
   it("keys two instances of one metric apart", () => {
-    expect(metricBucketsKey("systems", "r", "m", 24, 300, "a")).not.toEqual(metricBucketsKey("systems", "r", "m", 24, 300, "b"));
-    expect(metricBucketsKey("systems", "r", "m", 24, 300, "")).not.toEqual(metricBucketsKey("systems", "r", "m", 24, 300));
+    expect(metricBucketsQuery.keyFor("systems", "r", "m", 24, 300, "a")).not.toEqual(metricBucketsQuery.keyFor("systems", "r", "m", 24, 300, "b"));
+    expect(metricBucketsQuery.keyFor("systems", "r", "m", 24, 300, "")).not.toEqual(metricBucketsQuery.keyFor("systems", "r", "m", 24, 300));
   });
 });
 

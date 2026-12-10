@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { createSignal } from "solid-js";
-import { render, screen, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, screen, fireEvent, waitFor, flush } from "../testing/render";
 import { createBladeController, useBladeEdit, type BladeDef } from "../lib/blades";
 import { OFFICIAL_LOCK } from "../lib/catalog";
 import BladeStack from "./BladeStack";
@@ -25,10 +25,14 @@ describe("BladeStack", () => {
     expect(asides(container).length).toBe(0);
 
     ctl.push({ kind: "user", id: "a" });
+
+    flush();
     expect(asides(container).length).toBe(1);
     expect(screen.getByText("U:a")).toBeTruthy();
 
     ctl.push({ kind: "group", id: "x" });
+
+    flush();
     expect(asides(container).length).toBe(2);
     expect(screen.getByText("G:x")).toBeTruthy();
     // The top blade (group) sits flush right; the covered one (user) is offset 40px.
@@ -41,7 +45,9 @@ describe("BladeStack", () => {
     const ctl = createBladeController();
     const { container } = render(() => <BladeStack controller={ctl} registry={registry} />);
     ctl.push({ kind: "user", id: "a" });
+    flush();
     ctl.push({ kind: "group", id: "x" });
+    flush();
     expect(asides(container).length).toBe(2);
 
     fireEvent.keyDown(window, { key: "Escape" });
@@ -49,6 +55,7 @@ describe("BladeStack", () => {
 
     // Push again, then use the back button on the top blade.
     ctl.push({ kind: "group", id: "x" });
+    flush();
     expect(asides(container).length).toBe(2);
     fireEvent.click(screen.getAllByLabelText("Back")[0]);
     expect(asides(container).length).toBe(1);
@@ -69,9 +76,12 @@ describe("BladeStack", () => {
     };
     render(() => <BladeStack controller={ctl} registry={reg} />);
     ctl.push({ kind: "a", id: "1" });
+    flush();
     ctl.push({ kind: "b", id: "2" });
+    flush();
     expect(screen.getAllByRole("button", { name: "Go" }).length).toBe(1);
     ctl.pop();
+    flush();
     expect(screen.getAllByRole("button", { name: "Go" }).length).toBe(1);
   });
 
@@ -79,6 +89,7 @@ describe("BladeStack", () => {
     const ctl = createBladeController();
     const { container } = render(() => <BladeStack controller={ctl} registry={registry} />);
     ctl.push({ kind: "nope", id: "z" });
+    flush();
     expect(asides(container).length).toBe(0);
   });
 
@@ -97,6 +108,7 @@ describe("BladeStack", () => {
     const ctl = createBladeController();
     render(() => <BladeStack controller={ctl} registry={editRegistry} />);
     ctl.push({ kind: "thing", id: "a" });
+    flush();
     // Read mode: pencil present, body read-only, no Save yet.
     expect(screen.getByLabelText("Edit")).toBeTruthy();
     expect(screen.getByText("read a")).toBeTruthy();
@@ -116,6 +128,7 @@ describe("BladeStack", () => {
     const ctl = createBladeController();
     render(() => <BladeStack controller={ctl} registry={registry} />);
     ctl.push({ kind: "user", id: "a" });
+    flush();
     expect(screen.queryByLabelText("Edit")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
     expect(document.querySelector("aside[data-blade] footer")).toBeNull();
@@ -145,6 +158,7 @@ describe("BladeStack", () => {
     const ctl = createBladeController();
     render(() => <BladeStack controller={ctl} registry={lockedRegistry} />);
     ctl.push({ kind: "thing", id: "a" });
+    flush();
 
     const note = screen.getByTestId("footer-note");
     expect(note.textContent).toBe("Official, read-only");
@@ -173,6 +187,7 @@ describe("BladeStack", () => {
     const ctl = createBladeController();
     render(() => <BladeStack controller={ctl} registry={reg} />);
     ctl.push({ kind: "thing", id: "a" });
+    flush();
     const footer = document.querySelector("aside[data-blade] footer")!;
     expect(footer.className).toContain("border-t");
     const row = footer.querySelector(":scope > div")!;
@@ -191,6 +206,7 @@ describe("BladeStack", () => {
     const ctl = createBladeController();
     render(() => <BladeStack controller={ctl} registry={reg} />);
     ctl.push({ kind: "thing", id: "a" });
+    flush();
     expect(screen.getByTestId("footer-note").textContent).toBe("Read-only: shipped with Omniglass.");
     expect(document.querySelectorAll("aside[data-blade] footer button")).toHaveLength(0);
   });
@@ -204,6 +220,7 @@ describe("BladeStack", () => {
     const ctl = createBladeController();
     render(() => <BladeStack controller={ctl} registry={reg} />);
     ctl.push({ kind: "thing", id: "a" });
+    flush();
     expect(screen.getByTestId("footer-note").textContent).toBe("Official, read-only");
     expect(screen.queryByText("Delete")).toBeNull();
     expect((screen.getByLabelText("Edit") as HTMLButtonElement).disabled).toBe(false);
@@ -229,6 +246,7 @@ describe("BladeStack", () => {
     const ctl = createBladeController();
     render(() => <BladeStack controller={ctl} registry={reg} />);
     ctl.push({ kind: "thing", id: "a" });
+    flush();
 
     const editBtn = screen.getByLabelText("Edit") as HTMLButtonElement;
     expect(editBtn.disabled).toBe(true);
@@ -257,6 +275,7 @@ describe("BladeStack", () => {
     const ctl = createBladeController();
     render(() => <BladeStack controller={ctl} registry={reg} />);
     ctl.push({ kind: "thing", id: "a" });
+    flush();
 
     const deleteBtn = screen.getByText("Delete").closest("button") as HTMLButtonElement;
     expect(deleteBtn.disabled).toBe(true);
@@ -288,6 +307,7 @@ describe("BladeStack", () => {
     const ctl = createBladeController();
     render(() => <BladeStack controller={ctl} registry={reg} />);
     ctl.push({ kind: "create", id: "c1" });
+    flush();
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toContain("create:c1");
@@ -309,6 +329,7 @@ describe("BladeStack", () => {
     const ctl = createBladeController();
     render(() => <BladeStack controller={ctl} registry={nullLocked} />);
     ctl.push({ kind: "thing", id: "a" });
+    flush();
     expect(screen.queryByLabelText("Edit")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
     expect(document.querySelector("aside[data-blade] footer")).toBeNull();
@@ -336,6 +357,7 @@ describe("BladeStack", () => {
     };
     render(() => <BladeStack controller={ctl} registry={creating} />);
     ctl.push({ kind: "create", id: "c1" });
+    flush();
 
     const btn = screen.getByText("Create interface").closest("button") as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
@@ -343,11 +365,15 @@ describe("BladeStack", () => {
     expect(onClick).not.toHaveBeenCalled();
 
     setReady(true);
+
+    flush();
     expect(btn.disabled).toBe(false);
     fireEvent.click(btn);
     expect(onClick).toHaveBeenCalledOnce();
 
     setBusy(true);
+
+    flush();
     expect(btn.disabled).toBe(true);
     expect(btn.querySelector(".loading-spinner")).toBeTruthy();
   });
@@ -372,13 +398,19 @@ describe("BladeStack", () => {
       expect(shell.hasAttribute("inert")).toBe(false);
 
       ctl.push({ kind: "user", id: "a" });
+
+      flush();
       expect(shell.hasAttribute("inert")).toBe(true);
       ctl.push({ kind: "group", id: "x" });
+      flush();
       expect(shell.hasAttribute("inert")).toBe(true);
 
       ctl.pop();
+
+      flush();
       expect(shell.hasAttribute("inert")).toBe(true);
       ctl.close();
+      flush();
       expect(shell.hasAttribute("inert")).toBe(false);
       shell.remove();
     });
@@ -388,6 +420,7 @@ describe("BladeStack", () => {
       const ctl = createBladeController();
       const { unmount } = render(() => <BladeStack controller={ctl} registry={registry} />);
       ctl.push({ kind: "user", id: "a" });
+      flush();
       const aside = document.querySelector("aside[data-blade]")!;
       expect(shell.contains(aside)).toBe(false);
       expect(aside.closest("[inert]")).toBeNull();
@@ -403,9 +436,11 @@ describe("BladeStack", () => {
       render(() => <BladeStack controller={ctl} registry={registry} />);
       row.focus();
       ctl.push({ kind: "user", id: "a" });
+      flush();
       await Promise.resolve();
       expect(document.activeElement).not.toBe(row);
       ctl.close();
+      flush();
       await waitFor(() => expect(document.activeElement).toBe(row));
       shell.remove();
     });
@@ -428,6 +463,7 @@ describe("BladeStack", () => {
     const ctl = createBladeController();
     render(() => <BladeStack controller={ctl} registry={reg} />);
     ctl.push({ kind: "thing", id: "a" });
+    flush();
     fireEvent.click(screen.getByLabelText("Edit"));
     fireEvent.click(screen.getByText("Save"));
     const alert = await screen.findByRole("alert");

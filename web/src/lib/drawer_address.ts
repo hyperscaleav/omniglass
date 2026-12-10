@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, on, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 import type { BladeController } from "./blades";
 
@@ -145,25 +145,25 @@ export function useDrawerAddress(opts: {
   // A drawer that was showing and whose row then vanished (deleted under it)
   // closes quietly; only an address that never resolved reads as "not found".
   const [seen, setSeen] = createSignal<string | undefined>();
-  createEffect(() => {
-    const a = address();
-    const f = found();
-    if (a && f === true) setSeen(a);
-    else if (a && f === false && untrack(seen) === a) {
-      setSeen(undefined);
-      close();
-    }
-  });
+  createEffect(
+    () => ({ a: address(), f: found() }),
+    ({ a, f }) => {
+      if (a && f === true) setSeen(a);
+      else if (a && f === false && seen() === a) {
+        setSeen(undefined);
+        close();
+      }
+    },
+  );
   const miss = createMemo(() => (found() === false && address() !== seen() ? address() : undefined));
 
   const b = opts.blades;
   if (b) {
     const ref = (id: string) => opts.rootRef?.(id) ?? { kind: "", id };
     // Address -> stack: the root blade follows the address; nested blades stay.
-    createEffect(() => {
-      const a = address();
-      const f = found();
-      untrack(() => {
+    createEffect(
+      () => ({ a: address(), f: found() }),
+      ({ a, f }) => {
         if (!a || f === false) {
           if (!a && b.stack().length > 0) b.close();
           return;
@@ -174,30 +174,26 @@ export function useDrawerAddress(opts: {
         if (root && root.kind === r.kind && root.id === r.id) return;
         b.close();
         b.push(r);
-      });
-    });
-    // Stack -> address: closing the last blade clears the address. `on`'s prev
-    // argument is undefined on a deferred first run, so the last length is kept by hand.
+      },
+    );
+    // Stack -> address: closing the last blade clears the address. The previous
+    // length is kept by hand, so the first run reads as no change.
     let lastLen = 0;
     createEffect(
-      on(
-        () => b.stack().length,
-        (n) => {
-          const was = lastLen;
-          lastLen = n;
-          if (n === 0 && was > 0 && address()) close();
-        },
-      ),
+      () => b.stack().length,
+      (n) => {
+        const was = lastLen;
+        lastLen = n;
+        if (n === 0 && was > 0 && address()) close();
+      },
     );
     // A root blade swapped by the stack itself (not the address) re-points it.
     createEffect(
-      on(
-        () => b.stack()[0],
-        (root) => {
-          if (root && root.id !== untrack(address)) open(root.id);
-        },
-        { defer: true },
-      ),
+      () => b.stack()[0],
+      (root) => {
+        if (root && root.id !== address()) open(root.id);
+      },
+      { defer: true },
     );
   }
 

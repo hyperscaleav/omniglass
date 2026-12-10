@@ -1,4 +1,5 @@
-import { Show, createSignal, type JSX } from "solid-js";
+import { Show, createSignal, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import Button from "./Button";
 import Drawer from "./Drawer";
 import IssueCommandForm from "./IssueCommandForm";
@@ -15,7 +16,8 @@ import { createBoundCommands } from "../lib/bound_commands";
 // re-keys its rows on every poll, which would drop a form opened inside one
 // (and what was typed in it). The row's button only asks the host to open.
 type Request = { componentId: string; name: string; types: string[] };
-const [request, setRequest] = createSignal<Request | undefined>();
+// Written from the host's cleanup, so the write is allowed in an owned scope.
+const [request, setRequest] = createSignal<Request | undefined>(undefined, { ownedWrite: true });
 
 export function useSendCommand(componentId: () => string) {
   const b = createBoundCommands(componentId);
@@ -38,7 +40,11 @@ export default function SendCommandButton(props: { componentId: string; name?: s
 
 // SendCommandHost is the one drawer every Send command opens, mounted once in
 // the shell. It rises above a blade's stack, since an alarm row often sits in one.
+// The request lives outside the host so a row can set it, so the host clears it
+// when it unmounts: a shell that ends with the session must not hand its open
+// form to whoever signs in next.
 export function SendCommandHost(): JSX.Element {
+  onCleanup(() => setRequest(undefined));
   return (
     <Drawer open={!!request()} above onClose={() => setRequest(undefined)} title={`Issue a command to ${request()?.name ?? ""}`}>
       <Show when={request()} keyed>

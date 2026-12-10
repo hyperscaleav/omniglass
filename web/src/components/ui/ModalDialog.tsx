@@ -1,4 +1,5 @@
-import { type JSX, Show, createComputed, on } from "solid-js";
+import { Show, createRenderEffect } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { CloseButton, Content, Overlay, Portal, Root, Title } from "@kobalte/core/dialog";
 import { Content as AlertContent } from "@kobalte/core/alert-dialog";
 
@@ -26,8 +27,7 @@ export interface ModalDialogProps {
   open: boolean;
   onClose: () => void;
   alert?: boolean;
-  class?: string;
-  classList?: Record<string, boolean | undefined>;
+  class?: JSX.HTMLAttributes<HTMLElement>["class"];
   style?: JSX.CSSProperties;
   overlayClass?: string;
   frameClass?: string;
@@ -48,18 +48,22 @@ export default function ModalDialog(props: ModalDialogProps) {
   // the body on close: Esc out of the New outpost drawer left the keyboard
   // user at the top of the page.
   let opener: HTMLElement | null = null;
-  createComputed(
-    on(
-      () => props.open,
-      (o) => {
-        if (o && typeof document !== "undefined") opener = document.activeElement as HTMLElement | null;
-      },
-    ),
+  createRenderEffect(
+    () => props.open,
+    (o) => {
+      if (o && typeof document !== "undefined") opener = document.activeElement as HTMLElement | null;
+    },
   );
   const onCloseAutoFocus = (e: Event) => {
     if (opener && opener !== document.body && opener.isConnected) {
       e.preventDefault();
       opener.focus();
+    } else {
+      // Nothing to return to (a dialog a link opened): if the page already
+      // put the focus somewhere outside the panel, such as the row a drawer
+      // stood for, keep it there rather than let Kobalte send it to the body.
+      const at = document.activeElement;
+      if (at && at !== document.body && !panel?.contains(at)) e.preventDefault();
     }
     opener = null;
   };
@@ -72,7 +76,6 @@ export default function ModalDialog(props: ModalDialogProps) {
   };
   const panelProps = () => ({
     class: props.class,
-    classList: props.classList,
     style: props.style,
     "data-testid": props["data-testid"],
   });

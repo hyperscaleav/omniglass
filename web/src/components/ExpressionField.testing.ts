@@ -1,4 +1,5 @@
 import { EditorView } from "@codemirror/view";
+import { flush } from "solid-js";
 
 // Test helpers for the expression editor (#1000): CodeMirror owns its
 // content, so a test reads and types through the editor's own state rather
@@ -13,6 +14,7 @@ export function expressionText(el: Element): string {
 export function typeExpression(el: Element, text: string): void {
   const view = EditorView.findFromDOM(el as HTMLElement)!;
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, userEvent: "input.type" });
+  flush();
 }
 
 // warmExpressionEditor loads the editor's lazy CodeMirror chunk. Until it

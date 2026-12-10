@@ -280,6 +280,10 @@ type telemetrySpool struct {
 	tally      *collection.RequestTally            // counts each batch acknowledged or dropped (#1639); nil counts nothing
 	store      batchStore                          // keeps the batches on disk (#3413); nil keeps them in memory alone
 	storeErr   bool                                // the last put failed and was told: told again only once one works
+	owedPuts   []spooledBatch                      // queued batches not yet written to disk, written by unlock
+	owedRemove []spooledBatch                      // batches gone from the queue whose files unlock removes
+	diskBusy   int                                 // callers doing owed disk work now
+	diskIdle   chan struct{}                       // closed when diskBusy falls to zero; drain waits on it
 
 	mu         sync.Mutex
 	masks      map[string][]string // each task's secrets, masked out of its groups (setMasks)
@@ -327,7 +331,7 @@ func (s *telemetrySpool) add(g *ogv1.TaskGroup) error {
 	}
 	s.mu.Lock()
 	mask, keep := s.masks[g.GetTaskId()], s.keeps[g.GetTaskId()]
-	s.mu.Unlock()
+	s.unlock()
 	maskGroup(g, mask, keep)
 	stampGroupMillis(g)
 	for _, part := range splitGroup(g, s.flushBytes) {
@@ -367,7 +371,7 @@ func (s *telemetrySpool) addPart(g *ogv1.TaskGroup) error {
 	} else if s.timer == nil {
 		s.armLocked()
 	}
-	s.mu.Unlock()
+	s.unlock()
 	if started {
 		s.tellOverflowStart()
 	}
@@ -494,7 +498,7 @@ func (s *telemetrySpool) timerFlush(gen int) {
 	if gen == s.timerGen && len(s.groups) > 0 {
 		started = s.flushLocked()
 	}
-	s.mu.Unlock()
+	s.unlock()
 	if started {
 		s.tellOverflowStart()
 	}
@@ -504,7 +508,7 @@ func (s *telemetrySpool) timerFlush(gen int) {
 func (s *telemetrySpool) flush() {
 	s.mu.Lock()
 	started := s.flushLocked()
-	s.mu.Unlock()
+	s.unlock()
 	if started {
 		s.tellOverflowStart()
 	}
@@ -566,7 +570,7 @@ func (s *telemetrySpool) send(ev *ogv1.TelemetryBatch) error {
 	if !s.held {
 		s.shipLocked()
 	}
-	s.mu.Unlock()
+	s.unlock()
 	if started {
 		s.tellOverflowStart()
 	}
@@ -669,29 +673,107 @@ func (s *telemetrySpool) enqueueLocked(b spooledBatch) bool {
 	return started
 }
 
-// keepLocked puts a newly queued batch on disk. A batch the disk will not take
-// (it is full, or gone) stays in memory and still ships; the failure is told
-// once, and again only after a put has worked.
+// keepLocked notes that a newly queued batch is owed a write to disk, which
+// unlock does once the lock is released (#3441): a slow disk holds up only the
+// write, never the queue, the lanes or the shipper.
 func (s *telemetrySpool) keepLocked(b *spooledBatch) {
-	if s.store == nil {
-		return
+	if s.store != nil {
+		s.owedPuts = append(s.owedPuts, *b)
 	}
-	if err := s.store.put(b); err != nil {
-		if !s.storeErr {
-			s.storeErr = true
-			slog.Warn("could not keep a batch on disk; it is held in memory and is lost if the outpost stops before a server takes it",
-				"facility", "delivery", "error", err.Error())
-		}
-		return
-	}
-	s.storeErr = false
 }
 
-// forgetLocked removes a batch that has left the spool from disk.
+// forgetLocked notes that a batch that has left the spool is owed the removal
+// of its file, which unlock does once the lock is released. A batch whose
+// write is still in flight is removed when that write lands.
 func (s *telemetrySpool) forgetLocked(b spooledBatch) {
 	if s.store != nil && b.onDisk {
-		s.store.remove(b)
+		s.owedRemove = append(s.owedRemove, b)
 	}
+}
+
+// unlock releases the lock, then does the disk work owed: the writes of
+// batches queued and the removals of batches gone, in that order of need. A
+// written batch still queued lets go of its bytes; one that left the queue
+// while it was being written (a server took it, or a cap dropped it) has its
+// file removed, so a restart does not send it again. A batch the disk will not
+// take (it is full, or gone) stays in memory and still ships; the failure is
+// told once, and again only after a put has worked. Every holder of the lock
+// that may queue or drop a batch releases it through unlock.
+func (s *telemetrySpool) unlock() {
+	busy := false
+	for {
+		st, puts, removes := s.store, s.owedPuts, s.owedRemove
+		if st == nil || len(puts)+len(removes) == 0 {
+			if busy {
+				s.diskBusy--
+				if s.diskBusy == 0 {
+					close(s.diskIdle)
+				}
+			}
+			s.mu.Unlock()
+			return
+		}
+		if !busy {
+			busy = true
+			if s.diskBusy == 0 {
+				s.diskIdle = make(chan struct{})
+			}
+			s.diskBusy++
+		}
+		s.owedPuts, s.owedRemove = nil, nil
+		s.mu.Unlock()
+		for _, b := range removes {
+			st.remove(b)
+		}
+		errs := make([]error, len(puts))
+		for i := range puts {
+			errs[i] = st.put(&puts[i])
+		}
+		s.mu.Lock()
+		for i, b := range puts {
+			if errs[i] != nil {
+				if !s.storeErr {
+					s.storeErr = true
+					slog.Warn("could not keep a batch on disk; it is held in memory and is lost if the outpost stops before a server takes it",
+						"facility", "delivery", "error", errs[i].Error())
+				}
+				continue
+			}
+			s.storeErr = false
+			if j := s.queuedLocked(b.id); j >= 0 {
+				s.queue[j].data, s.queue[j].onDisk = nil, true
+			} else {
+				s.owedRemove = append(s.owedRemove, b)
+			}
+		}
+	}
+}
+
+// waitDisk waits until no caller is doing owed disk work, or ctx ends.
+func (s *telemetrySpool) waitDisk(ctx context.Context) error {
+	s.mu.Lock()
+	busy, idle := s.diskBusy > 0, s.diskIdle
+	s.mu.Unlock()
+	if !busy {
+		return nil
+	}
+	select {
+	case <-idle:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("outpost: the spool folder was still being written: %w", ctx.Err())
+	}
+}
+
+// queuedLocked is where the batch id sits in the queue, or -1. A batch being
+// written was queued last, so the search runs from the tail.
+func (s *telemetrySpool) queuedLocked(id string) int {
+	for i := len(s.queue) - 1; i >= 0; i-- {
+		if s.queue[i].id == id {
+			return i
+		}
+	}
+	return -1
 }
 
 // useStore keeps the spool's batches in st from now on and queues the batches
@@ -699,7 +781,6 @@ func (s *telemetrySpool) forgetLocked(b spooledBatch) {
 // oldest past the caps. Call it before the first send.
 func (s *telemetrySpool) useStore(st batchStore, carried []spooledBatch) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.store = st
 	started := false
 	for _, b := range carried {
@@ -707,10 +788,9 @@ func (s *telemetrySpool) useStore(st batchStore, carried []spooledBatch) {
 			started = true
 		}
 	}
+	s.unlock()
 	if started {
-		s.mu.Unlock()
 		s.tellOverflowStart()
-		s.mu.Lock()
 	}
 }
 
@@ -751,17 +831,17 @@ func (s *telemetrySpool) ship() {
 			// is released to log, so a batch queued meanwhile is shipped by the
 			// next pass, which tells nothing and stops.
 			if dropped := s.takeNoticeLocked(); dropped > 0 {
-				s.mu.Unlock()
+				s.unlock()
 				slog.Warn("telemetry spool overflow, oldest batches dropped", "facility", "delivery", "dropped", dropped)
 				continue
 			}
 			s.stopLocked()
-			s.mu.Unlock()
+			s.unlock()
 			return
 		}
 		b := s.queue[s.sent]
 		s.sent++
-		s.mu.Unlock()
+		s.unlock()
 
 		data := b.data
 		if data == nil {
@@ -814,7 +894,7 @@ func (s *telemetrySpool) ship() {
 			} else {
 				s.tally.BatchAcknowledged()
 			}
-			s.mu.Unlock()
+			s.unlock()
 			if err != nil {
 				slog.Warn("telemetry batch refused by the bus, dropped", "facility", "delivery", "bytes", size, "error", err.Error())
 			}
@@ -826,7 +906,7 @@ func (s *telemetrySpool) ship() {
 		n := len(s.queue)
 		wait2 := s.scheduleRetryLocked()
 		s.stopLocked()
-		s.mu.Unlock()
+		s.unlock()
 		if !wasHeld {
 			slog.Warn("telemetry batch not acked, holding batches for the retry", "facility", "delivery", "held", n, "retry_in", wait2.String(), "error", err.Error())
 		}
@@ -858,7 +938,7 @@ func (s *telemetrySpool) unreadable(b spooledBatch, err error) {
 			break
 		}
 	}
-	s.mu.Unlock()
+	s.unlock()
 	where := ""
 	if st != nil {
 		where = st.setAsideBatch(b, err)
@@ -908,13 +988,13 @@ func (s *telemetrySpool) retry() {
 	if s.held && s.backoff != nil && s.now().Before(s.retryAt) {
 		// The backoff's own timer ships the queue when it is time; the tick
 		// does not cut it short.
-		s.mu.Unlock()
+		s.unlock()
 		return
 	}
 	s.held = false
 	started := s.expireLocked()
 	s.shipLocked()
-	s.mu.Unlock()
+	s.unlock()
 	if started {
 		s.tellOverflowStart()
 	}
@@ -931,15 +1011,15 @@ func (s *telemetrySpool) drain(ctx context.Context) error {
 	for {
 		s.mu.Lock()
 		if len(s.queue) == 0 && !s.shipping {
-			s.mu.Unlock()
-			return nil
+			s.unlock()
+			return s.waitDisk(ctx)
 		}
 		if !s.shipping {
 			s.held = false
 			s.shipLocked()
 		}
 		idle := s.idle
-		s.mu.Unlock()
+		s.unlock()
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("outpost: %d telemetry batches not acked by a server: %w", s.pending(), ctx.Err())
@@ -948,9 +1028,9 @@ func (s *telemetrySpool) drain(ctx context.Context) error {
 		s.mu.Lock()
 		held, n, err, retryAt := s.held, len(s.queue), s.lastErr, s.retryAt
 		backoff := s.backoff != nil
-		s.mu.Unlock()
+		s.unlock()
 		if n == 0 {
-			return nil
+			return s.waitDisk(ctx)
 		}
 		if held {
 			if !backoff {
@@ -979,7 +1059,7 @@ func (s *telemetrySpool) lost(cause delivery.Outcome, items map[delivery.Kind]in
 	s.mu.Lock()
 	s.flow.Lost(items)
 	s.ledgerLocked().Lose(cause, items)
-	s.mu.Unlock()
+	s.unlock()
 }
 
 // ledgerLocked is the boot's ledger, started on first use for a spool a test
@@ -1032,5 +1112,5 @@ func (s *telemetrySpool) setMasks(tasks []collection.TaskSpec) {
 	}
 	s.mu.Lock()
 	s.masks, s.keeps = masks, keeps
-	s.mu.Unlock()
+	s.unlock()
 }

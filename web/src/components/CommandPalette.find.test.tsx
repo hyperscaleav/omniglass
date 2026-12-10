@@ -1,12 +1,12 @@
 import { uuidFor } from "../lib/testids";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createSignal } from "solid-js";
-import { render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { MemoryRouter, Route, useLocation } from "@solidjs/router";
+import { render, fireEvent, screen, waitFor, within } from "../testing/render";
+import { useLocation } from "@solidjs/router";
 import CommandPalette from "./CommandPalette";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Me } from "../lib/auth";
 import type { SearchResult } from "../lib/palette";
+import { serve, type Req } from "../testing/server";
 
 // The palette finds things, not just pages (#2444): what is typed goes to the
 // server (debounced, the last request cancelled by the next keystroke), and what
@@ -28,38 +28,30 @@ const ME: Me = { user: { id: uuidFor("u-1"), kind: "person" }, person: { usernam
 type Call = { q: string; signal: AbortSignal };
 let calls: Call[];
 let answer: (q: string) => SearchResult | Promise<SearchResult>;
+let server: ReturnType<typeof serve>;
 
 function Where() {
   const l = useLocation();
   return <span data-testid="where">{l.pathname + l.search}</span>;
 }
 
-function mount(opts: { onAsk?: (p: string) => void } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], ME);
+async function mount(opts: { onAsk?: (p: string) => void } = {}) {
+  window.history.pushState({}, "", "/");
   const [open, setOpen] = createSignal(false);
   const onClose = vi.fn(() => setOpen(false));
   render(() => (
-    <QueryClientProvider client={qc}>
-      <MemoryRouter
-        root={(p) => (
-          <>
-            <button data-testid="trigger" onClick={() => setOpen(true)}>
-              open
-            </button>
-            <Where />
-            <CommandPalette open={open()} onClose={onClose} onAsk={opts.onAsk ?? (() => {})} />
-            {p.children}
-          </>
-        )}
-      >
-        <Route path="*" component={() => null} />
-      </MemoryRouter>
-    </QueryClientProvider>
+    <>
+      <button data-testid="trigger" onClick={() => setOpen(true)}>
+        open
+      </button>
+      <Where />
+      <CommandPalette open={open()} onClose={onClose} onAsk={opts.onAsk ?? (() => {})} />
+    </>
   ));
   const trigger = screen.getByTestId("trigger");
   trigger.focus();
   fireEvent.click(trigger);
+  await server.settle();
   return { onClose, trigger };
 }
 
@@ -81,28 +73,22 @@ beforeEach(() => {
   answer = () => HITS;
   sessionStorage.clear();
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (req: Request) => {
-      const url = new URL(req.url);
-      if (url.pathname.endsWith("/search")) {
-        const q = url.searchParams.get("q") ?? "";
-        calls.push({ q, signal: req.signal });
-        const body = await answer(q);
-        return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
-    }),
-  );
+  server = serve({
+    "/auth/me": ME,
+    "/search": (req: Req) => {
+      const q = req.query.get("q") ?? "";
+      calls.push({ q, signal: req.signal });
+      return answer(q);
+    },
+  });
 });
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllGlobals();
 });
 
 describe("palette results", () => {
   it("lays what the server found out in groups, each component with its location, Ask omnibot last", async () => {
-    mount();
+    await mount();
     await type("panel");
     await settle();
     await waitFor(async () => expect((await rowTexts()).some((t) => t?.includes("panel-1"))).toBe(true));
@@ -116,7 +102,7 @@ describe("palette results", () => {
   });
 
   it("makes the first match the default, never Ask omnibot, and Enter opens it", async () => {
-    mount();
+    await mount();
     const f = await type("auditorium");
     await settle();
     await waitFor(async () => expect((await rowTexts()).length).toBeGreaterThan(2));
@@ -129,7 +115,7 @@ describe("palette results", () => {
   it("is the Ask row alone when nothing matched, and Enter hands the query to omnibot", async () => {
     answer = () => EMPTY;
     const onAsk = vi.fn();
-    mount({ onAsk });
+    await mount({ onAsk });
     const f = await type("zzzzqq");
     await settle();
     await waitFor(async () => expect(await rowTexts()).toEqual(["Actions: Ask omnibot: zzzzqq"]));
@@ -138,7 +124,7 @@ describe("palette results", () => {
   });
 
   it("moves with the arrows and opens a component at its page", async () => {
-    mount();
+    await mount();
     const f = await type("panel");
     await settle();
     await waitFor(async () => expect((await rowTexts()).length).toBeGreaterThan(4));
@@ -151,7 +137,7 @@ describe("palette results", () => {
   });
 
   it("opens a catalog entry at its drawer address", async () => {
-    mount();
+    await mount();
     await type("boreal");
     await settle();
     const row = await screen.findByRole("option", { name: /Boreal Edge SNMP/ });
@@ -164,7 +150,7 @@ describe("palette search requests", () => {
   it("waits for a pause and cancels the request a keystroke overtakes", async () => {
     let release!: (r: SearchResult) => void;
     answer = () => new Promise<SearchResult>((r) => (release = r));
-    mount();
+    await mount();
     await type("aud");
     await settle();
     expect(calls.map((c) => c.q)).toEqual(["aud"]);
@@ -178,7 +164,7 @@ describe("palette search requests", () => {
   });
 
   it("sends nothing for one character and for the keystrokes inside one pause", async () => {
-    mount();
+    await mount();
     await type("a");
     await settle();
     expect(calls).toEqual([]);
@@ -190,7 +176,7 @@ describe("palette search requests", () => {
 
   it("holds the Ask row back while a search is out, so Enter cannot take it early", async () => {
     answer = () => new Promise<SearchResult>(() => {});
-    mount();
+    await mount();
     const f = await type("auditorium");
     await settle();
     expect((await screen.findAllByRole("option").catch(() => [])).map((o) => o.textContent)).not.toContain("Ask omnibot: auditorium");
@@ -201,7 +187,7 @@ describe("palette search requests", () => {
 
 describe("palette keyboard and focus", () => {
   it("closes on Escape and returns focus to what opened it", async () => {
-    const { onClose, trigger } = mount();
+    const { onClose, trigger } = await mount();
     const f = await field();
     fireEvent.keyDown(f, { key: "Escape" });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -211,7 +197,7 @@ describe("palette keyboard and focus", () => {
 
 describe("recent items", () => {
   it("remembers what was opened and shows it before typing, kept in this session per person", async () => {
-    const first = mount();
+    const first = await mount();
     const f = await type("auditorium");
     await settle();
     await waitFor(async () => expect((await rowTexts()).length).toBeGreaterThan(2));

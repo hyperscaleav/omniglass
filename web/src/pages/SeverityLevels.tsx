@@ -1,6 +1,7 @@
-import { For, Show, createContext, createEffect, createMemo, createSignal, useContext, type JSX } from "solid-js";
-import { createStore } from "solid-js/store";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createContext, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createStore } from "solid-js";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
@@ -24,22 +25,21 @@ import {
   emptyLevelDraft,
   levelCreateBody,
   levelUpdateBody,
-  listSeverityLevels,
   HEALTH_EFFECTS,
   deriveEffect,
   effectOf,
   rankPlace,
   readRank,
   severityBadge,
-  severityLevelsKey,
+  severityLevelsQuery,
   updateSeverityLevel,
   validateLevelDraft,
 } from "../lib/severity";
 import { EVENT_RULES_KEY } from "../lib/event_rules";
-import { LOCATION_HEALTH_PREFIX, SYSTEM_HEALTH_PREFIX, SYSTEM_HEALTHS_KEY } from "../lib/health";
+import { LOCATION_HEALTH_PREFIX, SYSTEM_HEALTH_PREFIX, systemHealthsQuery } from "../lib/health";
 import { COMPONENT_ALARMS_PREFIX } from "../lib/alarms";
-import { FLEET_VIEW_KEY } from "../lib/fleet";
-import { COMPONENTS_KEY } from "../lib/components";
+import { fleetViewQuery } from "../lib/fleet";
+import { componentsQuery } from "../lib/components";
 import { useMe, canFleet, fleetView } from "../lib/auth";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
@@ -101,11 +101,11 @@ const columns: FlatColumn<SeverityLevel>[] = [
 // (a form never stacks over a blade), and saving or closing lands back on the
 // level's blade (by its new name after a rename).
 type LevelsUi = { openEdit: (name: string) => void };
-const LevelsUiContext = createContext<LevelsUi>();
+const LevelsUiContext = createContext<LevelsUi | null>(null);
 
 export default function SeverityLevels(): JSX.Element {
   const me = useMe();
-  const levels = useQuery(() => ({ queryKey: severityLevelsKey, queryFn: listSeverityLevels }));
+  const levels = useRead(severityLevelsQuery);
   // Worst first.
   const rows = () => [...(levels.data ?? [])].sort((a, b) => b.rank - a.rank);
   const canCreate = () => canFleet(me.data, "severity_level", "create");
@@ -118,7 +118,7 @@ export default function SeverityLevels(): JSX.Element {
   };
 
   return (
-    <LevelsUiContext.Provider value={{ openEdit: (name) => { blades.close(); setEditing(name); } }}>
+    <LevelsUiContext value={{ openEdit: (name) => { blades.close(); setEditing(name); } }}>
       <FlatList<SeverityLevel>
         config={{
           entity: { name: "severity level", plural: "severity levels" },
@@ -154,12 +154,12 @@ export default function SeverityLevels(): JSX.Element {
           </Drawer>
         )}
       </Show>
-    </LevelsUiContext.Provider>
+    </LevelsUiContext>
   );
 }
 
 function useLevelRow(name: string): () => SeverityLevel | undefined {
-  const levels = useQuery(() => ({ queryKey: severityLevelsKey, queryFn: listSeverityLevels }));
+  const levels = useRead(severityLevelsQuery);
   return () => findCatalogRow(levels.data, name);
 }
 
@@ -174,10 +174,9 @@ export const severityLevelBlade: BladeDef = {
 };
 
 function SeverityLevelBladeBody(p: { name: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
-  const ui = useContext(LevelsUiContext);
+  const ui = useContext(LevelsUiContext) ?? undefined;
   const row = useLevelRow(p.name);
   const [err, setErr] = createSignal<string | null>(null);
   const canUpdate = () => canFleet(me.data, "severity_level", "update");
@@ -189,7 +188,7 @@ function SeverityLevelBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteSeverityLevel(l);
       blades.close();
-      await qc.invalidateQueries({ queryKey: severityLevelsKey });
+      await revalidated(severityLevelsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -266,15 +265,15 @@ const EFFECT_OPTION: Record<HealthEffect, string> = {
 // The query prefixes a level write moves: the levels themselves, the rules
 // naming them, every component's alarms, every system's and location's health,
 // the fleet health results and the fleet view.
-const LEVEL_DEPENDENTS: readonly (readonly string[])[] = [
-  severityLevelsKey,
+const LEVEL_DEPENDENTS: string[] = [
+  severityLevelsQuery.key,
   EVENT_RULES_KEY,
   COMPONENT_ALARMS_PREFIX,
   SYSTEM_HEALTH_PREFIX,
   LOCATION_HEALTH_PREFIX,
-  SYSTEM_HEALTHS_KEY,
-  FLEET_VIEW_KEY,
-  COMPONENTS_KEY,
+  systemHealthsQuery.key,
+  fleetViewQuery.key,
+  componentsQuery.key,
 ];
 
 // LevelForm authors a level, on create and on edit alike; a Drawer hosts it and
@@ -282,8 +281,7 @@ const LEVEL_DEPENDENTS: readonly (readonly string[])[] = [
 // beside its field once touched, and gates the submit. Beside the rank it says,
 // live, where the typed rank sits among the levels and what an alarm at it does.
 function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved: (l: SeverityLevel) => void }): JSX.Element {
-  const qc = useQueryClient();
-  const levels = useQuery(() => ({ queryKey: severityLevelsKey, queryFn: listSeverityLevels }));
+  const levels = useRead(severityLevelsQuery);
   const all = () => levels.data ?? [];
   const [d, setD] = createStore<LevelDraft>(p.level ? draftFromLevel(p.level) : emptyLevelDraft());
   const [touched, setTouched] = createStore<Record<string, boolean>>({});
@@ -293,11 +291,10 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
   const errors = createMemo<LevelErrors>(() => validateLevelDraft(d, all(), p.level?.name));
   const valid = () => Object.keys(errors()).length === 0;
   const shown = (k: keyof LevelErrors) => (touched[k] ? errors()[k] : undefined);
-  const touch = (k: keyof LevelErrors) => setTouched(k, true);
+  const touch = (k: keyof LevelErrors) => setTouched((s) => { s[k] = true; });
   const rank = () => readRank(d.rank);
-  createEffect(() => {
-    const r = rank();
-    if (!effectTouched() && r !== null) setD("effect", deriveEffect(r));
+  createEffect(rank, (r) => {
+    if (!effectTouched() && r !== null) setD((s) => { s.effect = deriveEffect(r); });
   });
   // Until the operator picks an effect, the server's default for the typed rank
   // is what they get; the picker starts there and says so.
@@ -323,7 +320,7 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
       // A rename moves the name every alarm chip and rule reads, and a re-rank
       // can move a component across the outage line (the server recomputes
       // its health): every view that caches either is stale now.
-      await Promise.all(LEVEL_DEPENDENTS.map((queryKey) => qc.invalidateQueries({ queryKey })));
+      await revalidated(LEVEL_DEPENDENTS);
       p.onSaved(saved);
     } catch (e) {
       setFormErr(describeError(e));
@@ -342,26 +339,24 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{formErr()}</span></div>
       </Show>
       <FieldRow bind="label">
-        <input class="input input-bordered w-full" value={d.label} placeholder="Major" onInput={(e) => setD("label", e.currentTarget.value)} />
+        <input class="input input-bordered w-full" value={d.label} placeholder="Major" onInput={(e) => setD((s) => { s.label = e.currentTarget.value; })} />
       </FieldRow>
       <FieldRow bind="name" info={SEVERITY_HINTS.name}>
         <input
-          class="input input-bordered w-full font-data"
-          classList={{ "input-error": !!shown("name") }}
+          class={["input input-bordered w-full font-data", { "input-error": !!shown("name") }]}
           aria-required="true"
           value={d.name}
           placeholder="major"
-          onInput={(e) => { setD("name", e.currentTarget.value); touch("name"); }}
+          onInput={(e) => { setD((s) => { s.name = e.currentTarget.value; }); touch("name"); }}
         />
         {err("name")}
       </FieldRow>
       <FieldRow label="Color" info={SEVERITY_HINTS.color}>
         <select
           ref={bindSelectValue(() => d.color, () => true)}
-          class="select select-bordered w-full"
-          classList={{ "select-error": !!shown("color") }}
+          class={["select select-bordered w-full", { "select-error": !!shown("color") }]}
           aria-required="true"
-          onChange={(e) => { setD("color", e.currentTarget.value as LevelDraft["color"]); touch("color"); }}
+          onChange={(e) => { setD((s) => { s.color = e.currentTarget.value as LevelDraft["color"]; }); touch("color"); }}
         >
           <option value="" disabled>Choose a color…</option>
           <For each={SEVERITY_COLORS}>{(c) => <option value={c}>{c}</option>}</For>
@@ -376,13 +371,12 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
       </div>
       <FieldRow label="Rank" info={SEVERITY_HINTS.rank}>
         <input
-          class="input input-bordered w-full font-data"
-          classList={{ "input-error": !!shown("rank") }}
+          class={["input input-bordered w-full font-data", { "input-error": !!shown("rank") }]}
           aria-required="true"
           inputmode="numeric"
           placeholder="35"
           value={d.rank}
-          onInput={(e) => { setD("rank", e.currentTarget.value); touch("rank"); }}
+          onInput={(e) => { setD((s) => { s.rank = e.currentTarget.value; }); touch("rank"); }}
         />
         {err("rank")}
       </FieldRow>
@@ -397,7 +391,7 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
           class="select select-bordered w-full"
           aria-label="Health effect"
           data-testid="level-effect"
-          onChange={(e) => { setD("effect", e.currentTarget.value as HealthEffect); setEffectTouched(true); }}
+          onChange={(e) => { setD((s) => { s.effect = e.currentTarget.value as HealthEffect; }); setEffectTouched(true); }}
         >
           <For each={HEALTH_EFFECTS}>{(e) => <option value={e}>{EFFECT_OPTION[e]}</option>}</For>
         </select>

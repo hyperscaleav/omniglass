@@ -2,6 +2,7 @@ import { api } from "../api/client";
 import type { CapacityBody, CapacityPlanBody, CapacityQueueBody, CapacityRoleBody, CapacitySizeInputBody } from "../api/api.gen";
 import { describeError, fmtCount } from "./format";
 import { formProblems, type FormProblem } from "./form_problems";
+import { query } from "@solidjs/router";
 
 // The capacity page's data layer (#3281): the live read of every measured queue
 // and the what-if over volumes you name. Both return one shape, so the page
@@ -11,13 +12,13 @@ import { formProblems, type FormProblem } from "./form_problems";
 export type Capacity = CapacityBody;
 export type CapacityQueue = CapacityQueueBody;
 
-export const CAPACITY_KEY = ["platform-capacity"] as const;
-
 export async function capacityView(): Promise<Capacity> {
   const { data, error } = await api.GET("/platform/capacity");
   if (error) throw error;
   return data as Capacity;
 }
+
+export const capacityQuery = query(capacityView, "platform-capacity");
 
 export async function sizeCapacity(body: CapacitySizeInputBody): Promise<Capacity> {
   const { data, error } = await api.POST("/platform/capacity:size", { body });

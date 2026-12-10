@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import { entityLabel } from "./entities";
 import type { FilterKey } from "./predicate";
+import { query } from "@solidjs/router";
 
 // The endpoints data layer: thin typed wrappers over the generated client, so
 // the surfaces stay declarative and unit-testable against a mocked fetch.
@@ -34,14 +35,14 @@ export type Endpoint = {
   out_of_band?: boolean;
 };
 
-export const ENDPOINTS_KEY = ["endpoints"] as const;
+export const endpointsQuery = query(listEndpoints, "endpoints");
 
 // The transports the platform speaks: a code registry the binary ships
 // (ADR-0073), read from GET /transports rather than restated here, so the
 // picker can never drift from what the server refuses.
 export type Transport = { name: string; description: string; held: boolean; built: boolean };
 
-export const TRANSPORTS_KEY = ["transports"] as const;
+export const transportsQuery = query(listTransports, "transports");
 
 export async function listTransports(): Promise<Transport[]> {
   const { data, error } = await api.GET("/transports");

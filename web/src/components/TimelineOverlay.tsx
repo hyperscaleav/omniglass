@@ -1,7 +1,8 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js";
-import { A } from "@solidjs/router";
+import { For, Show, createMemo, createSignal, createTrackedEffect, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
+
 import Popover from "./ui/Popover";
-import { keepPreviousData, useQueries, useQuery } from "@tanstack/solid-query";
+import { useRead, useReads } from "../lib/read";
 import Button from "./Button";
 import InfoTip from "./InfoTip";
 import CommandItem from "./CommandItem";
@@ -18,32 +19,26 @@ import { nearestByTime } from "../lib/chart";
 import { rangeStepSeconds, resolveRange, type TimeRange } from "../lib/time_range";
 import { useSeverity } from "../lib/severity";
 import { can, useMe } from "../lib/auth";
-import { EVENT_RULES_KEY, listEventRules } from "../lib/event_rules";
-import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics";
-import { systemMetrics, systemMetricsKey } from "../lib/system_metrics";
-import { PROPERTIES_KEY, listProperties } from "../lib/properties";
+import { eventRulesQuery } from "../lib/event_rules";
+import { effectiveMetricsQuery } from "../lib/component_metrics";
+import { systemMetricsQuery } from "../lib/system_metrics";
+import { propertiesQuery } from "../lib/properties";
 import { declaredValues, stateFill, valueColorIndex } from "../lib/state_palette";
-import { ownerProperties, ownerPropertiesKey } from "../lib/owner_properties";
-import { systemMembers, systemMembersKey } from "../lib/members";
-import { metricBucketsBetween, metricBucketsBetweenKey } from "../lib/series";
+import { ownerPropertiesQuery } from "../lib/owner_properties";
+import { systemMembersQuery } from "../lib/members";
+import { metricBucketsBetweenQuery } from "../lib/series";
 import { LOG_SEVERITIES, type LogSeverity } from "../lib/logs";
 import { commandsPollMs, type Command } from "../lib/commands";
 import { entityLabel } from "../lib/entities";
-import { COMPONENTS_KEY, listComponents } from "../lib/components";
+import { componentsQuery } from "../lib/components";
 import { displayUnit, valueWords } from "../lib/value_format";
 import {
-  alarmsOver,
-  alarmsOverKey,
-  commandsOver,
-  commandsOverKey,
-  eventsOver,
-  eventsOverKey,
-  healthOver,
-  healthOverKey,
-  logsOver,
-  logsOverKey,
-  propertiesOver,
-  propertiesOverKey,
+  alarmsOverQuery,
+  commandsOverQuery,
+  eventsOverQuery,
+  healthOverQuery,
+  logsOverQuery,
+  propertiesOverQuery,
   PROPERTY_KEYS_MAX,
   type TimelineEvent,
   type TimelineKind,
@@ -70,6 +65,7 @@ import {
   type ValueSpan,
 } from "../lib/timeline_lanes";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // TimelineOverlay (#2425): one component's or one system's history on one time
 // axis. Lanes stack top down: health (a system adds a row per member), every
@@ -149,7 +145,7 @@ export default function TimelineOverlay(props: {
   // minute, not the last one, so what happened seconds ago (the command just
   // sent, the alarm it cleared) is inside the window the moment it opens.
   const now = createClock(60_000);
-  const win = createMemo<TimeWindow>(() => resolveRange(props.range, Math.ceil(now() / 60_000) * 60_000), resolveRange(props.range, now()), {
+  const win = createMemo<TimeWindow>(() => resolveRange(props.range, Math.ceil(now() / 60_000) * 60_000), {
     equals: (a, b) => a.from === b.from && a.to === b.to,
   });
   const isComponent = () => props.kind === "components";
@@ -176,79 +172,40 @@ export default function TimelineOverlay(props: {
   const x = (t: number) => xOf(t, win(), frame());
 
   // ---- reads ---------------------------------------------------------------
-  const healthQ = useQuery(() => ({
-    queryKey: healthOverKey(props.kind, props.id, win().from, win().to),
-    queryFn: () => healthOver(props.kind, props.id, win().from, win().to),
-    placeholderData: keepPreviousData,
-    refetchInterval: tail(),
-  }));
-  const alarmsQ = useQuery(() => ({
-    queryKey: alarmsOverKey(props.kind, props.id, win().from, win().to),
-    queryFn: () => alarmsOver(props.kind, props.id, win().from, win().to),
-    placeholderData: keepPreviousData,
-    refetchInterval: tail(),
-  }));
-  const membersQ = useQuery(() => ({
-    queryKey: systemMembersKey(props.id),
-    queryFn: () => systemMembers(props.id),
-    enabled: !isComponent(),
-  }));
+  // A range still running re-reads on its timer, and a re-read keeps the last
+  // answer on screen until the new one lands.
+  const live = { keepPrevious: true, refetchInterval: () => tail() };
+  const healthQ = useRead(healthOverQuery, () => [props.kind, props.id, win().from, win().to] as const, live);
+  const alarmsQ = useRead(alarmsOverQuery, () => [props.kind, props.id, win().from, win().to] as const, live);
+  const membersQ = useRead(systemMembersQuery, () => !isComponent() && ([props.id] as const));
   const members = () => (isComponent() ? [] : (membersQ.data ?? []));
   // A member reads by its label where it has one (the catalog's word, as the
   // Components list reads it), its name where it has none.
-  const componentsQ = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents, staleTime: 60_000, enabled: !isComponent() }));
+  const componentsQ = useRead(componentsQuery, () => !isComponent() && ([] as const), { staleTime: 60_000 });
   const memberLabel = (id: string, name: string) => {
     const c = (componentsQ.data ?? []).find((x) => x.id === id);
     return c ? entityLabel(c) : name;
   };
-  const memberHealthQ = useQueries(() => ({
-    queries: members().map((m) => ({
-      queryKey: healthOverKey("components", m.component_id, win().from, win().to),
-      queryFn: () => healthOver("components", m.component_id, win().from, win().to),
-      placeholderData: keepPreviousData,
-      refetchInterval: tail(),
-      })),
-  }));
+  const memberHealthQ = useReads(healthOverQuery, () => members().map((m) => ["components", m.component_id, win().from, win().to] as const), live);
   // A component's own commands; a system's are its members'.
   const commandOwners = () => (isComponent() ? [props.id] : members().map((m) => m.component_id));
-  const commandsQ = useQueries(() => ({
-    queries: commandOwners().map((c) => ({
-      queryKey: commandsOverKey(c, win().from, win().to),
-      queryFn: () => commandsOver(c, win().from, win().to),
-      enabled: cmdRead(),
-      placeholderData: keepPreviousData,
-      // A command in flight is read at its own pace, so its item moves with it.
-      refetchInterval: (q: { state: { data?: { commands: Command[] } } }) => (q.state.data?.commands.some((x) => x.status === "issued") ? commandsPollMs(q.state.data.commands) : tail()),
-      })),
-  }));
-  const eventsQ = useQuery(() => ({
-    queryKey: eventsOverKey(props.kind, props.id, win().from, win().to),
-    queryFn: () => eventsOver(props.kind, props.id, win().from, win().to),
-    enabled: views(),
-    placeholderData: keepPreviousData,
-    refetchInterval: tail(),
-  }));
+  const commandsQ = useReads(commandsOverQuery, () => cmdRead() && commandOwners().map((c) => [c, win().from, win().to] as const), {
+    keepPrevious: true,
+    // A command in flight is read at its own pace, so its item moves with it.
+    refetchInterval: (d) => (d?.commands.some((x) => x.status === "issued") ? commandsPollMs(d.commands) : tail()),
+  });
+  const eventsQ = useRead(eventsOverQuery, () => views() && ([props.kind, props.id, win().from, win().to] as const), live);
   const [logSeverity, setLogSeverity] = createSignal<LogSeverity>("warning");
-  const logsQ = useQuery(() => ({
-    queryKey: logsOverKey(props.kind, props.id, win().from, win().to, logSeverity()),
-    queryFn: () => logsOver(props.kind, props.id, win().from, win().to, logSeverity()),
-    enabled: views(),
-    placeholderData: keepPreviousData,
-    refetchInterval: tail(),
-  }));
-  const rulesQ = useQuery(() => ({ queryKey: EVENT_RULES_KEY, queryFn: listEventRules, staleTime: 60_000 }));
-  const propsListQ = useQuery(() => ({
-    queryKey: ownerPropertiesKey(isComponent() ? "component" : "system", props.id),
-    queryFn: () => ownerProperties(isComponent() ? "component" : "system", props.id),
-  }));
+  const logsQ = useRead(logsOverQuery, () => views() && ([props.kind, props.id, win().from, win().to, logSeverity()] as const), live);
+  const rulesQ = useRead(eventRulesQuery, undefined, { staleTime: 60_000 });
+  const propsListQ = useRead(ownerPropertiesQuery, () => [isComponent() ? "component" : "system", props.id] as const);
   // The catalog's declared values give a band its colour (lib/state_palette),
   // the same one the Telemetry list and the value drawer draw it in.
-  const typesQ = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties, enabled: can(me.data, "property", "read"), staleTime: 300_000 }));
+  const typesQ = useRead(propertiesQuery, () => can(me.data, "property", "read") && ([] as const), { staleTime: 300_000 });
   const declared = createMemo(() => declaredValues(typesQ.data ?? []));
-  const metricsListQ = useQuery(() => ({
-    queryKey: isComponent() ? effectiveMetricsKey(props.id) : systemMetricsKey(props.id),
-    queryFn: () => (isComponent() ? effectiveMetrics(props.id) : systemMetrics(props.id)),
-  }));
+  const componentMetricsQ = useRead(effectiveMetricsQuery, () => isComponent() && ([props.id] as const));
+  const systemMetricsQ = useRead(systemMetricsQuery, () => !isComponent() && ([props.id] as const));
+  const metricsList = () => (isComponent() ? componentMetricsQ.data : systemMetricsQ.data);
 
   // ---- lanes ---------------------------------------------------------------
   const health = createMemo(() =>
@@ -256,7 +213,7 @@ export default function TimelineOverlay(props: {
   );
   const memberRows = createMemo(() =>
     members().map((m, i) => {
-      const d = memberHealthQ[i]?.data;
+      const d = memberHealthQ()[i]?.data;
       return { name: m.component, label: memberLabel(m.component_id, m.component), id: m.component_id, spans: healthSpans(d?.transitions ?? [], win(), { carriedIn: d?.carriedIn, current: d?.health ?? m.component_health, now: now() }) };
     }),
   );
@@ -273,32 +230,26 @@ export default function TimelineOverlay(props: {
   // The effective properties, and whatever an alarming rule watches even when
   // it is no declared property (a per-endpoint signal such as reachability).
   // The rule inputs go first, so the 50-key cap never drops one.
-  const propertyKeys = createMemo(() => [...new Set([...inputs().properties, ...(propsListQ.data ?? []).map((p) => p.property_type_name).sort()])].slice(0, PROPERTY_KEYS_MAX), [], {
+  const propertyKeys = createMemo(() => [...new Set([...inputs().properties, ...(propsListQ.data ?? []).map((p) => p.property_type_name).sort()])].slice(0, PROPERTY_KEYS_MAX), {
     equals: (a, b) => a.join() === b.join(),
   });
-  const propsQ = useQuery(() => ({
-    queryKey: propertiesOverKey(props.kind, props.id, propertyKeys(), win().from, win().to),
-    queryFn: () => propertiesOver(props.kind, props.id, propertyKeys(), win().from, win().to),
-    placeholderData: keepPreviousData,
-    refetchInterval: tail(),
-    enabled: views() && propertyKeys().length > 0,
-  }));
+  const propsQ = useRead(propertiesOverQuery, () => views() && propertyKeys().length > 0 && ([props.kind, props.id, propertyKeys(), win().from, win().to] as const), live);
 
   // Rows read by the catalog's label, as the Telemetry list names them; the
   // raw key is the row's tooltip.
   const labelOf = (key: string): string => {
     const p = (propsListQ.data ?? []).find((x) => x.property_type_name === key);
     if (p) return entityLabel({ name: key, label: p.label });
-    const m = (metricsListQ.data ?? []).find((x) => x.metric_type_name === key);
+    const m = (metricsList() ?? []).find((x) => x.metric_type_name === key);
     return entityLabel({ name: key, label: m?.label });
   };
 
   const propertySeries = createMemo(() => propsQ.data ?? []);
   const picks = createLanePicks(props.host ?? "blade");
   const starred = createMemo(() => starredKeys(props.starred ?? []));
-  const shownProps = createMemo(() => ownedPicks(picks.properties(), propertyKeys()) ?? laneDefault(starred().properties, propertyKeys()), [], { equals: (a, b) => a.join() === b.join() });
+  const shownProps = createMemo(() => ownedPicks(picks.properties(), propertyKeys()) ?? laneDefault(starred().properties, propertyKeys()), { equals: (a, b) => a.join() === b.join() });
   // What changed in range (a first observation is no change), for Pick's quick-adds.
-  const changedProps = createMemo(() => changedPropertyKeys(propertySeries(), win(), now()).filter((k) => propertyKeys().includes(k)), [], { equals: (a, b) => a.join() === b.join() });
+  const changedProps = createMemo(() => changedPropertyKeys(propertySeries(), win(), now()).filter((k) => propertyKeys().includes(k)), { equals: (a, b) => a.join() === b.join() });
   const propertyRows = createMemo(() =>
     shownProps().flatMap((key) =>
       propertySeries()
@@ -312,34 +263,26 @@ export default function TimelineOverlay(props: {
     ),
   );
 
-  const metricNames = createMemo(() => [...new Set([...(metricsListQ.data ?? []).filter((m) => m.from_contract || m.is_sampled).map((m) => m.metric_type_name), ...inputs().metrics])]);
-  const shownMetrics = createMemo(() => ownedPicks(picks.metrics(), metricNames()) ?? laneDefault(starred().metrics, metricNames()), [], {
+  const metricNames = createMemo(() => [...new Set([...(metricsList() ?? []).filter((m) => m.from_contract || m.is_sampled).map((m) => m.metric_type_name), ...inputs().metrics])]);
+  const shownMetrics = createMemo(() => ownedPicks(picks.metrics(), metricNames()) ?? laneDefault(starred().metrics, metricNames()), {
     equals: (a, b) => a.join() === b.join(),
   });
   const alarmedMetrics = createMemo(() => inputs().metrics.filter((k) => metricNames().includes(k)));
   // An absolute range reaching back past a day steps in whole hours, which the
   // hourly trends answer (#2304).
   const stepS = () => rangeStepSeconds(win().to - win().from, props.range.kind === "absolute" && win().from < Date.now() - 86400_000 ? true : undefined);
-  const metricQ = useQueries(() => ({
-    queries: shownMetrics().map((m) => ({
-      queryKey: metricBucketsBetweenKey(props.kind, props.id, m, win().from, win().to, stepS()),
-      queryFn: () => metricBucketsBetween(props.kind, props.id, m, win().from, win().to, stepS()),
-      enabled: views(),
-      placeholderData: keepPreviousData,
-      refetchInterval: tail(),
-      })),
-  }));
+  const metricQ = useReads(metricBucketsBetweenQuery, () => views() && shownMetrics().map((m) => [props.kind, props.id, m, win().from, win().to, stepS()] as const), live);
   const METRIC_H = 36;
   const metricLines = createMemo(() =>
     shownMetrics().map((name, i) => ({
       name,
-      unit: (metricsListQ.data ?? []).find((m) => m.metric_type_name === name)?.unit,
-      layout: metricLine(metricQ[i]?.data?.buckets ?? [], win(), { ...frame(), height: METRIC_H, padY: 4 }, stepS() * 1000),
+      unit: (metricsList() ?? []).find((m) => m.metric_type_name === name)?.unit,
+      layout: metricLine(metricQ()[i]?.data?.buckets ?? [], win(), { ...frame(), height: METRIC_H, padY: 4 }, stepS() * 1000),
     })),
   );
 
-  const commands = createMemo(() => commandsQ.flatMap((q) => q.data?.commands ?? []));
-  const commandsMore = () => commandsQ.some((q) => q.data?.more);
+  const commands = createMemo(() => commandsQ().flatMap((q) => q.data?.commands ?? []));
+  const commandsMore = () => commandsQ().some((q) => q.data?.more);
   const reach = createCommandReach(() => (isComponent() ? props.commands : undefined));
   const eventClusters = createMemo(() => clusterMarkers(markersInRange(eventsQ.data?.events ?? [], (e) => e.ts, win()), win(), frame(), CLUSTER_GAP_PX));
   // A log line sits at the time it carried; one whose device clock puts it
@@ -386,7 +329,7 @@ export default function TimelineOverlay(props: {
   // It opens once per address: a later read (a poll moving the clusters) must
   // not reopen a detail the operator closed.
   let asked: number | undefined;
-  createEffect(() => {
+  createTrackedEffect(() => {
     const id = props.openCommand;
     if (!id || asked === id) return;
     const c = commandClusters().find((k) => k.items.some((x) => x.id === id));
@@ -471,7 +414,7 @@ export default function TimelineOverlay(props: {
       <Tooltip
         type="button"
         class="flex cursor-pointer items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-base-content/80 hover:text-base-content"
-        aria-expanded={isOpen(p.group)}
+        aria-expanded={isOpen(p.group) ? "true" : "false"}
         data-testid={`timeline-lane-${p.group}`}
         content={p.hint}
         onClick={() => toggle(p.group)}
@@ -575,14 +518,14 @@ export default function TimelineOverlay(props: {
   });
 
   const loading = () => healthQ.isLoading || alarmsQ.isLoading;
-  const failed = () => [healthQ, alarmsQ, eventsQ, logsQ].some((q) => q.isError) || commandsQ.some((q) => q.isError);
+  const failed = () => [healthQ, alarmsQ, eventsQ, logsQ].some((q) => q.isError) || commandsQ().some((q) => q.isError);
 
   return (
     <section data-testid="timeline-overlay" class="@container flex flex-col gap-1">
       <Show when={failed()}>
         <div role="alert" class="alert alert-warning alert-soft py-1 text-xs">
           <span>Some lanes could not be read.</span>
-          <Button size="xs" intent="quiet" onClick={() => void Promise.all([healthQ.refetch(), alarmsQ.refetch(), eventsQ.refetch(), logsQ.refetch(), ...commandsQ.map((q) => q.refetch())])}>
+          <Button size="xs" intent="quiet" onClick={() => void Promise.all([healthQ.refetch(), alarmsQ.refetch(), eventsQ.refetch(), logsQ.refetch(), ...commandsQ().map((q) => q.refetch())])}>
             Retry
           </Button>
         </div>
@@ -628,10 +571,10 @@ export default function TimelineOverlay(props: {
         <Show when={!isComponent()}>
           <Header group="members" label="Members" count={memberRows().length} hint="Each member's health over the range, by the label its catalog gives it. Folded by default; open it to compare them." />
           <Show when={isOpen("members")}>
-            <For each={memberRows()}>
+            <For each={memberRows()} keyed={(m) => m.id}>
               {(m) => (
-                <Row label={<A href={`/components/${m.id}`} class="link-hover truncate">{m.label}</A>} height={11} title={m.name} testid="timeline-member-row">
-                  <Spans spans={m.spans} height={11} fill={healthFill} />
+                <Row label={<a href={withBase(`/components/${m().id}`)} class="link-hover truncate">{m().label}</a>} height={11} title={m().name} testid="timeline-member-row">
+                  <Spans spans={m().spans} height={11} fill={healthFill} />
                 </Row>
               )}
             </For>
@@ -683,7 +626,7 @@ export default function TimelineOverlay(props: {
                       }}
                     >
                       <title>{tip()}</title>
-                      <rect x={x(a.from)} y={3} width={w()} height={8} rx={a.open ? 0 : 2} style={{ fill: sevFill(a.severity) }} classList={{ "opacity-60": a.acknowledged }} />
+                      <rect class={{ "opacity-60": a.acknowledged }} x={x(a.from)} y={3} width={w()} height={8} rx={a.open ? 0 : 2} style={{ fill: sevFill(a.severity) }} />
                       <Show when={w() > 40}>
                         <text x={x(a.from) + 4} y={10} font-size="8.5" class="fill-base-100 font-medium" pointer-events="none">
                           {durationText(a.duration)}
@@ -818,7 +761,7 @@ export default function TimelineOverlay(props: {
               <NoReach gap={reach.gap()} onAdd={props.commands?.onAddEndpoint} />
             </div>
           </Show>
-          <Show when={cmdRead() && count(commandClusters()) === 0 && !reach.unreachable() && !commandsQ.some((q) => q.isLoading)}>
+          <Show when={cmdRead() && count(commandClusters()) === 0 && !reach.unreachable() && !commandsQ().some((q) => q.isLoading)}>
             <p class="pl-24 @lg:pl-36 text-[11px] text-faint">No command issued in this range.</p>
           </Show>
           <Row label={<span class="text-faint">{!cmdRead() ? "needs command:read" : commandsMore() ? "newest 500 each" : ""}</span>} height={20} testid="timeline-commands-row">

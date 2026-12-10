@@ -1,8 +1,9 @@
-import { Show, For, createSignal, createResource } from "solid-js";
+import { Show, For, createSignal } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import Button from "../components/Button";
 import { Ban, Check } from "../components/icons";
-import { consentRequest, fetchOAuthClient, answerConsent, redirectHost } from "../lib/oauth";
+import { consentRequest, oauthClientQuery, answerConsent, redirectHost } from "../lib/oauth";
 
 // OAuthConsent is where a person lets an MCP client act for them (#2048). The
 // client registered itself and sent the person here through /oauth/authorize;
@@ -14,7 +15,7 @@ import { consentRequest, fetchOAuthClient, answerConsent, redirectHost } from ".
 export default function OAuthConsent() {
   const [params] = useSearchParams();
   const req = consentRequest(params);
-  const [client] = createResource(() => req?.client_id, fetchOAuthClient);
+  const client = useRead(oauthClientQuery, () => (req?.client_id ? ([req.client_id] as const) : false), { retry: false });
 
   const [chosen, setChosen] = createSignal<Set<string>>(new Set());
   function toggle(role: string) {
@@ -49,9 +50,9 @@ export default function OAuthConsent() {
     <section class="og-stack flex flex-col">
       <div class="mx-auto w-full max-w-xl">
         <Show when={req} fallback={invalid("This sign-in request is incomplete. Start the sign-in again from your MCP client.")}>
-          <Show when={!client.loading} fallback={<span class="loading loading-spinner" aria-label="Loading" />}>
+          <Show when={!client.isPending} fallback={<span class="loading loading-spinner" aria-label="Loading" />}>
             <Show when={!client.error} fallback={invalid("Could not read the client. Try again.")}>
-              <Show when={client()} fallback={invalid("No client is registered under this sign-in request. Start the sign-in again from your MCP client.")}>
+              <Show when={client.data} fallback={invalid("No client is registered under this sign-in request. Start the sign-in again from your MCP client.")}>
                 {(c) => (
                   <div class="card border border-base-300 bg-base-200">
                     <div class="card-body gap-4">

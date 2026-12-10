@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, waitFor, screen } from "@solidjs/testing-library";
+import { render, waitFor, screen, flush } from "../testing/render";
 import { createSignal } from "solid-js";
 import { EditorView } from "@codemirror/view";
 import { currentCompletions, startCompletion } from "@codemirror/autocomplete";
@@ -74,6 +74,7 @@ describe("ExpressionField", () => {
     // The form's value follows the editor, and the editor follows the form's.
     expect(v()).toBe("value > 41");
     setV("value > 42");
+    flush();
     expect(expressionText(ed)).toBe("value > 42");
   });
 
@@ -81,6 +82,7 @@ describe("ExpressionField", () => {
     const { setV } = mount("value > 40");
     const ed = await editor();
     setV("value > 50");
+    flush();
     const view = EditorView.findFromDOM(ed)!;
     expect(undo(view)).toBe(false);
     expect(expressionText(ed)).toBe("value > 50");
@@ -104,6 +106,7 @@ describe("ExpressionField", () => {
     render(() => <ExpressionField site="criteria" sampleKey="k" value={v()} onInput={setV} label="Fire expression" debounce={5} onCheck={(ok) => checks.push(ok)} />);
     await waitFor(() => expect(resolvers.length).toBe(1));
     setV("value > 1");
+    flush();
     await waitFor(() => expect(resolvers.length).toBe(2));
     resolvers[1](new Response());
     await screen.findByTestId("expression-ok");
@@ -159,6 +162,7 @@ describe("ExpressionField", () => {
     const ed = await screen.findByRole("textbox", { name: "Fire expression" });
     await waitFor(() => expect(ed.querySelector(".cm-placeholder")?.textContent).toBe("first"));
     setPh("second");
+    flush();
     await waitFor(() => expect(ed.querySelector(".cm-placeholder")?.textContent).toBe("second"));
   });
 
@@ -265,6 +269,7 @@ describe("ExpressionField", () => {
     await screen.findByTestId("expression-bindings");
     refuse = true;
     setKey("humidity-pct");
+    flush();
     await waitFor(() => expect(screen.queryByTestId("expression-bindings")).toBeNull());
   });
 
@@ -319,6 +324,7 @@ describe("ExpressionField's verdict", () => {
     await waitFor(() => expect(m.checks.at(-1)).toBe(false));
     expect(document.querySelector(".text-error")).toBeTruthy();
     m.setV("");
+    flush();
     await waitFor(() => expect(document.querySelector(".text-error")).toBeNull());
   });
 
@@ -344,9 +350,11 @@ describe("ExpressionField's verdict", () => {
     // A button: reached with Tab and pressed with Enter or Space.
     expect(fix.tagName).toBe("BUTTON");
     fix.click();
+    flush();
     expect(v()).toBe("count(c) > 0");
     const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Fires when" }))!;
     expect(undo(view)).toBe(true);
+    flush();
     expect(v()).toBe("sum(c) > 0");
   });
 

@@ -28,12 +28,12 @@ timeseries/graph/board shaped and each needs its own primitive. Do not bend `Lis
 ## Steps
 
 1. **Data layer** `web/src/lib/<entity>.ts`: thin typed wrappers over the generated `api`
-   client (`list/get/create/update/delete`) plus the query KEY. Shapes follow the OpenAPI.
+   client (`list/get/create/update/delete`) plus a router `query()` per read (`<entity>Query = query(list<Entity>, "<entity>")`). Shapes follow the OpenAPI.
    `update` uses `PATCH` and carries only the mutable fields. Keep it pure-ish: I/O only, so it
    is unit-testable against a mocked client.
 
 2. **Page config** `web/src/pages/<Entity>.tsx`:
-   - `useQuery` the entity (and any list it resolves ids against, e.g. systems/locations).
+   - `useRead` the entity's query (and any list it resolves ids against, e.g. systems/locations).
    - Build the forest in a `createMemo`: `id` = the entity **address (name)**, `display`,
      `children` from `parent_id`. Resolve foreign ids (`system_id`, `location_id`) to readable
      names from their own lists.

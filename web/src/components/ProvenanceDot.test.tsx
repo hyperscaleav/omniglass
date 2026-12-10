@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, fireEvent, screen } from "@solidjs/testing-library";
+import { render, fireEvent, screen } from "../testing/render";
 import ProvenanceDot from "./ProvenanceDot";
 
 describe("ProvenanceDot", () => {

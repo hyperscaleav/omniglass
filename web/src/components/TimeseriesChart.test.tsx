@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, cleanup, fireEvent } from "@solidjs/testing-library";
+import { createEffect } from "solid-js";
+import { render, cleanup, fireEvent } from "../testing/render";
 import TimeseriesChart from "./TimeseriesChart";
 import { CursorProvider, useCursor } from "../lib/cursor";
 
@@ -210,7 +211,7 @@ describe("TimeseriesChart as a synced sparkline (#3094)", () => {
   const T = Date.parse("2026-08-20T14:30:00Z");
   const Set = (p: { t?: number }) => {
     const c = useCursor();
-    c.set(p.t);
+    createEffect(() => p.t, (t) => { c.set(t); });
     return null;
   };
 

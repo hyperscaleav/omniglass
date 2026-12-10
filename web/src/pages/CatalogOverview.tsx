@@ -1,10 +1,12 @@
-import { For, Show, createMemo, type JSX } from "solid-js";
-import { A } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { For, Show, createMemo } from "solid-js";
+import type { JSX } from "@solidjs/web";
+
+import { useRead } from "../lib/read";
 import Page from "../components/Page";
 import { useMe, can } from "../lib/auth";
 import { entryCount, entryHref, visibleGroups, type CatalogEntry, type CatalogGroup } from "../lib/catalog";
 import Tooltip from "../components/ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // The Catalog overview (/catalog): the landing the shell's Overview entry
 // opens, inside the shell's pane. One card per catalog group, DERIVED from the
@@ -77,9 +79,9 @@ function EntryRow(props: { entry: CatalogEntry; catalogName: string }) {
         </div>
       }
     >
-      <A href={entryHref(props.entry)} class={`${rowClass} hover:bg-base-300`} data-entry={props.entry.label}>
+      <a href={withBase(entryHref(props.entry))} class={`${rowClass} hover:bg-base-300`} data-entry={props.entry.label}>
         {inner()}
-      </A>
+      </a>
     </Show>
   );
 }
@@ -89,7 +91,7 @@ function EntryRow(props: { entry: CatalogEntry; catalogName: string }) {
 // marks only this row (the #598 lesson: no aggregate query whose one rejection
 // takes every count down).
 function Count(props: { entry: CatalogEntry; name: string }) {
-  const q = useQuery(() => ({ queryKey: [...props.entry.key!], queryFn: props.entry.list! }));
+  const q = useRead(props.entry.read!);
   return (
     <Show
       when={!q.isError}

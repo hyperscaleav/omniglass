@@ -1,17 +1,13 @@
 import "@testing-library/jest-dom/vitest";
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { describe, it, expect } from "vitest";
+import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import RuleBindings from "./RuleBindings";
-import { ME_KEY, type Me } from "../lib/auth";
-import { PRODUCTS_KEY } from "../lib/products";
-import { COMPONENTS_KEY } from "../lib/components";
-import { TRANSPORTS_KEY } from "../lib/endpoints";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { pickInPicker } from "./ui/Picker.testkit";
-import { bindOptionsKey, bindingsKey, type RuleBinding, type RuleKind } from "../lib/rule_bindings";
+import { type RuleBinding, type RuleKind } from "../lib/rule_bindings";
+import { reply, serve, type Req } from "../testing/server";
 
 // A rule's bindings (#3257): where it applies, listed on its blade, each with
 // what it names and what it overrides there; bound and unbound here, each
@@ -28,58 +24,62 @@ const rows: RuleBinding[] = [
 // answer alone, never worked out from the caller's grants.
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
-type Call = { method: string; path: string; body: unknown };
-let calls: Call[] = [];
-function stub() {
-  calls = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const req = input as Request;
-    const text = req.method === "GET" || req.method === "DELETE" ? "" : await req.clone().text();
-    const path = decodeURIComponent(new URL(req.url).pathname);
-    calls.push({ method: req.method, path, body: text ? JSON.parse(text) : undefined });
-    if (req.method === "DELETE") return new Response(null, { status: 204 });
-    return new Response(JSON.stringify(req.method === "GET" ? { bindings: [] } : {}), { status: 200, headers: { "Content-Type": "application/json" } });
-  });
-}
+// The route each kind's rules live under.
+const BASE: Record<RuleKind, string> = {
+  "component-event": "/event-rules",
+  "system-event": "/system-event-rules",
+  "component-calc": "/calc-rules",
+  "system-calc": "/system-calc-rules",
+};
+
+// wire is a binding as the bindings view sends it: the row and what the caller may do.
+const wire = (b: RuleBinding) => ({
+  binding: { id: b.id, address: b.address, point: b.point, point_id: b.pointId, point_name: b.name, official: b.official, overrides: b.overrides },
+  actions: b.actions,
+});
 
 // offered is the bind-options view's answer per point: the points the rule
 // fits, by its bind's own fit, that the caller may bind at.
-function mount(opts: { me?: Me; bindings?: RuleBinding[]; kind?: RuleKind; bindPoints?: string[]; offered?: { product: string[]; component: string[]; transport?: string[] } } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], opts.me ?? owner);
+async function mount(opts: { me?: Me; bindings?: RuleBinding[]; kind?: RuleKind; bindPoints?: string[]; offered?: { product: string[]; component: string[]; transport?: string[] } } = {}) {
   const kind = opts.kind ?? "component-event";
-  qc.setQueryData([...bindingsKey(kind, RULE)], { bindings: opts.bindings ?? rows, bindPoints: opts.bindPoints ?? ["product", "component"] });
   const offered = opts.offered ?? { product: [uuidFor("kestrel"), uuidFor("kestrel-local")], component: [uuidFor("display-1")] };
-  qc.setQueryData([...bindOptionsKey(kind, RULE, "product")], offered.product);
-  qc.setQueryData([...bindOptionsKey(kind, RULE, "component")], offered.component);
-  qc.setQueryData([...bindOptionsKey(kind, RULE, "transport")], offered.transport ?? ["icmp"]);
-  qc.setQueryData([...TRANSPORTS_KEY], [
-    { name: "icmp", description: "ICMP echo / ping reachability and RTT.", held: false, built: true },
-    { name: "tcp", description: "Raw TCP.", held: true, built: true },
-  ]);
-  qc.setQueryData([...PRODUCTS_KEY], [
-    { id: uuidFor("kestrel"), namespace: "builtin", name: "kestrel", label: "Kestrel VRoom", official: true },
-    { id: uuidFor("kestrel-local"), namespace: "local", name: "kestrel", label: "Kestrel VRoom (ours)", official: false },
-  ]);
-  qc.setQueryData([...COMPONENTS_KEY], [
-    { id: uuidFor("display-1"), name: "display-1", label: "Display 1", location: "HQ", actions: ["update"] },
-    { id: uuidFor("display-2"), name: "display-2", label: "Display 2", location: "Branch", actions: [] },
-  ]);
+  const ids: Record<string, string[]> = { product: offered.product, component: offered.component, transport: offered.transport ?? ["icmp"] };
+  const rule = `${BASE[kind]}/{namespace}/{name}`;
+  const server = serve({
+    "/auth/me": opts.me ?? owner,
+    [`/views${rule}/bindings`]: { bindings: (opts.bindings ?? rows).map(wire), bind_points: opts.bindPoints ?? ["product", "component"] },
+    [`/views${rule}/bind-options`]: (req: Req) => ({ ids: ids[req.query.get("point") ?? ""] ?? [] }),
+    [`POST ${rule}/bindings`]: {},
+    [`DELETE ${rule}/bindings/{binding}`]: () => reply(null, 204),
+    "/transports": {
+      transports: [
+        { name: "icmp", description: "ICMP echo / ping reachability and RTT.", held: false, built: true },
+        { name: "tcp", description: "Raw TCP.", held: true, built: true },
+      ],
+    },
+    "/products": {
+      products: [
+        { id: uuidFor("kestrel"), namespace: "builtin", name: "kestrel", label: "Kestrel VRoom", official: true },
+        { id: uuidFor("kestrel-local"), namespace: "local", name: "kestrel", label: "Kestrel VRoom (ours)", official: false },
+      ],
+    },
+    "/components": {
+      components: [
+        { id: uuidFor("display-1"), name: "display-1", label: "Display 1", location: "HQ", actions: ["update"] },
+        { id: uuidFor("display-2"), name: "display-2", label: "Display 2", location: "Branch", actions: [] },
+      ],
+    },
+  });
   render(() => (
-    <QueryClientProvider client={qc}>
-      <Router root={(props) => <>{props.children}</>}>
-        <Route path="*" component={() => <RuleBindings kind={kind} rule={RULE} label="Too hot" />} />
-      </Router>
-    </QueryClientProvider>
+    <RuleBindings kind={kind} rule={RULE} label="Too hot" />
   ));
+  await server.settle();
+  return server;
 }
 
-afterEach(() => vi.restoreAllMocks());
-
 describe("a rule's bindings (#3257)", () => {
-  it("lists each binding with its point, what it names and what it overrides", () => {
-    stub();
-    mount();
+  it("lists each binding with its point, what it names and what it overrides", async () => {
+    await mount();
     const product = screen.getByTestId("binding-product:kestrel");
     expect(within(product).getByText("product")).toBeInTheDocument();
     // A binding that overrides nothing takes no line: only what differs shows.
@@ -90,10 +90,9 @@ describe("a rule's bindings (#3257)", () => {
     expect(within(screen.getByTestId("binding-transport:icmp")).getByText("shipped")).toBeInTheDocument();
   });
 
-  it("says once that every binding shipped with the platform, not on each row", () => {
-    stub();
+  it("says once that every binding shipped with the platform, not on each row", async () => {
     const shipped = ["http", "https", "icmp"].map((n, i): RuleBinding => ({ id: uuidFor(`s${i}`), address: `transport:${n}`, point: "transport", name: n, official: true, overrides: {}, actions: [] }));
-    mount({ bindings: shipped });
+    await mount({ bindings: shipped });
     // The point and shipped, alike on every row, are each said once.
     for (const n of ["http", "https", "icmp"]) {
       expect(within(screen.getByTestId(`binding-transport:${n}`)).queryByText("shipped")).toBeNull();
@@ -102,44 +101,39 @@ describe("a rule's bindings (#3257)", () => {
     expect(screen.getByTestId("bindings-shared")).toHaveTextContent("Each on a transport, shipped with the platform.");
   });
 
-  it("offers to unbind only the bindings the server says the caller may delete", () => {
-    stub();
-    mount();
+  it("offers to unbind only the bindings the server says the caller may delete", async () => {
+    await mount();
     expect(within(screen.getByTestId("binding-transport:icmp")).queryByRole("button")).toBeNull();
     expect(within(screen.getByTestId("binding-product:kestrel")).getByRole("button", { name: "Unbind from product kestrel" })).toBeInTheDocument();
   });
 
-  it("teaches a rule bound nowhere and offers the bind", () => {
-    stub();
-    mount({ bindings: [] });
+  it("teaches a rule bound nowhere and offers the bind", async () => {
+    await mount({ bindings: [] });
     const empty = screen.getByTestId("bindings-empty");
     expect(empty).toHaveTextContent("Bound nowhere, so it evaluates nothing. Bind it to a product to cover every component built from it, to a transport to cover every component with an endpoint on it, or to one component.");
     expect(within(empty).getByRole("button", { name: "Bind" })).toBeInTheDocument();
   });
 
-  it("says the same for a system rule, in a standard's words", () => {
-    stub();
-    mount({ bindings: [], kind: "system-calc" });
+  it("says the same for a system rule, in a standard's words", async () => {
+    await mount({ bindings: [], kind: "system-calc" });
     expect(screen.getByTestId("bindings-empty")).toHaveTextContent("Bind it to a standard to cover every system built to it, or to one system.");
   });
 
   it("binds the rule to a product", async () => {
-    stub();
-    mount();
+    const server = await mount();
     fireEvent.click(screen.getByRole("button", { name: "Bind" }));
     await pickInPicker(screen.getByLabelText("Bind to product"), "Kestrel VRoom");
     fireEvent.click(within(screen.getByTestId("bind-form")).getByRole("button", { name: "Bind" }));
-    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+    await waitFor(() => expect(server.callsTo("POST", "/event-rules/local/too-hot/bindings")).toHaveLength(1));
     // By uuid: the builtin kestrel, never the local row of the same name.
-    expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: "/api/v1/event-rules/local/too-hot/bindings", body: { product: uuidFor("kestrel") } });
+    expect(server.callsTo("POST", "/event-rules/local/too-hot/bindings")[0]).toMatchObject({ body: { product: uuidFor("kestrel") } });
   });
 
   // A transport is a point like the others (#3224): offered where the view
   // says the rule fits (its probe lands the key) and the caller may bind,
   // and bound by its name.
   it("binds the rule to a transport the view offers", async () => {
-    stub();
-    mount({ bindPoints: ["product", "component", "transport"] });
+    const server = await mount({ bindPoints: ["product", "component", "transport"] });
     fireEvent.click(screen.getByRole("button", { name: "Bind" }));
     fireEvent.click(screen.getByRole("radio", { name: "A transport" }));
     const input = screen.getByLabelText("Bind to transport");
@@ -150,30 +144,26 @@ describe("a rule's bindings (#3257)", () => {
     expect(within(list).queryByText("tcp")).toBeNull();
     await pickInPicker(screen.getByLabelText("Bind to transport"), "icmp");
     fireEvent.click(within(screen.getByTestId("bind-form")).getByRole("button", { name: "Bind" }));
-    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
-    expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: "/api/v1/event-rules/local/too-hot/bindings", body: { transport: "icmp" } });
+    await waitFor(() => expect(server.callsTo("POST", "/event-rules/local/too-hot/bindings")).toHaveLength(1));
+    expect(server.callsTo("POST", "/event-rules/local/too-hot/bindings")[0]).toMatchObject({ body: { transport: "icmp" } });
   });
 
   it("unbinds once confirmed", async () => {
-    stub();
     answerConfirms(true);
-    mount();
+    const server = await mount();
     fireEvent.click(screen.getByRole("button", { name: "Unbind from component display-1" }));
-    await waitFor(() => expect(calls.some((c) => c.method === "DELETE")).toBe(true));
-    expect(calls.find((c) => c.method === "DELETE")!.path).toBe(`/api/v1/event-rules/local/too-hot/bindings/${uuidFor("b2")}`);
+    await waitFor(() => expect(server.callsTo("DELETE", `/event-rules/local/too-hot/bindings/${uuidFor("b2")}`)).toHaveLength(1));
   });
 
   it("offers only the points the server says the caller may bind at", async () => {
-    stub();
-    mount({ bindPoints: ["component"] });
+    await mount({ bindPoints: ["component"] });
     fireEvent.click(screen.getByRole("button", { name: "Bind" }));
     expect(screen.getByLabelText("Bind to component")).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "A product" })).toBeNull();
   });
 
   it("lists only the components the view offers in the picker", async () => {
-    stub();
-    mount({ bindPoints: ["component"] });
+    await mount({ bindPoints: ["component"] });
     fireEvent.click(screen.getByRole("button", { name: "Bind" }));
     const input = screen.getByLabelText("Bind to component");
     input.focus();
@@ -187,8 +177,7 @@ describe("a rule's bindings (#3257)", () => {
   // The rule does not fit the local kestrel (no component answers the
   // transport its key needs): the view leaves it out, and so does the picker.
   it("lists only the products the rule fits, as the view says", async () => {
-    stub();
-    mount({ offered: { product: [uuidFor("kestrel")], component: [] } });
+    await mount({ offered: { product: [uuidFor("kestrel")], component: [] } });
     fireEvent.click(screen.getByRole("button", { name: "Bind" }));
     const input = screen.getByLabelText("Bind to product");
     input.focus();
@@ -199,9 +188,8 @@ describe("a rule's bindings (#3257)", () => {
     expect(within(list).queryByText("Kestrel VRoom (ours)")).toBeNull();
   });
 
-  it("offers nothing to change where the server says nothing may be", () => {
-    stub();
-    mount({ bindPoints: [], bindings: rows.map((r) => ({ ...r, actions: [] })) });
+  it("offers nothing to change where the server says nothing may be", async () => {
+    await mount({ bindPoints: [], bindings: rows.map((r) => ({ ...r, actions: [] })) });
     expect(screen.queryByRole("button", { name: "Bind" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Unbind/ })).toBeNull();
   });

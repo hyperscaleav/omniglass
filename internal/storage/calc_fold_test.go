@@ -346,8 +346,10 @@ func TestCalcFoldRefusedAtWrite(t *testing.T) {
 // 7 days, covered from the span's start.
 func TestCalcFoldSurvivesAPrune(t *testing.T) {
 	t.Parallel()
-	r := newFoldRig(t)
+	// The database clock is stopped at now: the fold's window is measured from
+	// it, so a slow host cannot move the window off the planted rows.
 	now := time.Now().UTC()
+	r := newFoldRigAt(t, now)
 	day := 24 * time.Hour
 	r.statusAt(r.comp, "healthy", now.Add(-200*day))
 	r.statusAt(r.comp, "down", now.Add(-3*day))
@@ -359,6 +361,11 @@ func TestCalcFoldSurvivesAPrune(t *testing.T) {
 		t.Fatalf("%d link-status rows after the prune, want both: the healthy row is the newest at the cutoff", n)
 	}
 	if _, err := r.create(foldSpec("avail-7d", "last_7d", "avail")); err != nil {
+		t.Fatal(err)
+	}
+	// The mark carries the real clock's time, which is past the stopped
+	// clock's now: move it to now so the drain finds it due.
+	if _, err := r.conn.Exec(r.ctx, `update component_calc_rule_pending set marked_at = now()`); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()

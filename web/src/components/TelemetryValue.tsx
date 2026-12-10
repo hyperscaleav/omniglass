@@ -1,4 +1,5 @@
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import Time from "./Time";
 import Tooltip from "./ui/Tooltip";
 import { ActivityIcon, Clock, ToggleIcon } from "./icons";
@@ -36,7 +37,7 @@ export function ValueCell(p: { item: TelemetryItem }): JSX.Element {
   const f = () => formatValue(p.item.value, p.item.unit);
   const raw = () => (typeof p.item.value === "number" && f().text !== String(p.item.value) ? String(p.item.value) : undefined);
   return (
-    <span data-testid="value" class="inline-flex items-baseline gap-1.5 whitespace-nowrap font-data text-xs" classList={{ "opacity-50": p.item.presence === "missing" }}>
+    <span data-testid="value" class={["inline-flex items-baseline gap-1.5 whitespace-nowrap font-data text-xs", { "opacity-50": p.item.presence === "missing" }]}>
       {/* A rounded number keeps its raw value one hover or focus away (#1550). */}
       <Show when={raw()} fallback={<span class="tabular-nums">{f().text}<Show when={f().unit === "%"}>%</Show></span>}>
         {(r) => (

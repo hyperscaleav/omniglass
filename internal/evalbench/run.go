@@ -133,6 +133,10 @@ type Config struct {
 	// bindings') in the seeded fleet: the package's wall-clock test, which
 	// cannot wait out the shipped 15 s.
 	sustainCap time.Duration
+	// pastLag, when set, makes a capacity run take every step whether or not
+	// the one before held: the package's test of how the fleet grows, which
+	// must not depend on how fast the machine running it is.
+	pastLag bool
 	// slowSweep, when set, makes every candidate's sweep take at least that
 	// long on the wall: the package's test that a slow evaluator on the
 	// simulated clock loses nothing.

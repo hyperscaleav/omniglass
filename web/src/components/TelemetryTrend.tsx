@@ -1,4 +1,5 @@
-import { For, Match, Show, Switch, createMemo, createSignal, onCleanup, type JSX } from "solid-js";
+import { For, Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import StateStrip from "./StateStrip";
 import TimeseriesChart from "./TimeseriesChart";
 import Tooltip from "./ui/Tooltip";
@@ -71,7 +72,7 @@ function TrendBox(p: { window: TrendWindow; label: string; readout: (t: number) 
   return (
     <div
       data-testid="trend-box"
-      tabIndex={0}
+      tabindex={0}
       role="img"
       aria-label={text() ? `${p.label}. ${text()}` : p.label}
       aria-keyshortcuts="ArrowLeft ArrowRight Home End Escape"

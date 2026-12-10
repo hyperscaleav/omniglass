@@ -1,31 +1,25 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/solid-query";
+import { cleanup, fireEvent, screen, waitFor, within, renderRoutes } from "../testing/render";
 import Components from "./Components";
 import { withTopBar } from "../lib/testheader";
-import { FLEET_VIEW_KEY, type FleetView } from "../lib/fleet";
-import { COMPONENTS_KEY, type Component } from "../lib/components";
-import { componentSystemsKey } from "../lib/members";
-import { REACHABILITY_KEY, type Reachability } from "../lib/reachability";
-import { componentAlarmsReadKey } from "../lib/alarms";
-import { effectivePropertiesKey } from "../lib/component_properties";
-import { effectiveMetricsKey } from "../lib/component_metrics";
-import { outpostKey, type Outpost } from "../lib/outposts";
-import { PRODUCTS_KEY } from "../lib/products";
-import { LOCATIONS_KEY } from "../lib/locations";
-import { LOCATION_TYPES_KEY } from "../lib/location_types";
-import { TAGS_KEY } from "../lib/tags";
-import { systemSlotsKey } from "../lib/system_slots";
-import { ME_KEY, type Me } from "../lib/auth";
-import { componentCommandsKey, type Command } from "../lib/commands";
-import { EVENTS_KEY } from "../lib/events";
-import { ENDPOINTS_KEY } from "../lib/endpoints";
-import { DRIVERS_KEY } from "../lib/drivers";
+import { type FleetView } from "../lib/fleet";
+import { type Component } from "../lib/components";
+import { type Reachability } from "../lib/reachability";
+import { type Outpost } from "../lib/outposts";
+import { type Me } from "../lib/auth";
+import { type Command } from "../lib/commands";
 import { uuidFor } from "../lib/testids";
-import { seedSeverityLevels } from "../lib/testseverity";
+import { SEEDED_LEVELS } from "../lib/testseverity";
+import { serve, type Table, type Req } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
+import { idleWatch } from "../testing/idle_watch";
 import { tipOf } from "../test-tip";
 import { pageHeader } from "../lib/handover";
+import { revalidated } from "../lib/read";
+import { ago as agoMs, freezeClock, FROZEN_NOW } from "../testing/clock";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 const acked: string[] = [];
 vi.mock("../lib/alarms", async (orig) => {
@@ -60,8 +54,9 @@ const bar: Component = {
   product: "kestrel-vroom",
 } as unknown as Component;
 
-const now = Date.now();
-const iso = (secondsAgo: number) => new Date(now - secondsAgo * 1000).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const iso = (secondsAgo: number) => agoMs(secondsAgo * 1000);
 
 const reach: Reachability = {
   component: "videobar-1",
@@ -76,71 +71,108 @@ const reach: Reachability = {
 
 const outposts: Outpost[] = [{ name: "edge-1", enrolled: true, last_heartbeat_at: iso(5), tags: {} } as Outpost];
 
-// The cache the last mount rendered from, so a test can land a poll on it.
-let leafClient: QueryClient | undefined;
+// The fake server the last mount rendered from, so a test can land a poll.
+let leafServer: ReturnType<typeof serve> | undefined;
 
-function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, memberships?: unknown[], component: Component = bar, meOverride: Me = me, alarms?: unknown[], seed?: { reach?: Reachability; outposts?: Outpost[]; commands?: Command[]; metrics?: unknown[]; view?: FleetView; alarmsHealth?: string }, components?: Component[]) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  leafClient = qc;
-  seedSeverityLevels(qc);
-  qc.setQueryData([...FLEET_VIEW_KEY], seed?.view ?? view);
-  qc.setQueryData([...COMPONENTS_KEY], components ?? [component]);
-  qc.setQueryData([...PRODUCTS_KEY], [{ id: uuidFor("cf-p"), name: "kestrel-vroom", label: "Kestrel VRoom", vendor: "kestrel", driver: "kestrel-http" }]);
-  for (const n of seed?.outposts ?? outposts) qc.setQueryData([...outpostKey(n.name)], n);
-  qc.setQueryData([...LOCATIONS_KEY], []);
-  qc.setQueryData([...LOCATION_TYPES_KEY], [{ id: uuidFor("cft-room"), name: "room", label: "Room", allowed_parent_types: [] }]);
-  qc.setQueryData([...systemSlotsKey(uuidFor("cf-s-a"))], [{ name: "conf-bar", label: "Conferencing Bar", assigned_to: ["videobar-1"] }]);
-  qc.setQueryData([...systemSlotsKey(uuidFor("cf-s-b"))], []);
-  qc.setQueryData([...TAGS_KEY], []);
-  qc.setQueryData([...ME_KEY], meOverride);
-  qc.setQueryData([...componentSystemsKey(uuidFor("cf-c-bar"))], memberships ?? [
-    { component: "videobar-1", system: "boardroom", primary: true, system_count: 2 },
-    { component: "videobar-1", system: "overflow", primary: false, system_count: 2 },
-  ]);
-  qc.setQueryData([...REACHABILITY_KEY(uuidFor("cf-c-bar"))], seed?.reach ?? reach);
-  qc.setQueryData([...componentAlarmsReadKey(uuidFor("cf-c-bar"))], { ...(seed?.alarmsHealth ? { health: seed.alarmsHealth } : {}), alarms: alarms ?? [
-    { id: "al-1", component: "videobar-1", component_id: uuidFor("cf-c-bar"), severity: "high", message: "No route to host", raised_at: iso(9600), active: true, acknowledged: false },
-    { id: "al-0", component: "videobar-1", component_id: uuidFor("cf-c-bar"), severity: "warning", message: "Cleared last week", raised_at: iso(600000), active: false, acknowledged: true },
-  ] });
-  qc.setQueryData([...effectivePropertiesKey(uuidFor("cf-c-bar"))], [
-    { property_type_name: "serial-number", label: "Serial Number", value: "SN-1183", is_set: true, from_contract: true },
-    { property_type_name: "firmware-version", value: "2.1.4", is_set: false, from_contract: true },
-    { property_type_name: "mac-address", value: null, is_set: false, from_contract: true },
-  ]);
-  qc.setQueryData([...effectiveMetricsKey(uuidFor("cf-c-bar"))], seed?.metrics ?? [
-    { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false },
-  ]);
-  qc.setQueryData([...componentCommandsKey(uuidFor("cf-c-bar"))], seed?.commands ?? []);
-  qc.setQueryData([...EVENTS_KEY(uuidFor("cf-c-bar"))], { component: "videobar-1", events: [] });
-  qc.setQueryData([...ENDPOINTS_KEY], []);
-  qc.setQueryData([...DRIVERS_KEY], []);
+type Seed = { reach?: Reachability; outposts?: Outpost[]; commands?: Command[]; metrics?: unknown[]; view?: FleetView; alarmsHealth?: string; routes?: Table };
+
+const Page = withTopBar(Components);
+
+async function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, memberships?: unknown[], component: Component = bar, meOverride: Me = me, alarms?: unknown[], seed?: Seed, components?: Component[]) {
+  const id = uuidFor("cf-c-bar");
+  const server = serve({
+    "/auth/me": meOverride,
+    "/severity-levels": { severity_levels: SEEDED_LEVELS },
+    "/views/fleet": seed?.view ?? view,
+    "/components": { components: components ?? [component] },
+    "/products": { products: [{ id: uuidFor("cf-p"), name: "kestrel-vroom", label: "Kestrel VRoom", vendor: "kestrel", driver: "kestrel-http" }] },
+    "/outposts/{name}": (r: Req) => (seed?.outposts ?? outposts).find((n) => n.name === r.params.name) ?? {},
+    "/locations": { locations: [] },
+    "/location-types": { location_types: [{ id: uuidFor("cft-room"), name: "room", label: "Room", allowed_parent_types: [] }] },
+    "/systems/{name}/slots": (r: Req) => ({ slots: r.params.name === uuidFor("cf-s-a") ? [{ name: "conf-bar", label: "Conferencing Bar", assigned_to: ["videobar-1"] }] : [] }),
+    "/tags": { tags: [] },
+    "/components/{name}/memberships": {
+      memberships: memberships ?? [
+        { component: "videobar-1", system: "boardroom", primary: true, system_count: 2 },
+        { component: "videobar-1", system: "overflow", primary: false, system_count: 2 },
+      ],
+    },
+    "/components/{name}/reachability": seed?.reach ?? reach,
+    "/components/{name}/alarms": {
+      ...(seed?.alarmsHealth ? { health: seed.alarmsHealth } : {}),
+      alarms: alarms ?? [
+        { id: "al-1", component: "videobar-1", component_id: id, severity: "high", message: "No route to host", raised_at: iso(9600), active: true, acknowledged: false },
+        { id: "al-0", component: "videobar-1", component_id: id, severity: "warning", message: "Cleared last week", raised_at: iso(600000), active: false, acknowledged: true },
+      ],
+    },
+    "/components/{name}/properties": {
+      properties: [
+        { property_type_name: "serial-number", label: "Serial Number", value: "SN-1183", is_set: true, from_contract: true },
+        { property_type_name: "firmware-version", value: "2.1.4", is_set: false, from_contract: true },
+        { property_type_name: "mac-address", value: null, is_set: false, from_contract: true },
+      ],
+    },
+    "/components/{name}/metrics": {
+      metrics: seed?.metrics ?? [
+        { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false },
+      ],
+    },
+    "/components/{name}/commands": { commands: seed?.commands ?? [] },
+    "/components/{name}/events": { component: "videobar-1", events: [] },
+    "/components/{name}/health": { health: "healthy", transitions: [] },
+    "/components/{name}/simulation": { component: "videobar-1", surfaces: [] },
+    "/endpoints": { endpoints: [] },
+    "/drivers": { drivers: [] },
+    "/outposts": { outposts: (seed?.outposts ?? outposts).map((n) => ({ ...n, effective_tags: {} })) },
+    "/transports": { transports: [] },
+    "/systems": { systems: [] },
+    "/auth/status": { setup_complete: true },
+    "/auth/me/notifications": { notifications: [], unread: 0 },
+    "/views:watch": idleWatch,
+    "POST /views:run": { results: [], cursor: "" },
+    "/property-types": { properties: [] },
+    "/metric-types": { metric_types: [] },
+    "/command-types": { command_types: [] },
+    "/event-rules": { event_rules: [] },
+    "/calc-rules": { calc_rules: [] },
+    "/dependency-proposals": { proposals: [] },
+    "/components/{name}:listTags": { tags: [] },
+    "/components/{name}/effective-tags": { tags: [] },
+    "/components/{name}/effective-variables": { variables: [] },
+    "/components/{name}/effective-secrets": { secrets: [] },
+    "/components/{name}/dependencies": { upstream: [], downstream: [] },
+    "/components/{name}/identity-bindings": { bindings: [] },
+    "/components/{name}/unbound-identities": { identities: [] },
+    "/components/{name}/instances": { keys: [] },
+    "/views/components/{name}/glance": { keys: [], properties: [], metrics: [], instances: [], members: [] },
+    "/views/components/{name}/event-rules": { event_rules: [], actions: [] },
+    "/views/components/{name}/calc-rules": { calc_rules: [], actions: [] },
+    ...seed?.routes,
+  });
+  leafServer = server;
   window.history.pushState({}, "", path);
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/components/:id" component={withTopBar(Components)} />
-        <Route path="/explore" component={() => <div data-testid="fleet-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = renderRoutes([
+    { path: "/components/:id", component: () => <SignedIn><Page /></SignedIn> },
+    { path: "/explore", component: () => <div data-testid="fleet-page" /> },
+  ], { base: "/web" });
+  await server.settle();
+  return Object.assign(r, { server });
 }
 
 afterEach(cleanup);
 
-const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-
 describe("the component leaf", () => {
   // The Timeline view (#2425, #3096): the overlay alone, under the page's one
   // time range.
-  it("offers a Timeline view with the time range and the overlay", () => {
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=timeline`);
+  it("offers a Timeline view with the time range and the overlay", async () => {
+    await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=timeline`);
     expect(screen.getByRole("tab", { name: "Timeline" })).toBeTruthy();
     expect(screen.getByTestId("timeline-overlay")).toBeTruthy();
     expect(screen.getByTestId("time-range-trigger")).toBeTruthy();
   });
 
   it("links Explore back to this component's row in the outline, first crumb of line 2", async () => {
-    mount();
+    await mount();
     const trail = screen.getByTestId("breadcrumb");
     expect(within(trail).getByRole("link", { name: "Explore" })).toBeTruthy();
     expect(within(trail).getAllByRole("link").filter((a) => !a.closest('[data-testid="lead-system"]'))[0].textContent).toBe("Explore");
@@ -151,8 +183,8 @@ describe("the component leaf", () => {
 
   // The two-line header (#2575): line 1 is the kind's list, the label as the one
   // h1 and the primary system; line 2 is the location path, as links.
-  it("line 1 reads Components / label (system), line 2 the location path, one h1, no body breadcrumb", () => {
-    mount();
+  it("line 1 reads Components / label (system), line 2 the location path, one h1, no body breadcrumb", async () => {
+    await mount();
     const bar = document.querySelector("header")!;
     const line1 = within(bar).getByTestId("header-line-1");
     expect(within(line1).getByRole("link", { name: "Components" })).toBeTruthy();
@@ -170,8 +202,8 @@ describe("the component leaf", () => {
     expect(document.querySelector("section")!.querySelector('[data-testid="breadcrumb"]')).toBeNull();
   });
 
-  it("says what it is: product (label with its handle), vendor, driver, once each", () => {
-    mount();
+  it("says what it is: product (label with its handle), vendor, driver, once each", async () => {
+    await mount();
     const card = screen.getByTestId("leaf-identity");
     expect(within(card).getByText("kestrel-vroom")).toBeTruthy();
     expect(within(card).getByText("kestrel")).toBeTruthy();
@@ -182,16 +214,16 @@ describe("the component leaf", () => {
   // Each fact once (#872 audit): in the room its one system makes, the location
   // and the system are one thing, already named by "Systems it serves" (and
   // the path), so no location card says it again.
-  it("shows no location card where its location is the room of a system it serves", () => {
-    mount();
+  it("shows no location card where its location is the room of a system it serves", async () => {
+    await mount();
     expect(screen.queryByTestId("location-card")).toBeNull();
     expect(within(screen.getByTestId("leaf-memberships")).getByText("Boardroom System")).toBeTruthy();
   });
 
   // A system is its name and its address (#2757): "Boardroom System" at the
   // room "Boardroom A" reads as the two, the address beside the name.
-  it("lists each system it serves by name with its address beside it", () => {
-    mount();
+  it("lists each system it serves by name with its address beside it", async () => {
+    await mount();
     const row = within(screen.getByTestId("leaf-memberships")).getByText("Boardroom System", { selector: "[data-system-label]" }).closest("[data-testid=system-name]") as HTMLElement;
     expect(within(row).getByText("Boardroom A", { selector: "[data-system-address]" })).toBeTruthy();
     // An unplaced system has no address to add.
@@ -199,27 +231,27 @@ describe("the component leaf", () => {
     expect(overflow.querySelector("[data-system-address]")).toBeNull();
   });
 
-  it("shows a location card, marked as its own, where it sits apart from the systems it serves", () => {
-    mount(undefined, undefined, { ...bar, location: "hq", location_id: uuidFor("cf-hq") } as unknown as Component);
+  it("shows a location card, marked as its own, where it sits apart from the systems it serves", async () => {
+    await mount(undefined, undefined, { ...bar, location: "hq", location_id: uuidFor("cf-hq") } as unknown as Component);
     const card = screen.getByTestId("location-card");
     expect(within(card).getByText("Headquarters")).toBeTruthy();
     expect(within(card).getByTestId("location-provenance").textContent).toBe("set here");
   });
 
-  it("names its product once, under what it is, not in the header too", () => {
-    mount();
+  it("names its product once, under what it is, not in the header too", async () => {
+    await mount();
     expect(within(screen.getByTestId("leaf-header")).queryByText("Kestrel VRoom")).toBeNull();
     expect(within(screen.getByTestId("leaf-identity")).getByText("Kestrel VRoom")).toBeTruthy();
   });
 
-  it("carries no counts line counting itself (#872)", () => {
-    mount();
+  it("carries no counts line counting itself (#872)", async () => {
+    await mount();
     expect(screen.queryByTestId("counts-line")).toBeNull();
     expect(screen.queryByTestId("fleet-summary")).toBeNull();
   });
 
   it("names the slot it fills in each system it serves, the primary marked, in no inline prose", async () => {
-    mount();
+    await mount();
     const card = screen.getByTestId("leaf-memberships");
     expect(within(card).getByText("Boardroom System")).toBeTruthy();
     expect(within(card).getByText("Overflow")).toBeTruthy();
@@ -228,8 +260,8 @@ describe("the component leaf", () => {
     expect(within(card).queryByText(/Location follows/)).toBeNull();
   });
 
-  it("distinguishes a stale sample under a healthy outpost from an offline outpost", () => {
-    mount();
+  it("distinguishes a stale sample under a healthy outpost from an offline outpost", async () => {
+    await mount();
     const chip = screen.getByTestId("collection-ssh");
     expect(chip.textContent).toContain("check the component or the path");
     // A component that answers badly is a component fact, in the product's
@@ -237,13 +269,13 @@ describe("the component leaf", () => {
     expect(screen.getByTestId("leaf-collection").textContent).not.toMatch(/device/);
   });
 
-  it("a component filling no slot renders without error", () => {
-    mount(`/web/components/${uuidFor("cf-c-bar")}`, []);
+  it("a component filling no slot renders without error", async () => {
+    await mount(`/web/components/${uuidFor("cf-c-bar")}`, []);
     expect(screen.getByText(/Not in any system yet/)).toBeTruthy();
     expect(screen.getByTestId("leaf-collection")).toBeTruthy();
   });
 
-  it("a name-shaped address with two components named mic-1 shows ambiguous message instead of redirecting", () => {
+  it("a name-shaped address with two components named mic-1 shows ambiguous message instead of redirecting", async () => {
     const mic1_a: Component = {
       id: uuidFor("cf-c-mic1-a"),
       name: "mic-1",
@@ -260,18 +292,18 @@ describe("the component leaf", () => {
       location_id: uuidFor("cf-room"),
       product: "kestrel-vroom",
     } as unknown as Component;
-    mount(`/web/components/mic-1`, undefined, mic1_a, me, undefined, undefined, [mic1_a, mic1_b]);
+    await mount(`/web/components/mic-1`, undefined, mic1_a, me, undefined, undefined, [mic1_a, mic1_b]);
     expect(screen.getByText(/More than one component/i)).toBeTruthy();
   });
 
   // The ambiguous face lists the candidates (#2858): each by label, with the
   // location it sits at in that location's label, linking to its own id.
-  it("lists each candidate of an ambiguous name, linked to its own page, with its location", () => {
+  it("lists each candidate of an ambiguous name, linked to its own page, with its location", async () => {
     const mic = (key: string, label: string): Component =>
       ({ id: uuidFor(key), name: "mic-1", label, location: "boardroom-a", location_id: uuidFor("cf-room"), product: "kestrel-vroom" }) as unknown as Component;
     const a = mic("cf-c-mic1-a", "Mic 1 A");
     const b = mic("cf-c-mic1-b", "Mic 1 B");
-    mount(`/web/components/mic-1`, undefined, a, me, undefined, undefined, [a, b]);
+    await mount(`/web/components/mic-1`, undefined, a, me, undefined, undefined, [a, b]);
     const list = screen.getByTestId("ambiguous-candidates");
     const links = within(list).getAllByRole("link");
     expect(links.map((l) => l.textContent)).toEqual(["Mic 1 A", "Mic 1 B"]);
@@ -289,7 +321,7 @@ describe("the component leaf", () => {
       location_id: uuidFor("cf-room"),
       product: "kestrel-vroom",
     } as unknown as Component;
-    mount(`/web/components/mic-1`, undefined, mic1, me, undefined, undefined, [mic1]);
+    await mount(`/web/components/mic-1`, undefined, mic1, me, undefined, undefined, [mic1]);
     await waitFor(() => {
       expect(window.location.pathname).toBe(`/web/components/${uuidFor("cf-c-mic1")}`);
     });
@@ -308,29 +340,29 @@ describe("a device nothing has collected from (#1454)", () => {
   } as unknown as Reachability;
   const mountNever = () => mount(undefined, [], bar, me, [], { reach: neverProbed, outposts: [], view: looseView, alarmsHealth: "unknown" });
 
-  it("wears an unknown badge, not healthy, as the outline does", () => {
-    mountNever();
+  it("wears an unknown badge, not healthy, as the outline does", async () => {
+    await mountNever();
     const header = screen.getByTestId("leaf-header");
     expect(within(header).getByText("unknown")).toBeTruthy();
     expect(within(header).queryByText("healthy")).toBeNull();
   });
 
-  it("says no outpost collects it, never that an outpost is offline", () => {
-    mountNever();
+  it("says no outpost collects it, never that an outpost is offline", async () => {
+    await mountNever();
     const chip = screen.getByTestId("collection-icmp");
     expect(chip.textContent).toBe("no outpost collecting it");
     expect(screen.queryByText("outpost offline")).toBeNull();
   });
 
-  it("shows no reachability rung without a stored health", () => {
-    mountNever();
+  it("shows no reachability rung without a stored health", async () => {
+    await mountNever();
     const card = screen.getByTestId("leaf-collection");
     expect(within(card).queryByText("reachable")).toBeNull();
     expect(within(card).queryAllByTestId("ladder-rung")).toHaveLength(0);
   });
 
-  it("shows the rung once a probe has answered", () => {
-    mount(undefined, [], bar, me, [], {
+  it("shows the rung once a probe has answered", async () => {
+    await mount(undefined, [], bar, me, [], {
       reach: { ...neverProbed, endpoints: [{ endpoint: "icmp", transport: "icmp", reachability: { value: "up", ts: iso(5) }, last_seen: iso(5), layers: [{ layer: "ping", check: "icmp-reachable", value: "up", ts: iso(5) }], history: [] }] } as unknown as Reachability,
       outposts: [], view: looseView, alarmsHealth: "healthy",
     });
@@ -339,15 +371,15 @@ describe("a device nothing has collected from (#1454)", () => {
 });
 
 describe("the leaf's dispatch facts (#786)", () => {
-  it("the header wears the component's health and since-when from the worst active alarm", () => {
-    mount();
+  it("the header wears the component's health and since-when from the worst active alarm", async () => {
+    await mount();
     const header = screen.getByTestId("leaf-header");
     expect(within(header).getByText("outage")).toBeTruthy();
     expect(within(header).getByText(/since/)).toBeTruthy();
   });
 
-  it("renders the active alarms with severity, message and ack state, and never the cleared history", () => {
-    mount();
+  it("renders the active alarms with severity, message and ack state, and never the cleared history", async () => {
+    await mount();
     const card = screen.getByTestId("leaf-alarms");
     expect(within(card).getByText("No route to host")).toBeTruthy();
     expect(within(card).getByText(/unacknowledged/)).toBeTruthy();
@@ -362,8 +394,8 @@ describe("the leaf's dispatch facts (#786)", () => {
     ["high", "High", true],
     ["disaster", "Disaster", true],
     ["average", "Average", false],
-  ])("tones the Why strip by the outage flag of %s", (severity, label, outage) => {
-    mount(undefined, undefined, undefined, undefined, [
+  ])("tones the Why strip by the outage flag of %s", async (severity, label, outage) => {
+    await mount(undefined, undefined, undefined, undefined, [
       { id: "al-x", component: "videobar-1", component_id: uuidFor("cf-c-bar"), severity, message: "Something", raised_at: iso(60), active: true, acknowledged: false },
     ]);
     const card = screen.getByTestId("leaf-alarms");
@@ -372,8 +404,8 @@ describe("the leaf's dispatch facts (#786)", () => {
     expect(within(card).getByText(label)).toBeTruthy();
   });
 
-  it("the identity panel carries the resolved properties: serial and firmware beside product, vendor, driver", () => {
-    mount();
+  it("the identity panel carries the resolved properties: serial and firmware beside product, vendor, driver", async () => {
+    await mount();
     const card = screen.getByTestId("leaf-identity");
     expect(within(card).getByText("SN-1183")).toBeTruthy();
     expect(within(card).getByText("2.1.4")).toBeTruthy();
@@ -383,7 +415,7 @@ describe("the leaf's dispatch facts (#786)", () => {
 
   // #3093: the values Vitals listed are on the Telemetry tab, one row each.
   it("lists the effective metrics that carry a value on Telemetry", async () => {
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`);
+    await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`);
     const row = await screen.findByTestId("key-row-icmp-rtt-avg");
     expect(within(row).getByText("RTT avg")).toBeTruthy();
     expect(within(row).getByTestId("value").textContent).toBe("6.1");
@@ -394,7 +426,7 @@ describe("the leaf's dispatch facts (#786)", () => {
   // the metrics on its own axis over the page's range (the address's ?range),
   // with no grid of cards below it; Overview charts nothing.
   it("draws no metrics grid under the Timeline overlay, and the picker moves the page's range", async () => {
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=timeline&range=1h`);
+    await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=timeline&range=1h`);
     expect(await screen.findByTestId("timeline-overlay")).toBeTruthy();
     expect(screen.queryByTestId("metrics-grid")).toBeNull();
     fireEvent.click(screen.getByTestId("time-range-trigger"));
@@ -404,7 +436,7 @@ describe("the leaf's dispatch facts (#786)", () => {
   });
 
   it("charts nothing on Overview", async () => {
-    mount();
+    await mount();
     await screen.findByTestId("leaf-identity");
     expect(screen.queryByTestId("metrics-grid")).toBeNull();
   });
@@ -413,7 +445,7 @@ describe("the leaf's dispatch facts (#786)", () => {
   // form reading that metric on this component.
   it("a Telemetry row's Alarm on this opens a new rule reading that metric on this component", async () => {
     const admin: Me = { ...me, fleet_permissions: [">"], grants: [{ role: "owner", scope_kind: "all" }] };
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, undefined, admin, undefined, {
+    await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, undefined, admin, undefined, {
       metrics: [{ metric_type_name: "uptime", label: "Uptime", data_type: "float", unit: "s", value: 306, is_sampled: true, from_contract: false, required: false }],
     });
     fireEvent.keyDown(within(await screen.findByTestId("key-row-uptime")).getByTestId("row-menu"), { key: "Enter" });
@@ -427,7 +459,7 @@ describe("the leaf's dispatch facts (#786)", () => {
   // style, and a float is rounded to a sane precision with the raw value one
   // hover or focus away.
   it("a Telemetry value carries its unit, rounded, with the raw value in its tooltip", async () => {
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, undefined, undefined, undefined, {
+    await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, undefined, undefined, undefined, {
       metrics: [
         { metric_type_name: "uptime", label: "Uptime", data_type: "float", unit: "s", value: 306, is_sampled: true, from_contract: false, required: false },
         { metric_type_name: "poll-duration", label: "Poll Duration", data_type: "float", unit: "ms", value: 0.1527895, is_sampled: true, from_contract: false, required: false },
@@ -448,7 +480,7 @@ describe("the leaf's dispatch facts (#786)", () => {
   // #3089: a ratio reads as a percent, as the metrics grid card does, with
   // the raw value in its tooltip.
   it("a ratio reads as a percent on Telemetry", async () => {
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, undefined, undefined, undefined, {
+    await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, undefined, undefined, undefined, {
       metrics: [{ metric_type_name: "packet-loss-ratio", label: "Packet Loss", data_type: "float", unit: "ratio", value: 0.04, is_sampled: true, from_contract: false, required: false }],
     });
     const row = await screen.findByTestId("key-row-packet-loss-ratio");
@@ -461,7 +493,7 @@ describe("the leaf's dispatch facts (#786)", () => {
   // #1379's alignment, in a table now: every value sits in the one Value
   // column, whatever its row's name, kind or unit.
   it("every Telemetry value sits in the one Value column", async () => {
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`);
+    await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`);
     await screen.findByTestId("key-row-icmp-rtt-avg");
     const col = [...screen.getAllByRole("columnheader")].findIndex((h) => h.textContent === "Value");
     for (const row of screen.getAllByTestId(/^key-row-/)) {
@@ -472,8 +504,8 @@ describe("the leaf's dispatch facts (#786)", () => {
 
   // The same rows in the identity card: a monospace driver or model number
   // beside the card's text label (#1379's review).
-  it("an identity value shares its label's baseline", () => {
-    mount();
+  it("an identity value shares its label's baseline", async () => {
+    await mount();
     const list = screen.getByTestId("leaf-identity").querySelector("dl");
     expect(list?.classList.contains("items-baseline")).toBe(true);
   });
@@ -491,7 +523,7 @@ describe("the leaf's dispatch facts (#786)", () => {
   ];
 
   it("a metric two endpoints collect lists each endpoint's latest", async () => {
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, bar, me, undefined, { metrics: spreadMetrics(4.8) });
+    await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, bar, me, undefined, { metrics: spreadMetrics(4.8) });
     const row = await screen.findByTestId("key-row-tcp-connect-time");
     expect(within(row).getByTestId("instance-tag").textContent).toBe("2 endpoints");
     expect(within(row).getAllByTestId(/^chip-face-/).map((c) => c.textContent)).toEqual(["http2.2", "tcp4.8"]);
@@ -502,24 +534,26 @@ describe("the leaf's dispatch facts (#786)", () => {
   });
 
   it("the open endpoint list survives a poll that brings new values", async () => {
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, bar, me, undefined, { metrics: spreadMetrics(4.8) });
+    await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, bar, me, undefined, { metrics: spreadMetrics(4.8) });
     const row = await screen.findByTestId("key-row-tcp-connect-time");
     fireEvent.click(within(row).getByRole("button", { name: /^Expand TCP Connect Time/ }));
-    leafClient!.setQueryData([...effectiveMetricsKey(uuidFor("cf-c-bar"))], spreadMetrics(5.1));
+    leafServer!.set("/components/{name}/metrics", { metrics: spreadMetrics(5.1) });
+    await revalidated();
+    await leafServer!.settle();
     await waitFor(() => expect(within(screen.getByTestId("sub-row-tcp-connect-time-tcp")).getByTestId("value").textContent).toBe("5.1"));
     expect(screen.getByTestId("key-row-tcp-connect-time")).toBe(row);
     expect(within(row).getByTestId("key-expand").getAttribute("aria-expanded")).toBe("true");
   });
 
   it("the chips' popover names each endpoint and its value", async () => {
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, bar, me, undefined, { metrics: spreadMetrics(4.8) });
+    await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, bar, me, undefined, { metrics: spreadMetrics(4.8) });
     fireEvent.click(within(await screen.findByTestId("key-row-tcp-connect-time")).getByTestId("chip-strip"));
     const pop = await screen.findByTestId("chip-popover");
     expect(within(pop).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["TCP Connect Time, Endpoint http: 2.2", "TCP Connect Time, Endpoint tcp: 4.8"]);
   });
 
-  it("the collection card shows each endpoint's ladder, bottom up", () => {
-    mount();
+  it("the collection card shows each endpoint's ladder, bottom up", async () => {
+    await mount();
     const card = screen.getByTestId("leaf-collection");
     const rungs = within(card).getAllByTestId("ladder-rung").map((r) => `${r.dataset.rung}:${r.dataset.status}`);
     expect(rungs).toEqual(["reachable:pass", "responsive:pass"]);
@@ -537,8 +571,8 @@ describe("the leaf's dispatch facts (#786)", () => {
     }],
   } as unknown as Reachability;
 
-  it("the collection card reads a rejected session, its reason, and Retry", () => {
-    mount(undefined, undefined, bar, me, undefined, { reach: rejectedReach });
+  it("the collection card reads a rejected session, its reason, and Retry", async () => {
+    await mount(undefined, undefined, bar, me, undefined, { reach: rejectedReach });
     const card = screen.getByTestId("leaf-collection");
     expect(within(card).getByTestId("session-pill").dataset.state).toBe("rejected");
     expect(within(card).getByTestId("session-reason").textContent).toBe("auth: auth rejected");
@@ -558,8 +592,8 @@ describe("the leaf's dispatch facts (#786)", () => {
     }],
   } as unknown as Reachability;
 
-  it("the collection card reads a probe's refusal with no held session, its reason, and Retry", () => {
-    mount(undefined, undefined, bar, me, undefined, { reach: probeGatedReach });
+  it("the collection card reads a probe's refusal with no held session, its reason, and Retry", async () => {
+    await mount(undefined, undefined, bar, me, undefined, { reach: probeGatedReach });
     const card = screen.getByTestId("leaf-collection");
     expect(within(card).queryByTestId("session-pill")).toBeNull();
     expect(within(card).getByTestId("session-reason").textContent).toBe("auth: the agent answered authorizationError for the community");
@@ -572,19 +606,20 @@ describe("the leaf's dispatch facts (#786)", () => {
   // seen moves): rows are kept by endpoint id, so a rung's open tooltip is
   // not torn out from under the pointer by the next poll.
   it("keeps a collection row's elements across a poll that hands back fresh objects", async () => {
-    const { container } = mount(undefined, undefined, bar, me, undefined, { reach: rejectedReach });
+    const { container } = await mount(undefined, undefined, bar, me, undefined, { reach: rejectedReach });
     const card = screen.getByTestId("leaf-collection");
     const rung = within(card).getAllByTestId("ladder-rung")[0];
-    const qcReach = { ...rejectedReach, endpoints: rejectedReach.endpoints.map((e) => ({ ...e, last_seen: new Date(Date.now() + 5_000).toISOString() })) };
-    // Re-seed through the same cache the view reads, as its poll would.
-    leafClient!.setQueryData([...REACHABILITY_KEY(uuidFor("cf-c-bar"))], qcReach);
-    await new Promise((r) => setTimeout(r, 20));
+    const qcReach = { ...rejectedReach, endpoints: rejectedReach.endpoints.map((e) => ({ ...e, last_seen: agoMs(-5_000) })) };
+    // The server answers the next poll with fresh objects.
+    leafServer!.set("/components/{name}/reachability", qcReach);
+    await revalidated();
+    await leafServer!.settle();
     expect(container.contains(rung)).toBe(true);
   });
 
-  it("a viewer reads the rejected session with Retry greyed and its reason", () => {
+  it("a viewer reads the rejected session with Retry greyed and its reason", async () => {
     const viewerMe = { user: { id: "vw", kind: "person" }, permissions: ["*:read"], grants: [] } as unknown as Me;
-    mount(undefined, undefined, bar, viewerMe, undefined, { reach: rejectedReach });
+    await mount(undefined, undefined, bar, viewerMe, undefined, { reach: rejectedReach });
     const card = screen.getByTestId("leaf-collection");
     expect((within(card).getByRole("button", { name: /retry/i }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(card).getByLabelText(/needs the endpoint:retry permission/i)).toBeTruthy();
@@ -598,7 +633,7 @@ describe("the leaf's dispatch facts (#786)", () => {
 // contract this slice reproduces.
 describe("the component configure tab (#800)", () => {
   it("offers Configure with identity, the fixed product, and tags", async () => {
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=configure`);
+    await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=configure`);
     const face = await screen.findByTestId("configure-face");
     expect(within(face).getByText("Identity")).toBeTruthy();
     expect(within(face).getByText("Classification")).toBeTruthy();
@@ -614,7 +649,7 @@ describe("the component configure tab (#800)", () => {
 // affordances wiring the interface blades onto the leaf's own stack.
 describe("endpoints live on the leaf configure (#800)", () => {
   it("offers Add endpoint and opens the create blade on this stack", async () => {
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=configure`);
+    await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=configure`);
     const face = await screen.findByTestId("configure-face");
     const add = await within(face).findByRole("button", { name: /add endpoint/i });
     fireEvent.click(add);
@@ -634,30 +669,22 @@ describe("the miss face (#800)", () => {
       reason: "the reply carried 42, the intended value", reply: '{"type":"result","value":42}', settle_window_seconds: 15,
       deadline: iso(0), issued_at: iso(15), settled_at: iso(14), issuer: "root", issuer_id: "u-root",
     }) as unknown as Command;
-  const stubCommands = (cmds: Command[]) =>
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = new URL((input instanceof Request ? input : new Request(String(input))).url);
-      return json(url.pathname.endsWith("/commands") ? { commands: cmds } : url.pathname.endsWith("/health") ? { health: "healthy", transitions: [] } : {});
-    });
-
   it("carries its commands on the Timeline, opening the one an Activity address asks for", async () => {
-    stubCommands([settled()]);
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=activity&command=12`, undefined, bar, me);
+    await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=activity&command=12`, undefined, bar, me, undefined, { commands: [settled()] });
     const item = await screen.findByTestId("command-12");
     await waitFor(() => expect(within(item).getByTestId("command-reply").textContent).toBe('{"type":"result","value":42}'));
     expect(within(screen.getByTestId("timeline-tab")).getByTestId("timeline-overlay")).toBeTruthy();
   });
 
   it("reads no commands for a caller who may not read them, and the lane says why", async () => {
-    const spy = stubCommands([settled()]);
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=activity`, undefined, bar, { ...me, permissions: ["component:read", "event:read", "location:read", "system:read", "product:read"] });
+    const { server } = await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=activity`, undefined, bar, { ...me, permissions: ["component:read", "event:read", "location:read", "system:read", "product:read"] }, undefined, { commands: [settled()] });
     expect((await screen.findByTestId("timeline-commands-row")).textContent).toContain("needs command:read");
-    expect(spy.mock.calls.some((c) => new URL((c[0] as Request).url).pathname.endsWith("/commands"))).toBe(false);
+    expect(server.calls.some((c) => c.path.endsWith("/commands"))).toBe(false);
     expect(screen.queryByRole("button", { name: "Issue a command" })).toBeNull();
   });
 
   it("an address matching no component renders the explicit miss, not a silent fallback", async () => {
-    mount("/web/components/no-such-widget");
+    await mount("/web/components/no-such-widget");
     expect(await screen.findByText(/No component answers this address/)).toBeTruthy();
     expect(screen.queryByText("Reachability")).toBeNull();
   });
@@ -673,7 +700,7 @@ describe("acknowledging from Why (#872)", () => {
 
   it("offers Acknowledge on an unacknowledged alarm to a caller holding only the acknowledge permission", async () => {
     acked.length = 0;
-    mount(undefined, undefined, bar, ackOnly);
+    await mount(undefined, undefined, bar, ackOnly);
     const why = screen.getByTestId("leaf-alarms");
     fireEvent.click(within(why).getByRole("button", { name: "Acknowledge" }));
     await waitFor(() => expect(acked).toEqual([`${uuidFor("cf-c-bar")}:al-1`]));
@@ -681,8 +708,8 @@ describe("acknowledging from Why (#872)", () => {
 
   // A zero-basis message never wraps onto its own line, so a long word
   // overflowed into the "by rule" label beside it. It needs a real basis.
-  it("gives the Why message a flex basis so it wraps instead of overflowing its neighbours", () => {
-    mount(undefined, undefined, bar, ackOnly);
+  it("gives the Why message a flex basis so it wraps instead of overflowing its neighbours", async () => {
+    await mount(undefined, undefined, bar, ackOnly);
     const msg = screen.getByTestId("leaf-alarms").querySelector("[data-testid=alarm-message]") as HTMLElement;
     expect(msg.className).toContain("basis-48");
     expect(msg.className).toContain("break-words");
@@ -690,9 +717,9 @@ describe("acknowledging from Why (#872)", () => {
 
   // #2115: Acknowledge, Snooze and the timeline toggle are one non-wrapping
   // group on one center line, not three flex items on a baseline row.
-  it("renders Acknowledge, Snooze and the timeline toggle in one center-aligned group", () => {
+  it("renders Acknowledge, Snooze and the timeline toggle in one center-aligned group", async () => {
     const withSnooze: Me = { ...ackOnly, permissions: [...ackOnly.permissions, "alarm:snooze"] };
-    mount(undefined, undefined, bar, withSnooze);
+    await mount(undefined, undefined, bar, withSnooze);
     const groups = screen.getByTestId("leaf-alarms").querySelectorAll("[data-alarm-actions]");
     expect(groups).toHaveLength(1);
     const group = groups[0] as HTMLElement;
@@ -705,9 +732,9 @@ describe("acknowledging from Why (#872)", () => {
     expect(screen.getByTestId("leaf-alarms").querySelectorAll("button.btn-xs")).toHaveLength(group.querySelectorAll("button.btn-xs").length);
   });
 
-  it("offers nothing to a caller without the acknowledge permission", () => {
+  it("offers nothing to a caller without the acknowledge permission", async () => {
     const readOnly: Me = { ...ackOnly, permissions: ["component:read", "system:read", "location:read"] };
-    mount(undefined, undefined, bar, readOnly);
+    await mount(undefined, undefined, bar, readOnly);
     expect(within(screen.getByTestId("leaf-alarms")).queryByRole("button", { name: "Acknowledge" })).toBeNull();
   });
 });
@@ -721,17 +748,17 @@ describe("snoozing from Why (#1404)", () => {
     { id: "al-2", component: "videobar-1", component_id: uuidFor("cf-c-bar"), severity: "high", message: "Touch input lost", raised_at: iso(600), active: true, acknowledged: false },
   ];
 
-  it("names each alarm's Snooze button for the alarm, so two are never both plainly Snooze", () => {
-    mount(undefined, undefined, bar, me, twoAlarms);
+  it("names each alarm's Snooze button for the alarm, so two are never both plainly Snooze", async () => {
+    await mount(undefined, undefined, bar, me, twoAlarms);
     const why = screen.getByTestId("leaf-alarms");
     const names = within(why).getAllByRole("button", { name: /^Snooze/ }).map((b) => b.getAttribute("aria-label")).sort();
     expect(names).toEqual(["Snooze No route to host", "Snooze Touch input lost"]);
     expect(within(why).getByRole("button", { name: "Snooze Touch input lost" })).toBeTruthy();
   });
 
-  it("names a snoozed alarm's Unsnooze button for the alarm too", () => {
-    const snoozed = twoAlarms.map((a, i) => (i === 1 ? { ...a, snoozed_until: new Date(now + 3600_000).toISOString() } : a));
-    mount(undefined, undefined, bar, me, snoozed);
+  it("names a snoozed alarm's Unsnooze button for the alarm too", async () => {
+    const snoozed = twoAlarms.map((a, i) => (i === 1 ? { ...a, snoozed_until: agoMs(-3600_000) } : a));
+    await mount(undefined, undefined, bar, me, snoozed);
     const why = screen.getByTestId("leaf-alarms");
     expect(within(why).getByRole("button", { name: "Unsnooze Touch input lost" })).toBeTruthy();
     expect(within(why).getByRole("button", { name: "Snooze No route to host" })).toBeTruthy();
@@ -749,41 +776,42 @@ describe("the component leaf refreshes (#934)", () => {
 
 
   it("polls its reachability, properties, vitals, alarms and health, one request per read", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
-    const gets: string[] = [];
-    const later = new Date().toISOString();
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = (input as Request).url;
-      gets.push(new URL(url).pathname);
-      if (url.includes("/reachability")) {
-        return json({ component: "videobar-1", endpoints: [{ endpoint: "ssh", transport: "ssh", outpost: "edge-1", reachability: { value: "up", ts: iso(600) }, last_seen: later, layers: [], history: [] }] });
-      }
-      if (url.includes("/metrics")) {
-        return json({ metrics: [{ metric_type_name: "uptime", label: "Uptime", data_type: "float", value: 77, is_sampled: true, from_contract: false, required: false }] });
-      }
-      if (url.includes("/alarms")) {
-        return json({ health: "degraded", alarms: [{ id: "al-2", component: "videobar-1", component_id: uuidFor("cf-c-bar"), severity: "warning", message: "Reachability lost", raised_at: later, active: true, acknowledged: false }] });
-      }
-      if (url.endsWith("/properties")) {
-        return json({
-          properties: [
-            { property_type_name: "firmware-version", value: "2.2.0", is_set: false, from_contract: true },
-            // Only observed (a polled input): no value, its reading in the reconciliation, as the lab's displays read.
-            { property_type_name: "video-input", label: "Video Input", data_type: "string", required: false, is_set: false, from_contract: false, reconciliation: { want: null, told: "hdmi1", is: "hdmi1", is_instance: "snmp", drift: false } },
-          ],
-        });
-      }
-      if (url.endsWith("/views/fleet")) return json(view);
-      if (url.endsWith("/outposts")) return json({ outposts: [{ name: "edge-1", enrolled: true, last_heartbeat_at: later }] });
-      if (url.endsWith("/outposts/edge-1")) return json({ name: "edge-1", enrolled: true, last_heartbeat_at: later });
-      return json({ simulated: false });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(FROZEN_NOW);
+    const later = agoMs(0);
+    let polled = false;
+    const { server } = await mount(undefined, undefined, undefined, undefined, undefined, {
+      routes: {
+        "/components/{name}/reachability": () =>
+          polled
+            ? { component: "videobar-1", endpoints: [{ endpoint: "ssh", transport: "ssh", outpost: "edge-1", reachability: { value: "up", ts: iso(600) }, last_seen: later, layers: [], history: [] }] }
+            : reach,
+        "/components/{name}/metrics": () =>
+          polled ? { metrics: [{ metric_type_name: "uptime", label: "Uptime", data_type: "float", value: 77, is_sampled: true, from_contract: false, required: false }] } : { metrics: [{ metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false }] },
+        "/components/{name}/alarms": () =>
+          polled
+            ? { health: "degraded", alarms: [{ id: "al-2", component: "videobar-1", component_id: uuidFor("cf-c-bar"), severity: "warning", message: "Reachability lost", raised_at: later, active: true, acknowledged: false }] }
+            : { alarms: [{ id: "al-1", component: "videobar-1", component_id: uuidFor("cf-c-bar"), severity: "high", message: "No route to host", raised_at: iso(9600), active: true, acknowledged: false }] },
+        "/components/{name}/properties": () => ({
+          properties: polled
+            ? [
+                { property_type_name: "firmware-version", value: "2.2.0", is_set: false, from_contract: true },
+                // Only observed (a polled input): no value, its reading in the reconciliation, as the lab's displays read.
+                { property_type_name: "video-input", label: "Video Input", data_type: "string", required: false, is_set: false, from_contract: false, reconciliation: { want: null, told: "hdmi1", is: "hdmi1", is_instance: "snmp", drift: false } },
+              ]
+            : [{ property_type_name: "firmware-version", value: "2.1.4", is_set: false, from_contract: true }],
+        }),
+        "/outposts/{name}": { name: "edge-1", enrolled: true, last_heartbeat_at: later },
+      },
     });
-    mount();
+    const atMount = server.calls.length;
     // Before the poll: the stale sample, no Uptime, the old alarm.
     expect(screen.getByTestId("collection-ssh").textContent).toContain("check the component or the path");
     expect(screen.getByTestId("leaf-identity").textContent).toContain("2.1.4");
 
+    polled = true;
     await vi.advanceTimersByTimeAsync(10_000);
+    await server.settle();
 
     // A property the device moved (firmware here, an input after Set input)
     // lands without a reload.
@@ -797,6 +825,7 @@ describe("the component leaf refreshes (#934)", () => {
     expect(screen.getByTestId("leaf-alarms").textContent).toContain("Reachability lost");
     // The health is the component's own, off its alarms read.
     expect(screen.getByTestId("leaf-header").textContent).toContain("degraded");
+    const gets = server.calls.slice(atMount).filter((c) => c.method === "GET").map((c) => c.path);
     const count = (p: string) => gets.filter((g) => g.endsWith(p)).length;
     // Each read polled, as one request, not one per endpoint or per series.
     for (const p of ["/reachability", "/properties", "/metrics", "/alarms", "/outposts/edge-1"]) {
@@ -808,7 +837,7 @@ describe("the component leaf refreshes (#934)", () => {
     expect(count("/outposts")).toBe(0);
     // The polled metric lands on Telemetry, which reads the same cache.
     fireEvent.click(screen.getByRole("tab", { name: "Telemetry" }));
-    await vi.advanceTimersByTimeAsync(0);
+    await server.settle();
     expect(within(screen.getByTestId("key-row-uptime")).getByTestId("value").textContent).toBe("77");
   });
 
@@ -816,47 +845,44 @@ describe("the component leaf refreshes (#934)", () => {
   // resolved uuid are already cached, so the redirect must not refetch them
   // (a refetch sent the sections back to loading and collapsed them).
   it("does not refetch its reads when a name address resolves to the uuid", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({}));
-    mount("/web/components/videobar-1");
+    const { server } = await mount("/web/components/videobar-1");
     await vi.waitFor(() => expect(window.location.pathname).toBe(`/web/components/${uuidFor("cf-c-bar")}`));
-    await new Promise((r) => setTimeout(r, 50));
-    const paths = fetchSpy.mock.calls.map((c) => new URL((c[0] as Request).url).pathname);
-    // Every read keyed on the component is already cached under its uuid.
-    // (The sections the mount does not seed read once either way.)
-    const seeded = ["/systems", "/reachability", "/alarms", "/properties", "/metrics"];
-    expect(paths.filter((x) => x.includes("/components/") && seeded.some((p) => x.endsWith(p)))).toEqual([]);
+    await server.settle();
+    const paths = server.calls.map((c) => c.path);
+    // Every read keyed on the component is made once, under its uuid, and
+    // the redirect from the name does not send it again.
+    for (const p of ["/memberships", "/reachability", "/alarms", "/properties", "/metrics"]) {
+      expect(paths.filter((x) => x.startsWith("/components/") && x.endsWith(p)).length).toBeLessThanOrEqual(1);
+    }
+    expect(paths.some((x) => x.includes("videobar-1"))).toBe(false);
     expect(screen.getByTestId("leaf-alarms").textContent).toContain("No route to host");
   });
 
   it("holds the poll while the tab is hidden", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({}));
-    focusManager.setFocused(false);
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     try {
-      mount();
-      // The mount's own first reads (the simulation section is not seeded)
-      // are not a poll; nothing after them is.
-      await vi.advanceTimersByTimeAsync(0);
-      const atMount = fetchSpy.mock.calls.length;
+      const { server } = await mount();
+      // The mount's own first reads are not a poll; nothing after them is.
+      const atMount = server.calls.length;
       await vi.advanceTimersByTimeAsync(20_000);
-      expect(fetchSpy.mock.calls.length).toBe(atMount);
+      expect(server.calls.length).toBe(atMount);
     } finally {
-      focusManager.setFocused(undefined);
+      hidden.mockRestore();
     }
   });
 
-  // A poll that returns the same data changes nothing TanStack can see, so
+  // A poll that returns the same data changes nothing the page can see, so
   // the card's ages must move with a clock of their own: an outpost that dies
   // leaves the last answer standing, and only time says it is old.
   it("ages the card with the clock when the polled data stays the same", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
-    const t0 = new Date().toISOString();
+    vi.setSystemTime(FROZEN_NOW);
+    const t0 = agoMs(0);
     const frozen = { component: "videobar-1", endpoints: [{ endpoint: "ssh", transport: "ssh", outpost: "edge-1", reachability: { value: "up", ts: t0 }, last_seen: t0, layers: [], history: [] }] };
-    // Every read stays in flight: nothing the queries hold ever changes, so
-    // only a clock can move the card.
-    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>(() => {}));
-    // Seeded with exactly what every poll returns, so no read ever changes.
-    mount(undefined, undefined, undefined, undefined, [], { reach: frozen as unknown as Reachability, outposts: [{ name: "edge-1", enrolled: true, last_heartbeat_at: t0, tags: {} } as Outpost] });
+    // The server answers every poll with the same data, so nothing the
+    // queries hold ever changes and only a clock can move the card.
+    await mount(undefined, undefined, undefined, undefined, [], { reach: frozen as unknown as Reachability, outposts: [{ name: "edge-1", enrolled: true, last_heartbeat_at: t0, tags: {} } as Outpost] });
     expect(screen.getByTestId("collection-ssh").textContent).toBe("collecting");
     await vi.advanceTimersByTimeAsync(200_000);
     expect(screen.getByTestId("collection-ssh").textContent).toBe("outpost offline");
@@ -868,19 +894,17 @@ describe("the component leaf refreshes (#934)", () => {
 // the overlay, each mark opening the rows it stands for (#3096).
 describe("the leaf's activity", () => {
   it("lays the component's events and its log lines on the Timeline, a mark opening each", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input instanceof Request ? input : new Request(String(input));
-      const url = new URL(req.url);
-      if (url.pathname.endsWith("/views:run")) {
-        const b = (await req.clone().json()).bindings[0];
-        const result: Record<string, unknown> = { covered_from: b.from, cursor: "b", entities: [], from: b.from, to: b.to };
-        if (b.primitive === "event") result.events = [{ ts: iso(30), key: "call-started", message: "Call started", provenance: "observed", origin: "caught", entity: "videobar-1" }];
-        if (b.primitive === "log") result.logs = [{ ts: iso(20), source: "https", severity: "warning", message: "uplink degraded", instance: "https", entity: "videobar-1" }];
-        return json({ cursor: "b", now: new Date().toISOString(), results: [result] });
-      }
-      return json(url.pathname.endsWith("/health") ? { health: "healthy", transitions: [] } : {});
+    await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=activity`, undefined, undefined, undefined, undefined, {
+      routes: {
+        "POST /views:run": (req: Req) => {
+          const b = (req.body as { bindings: { from: string; to: string; primitive: string }[] }).bindings[0];
+          const result: Record<string, unknown> = { covered_from: b.from, cursor: "b", entities: [], from: b.from, to: b.to };
+          if (b.primitive === "event") result.events = [{ ts: iso(30), key: "call-started", message: "Call started", provenance: "observed", origin: "caught", entity: "videobar-1" }];
+          if (b.primitive === "log") result.logs = [{ ts: iso(20), source: "https", severity: "warning", message: "uplink degraded", instance: "https", entity: "videobar-1" }];
+          return { cursor: "b", now: agoMs(0), results: [result] };
+        },
+      },
     });
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=activity`);
     const events = await screen.findByTestId("timeline-events-row");
     await waitFor(() => expect(events.querySelector("[role=button]")).toBeTruthy());
     fireEvent.click(events.querySelector("[role=button]")!);

@@ -1,9 +1,9 @@
 import { Show, createMemo } from "solid-js";
 import Page from "../components/Page";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import { identityColumn } from "../components/IdentityCell";
-import { type Role, ROLES_KEY, listRoles, roleFilterKeys, effectivePerms } from "../lib/users";
+import { type Role, rolesQuery, roleFilterKeys, effectivePerms } from "../lib/users";
 import { identityRegistry } from "../lib/identityBlades";
 
 // Roles: the catalog of roles on the shared FlatList surface (the same list shell
@@ -41,7 +41,7 @@ const columns: FlatColumn<Role>[] = [
 ];
 
 export default function Roles() {
-  const roles = useQuery(() => ({ queryKey: ROLES_KEY, queryFn: () => listRoles() }));
+  const roles = useRead(rolesQuery);
   const ordered = createMemo(() => [...(roles.data ?? [])].sort((a, b) => tierRank(a.name) - tierRank(b.name) || a.name.localeCompare(b.name)));
 
   return (

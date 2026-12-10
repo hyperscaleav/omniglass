@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
+import { render, screen, fireEvent } from "../testing/render";
 import ValueOrigin, { ValueOriginLine } from "./ValueOrigin";
 import type { ValueOriginBody } from "../api/api.gen";
 
@@ -14,7 +13,7 @@ const fanned: ValueOriginBody = {
   conduit: "Meeting Platform",
 };
 
-const inRouter = (ui: () => any) => render(() => <Router><Route path="*" component={ui} /></Router>);
+const inRouter = (ui: () => any) => render(() => ui());
 
 describe("ValueOrigin", () => {
   it("shows the server's compact label and states the whole sentence as its accessible name", () => {

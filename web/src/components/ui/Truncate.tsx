@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import Tooltip from "./Tooltip";
 
 // Truncate: a value cut to one line that shows its full text on hover (#2486); it is not

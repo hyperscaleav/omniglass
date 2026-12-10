@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "../testing/render";
 import TimeRangePicker from "./TimeRangePicker";
 import type { TimeRange } from "../lib/time_range";
 

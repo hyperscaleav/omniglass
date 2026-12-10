@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
+import { render, screen } from "../testing/render";
 import ImpactedBy from "./ImpactedBy";
 
 // An impacted owner names the upstream outage behind it (#3102), linked; a
@@ -9,9 +8,7 @@ import ImpactedBy from "./ImpactedBy";
 // nothing.
 function mount(health: Parameters<typeof ImpactedBy>[0]["health"]) {
   render(() => (
-    <Router>
-      <Route path="*" component={() => <ImpactedBy health={health} />} />
-    </Router>
+    <ImpactedBy health={health} />
   ));
 }
 
