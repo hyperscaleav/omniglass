@@ -1,0 +1,79 @@
+---
+// Each reference standard's work for one system three ways, rendered from
+// docs/src/generated/standardcompare.json (written by make gen via
+// cmd/capacitygen, #3454): the standard's estimate, what the evaluation bench
+// measured for a fleet of it, and a real system's figure with what it rests
+// on (internal/labload/realsystems.yaml). A figure a source lacks is a dash.
+import facts from '../generated/standardcompare.json';
+
+if (!facts.standards.length) {
+  throw new Error('StandardCompare: standardcompare.json has no standard; run make gen');
+}
+const names: Record<string, string> = {
+  samples_per_s: 'Samples/s',
+  changes_per_s: 'Changes/s',
+  evaluations_per_s: 'Evaluations/s',
+  event_lines_per_s: 'Event lines/s',
+};
+const rate = (v: number | null) => (v === null ? '-' : v >= 10 ? v.toFixed(1) : v.toFixed(3));
+const times = (v: number | null) => (v === null ? '-' : `${v}x`);
+const variant = (s: object) => ('variant' in s && typeof s.variant === 'string' ? s.variant : '');
+const benchOf = (s: { bench_systems: number; bench_date?: string }) =>
+  s.bench_systems > 0 ? `${s.bench_systems.toLocaleString('en-US')} systems, ${s.bench_date}` : 'not measured yet';
+---
+
+<div class="eval-bench-scroll">
+  <table>
+    <thead>
+      <tr>
+        <th>Standard</th>
+        <th>Figure</th>
+        <th>Bench</th>
+        <th>Estimate</th>
+        <th>Real</th>
+        <th>Bench to estimate</th>
+        <th>Bench to real</th>
+        <th>Real rests on</th>
+      </tr>
+    </thead>
+    <tbody>
+      {
+        facts.standards.map((s) =>
+          s.figures.map((f, i) => (
+            <tr>
+              {i === 0 ? (
+                <td rowspan={s.figures.length}>
+                  <code>{s.name}</code>
+                  {variant(s) ? ` (${variant(s)})` : ''}
+                  <br />
+                  bench: {benchOf(s)}
+                </td>
+              ) : null}
+              <td>{names[f.figure] ?? f.figure}</td>
+              <td>{rate(f.bench)}</td>
+              <td>{rate(f.estimate)}</td>
+              <td>{rate(f.real)}</td>
+              <td>{times(f.bench_to_estimate)}</td>
+              <td>{times(f.bench_to_real)}</td>
+              <td>{'real_basis' in f && f.real_basis ? f.real_basis : '-'}</td>
+            </tr>
+          )),
+        )
+      }
+    </tbody>
+  </table>
+</div>
+
+<ul>
+  {
+    facts.standards.flatMap((s) =>
+      s.figures
+        .filter((f) => 'real_source' in f && f.real_source)
+        .map((f) => (
+          <li>
+            <code>{s.name}</code>, {(names[f.figure] ?? f.figure).toLowerCase()} ({'real_basis' in f ? f.real_basis : ''}): {'real_source' in f ? f.real_source : ''}
+          </li>
+        )),
+    )
+  }
+</ul>

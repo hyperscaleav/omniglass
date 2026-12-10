@@ -6,7 +6,9 @@
 // any figure the sources lack is written as missing with the reason, never as
 // a guess or a zero, so the docs read "not yet calibrated" for it (#3281).
 // It also renders each lab standard's estimated load
-// (docs/src/generated/standardloads.json) from the lab catalog (#3391).
+// (docs/src/generated/standardloads.json) from the lab catalog (#3391), and
+// each reference standard's estimate beside the bench's measure and a real
+// system's figures (docs/src/generated/standardcompare.json, #3454).
 package main
 
 import (
@@ -25,6 +27,7 @@ const (
 	baselineGlob  = "internal/labfootprint/baseline/*.json"
 	dst           = "docs/src/generated/unitcosts.json"
 	loadsDst      = "docs/src/generated/standardloads.json"
+	compareDst    = "docs/src/generated/standardcompare.json"
 )
 
 func main() {
@@ -77,6 +80,22 @@ func main() {
 		log.Fatalf("capacitygen: write %s: %v", loadsDst, err)
 	}
 	log.Printf("wrote %d standards' estimated loads to %s", len(shapes), loadsDst)
+	lf, err := capacity.ParseStandardLoads(loads)
+	if err != nil {
+		log.Fatalf("capacitygen: %v", err)
+	}
+	real, err := labload.RealSystems()
+	if err != nil {
+		log.Fatalf("capacitygen: %v", err)
+	}
+	cmp, err := GenerateStandardCompare(lf, in.EvalBench, real)
+	if err != nil {
+		log.Fatalf("capacitygen: %v", err)
+	}
+	if err := os.WriteFile(compareDst, cmp, 0o644); err != nil {
+		log.Fatalf("capacitygen: write %s: %v", compareDst, err)
+	}
+	log.Printf("wrote the bench beside %d real systems to %s", len(real), compareDst)
 }
 
 func readNamed(path string) (NamedBytes, error) {

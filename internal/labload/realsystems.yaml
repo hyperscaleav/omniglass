@@ -1,0 +1,87 @@
+# Real systems beside the bench (#3454): what one real system of a reference
+# standard does a second, each figure with where it came from, read by
+# cmd/capacitygen into the table on the scaling page beside the standard's
+# estimate and what the bench measured for a fleet of it.
+#
+# No real install's counts are in this repository, and none are published
+# for these figures. Each figure says plainly what it rests on:
+#   lab       the real system is polled as the lab's drivers poll it (each
+#             vendor's protocol, state every 30 s, identity every 5 minutes),
+#             over the device list the lab's standard holds, so the figure
+#             is the estimate's own; no value is written here.
+#   estimate  reasoned from the device list, the class timetable and how
+#             each kind of value behaves, with the arithmetic in the source.
+#   unknown   nothing to go on; the table leaves it blank.
+# The device lists are the university scenario's standards
+# (internal/lab/scenario/manifests/university.yaml), banded as published
+# university AV standards band their teaching spaces, and the timetable its 50-minute
+# periods, nine a day.
+systems:
+  - standard: lecture-hall
+    figures:
+      samples_per_s:
+        basis: lab
+        source: >-
+          16 of the lecture hall's 21 slots are networked devices (the speakers
+          and the podium microphone are passive); each is polled by its driver as
+          the lab polls it, so the samples are the estimate's.
+      changes_per_s:
+        basis: estimate
+        value: 0.27
+        source: >-
+          About 23,500 changed values a day: about 15 state values (power,
+          input, signal, mute, selected source, camera preset, recording state)
+          change at the start and end of each of 9 periods (about 270); about 11
+          drifting readings (temperatures, audio levels, light-source and filter
+          hours) change on most 30 s polls while the hall is in use, about 12
+          hours (about 13,000); each device's uptime changes on every poll
+          (about 10,000). Identity values (model, serial, firmware) do not change.
+      evaluations_per_s:
+        basis: estimate
+        value: 0.063
+        source: >-
+          About 5,400 a day, a rule evaluating only when a key it reads changes:
+          the lectern agent's heartbeat age on every 30 s poll (about 2,900); the
+          capture appliance's storage and recording state and the microphones'
+          battery on most polls in use (about 1,000); the projector's light-source
+          life and filter state about hourly (about 30); the two projection rules
+          on each change of the projector's power, input or signal or the selected
+          source, at the period boundaries (about 80); the room temperature calc
+          on most polls in use (about 1,400).
+      event_lines_per_s:
+        basis: unknown
+        source: >-
+          No published figure: a real device's log lines depend on how it is set
+          up, and the lab's simulators send none.
+  - standard: medium-classroom
+    figures:
+      samples_per_s:
+        basis: lab
+        source: >-
+          8 of the classroom's 11 slots are networked devices (the speakers and
+          the podium microphone are passive); each is polled by its driver as the
+          lab polls it, so the samples are the estimate's.
+      changes_per_s:
+        basis: estimate
+        value: 0.19
+        source: >-
+          About 16,700 changed values a day: about 10 state values change at the
+          start and end of each of 9 periods (about 180); about 8 drifting
+          readings change on most 30 s polls while the classroom is in use, about 12
+          hours (about 11,500); each device's uptime changes on every poll (about
+          5,000). Identity values do not change.
+      evaluations_per_s:
+        basis: estimate
+        value: 0.061
+        source: >-
+          About 5,200 a day: the lectern agent's heartbeat age on every 30 s poll
+          (about 2,900); the microphone's battery on most polls in use (about
+          700); the lectern PC's storage, slowly (about 100); the projector's
+          light-source life and filter state about hourly (about 30); the two
+          projection rules at the period boundaries (about 60); the room
+          temperature calc on most polls in use (about 1,400).
+      event_lines_per_s:
+        basis: unknown
+        source: >-
+          No published figure: a real device's log lines depend on how it is set
+          up, and the lab's simulators send none.

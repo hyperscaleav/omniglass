@@ -10,6 +10,7 @@ import DriverCostSource from '../../../../components/DriverCostSource.astro';
 import EvalBench from '../../../../components/EvalBench.astro';
 import KindCost from '../../../../components/KindCost.astro';
 import StandardLoads from '../../../../components/StandardLoads.astro';
+import StandardCompare from '../../../../components/StandardCompare.astro';
 import UnitCosts from '../../../../components/UnitCosts.astro';
 
 Omniglass is **one Go binary**, a packaging decision rather than a ceiling. The same artifact runs a
@@ -168,8 +169,9 @@ sampled every 30 s through the real ingest path, a calc tick every second and a 
 five. For each candidate it reports the time from a sample's commit to the rule outcome it causes,
 the cost of one rule evaluated for one system or component, and a digest of the alarms, events, calc state,
 calc outputs and deliveries left behind, which every candidate must match. The digest leaves out
-the windowed calc rules the bench adds only to price reads by window: their value depends on
-whether the digest is read just before or just after a window's edge. It counts a delivery sent
+the windowed calc rules the bench adds to price reads by window, which come only with the window
+share dial: their value depends on whether the digest is read just before or just after a window's
+edge. It counts a delivery sent
 or suppressed as one settled state, since suppression is checked again at delivery time and the
 same outcome can end either way. A delivery still queued or failed counts on its own.
 
@@ -197,7 +199,7 @@ load profile has seven dials. Each is its own flag, and every report records all
 - **Change rate** (`-change-every`, dial `change_every`): how often a value changes, in seconds. A lower number means more changes. A value holds at least as long as the bench's fault hold, so it cannot change faster than that.
 - **Sample cadence** (`-cadence`, dial `cadence`): how often each value is reported, in seconds. A lower number means more samples.
 - **Rules per key** (`-rules-per-key`, dial `rules_per_key`): how many rules read each value. 2 binds a copy of each component event rule and each bench calc rule beside it.
-- **Window share** (`-window-share`, dial `window_share`): the share of keys, 0 to 1, that also get a rule averaging the value over five minutes. A rule that reads a window cannot be skipped, so each sample costs an evaluation.
+- **Window share** (`-window-share`, dial `window_share`): the share of keys, 0 to 1, that also get a rule averaging the value over five minutes. A rule that reads a window cannot be skipped, so each sample costs an evaluation. A share above 0 also brings the bench's four rules that price reads by window class (an average over five minutes and over an hour on two keys); with the dial at 0 the bench evaluates no windowed rule of its own. The first samples land spread over the five minutes before the run, so the windows do not all come due in the same second.
 - **System rules** (`-system-rules`, dial `system_rules`): extra system event rules on each system, copies of the rules its standard already has.
 - **Events** (`-events`, dial `events`): event lines each device lands a minute, beside its samples. No rule reads them, so a line costs its landing.
 - **Burst** (`-burst-share`, dial `burst`): the share of values, 0 to 1, that fault in the same second, halfway through the run. It is the same burst `-burst` sizes by a count of units. The report says how long the burst took to drain.
@@ -239,6 +241,43 @@ The table lists the university lab's standards. The reference set is drawn from 
   listening.
 
 `-scenario university -standard classroom/large` runs a fleet of one of them.
+
+### A standard run, beside the estimate and a real system
+
+A run of one standard drives each device at its product's own rates, the same rates the estimate
+is read from, not at the bench's `-change-every` and `-cadence`. Each value is reported as often as
+the product's driver polls it, and changes as often as the estimate says. A device's values are
+reported in the same second, as one poll reports them. A value a rule reads moves between values
+that do not fire the rule, so the rule is evaluated without an alarm each time. Faults still come
+at `-change-every`, on top. A value no rule reads is reported too, so the server lands what a real
+system sends. Values of the platform's own health (the server's and the outpost's) are left out of
+the figures below.
+
+Each run records, per system a second, what it did: samples, changes, event lines, evaluations of
+the shipped rules (event rules, calc rules, rules that read a window, and each rule kind), transitions,
+and the bench's own rules' evaluations apart. A run of one standard records the standard's estimate
+beside them. A test runs a medium classroom fleet on the simulated clock and holds each figure to
+within 20 percent of the estimate.
+
+The table sets the bench beside the estimate and a real system of each reference standard. The bench
+column is the production evaluator's largest step that held on one replica. The real figures are in
+`internal/labload/realsystems.yaml`, each with what it rests on: `lab` means the real system is
+polled as the lab's drivers poll it, so it is the estimate's own figure; `estimate` means reasoned
+from the device list and the class timetable, with the arithmetic below; `unknown` means nothing to go
+on. No real install's counts are published or in the repository.
+
+<StandardCompare />
+
+The estimate counts more changes than a real system makes: it spreads a product's changes over all
+its values, so a serial number changes as often as a temperature. A real lecture hall's values change
+about ten times less often, mostly the readings that drift and each device's uptime. So a standard
+run on the bench is heavier than the real system it stands for, never lighter.
+
+Each capacity step also reports `pipeline_phases`: for the production evaluator's event pass, calc
+drain and system pass, and for the sweep, how many passes ran, their time together, and the
+evaluations and transitions of each rule kind. The capacity model fits each phase's fixed time a pass
+and each kind's time an evaluation and a transition from them
+([unit costs](/concepts/platform/capacity/#unit-costs)).
 
 The lab and the server shape a standard with the same function. The lab reads its facts from the lab
 catalog, where each simulator says how often its values change. The server reads them from its
@@ -378,4 +417,5 @@ single-tenant in shape and multi-tenancy lives in orchestration.
 - **Two stores are not in the lanes' disk.** The metric lane's figure is its raw rows: the compressed blocks a closed day folds beside them are not in it, since a short bench run closes no day. The trend lane's figure is the metric trends: the property time-in-state rollup is not in it. Tracked in [#3439](https://github.com/hyperscaleav/omniglass/issues/3439).
 - **The outbox queue has no forecast.** The bench measures an action rule's cost and its delivery, but the model does not yet forecast the outbox queue from them, so the page lists it as not yet calibrated. Tracked in [#3411](https://github.com/hyperscaleav/omniglass/issues/3411).
 - **No per-replica capacity.** Capacity is read for the deployment as a whole, and the platform health page does not draw the deployment as a graph of its replicas. Tracked in [#3282](https://github.com/hyperscaleav/omniglass/issues/3282).
+- **No standard run beside a real system yet.** The bench column of the table above is empty until the capacity runs over a fleet of each reference standard, at the products' own rates, land from the lab's test machines. Systems per server is then read per reference standard. Tracked in [#3454](https://github.com/hyperscaleav/omniglass/issues/3454).
 - **No dial results yet.** The `event_line` and `value_change` rows read *not yet calibrated* until the capacity runs over the dials land, so an event line is priced as a landed sample for now. The check that a reference standard's estimate is close to what the bench measures for it waits on the runs over a fleet of each one. Tracked in [#3391](https://github.com/hyperscaleav/omniglass/issues/3391).

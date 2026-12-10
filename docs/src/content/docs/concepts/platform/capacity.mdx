@@ -163,8 +163,8 @@ not measured yet (`missing`).
 
 Limits today:
 
-- The bench does not report each step's time and counts by phase yet, so every fitted part is *not
-  yet calibrated* and the formula is not complete
+- The bench reports each step's time and counts by phase (`pipeline_phases`), but no committed run
+  carries them yet, so every fitted part is *not yet calibrated* and the formula is not complete
   ([#3391](https://github.com/hyperscaleav/omniglass/issues/3391)).
 
 Each queue's forecast is its rate times its **service time**, the time one item holds a worker (the
@@ -232,6 +232,19 @@ A slot that takes several devices, such as four ceiling speakers, counts each on
 standard (a small, medium or large classroom, each a variant of one classroom standard) has its own
 estimate. The database does not know how often a value changes, so every sample counts as a change:
 an upper bound.
+
+A system's event rules are counted as the server runs them: a change to any value one of them reads
+marks the system, and each mark evaluates every one of its event rules. A device's values arrive
+together, one poll at a time, so a slot marks the system as often as its fastest-changing value the
+rules read. A calc rule costs one evaluation on each change of a value it reads, and a rule that reads
+a window one on each sample.
+
+The evaluation bench checks the estimate: a fleet of one standard reports each value at its product's
+rates, and the bench records what each system did beside the estimate. It sets both beside a real
+system of the standard, where one is known
+([the standard beside a real system](/developer/architecture/scaling/#a-standard-run-beside-the-estimate-and-a-real-system)).
+The estimate is heavier than a real system: it counts a change on nearly every sample, where a real
+system's values change about ten times less often.
 
 The estimate is not priced on its own. It becomes the same three rates as any fleet: its evaluations
 are the evaluation rate per system, split by rule kind, its samples land through ingest, and its event
