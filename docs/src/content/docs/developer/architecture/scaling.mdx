@@ -186,8 +186,18 @@ renders. `EVAL_BENCH_ARGS` takes:
 - `-candidates`, `-replicas 2`, `-drop-wakes`: what to run.
 - `-actions=false`, `-burst`: leave the action rules out, to read their effect on the evaluators; fault this many units at once, midway through the stream, to fill the outbox.
 - `-clock sim`: a correctness check on a simulated clock, not a measurement.
-- `-capacity-steps 3000,6000,12000`: the capacity mode. Each size runs on the wall clock, with the fleet grown from the size before, until the p99 of a calc tick or a sweep passes its tick or ingest starts a second behind its schedule. The sweep p99 is read without the burst: the sweeps from the burst's start until its queue empties are left out and reported on their own (their slowest sweep and how long the queue took to empty), since the one sweep that raises the burst's alarms all at once would otherwise be the whole p99. A step whose burst queue never empties within the drain limit does not hold. `-capacity-abort-late` cuts a step short when ingest is that far behind.
-- `-capacity-dial name=v1,v2,...`: the capacity mode over one dial (below). The fleet stays at `-systems`. Only the named dial moves; the others stay where the other flags put them. The steps stop at the first one that does not hold one tick.
+- `-capacity-steps 3000,6000,12000`: the capacity mode. Each size runs on the wall clock, with the fleet grown from the size before, until a size does not hold. A size holds when the server keeps up with it: the evaluation backlog and the ingest backlog do not grow, every outcome comes, and no kind of outcome comes later than its limit. A step fails when either backlog grows past what the saturation mode allows (a batch's worth, or 5 percent of what the queue finished), when an outcome never comes or the p99 of a kind's outcomes is past its limit, when the stream is cut short, or when a burst's queue never empties within the drain limit. How long a calc tick, a sweep or a landing took is reported but does not fail a step: a rare slow tick is not a queue that cannot keep up. `-capacity-abort-late` cuts a step short when ingest is that far behind.
+- `-capacity-dial name=v1,v2,...`: the capacity mode over one dial (below). The fleet stays at `-systems`. Only the named dial moves; the others stay where the other flags put them. The steps stop at the first one that does not hold.
+
+How late an outcome may come is a limit a person would notice, kept apart from keeping up. An
+outcome's lateness is the time from the sample that set it off to the outcome, less the sustain its
+rule asks for. A component event rule's alarm comes on the sweep, so its limit is the sweep's 5
+seconds and 2 more seconds (7 seconds). A system event rule's alarm and a calc rule's value come on the
+tick, so their limit is 2 seconds. Each step records, for each kind, its lateness (p50, p99 and the
+slowest), its limit, and any outcome that never came. It also records each backlog read once a second
+over the stream (where it started and ended, its deepest and how fast it grew, the burst's seconds left
+out), how long the ticks ran on after the stream, and the share of the stream the tick and the sweep
+were busy.
 - `-scenario`: the lab scenario the fleet is built from, `corporate` by default or `university`.
 - `-standard`: every system in the fleet is one of this standard of the scenario. Name it alone (`training-room`) or as a size of its parent (`classroom/large`). With `-capacity-steps`, it shows how many of that standard one server holds.
 
@@ -332,8 +342,10 @@ a run with `-actions=false` shows what the evaluators cost without them:
 
 <EvalBench part="actions" />
 
-Largest fleet one evaluator holds to one tick, and what lags at the next step (the phase, its
-database time per second against all phases', and CPU), on one replica and on two:
+Largest fleet one evaluator held, and what gave out at the next step (a run before the backlogs were
+read names the phase that ran past its tick; a later one, the backlog that grew or the kind of outcome
+that came late), with its database time per second against all phases' and CPU, on one replica and on
+two:
 
 <EvalBench part="capacity" />
 
@@ -418,5 +430,6 @@ single-tenant in shape and multi-tenancy lives in orchestration.
 - **Two stores are not in the lanes' disk.** The metric lane's figure is its raw rows: the compressed blocks a closed day folds beside them are not in it, since a short bench run closes no day. The trend lane's figure is the metric trends: the property time-in-state rollup is not in it. Tracked in [#3439](https://github.com/hyperscaleav/omniglass/issues/3439).
 - **The outbox queue has no forecast.** The bench measures an action rule's cost and its delivery, but the model does not yet forecast the outbox queue from them, so the page lists it as not yet calibrated. Tracked in [#3411](https://github.com/hyperscaleav/omniglass/issues/3411).
 - **No per-replica capacity.** Capacity is read for the deployment as a whole, and the platform health page does not draw the deployment as a graph of its replicas. Tracked in [#3282](https://github.com/hyperscaleav/omniglass/issues/3282).
+- **No cause named for a backlog or a late outcome.** The capacity answer's `late_cause` names only a tick or a landing that ran past its time, so for a step that fell behind because a backlog grew or outcomes came late it names nothing; the bench report names the cause. Tracked in [#3454](https://github.com/hyperscaleav/omniglass/issues/3454).
 - **No standard run beside a real system yet.** The bench column of the table above is empty until the capacity runs over a fleet of each reference standard, at the products' own rates, land from the lab's test machines. Systems per server is then read per reference standard. Tracked in [#3454](https://github.com/hyperscaleav/omniglass/issues/3454).
 - **No dial results yet.** The `event_line` and `value_change` rows read *not yet calibrated* until the capacity runs over the dials land, so an event line is priced as a landed sample for now. The check that a reference standard's estimate is close to what the bench measures for it waits on the runs over a fleet of each one. Tracked in [#3391](https://github.com/hyperscaleav/omniglass/issues/3391).

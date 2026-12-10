@@ -33,9 +33,13 @@ const capacityNeed = "make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,600
 // queueRows are the queues' capacity rows: the maxima the latest one-replica
 // saturation run of the production candidate measured, by fleet size (the
 // check on the model), and the steps of the latest one-replica capacity run
-// with the model's utilization of the queue at each, from the table f's own
-// units on the bench's host, and whether its delay met its deadline. The
-// target is the busiest step that met it (capacity.TargetFromSteps); a queue
+// with the model's utilization of the queue at each (its busy share against
+// the measured maximum), from the table f's own units on the bench's host,
+// and whether it kept up: on a run that read the backlogs (#3454), the
+// step's verdict for the queue (its backlog held, and for the pipeline every
+// outcome came within its limit); on an older run, whether its p99 delay met
+// its deadline. The target is the busiest step that kept up, under every
+// step that did not (capacity.TargetFromSteps); a queue
 // with none, or no deadline the bench reads, is missing with its fallback
 // named.
 func queueRows(eb evalBench, f capacity.UnitCostFile, source string) []capacity.QueueRow {
@@ -112,8 +116,15 @@ func queueRows(eb evalBench, f capacity.UnitCostFile, source string) []capacity.
 			row.Target = missing("needs a capacity run of the production candidate on one replica (" + capacityNeed + "): " + fallback)
 		default:
 			var pts []capacity.StepPoint
+			kept := len(steps) > 0
 			for _, st := range steps {
+				kept = kept && st.kept
 				ratio, met, phase := st.delay(string(tq.queue))
+				if st.kept {
+					// A step read by the backlog verdict did not fall behind
+					// because a tick ran long: its delay phase is no cause.
+					phase = ""
+				}
 				u := round4(utilAt(tq.queue, st.systems))
 				row.Steps = append(row.Steps, capacity.StepRow{Systems: st.systems, Utilization: u, DelayRatio: round4(ratio), Met: met, Phase: phase})
 				pts = append(pts, capacity.StepPoint{Systems: st.systems, Utilization: u, DelayRatio: ratio, Met: met})
@@ -121,6 +132,9 @@ func queueRows(eb evalBench, f capacity.UnitCostFile, source string) []capacity.
 			if t, ok := capacity.TargetFromSteps(pts); ok {
 				row.Target = calibrated(round4(t), source, stepRun)
 				row.Target.Note = "the busiest step whose p99 delay met its deadline, under every step that did not"
+				if kept {
+					row.Target.Note = "the busiest step at which the queue kept up (its backlog held and, for the pipeline, its outcomes came in time), under every step at which it did not"
+				}
 			} else {
 				row.Target = missing("no capacity step fell late with one that met its deadline under it, so the bench has not found where this queue falls late: " + fallback)
 			}
@@ -190,6 +204,10 @@ type benchStep struct {
 	held    bool
 	byQueue map[string][2]float64 // ratio, met (1 or 0)
 	phase   map[string]string
+	// kept is true when the step's queues say whether each kept up under the
+	// backlog-and-lateness verdict (#3454), not whether its p99 delay met a
+	// deadline.
+	kept bool
 	// dbS is the database's time a second the step measured, every phase's
 	// together, and cpu the evaluator's CPU in cores; 0 when not read.
 	dbS, cpu float64
@@ -259,7 +277,7 @@ func latestSteps(eb evalBench) ([]benchStep, string) {
 					if st.Failed != "" || st.Systems <= 0 {
 						continue
 					}
-					b := benchStep{systems: st.Systems, held: st.Held, calcS: calcS, sweepS: sweepS,
+					b := benchStep{systems: st.Systems, held: st.Held, calcS: calcS, sweepS: sweepS, kept: len(st.Backlogs) > 0,
 						byQueue: map[string][2]float64{}, phase: map[string]string{}, cpu: st.EvaluatorMillicores / 1000}
 					for _, v := range st.DBMsPerS {
 						b.dbS += v / 1000

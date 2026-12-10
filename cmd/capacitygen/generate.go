@@ -111,6 +111,10 @@ type evalBench struct {
 						DelayRatio float64 `json:"delay_ratio"`
 						Met        bool    `json:"met"`
 					} `json:"queues"`
+					// Backlogs, on a run that read them (#3454), mark a step
+					// whose queues' Met is the backlog-and-lateness verdict,
+					// not the p99 delay against a deadline.
+					Backlogs []json.RawMessage `json:"backlogs"`
 				} `json:"steps"`
 			} `json:"capacity"`
 			Candidates []struct {

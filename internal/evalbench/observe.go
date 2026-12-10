@@ -30,6 +30,10 @@ type expectation struct {
 	wantFiring bool
 	wantValue  float64
 	committed  time.Time
+	// sustain is how long the rule holds the change before its outcome:
+	// the fire sustain for a firing, the clear sustain for its end, none
+	// for a calc (#3454). Lateness is the latency past it.
+	sustain time.Duration
 	// burst marks an outcome a burst's second set (#3391), whose latest
 	// arrival is the time the burst took to drain.
 	burst bool
@@ -46,6 +50,7 @@ type outcomes struct {
 	mu         sync.Mutex
 	pending    map[outcomeKey]expectation
 	latency    map[storage.EvalKind][]time.Duration
+	late       map[storage.EvalKind][]time.Duration
 	superseded map[storage.EvalKind]int
 	// burstN and burstDrain are the burst's outcomes reached and the
 	// longest of their latencies.
@@ -54,7 +59,7 @@ type outcomes struct {
 }
 
 func newOutcomes() *outcomes {
-	return &outcomes{pending: map[outcomeKey]expectation{}, latency: map[storage.EvalKind][]time.Duration{},
+	return &outcomes{pending: map[outcomeKey]expectation{}, latency: map[storage.EvalKind][]time.Duration{}, late: map[storage.EvalKind][]time.Duration{},
 		superseded: map[storage.EvalKind]int{}}
 }
 
@@ -127,6 +132,10 @@ func (o *outcomes) reachedOf(snap map[outcomeKey]expectation, firing map[outcome
 		if ok {
 			d := max(0, phaseEnd.Sub(e.committed))
 			o.latency[k.kind] = append(o.latency[k.kind], d)
+			if !e.burst {
+				// A burst's outcomes are timed by its drain (BurstFigures).
+				o.late[k.kind] = append(o.late[k.kind], max(0, d-e.sustain))
+			}
 			if e.burst {
 				o.burstN++
 				o.burstDrain = max(o.burstDrain, d)
@@ -216,7 +225,12 @@ func expectationsOf(f *Fleet, u Unit, level int, churn bool, committed time.Time
 		if churn || level >= len(fe.Want) || fe.Want[level] < 0 {
 			continue
 		}
-		out = append(out, expectation{kind: fe.Kind, rule: fe.Rule, owner: fe.Owner, wantFiring: fe.Want[level] == 1, committed: committed})
+		sus := f.Sustains[fe.Rule][1]
+		if fe.Want[level] == 1 {
+			sus = f.Sustains[fe.Rule][0]
+		}
+		out = append(out, expectation{kind: fe.Kind, rule: fe.Rule, owner: fe.Owner, wantFiring: fe.Want[level] == 1, committed: committed,
+			sustain: time.Duration(sus * float64(time.Second))})
 	}
 	for _, ce := range u.Calc {
 		s := f.Series[ce.Series]

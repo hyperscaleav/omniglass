@@ -111,6 +111,10 @@ type Config struct {
 	pace          float64
 	ingestWorkers int
 	probe         bool
+	// probeBacklog reads the queues' backlogs every second as probe does,
+	// without the saturation mode's unbounded hand-off to the landing
+	// slots: a capacity step's verdict reads them (#3454).
+	probeBacklog bool
 	// AbortLate is how far behind its schedule ingest may start before a
 	// capacity step's stream is cut short; zero takes defaultAbortLate in the
 	// capacity mode and never aborts otherwise.

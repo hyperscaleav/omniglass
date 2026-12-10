@@ -309,7 +309,7 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 			}()
 		}
 	}
-	if l.cfg.probe {
+	if l.cfg.probe || l.cfg.probeBacklog {
 		pc, err := pgx.Connect(ctx, dsn)
 		if err != nil {
 			return 0, 0, err
@@ -946,6 +946,17 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 		leds[i] = rp.led
 	}
 	c.PipelinePhases = pipelinePhases(leds)
+	l.out.mu.Lock()
+	late := map[storage.EvalKind][]time.Duration{}
+	for k, v := range l.out.late {
+		late[k] = append([]time.Duration(nil), v...)
+	}
+	l.out.mu.Unlock()
+	c.Lateness = latenessOf(late, unresolved, l.cfg.CalcEvery, l.cfg.SweepEvery)
+	if l.cfg.probeBacklog {
+		from, to := burstSpan(l.cfg.Stream, c.Burst, c.SweepBurst)
+		c.Backlogs = stepBacklogs(l.probes, from, to)
+	}
 	c.PerSystem = perSystem(runCounts{c: c, classes: classes, apart: apart, platformSamples: l.platformSamples, platformChanges: l.platformChanges},
 		l.cfg.SimSeconds, l.cfg.Systems)
 	c.Own = ownFigures(statsOf(l.reps), l.primed, c.Batches)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -606,11 +607,11 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 			st.DBMsPerS["calc_tick"] <= 0 || st.EvaluatorMillicores <= 0 || st.EvalsPerS <= 0 || st.Verdict == "" || len(st.Queues) != 2 {
 			t.Errorf("step %d: %+v, want every figure", i, st)
 		}
-		// The verdict is the rule over the step's own figures.
-		held, _ := stepHeld([]phaseLag{{"calc_tick", ms(st.CalcTickLag.P99Ms), time.Second}, {"sweep", ms(st.SweepLag.P99Ms), time.Second},
-			{"ingest", ms(st.IngestStartLag.P99Ms), time.Second}}, st.Aborted, st.Burst)
-		if held != st.Held {
-			t.Errorf("step %d held %v, but its p99s say %v", i, st.Held, held)
+		// The verdict is the rule over the step's own backlogs and lateness
+		// (#3454), each read on every step.
+		held, _ := stepVerdict(stepFacts{backlogs: st.Backlogs, lateness: st.Lateness, aborted: st.Aborted, burst: st.Burst})
+		if held != st.Held || len(st.Backlogs) != len(backlogQueues) || len(st.Lateness) != 4 || st.TickBusyShare <= 0 || st.SweepBusyShare <= 0 {
+			t.Errorf("step %d held %v, its own figures say %v; backlogs %+v, lateness %+v, busy %.3f/%.3f", i, st.Held, held, st.Backlogs, st.Lateness, st.TickBusyShare, st.SweepBusyShare)
 		}
 		conn, err := pgx.Connect(ctx, strings.Replace(db.dsn, "/evalbench?", "/"+fleetDBFor(size, fleetOf{})+"?", 1))
 		if err != nil {
@@ -636,9 +637,11 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 }
 
 // TestCapacityStopsAtTheFirstStepThatLags holds a sweep back on purpose (the
-// reference, whose sweep takes two seconds against a one second tick): the
-// first step does not hold, nothing held, the bottleneck is the sweep at that
-// size, and the run does not go on to the next size.
+// reference, whose sweep takes two and a half seconds against a one second
+// tick): the outcomes it matures come late, so the first step does not hold,
+// nothing held, the bottleneck is a kind of outcome late past its limit (or
+// the pipeline's backlog grown) at that size, and the run does not go on to
+// the next size.
 func TestCapacityStopsAtTheFirstStepThatLags(t *testing.T) {
 	// Serial: a container and a wall-clock run.
 	if testing.Short() {
@@ -661,8 +664,12 @@ func TestCapacityStopsAtTheFirstStepThatLags(t *testing.T) {
 	if len(res.Steps) != 1 || res.Steps[0].Held || res.LargestHeld != 0 {
 		t.Fatalf("result %+v, want one step that did not hold and nothing held", res)
 	}
-	if b := res.Next; b == nil || b.Systems != 20 || b.Phase != "sweep" || b.LagRatio <= 1 || b.PhaseDBMsPerS < 0 {
-		t.Fatalf("bottleneck %+v, want the sweep at 20 systems past its tick", res.Next)
+	kinds := []string{QueueEvaluation}
+	for _, k := range storage.EvalKinds() {
+		kinds = append(kinds, string(k))
+	}
+	if b := res.Next; b == nil || b.Systems != 20 || !slices.Contains(kinds, b.Phase) || b.LagRatio <= 1 {
+		t.Fatalf("bottleneck %+v, want outcomes late past their limit (or the pipeline's backlog grown) at 20 systems", res.Next)
 	}
 }
 

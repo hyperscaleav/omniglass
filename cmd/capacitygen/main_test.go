@@ -889,3 +889,38 @@ func TestStandardLoadsCarryKindsAndTheBenchsTransitionShare(t *testing.T) {
 		t.Errorf("transitions %+v from %q", l.TransitionsByKind, l.TransitionsFrom)
 	}
 }
+
+// On a run that read the backlogs (#3454), a step's queue kept up by the
+// step's verdict, not by its p99 delay: a step whose calc tick's p99 passed
+// its second while the pipeline's backlog held and its outcomes came in time
+// is under the target, and the note says what the target reads.
+func TestQueueTargetFollowsTheBacklogVerdict(t *testing.T) {
+	in := fixture(t)
+	var eb map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
+		t.Fatal(err)
+	}
+	step := func(systems int, kept bool, calcP99 float64) map[string]any {
+		return map[string]any{"systems": systems, "held": kept, "calc_tick_lag": map[string]any{"p99_ms": calcP99},
+			"backlogs": []any{map[string]any{"queue": "evaluation", "grew": !kept}},
+			"queues": []any{map[string]any{"queue": "evaluation", "phase": "calc_tick", "delay_ratio": calcP99 / 1000, "met": kept},
+				map[string]any{"queue": "ingest", "phase": "ingest", "delay_ratio": 0.01, "met": true}}}
+	}
+	for _, s := range eb["sections"].([]any) {
+		sec := s.(map[string]any)
+		if sec["id"] == "capacity" {
+			sec["runs"] = append(sec["runs"].([]any), map[string]any{"date": "2026-12-11", "measurement": true,
+				"settings": map[string]any{"calc_tick_every_s": 1, "sweep_every_s": 5},
+				"capacity": []any{map[string]any{"candidate": "production", "replicas": 1, "steps": []any{
+					step(3000, true, 400), step(6000, true, 1300), step(12000, false, 900)}}}})
+		}
+	}
+	in.EvalBench.Data, _ = json.Marshal(eb)
+	e := queueRow(t, class(t, build(t, in), 8, 16), "evaluation")
+	if len(e.Steps) != 3 || !e.Steps[1].Met || e.Steps[1].DelayRatio != 1.3 || e.Steps[2].Met || e.Steps[2].Phase != "" {
+		t.Fatalf("steps %+v, want 6,000 kept up past its tick and 12,000 not", e.Steps)
+	}
+	if e.Target.State != capacity.Calibrated || e.Target.Value != e.Steps[1].Utilization || !strings.Contains(e.Target.Note, "kept up") {
+		t.Fatalf("target %+v, want the 6,000-system step's utilization %v, read by the verdict", e.Target, e.Steps[1].Utilization)
+	}
+}

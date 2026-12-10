@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 )
 
 // The capacity mode (#3353): step the fleet size on the wall clock, run the
@@ -32,13 +34,25 @@ type CapacityStep struct {
 	Load   LoadProfile `json:"load_profile"`
 	Units  int         `json:"units"`
 	Series int         `json:"series"`
-	// Held is true when no phase's p99 lag passed its tick, the stream was
-	// not cut short, and a scripted burst's queue drained.
+	// Held is true when neither queue's backlog grew past what holding
+	// allows, every outcome came no later than its limit beyond its sustain
+	// (Lateness), the stream was not cut short, and a scripted burst's
+	// queue drained (stepVerdict, #3454). The ticks' p99s are reported,
+	// not read by it.
 	Held bool `json:"held"`
-	// Verdict says "held", or which phase lagged and by how much.
-	Verdict     string  `json:"verdict"`
-	WallSeconds float64 `json:"wall_seconds"`
-	CalcTickLag Latency `json:"calc_tick_lag"`
+	// Verdict says "held", or what gave out and by how much.
+	Verdict string `json:"verdict"`
+	// Backlogs and Lateness are what the verdict read; DrainSeconds is the
+	// wall time the ticks ran on after the stream for the outcomes, and
+	// TickBusyShare and SweepBusyShare the share of the stream's seconds
+	// the pipeline's tick (its three phases) and the sweep were busy.
+	Backlogs       []StepBacklog  `json:"backlogs,omitempty"`
+	Lateness       []KindLateness `json:"lateness,omitempty"`
+	DrainSeconds   float64        `json:"drain_seconds"`
+	TickBusyShare  float64        `json:"tick_busy_share"`
+	SweepBusyShare float64        `json:"sweep_busy_share"`
+	WallSeconds    float64        `json:"wall_seconds"`
+	CalcTickLag    Latency        `json:"calc_tick_lag"`
 	// SweepLag is the steady state's sweeps: a scripted burst's are left
 	// out (Burst has them), so the p99 of a run's sixty-odd sweeps is not
 	// the one sweep that met every sustained fault maturing at once.
@@ -87,9 +101,14 @@ type CapacityStep struct {
 type Bottleneck struct {
 	Systems int     `json:"systems"`
 	Value   float64 `json:"value,omitempty"`
-	// Phase is the phase furthest past its tick: calc_tick, sweep or ingest.
+	// Phase is what gave out (stepVerdict): a queue whose backlog grew
+	// (evaluation, ingest), a rule kind whose outcomes came late or never,
+	// ingest for a stream cut short, or the outbox drain for a burst that
+	// never drained.
 	Phase string `json:"phase"`
-	// LagRatio is the phase's p99 lag over its tick.
+	// LagRatio is how far past its limit: a backlog's growth over what
+	// holding allows, a kind's p99 lateness over its limit; 0 when there is
+	// no ratio to read.
 	LagRatio float64 `json:"lag_ratio"`
 	Reason   string  `json:"reason"`
 	// PhaseDBMsPerS is the database time per second of the phase that
@@ -171,21 +190,6 @@ type phaseLag struct {
 
 func (p phaseLag) ratio() float64 { return float64(p.p99) / float64(p.budget) }
 
-// stepHeld is the stop rule: a step holds when no phase's p99 lag passes its
-// tick (a calc tick or a sweep taking longer than its cadence, ingest starting
-// a second later than its schedule), the stream was not cut short, and a
-// scripted burst's queue drained (the lags given are the steady state's, the
-// burst left out). When it does not, the phase furthest past its tick (first
-// among equals, in the order given) is the one that lagged first.
-func stepHeld(lags []phaseLag, aborted string, burst *SweepBurst) (held bool, worst phaseLag) {
-	for _, l := range lags {
-		if l.budget > 0 && l.ratio() > 1 && (worst.budget == 0 || l.ratio() > worst.ratio()) {
-			worst = l
-		}
-	}
-	return worst.budget == 0 && aborted == "" && (burst == nil || burst.Drained), worst
-}
-
 // lagsOf are c's phases' p99 lags against their ticks, the sweep's its
 // steady state's when it had a burst.
 func lagsOf(c Candidate, cfg Config) []phaseLag {
@@ -206,15 +210,22 @@ func steadySweepLag(c Candidate) Latency {
 	return c.SweepLag
 }
 
+// factsOf are what candidate c's run gives a step's verdict.
+func factsOf(c Candidate) stepFacts {
+	return stepFacts{backlogs: c.Backlogs, lateness: c.Lateness, aborted: c.Aborted, burst: c.SweepBurst}
+}
+
 // stepOf is c, a candidate's run at systems systems, as a capacity step.
 func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config) CapacityStep {
-	held, worst := stepHeld(lagsOf(c, cfg), c.Aborted, c.SweepBurst)
+	f := factsOf(c)
+	held, why := stepVerdict(f)
 	st := CapacityStep{Systems: systems, Load: cfg.Load, Units: len(fleet.Units), Series: len(fleet.Series), Held: held, Verdict: "held",
 		WallSeconds: c.WallSeconds, CalcTickLag: c.CalcTickLag, SweepLag: steadySweepLag(c), Burst: c.SweepBurst, IngestStartLag: c.IngestStartLag,
 		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{},
 		ChangesPerS: c.ChangesPerS, WindowEvalsPerS: c.WindowEvalsPerS, EventLinesPerS: c.EventLinesPerS, BurstOutcomes: c.Burst, PerSystem: c.PerSystem,
-		PipelinePhases: c.PipelinePhases}
-	st.Queues = stepQueues(c, cfg)
+		PipelinePhases: c.PipelinePhases, Backlogs: c.Backlogs, Lateness: c.Lateness, DrainSeconds: c.DrainSeconds}
+	st.TickBusyShare, st.SweepBusyShare = busyShares(c.PipelinePhases, cfg.SimSeconds)
+	st.Queues = stepQueues(c, cfg, f)
 	for _, o := range c.Outcome {
 		st.Unresolved += o.Unresolved
 	}
@@ -228,38 +239,39 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config) CapacityStep {
 		st.EvaluatorMillicores, st.PostgresMillicores = r.EvaluatorMillicores(), r.PostgresMillicores()
 	}
 	if !held {
-		switch {
-		case worst.budget > 0:
-			st.Verdict = fmt.Sprintf("%s p99 lag %.0f ms against its %s tick", worst.phase, float64(worst.p99)/float64(time.Millisecond), worst.budget)
-		case c.Aborted != "":
-			st.Verdict = c.Aborted
-		default:
-			st.Verdict = fmt.Sprintf("the burst's queue had not drained %.0f s after it began", c.SweepBurst.DrainS)
-		}
+		st.Verdict = why.reason
 	}
 	return st
 }
 
-// bottleneckOf is what gave out at a step that did not hold. A stream cut
-// short names ingest, which is the phase that fell behind; a burst whose
-// queue never drained names the outbox drain.
-func bottleneckOf(st CapacityStep, cfg Config, c Candidate) *Bottleneck {
-	_, worst := stepHeld(lagsOf(c, cfg), c.Aborted, c.SweepBurst)
-	phase, ratio := worst.phase, 0.0
-	switch {
-	case worst.budget > 0:
-		ratio = round2(worst.ratio())
-	case c.Aborted != "":
-		phase = PhaseIngest.String()
-	default:
-		phase = PhaseDrain.String()
+// busyShares are the share of a stream of seconds seconds the pipeline's
+// tick (its event pass, calc drain and system pass) and the sweep were busy.
+func busyShares(phases []PipelinePhase, seconds int) (tick, sweep float64) {
+	if seconds < 1 {
+		return 0, 0
 	}
+	for _, p := range phases {
+		if p.Phase == capacity.PhaseSweep {
+			sweep += p.WallMs
+		} else {
+			tick += p.WallMs
+		}
+	}
+	return round4(tick / 1000 / float64(seconds)), round4(sweep / 1000 / float64(seconds))
+}
+
+// bottleneckOf is what gave out at a step that did not hold (stepVerdict):
+// ingest for a stream cut short, the outbox drain for a burst that never
+// drained, else the queue whose backlog grew or the kind whose outcomes were
+// late, furthest past its limit.
+func bottleneckOf(st CapacityStep, cfg Config, c Candidate) *Bottleneck {
+	_, why := stepVerdict(factsOf(c))
 	var total float64
 	for _, v := range st.DBMsPerS {
 		total += v
 	}
-	return &Bottleneck{Systems: st.Systems, Value: st.Value, Phase: phase, LagRatio: ratio, Reason: st.Verdict,
-		PhaseDBMsPerS: st.DBMsPerS[phase], TotalDBMsPerS: round2(total), DBMsPerS: st.DBMsPerS,
+	return &Bottleneck{Systems: st.Systems, Value: st.Value, Phase: why.phase, LagRatio: why.ratio, Reason: st.Verdict,
+		PhaseDBMsPerS: st.DBMsPerS[why.phase], TotalDBMsPerS: round2(total), DBMsPerS: st.DBMsPerS,
 		EvaluatorMillicores: st.EvaluatorMillicores, PostgresMillicores: st.PostgresMillicores}
 }
 
@@ -415,6 +427,7 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 		stepCfg := cfg
 		stepCfg.Systems = size
 		stepCfg.Load, stepCfg.Stream = settle(step.load, cfg.Stream, cfg.SimSeconds)
+		stepCfg.probeBacklog = true
 		stepDB, err := withProfile(ctx, stepCfg, admin, db, fleetDB)
 		if err != nil {
 			return fail(step, -1, err)

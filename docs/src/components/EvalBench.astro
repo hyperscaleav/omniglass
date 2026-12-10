@@ -410,6 +410,14 @@ const runLine = (r: Run) =>
           .sort((a, b) => a.candidate.localeCompare(b.candidate) || a.replicas - b.replicas);
         if (!results.length) return <p>{notYet}</p>;
         const next = (r: Any) => r.bottleneck as Any | undefined;
+        // A run that read the backlogs (#3454) names what gave out against its
+        // own limit; an older one, the phase that ran past its tick.
+        const gaveOut = (r: Any) => {
+          const b = next(r);
+          if (!b) return '';
+          const against = (r.steps ?? []).some((st: Any) => st.backlogs) ? 'its limit' : 'its tick';
+          return b.lag_ratio ? `${b.phase}, ${b.lag_ratio}x ${against}` : b.phase;
+        };
         return (
           <div class="eval-bench-scroll">
             <table>
@@ -419,7 +427,7 @@ const runLine = (r: Run) =>
                   <th>Replicas</th>
                   <th>Largest fleet that held</th>
                   <th>Next step</th>
-                  <th>Lagged first</th>
+                  <th>Gave out first</th>
                   <th>Its database ms/s of all</th>
                   <th>Evaluator / server millicores</th>
                 </tr>
@@ -433,7 +441,7 @@ const runLine = (r: Run) =>
                     <td>{r.replicas}</td>
                     <td>{r.largest_held_systems ? `${count(r.largest_held_systems)} systems` : 'none'}</td>
                     <td>{next(r) ? count(next(r).systems) : 'all held'}</td>
-                    <td>{next(r) ? `${next(r).phase}, ${next(r).lag_ratio}x its tick` : ''}</td>
+                    <td>{gaveOut(r)}</td>
                     <td>{next(r) ? `${count(next(r).phase_db_ms_per_s)} of ${count(next(r).total_db_ms_per_s)}` : ''}</td>
                     <td>
                       {next(r)
@@ -459,6 +467,14 @@ const runLine = (r: Run) =>
           .sort((a, b) => a.dial.localeCompare(b.dial) || a.candidate.localeCompare(b.candidate) || a.replicas - b.replicas);
         if (!results.length) return <p>No run over a dial is in the file yet: each comes from a capacity run with <code>-capacity-dial</code>.</p>;
         const next = (r: Any) => r.bottleneck as Any | undefined;
+        // A run that read the backlogs (#3454) names what gave out against its
+        // own limit; an older one, the phase that ran past its tick.
+        const gaveOut = (r: Any) => {
+          const b = next(r);
+          if (!b) return '';
+          const against = (r.steps ?? []).some((st: Any) => st.backlogs) ? 'its limit' : 'its tick';
+          return b.lag_ratio ? `${b.phase}, ${b.lag_ratio}x ${against}` : b.phase;
+        };
         return (
           <div class="eval-bench-scroll">
             <table>
@@ -470,7 +486,7 @@ const runLine = (r: Run) =>
                   <th>Systems</th>
                   <th>Heaviest step that held</th>
                   <th>Next step</th>
-                  <th>Lagged first</th>
+                  <th>Gave out first</th>
                 </tr>
               </thead>
               <tbody>
@@ -486,7 +502,7 @@ const runLine = (r: Run) =>
                     <td>{count(r.systems)}</td>
                     <td>{r.held_value === undefined ? 'none' : r.held_value}</td>
                     <td>{next(r) ? next(r).value : 'all held'}</td>
-                    <td>{next(r) ? `${next(r).phase}, ${next(r).lag_ratio}x its tick` : ''}</td>
+                    <td>{gaveOut(r)}</td>
                   </tr>
                 ))}
               </tbody>

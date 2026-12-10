@@ -160,9 +160,15 @@ type Candidate struct {
 	// PipelinePhases are the pipeline's phases and the sweep over the run
 	// (#3391): passes, wall time and evaluations and transitions by kind.
 	PipelinePhases []PipelinePhase `json:"pipeline_phases,omitempty"`
-	Ingest         Latency         `json:"ingest_latency"`
-	CalcTickLag    Latency         `json:"calc_tick_lag"`
-	SweepLag       Latency         `json:"sweep_lag"`
+	// Backlogs are the pipeline's and ingest's backlogs over the stream,
+	// read once a second on a capacity step, the burst left out; Lateness
+	// is each kind's outcomes past their rules' sustains, against their
+	// limits (#3454). Both are what a capacity step's verdict reads.
+	Backlogs    []StepBacklog  `json:"backlogs,omitempty"`
+	Lateness    []KindLateness `json:"lateness,omitempty"`
+	Ingest      Latency        `json:"ingest_latency"`
+	CalcTickLag Latency        `json:"calc_tick_lag"`
+	SweepLag    Latency        `json:"sweep_lag"`
 	// SteadySweepLag is the sweeps outside a scripted burst (from its start
 	// until its queue drained), and SweepBurst the burst's own; both nil
 	// with no burst. The capacity verdict reads the steady state.

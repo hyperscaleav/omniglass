@@ -303,13 +303,17 @@ model cannot say: no systems, no evaluation cost, or no evaluation rate.
 ## Targets
 
 A queue's **target** is the busiest it should run: where its work starts to land late. It is
-measured, not picked. The bench steps the fleet up (3,000 systems and on) and reads, at each step, the queue's utilization (the model's, from the table's units on the bench's host) and its p99 delay
-against its deadline: the calculation tick's second and the sweep's 5 seconds for the pipeline, the
-second a landing is due for ingest. The target is the highest utilization among the steps whose delay
-met its deadline, kept under every step that did not. It is measured only once a step fell late, so the
-bench has found where the queue does. The answer names what made that step late (`late_cause`: the calc tick running
-past its second, the sweep past its 5 seconds, or a landing starting past its second), and the page says
-it in words.
+measured, not picked. The bench steps the fleet up (3,000 systems and on) and reads, at each step, the
+queue's utilization (the model's, from the table's units on the bench's host: its busy share against
+the measured maximum) and whether the queue kept up. A run that reads the backlogs says a queue kept up
+when its backlog did not grow and, for the pipeline, every outcome came within its limit
+([the capacity mode](/developer/architecture/scaling/#what-rule-evaluation-costs)). An older run says it
+when the queue's p99 delay met its deadline: the calculation tick's second and the sweep's 5 seconds for
+the pipeline, the second a landing is due for ingest. The target is the highest utilization among the
+steps at which the queue kept up, kept under every step at which it did not. It is measured only once a step fell late, so the
+bench has found where the queue does. For a run that read only the delays, the answer names what made
+that step late (`late_cause`: the calc tick running past its second, the sweep past its 5 seconds, or a
+landing starting past its second), and the page says it in words.
 
 A queue that falls late still keeps up: late is a deadline, 100 percent is throughput. So the fleet
 where a queue falls late lies before the bench's first late step, while the fleet where it cannot keep

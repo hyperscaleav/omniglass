@@ -147,9 +147,22 @@ func levelQueue(q string, pts []probePoint, skip int) LevelQueue {
 	span := xs[len(xs)-1] - xs[0]
 	lq.CompletedPerS, lq.BacklogPerS = round4(slope(xs, done)), round4(slope(xs, depth))
 	lq.BacklogMean = round2(mean / float64(len(pts)))
-	grew := lq.BacklogPerS * span
-	lq.Bounded = grew <= math.Max(backlogFloor[q], backlogShare*lq.CompletedPerS*span)
+	lq.Bounded = backlogHolds(q, lq.BacklogPerS, lq.CompletedPerS, span)
 	return lq
+}
+
+// backlogAllowed is how many items queue q's backlog may grow by over span
+// seconds, completing completedPerS a second, and still hold: its floor or
+// backlogShare of what it completed, whichever is more. The saturation and
+// capacity modes both read a backlog by it.
+func backlogAllowed(q string, completedPerS, span float64) float64 {
+	return math.Max(backlogFloor[q], backlogShare*completedPerS*span)
+}
+
+// backlogHolds is whether a backlog growing slopePerS a second over span
+// seconds holds (backlogAllowed).
+func backlogHolds(q string, slopePerS, completedPerS, span float64) bool {
+	return slopePerS*span <= backlogAllowed(q, completedPerS, span)
 }
 
 // maximumOf is queue q's measured maximum over the levels, in order: the
@@ -193,7 +206,9 @@ func streamSecondsAt(pace float64, w int) [2]int {
 
 // StepQueue is one capacity step as one queue saw it: the items a second
 // that arrived, its p99 delay against its deadline (the phase furthest past
-// its own, for the pipeline), and whether it met it.
+// its own, for the pipeline), reported, and whether it kept up under the
+// step's verdict (queueHeld, #3454): Met reads the backlog and the outcomes,
+// not the delay.
 type StepQueue struct {
 	Queue       string  `json:"queue"`
 	ArrivalPerS float64 `json:"arrival_per_s"`
@@ -208,7 +223,7 @@ type StepQueue struct {
 // a second, and the calc tick's or the steady sweep's p99, whichever is
 // further past its tick) and ingest (its samples a second, and its start's
 // p99 against its second).
-func stepQueues(c Candidate, cfg Config) []StepQueue {
+func stepQueues(c Candidate, cfg Config, f stepFacts) []StepQueue {
 	sq := func(q string, arrival float64, lags ...phaseLag) StepQueue {
 		var worst phaseLag
 		for _, l := range lags {
@@ -220,7 +235,7 @@ func stepQueues(c Candidate, cfg Config) []StepQueue {
 		if worst.budget > 0 {
 			out.DelayRatio = round4(worst.ratio())
 		}
-		out.Met = out.DelayRatio <= 1
+		out.Met = queueHeld(q, f)
 		return out
 	}
 	lags := lagsOf(c, cfg)
