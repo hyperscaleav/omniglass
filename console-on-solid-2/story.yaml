@@ -1,0 +1,28 @@
+# The console on Solid 2 (#3446): the same pages, read through the router's
+# query and one live stream. Walk a list, a system, break a panel and watch
+# its alarm arrive with no reload.
+title: The console on Solid 2
+description: The console reads through the router's query and one live stream. Pages, menus and live alarms work as before.
+steps:
+  - goto: /explore
+    caption: Explore lists the fleet. The sidebar marks where you are.
+  - goto: /systems/hq-mr86-1
+    caption: A system's page. Its values come in live.
+  - goto: /simulation
+    caption: Break one of its devices from the Simulation page.
+  - type: { target: { role: combobox }, text: hq-mr86-1-touch-control-1 }
+    caption: Find the touch panel.
+  - click: { role: button, name: Break hq-mr86-1-touch-control-1, exact: true }
+    caption: Open its Break menu.
+  - click: { role: button, name: Unplug }
+    caption: Unplug it.
+  - goto: /components/hq-mr86-1-touch-control-1
+    caption: Open the panel's page and wait. No reload.
+  - wait: { selector: '[data-testid="leaf-alarms"]', timeout: 50000 }
+    caption: The alarm arrives live, over the one stream.
+    poster: true
+    hold: 1500
+  - click: '[data-testid="leaf-header"] [data-testid="sim-fault-clear"] button'
+    caption: Plug it back in.
+  - wait: { selector: '[data-testid="leaf-header"]:not(:has([data-testid="sim-fault-chip"]))', timeout: 15000 }
+    caption: The fault is gone, live too.
