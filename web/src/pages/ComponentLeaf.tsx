@@ -44,11 +44,16 @@ export default function ComponentLeaf() {
 
   // The leaf is addressed by uuid; a name-shaped address resolves through the
   // component list when unique, keeping the param (#759's rule).
-  createEffect(() => {
-    if (!components.data) return;
-    const c = component();
-    if (c && c.id !== id()) navigate(`/components/${c.id}${location.search}`, { replace: true });
-  });
+  createEffect(
+    () => {
+      if (!components.data) return undefined;
+      const c = component();
+      return c && c.id !== id() ? c.id : undefined;
+    },
+    (uuid) => {
+      if (uuid) navigate(`/components/${uuid}${location.search}`, { replace: true });
+    },
+  );
 
   // The path: the component's location, or its primary system's standing in.
   const memberships = useQuery(() => ({

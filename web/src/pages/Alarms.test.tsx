@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "../testing/render";
-import { Router, Route, useLocation } from "@solidjs/router";
+import { useLocation } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Alarms from "./Alarms";
 import { type Me } from "../lib/auth";
@@ -67,9 +67,7 @@ async function mount(who: Me, at = "/", alarms: unknown[] = seed) {
   };
   render(() => (
     <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={Probe} />
-      </Router>
+      <Probe />
     </QueryClientProvider>
   ));
   await s.settle();
@@ -164,7 +162,7 @@ describe("Alarms page", () => {
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       render(() => (
         <QueryClientProvider client={qc}>
-          <Router><Route path="*" component={Alarms} /></Router>
+          <Alarms />
         </QueryClientProvider>
       ));
       await s.settle();
@@ -240,7 +238,7 @@ describe("Alarms page history (#2426)", () => {
     };
     render(() => (
       <QueryClientProvider client={qc}>
-        <Router><Route path="*" component={Probe} /></Router>
+        <Probe />
       </QueryClientProvider>
     ));
     await s.settle();

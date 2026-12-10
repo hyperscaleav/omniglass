@@ -1,8 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "../testing/render";
+import { renderRoutes, fireEvent, screen, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
 import Standards from "./Standards";
 import { type Standard } from "../lib/standards";
 import { type ClassifierProperty } from "../lib/classifier_properties";
@@ -73,14 +72,19 @@ async function mount(me: Me = admin, path = "/standards", routes: Table = {}) {
     ] },
     ...routes,
   });
-  const r = render(() => (
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })}>
-      <Router>
-        <Route path="/standards" component={() => <SignedIn><Standards /></SignedIn>} />
-        <Route path="/templates" component={() => <div data-testid="templates-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = renderRoutes(
+    [
+      { path: "/standards", component: () => <SignedIn><Standards /></SignedIn> },
+      { path: "/templates", component: () => <div data-testid="templates-page" /> },
+    ],
+    {
+      root: (props) => (
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })}>
+          {props.children}
+        </QueryClientProvider>
+      ),
+    },
+  );
   settleLast = () => server.settle();
   await server.settle();
   return r;

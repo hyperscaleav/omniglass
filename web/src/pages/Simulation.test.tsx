@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
+import { cleanup, fireEvent, render, screen, waitFor, within, renderRoutes } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Simulation from "./Simulation";
 import Sidebar from "../components/Sidebar";
@@ -124,15 +123,13 @@ async function simSays(qc: QueryClient, sim: ComponentSim, id = DISPLAY) {
   await server.reload(qc);
 }
 
-async function mount(node: () => import("solid-js").JSX.Element, me: Me = admin, url = "/") {
+async function mount(node: () => import("@solidjs/web").JSX.Element, me: Me = admin, url = "/") {
   server.set("/auth/me", me);
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", url);
   const r = render(() => (
     <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <SignedIn>{node()}</SignedIn>} />
-      </Router>
+      <SignedIn>{node()}</SignedIn>
     </QueryClientProvider>
   ));
   await server.settle();
@@ -1107,14 +1104,10 @@ describe("removing from the component page", () => {
     answerConfirms(true);
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     window.history.pushState({}, "", `/components/${DISPLAY}`);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router>
-          <Route path="/components/:id" component={() => <SignedIn><SimulationSection componentId={DISPLAY} /></SignedIn>} />
-          <Route path="/simulation" component={() => <p data-testid="sim-page">simulation page</p>} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    renderRoutes([
+    { path: "/components/:id", component: () => <SignedIn><SimulationSection componentId={DISPLAY} /></SignedIn> },
+    { path: "/simulation", component: () => <p data-testid="sim-page">simulation page</p> },
+  ], { root: (props) => <QueryClientProvider client={qc}>{props.children}</QueryClientProvider> });
     await server.settle();
     const section = await screen.findByTestId("leaf-simulation");
     fireEvent.click(within(section).getByRole("button", { name: /Open simulation/ }));

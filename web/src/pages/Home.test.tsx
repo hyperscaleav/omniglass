@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "../testing/render";
-import { Router, Route, useLocation } from "@solidjs/router";
+import { useLocation } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Home from "./Home";
 import { type PlatformView } from "../lib/platformhealth";
@@ -63,9 +63,7 @@ async function mount(me: Me, platform: PlatformView | null = view, fleetData: Fl
   };
   render(() => (
     <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={Probe} />
-      </Router>
+      <Probe />
     </QueryClientProvider>
   ));
   await server.settle();

@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { render, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CatalogOverview from "./CatalogOverview";
 import { ALL_EVENT_RULES_KEY, CATALOG_GROUPS } from "../lib/catalog";
@@ -82,9 +81,7 @@ async function mount(me: Me = owner, opts: { skip?: (readonly string[])[]; route
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const result = render(() => (
     <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <SignedIn><CatalogOverview /></SignedIn>} />
-      </Router>
+      <SignedIn><CatalogOverview /></SignedIn>
     </QueryClientProvider>
   ));
   if (opts.settle ?? true) await server.settle();

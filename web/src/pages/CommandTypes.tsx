@@ -114,7 +114,7 @@ function SettleWindowField(p: {
       <input
         class={["input input-bordered w-full font-data", { "input-error": !!p.draft.error }]}
         type="number"
-        aria-required={p.targeted}
+        aria-required={p.targeted ? "true" : "false"}
         placeholder={p.targeted ? "e.g. 15" : "0"}
         value={p.value}
         onInput={(e) => p.onInput(e.currentTarget.value)}

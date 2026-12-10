@@ -1,5 +1,5 @@
 import { entityLabel } from "../lib/entities";
-import { For, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
+import { For, Show, createEffect, createMemo, createResource, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useSearchParams } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
@@ -124,14 +124,14 @@ export function UserDetail(props: { id: string }) {
   let grantCancel: () => void = () => {};
 
   // Seed the profile inputs from the user when edit mode opens.
-  createEffect(on(() => edit.editing(), (isEditing) => {
+  createEffect(() => edit.editing(), (isEditing) => {
     if (isEditing) {
       const h = p()?.person;
       setUsername(h?.username ?? "");
       setLabel(h?.label ?? "");
       setEmail(h?.email ?? "");
     }
-  }));
+  });
 
   edit.bind({
     editable: canUpdate,

@@ -1,4 +1,4 @@
-import { For, Index, Show, createContext, createMemo, createSignal, createUniqueId, useContext } from "solid-js";
+import { For, Show, createContext, createMemo, createSignal, createUniqueId, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
 
@@ -801,7 +801,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
   // and puts the focus on its key, the one thing left to choose.
   function bindName(name: string) {
     const n = d.inputs.length + 1;
-    setD("inputs", [...d.inputs, { alias: name, key: "", aliasEdited: true }]);
+    setD((s) => { s.inputs = [...d.inputs, { alias: name, key: "", aliasEdited: true }]; });
     setTimeout(() => (document.querySelector(`[aria-label="Input ${n} key"]`) as HTMLElement | null)?.focus(), 0);
   }
 
@@ -829,7 +829,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{formErr()}</span></div>
       </Show>
       <FieldRow bind="label">
-        <input class="input input-bordered w-full" value={d.label} placeholder="Busy" onInput={(e) => setD("label", e.currentTarget.value)} />
+        <input class="input input-bordered w-full" value={d.label} placeholder="Busy" onInput={(e) => setD((s) => { s.label = e.currentTarget.value; })} />
       </FieldRow>
       <FieldRow bind="name" info={CALC_HINTS.name}>
         <input
@@ -837,7 +837,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           aria-required="true"
           value={d.name}
           placeholder="busy-flag"
-          onInput={(e) => setD("name", e.currentTarget.value)}
+          onInput={(e) => setD((s) => { s.name = e.currentTarget.value; })}
           onBlur={() => setNameTouched(true)}
         />
         <Show when={nameErr()}>{(m) => <p class="text-[11px] text-error">{m()}</p>}</Show>
@@ -848,7 +848,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           ref={bindSelectValue(() => d.ownerKind, () => true)}
           class="select select-bordered w-full"
           disabled={p.mode === "edit"}
-          onChange={(e) => setD({ ownerKind: e.currentTarget.value as OwnerKind })}
+          onChange={(e) => setD((s) => { Object.assign(s, { ownerKind: e.currentTarget.value as OwnerKind }); })}
         >
           <option value="component">Each component</option>
           <option value="system">Each system, from its members</option>
@@ -862,12 +862,12 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           <span class="inline-flex items-center gap-1 text-[11px] text-faint">Instance <InfoTip label="instance" text={CALC_HINTS.instance} /></span>
           <span class="text-[11px] text-faint">Alias in the expression</span>
           <span />
-          <Index each={d.inputs}>
+          <For keyed={false} each={d.inputs}>
             {(x, i) => {
               const errId = `calc-input-${i}-err`;
               return (
                 <>
-                  <KeySelect label={`Input ${i + 1} key`} value={x().key} onChange={(v) => setD("inputs", withInputKey(d.inputs, i, v))} invalid={!!inputErr(i) && !x().key} />
+                  <KeySelect label={`Input ${i + 1} key`} value={x().key} onChange={(v) => setD((s) => { s.inputs = withInputKey(d.inputs, i, v); })} invalid={!!inputErr(i) && !x().key} />
                   <input
                     aria-label={`Input ${i + 1} instance`}
                     class="input input-bordered w-full font-data text-[13px]"
@@ -875,7 +875,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
                     spellcheck={false}
                     autocomplete="off"
                     value={x().instance ?? ""}
-                    onInput={(e) => setD("inputs", i, { instance: e.currentTarget.value })}
+                    onInput={(e) => setD((s) => { Object.assign(s.inputs[i], { instance: e.currentTarget.value }); })}
                   />
                   <input
                     aria-label={`Input ${i + 1} alias`}
@@ -886,11 +886,11 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
                     spellcheck={false}
                     autocomplete="off"
                     value={x().alias}
-                    onInput={(e) => setD("inputs", i, { alias: e.currentTarget.value, aliasEdited: true })}
+                    onInput={(e) => setD((s) => { Object.assign(s.inputs[i], { alias: e.currentTarget.value, aliasEdited: true }); })}
                   />
                   <span class="flex w-6 justify-center">
                     <Show when={d.inputs.length > 1}>
-                      <Button intent="quiet" size="xs" square icon={X} label={`Remove input ${i + 1}`} onClick={() => setD("inputs", d.inputs.filter((_, j) => j !== i))} />
+                      <Button intent="quiet" size="xs" square icon={X} label={`Remove input ${i + 1}`} onClick={() => setD((s) => { s.inputs = d.inputs.filter((_, j) => j !== i); })} />
                     </Show>
                   </span>
                   <Show when={inputErr(i)}>
@@ -899,9 +899,9 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
                 </>
               );
             }}
-          </Index>
+          </For>
         </div>
-        <Button intent="quiet" size="xs" class="w-fit" icon={Plus} onClick={() => setD("inputs", [...d.inputs, { alias: "", key: "", aliasEdited: false }])}>
+        <Button intent="quiet" size="xs" class="w-fit" icon={Plus} onClick={() => setD((s) => { s.inputs = [...d.inputs, { alias: "", key: "", aliasEdited: false }]; })}>
           Add an input
         </Button>
       </section>
@@ -916,7 +916,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           label="Reduce"
           placeholder={sys() ? "avg(t), or count(members, .has.t && .value.t > 30) * 1.0" : "max(t), or any(call) || max(people) > 0"}
           value={d.expr}
-          onInput={(v) => setD("expr", v)}
+          onInput={(v) => setD((s) => { s.expr = v; })}
           onCheck={(ok) => setExprOk(ok)}
           starters={calcStarters(d.ownerKind)}
           onBind={bindName}
@@ -925,7 +925,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
       </FieldRow>
 
       <FieldRow label="Writes" info={CALC_HINTS.output}>
-        <KeySelect label="Writes" value={d.outputKey} onChange={(v) => setD("outputKey", v)} invalid={!!shown(errors().outputKey)} />
+        <KeySelect label="Writes" value={d.outputKey} onChange={(v) => setD((s) => { s.outputKey = v; })} invalid={!!shown(errors().outputKey)} />
         <Show when={shown(errors().outputKey)}>{(m) => <p class="text-[11px] text-error">{m()}</p>}</Show>
         <Show
           when={creating()}
@@ -942,7 +942,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
               onCancel={() => setCreating(null)}
               onCreated={(name) => {
                 setCreating(null);
-                setD("outputKey", name);
+                setD((s) => { s.outputKey = name; });
               }}
             />
           )}
@@ -950,10 +950,10 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
         <Show when={d.outputKey}>{(k) => <BindingLine outputKey={k()} ownerKind={d.ownerKind} />}</Show>
       </FieldRow>
       <FieldRow label="Description">
-        <input class="input input-bordered w-full" value={d.description} onInput={(e) => setD("description", e.currentTarget.value)} />
+        <input class="input input-bordered w-full" value={d.description} onInput={(e) => setD((s) => { s.description = e.currentTarget.value; })} />
       </FieldRow>
       <FieldRow label="Enabled" info={CALC_HINTS.enabled}>
-        <input type="checkbox" class="toggle toggle-sm" checked={d.enabled} onChange={(e) => setD("enabled", e.currentTarget.checked)} />
+        <input type="checkbox" class="toggle toggle-sm" checked={d.enabled} onChange={(e) => setD((s) => { s.enabled = e.currentTarget.checked; })} />
       </FieldRow>
 
       <RulePreview

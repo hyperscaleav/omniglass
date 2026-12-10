@@ -1,4 +1,4 @@
-import { For, Index, Show, createSignal } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useQuery } from "@tanstack/solid-query";
 import Page from "../components/Page";
@@ -482,9 +482,9 @@ function WhatIfForm(props: { close: () => void }) {
       </Show>
       <FieldRow label="Systems" info="How many systems of each type to size for." hint={shown("systems")}>
         <div class="flex flex-col gap-2">
-          {/* Index, not For: a row is its position, so a keystroke that replaces the
+          {/* A For with keyed={false}, not a keyed For: a row is its position, so a keystroke that replaces the
               row object updates the same input instead of rebuilding it (and losing focus). */}
-          <Index each={rows()}>
+          <For keyed={false} each={rows()}>
             {(r, i) => (
               <div class="flex items-center gap-2" data-testid="whatif-row">
                 <select class="select select-bordered min-w-0 flex-1" aria-label="System type" value={r().type} onChange={(e) => patch(i, { type: e.currentTarget.value })} disabled={busy()}>
@@ -497,7 +497,7 @@ function WhatIfForm(props: { close: () => void }) {
                 </Show>
               </div>
             )}
-          </Index>
+          </For>
           <div>
             <Button size="sm" icon={Plus} onClick={() => setRows([...rows(), { type: "", count: "" }])}>Add a type</Button>
           </div>

@@ -1,7 +1,6 @@
 import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Rules from "./Rules";
 import { type EventRule } from "../lib/event_rules";
@@ -155,7 +154,7 @@ async function mount(me: Me = admin, rules: EventRule[] = [reach, hot], opts: Op
   const qc = new QueryClient({ defaultOptions: { queries: opts.fresh ? { retry: false } : { staleTime: Infinity, retry: false } } });
   const r = render(() => (
     <QueryClientProvider client={qc}>
-      <Router><Route path="*" component={() => <SignedIn><Rules /></SignedIn>} /></Router>
+      <SignedIn><Rules /></SignedIn>
     </QueryClientProvider>
   ));
   if (opts.settle !== false) await server.settle();

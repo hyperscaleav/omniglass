@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Rules from "./Rules";
 import { type EventRule } from "../lib/event_rules";
@@ -94,7 +93,7 @@ async function mount(me: Me = admin, url = "/event-rules", list: SystemEventRule
   });
   const r = render(() => (
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })}>
-      <Router><Route path="*" component={() => <SignedIn><Rules /></SignedIn>} /></Router>
+      <SignedIn><Rules /></SignedIn>
     </QueryClientProvider>
   ));
   await current.settle();

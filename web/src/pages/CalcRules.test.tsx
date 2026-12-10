@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CalcRules from "./CalcRules";
 import { type CalcRule, type CalcRuleState } from "../lib/calc_rules";
@@ -108,7 +107,7 @@ async function mount(me: Me = admin, rules: CalcRule[] = [mean, busy], props: Pr
   }));
   const r = render(() => (
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })}>
-      <Router><Route path="*" component={() => <SignedIn><CalcRules /></SignedIn>} /></Router>
+      <SignedIn><CalcRules /></SignedIn>
     </QueryClientProvider>
   ));
   await server.settle();

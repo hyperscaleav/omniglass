@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { type Component } from "solid-js";
 import { type Me } from "../lib/auth";
@@ -101,7 +100,7 @@ describe("opening a blade reads its list a bounded number of times (#953)", () =
       const Page = c.page;
       render(() => (
         <QueryClientProvider client={qc}>
-          <Router><Route path="*" component={Page} /></Router>
+          <Page />
         </QueryClientProvider>
       ));
       fireEvent.click((await screen.findAllByText("Storm Row"))[0]);

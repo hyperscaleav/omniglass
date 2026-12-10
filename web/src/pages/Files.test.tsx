@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, cleanup } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Files from "./Files";
 import { type Me } from "../lib/auth";
@@ -19,9 +18,7 @@ async function mount() {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const r = render(() => (
     <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={Files} />
-      </Router>
+      <Files />
     </QueryClientProvider>
   ));
   await server.settle();

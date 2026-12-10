@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import PlatformHealth from "./PlatformHealth";
 import { WARMING_UP, type PlatformServer, type PlatformSimOutpost, type PlatformSimulation, type PlatformView } from "../lib/platformhealth";
@@ -14,6 +13,9 @@ import { axeViolations } from "../test-axe";
 import { reply, serve } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // The Platform health page (#1644): a header (the build running, its uptime,
 // the platform health linking to its system, a lab badge) over an outpost table
@@ -131,11 +133,9 @@ async function mount(view: PlatformView | null, sim: { me?: Me; fleet?: SimFleet
   window.history.pushState({}, "", open ? `/web/platform?open=${open}` : "/web/platform");
   const r = render(() => (
     <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="*" component={() => <SignedIn><PlatformHealth /></SignedIn>} />
-      </Router>
+      <SignedIn><PlatformHealth /></SignedIn>
     </QueryClientProvider>
-  ));
+  ), { base: "/web" });
   await server.settle();
   return Object.assign(r, { qc, server });
 }

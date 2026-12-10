@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
 import OAuthConsent from "./OAuthConsent";
 import { consentRequest, redirectHost } from "../lib/oauth";
 
@@ -22,9 +21,7 @@ function mount() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(() => (
     <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={OAuthConsent} />
-      </Router>
+      <OAuthConsent />
     </QueryClientProvider>
   ));
 }

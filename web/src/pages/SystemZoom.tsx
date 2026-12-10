@@ -36,11 +36,16 @@ export default function SystemZoom() {
   const system = createMemo(() => (view.data?.systems ?? []).find((s) => s.id === id()));
 
   // A name-shaped address resolves to the uuid, query kept (#759's rule).
-  createEffect(() => {
-    if (!view.data || system()) return;
-    const matches = (view.data.systems ?? []).filter((s) => s.name === id());
-    if (matches.length === 1) navigate(`/systems/${matches[0].id}${route.search}`, { replace: true });
-  });
+  createEffect(
+    () => {
+      if (!view.data || system()) return undefined;
+      const matches = (view.data.systems ?? []).filter((s) => s.name === id());
+      return matches.length === 1 ? matches[0].id : undefined;
+    },
+    (uuid) => {
+      if (uuid) navigate(`/systems/${uuid}${route.search}`, { replace: true });
+    },
+  );
 
   const locationId = () => system()?.location ?? null;
   const location = createMemo(() => (locationId() ? (view.data?.locations ?? []).find((l) => l.id === locationId()) : undefined));

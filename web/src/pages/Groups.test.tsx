@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Groups from "./Groups";
 import { type Group, type GroupMapping, type GroupMember } from "../lib/groups";
@@ -59,9 +58,7 @@ async function mount(opts: { members?: GroupMember[]; mappings?: GroupMapping[];
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const r = render(() => (
     <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={Known} />
-      </Router>
+      <Known />
     </QueryClientProvider>
   ));
   await server.settle();

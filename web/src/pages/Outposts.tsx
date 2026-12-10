@@ -1,6 +1,6 @@
 import { createIdentity } from "../lib/entities";
 import Page from "../components/Page";
-import { Show, For, createEffect, createMemo, createSignal, on } from "solid-js";
+import { Show, For, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import ModalDialog, { DialogHeading } from "../components/ui/ModalDialog";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
@@ -215,12 +215,15 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
   const [label, setLabel] = createSignal("");
   const [description, setDescription] = createSignal("");
   const [location, setLocation] = createSignal("");
-  createEffect(on([n, () => edit.editing()] as const, ([outpost]) => {
-    setLabel(outpost?.label ?? "");
-    setDescription(outpost?.description ?? "");
-    setLocation(outpost?.location ?? "");
-    setErr(null);
-  }));
+  createEffect(
+    () => [n(), edit.editing()] as const,
+    ([outpost]) => {
+      setLabel(outpost?.label ?? "");
+      setDescription(outpost?.description ?? "");
+      setLocation(outpost?.location ?? "");
+      setErr(null);
+    },
+  );
 
   async function save() {
     const outpost = n();

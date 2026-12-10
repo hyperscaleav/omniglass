@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import PlatformCapacity from "./PlatformCapacity";
 import { kindLabel, queueName, type Capacity } from "../lib/capacity";
@@ -11,6 +10,9 @@ import { uuidFor } from "../lib/testids";
 import { tipOf } from "../test-tip";
 import { reply, serve } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // The Capacity page (#3281): each measured queue as actual beside forecast
 // utilization, the bottleneck, the ceiling or its floor, the lists that are
@@ -72,11 +74,9 @@ async function mount(body: Capacity | null, size?: Capacity) {
   window.history.pushState({}, "", "/web/platform/capacity");
   render(() => (
     <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="*" component={() => <SignedIn><PlatformCapacity /></SignedIn>} />
-      </Router>
+      <SignedIn><PlatformCapacity /></SignedIn>
     </QueryClientProvider>
-  ));
+  ), { base: "/web" });
   await server.settle();
   current = server;
   return server;

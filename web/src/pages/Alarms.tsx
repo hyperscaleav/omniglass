@@ -151,7 +151,7 @@ export default function Alarms() {
                 as="button"
                 type="button"
                 data-testid="alarm-consequences"
-                aria-expanded={opened().has(a.id)}
+                aria-expanded={opened().has(a.id) ? "true" : "false"}
                 class="badge badge-soft badge-error badge-xs cursor-pointer whitespace-nowrap"
                 content={isSystemAlarm(a)
                   ? "Alarms this alarm explains, on a slot and member both name, among the alarms loaded here (Load more brings the rest under it). Their notifications are held back while it is open; this alarm pages for them."

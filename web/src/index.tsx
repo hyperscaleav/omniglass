@@ -1,7 +1,7 @@
 /* @refresh reload */
 import { type ParentComponent } from "solid-js";
 import { render } from "@solidjs/web";
-import { Router } from "@solidjs/router";
+import { createRouter } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import "./app.css";
 import { setUnauthorizedHandler, clearToken } from "./api/client";
@@ -13,6 +13,7 @@ import { RouteGuard } from "./components/RouteGuard";
 import CatalogShell from "./components/CatalogShell";
 import { buildRouteTable } from "./routeTable";
 import { queryRetry } from "./lib/queryDefaults";
+import { BASE } from "./lib/base";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root element");
@@ -47,14 +48,15 @@ const ProtectedShell: ParentComponent = (props) => (
 // The Catalog area stays a layout route: CatalogShell draws the subrail around
 // each catalog's own page while the URL stays canonical (/products, /metrics,
 // ...); each page keeps its own route-guard gate.
-const routes = buildRouteTable({ protectedShell: ProtectedShell, catalogShell: CatalogShell });
+const Router = createRouter({
+  routes: buildRouteTable({ protectedShell: ProtectedShell, catalogShell: CatalogShell }),
+  base: BASE,
+});
 
 render(
   () => (
     <QueryClientProvider client={queryClient}>
-      <Router base="/web" root={AppRoot}>
-        {routes}
-      </Router>
+      <Router>{(props) => <AppRoot>{props.children}</AppRoot>}</Router>
     </QueryClientProvider>
   ),
   root,

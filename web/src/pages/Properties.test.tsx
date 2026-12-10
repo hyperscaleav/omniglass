@@ -1,7 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
 import Properties from "./Properties";
 import { type PropertyRow } from "../lib/properties";
 import { type Me } from "../lib/auth";
@@ -47,7 +46,7 @@ async function mount(me: Me = admin) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const r = render(() => (
     <QueryClientProvider client={qc}>
-      <SignedIn><Router><Route path="*" component={Properties} /></Router></SignedIn>
+      <SignedIn><Properties /></SignedIn>
     </QueryClientProvider>
   ));
   await server.settle();

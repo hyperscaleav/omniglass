@@ -930,12 +930,12 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   // until its author picks one (None included). An edit never fills one in:
   // an informational rule (no severity) stays informational unless its author
   // picks a level.
-  createEffect(() => {
-    if (p.mode === "create" && !severityChosen() && !d.severity) {
-      const s = defaultSeverity(severity().levels);
-      if (s) setD("severity", s);
-    }
-  });
+  createEffect(
+    () => (p.mode === "create" && !severityChosen() && !d.severity ? defaultSeverity(severity().levels) : undefined),
+    (level) => {
+      if (level) setD((s) => { s.severity = level; });
+    },
+  );
 
   const draftErrors = createMemo<DraftErrors>(() => validateDraft(d, p.rule?.name));
   // The server's check of each criterion written as an expression (undefined
@@ -957,7 +957,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const problems = createMemo(() => formProblems(errors(), FORM_ORDER, FORM_LABELS));
   const valid = () => problems().length === 0;
   const shown = (k: keyof DraftErrors) => (touched[k] ? errors()[k] : undefined);
-  const touch = (k: keyof DraftErrors) => setTouched(k, true);
+  const touch = (k: keyof DraftErrors) => setTouched((s) => { s[k] = true; });
 
   const componentById = createMemo(() => new Map((components.data ?? []).map((c) => [c.id, c])));
   // When the rule watches exactly one component, that component's own metrics
@@ -995,9 +995,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   });
   const pointValue = () => (d.previewAt ? `${d.previewAt.kind}:${d.previewAt.id}` : null);
   const setPoint = (v: string | null) => {
-    if (!v) return setD("previewAt", null);
+    if (!v) return setD((s) => { s.previewAt = null; });
     const [kind, id] = v.split(":") as ["product" | "component", string];
-    setD("previewAt", { kind, id });
+    setD((s) => { s.previewAt = { kind, id }; });
   };
   const readsMeta = createMemo(() => (d.lane === "metric" ? metrics.data?.find((m) => m.name === d.sampleKey) : properties.data?.find((x) => x.name === d.sampleKey)));
   const readsLabel = () => (readsMeta() ? entityLabel(readsMeta()!) : d.sampleKey);
@@ -1010,10 +1010,10 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       ? lowerShort(d.fireOp, readValue(d.fireValue, d.lane).value, d.lane, dataType())
       : lowerShort(d.clearOp, readValue(d.clearValue, d.lane).value, d.lane, dataType());
   const setMode = (side: "fire" | "clear", expression: boolean) => {
-    setExprOk(side, undefined);
+    setExprOk((s) => { s[side] = undefined; });
     const next = expression ? toExpression(d, side, dataType()) : toBuilder(d, side);
-    setD({ fireExpr: next.fireExpr, fireOp: next.fireOp, fireValue: next.fireValue, fireKept: next.fireKept,
-      clearExpr: next.clearExpr, clearOp: next.clearOp, clearValue: next.clearValue, clearKept: next.clearKept });
+    setD((s) => { Object.assign(s, { fireExpr: next.fireExpr, fireOp: next.fireOp, fireValue: next.fireValue, fireKept: next.fireKept,
+      clearExpr: next.clearExpr, clearOp: next.clearOp, clearValue: next.clearValue, clearKept: next.clearKept }); });
   };
   const ModeToggle = (q: { side: "fire" | "clear" }) => (
     <label class="-mt-2 inline-flex w-fit cursor-pointer items-center gap-2 text-[12px] text-base-content/70">
@@ -1040,12 +1040,15 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   // "Alarm on this" names the key bare (?reads=temperature-c): the catalogs say
   // which lane it is once they have loaded.
   let readsPending = !!p.prefill?.reads;
-  createEffect(() => {
-    if (!readsPending || !metrics.data || !properties.data) return;
-    readsPending = false;
-    const v = readsKeyFromParam(p.prefill!.reads!, { metrics: metrics.data, properties: properties.data });
-    if (v) pickKey(v);
-  });
+  createEffect(
+    () => (readsPending && metrics.data && properties.data ? { metrics: metrics.data, properties: properties.data } : undefined),
+    (catalogs) => {
+      if (!catalogs || !readsPending) return;
+      readsPending = false;
+      const v = readsKeyFromParam(p.prefill!.reads!, catalogs);
+      if (v) pickKey(v);
+    },
+  );
 
   function pickKey(v: string) {
     touch("sampleKey");
@@ -1053,7 +1056,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     if (sep < 0) return;
     // Another key's instances are its own: a named one does not carry over.
     const key = v.slice(sep + 1);
-    setD(withLane({ ...d, instance: key === d.sampleKey ? d.instance : "" }, key, v.slice(0, sep) as RuleLane));
+    setD((s) => { Object.assign(s, withLane({ ...d, instance: key === d.sampleKey ? d.instance : "" }, key, v.slice(0, sep) as RuleLane)); });
   }
 
   const actions = useFormActions();
@@ -1135,8 +1138,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           value={d.name}
           placeholder="too-hot"
           onInput={(e) => {
-            setD("name", e.currentTarget.value);
-            if (!labelTouched()) setD("label", humanizeName(e.currentTarget.value));
+            setD((s) => { s.name = e.currentTarget.value; });
+            if (!labelTouched()) setD((s) => { s.label = humanizeName(e.currentTarget.value); });
             touch("name");
           }}
         />
@@ -1147,7 +1150,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           class="input input-bordered w-full"
           value={d.label}
           placeholder="Too hot"
-          onInput={(e) => { setLabelTouched(true); setD("label", e.currentTarget.value); }}
+          onInput={(e) => { setLabelTouched(true); setD((s) => { s.label = e.currentTarget.value; }); }}
         />
       </FieldRow>
 
@@ -1182,7 +1185,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         fallback={
           <FieldRow label="Fires when it reads" info={RULE_HINTS.criteria}>
             <div class="flex gap-2">
-              <OpSelect label="Fire comparison" value={d.fireOp} onChange={(op) => setD("fireOp", op)} />
+              <OpSelect label="Fire comparison" value={d.fireOp} onChange={(op) => setD((s) => { s.fireOp = op; })} />
               <input
                 ref={focus.register("fireValue")}
                 aria-label="Fire value"
@@ -1190,7 +1193,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
                 inputmode={d.lane === "metric" ? "decimal" : "text"}
                 placeholder={d.lane === "metric" ? "40" : "down"}
                 value={d.fireValue}
-                onInput={(e) => { setD("fireValue", e.currentTarget.value); touch("fireValue"); }}
+                onInput={(e) => { setD((s) => { s.fireValue = e.currentTarget.value; }); touch("fireValue"); }}
               />
             </div>
             {err("fireValue")}
@@ -1205,8 +1208,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
             label="Fire expression"
             placeholder={'value == "down"'}
             value={d.fireExpr ?? ""}
-            onInput={(v) => { setD("fireExpr", v); touch("fireExpr"); }}
-            onCheck={(ok) => setExprOk("fire", ok)}
+            onInput={(v) => { setD((s) => { s.fireExpr = v; }); touch("fireExpr"); }}
+            onCheck={(ok) => setExprOk((s) => { s.fire = ok; })}
           />
           {err("fireExpr")}
         </FieldRow>
@@ -1218,7 +1221,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           class={["input input-bordered w-full font-data", { "input-error": !!shown("fireSustain") }]}
           placeholder="15s"
           value={d.fireSustain}
-          onInput={(e) => { setD("fireSustain", e.currentTarget.value); touch("fireSustain"); }}
+          onInput={(e) => { setD((s) => { s.fireSustain = e.currentTarget.value; }); touch("fireSustain"); }}
         />
         {err("fireSustain")}
       </FieldRow>
@@ -1227,7 +1230,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         <select
           ref={bindSelectValue(() => d.clearMode, () => true)}
           class="select select-bordered w-full"
-          onChange={(e) => setD("clearMode", e.currentTarget.value as RuleDraft["clearMode"])}
+          onChange={(e) => setD((s) => { s.clearMode = e.currentTarget.value as RuleDraft["clearMode"]; })}
         >
           <option value="opposite">On the opposite of the fire criteria</option>
           <option value="custom">On criteria of its own</option>
@@ -1239,7 +1242,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           fallback={
             <FieldRow label="Clears when it reads">
               <div class="flex gap-2">
-                <OpSelect label="Clear comparison" value={d.clearOp} onChange={(op) => setD("clearOp", op)} />
+                <OpSelect label="Clear comparison" value={d.clearOp} onChange={(op) => setD((s) => { s.clearOp = op; })} />
                 <input
                   ref={focus.register("clearValue")}
                   aria-label="Clear value"
@@ -1247,7 +1250,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
                   inputmode={d.lane === "metric" ? "decimal" : "text"}
                   placeholder={d.lane === "metric" ? "35" : "up"}
                   value={d.clearValue}
-                  onInput={(e) => { setD("clearValue", e.currentTarget.value); touch("clearValue"); }}
+                  onInput={(e) => { setD((s) => { s.clearValue = e.currentTarget.value; }); touch("clearValue"); }}
                 />
               </div>
               {err("clearValue")}
@@ -1262,8 +1265,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
               label="Clear expression"
               placeholder={'value == "up"'}
               value={d.clearExpr ?? ""}
-              onInput={(v) => { setD("clearExpr", v); touch("clearExpr"); }}
-              onCheck={(ok) => setExprOk("clear", ok)}
+              onInput={(v) => { setD((s) => { s.clearExpr = v; }); touch("clearExpr"); }}
+              onCheck={(ok) => setExprOk((s) => { s.clear = ok; })}
             />
             {err("clearExpr")}
           </FieldRow>
@@ -1276,7 +1279,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           class={["input input-bordered w-full font-data", { "input-error": !!shown("clearSustain") }]}
           placeholder="0s"
           value={d.clearSustain}
-          onInput={(e) => { setD("clearSustain", e.currentTarget.value); touch("clearSustain"); }}
+          onInput={(e) => { setD((s) => { s.clearSustain = e.currentTarget.value; }); touch("clearSustain"); }}
         />
         {err("clearSustain")}
       </FieldRow>
@@ -1285,7 +1288,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         <select
           ref={bindSelectValue(() => d.severity, () => severity().levels)}
           class="select select-bordered w-full"
-          onChange={(e) => { setSeverityChosen(true); setD("severity", e.currentTarget.value); }}
+          onChange={(e) => { setSeverityChosen(true); setD((s) => { s.severity = e.currentTarget.value; }); }}
         >
           <SeverityOptions />
         </select>
@@ -1295,7 +1298,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         <select
           ref={(el) => { focus.register("fireEventType")(el); bindSelectValue(() => d.fireEventType, () => eventTypes.data)(el); }}
           class={["select select-bordered w-full font-data", { "select-error": !!shown("fireEventType") }]}
-          onChange={(e) => { setD("fireEventType", e.currentTarget.value); touch("fireEventType"); }}
+          onChange={(e) => { setD((s) => { s.fireEventType = e.currentTarget.value; }); touch("fireEventType"); }}
         >
           <For each={eventTypes.data ?? []}>{(t) => <option value={t.name}>{t.name}</option>}</For>
         </select>
@@ -1305,7 +1308,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         <select
           ref={bindSelectValue(() => d.clearEventType, () => eventTypes.data)}
           class="select select-bordered w-full font-data"
-          onChange={(e) => setD("clearEventType", e.currentTarget.value)}
+          onChange={(e) => setD((s) => { s.clearEventType = e.currentTarget.value; })}
         >
           <For each={eventTypes.data ?? []}>{(t) => <option value={t.name}>{t.name}</option>}</For>
           <option value="">No clear event</option>
@@ -1317,7 +1320,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           <select
             ref={bindSelectValue(() => d.instance, () => instanceChoices())}
             class="select select-bordered w-full font-data"
-            onChange={(e) => setD("instance", e.currentTarget.value)}
+            onChange={(e) => setD((s) => { s.instance = e.currentTarget.value; })}
           >
             <option value="">Every {instanceWords().one}</option>
             <For each={instanceChoices()}>{(o) => <option value={o.value}>{o.label}</option>}</For>
@@ -1325,13 +1328,13 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         </FieldRow>
       </Show>
       <FieldRow label="Message" info={RULE_HINTS.message}>
-        <input class="input input-bordered w-full" value={d.message} placeholder={d.name ? entityLabel(d) : "Too hot"} onInput={(e) => setD("message", e.currentTarget.value)} />
+        <input class="input input-bordered w-full" value={d.message} placeholder={d.name ? entityLabel(d) : "Too hot"} onInput={(e) => setD((s) => { s.message = e.currentTarget.value; })} />
       </FieldRow>
       <FieldRow label="Description">
-        <input class="input input-bordered w-full" value={d.description} onInput={(e) => setD("description", e.currentTarget.value)} />
+        <input class="input input-bordered w-full" value={d.description} onInput={(e) => setD((s) => { s.description = e.currentTarget.value; })} />
       </FieldRow>
       <FieldRow label="Enabled" info={RULE_HINTS.enabled}>
-        <input type="checkbox" class="toggle toggle-sm" checked={d.enabled} onChange={(e) => setD("enabled", e.currentTarget.checked)} />
+        <input type="checkbox" class="toggle toggle-sm" checked={d.enabled} onChange={(e) => setD((s) => { s.enabled = e.currentTarget.checked; })} />
       </FieldRow>
 
       <RulePreview

@@ -167,7 +167,7 @@ function Header(props: { view: PlatformView }) {
         {(s) => (
           <>
             <Fact label="Version" sub={s().name}>
-              <Tooltip as="span" tabIndex={0} class="tnum block min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" content={s().version ?? undefined} data-testid="platform-version" classList={{ "text-faint": !s().version }}>{s().version ?? NOT_REPORTED}</Tooltip>
+              <Tooltip as="span" tabIndex={0} class={["tnum block min-w-0 overflow-hidden text-ellipsis whitespace-nowrap", { "text-faint": !s().version }]} content={s().version ?? undefined} data-testid="platform-version">{s().version ?? NOT_REPORTED}</Tooltip>
             </Fact>
             <Fact label="Up for" sub={s().started_at ? `since ${fmtTime(s().started_at!)}` : "no start time written yet"}>
               <span class="tnum" data-testid="platform-uptime">{serverUptime(props.view.read_at, s().started_at) ?? NOT_REPORTED}</span>
@@ -209,9 +209,9 @@ function OutpostTable(props: { view: PlatformView }) {
       <table class="table table-xs [&_td]:px-2 [&_th]:px-2 [&_th]:align-bottom [&_th]:leading-tight" data-testid="platform-outposts">
         <thead>
           <tr>
-            <th colSpan={2} />
+            <th colspan={2} />
             <KeyedFor each={groups()} by={(g) => g.name}>
-              {(g) => <th colSpan={(g().keys ?? []).length} class="border-l border-base-300 text-center">{g().label}</th>}
+              {(g) => <th colspan={(g().keys ?? []).length} class="border-l border-base-300 text-center">{g().label}</th>}
             </KeyedFor>
             <Show when={lossShown()}>
               <th class="border-l border-base-300 text-center">Loss</th>
@@ -243,7 +243,7 @@ function OutpostTable(props: { view: PlatformView }) {
           </tr>
         </thead>
         <tbody>
-          <KeyedFor each={props.view.outposts} by={(n) => n.name} fallback={<tr><td colSpan={width()} class="text-faint">No outposts yet.</td></tr>}>
+          <KeyedFor each={props.view.outposts} by={(n) => n.name} fallback={<tr><td colspan={width()} class="text-faint">No outposts yet.</td></tr>}>
             {(n) => <OutpostRow outpost={n()} view={props.view} />}
           </KeyedFor>
         </tbody>
@@ -468,7 +468,7 @@ function Section(props: { section: PanelSection; server: PlatformServer; view: P
       }
     >
       <tr>
-        <th colSpan={3} class="pt-2 text-xs font-medium text-base-content/70">
+        <th colspan={3} class="pt-2 text-xs font-medium text-base-content/70">
           <KeyTip k={props.section.key} server={props.server} />
           <Show when={props.section.ranked}>
             <span class="ml-1.5 font-normal text-faint">top {props.section.key.rank}, newest window</span>
@@ -535,7 +535,7 @@ function Row(props: { row: PanelRow; server: PlatformServer; view: PlatformView;
           {/* The disclosure is a button, not the row: a row takes no aria-expanded outside a treegrid. The
               row's own click reaches it too, and a native button's Enter and Space arrive as that click. */}
           <Show when={reported()}>
-            <button type="button" class="sr-only" aria-label={`Chart for ${props.row.key}${props.row.instance ? ` ${props.row.instance}` : ""}`} aria-expanded={expanded()} />
+            <button type="button" class="sr-only" aria-label={`Chart for ${props.row.key}${props.row.instance ? ` ${props.row.instance}` : ""}`} aria-expanded={expanded() ? "true" : "false"} />
           </Show>
           {props.children}
         </td>
@@ -546,7 +546,7 @@ function Row(props: { row: PanelRow; server: PlatformServer; view: PlatformView;
       </tr>
       <Show when={expanded()}>
         <tr>
-          <td colSpan={3} class="bg-base-100">{chart(false)}</td>
+          <td colspan={3} class="bg-base-100">{chart(false)}</td>
         </tr>
       </Show>
     </>

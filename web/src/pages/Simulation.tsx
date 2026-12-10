@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import { useSearchParams } from "@solidjs/router";
@@ -110,11 +110,14 @@ export default function Simulation(): JSX.Element {
     const t = Array.isArray(params.tab) ? params.tab[0] : params.tab;
     return isDrawerTab(t) ? t : null;
   };
-  createEffect(on([open, tabParam], ([id, t]) => {
-    if (!id || !t) return;
-    chooseDrawerTab(t);
-    setParams({ tab: undefined }, { replace: true });
-  }));
+  createEffect(
+    () => [open(), tabParam()] as const,
+    ([id, t]) => {
+      if (!id || !t) return;
+      chooseDrawerTab(t);
+      setParams({ tab: undefined }, { replace: true });
+    },
+  );
   // The filter is the address's ?chips= too (#2462), beside ?c=, so a link
   // carries the view it was copied from: the same filter, the same open device.
   const chips = createMemo<Chip[]>(() => parseChips(Array.isArray(params.chips) ? params.chips[0] : params.chips));
@@ -128,7 +131,7 @@ export default function Simulation(): JSX.Element {
   let seq = 0;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   onCleanup(() => timers.forEach(clearTimeout));
-  createEffect(on(() => sim.data, (d) => {
+  createEffect(() => sim.data, (d) => {
     if (!d) return;
     const risen = risenHits(seen, (d.outposts ?? []).flatMap((n) => n.components ?? []));
     if (!risen.length) return;
@@ -147,9 +150,9 @@ export default function Simulation(): JSX.Element {
       });
     }, BLINK_MS);
     timers.add(t);
-  }));
+  });
 
-  const outpostNames = createMemo(() => (sim.data?.outposts ?? []).map((n) => n.outpost), undefined, { equals: sameList });
+  const outpostNames = createMemo(() => (sim.data?.outposts ?? []).map((n) => n.outpost), { equals: sameList });
   const outpostBy = (name: string) => (sim.data?.outposts ?? []).find((n) => n.outpost === name);
   // Every simulated component by id, with the outpost that serves it; rebuilt on
   // each poll, read by the rows through their stable id.
@@ -379,7 +382,6 @@ function SimTable(props: {
   const location = (id: string) => props.byId.get(id)?.location ?? "";
   const ids = createMemo(
     () => [...props.rowBy.keys()].sort((a, b) => label(a).localeCompare(label(b)) || location(a).localeCompare(location(b)) || a.localeCompare(b)),
-    undefined,
     { equals: sameList },
   );
   const cols = () => COLS.filter((c) => c.key !== "outpost" || props.showOutpost);
@@ -461,7 +463,7 @@ function SimRow(props: { id: string; row: SimRowData; component?: FleetComponent
   // (class off, a forced reflow, class on) instead of being swallowed by a
   // class that never left.
   let el!: HTMLTableRowElement;
-  createEffect(on(() => props.blink, (t, prev) => {
+  createEffect(() => props.blink, (t, prev) => {
     if (t === undefined) {
       el.classList.remove("og-blink");
       return;
@@ -471,7 +473,7 @@ function SimRow(props: { id: string; row: SimRowData; component?: FleetComponent
       void el.offsetWidth;
     }
     el.classList.add("og-blink");
-  }));
+  });
   return (
     <tr
       ref={el}

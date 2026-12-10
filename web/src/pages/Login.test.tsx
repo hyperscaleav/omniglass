@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Login from "./Login";
 
@@ -21,9 +20,7 @@ function mount(status: Record<string, unknown>, path = "/login") {
   const qc = new QueryClient();
   return render(() => (
     <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <Login />} />
-      </Router>
+      <Login />
     </QueryClientProvider>
   ));
 }
@@ -68,9 +65,7 @@ describe("Login", () => {
     const qc = new QueryClient();
     render(() => (
       <QueryClientProvider client={qc}>
-        <Router>
-          <Route path="*" component={() => <Login />} />
-        </Router>
+        <Login />
       </QueryClientProvider>
     ));
     const button = await screen.findByRole("button", { name: "Sign in as guest" });
@@ -96,9 +91,7 @@ describe("Login", () => {
     const qc = new QueryClient();
     render(() => (
       <QueryClientProvider client={qc}>
-        <Router>
-          <Route path="*" component={() => <Login />} />
-        </Router>
+        <Login />
       </QueryClientProvider>
     ));
     (await screen.findByRole("button", { name: "Sign in with another user" })).click();

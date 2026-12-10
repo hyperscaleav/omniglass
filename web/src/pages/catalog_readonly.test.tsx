@@ -2,7 +2,6 @@ import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Component } from "solid-js";
@@ -87,7 +86,7 @@ describe("no read-only kind renders a disabled button", () => {
     const server = serve({ "/auth/me": admin, [fx.route]: { [fx.wrap]: fx.rows } });
     render(() => (
       <QueryClientProvider client={qc}>
-        <Router><Route path="*" component={fx.Page} /></Router>
+        <fx.Page />
       </QueryClientProvider>
     ));
     await server.settle();

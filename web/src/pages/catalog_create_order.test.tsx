@@ -2,7 +2,6 @@ import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
 import type { Component } from "solid-js";
 import { type Me } from "../lib/auth";
 import { serve } from "../testing/server";
@@ -85,7 +84,7 @@ describe("catalog create forms open on Label, then Name", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     render(() => (
       <QueryClientProvider client={qc}>
-        <Router><Route path="*" component={() => <SignedIn><Page /></SignedIn>} /></Router>
+        <SignedIn><Page /></SignedIn>
       </QueryClientProvider>
     ));
     await server.settle();

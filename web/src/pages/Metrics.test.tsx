@@ -2,7 +2,6 @@ import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
 import Metrics from "./Metrics";
 import { type MetricRow } from "../lib/metric_types";
 import { useMe, type Me } from "../lib/auth";
@@ -56,7 +55,7 @@ async function mount(me: Me = admin, rows: MetricRow[] = seed) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const r = render(() => (
     <QueryClientProvider client={qc}>
-      <Router><Route path="*" component={() => <Known><Metrics /></Known>} /></Router>
+      <Known><Metrics /></Known>
     </QueryClientProvider>
   ));
   await server.settle();

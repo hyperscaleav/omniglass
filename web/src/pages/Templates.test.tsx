@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { Router, Route, useLocation } from "@solidjs/router";
+import { fireEvent, screen, waitFor, within, renderRoutes } from "../testing/render";
+import { useLocation } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Templates from "./Templates";
 import { type Template } from "../lib/templates";
@@ -72,17 +72,13 @@ async function mount(path: string, me: Me = admin, held: Standard[] = standards,
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
   landed = "";
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/templates" component={() => <SignedIn><Templates /></SignedIn>} />
-        <Route path="/systems/:id" component={Landing} />
-        <Route path="/standards" component={Landing} />
-        <Route path="/locations/:id" component={Landing} />
-        <Route path="/components/:id" component={Landing} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = renderRoutes([
+    { path: "/templates", component: () => <SignedIn><Templates /></SignedIn> },
+    { path: "/systems/:id", component: Landing },
+    { path: "/standards", component: Landing },
+    { path: "/locations/:id", component: Landing },
+    { path: "/components/:id", component: Landing },
+  ], { root: (props) => <QueryClientProvider client={qc}>{props.children}</QueryClientProvider> });
   await server.settle();
   return Object.assign(r, { server });
 }

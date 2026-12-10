@@ -9,7 +9,9 @@ export const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 // withBase turns a console path ("/systems/x") into the document path a link or a
 // navigation needs ("/web/systems/x"). Anything else (a relative path, "?q",
 // another origin) passes through.
+// withBase("/") is the base itself ("/web"), as router 1 wrote the home link.
 export function withBase(path: string): string {
+  if (path === "/" && BASE) return BASE;
   return path.startsWith("/") && !path.startsWith("//") && !(BASE && (path === BASE || path.startsWith(`${BASE}/`))) ? BASE + path : path;
 }
 

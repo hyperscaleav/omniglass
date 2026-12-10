@@ -112,13 +112,15 @@ export default function Profile() {
   // are not clobbered by the query settling.
   const [label, setLabel] = createSignal("");
   const [seeded, setSeeded] = createSignal(false);
-  createEffect(() => {
-    const h = me.data?.person;
-    if (h && !seeded()) {
-      setLabel(h.label ?? "");
-      setSeeded(true);
-    }
-  });
+  createEffect(
+    () => me.data?.person,
+    (h) => {
+      if (h && !seeded()) {
+        setLabel(h.label ?? "");
+        setSeeded(true);
+      }
+    },
+  );
 
   const [profileMsg, setProfileMsg] = createSignal<Note>(null);
   const [profileBusy, setProfileBusy] = createSignal(false);

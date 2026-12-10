@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, on as onChange, type Signal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, type Signal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import { useQuery } from "@tanstack/solid-query";
@@ -239,7 +239,7 @@ function ProtocolTable(props: { outpost: PlatformSimOutpost }) {
           </tr>
         </thead>
         <tbody>
-          <For each={props.outpost.protocols ?? []} fallback={<tr><td colSpan={7} class="text-faint">No protocol drew a connection or a request over the window.</td></tr>}>
+          <For each={props.outpost.protocols ?? []} fallback={<tr><td colspan={7} class="text-faint">No protocol drew a connection or a request over the window.</td></tr>}>
             {(p) => (
               <tr data-testid="platform-sim-protocol" data-protocol={p.protocol} data-accepted={p.accepted} data-received={p.received} data-poll-targets={p.poll_targets}>
                 <td>{p.protocol}</td>
@@ -279,7 +279,13 @@ function DeviceTable(props: { outpost: PlatformSimOutpost; query: Signal<string>
   const all = createMemo(() => sortDevices(props.outpost.devices));
   const matched = createMemo(() => filterDevices(all(), query()));
   const rows = createMemo(() => pageSlice(matched(), page(), DEVICE_PAGE));
-  createEffect(onChange(query, () => setPage(0), { defer: true }));
+  createEffect(
+    query,
+    () => {
+      setPage(0);
+    },
+    { defer: true },
+  );
   return (
     <div class="flex flex-col gap-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -309,7 +315,7 @@ function DeviceTable(props: { outpost: PlatformSimOutpost; query: Signal<string>
               each={rows()}
               fallback={
                 <tr>
-                  <td colSpan={4} class="text-faint">
+                  <td colspan={4} class="text-faint">
                     {all().length === 0 ? "The simulator serves no device on this outpost." : "No device matches the filter."}
                   </td>
                 </tr>

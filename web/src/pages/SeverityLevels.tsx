@@ -294,11 +294,10 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
   const errors = createMemo<LevelErrors>(() => validateLevelDraft(d, all(), p.level?.name));
   const valid = () => Object.keys(errors()).length === 0;
   const shown = (k: keyof LevelErrors) => (touched[k] ? errors()[k] : undefined);
-  const touch = (k: keyof LevelErrors) => setTouched(k, true);
+  const touch = (k: keyof LevelErrors) => setTouched((s) => { s[k] = true; });
   const rank = () => readRank(d.rank);
-  createEffect(() => {
-    const r = rank();
-    if (!effectTouched() && r !== null) setD("effect", deriveEffect(r));
+  createEffect(rank, (r) => {
+    if (!effectTouched() && r !== null) setD((s) => { s.effect = deriveEffect(r); });
   });
   // Until the operator picks an effect, the server's default for the typed rank
   // is what they get; the picker starts there and says so.
@@ -343,7 +342,7 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{formErr()}</span></div>
       </Show>
       <FieldRow bind="label">
-        <input class="input input-bordered w-full" value={d.label} placeholder="Major" onInput={(e) => setD("label", e.currentTarget.value)} />
+        <input class="input input-bordered w-full" value={d.label} placeholder="Major" onInput={(e) => setD((s) => { s.label = e.currentTarget.value; })} />
       </FieldRow>
       <FieldRow bind="name" info={SEVERITY_HINTS.name}>
         <input
@@ -351,7 +350,7 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
           aria-required="true"
           value={d.name}
           placeholder="major"
-          onInput={(e) => { setD("name", e.currentTarget.value); touch("name"); }}
+          onInput={(e) => { setD((s) => { s.name = e.currentTarget.value; }); touch("name"); }}
         />
         {err("name")}
       </FieldRow>
@@ -360,7 +359,7 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
           ref={bindSelectValue(() => d.color, () => true)}
           class={["select select-bordered w-full", { "select-error": !!shown("color") }]}
           aria-required="true"
-          onChange={(e) => { setD("color", e.currentTarget.value as LevelDraft["color"]); touch("color"); }}
+          onChange={(e) => { setD((s) => { s.color = e.currentTarget.value as LevelDraft["color"]; }); touch("color"); }}
         >
           <option value="" disabled>Choose a color…</option>
           <For each={SEVERITY_COLORS}>{(c) => <option value={c}>{c}</option>}</For>
@@ -380,7 +379,7 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
           inputmode="numeric"
           placeholder="35"
           value={d.rank}
-          onInput={(e) => { setD("rank", e.currentTarget.value); touch("rank"); }}
+          onInput={(e) => { setD((s) => { s.rank = e.currentTarget.value; }); touch("rank"); }}
         />
         {err("rank")}
       </FieldRow>
@@ -395,7 +394,7 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
           class="select select-bordered w-full"
           aria-label="Health effect"
           data-testid="level-effect"
-          onChange={(e) => { setD("effect", e.currentTarget.value as HealthEffect); setEffectTouched(true); }}
+          onChange={(e) => { setD((s) => { s.effect = e.currentTarget.value as HealthEffect; }); setEffectTouched(true); }}
         >
           <For each={HEALTH_EFFECTS}>{(e) => <option value={e}>{EFFECT_OPTION[e]}</option>}</For>
         </select>

@@ -455,7 +455,7 @@ export function liveRead<A extends unknown[], T>(
         w();
       } else pending = true;
     };
-    const soon = () => {
+    const debounced = () => {
       clearTimeout(timer);
       timer = setTimeout(fire, LIVE_DEBOUNCE_MS);
     };
@@ -464,8 +464,8 @@ export function liveRead<A extends unknown[], T>(
       topics.length === 0
         ? () => {}
         : (hub ?? viewHub)().watch(topics, {
-            changed: soon,
-            gone: soon,
+            changed: debounced,
+            gone: debounced,
             refresh: (since) => {
               if (since === undefined || readAt < since) fire();
             },

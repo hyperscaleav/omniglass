@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
+import { cleanup, fireEvent, screen, waitFor, within, renderRoutes } from "../testing/render";
 import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/solid-query";
 import Components from "./Components";
 import { withTopBar } from "../lib/testheader";
@@ -17,6 +16,9 @@ import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
 import { tipOf } from "../test-tip";
 import { pageHeader } from "../lib/handover";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 const acked: string[] = [];
 vi.mock("../lib/alarms", async (orig) => {
@@ -150,14 +152,10 @@ async function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, membership
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   leafClient = qc;
   window.history.pushState({}, "", path);
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/components/:id" component={() => <SignedIn><Page /></SignedIn>} />
-        <Route path="/explore" component={() => <div data-testid="fleet-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = renderRoutes([
+    { path: "/components/:id", component: () => <SignedIn><Page /></SignedIn> },
+    { path: "/explore", component: () => <div data-testid="fleet-page" /> },
+  ], { base: "/web", root: (props) => <QueryClientProvider client={qc}>{props.children}</QueryClientProvider> });
   await server.settle();
   return Object.assign(r, { server, qc });
 }

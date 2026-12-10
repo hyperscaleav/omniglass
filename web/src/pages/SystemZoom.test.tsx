@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Router, Route, useLocation } from "@solidjs/router";
+import { cleanup, fireEvent, screen, waitFor, within, renderRoutes } from "../testing/render";
+import { useLocation } from "@solidjs/router";
 import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/solid-query";
 import Systems from "./Systems";
 import { withTopBar } from "../lib/testheader";
@@ -16,6 +16,9 @@ import { pageHeader } from "../lib/handover";
 import { serve, reply, type Req, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // The system zoom's chrome (#636): one card per slot with the server's own
 // arithmetic, choices grouped with the active alternate marked and the losing
@@ -188,23 +191,15 @@ async function mount(path = `/web/systems/${SYS}`, healthOverride: FleetHealth =
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
   const Page = withTopBar(Systems);
-  const r = render(() => (
-
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/systems/:id" component={() => <SignedIn><Page /></SignedIn>} />
-        <Route path="/locations/:id" component={() => <div data-testid="location-page" />} />
-        <Route path="/explore" component={() => <div data-testid="fleet-page" />} />
-        <Route
-          path="/components/:id"
-          component={() => {
+  const r = renderRoutes([
+    { path: "/systems/:id", component: () => <SignedIn><Page /></SignedIn> },
+    { path: "/locations/:id", component: () => <div data-testid="location-page" /> },
+    { path: "/explore", component: () => <div data-testid="fleet-page" /> },
+    { path: "/components/:id", component: () => {
             const loc = useLocation();
             return <div data-testid="component-page">{loc.pathname + loc.search}</div>;
-          }}
-        />
-      </Router>
-    </QueryClientProvider>
-  ));
+          } },
+  ], { base: "/web", root: (props) => <QueryClientProvider client={qc}>{props.children}</QueryClientProvider> });
   await server.settle();
   return Object.assign(r, { qc, server });
 }
@@ -1194,13 +1189,9 @@ describe("the lab's system page load", () => {
     });
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     window.history.pushState({}, "", `/web/systems/${id}`);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router base="/web">
-          <Route path="/systems/:id" component={Systems} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    renderRoutes([
+    { path: "/systems/:id", component: Systems },
+  ], { base: "/web", root: (props) => <QueryClientProvider client={qc}>{props.children}</QueryClientProvider> });
     await waitFor(() => expect(open.calls.some((c) => c.path === `/systems/${id}/slots`)).toBe(true));
     await open.settle();
     // The page's live stream is its one held connection, not a read the lab's load times.

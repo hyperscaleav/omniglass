@@ -41,26 +41,36 @@ export default function LocationZoom() {
   // A name-shaped address resolves to the uuid, query kept (#759's rule).
   // Only an unambiguous name resolves: names scope to placement, so a bare
   // name can legally be two rows.
-  createEffect(() => {
-    if (!view.data || location()) return;
-    const matches = (view.data.locations ?? []).filter((l) => l.name === id());
-    if (matches.length === 1) navigate(`/locations/${matches[0].id}${route.search}`, { replace: true });
-  });
+  createEffect(
+    () => {
+      if (!view.data || location()) return undefined;
+      const matches = (view.data.locations ?? []).filter((l) => l.name === id());
+      return matches.length === 1 ? matches[0].id : undefined;
+    },
+    (uuid) => {
+      if (uuid) navigate(`/locations/${uuid}${route.search}`, { replace: true });
+    },
+  );
   // A location holding one system lands on it, query kept; a configure intent
   // becomes the system's Configure tab and the location's own edit.
-  createEffect(() => {
-    if (!view.data || !location()) return;
-    const landing = landingFor(view.data, id());
-    if (landing.kind !== "system") return;
-    const q = new URLSearchParams(route.search);
-    if (q.get("edit") === "1") {
-      q.delete("edit");
-      q.set("tab", "configure");
-      q.set("edit", "location");
-    }
-    const qs = q.toString();
-    navigate(`/systems/${landing.id}${qs ? `?${qs}` : ""}`, { replace: true });
-  });
+  createEffect(
+    () => {
+      if (!view.data || !location()) return undefined;
+      const landing = landingFor(view.data, id());
+      return landing.kind === "system" ? landing.id : undefined;
+    },
+    (systemId) => {
+      if (!systemId) return;
+      const q = new URLSearchParams(route.search);
+      if (q.get("edit") === "1") {
+        q.delete("edit");
+        q.set("tab", "configure");
+        q.set("edit", "location");
+      }
+      const qs = q.toString();
+      navigate(`/systems/${systemId}${qs ? `?${qs}` : ""}`, { replace: true });
+    },
+  );
 
   const crumbs = createMemo(() => {
     if (!view.data) return [];

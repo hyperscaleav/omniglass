@@ -1,6 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { render, screen, fireEvent, within, cleanup, waitFor } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { screen, fireEvent, within, cleanup, waitFor, renderRoutes } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Locations from "./Locations";
 import { withTopBar } from "../lib/testheader";
@@ -13,6 +12,9 @@ import { pickTree, treeChoices, treeOptions, treeValue } from "../components/Tre
 import { pageHeader } from "../lib/handover";
 import { serve, reply, type Table, type Req } from "../testing/server";
 import { withBase } from "../lib/base";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // A location's detail view (#872): systems are the unit, locations are folders. A
 // location holding one system lands on that system; a folder (no system, or a
@@ -169,17 +171,13 @@ async function mount(path = `/web/locations/${uuidFor("lz-hq")}`, opts: { lateTy
   const server = api(opts.over, opts.fleet ?? view, opts.lateTypes ?? false);
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/locations/:id" component={withTopBar(Locations)} />
-        <Route path="/explore" component={() => <div data-testid="fleet-page" />} />
-        <Route path="/start" component={() => <a data-testid="configure-link" href={withBase(`/locations/${uuidFor("lz-room")}?tab=configure`)}>Configure location</a>} />
-        <Route path="/systems/:id" component={() => <div data-testid="system-page" />} />
-        <Route path="/locations/create" component={() => <div data-testid="create-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = renderRoutes([
+    { path: "/locations/:id", component: withTopBar(Locations) },
+    { path: "/explore", component: () => <div data-testid="fleet-page" /> },
+    { path: "/start", component: () => <a data-testid="configure-link" href={withBase(`/locations/${uuidFor("lz-room")}?tab=configure`)}>Configure location</a> },
+    { path: "/systems/:id", component: () => <div data-testid="system-page" /> },
+    { path: "/locations/create", component: () => <div data-testid="create-page" /> },
+  ], { base: "/web", root: (props) => <QueryClientProvider client={qc}>{props.children}</QueryClientProvider> });
   await server.settle();
   return Object.assign(r, { qc, server });
 }

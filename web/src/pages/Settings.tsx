@@ -225,8 +225,7 @@ function SettingRow(props: {
   // row (draft still equals what we last seeded) follows the new value while a row
   // the operator has typed into keeps its unsaved edit.
   let seeded = current();
-  createEffect(() => {
-    const next = current();
+  createEffect(current, (next) => {
     if (draft() === seeded) setDraft(next);
     seeded = next;
   });
