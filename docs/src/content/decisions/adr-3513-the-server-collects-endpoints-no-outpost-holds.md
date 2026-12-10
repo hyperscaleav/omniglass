@@ -13,8 +13,9 @@ refs: [3513, 3511]
   outpost and never on a webhook). The server is a placement, not an outpost, and there is **no
   outpost row for it**: nothing is stored in the outpost or credential tables, and nothing is
   seeded. It runs the same collection engine in its own process. The routing rules live in one
-  place: the `collectorSQL`, `collectedBySQL` and `collectorNameSQL` helpers and the Go function
-  `CollectorOf`. The routing token `_server` is a constant that those rules map to "endpoints with a
+  place: the server-collection helpers in `internal/storage/server_collection.go`
+  (`collectorTokenSQL`, `collectedBySQL`, `sameCollectorSQL`, `collectedByIDSQL`, `collectorNameSQL`)
+  and the Go function `CollectorOf`. The routing token `_server` is a constant that those rules map to "endpoints with a
   null outpost". Outpost names cannot contain an underscore, so it cannot collide with a real name.
   Rows the server writes carry a null outpost or collector, as webhook data already does. The server
   logs in to the bus under that token with a random secret made at start, kept in memory only, so no
@@ -25,6 +26,14 @@ refs: [3513, 3511]
   always dials through an address guard: loopback, link-local and cloud metadata addresses are never
   dialed, and the private ranges follow `server_private_ranges_allowed`, which applies to a running
   server within about 15 seconds. An outpost has no guard.
+- **In a cluster:** the engine runs on one server at a time, the holder of the `server-collection`
+  lease. Command health is read on a separate lease (`command-health`), so with more than one server
+  its figures can land on the platform component of a server that is not running the engine. This is
+  a known limit, tracked in #3263.
+- **Upgrading:** before this change an endpoint created with no outpost was collected by nothing.
+  After it, the server dials every endpoint with no outpost (except webhooks), with the credentials
+  attached to it. To review those endpoints first, turn `collection.server_enabled` off before you
+  upgrade, check which endpoints have no outpost, then turn it on.
 - **Context:** A new install had to enroll and run an outpost before anything was collected, which is
   the wrong first ten minutes for a tool that meets devices where they are. The first build gave the
   server a hidden outpost row (`built_in`, the reserved name `_server`) so the engine and the

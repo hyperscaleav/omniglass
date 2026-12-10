@@ -9,7 +9,7 @@
   `PlanEndpointRun` saw no outpost on every endpoint the server collects and refused run now with
   "placed on no outpost" (#3513).
 - **Fix:** hide the row where it is shown, not in the shared projection, and decide gates through the
-  resolver the write path uses (`collectorSQL`, `CollectorOf`). When adding a filter to a shared
+  resolver the write path uses (the server-collection helpers in internal/storage/server_collection.go, and `CollectorOf`). When adding a filter to a shared
   projection, grep every caller for a nil or empty test on the filtered field
   (`TestPlanEndpointRun`). For the second face, grep every read of the table
   (`grep -nE "from (public\.)?outpost\b|join (public\.)?outpost\b"`) and sort each into routing

@@ -312,6 +312,11 @@ only as an internal routing token.
   to the setting applies within about 15 seconds, with no restart. The guard covers the server only:
   an outpost dials whatever it is told to, because it sits on the network it collects.
 
+**Upgrading.** Before server collection, an endpoint with no outpost was collected by nothing. After
+you upgrade, the server dials every endpoint with no outpost (a webhook dials nothing), using the
+credentials attached to it. To review those endpoints first, turn `collection.server_enabled` off
+before you upgrade, look at which endpoints have no outpost, then turn it on.
+
 ## Load distribution across a site's outposts
 
 An endpoint runs on the outpost its placement names, set by hand. An endpoint with none set is
@@ -519,6 +524,7 @@ so an outpost keeping its schedule logs nothing.
 - **Secrets travel unencrypted on the bus.** An endpoint's secrets ride the worklist over the bus, which does not use TLS, and the outpost holds them in memory. Tracked in [#1250](https://github.com/hyperscaleav/omniglass/issues/1250).
 - **Enrollment is per outpost.** Each outpost needs its own enrollment token; there is no shared token for a fleet. Tracked in [#1025](https://github.com/hyperscaleav/omniglass/issues/1025).
 - **Push listeners sit on one side.** A webhook is received only by the server; syslog, SNMP traps and shared-port tcp and udp listeners are not built. Tracked in [#1157](https://github.com/hyperscaleav/omniglass/issues/1157) and [#1158](https://github.com/hyperscaleav/omniglass/issues/1158).
+- **Command health can land on the wrong server in a cluster.** The server's engine runs on the holder of the `server-collection` lease, but command-queue figures are written by whichever server holds the separate `command-health` lease, so with more than one server they can land on a different server's component. Tracked in [#3263](https://github.com/hyperscaleav/omniglass/issues/3263).
 - **Placement is manual.** Components do not spread across a site's outposts, and a lost outpost's endpoints are not reassigned. Tracked in [#1687](https://github.com/hyperscaleav/omniglass/issues/1687), [#1688](https://github.com/hyperscaleav/omniglass/issues/1688) and [#1689](https://github.com/hyperscaleav/omniglass/issues/1689).
 - **No cascaded labels or raw bytes at the edge.** Samples are not stamped with their endpoint's cascaded labels, and a `collection-failed` event does not carry the wire bytes that failed to parse. Tracked in [#1253](https://github.com/hyperscaleav/omniglass/issues/1253) and [#1251](https://github.com/hyperscaleav/omniglass/issues/1251).
 - **Session pool knobs are fixed.** A held session cannot declare an idle timeout, a maximum lifetime or more than one connection, and mqtt, modbus/tcp, bacnet/ip and knxnet/ip have no held transport. Tracked in [#1254](https://github.com/hyperscaleav/omniglass/issues/1254), [#1036](https://github.com/hyperscaleav/omniglass/issues/1036), [#1039](https://github.com/hyperscaleav/omniglass/issues/1039), [#1040](https://github.com/hyperscaleav/omniglass/issues/1040) and [#1041](https://github.com/hyperscaleav/omniglass/issues/1041).

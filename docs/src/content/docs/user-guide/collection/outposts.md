@@ -236,8 +236,7 @@ Every component's detail carries an **Endpoints** panel showing composed reachab
 of its endpoints reachable, and why. One row per endpoint shows the endpoint (its label, or its
 transport name where it has none) and its address, a **reachability
 pill** (responding, down, stale, or unknown, the last for an endpoint with no reachability yet,
-whose row says why beneath it: no outpost is assigned to probe it, or its outpost has not landed a first
-probe; a reachability is stored only when it changes, so the
+whose row says why beneath it: "Waiting for the server's first probe" (or the outpost's) when its collector has not landed a first probe, or, when there is no outpost and server collection is off, that nothing collects it; a reachability is stored only when it changes, so the
 pill ages an endpoint by when the server last received anything its task delivered, its **last
 seen**, and an endpoint answering every probe stays responding however long ago it last changed
 state), an **availability strip** drawn from the
