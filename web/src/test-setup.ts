@@ -1,11 +1,15 @@
-import { afterEach } from "vitest";
+import { afterEach, beforeAll } from "vitest";
 import { resetConfirm } from "./lib/confirm_store";
 import { resetAnswers } from "./lib/confirm.testkit";
 import { sweepTimeouts, trackTimeouts } from "./test-timers";
-import { readDefaults } from "./lib/read";
 
 // A failed read shows its error at once in a test; the app tries it again first.
-readDefaults.retry = false;
+// Imported once the test file has loaded, not here: a setup import is
+// loaded before the test file's vi.mock calls, so lib/read would keep the
+// real router while the test mocks it.
+beforeAll(async () => {
+  (await import("./lib/read")).readDefaults.retry = false;
+});
 
 trackTimeouts();
 

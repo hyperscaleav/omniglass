@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSignal, flush } from "solid-js";
 import { query, revalidate } from "@solidjs/router";
 import { render, screen, waitFor } from "../testing/render";
-import { keyPrefix, readDefaults, retryDelay, useRead, useReads } from "./read";
+import { keyPrefix, readDefaults, revalidated, retryDelay, useRead, useReads } from "./read";
 
 // A read that answers after a moment, counting its calls; fail makes the next
 // answers reject.
@@ -199,6 +199,48 @@ describe("useRead", () => {
     }
   });
 
+  // A reader that mounts after a key has answered starts with that answer, as
+  // TanStack's cache gave it: a guard that waited for a read lets the page under
+  // it see the same read filled on its first render (#3446).
+  it("starts a new reader of a key that has answered from that answer", async () => {
+    const { get } = source("r14", 0);
+    const [second, setSecond] = createSignal(false);
+    const firstRender: unknown[] = [];
+    render(() => {
+      const a = useRead(get, () => ["a"]);
+      return (
+        <>
+          <p data-testid="v">{a.data?.n ?? "-"}</p>
+          {second() &&
+            (() => {
+              const b = useRead(get, () => ["a"]);
+              firstRender.push(b.data?.n, b.isPending);
+              return <p data-testid="w">{b.data?.n ?? "-"}</p>;
+            })()}
+        </>
+      );
+    });
+    await waitFor(() => expect(text("v")).toBe("1"));
+    setSecond(true);
+    flush();
+    expect(firstRender).toEqual([1, false]);
+    expect(text("w")).toBe("1");
+  });
+
+  it("starts from the held answer when its key moves to one that has answered", async () => {
+    const { get } = source("r15", 0);
+    const [id, setId] = createSignal("a");
+    render(() => {
+      useRead(get, () => ["b"]);
+      const r = useRead(get, () => [id()]);
+      return <p data-testid="v">{r.data?.id ?? "-"}</p>;
+    });
+    await waitFor(() => expect(text("v")).toBe("a"));
+    setId("b");
+    flush();
+    expect(text("v")).toBe("b");
+  });
+
   it("refetch reads its key again", async () => {
     const { s, get } = source("r10", 0);
     let refetch!: () => void;
@@ -256,5 +298,36 @@ describe("useReads", () => {
     flush();
     expect(text("v")).toBe("a1,b1");
     await waitFor(() => expect(text("v")).toBe("a2,b2"));
+  });
+});
+
+describe("revalidated", () => {
+  // A write that waits on its refresh (to open the new row, say) finds every
+  // read on screen under the key already answered again, as awaiting
+  // TanStack's invalidateQueries did.
+  it("resolves once every read on screen under the key has answered again", async () => {
+    const a = source("rf1", 30);
+    const b = source("rf2", 30);
+    render(() => {
+      const ra = useRead(a.get, () => ["x"]);
+      const rb = useRead(b.get, () => ["y"]);
+      return <p data-testid="v">{`${ra.data?.n ?? "-"}${rb.data?.n ?? "-"}`}</p>;
+    });
+    await waitFor(() => expect(text("v")).toBe("11"));
+    await revalidated(a.get.key);
+    flush();
+    expect(text("v")).toBe("21");
+    expect(b.s.calls).toBe(1);
+  });
+
+  it("does not wait on a read whose reader has gone", async () => {
+    const never = query(() => new Promise<number>(() => {}), "rf3");
+    const r = render(() => {
+      useRead(never, () => [] as const);
+      return null;
+    });
+    flush();
+    r.unmount();
+    await revalidated();
   });
 });

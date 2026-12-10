@@ -18,7 +18,7 @@
 // counted by polling-allowlist.json at the page that asks for it). This file,
 // lib/live.ts and lib/clock.ts are the only places in web/src a timer may drive
 // a read (polling-guard.test.ts).
-import { createEffect, createMemo, createSignal, createStore, mapArray, onCleanup } from "solid-js";
+import { createEffect, createMemo, createSignal, createStore, flush, mapArray, onCleanup, untrack } from "solid-js";
 import { query, revalidate } from "@solidjs/router";
 import { queryRetry } from "./queryDefaults";
 
@@ -146,6 +146,54 @@ export type ValueOf<S> = S extends (...args: never) => infer R ? (R extends Prom
 
 type State<T> = { data: T | undefined; error: unknown; settled: boolean };
 
+// The reads on screen that are in flight, by key, so revalidated can wait on them.
+const inflight = new Map<string, Set<Promise<unknown>>>();
+// track holds p as in flight under k until it settles or the reader that sent
+// it goes (the returned function), so a read left behind by a page that has
+// gone never holds a refresh up.
+function track(k: string, p: Promise<unknown>): () => void {
+  const set = inflight.get(k) ?? new Set();
+  const done = p.then(
+    () => undefined,
+    () => undefined,
+  );
+  const drop = () => {
+    set.delete(done);
+    if (!set.size && inflight.get(k) === set) inflight.delete(k);
+  };
+  set.add(done);
+  inflight.set(k, set);
+  void done.then(drop);
+  return drop;
+}
+
+// revalidated reads again every read whose key starts with one of keys (or every
+// read, with none), and resolves once the ones on screen have answered: a
+// write that goes on to show what it made (opens the new row, closes a form
+// over the list) waits for it, as awaiting TanStack's invalidateQueries did.
+// revalidate alone does not wait.
+export async function revalidated(keys?: string | string[]): Promise<void> {
+  revalidate(keys);
+  flush();
+  await Promise.resolve();
+  const want = keys === undefined ? undefined : Array.isArray(keys) ? keys : [keys];
+  const waits: Promise<unknown>[] = [];
+  for (const [k, set] of inflight) if (!want || want.some((w) => w && k.startsWith(w))) waits.push(...set);
+  await Promise.all(waits);
+  flush();
+}
+
+// held is the answer the router already holds for a key, if it has one: a
+// reader that mounts after the key answered starts from it, as every reader of a
+// TanStack key did, and the read still goes out behind it.
+function held<T>(k: string): T | undefined {
+  try {
+    return query.get(k) as T | undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // useRead follows source(...args()). args returning false, null or undefined
 // turns the read off (it waits, reads nothing, and answers nothing). With no
 // args the source is called with none.
@@ -157,7 +205,11 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
   type A = ArgsOf<S>;
   type T = ValueOf<S>;
   const call = source as unknown as ((...a: A) => Promise<T> | AsyncIterable<T>) & { keyFor: (...a: A) => string };
-  const [s, set] = createStore<State<T>>({ data: undefined, error: undefined, settled: false });
+  const first = (() => {
+    const a = args ? untrack(args) : ([] as unknown as A);
+    return a ? held<T>(call.keyFor(...(a as A))) : undefined;
+  })();
+  const [s, set] = createStore<State<T>>({ data: first, error: undefined, settled: first !== undefined });
   // fetching is set by the compute that sends a read out and cleared by the
   // effect that applies its answer, so it may be written from the compute.
   const [fetching, setFetching] = createSignal(false, { ownedWrite: true });
@@ -173,11 +225,17 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
   // live: the source is a liveRead, fresh over the stream, so it never needs
   // to read again on focus or on a timer.
   let live = false;
+  // untracked drops this reader's read in flight from what revalidated waits on.
+  let untracked: (() => void) | undefined;
 
   // A new key starts from nothing, unless the caller keeps the last answer.
   createEffect(key, (k) => {
+    const h = k === undefined ? undefined : held<T>(k);
     set((d) => {
-      if (!o.keepPrevious || k === undefined) {
+      if (h !== undefined) {
+        d.data = h;
+        d.settled = true;
+      } else if (!o.keepPrevious || k === undefined) {
         d.data = undefined;
         d.settled = false;
       }
@@ -193,10 +251,12 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
       setFetching(true);
       const r = call(...w.args);
       live = Symbol.asyncIterator in (r as object);
+      untracked?.();
+      untracked = live ? undefined : track(w.key, r as Promise<unknown>);
       return answers(w.key, r);
     },
     (a) => {
-      if (!a || a.key !== key()) return;
+      if (!a || a.key !== untrack(key)) return;
       const k = a.key;
       if (a.ok) {
         const r = retrying.get(k);
@@ -271,6 +331,7 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
   }
 
   onCleanup(() => {
+    untracked?.();
     const k = key();
     const r = k === undefined ? undefined : retrying.get(k);
     if (r) {
