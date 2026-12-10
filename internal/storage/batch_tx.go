@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -155,4 +156,67 @@ func (p *PG) metricLaneOf(ctx context.Context, tx pgx.Tx) (string, error) {
 		b.lane["days"] = d
 	}
 	return d, err
+}
+
+// arcRef is one owner reference a write names: its kind and its reference.
+type arcRef struct{ kind, ref string }
+
+// ownerArcs resolves many owner references to their arc values (#3419): the
+// uuid references of components, systems and locations in one statement per
+// kind, each existing id its own arc, as ownerArcValue resolves one; every
+// other reference (a name, an address, an outpost, an id that matches
+// nothing) through ownerArcValue, so its answer and its error are that
+// path's. A batch transaction keeps what it resolved for its later writes.
+func (p *PG) ownerArcs(ctx context.Context, q querier, refs []arcRef) (map[arcRef]string, error) {
+	out := make(map[arcRef]string, len(refs))
+	b, _ := q.(*batchTx)
+	byKind := map[string][]string{}
+	for _, r := range refs {
+		if _, done := out[r]; done {
+			continue
+		}
+		if b != nil {
+			if v, ok := b.arcs[r.kind+"\x00"+r.ref]; ok {
+				out[r] = v
+				continue
+			}
+		}
+		switch r.kind {
+		case "component", "system", "location":
+			if isUUID(r.ref) {
+				byKind[r.kind] = append(byKind[r.kind], r.ref)
+			}
+		}
+	}
+	for _, kind := range []string{"component", "system", "location"} {
+		ids := distinctIDs(byKind[kind])
+		if len(ids) == 0 {
+			continue
+		}
+		rows, err := q.Query(ctx, `select id::text from `+kind+` where id = any($1::uuid[])`, ids)
+		if err != nil {
+			return nil, fmt.Errorf("storage: resolve %d %s owners: %w", len(ids), kind, err)
+		}
+		found, err := scanNames(rows, kind+" owners")
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range found {
+			out[arcRef{kind, id}] = id
+			if b != nil {
+				b.arcs[kind+"\x00"+id] = id
+			}
+		}
+	}
+	for _, r := range refs {
+		if _, done := out[r]; done {
+			continue
+		}
+		v, err := p.ownerArcValue(ctx, q, r.kind, r.ref)
+		if err != nil {
+			return nil, err
+		}
+		out[r] = v
+	}
+	return out, nil
 }

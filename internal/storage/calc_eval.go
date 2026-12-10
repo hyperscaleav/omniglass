@@ -1134,57 +1134,17 @@ func calcSeries(lane rules.Lane) (table, typeCol, value string) {
 // order. days is the metric lane's days (metricLane). An input holding an
 // instance reads that instance's samples alone.
 func readCalcWindow(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, days string) (samples []any, due *time.Time, err error) {
-	table, typeCol, value := calcSeries(in.Lane)
-	held := ""
-	if in.Instance != "" {
-		held = `and instance = $5`
-	}
-	sql := fmt.Sprintf(`select instance, %[3]s, ts from %[1]s
-		where %[4]s = $1::uuid and %[2]s = $2::uuid and provenance in ('observed', 'calculated') %[5]s
-			and ts > now() - make_interval(secs => $3)
-		order by ts desc, id desc limit $4`, table, typeCol, value, owner.col(), held)
-	if in.Lane == rules.LaneMetric {
-		// The owner's series of the key, observed and calculated, and their
-		// samples inside the window through the series read (ADR-1530), so a
-		// window reads the same over a folded day as over its raw rows. One
-		// instant's samples order by series, then as the read orders them
-		// (metricLineageOrder), never by a raw row's id, which a block
-		// does not keep.
-		if held != "" {
-			held = `and s.instance = $5`
+	got, cached := calcPrefetchFrom(ctx).window(calcInputKey{owner: owner.id, keyID: in.KeyID, instance: in.Instance, one: in.Instance != ""})
+	if !cached {
+		read, err := readCalcWindows(ctx, tx, owner.col(), []string{owner.id}, in, days)
+		if err != nil {
+			return nil, nil, err
 		}
-		sql = `select s.instance, r.value::text, r.ts from metric_series s
-			cross join lateral (` + metricReadSQL("s.id", "now() - make_interval(secs => $3)", "'infinity'::timestamptz", days) + `) r
-			where s.owner_id = $1::uuid and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + held + `
-				and r.ts > now() - make_interval(secs => $3)
-			order by r.ts desc, s.id desc, ` + metricLineageOrder("r", true) + ` limit $4`
+		got = read[owner.id]
 	}
-	args := []any{owner.id, in.KeyID, in.Window, rules.MaxCalcWindowSamples}
-	if held != "" {
-		args = append(args, in.Instance)
-	}
-	rows, err := tx.Query(ctx, sql, args...)
-	if err != nil {
-		return nil, nil, fmt.Errorf("storage: read calc window %s: %w", in.Key, err)
-	}
-	type row struct {
-		instance, raw string
-		ts            time.Time
-	}
-	var got []row
 	named := false
-	for rows.Next() {
-		var x row
-		if err := rows.Scan(&x.instance, &x.raw, &x.ts); err != nil {
-			rows.Close()
-			return nil, nil, fmt.Errorf("storage: read calc window %s: %w", in.Key, err)
-		}
+	for _, x := range got {
 		named = named || x.instance != ""
-		got = append(got, x)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, nil, err
 	}
 	for i := len(got) - 1; i >= 0; i-- {
 		x := got[i]
@@ -1203,6 +1163,66 @@ func readCalcWindow(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Ty
 		samples = append(samples, rules.CalcSample{Value: v, At: x.ts, Instance: x.instance})
 	}
 	return samples, due, nil
+}
+
+// readCalcWindows is readCalcWindow's read for many owners in one statement
+// (#3419): each owner's samples of the key inside the window, newest first,
+// the newest rules.MaxCalcWindowSamples kept, exactly as one owner's read
+// orders and limits them. col is the owners' column on the property lane.
+func readCalcWindows(ctx context.Context, tx pgx.Tx, col string, owners []string, in rules.TypedInput, days string) (map[string][]calcInputRow, error) {
+	out := make(map[string][]calcInputRow, len(owners))
+	if len(owners) == 0 {
+		return out, nil
+	}
+	table, typeCol, value := calcSeries(in.Lane)
+	held := ""
+	if in.Instance != "" {
+		held = `and instance = $5`
+	}
+	inner := fmt.Sprintf(`select instance, %[3]s as v, ts, row_number() over (order by ts desc, id desc) as n from %[1]s
+		where %[4]s = o.c and %[2]s = $2::uuid and provenance in ('observed', 'calculated') %[5]s
+			and ts > now() - make_interval(secs => $3)
+		order by ts desc, id desc limit $4`, table, typeCol, value, col, held)
+	if in.Lane == rules.LaneMetric {
+		// The owner's series of the key, observed and calculated, and their
+		// samples inside the window through the series read (ADR-1530), so a
+		// window reads the same over a folded day as over its raw rows. One
+		// instant's samples order by series, then as the read orders them
+		// (metricLineageOrder), never by a raw row's id, which a block
+		// does not keep.
+		if held != "" {
+			held = `and s.instance = $5`
+		}
+		order := `r.ts desc, s.id desc, ` + metricLineageOrder("r", true)
+		inner = `select s.instance, r.value::text as v, r.ts, row_number() over (order by ` + order + `) as n from metric_series s
+			cross join lateral (` + metricReadSQL("s.id", "now() - make_interval(secs => $3)", "'infinity'::timestamptz", days) + `) r
+			where s.owner_id = o.c and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + held + `
+				and r.ts > now() - make_interval(secs => $3)
+			order by ` + order + ` limit $4`
+	}
+	sql := `select o.c::text, w.instance, w.v, w.ts from unnest($1::uuid[]) with ordinality as o(c, k)
+		cross join lateral (` + inner + `) w order by o.k, w.n`
+	args := []any{owners, in.KeyID, in.Window, rules.MaxCalcWindowSamples}
+	if held != "" {
+		args = append(args, in.Instance)
+	}
+	for _, o := range owners {
+		out[o] = nil
+	}
+	rows, err := tx.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read calc window %s: %w", in.Key, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var o string
+		var x calcInputRow
+		if err := rows.Scan(&o, &x.instance, &x.raw, &x.ts); err != nil {
+			return nil, fmt.Errorf("storage: read calc window %s: %w", in.Key, err)
+		}
+		out[o] = append(out[o], x)
+	}
+	return out, rows.Err()
 }
 
 // readCalcInput is one key's current values on an owner, held by its key's

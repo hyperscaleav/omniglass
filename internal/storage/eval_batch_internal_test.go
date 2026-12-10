@@ -83,7 +83,7 @@ func TestPrefetchAnswersOnlyWhatItRead(t *testing.T) {
 	}
 }
 
-func TestSetReduceCoversOnlyPlainMetricRules(t *testing.T) {
+func TestSetReduceCoversMetricRulesWithNoFold(t *testing.T) {
 	t.Parallel()
 	plain := []rules.TypedInput{{Alias: "c"}}
 	if !setReduce(CalcRule{OutputLane: rules.LaneMetric}, plain) {
@@ -92,9 +92,10 @@ func TestSetReduceCoversOnlyPlainMetricRules(t *testing.T) {
 	if setReduce(CalcRule{OutputLane: rules.LaneProperty}, plain) {
 		t.Fatal("a property output took the set path")
 	}
+	// A window's samples are prefetched for the batch (#3419).
 	windowed := []rules.TypedInput{{Alias: "c", Window: 60}}
-	if setReduce(CalcRule{OutputLane: rules.LaneMetric}, windowed) {
-		t.Fatal("a windowed input took the set path")
+	if !setReduce(CalcRule{OutputLane: rules.LaneMetric}, windowed) {
+		t.Fatal("a windowed metric rule is not the set path's")
 	}
 }
 

@@ -986,14 +986,14 @@ func (e *batchEvaluator) fallback(ctx context.Context, tx pgx.Tx, holding heldKe
 	return s, d, nil, err
 }
 
-// setReduce is a reduce the set path's prefetch covers: no fold, no
-// windowed input, a metric output.
+// setReduce is a reduce the set path's prefetch covers: no fold, a metric
+// output. A windowed input's samples are prefetched for the batch too (#3419).
 func setReduce(r CalcRule, typed []rules.TypedInput) bool {
 	if r.OutputLane != rules.LaneMetric {
 		return false
 	}
 	for _, in := range typed {
-		if in.Folded() || in.Window > 0 {
+		if in.Folded() {
 			return false
 		}
 	}
@@ -1278,6 +1278,9 @@ type calcInputKey struct {
 type calcPrefetch struct {
 	members map[string][]calcMember
 	inputs  map[calcInputKey][]calcInputRow
+	// windows are each owner's windowed input's samples, newest first, as
+	// readCalcWindow reads them.
+	windows map[calcInputKey][]calcInputRow
 }
 
 func calcPrefetchFrom(ctx context.Context) *calcPrefetch {
@@ -1290,6 +1293,14 @@ func (pf *calcPrefetch) input(k calcInputKey) ([]calcInputRow, bool) {
 		return nil, false
 	}
 	rows, ok := pf.inputs[k]
+	return rows, ok
+}
+
+func (pf *calcPrefetch) window(k calcInputKey) ([]calcInputRow, bool) {
+	if pf == nil {
+		return nil, false
+	}
+	rows, ok := pf.windows[k]
 	return rows, ok
 }
 
@@ -1316,6 +1327,14 @@ func (pf *calcPrefetch) print(t calcTier, owner string, e CalcRule) string {
 	}
 	cutoff := time.Now().Add(-CalcStaleAfter)
 	for _, in := range typedInputs(e) {
+		if in.Window > 0 {
+			// A window's samples, each by its time: one aging out, or one
+			// arriving, moves the print.
+			for _, row := range pf.windows[calcInputKey{owner: owner, keyID: in.KeyID, instance: in.Instance, one: in.Instance != ""}] {
+				fmt.Fprintf(&b, "w:%s/%s/%s=%s@%s;", owner, in.KeyID, row.instance, row.raw, row.ts.UTC().Format(time.RFC3339Nano))
+			}
+			continue
+		}
 		for _, c := range comps {
 			for _, row := range pf.inputs[calcInputKey{owner: c, keyID: in.KeyID, instance: in.Instance, one: in.Instance != ""}] {
 				fmt.Fprintf(&b, "%s/%s/%s=%s:%v;", c, in.KeyID, row.instance, row.raw, row.ts.Before(cutoff))
@@ -1329,7 +1348,7 @@ func (pf *calcPrefetch) print(t calcTier, owner string, e CalcRule) string {
 // systems' members, each input's rows on every owner or member, and the
 // output's current value on every owner.
 func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []string, plan calcPlan, r CalcRule) (*calcPrefetch, error) {
-	pf := &calcPrefetch{members: map[string][]calcMember{}, inputs: map[calcInputKey][]calcInputRow{}}
+	pf := &calcPrefetch{members: map[string][]calcMember{}, inputs: map[calcInputKey][]calcInputRow{}, windows: map[calcInputKey][]calcInputRow{}}
 	comps := owners
 	if t.kind == rules.OwnerSystem {
 		rows, err := tx.Query(ctx, `select distinct s.id::text, c.id::text, c.name from system s
@@ -1364,6 +1383,18 @@ func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []s
 		}
 	}
 	for _, in := range plan.typed {
+		if in.Window > 0 {
+			// A windowed input is a component rule's (rules.checkWindow): the
+			// owners' own samples over the window.
+			got, err := readCalcWindows(ctx, tx, t.ownerCol, owners, in, plan.days)
+			if err != nil {
+				return nil, err
+			}
+			for o, rows := range got {
+				pf.windows[calcInputKey{owner: o, keyID: in.KeyID, instance: in.Instance, one: in.Instance != ""}] = rows
+			}
+			continue
+		}
 		if err := prefetchInput(ctx, tx, pf, componentCalc, comps, in.Lane, in.KeyID, in.Instance, in.Instance != "", plan.days); err != nil {
 			return nil, err
 		}
