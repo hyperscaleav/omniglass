@@ -1,0 +1,33 @@
+title: The server collects endpoints no outpost holds
+description: A public address is read by the server itself, and the cloud metadata address is refused.
+setup:
+  - post: /components
+    body: { name: edge-public, label: Edge Public, product: boreal-edge-55, location: hq-tower-12-01 }
+  - post: /components
+    body: { name: edge-metadata, label: Edge Metadata, product: boreal-edge-55, location: hq-tower-12-01 }
+  - post: /endpoints
+    body: { transport: tcp, component: edge-public, params: { target: '1.1.1.1:443' } }
+  - post: /endpoints
+    body: { transport: tcp, component: edge-metadata, params: { target: '169.254.169.254:80' } }
+  - until: { get: /components/edge-public/reachability, contains: '"value":"up"', timeout: 90000 }
+  - until: { get: /components/edge-metadata/reachability, contains: 'cloud metadata', timeout: 90000 }
+steps:
+  - goto: /components/edge-public
+    caption: One endpoint. No outpost was chosen.
+  - wait: { text: via the server, timeout: 15000 }
+    caption: The server collects it. No outpost needed.
+  - goto: /components/edge-metadata?tab=configure
+    caption: A second endpoint, aimed at the cloud metadata address.
+  - click: 'button[aria-label="Manage tcp"]'
+    caption: Open it.
+  - wait: { text: Collected by, timeout: 15000 }
+    caption: Collected by the server.
+  - wait: { text: the server does not connect to cloud metadata addresses, timeout: 15000 }
+    caption: It reads down. The server refuses that address, and says why.
+    hold: 1500
+  - cli: { run: omniglass endpoint get edge-metadata/tcp, shows: server, lines: 14 }
+    caption: The command line names the server as the collector.
+  - goto: /outposts
+    caption: The server is not an outpost, so it has no row.
+  - wait: { text: Outposts, timeout: 10000 }
+    caption: Only real outposts are listed.
