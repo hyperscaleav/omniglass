@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSignal, flush } from "solid-js";
 import { query, revalidate } from "@solidjs/router";
 import { render, screen, waitFor } from "../testing/render";
-import { keyPrefix, readDefaults, retryDelay, useRead } from "./read";
+import { keyPrefix, readDefaults, retryDelay, useRead, useReads } from "./read";
 
 // A read that answers after a moment, counting its calls; fail makes the next
 // answers reject.
@@ -225,5 +225,36 @@ describe("keyPrefix", () => {
   it("with no arguments is the source's name", () => {
     expect(keyPrefix(telemetry)).toBe("telemetry");
     expect(keyPrefix(telemetry)).toBe(telemetry.key);
+  });
+});
+
+describe("useReads", () => {
+  it("follows one read per item of a list that can grow and shrink", async () => {
+    const { s, get } = source("rs1", 0);
+    const [ids, setIds] = createSignal(["a", "b"]);
+    render(() => {
+      const reads = useReads(get, () => ids().map((id) => [id] as const));
+      return <p data-testid="v">{reads().map((r) => r.data?.id ?? "-").join(",")}</p>;
+    });
+    await waitFor(() => expect(text("v")).toBe("a,b"));
+    setIds(["a", "b", "c"]);
+    await waitFor(() => expect(text("v")).toBe("a,b,c"));
+    setIds(["a"]);
+    await waitFor(() => expect(text("v")).toBe("a"));
+    expect(s.calls).toBe(3);
+  });
+
+  it("keeps each item's last answer while its new arguments load, with keepPrevious", async () => {
+    const { get } = source("rs2", 30);
+    const [suffix, setSuffix] = createSignal("1");
+    render(() => {
+      const reads = useReads(get, () => ["a", "b"].map((id) => [id + suffix()] as const), { keepPrevious: true });
+      return <p data-testid="v">{reads().map((r) => r.data?.id ?? "-").join(",")}</p>;
+    });
+    await waitFor(() => expect(text("v")).toBe("a1,b1"));
+    setSuffix("2");
+    flush();
+    expect(text("v")).toBe("a1,b1");
+    await waitFor(() => expect(text("v")).toBe("a2,b2"));
   });
 });

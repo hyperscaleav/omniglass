@@ -18,7 +18,7 @@
 // counted by polling-allowlist.json at the page that asks for it). This file,
 // lib/live.ts and lib/clock.ts are the only places in web/src a timer may drive
 // a read (polling-guard.test.ts).
-import { createEffect, createMemo, createSignal, createStore, onCleanup } from "solid-js";
+import { createEffect, createMemo, createSignal, createStore, mapArray, onCleanup } from "solid-js";
 import { query, revalidate } from "@solidjs/router";
 import { queryRetry } from "./queryDefaults";
 
@@ -324,4 +324,16 @@ export function setRead<S extends ReadSource>(source: S, args: ArgsOf<S>, value:
 export function keyPrefix<S extends ReadSource>(source: S, ...args: Partial<ArgsOf<S>>): string {
   const full = (source.keyFor as (...a: unknown[]) => string)(...args);
   return args.length ? full.slice(0, -1) : full.slice(0, -2);
+}
+
+// useReads follows one read per item of a list (each item is a source's
+// arguments), as the list grows, shrinks or changes. Each item is a useRead
+// of its own, matched by its place in the list, so keepPrevious keeps an
+// item's last answer while its new arguments load.
+export function useReads<S extends ReadSource, const P extends Readonly<ArgsOf<S>> = Readonly<ArgsOf<S>>>(
+  source: S,
+  list: () => readonly P[] | false | null | undefined,
+  o: ReadOptions<ValueOf<S>> = {},
+): () => Read<ValueOf<S>>[] {
+  return mapArray(list, (item) => useRead(source, item, o), { keyed: false });
 }
