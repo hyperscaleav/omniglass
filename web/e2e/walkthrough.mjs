@@ -86,7 +86,7 @@ const CLI_TYPE_MS = 35;
 const CLI_TYPE_MAX_MS = 2_500;
 // The scrim that dims the console while a cli step's panel is up (#3389): how
 // dark it is (0 to 1) and how long it takes to fade in or out.
-const DIM_ALPHA = 0.6;
+const DIM_ALPHA = 0.9;
 const DIM_MS = 250;
 
 // Runs a cli step's command against the lab: the server and the owner token
@@ -521,7 +521,7 @@ const OVERLAY = () => {
         color:#f2f6fb;font:500 20px/1.4 "IBM Plex Sans",ui-sans-serif,system-ui,sans-serif;
         opacity:0;transition:opacity .25s}
       .n{flex:none;color:#21cab9;font:600 14px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.04em}
-      .scrim{position:fixed;inset:0;background:#000;opacity:0;transition-property:opacity;transition-timing-function:ease-out}
+      .scrim{position:fixed;inset:0;border:0;outline:0;background-color:rgba(0,0,0,0);transition-property:background-color;transition-timing-function:ease-out}
       .term{position:fixed;left:50%;top:56px;transform:translateX(-50%);width:min(1100px,calc(100vw - 80px));
         max-height:calc(100vh - 200px);overflow:hidden;padding:16px 20px;border-radius:12px;
         background:rgba(8,12,22,.96);border:1px solid rgba(33,202,185,.45);box-shadow:0 12px 40px rgba(0,0,0,.6);
@@ -568,9 +568,9 @@ const OVERLAY = () => {
       // says whether it was dim.
       dim(d) {
         const scrim = root.querySelector('.scrim');
-        const was = Number(scrim.style.opacity) > 0;
+        const was = scrim.style.backgroundColor !== '' && !scrim.style.backgroundColor.endsWith(', 0)');
         if (d) scrim.style.transitionDuration = `${d.ms}ms`;
-        scrim.style.opacity = d ? String(d.alpha) : '0';
+        scrim.style.backgroundColor = `rgba(0,0,0,${d ? d.alpha : 0})`;
         return was;
       },
       term(t) {
