@@ -7,6 +7,7 @@ import "testing"
 // server token, so the delivery read never merges the engine's boot with the
 // push lane's.
 func TestReceiptOutpostKeepsTheServerApartFromThePushLane(t *testing.T) {
+	t.Parallel()
 	if got := receiptOutpost(""); got != nil {
 		t.Errorf("a push batch's receipt outpost = %q, want none", *got)
 	}
