@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -289,38 +290,9 @@ func TestASeverityEffectEditTakesNoComponentsHealthLockAfterALocations(t *testin
 		_, err := f.gw.UpdateSeverityLevel(ctx, "", "major", storage.SeverityLevelPatch{HealthEffect: &outage}, f.all)
 		done <- err
 	}()
-	// The edit queues on one projector's lock; that holder lets go.
-	first := -1
-	deadline := time.Now().Add(30 * time.Second)
-	for first < 0 {
-		for i, key := range keys {
-			if holders[0].waits(t, key) {
-				first = i
-			}
-		}
-		select {
-		case err := <-done:
-			t.Fatalf("the edit ended (%v) without waiting on a projector's health lock", err)
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the edit never waited on a projector's health lock")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	holders[first].commit(ctx, t)
-	second := holders[1-first]
-	for !second.waits(t, keys[1-first]) {
-		select {
-		case err := <-done:
-			t.Fatalf("the edit ended (%v) without waiting on the other projector's health lock", err)
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the edit never waited on the other projector's health lock")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	// The edit queues on one projector's lock; that holder lets go, and the
+	// edit queues on the other.
+	second := runIntoSecond(t, holders, keys, done)
 	time.Sleep(second.deadlock + 500*time.Millisecond)
 	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -330,5 +302,124 @@ func TestASeverityEffectEditTakesNoComponentsHealthLockAfterALocations(t *testin
 	second.commit(ctx, t)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// runIntoSecond holds keys[i] in holders[i] until the writer under test
+// (done is its result) queues on one of them, lets that holder go, and
+// returns the other once the writer queues on its key too, past the
+// deadlock detector's check for that wait. Which key the writer reaches
+// first is its own business; the test needs it holding whatever it took
+// before the second.
+func runIntoSecond(t *testing.T, holders []*lockHolder, keys []string, done <-chan error) *lockHolder {
+	t.Helper()
+	ctx := context.Background()
+	await := func(want func() bool, what string) {
+		t.Helper()
+		deadline := time.Now().Add(30 * time.Second)
+		for !want() {
+			select {
+			case err := <-done:
+				t.Fatalf("the writer ended (%v) without waiting on %s", err, what)
+			default:
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the writer never waited on %s", what)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	first := -1
+	await(func() bool {
+		for i, key := range keys {
+			if holders[1-i].waits(t, key) {
+				first = i
+			}
+		}
+		return first >= 0
+	}, "either held lock")
+	holders[first].commit(ctx, t)
+	second := holders[1-first]
+	await(func() bool { return second.waits(t, keys[1-first]) }, "the other held lock")
+	time.Sleep(second.deadlock + 500*time.Millisecond)
+	return second
+}
+
+// A component batch takes its health locks once, in the one order (#3489).
+// A fire on a component with a dependency edge is written on its own, and
+// each raise recomputed its component's chain at once: proj-1, room-101, hq,
+// then proj-2. A raise on proj-2 elsewhere (the sweep's) takes proj-2's lock
+// and then hq's. Two sessions hold the two projectors' locks; the batch
+// queues on one, which is let go; it then queues on the other, whose holder
+// takes hq as that raise would next.
+func TestAComponentBatchTakesNoComponentsHealthLockAfterALocations(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	ctx := f.ctx
+	std := "classroom-std"
+	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "room-102", StandardID: &std, LocationName: strptr("hq")}, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	projector := storagetest.MintProduct(t, ctx, f.gw, "projector").Name
+	proj2, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "proj-2", ProductName: &projector}, f.all, f.all, f.all, f.all, f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.AssignSlot(ctx, "", "room-102", "projection", "proj-2", f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	// The edge sends the batch's fires through the one-at-a-time path.
+	if _, err := f.gw.CreateComponentDependency(ctx, "", f.projectorN, storage.ComponentDependencySpec{Upstream: "proj-2", Kind: "path"}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "lamp-hot",
+		SampleKey: "room-temperature", Fire: criteria("gt", 30), Severity: "high", Message: "Lamp running hot"}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, f.gw, "lamp-hot", f.projectorN, "proj-2")
+	ev, err := f.gw.Evaluator("production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := storage.IngestBatch{BatchID: fmt.Sprintf("lock-order-%d", time.Now().UnixNano()), Writer: storage.OutpostWriter("", "")}
+	for _, c := range []string{f.projectorN, "proj-2"} {
+		b.Groups = append(b.Groups, storage.IngestGroup{TaskID: "t-" + c, Writer: storage.OutpostWriter(c, "ep-"+c),
+			Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: c, Key: "room-temperature", Value: 35, Source: "poll", TS: time.Now()}}})
+	}
+	if res, err := ev.Land(ctx, b); err != nil || !res.Landed {
+		t.Fatalf("land: %+v, %v", res, err)
+	}
+	keys := []string{"health/component/" + f.projector, "health/component/" + proj2.ID}
+	holders := []*lockHolder{newLockHolder(t, f.dsn), newLockHolder(t, f.dsn)}
+	for i, h := range holders {
+		h.lock(ctx, t, keys[i])
+	}
+	var hq string
+	if err := holders[0].tx.QueryRow(ctx, `select id::text from location where name = 'hq'`).Scan(&hq); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := ev.CalcTick(ctx)
+		done <- err
+	}()
+	second := runIntoSecond(t, holders, keys, done)
+	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := second.try(wait, "health/location/"+hq); err != nil {
+		t.Fatalf("a raise on a projector holding its health lock could not take hq's (%v): the batch took hq's before that projector's", err)
+	}
+	second.commit(ctx, t)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{f.projectorN, "proj-2"} {
+		alarms, err := f.gw.ListAlarms(ctx, c, storage.AlarmFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(alarms) != 1 {
+			t.Fatalf("%s has %d open alarms, want the rule's one", c, len(alarms))
+		}
 	}
 }

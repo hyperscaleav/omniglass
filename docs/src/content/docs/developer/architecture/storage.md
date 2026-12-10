@@ -118,6 +118,14 @@ costs.
   series, with no SQL view and no maintained cache in the schema. A maintained table has to be earned
   by a measured read profile, and each bulk read is held to its index by an access-path assertion
   ([ADR-0094](/developer/architecture/decisions/adr-0094/)).
+- **A transaction takes its health locks once.** The health recompute locks every owner it visits in
+  one order: components, then systems, then locations, each by id
+  ([owners lock by id](/concepts/health-and-alarms/health/#owners-lock-by-id-in-one-order)). The order
+  holds inside one recompute only, so a transaction that may recompute more than once (an evaluation
+  batch writing one transition at a time, an unassign that clears alarms, a severity level edit)
+  defers each recompute its writes ask for and runs one at its end, over every owner they moved.
+  Two recomputes in one transaction take the second one's locks after the first one's locations, and
+  deadlock with any writer taking the same pair the right way round.
 
 ## Migrations: three buckets, kept separate
 
