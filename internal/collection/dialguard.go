@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"syscall"
 	"time"
 
@@ -31,6 +32,33 @@ import (
 // refusal.
 type Guard struct {
 	AllowPrivate bool
+	// Self is the host's own interface addresses (#3513), refused so an
+	// endpoint aimed at the server's own LAN or public address cannot reach the
+	// server's own listeners. Read with SelfAddrs when the guard is built.
+	Self []netip.Addr
+}
+
+// SelfAddrs is the addresses of this host's network interfaces, plain (no zone,
+// no IPv4-in-IPv6). It returns none when they cannot be read.
+func SelfAddrs() []netip.Addr {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	var out []netip.Addr
+	for _, a := range addrs {
+		var ip net.IP
+		switch v := a.(type) {
+		case *net.IPNet:
+			ip = v.IP
+		case *net.IPAddr:
+			ip = v.IP
+		}
+		if addr, ok := netip.AddrFromSlice(ip); ok {
+			out = append(out, addr.WithZone("").Unmap())
+		}
+	}
+	return out
 }
 
 // GuardError is a connection the guard refused. Its Reason is a plain
@@ -69,6 +97,8 @@ func (g *Guard) Check(a netip.Addr) error {
 		return &GuardError{Reason: fmt.Sprintf("the server does not connect to loopback addresses (%s)", a)}
 	case egress.IsLinkLocal(a):
 		return &GuardError{Reason: fmt.Sprintf("the server does not connect to link-local addresses (%s)", a)}
+	case slices.Contains(g.Self, a):
+		return &GuardError{Reason: fmt.Sprintf("the server does not connect to its own addresses (%s)", a)}
 	case egress.IsInternal(a) && !g.AllowPrivate:
 		return &GuardError{Reason: fmt.Sprintf("the server does not connect to private addresses (%s) while the collection setting for private ranges is off", a)}
 	}

@@ -23,8 +23,8 @@ refs: [3513, 3511]
   server's own platform component. A clock lease means one replica runs it at a time. Two settings in
   the `collection` namespace turn it off (`server_enabled`, default on) and say whether it may reach
   private address ranges (`server_private_ranges_allowed`, default allowed). The server's engine
-  always dials through an address guard: loopback, link-local and cloud metadata addresses are never
-  dialed, and the private ranges follow `server_private_ranges_allowed`, which applies to a running
+  always dials through an address guard: loopback, link-local and cloud metadata addresses and the
+  server's own interface addresses (read at each engine start) are never dialed, and the private ranges follow `server_private_ranges_allowed`, which applies to a running
   server within about 15 seconds. An outpost has no guard.
 - **In a cluster:** the engine runs on one server at a time, the holder of the `server-collection`
   lease. Command health is read on a separate lease (`command-health`), so with more than one server

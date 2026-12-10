@@ -132,7 +132,8 @@ func runUntilSettingChanges(ctx context.Context, gw guardSettings, cfg outpost.C
 
 // serverCollectionConfig is the one place the in-process engine's
 // configuration is built. It always carries a dial guard, so the server never
-// collects unguarded: loopback, link-local and metadata addresses are always
+// collects unguarded: loopback, link-local and metadata addresses and the
+// host's own interface addresses (read at each engine start) are always
 // refused, and allowPrivate (the setting
 // collection.server_private_ranges_allowed) decides the private ranges.
 func serverCollectionConfig(creds outpost.Credentials, version, dataDir string, allowPrivate bool) outpost.Config {
@@ -140,7 +141,7 @@ func serverCollectionConfig(creds outpost.Credentials, version, dataDir string, 
 		Name:        storage.ServerToken,
 		Credentials: &creds,
 		Version:     version,
-		DialGuard:   &collection.Guard{AllowPrivate: allowPrivate},
+		DialGuard:   &collection.Guard{AllowPrivate: allowPrivate, Self: collection.SelfAddrs()},
 		// The server's own log is kept as it is; the engine ships the logs it
 		// writes through its own logger.
 		KeepDefaultLogger:  true,

@@ -303,8 +303,8 @@ only as an internal routing token.
   on no worklist, and a read says `collected_by: none` and why. `collection.server_private_ranges_allowed`
   (default allowed) is the switch for private address ranges.
 - **An address guard.** An operator types a device's address, so the server checks every address it
-  is about to dial. It never connects to loopback, link-local or cloud metadata addresses, whatever
-  any setting says. It connects to private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and
+  is about to dial. It never connects to loopback, link-local or cloud metadata addresses, or to the server's
+  own interface addresses (read each time the engine starts), whatever any setting says. It connects to private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and
   fc00::/7) while `collection.server_private_ranges_allowed` is on, which suits a self-hosted install
   that reaches its own network. A hosted install turns it off. The check runs on the address the
   connection really uses, so a host name that resolves to a refused address is refused too. A refused

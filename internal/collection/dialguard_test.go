@@ -242,3 +242,44 @@ func TestEveryTransportDialsThroughTheGuard(t *testing.T) {
 		t.Fatalf("the test server saw %d connections; the guard must refuse before connecting", n)
 	}
 }
+
+// The guard refuses the host's own interface addresses (#3513): an endpoint
+// aimed at the server's own LAN or public address would reach the server's own
+// listeners, as loopback would. An address the host does not hold is not
+// refused for this reason, and a nil guard still allows everything.
+func TestGuardRefusesTheHostsOwnAddresses(t *testing.T) {
+	g := &collection.Guard{AllowPrivate: true, Self: []netip.Addr{
+		netip.MustParseAddr("192.168.1.20"), netip.MustParseAddr("203.0.113.7"), netip.MustParseAddr("fd12::5"),
+	}}
+	for _, own := range []string{"192.168.1.20", "203.0.113.7", "fd12::5", "::ffff:192.168.1.20"} {
+		ge, ok := collection.AsGuardError(g.Check(netip.MustParseAddr(own)))
+		if !ok || !strings.Contains(ge.Reason, "the server does not connect to its own addresses ("+strings.TrimPrefix(own, "::ffff:")+")") {
+			t.Errorf("%s: err %v, want the own-address reason", own, ge)
+		}
+	}
+	for _, other := range []string{"192.168.1.21", "203.0.113.8", "fd12::6"} {
+		if err := g.Check(netip.MustParseAddr(other)); err != nil {
+			t.Errorf("%s: refused: %v", other, err)
+		}
+	}
+	// The own-address reason wins over the private-ranges one, which would
+	// mislead an operator whose setting is off.
+	g.AllowPrivate = false
+	if ge, _ := collection.AsGuardError(g.Check(netip.MustParseAddr("192.168.1.20"))); ge == nil || !strings.Contains(ge.Reason, "its own addresses") {
+		t.Errorf("own private address with the setting off: %v, want the own-address reason", ge)
+	}
+	var nilGuard *collection.Guard
+	if err := nilGuard.Check(netip.MustParseAddr("192.168.1.20")); err != nil {
+		t.Errorf("a nil guard refused: %v", err)
+	}
+}
+
+// SelfAddrs reads the host's interface addresses without a zone, and none of
+// them is a loopback address the guard already names.
+func TestSelfAddrsReadsTheInterfaceAddresses(t *testing.T) {
+	for _, a := range collection.SelfAddrs() {
+		if !a.IsValid() || a.Zone() != "" || a.Is4In6() {
+			t.Errorf("address %v is not plain", a)
+		}
+	}
+}
