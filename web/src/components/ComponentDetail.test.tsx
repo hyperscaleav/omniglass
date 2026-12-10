@@ -1,7 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { cleanup, fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
+import { revalidate } from "@solidjs/router";
 import ComponentLeaf from "../pages/ComponentLeaf";
 import BladeStack from "./BladeStack";
 import { BladesContext, createBladeController, type BladeController } from "../lib/blades";
@@ -18,6 +17,15 @@ import { type ComponentKeyInstances } from "../lib/component_instances";
 import { serve, reply, type Req, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
+
+// revalidate answers as it always did; the mock only records what it was asked to read again.
+vi.mock("@solidjs/router", async (orig) => {
+  const real = await orig<typeof import("@solidjs/router")>();
+  return { ...real, revalidate: vi.fn(real.revalidate) };
+});
 
 // ComponentDetail (#2423): the component page and the component blade render
 // ONE body, so a blade shows every section, tab and action its page shows.
@@ -120,46 +128,36 @@ function world(w: World = {}): Table {
 async function mountPage(path = `/web/components/${CID}`, w: World = {}) {
   window.history.pushState({}, "", path);
   const server = serve(world(w));
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/components/:id" component={() => <SignedIn><ComponentLeaf /></SignedIn>} />
-        <Route path="/explore" component={() => <div data-testid="explore-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes([
+    { path: "/components/:id", component: () => <SignedIn><ComponentLeaf /></SignedIn> },
+    { path: "/explore", component: () => <div data-testid="explore-page" /> },
+  ], { base: "/web" });
   await server.settle();
-  return { qc, server };
+  return { server };
 }
 
 async function mountBlade(path = "/web/explore?tab=configure", w: World = {}) {
   window.history.pushState({}, "", path);
   const server = serve(world(w));
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   let controller!: BladeController;
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route
-          path="/explore"
-          component={() => {
-            controller = createBladeController();
-            controller.push({ kind: "component", id: CID });
-            return (
-              <SignedIn>
-                <BladesContext value={controller}>
-                  <BladeStack controller={controller} registry={fleetRegistry} />
-                </BladesContext>
-              </SignedIn>
-            );
-          }}
-        />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes([
+    {
+      path: "/explore",
+      component: () => {
+        controller = createBladeController();
+        controller.push({ kind: "component", id: CID });
+        return (
+          <SignedIn>
+            <BladesContext value={controller}>
+              <BladeStack controller={controller} registry={fleetRegistry} />
+            </BladesContext>
+          </SignedIn>
+        );
+      },
+    },
+  ], { base: "/web" });
   await server.settle();
-  return { qc, server, controller: () => controller };
+  return { server, controller: () => controller };
 }
 
 // The section ids a host renders for the body, in document order.
@@ -351,7 +349,7 @@ describe("one edit model", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "Details" }));
     const form = await screen.findByTestId("entity-form");
     expect(screen.queryByRole("tab", { name: "Configure" })).toBeNull();
-    expect(form.textContent).toContain("Video Bar 1");
+    await waitFor(() => expect(form.textContent).toContain("Video Bar 1"));
     expect(form.textContent).toMatch(/ClassificationProductKestrel VRoom/);
     expect(form.textContent).toContain("Tags");
     const rail = screen.getByTestId("tab-rail");
@@ -362,7 +360,7 @@ describe("one edit model", () => {
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Details" }));
     const bform = await within(blade).findByTestId("entity-form");
-    expect(bform.textContent).toContain("Video Bar 1");
+    await waitFor(() => expect(bform.textContent).toContain("Video Bar 1"));
     expect(bform.textContent).toMatch(/ClassificationProductKestrel VRoom/);
     expect(within(blade).queryByRole("button", { name: "Edit" })).toBeNull();
     expect(within(blade).queryByRole("button", { name: "More actions" })).toBeNull();
@@ -402,14 +400,14 @@ describe("Delete, by the host's way out", () => {
   it("in a blade, refreshes the slots and health reads and closes the stack", async () => {
     answerConfirms(true);
     const r = await mountBlade("/web/explore", { over: { "DELETE /components/{name}": () => reply(null, 204) } });
-    const spy = vi.spyOn(r.qc, "invalidateQueries");
+    vi.mocked(revalidate).mockClear();
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
     await clickDelete(blade);
     await waitFor(() => expect(r.controller().stack()).toEqual([]));
-    const keys = spy.mock.calls.map((c) => (c[0] as { queryKey: readonly unknown[] }).queryKey);
-    expect(keys).toContainEqual([...SYSTEM_SLOTS_PREFIX]);
-    expect(keys).toContainEqual([...SYSTEM_HEALTH_PREFIX]);
+    const keys = vi.mocked(revalidate).mock.calls.flatMap(([k]) => (Array.isArray(k) ? k : k === undefined ? [] : [k]));
+    expect(keys).toContain(SYSTEM_SLOTS_PREFIX);
+    expect(keys).toContain(SYSTEM_HEALTH_PREFIX);
   });
 
   // This test does not use answerConfirms(true) like its neighbours. The delete
@@ -481,7 +479,7 @@ describe("a key's instances", () => {
     expect(within(identity).getByText("Serial Number")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Telemetry" }));
     const row = await screen.findByTestId("key-row-outlet-state");
-    expect(within(row).getAllByTestId(/^chip-face-/).map((c) => c.textContent)).toEqual(["1on", "3off"]);
+    expect((await within(row).findAllByTestId(/^chip-face-/)).map((c) => c.textContent)).toEqual(["1on", "3off"]);
     // Listed once: by its instances, never again as the component's own value.
     expect(screen.queryByTestId("item-row-outlet-state")).toBeNull();
   });
@@ -678,6 +676,9 @@ describe("value origins (#2864)", () => {
       item.focus();
       fireEvent.keyDown(item, { key: "Enter" });
       const text = (await screen.findByTestId("menu-source-detail")).textContent;
+      // A browser sends the key's release to the focused element, which the
+      // swap has moved; Kobalte 2 ignores Escape while it thinks Enter is held.
+      fireEvent.keyUp(document.activeElement ?? document.body, { key: "Enter" });
       fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
       return text;
@@ -746,10 +747,11 @@ describe("the component's glance", () => {
   });
 
   it("follows the glance as it changes, with no component row written", async () => {
-    const { qc, server } = await mountPage(`/web/components/${CID}`, glancing(both));
+    const { server } = await mountPage(`/web/components/${CID}`, glancing(both));
     await screen.findByTestId("at-a-glance");
     server.set("/views/components/{name}/glance", { keys: [{ key: "serial-number", lane: "property", every_seconds: 0 }], properties: [serial], metrics: [], instances: [] });
-    await server.reload(qc);
+    revalidate();
+    await server.settle();
     await waitFor(() => expect([...screen.getByTestId("at-a-glance").querySelectorAll("[data-testid^=key-row-]")].map((r) => r.getAttribute("data-testid"))).toEqual(["key-row-serial-number"]));
   });
 
