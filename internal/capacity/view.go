@@ -83,6 +83,9 @@ type View struct {
 	// Plan is the deployment that brings every calibrated queue under
 	// its target (see Result.Plan).
 	Plan Plan
+	// Pipeline is the evaluation pipeline's formula for the fleet (see
+	// Forecast.Pipeline).
+	Pipeline PipelineFormula
 }
 
 // ServiceSeconds is the calibrated service time of one arrival at q, the
@@ -135,10 +138,32 @@ func MeasuredRates(live, platform []QueueReading, systems int, observedSamplesPe
 		scale = math.Max(1, forecastSamplesPerSecond/observedSamplesPerSecond)
 	}
 	n := float64(systems)
-	return EvaluationRates{
+	r := EvaluationRates{
 		PerSystem: (all - own) * scale / n, CalcPerSystem: (calc - ownCalc) * scale / n,
 		PlatformPerSecond: own, PlatformCalcPerSecond: ownCalc, From: EvaluationsMeasured,
-	}, true
+	}
+	// The same rate by kind, each kind's readings less the platform's own,
+	// where they add up to it (a reading of a kind the model does not know
+	// leaves the rate unsplit).
+	var byKind KindRates
+	for _, k := range RuleKinds() {
+		byKind = byKind.Add(kindRate(k, nonNegative(kindArrival(live, k)-kindArrival(platform, k))*scale/n))
+	}
+	if byKindKnown(byKind, r.PerSystem) {
+		r.ByKind = byKind
+	}
+	return r, true
+}
+
+// kindArrival is the arrivals of the "evaluation:<kind>" readings of kind.
+func kindArrival(rs []QueueReading, kind string) float64 {
+	a := 0.0
+	for _, r := range rs {
+		if string(r.Queue) == string(QueueEvaluation)+":"+kind {
+			a += nonNegative(r.ArrivalPerSecond)
+		}
+	}
+	return a
 }
 
 // evaluationArrivals sums the "evaluation:<kind>" arrivals: every kind's, and
@@ -244,6 +269,7 @@ func BuildViewWith(live []QueueReading, volumes Volume, costs SizingCosts, dep D
 		Roles:                   f.Roles,
 		EvaluationsLabel:        f.EvaluationsLabel,
 		SystemsPerServer:        f.SystemsPerServer,
+		Pipeline:                f.Pipeline,
 		SystemsPerServerAtLeast: f.SystemsPerServerAtLeast, MeasuredUpTo: f.MeasuredUpTo, BeyondMeasured: f.BeyondMeasured,
 		Plan: f.Plan,
 	}

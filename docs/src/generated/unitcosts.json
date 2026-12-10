@@ -1072,6 +1072,60 @@
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-09 production 12000 systems, the samples it landed a second over its systems"
           }
+        },
+        {
+          "kind": "evaluation:component_event",
+          "per_system_per_second": {
+            "value": 0.0014686365262178982,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-09 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
+          }
+        },
+        {
+          "kind": "transition:component_event",
+          "per_system_per_second": {
+            "value": 0.0009181906192622266,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-09 production 12000 systems, the cost run's fires and clears of the kind over its evaluations (single_replica 2026-12-09 production)"
+          }
+        },
+        {
+          "kind": "evaluation:system_event",
+          "per_system_per_second": {
+            "value": 0.0032628559505925555,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-09 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
+          }
+        },
+        {
+          "kind": "transition:system_event",
+          "per_system_per_second": {
+            "value": 0.0016372837828170827,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-09 production 12000 systems, the cost run's fires and clears of the kind over its evaluations (single_replica 2026-12-09 production)"
+          }
+        },
+        {
+          "kind": "evaluation:component_calc",
+          "per_system_per_second": {
+            "value": 0.0008859836778977991,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-09 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
+          }
+        },
+        {
+          "kind": "evaluation:system_calc",
+          "per_system_per_second": {
+            "value": 0.0025683571786250803,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-09 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
+          }
         }
       ],
       "queues": [
@@ -1333,28 +1387,28 @@
               "utilization": 0.0096,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 1.2279
+              "cost_factor": 1.2715
             },
             {
               "systems": 6000,
               "utilization": 0.0173,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 1.1087
+              "cost_factor": 1.1481
             },
             {
               "systems": 12000,
               "utilization": 0.0173,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 0.5521
+              "cost_factor": 0.5717
             },
             {
               "systems": 18000,
               "utilization": 0.0477,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 1.0176
+              "cost_factor": 1.0537
             }
           ],
           "target": {
@@ -1365,7 +1419,161 @@
           "fallback_target": 0.7,
           "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
         }
-      ]
+      ],
+      "pipeline": {
+        "phases": [
+          {
+            "phase": "event_pass",
+            "passes_per_second": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            },
+            "fixed_ms_per_pass": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            },
+            "per_system_ms_per_pass": {
+              "value": 0,
+              "state": "not_applicable",
+              "note": "the phase's time per system is its evaluations', priced on its kinds"
+            }
+          },
+          {
+            "phase": "calc_drain",
+            "passes_per_second": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            },
+            "fixed_ms_per_pass": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            },
+            "per_system_ms_per_pass": {
+              "value": 0,
+              "state": "not_applicable",
+              "note": "the phase's time per system is its evaluations', priced on its kinds"
+            }
+          },
+          {
+            "phase": "system_pass",
+            "passes_per_second": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            },
+            "fixed_ms_per_pass": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            },
+            "per_system_ms_per_pass": {
+              "value": 0,
+              "state": "not_applicable",
+              "note": "the phase's time per system is its evaluations', priced on its kinds"
+            }
+          },
+          {
+            "phase": "sweep",
+            "passes_per_second": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            },
+            "fixed_ms_per_pass": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            },
+            "per_system_ms_per_pass": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            }
+          }
+        ],
+        "kinds": [
+          {
+            "kind": "component_event",
+            "evaluation_ms": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            },
+            "transition_ms": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            },
+            "transition_share": {
+              "value": 0.6251993620414673,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "single_replica 2026-12-09 production",
+              "note": "the fires and clears the bench timed (outcome_latency n) over the kind's evaluations"
+            }
+          },
+          {
+            "kind": "system_event",
+            "evaluation_ms": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            },
+            "transition_ms": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            },
+            "transition_share": {
+              "value": 0.501794687724336,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "single_replica 2026-12-09 production",
+              "note": "the fires and clears the bench timed (outcome_latency n) over the kind's evaluations"
+            }
+          },
+          {
+            "kind": "component_calc",
+            "evaluation_ms": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            },
+            "transition_ms": {
+              "value": 0,
+              "state": "not_applicable",
+              "note": "a calc rule opens and clears no mark"
+            },
+            "transition_share": {
+              "value": 0,
+              "state": "not_applicable",
+              "note": "a calc rule opens and clears no mark"
+            }
+          },
+          {
+            "kind": "system_calc",
+            "evaluation_ms": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+            },
+            "transition_ms": {
+              "value": 0,
+              "state": "not_applicable",
+              "note": "a calc rule opens and clears no mark"
+            },
+            "transition_share": {
+              "value": 0,
+              "state": "not_applicable",
+              "note": "a calc rule opens and clears no mark"
+            }
+          }
+        ]
+      }
     },
     {
       "host": {

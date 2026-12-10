@@ -43,6 +43,10 @@ const live: Capacity = {
   basis: "install",
   basis_label: "at this install's load per system",
   plan: { servers: 1, server_cores: 2, database_cores: 1, database_pool_per_server: 4, fits: true, gaps: [] },
+  pipeline: {
+    formula: "systems = (W x 1000 ms x u - F) / c", workers: 1, target: 0.5, target_measured: true, complete: false,
+    missing: ["pipeline:event_pass:fixed_ms_per_pass", "pipeline:transitions"], not_split: ["event_pass", "system_pass", "sweep"], phases: [],
+  },
 };
 
 const types: SystemType[] = [
@@ -122,6 +126,38 @@ describe("PlatformCapacity page", () => {
     cleanup();
     mount(live);
     expect(screen.queryByTestId("systems-per-server")).toBeNull();
+  });
+
+  it("shows the pipeline's formula and its parts once the bench has measured them", () => {
+    mount({
+      ...live,
+      pipeline: {
+        ...live.pipeline, complete: true, missing: [], cost_per_system_ms: 0.133, fixed_ms: 114, fixed_not_split_ms: 75, fixed_split_ms: 39, systems: 2902,
+        utilization: 0.31, phases: [{ phase: "calc_drain", fixed_ms: 39, per_system_ms: 0.1, fixed_splits: true }],
+      },
+    });
+    const card = screen.getByTestId("pipeline");
+    expect(within(card).getByTestId("pipeline-formula")).toHaveTextContent("systems = (W x 1000 ms x u - F) / c");
+    expect(within(card).getByTestId("pipeline-workers")).toHaveTextContent("Workers (W)1");
+    expect(within(card).getByTestId("pipeline-target")).toHaveTextContent("50%");
+    expect(within(card).getByTestId("pipeline-cost")).toHaveTextContent("0.13 ms");
+    expect(within(card).getByTestId("pipeline-fixed")).toHaveTextContent("114 ms");
+    expect(within(card).getByTestId("pipeline-not-split")).toHaveTextContent("75.0 msa second of the event pass, the system pass and the sweep: every worker pays it");
+    expect(within(card).getByTestId("pipeline-systems")).toHaveTextContent("2,902");
+    expect(within(card).queryByTestId("pipeline-missing")).toBeNull();
+  });
+
+  it("names what the pipeline's formula still lacks, and no partial cost", () => {
+    mount(live);
+    const card = screen.getByTestId("pipeline");
+    expect(within(card).getByTestId("pipeline-missing")).toHaveTextContent(
+      "Not measured yet: the event pass's time a pass; how often a rule opens or clears a mark. Until it is, the pipeline is sized by the most the bench saw it complete.",
+    );
+    expect(within(card).queryByTestId("pipeline-cost")).toBeNull();
+    expect(within(card).queryByTestId("pipeline-systems")).toBeNull();
+    cleanup();
+    mount({ ...live, pipeline: { ...live.pipeline, workers: 0 } });
+    expect(screen.queryByTestId("pipeline")).toBeNull();
   });
 
   it("names a kind row in plain words, not its identifier", () => {

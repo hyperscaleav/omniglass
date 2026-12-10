@@ -149,6 +149,14 @@ type evalBench struct {
 					PGCPUMs     *float64 `json:"pg_cpu_ms"`
 					IOBytes     *float64 `json:"io_bytes"`
 				} `json:"window_costs"`
+				// Outcome is the fires and clears (and calc outputs) the
+				// bench timed, by kind: an event kind's are its transitions.
+				Outcome []struct {
+					Kind    string `json:"kind"`
+					Latency struct {
+						N float64 `json:"n"`
+					} `json:"latency"`
+				} `json:"outcome_latency"`
 				Own *struct {
 					EvalKeyMap *struct {
 						BytesPerEntry float64 `json:"bytes_per_entry"`
@@ -385,6 +393,7 @@ func addEval(cs *classes, src NamedBytes) error {
 	// The production candidate's costs, from the latest single-replica
 	// measurement that ran it.
 	sums := map[string]*cost{}
+	outcomes := map[string]float64{}
 	windows := map[windowKey]*cost{}
 	var landing *cost
 	run := ""
@@ -404,6 +413,10 @@ func addEval(cs *classes, src NamedBytes) error {
 					continue
 				}
 				best, run = r.Date, s.ID+" "+r.Date+" "+c.Name
+				outcomes = map[string]float64{}
+				for _, o := range c.Outcome {
+					outcomes[o.Kind] += o.Latency.N
+				}
 				sums, windows = map[string]*cost{}, map[windowKey]*cost{}
 				landing = nil
 				for _, k := range c.Costs {
@@ -470,7 +483,10 @@ func addEval(cs *classes, src NamedBytes) error {
 		}
 	}
 
-	cc.Rates = append(cc.Rates, rateRows(eb, sums, src.Path)...)
+	rates := rateRows(eb, sums, src.Path)
+	cc.Rates = append(cc.Rates, rates...)
+	cc.Rates = append(cc.Rates, kindRateRows(rates[0].PerSystemPerSecond, sums, outcomes, src.Path, run)...)
+	cc.Pipeline = pipelineRow(src, sums, outcomes, run)
 	cc.Operations = append(cc.Operations, sweepRow(eb, src.Path))
 
 	// The held entities' heap per entry, from the latest run that measured
@@ -1047,13 +1063,20 @@ func addDials(cs *classes, src NamedBytes) error {
 
 // GenerateStandardLoads builds standardloads.json: each standard's estimated
 // load (capacity.EstimateStandard), named as the variant variants says it is,
-// the references marked. A reference names a standard or its variant. The
-// same shapes give the same bytes.
-func GenerateStandardLoads(scenario string, shapes []capacity.StandardShape, variants map[string]string, references []string) ([]byte, error) {
+// the references marked. A reference names a standard or its variant. A
+// standard's facts do not say how often its rules open or clear a mark, so
+// its transitions are share (each event kind's transitions per evaluation,
+// measured on the bench) times its evaluations, marked so (#3391); a zero
+// share leaves them unknown. The same shapes give the same bytes.
+func GenerateStandardLoads(scenario string, shapes []capacity.StandardShape, variants map[string]string, references []string, share capacity.KindRates) ([]byte, error) {
 	f := capacity.StandardLoadFile{GeneratedBy: capacity.StandardLoadsGeneratedBy, Scenario: scenario, Standards: []capacity.StandardLoad{}}
 	names := func(s capacity.StandardLoad) []string { return []string{s.Name, s.Variant} }
 	for _, s := range shapes {
-		l := capacity.StandardLoad{Name: s.Name, Slots: len(s.Slots), Load: roundLoad(capacity.EstimateStandard(s))}
+		load := capacity.EstimateStandard(s)
+		if share.Total() > 0 {
+			load = load.WithTransitionShare(share)
+		}
+		l := capacity.StandardLoad{Name: s.Name, Slots: len(s.Slots), Load: roundLoad(load)}
 		if v := variants[s.Name]; v != s.Name {
 			l.Variant = v
 		}
@@ -1072,6 +1095,10 @@ func GenerateStandardLoads(scenario string, shapes []capacity.StandardShape, var
 // float noise of summing thirtieths.
 func roundLoad(l capacity.SystemLoad) capacity.SystemLoad {
 	r := func(v float64) float64 { return math.Round(v*1e6) / 1e6 }
+	k := func(x capacity.KindRates) capacity.KindRates {
+		return capacity.KindRates{ComponentEvent: r(x.ComponentEvent), SystemEvent: r(x.SystemEvent), ComponentCalc: r(x.ComponentCalc), SystemCalc: r(x.SystemCalc)}
+	}
 	return capacity.SystemLoad{SamplesPerS: r(l.SamplesPerS), ChangesPerS: r(l.ChangesPerS), EventRuleEvalsPerS: r(l.EventRuleEvalsPerS),
-		CalcEvalsPerS: r(l.CalcEvalsPerS), WindowEvalsPerS: r(l.WindowEvalsPerS), EventLinesPerS: r(l.EventLinesPerS)}
+		CalcEvalsPerS: r(l.CalcEvalsPerS), WindowEvalsPerS: r(l.WindowEvalsPerS), EventLinesPerS: r(l.EventLinesPerS),
+		EvaluationsByKind: k(l.EvaluationsByKind), TransitionsByKind: k(l.TransitionsByKind), TransitionsFrom: l.TransitionsFrom}
 }

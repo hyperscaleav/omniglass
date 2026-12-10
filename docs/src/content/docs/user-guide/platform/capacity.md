@@ -25,6 +25,14 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
   where its work starts to land late. It never claims more than the largest fleet the bench has
   measured: past it, it reads *At least* that many. It takes no space when the model cannot say. A
   fleet larger than the bench measured carries a note that its figures are extrapolated.
+- **Evaluation pipeline**: how many systems the rule evaluation pipeline holds, as
+  `systems = (W x 1000 ms x u - F) / c`, with each part for this fleet: its **Workers (W)**, its
+  **Target (u)**, the **Cost per system (c)** a second, the **Fixed cost (F)** a second its passes take
+  whatever the fleet, the part of it that **Does not split** between workers (the event pass, the
+  system pass and the sweep, which every worker pays), and the systems it **Holds**. Until the bench
+  has measured every part, it names the parts not measured yet, and the pipeline is sized by the most
+  the bench saw it complete. See
+  [How many systems the pipeline holds](/concepts/platform/capacity/#how-many-systems-the-pipeline-holds).
 - **Queues**: a row per queue, with the **Actual** bar (the latest window) beside the **Forecast** bar
   (the fleet's configured volumes). 100 percent is the most the queue can keep up with. Under the bars, one
   short line says how many systems the queue keeps up to, how many it stays on time to and what runs late

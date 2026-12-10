@@ -124,3 +124,32 @@ func TestACapacityAnswerCarriesNoNonFiniteFigure(t *testing.T) {
 		t.Fatalf("the warnings do not encode: %v", err)
 	}
 }
+
+// TestCapacityAnswerShowsThePipelinesFormula: the answer carries the
+// formula's parts once complete, and while it is not, only the workers, the
+// target and what is missing, never a partial cost that reads as measured.
+func TestCapacityAnswerShowsThePipelinesFormula(t *testing.T) {
+	t.Parallel()
+	p := capacity.PipelineFormula{Workers: 2, Target: 0.5, TargetMeasured: true, CostPerSystemMs: 0.133, FixedNotSplitMs: 75, FixedSplitMs: 39,
+		FixedMs: 189, NotSplit: []string{capacity.PhaseEventPass}, Systems: 6097, Utilization: 0.3, Complete: true,
+		TransitionsFrom: capacity.TransitionsBenchShare,
+		Phases:          []capacity.PipelinePhaseTerm{{Phase: capacity.PhaseCalcDrain, FixedMs: 39, PerSystemMs: 0.1, FixedSplits: true}}}
+	b := toCapacityBody(capacity.View{Pipeline: p}, nil, capacity.BasisBench, time.Unix(0, 0)).Pipeline
+	if b.Formula != "systems = (W x 1000 ms x u - F) / c" || b.Workers != 2 || b.Target != 0.5 || !b.Complete {
+		t.Errorf("pipeline %+v", b)
+	}
+	if b.CostPerSystemMs == nil || *b.CostPerSystemMs != 0.133 || b.FixedMs == nil || *b.FixedMs != 189 || b.Systems == nil || *b.Systems != 6097 {
+		t.Errorf("parts c %v, F %v, systems %v", b.CostPerSystemMs, b.FixedMs, b.Systems)
+	}
+	if len(b.Phases) != 1 || !b.Phases[0].FixedSplits || len(b.NotSplit) != 1 {
+		t.Errorf("phases %+v, not split %v", b.Phases, b.NotSplit)
+	}
+	p.Complete, p.Missing = false, []string{"pipeline:event_pass:fixed_ms_per_pass"}
+	b = toCapacityBody(capacity.View{Pipeline: p}, nil, capacity.BasisBench, time.Unix(0, 0)).Pipeline
+	if b.CostPerSystemMs != nil || b.FixedMs != nil || b.Systems != nil || len(b.Phases) != 0 || len(b.Missing) != 1 || b.Workers != 2 {
+		t.Errorf("an incomplete formula shows %+v", b)
+	}
+	if _, err := json.Marshal(b); err != nil {
+		t.Fatal(err)
+	}
+}

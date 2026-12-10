@@ -184,6 +184,50 @@ type capacityHostBody struct {
 	SameAsThisHost bool   `json:"same_as_this_host" doc:"True when this server runs on the same class (the same cores and memory to the nearest GiB). False means the costs were measured on another machine and are read as they are: a cost per operation hardly moves with the core count"`
 }
 
+type capacityPipelinePhaseBody struct {
+	Phase       string  `json:"phase" enum:"event_pass,calc_drain,system_pass,sweep" doc:"The part of the pipeline's work: event_pass (component event rules), calc_drain (calc rules), system_pass (system event rules) or sweep (held streaks, every 5 seconds)"`
+	FixedMs     float64 `json:"fixed_ms" doc:"Worker milliseconds a second its passes cost whatever the fleet"`
+	PerSystemMs float64 `json:"per_system_ms" doc:"Worker milliseconds a second it costs for each system"`
+	FixedSplits bool    `json:"fixed_splits" doc:"True when its fixed cost divides between the workers; false when every worker pays it"`
+}
+
+type capacityPipelineBody struct {
+	Formula         string                      `json:"formula" doc:"The formula the pipeline is sized by, in words: systems = (W x 1000 ms x u - F) / c"`
+	Workers         int                         `json:"workers" doc:"W: the evaluation pipeline's workers; 0 when unknown"`
+	Target          float64                     `json:"target" doc:"u: the share of each worker's second the pipeline is sized to"`
+	TargetMeasured  bool                        `json:"target_measured" doc:"True when the target was measured on the bench; false when it is the hand-picked fallback"`
+	Complete        bool                        `json:"complete" doc:"True when the bench has measured every part of the formula, and the evaluation queue is priced by it; false while it is priced by its measured maximum, missing naming what is not measured"`
+	Missing         []string                    `json:"missing" doc:"The parts of the formula the bench has not measured: pipeline:<phase or rule kind>:<figure>, pipeline:transitions, pipeline:evaluations_by_kind, pipeline:workers or pipeline:evaluation_rate"`
+	CostPerSystemMs *float64                    `json:"cost_per_system_ms,omitempty" doc:"c: worker milliseconds a second one system costs (its evaluations by rule kind, more for each that opens or clears a mark, and its share of the sweep), divided between the workers. Absent while the formula is not complete"`
+	FixedMs         *float64                    `json:"fixed_ms,omitempty" doc:"F: worker milliseconds a second the passes cost whatever the fleet, at these workers: the part that does not divide counted once per worker, plus the part that does. Absent while the formula is not complete"`
+	FixedNotSplitMs *float64                    `json:"fixed_not_split_ms,omitempty" doc:"The fixed cost every worker pays, of the phases in not_split. Absent while the formula is not complete"`
+	FixedSplitMs    *float64                    `json:"fixed_split_ms,omitempty" doc:"The fixed cost the workers divide: the calc drain's and the platform's own rules'. Absent while the formula is not complete"`
+	NotSplit        []string                    `json:"not_split" doc:"The phases whose fixed cost does not divide between workers: each reads its whole set on every worker"`
+	Phases          []capacityPipelinePhaseBody `json:"phases" doc:"Each phase's part of c and F. Empty while the formula is not complete"`
+	Systems         *int                        `json:"systems,omitempty" doc:"The systems the pipeline holds at the target, from the formula. Absent while the formula is not complete"`
+	Utilization     *float64                    `json:"utilization,omitempty" doc:"Each worker's busy share at this fleet, from the formula. Absent while the formula is not complete"`
+	TransitionsFrom string                      `json:"transitions_from,omitempty" enum:"bench,bench_share" doc:"Where the transitions came from: bench (counted on the bench's own fleet) or bench_share (a standard's evaluations times the bench's measured share of them that open or clear a mark)"`
+}
+
+// pipelineFormulaWords is the formula as the page and the docs write it.
+const pipelineFormulaWords = "systems = (W x 1000 ms x u - F) / c"
+
+func toPipelineBody(p capacity.PipelineFormula) capacityPipelineBody {
+	b := capacityPipelineBody{Formula: pipelineFormulaWords, Workers: p.Workers, Target: p.Target, TargetMeasured: p.TargetMeasured,
+		Complete: p.Complete, Missing: nonNil(p.Missing), NotSplit: nonNil(p.NotSplit), Phases: []capacityPipelinePhaseBody{},
+		TransitionsFrom: p.TransitionsFrom}
+	if !p.Complete {
+		return b
+	}
+	b.CostPerSystemMs, b.FixedMs = floatPtr(p.CostPerSystemMs), floatPtr(p.FixedMs)
+	b.FixedNotSplitMs, b.FixedSplitMs = floatPtr(p.FixedNotSplitMs), floatPtr(p.FixedSplitMs)
+	b.Systems, b.Utilization = intPtr(p.Systems), floatPtr(p.Utilization)
+	for _, ph := range p.Phases {
+		b.Phases = append(b.Phases, capacityPipelinePhaseBody{Phase: ph.Phase, FixedMs: ph.FixedMs, PerSystemMs: ph.PerSystemMs, FixedSplits: ph.FixedSplits})
+	}
+	return b
+}
+
 type capacityBody struct {
 	ReadAt                    time.Time             `json:"read_at" doc:"When the view was read"`
 	CostHosts                 []capacityHostBody    `json:"cost_hosts" doc:"Each machine class the unit costs this answer read were measured on, and whether it is this server's class"`
@@ -208,6 +252,7 @@ type capacityBody struct {
 	BasisLabel                string                `json:"basis_label" doc:"The basis in plain words"`
 	SystemsPricedByStandard   int                   `json:"systems_priced_by_standard" doc:"Systems whose evaluations a second are estimated from their standard (the rules it binds and how often its products' values change), until this install measures its own rate"`
 	SystemsPricedByRate       int                   `json:"systems_priced_by_rate" doc:"Systems that evaluate at a rate per system: this install's measured rate, or the bench's (a system with no standard, and every system once the install has measured its own rate)"`
+	Pipeline                  capacityPipelineBody  `json:"pipeline" doc:"The evaluation pipeline's formula for this fleet, systems = (W x 1000 ms x u - F) / c: its cost per system, its fixed cost per pass, its workers, its target and which fixed cost does not divide between workers"`
 }
 
 type capacityOutput struct{ Body capacityBody }
@@ -225,6 +270,7 @@ func toCapacityBody(v capacity.View, hosts []capacity.CostHost, basis capacity.B
 			SpeedRatio: v.Host.Speed.Ratio, SpeedFrom: v.Host.Speed.From},
 		Bottleneck: string(v.Bottleneck), Roles: []capacityRoleBody{},
 		EvaluationsPerSecond: v.EvaluationsPerSecond, EvaluationsPerSecondLabel: v.EvaluationsLabel,
+		Pipeline: toPipelineBody(v.Pipeline),
 	}
 	if v.SystemsPerServer > 0 {
 		n := v.SystemsPerServer
@@ -443,13 +489,22 @@ type capacityDeploymentInput struct {
 // capacityStandardLoadInput is one standard's estimated work per system, for
 // a standard with no shipped estimate (an operator's own) or to replace one.
 type capacityStandardLoadInput struct {
-	Standard           string  `json:"standard" doc:"The standard's name, as systems_by_standard names it" example:"lobby-display"`
-	SamplesPerS        float64 `json:"samples_per_s" minimum:"0" doc:"Samples one system's devices report a second"`
-	ChangesPerS        float64 `json:"changes_per_s" minimum:"0" doc:"Of those, the samples that carry a new value"`
-	EventRuleEvalsPerS float64 `json:"event_rule_evaluations_per_s" minimum:"0" doc:"Event rule evaluations a second the changes set off"`
-	CalcEvalsPerS      float64 `json:"calc_evaluations_per_s" minimum:"0" doc:"Calc rule evaluations a second the changes set off"`
-	WindowEvalsPerS    float64 `json:"window_evaluations_per_s" minimum:"0" doc:"Evaluations a second of rules that read a window or an age, which no change skips"`
-	EventLinesPerS     float64 `json:"event_lines_per_s" minimum:"0" doc:"Event lines a second one system's devices land"`
+	Standard           string                  `json:"standard" doc:"The standard's name, as systems_by_standard names it" example:"lobby-display"`
+	SamplesPerS        float64                 `json:"samples_per_s" minimum:"0" doc:"Samples one system's devices report a second"`
+	ChangesPerS        float64                 `json:"changes_per_s" minimum:"0" doc:"Of those, the samples that carry a new value"`
+	EventRuleEvalsPerS float64                 `json:"event_rule_evaluations_per_s" minimum:"0" doc:"Event rule evaluations a second the changes set off"`
+	CalcEvalsPerS      float64                 `json:"calc_evaluations_per_s" minimum:"0" doc:"Calc rule evaluations a second the changes set off"`
+	WindowEvalsPerS    float64                 `json:"window_evaluations_per_s" minimum:"0" doc:"Evaluations a second of rules that read a window or an age, which no change skips"`
+	EventLinesPerS     float64                 `json:"event_lines_per_s" minimum:"0" doc:"Event lines a second one system's devices land"`
+	EvaluationsByKind  *capacityKindRatesInput `json:"evaluations_by_kind,omitempty" doc:"The same evaluations (event rule, calc and window) by the rule kind that runs them, which the pipeline prices each at its own cost; left out, the pipeline's formula cannot price this standard by kind"`
+}
+
+// capacityKindRatesInput is evaluations a second by rule kind.
+type capacityKindRatesInput struct {
+	ComponentEvent float64 `json:"component_event" minimum:"0" doc:"Component event rule evaluations a second"`
+	SystemEvent    float64 `json:"system_event" minimum:"0" doc:"System event rule evaluations a second"`
+	ComponentCalc  float64 `json:"component_calc" minimum:"0" doc:"Component calc rule evaluations a second"`
+	SystemCalc     float64 `json:"system_calc" minimum:"0" doc:"System calc rule evaluations a second"`
 }
 
 type capacitySizeInput struct {
@@ -628,8 +683,12 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if len(in.Body.SystemsByStandard) > 0 {
 			own := make([]capacity.StandardLoad, 0, len(in.Body.StandardLoads))
 			for _, l := range in.Body.StandardLoads {
-				own = append(own, capacity.StandardLoad{Name: l.Standard, Load: capacity.SystemLoad{SamplesPerS: l.SamplesPerS, ChangesPerS: l.ChangesPerS,
-					EventRuleEvalsPerS: l.EventRuleEvalsPerS, CalcEvalsPerS: l.CalcEvalsPerS, WindowEvalsPerS: l.WindowEvalsPerS, EventLinesPerS: l.EventLinesPerS}})
+				load := capacity.SystemLoad{SamplesPerS: l.SamplesPerS, ChangesPerS: l.ChangesPerS,
+					EventRuleEvalsPerS: l.EventRuleEvalsPerS, CalcEvalsPerS: l.CalcEvalsPerS, WindowEvalsPerS: l.WindowEvalsPerS, EventLinesPerS: l.EventLinesPerS}
+				if k := l.EvaluationsByKind; k != nil {
+					load.EvaluationsByKind = capacity.KindRates{ComponentEvent: k.ComponentEvent, SystemEvent: k.SystemEvent, ComponentCalc: k.ComponentCalc, SystemCalc: k.SystemCalc}
+				}
+				own = append(own, capacity.StandardLoad{Name: l.Standard, Load: load})
 			}
 			known, err := knownStandardLoads(ctx, gw, in.Body.SystemsByStandard)
 			if err != nil {

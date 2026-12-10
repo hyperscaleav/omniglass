@@ -16,7 +16,8 @@ const (
 type Deployment struct {
 	// IngestSlots is how many batches the server lands at once.
 	IngestSlots int
-	// EvaluatorConcurrency is how many evaluations run at once (0 = unknown).
+	// EvaluatorConcurrency is the evaluation pipeline's workers, how many
+	// evaluations run at once (0 = unknown): W in the pipeline's formula.
 	EvaluatorConcurrency int
 	// OutboxWorkers is the outbox and notification worker count (0 = unknown).
 	OutboxWorkers int
@@ -121,6 +122,9 @@ type SizingCosts struct {
 	// step or a flat-out run): the model claims no larger fleet than this.
 	// 0 when the table records none.
 	MeasuredUpTo int
+	// Pipeline is the evaluation pipeline's costs by phase and rule kind,
+	// what its formula reads (see PipelineFormula).
+	Pipeline PipelineCosts
 }
 
 // PollsAtCadence returns the polls per second of a task run on `instances`

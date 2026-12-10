@@ -118,6 +118,55 @@ and the calculation tick are shown as rows of their own, marked as part of rule 
 time is counted in the pipeline's. The server does not report the sweep's live utilization yet, so it
 has a forecast and no actual.
 
+### How many systems the pipeline holds
+
+The pipeline's worker runs its passes each second: the **event pass** (component event rules), the
+**calc rules**, the **system pass** (system event rules) and, every 5 seconds, the **sweep**. Each pass
+costs two kinds of time:
+
+- a **fixed** time each pass, however many systems there are: reading what it must look at, and the
+  round trips of its statements;
+- a time for each **system**: its evaluations, each at its own rule kind's cost, and more for each one
+  that opens or clears a mark (a **transition**), which writes far more than an evaluation that changes
+  nothing.
+
+So the pipeline holds
+
+```
+systems = (W x 1000 ms x u - F) / c
+```
+
+- **W** is the pipeline's workers (`evaluator_concurrency`; one today).
+- **1000 ms** is the second each worker has.
+- **u** is the target: the share of that second each worker is sized to use (see [Targets](#targets)).
+- **F** is the fixed cost a second of all the passes. The calc rules share their work out between
+  workers, so their fixed cost divides. The event pass, the system pass and the sweep each read their
+  whole set on every worker, so every worker pays their fixed cost, and F counts it once per worker.
+  The platform's own rules are in F too: they run whatever the fleet.
+- **c** is what one system costs a second: its evaluations by rule kind, its transitions and its share
+  of the sweep's walk. It divides between the workers.
+
+On the bench's host a trace of the pipeline found c of about 0.133 ms and F of about 114 ms, 75 of it
+the passes every worker pays. At a 50 percent target that is about 2,900 systems on one worker and
+about 6,000 on two: the second worker does not double it, because it pays the 75 ms again.
+
+A standard's facts say how many evaluations of each kind its systems run, but not how often a rule
+flips. Its transitions are its event evaluations times the share of them that flipped on the bench
+(`transition_share`), and the answer says so (`transitions_from`: `bench_share`).
+
+The bench fits each part from its capacity steps: a step's time in a phase is its passes times the
+fixed time, plus its evaluations and transitions times theirs. Once every part is measured, the
+pipeline's utilization and the systems it holds are read from the formula. The capacity answer carries
+the parts for the fleet asked for (`pipeline`), and the page shows them under *Evaluation pipeline*.
+Until then the pipeline is priced by the most the bench saw it complete, and the answer names the parts
+not measured yet (`missing`).
+
+Limits today:
+
+- The bench does not report each step's time and counts by phase yet, so every fitted part is *not
+  yet calibrated* and the formula is not complete
+  ([#3391](https://github.com/hyperscaleav/omniglass/issues/3391)).
+
 Each queue's forecast is its rate times its **service time**, the time one item holds a worker (the
 cost's wall time: its CPU and its waits on the database), over its workers. That is the unit the live
 utilization is in, so the two bars compare. The server's cores are sized from the CPU instead.
@@ -143,7 +192,9 @@ Where each queue's cost comes from:
 - **Ingest**: the bench's landing work (CPU, statements, write-ahead log and I/O) divided by the samples
   it landed. This is the `sample_landing` row.
 - **Evaluation**: one rule evaluated for one system or component, a row for each rule kind, the work of claiming it
-  included. The queue reads the mean of the four rule kinds.
+  included. The queue weighs each kind by how many of them the fleet runs: the evaluation rate split by
+  rule kind (this install's own readings, a standard's estimate, or the bench's `evaluation:<kind>`
+  rates). Only a rate that does not say its kinds reads the plain mean of the four.
 - **Calculation tick**: one calc rule evaluated on the tick, the component and system calc rules' work
   together. This is the `calc_tick` row.
 - **Database pool**: the database time a landed sample holds times the samples, plus the average
@@ -183,8 +234,9 @@ estimate. The database does not know how often a value changes, so every sample 
 an upper bound.
 
 The estimate is not priced on its own. It becomes the same three rates as any fleet: its evaluations
-are the evaluation rate per system, its samples land through ingest, and its event lines land beside
-them. The model then prices them with the unit costs below, on the same measured scale. An event line
+are the evaluation rate per system, split by rule kind, its samples land through ingest, and its event
+lines land beside them. Its transitions are the bench's measured share of its event evaluations (see
+[How many systems the pipeline holds](#how-many-systems-the-pipeline-holds)). The model then prices them with the unit costs below, on the same measured scale. An event line
 costs the CPU and database time the bench's `events` dial measured for one line (the `event_line` row);
 until a dial run has measured it, a line is priced as a landed sample and listed under *Estimated*.
 

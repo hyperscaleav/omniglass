@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { costHostsText, diskWhen, fmtCores, keepUpText, limitTip, missingGroups, notMeasuredName, planText, queueName, queueTip, targetText, toneOf, type CapacityQueue } from "./capacity";
+import { costHostsText, diskWhen, fmtCores, fmtMs, notSplitText, pipelineMissingName, keepUpText, limitTip, missingGroups, notMeasuredName, planText, queueName, queueTip, targetText, toneOf, type CapacityQueue } from "./capacity";
 
 // The not-yet-calibrated keys the lab's capacity read returned (#3281), in the
 // order the server lists them.
@@ -118,5 +118,27 @@ describe("keepUpText and targetText", () => {
     expect(tip).toContain("Target 70% is a fallback, not measured yet.");
     expect(tip).toContain("100% was measured flat out on the bench.");
     expect(limitTip(q({ target: 0.55, target_measured: true }))).toContain("Target 55% was measured on the bench.");
+  });
+});
+
+describe("the pipeline's formula in words", () => {
+  it("names each missing part plainly", () => {
+    expect(pipelineMissingName("pipeline:event_pass:fixed_ms_per_pass")).toBe("the event pass's time a pass");
+    expect(pipelineMissingName("pipeline:component_event:evaluation_ms")).toBe("a component event rule's time an evaluation");
+    expect(pipelineMissingName("pipeline:transitions")).toBe("how often a rule opens or clears a mark");
+    expect(pipelineMissingName("pipeline:something_new")).toBe("something new");
+  });
+
+  it("reads a cost per system and a fixed cost at the precision that reads", () => {
+    expect(fmtMs(0.133)).toBe("0.13 ms");
+    expect(fmtMs(1.5)).toBe("1.50 ms");
+    expect(fmtMs(39)).toBe("39.0 ms");
+    expect(fmtMs(114)).toBe("114 ms");
+  });
+
+  it("lists the phases that do not split", () => {
+    expect(notSplitText(["event_pass", "system_pass", "sweep"])).toBe("the event pass, the system pass and the sweep");
+    expect(notSplitText(["sweep"])).toBe("the sweep");
+    expect(notSplitText(null)).toBe("");
   });
 });

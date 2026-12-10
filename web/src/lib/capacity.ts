@@ -392,3 +392,54 @@ export function diskNote(r: CapacityRoleBody): string | undefined {
   const grows = r.disk_bytes_per_day ? ` It grows about ${fmtBytes(r.disk_bytes_per_day)} a day at first.` : "";
   return `The ${r.role}'s disk once every lane holds its full retention (${kept}), after ${fmtCount(r.disk_full_after_days)} days.${grows}`;
 }
+
+// ---- the evaluation pipeline's formula (#3391) ----
+
+const PHASE_NAME: Record<string, string> = {
+  event_pass: "the event pass",
+  calc_drain: "the calc rules",
+  system_pass: "the system pass",
+  sweep: "the sweep",
+};
+
+// phaseName is a pipeline phase in plain words ("the event pass").
+export function phaseName(phase: string): string {
+  return PHASE_NAME[phase] ?? phase.replaceAll("_", " ");
+}
+
+const MISSING_WHOLE: Record<string, string> = {
+  "pipeline:transitions": "how often a rule opens or clears a mark",
+  "pipeline:evaluations_by_kind": "the evaluations by rule kind",
+  "pipeline:workers": "the pipeline's workers",
+  "pipeline:evaluation_rate": "a measured evaluation rate",
+};
+
+// pipelineMissingName is a part of the formula the bench has not measured,
+// in plain words: "pipeline:event_pass:fixed_ms_per_pass" is "the event
+// pass's time a pass", "pipeline:component_event:evaluation_ms" is "a
+// component event rule's time an evaluation".
+export function pipelineMissingName(key: string): string {
+  const whole = MISSING_WHOLE[key];
+  if (whole) return whole;
+  const [, what = "", figure = ""] = key.split(":");
+  if (figure === "fixed_ms_per_pass") return `${phaseName(what)}'s time a pass`;
+  if (figure === "evaluation_ms") return `a ${what.replaceAll("_", " ")} rule's time an evaluation`;
+  return key.replace(/^pipeline:/, "").replaceAll(/[_:]/g, " ");
+}
+
+// fmtMs is worker milliseconds a second, to the precision that reads: a
+// cost per system is a fraction of a millisecond.
+export function fmtMs(ms: number): string {
+  if (ms >= 100) return `${Math.round(ms)} ms`;
+  if (ms >= 10) return `${ms.toFixed(1)} ms`;
+  if (ms >= 1) return `${ms.toFixed(2)} ms`;
+  return `${ms.toPrecision(2)} ms`;
+}
+
+// notSplitText says which fixed cost every worker pays: "the event pass, the
+// system pass and the sweep".
+export function notSplitText(phases: readonly string[] | null | undefined): string {
+  const names = (phases ?? []).map(phaseName);
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}

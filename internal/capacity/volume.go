@@ -65,7 +65,21 @@ type EvaluationRates struct {
 	PlatformPerSecond     float64
 	PlatformCalcPerSecond float64
 	From                  EvaluationSource
+	// ByKind is PerSystem by the rule kind that runs it: each kind runs in
+	// its own part of the pipeline at its own cost. All zero when the rate's
+	// source does not say; the pipeline is then priced at the plain mean of
+	// the kinds and its formula is not complete (see PipelineFormula).
+	ByKind KindRates
+	// TransitionsByKind is each event kind's evaluations a second per
+	// system that open or clear a mark; TransitionsFrom says where they
+	// came from (the bench's own fleet, or TransitionsBenchShare), empty
+	// when not known.
+	TransitionsByKind KindRates
+	TransitionsFrom   string
 }
+
+// TransitionsBench marks transitions counted on the bench's own fleet.
+const TransitionsBench = "bench"
 
 // Known reports whether the rates came from a measurement.
 func (r EvaluationRates) Known() bool {
