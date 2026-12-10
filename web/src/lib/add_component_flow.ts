@@ -1,6 +1,7 @@
 import type { Driver, DriverSpecInput } from "./drivers";
 import type { Product } from "./products";
 import type { ComponentType } from "./component_types";
+import { outpostPlacement } from "./outposts";
 import type { Secret } from "./secrets";
 import type { EffectiveSlot } from "./system_slots";
 import type { PollFailure } from "./poll_test";
@@ -213,7 +214,7 @@ export type Created = { component: string; endpoint?: string };
 export type FlowIO = {
   createComponent: (b: { product: string; name?: string; expected_name?: string; label?: string; system?: string; location?: string }) => Promise<{ id: string }>;
   assignSlot: (system: string, slot: string, component: string) => Promise<void>;
-  createEndpoint: (b: { driver: string; inputs: Record<string, string>; component: string; outpost: string }) => Promise<{ id: string }>;
+  createEndpoint: (b: { driver: string; inputs: Record<string, string>; component: string; outpost?: string; pinned_to_server?: boolean }) => Promise<{ id: string }>;
   deleteEndpoint: (id: string) => Promise<void>;
   deleteComponent: (id: string) => Promise<void>;
 };
@@ -238,7 +239,7 @@ export async function commitFlow(d: FlowDraft, io: FlowIO): Promise<Required<Cre
         .map(([k, v]) => [k, v.trim()])
         .filter(([, v]) => v !== ""),
     );
-    const ep = await io.createEndpoint({ driver: d.driver, inputs, component: c.id, outpost: d.outpost });
+    const ep = await io.createEndpoint({ driver: d.driver, inputs, component: c.id, ...outpostPlacement(d.outpost) });
     return { component: c.id, endpoint: ep.id };
   } catch (e) {
     await undoCreated({ component: c.id }, io);

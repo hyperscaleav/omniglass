@@ -43,7 +43,7 @@ import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
 import { SYSTEMS_KEY, listSystems } from "../lib/systems";
 import { LOCATIONS_KEY, listLocations } from "../lib/locations";
 import { LOCATION_TYPES_KEY, listLocationTypes } from "../lib/location_types";
-import { OUTPOSTS_KEY, listOutposts } from "../lib/outposts";
+import { OUTPOSTS_KEY, SERVER_PIN, listOutposts, outpostPhrase } from "../lib/outposts";
 import { COMPONENTS_KEY, createComponent, deleteComponent } from "../lib/components";
 import { ENDPOINTS_KEY, createEndpoint, deleteEndpoint } from "../lib/endpoints";
 import { assignSlot, systemSlots, systemSlotsKey } from "../lib/system_slots";
@@ -161,9 +161,11 @@ export default function AddComponentFlow(): JSX.Element {
       },
     ),
   );
-  // One outpost is the outpost.
+  // One outpost is the outpost. With none, the server collects (#3513).
   createEffect(() => {
-    if (!d.outpost && outposts.data?.length === 1) setD("outpost", outposts.data[0].name);
+    if (d.outpost || !outposts.data) return;
+    if (outposts.data.length === 1) setD("outpost", outposts.data[0].name);
+    else if (outposts.data.length === 0) setD("outpost", SERVER_PIN);
   });
 
   // Where: the system's slots this product may fill, and the system's location.
@@ -519,7 +521,7 @@ export default function AddComponentFlow(): JSX.Element {
             {(made) => (
               <div class="flex flex-col gap-4" data-step="test">
                 <p class="text-sm text-base-content/70">
-                  Created, with its endpoint on <span class="font-data">{d.outpost}</span>. The outpost runs each of the driver's polls now and shows what it read.
+                  Created, with its endpoint collected by <span class="font-data">{outpostPhrase(d.outpost)}</span>. The collector runs each of the driver's polls now and shows what it read.
                 </p>
                 <Show when={simWait()}>
                   <p class="flex items-center gap-2 text-sm text-muted" data-testid="sim-wait">

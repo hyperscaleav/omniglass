@@ -21,7 +21,7 @@ import { REACHABILITY_KEY, getReachability } from "../lib/reachability";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { DRIVERS_KEY, listDrivers, type Driver } from "../lib/drivers";
 import { COMPONENTS_KEY, listComponents } from "../lib/components";
-import { OUTPOSTS_KEY, listOutposts } from "../lib/outposts";
+import { OUTPOSTS_KEY, SERVER_PIN, listOutposts, outpostPlacement } from "../lib/outposts";
 import { bindSelectValue } from "../lib/selectvalue";
 import { entityLabel } from "../lib/entities";
 import { useMe, can } from "../lib/auth";
@@ -51,7 +51,8 @@ function useEndpointById(id: string): () => Endpoint | null {
 // An outpost-placement select shared by the create and edit forms: the enrolled outposts
 // plus an unassigned option. The value is the outpost's name (its address).
 // SERVER_PIN is the select value for "pin this endpoint to the server" (#3513).
-export const SERVER_PIN = "@server";
+// Every consumer turns it into the request fields with outpostPlacement.
+export { SERVER_PIN };
 
 export function OutpostSelect(props: { value: string; onChange: (v: string) => void; disabled?: boolean; id?: string; allowNone?: boolean }) {
   const outposts = useQuery(() => ({ queryKey: OUTPOSTS_KEY, queryFn: () => listOutposts() }));
@@ -393,15 +394,13 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
               inputs: supplied,
               label: label().trim() || undefined,
               component: component() || undefined,
-              outpost: outpost() && outpost() !== SERVER_PIN ? outpost() : undefined,
-              pinned_to_server: outpost() === SERVER_PIN ? true : undefined,
+              ...outpostPlacement(outpost()),
             }
           : {
               transport: type(),
               label: label().trim() || undefined,
               component: component() || undefined,
-              outpost: outpost() && outpost() !== SERVER_PIN ? outpost() : undefined,
-              pinned_to_server: outpost() === SERVER_PIN ? true : undefined,
+              ...outpostPlacement(outpost()),
               params: target().trim() ? { target: target().trim() } : undefined,
             },
       );

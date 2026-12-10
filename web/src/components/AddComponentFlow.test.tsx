@@ -283,6 +283,28 @@ describe("AddComponentFlow", () => {
     expect([...calls]).toEqual([]);
   });
 
+  it("sends the server pick as a pin to the server, not as an outpost named @server (#3513)", async () => {
+    const calls = stub();
+    await mount();
+    await pickInPicker(screen.getByLabelText("Product"), "Boreal Edge 55");
+    await next();
+    await waitFor(() => expect(current()).toBe("Where"));
+    await next();
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+    const host = (await screen.findByLabelText(/host/)) as HTMLInputElement;
+    fireEvent.input(host, { target: { value: "10.0.0.5" } });
+    fireEvent.change(screen.getByLabelText("Outpost"), { target: { value: "@server" } });
+    await next();
+    await waitFor(() => expect(current()).toBe("Credentials"));
+    await pickInPicker(screen.getByLabelText("community"), "Sim community");
+    await next("Create and test");
+    await waitFor(() => expect(current()).toBe("Test"));
+    const body = JSON.parse(calls.find((c) => c.startsWith("POST /endpoints"))!.slice("POST /endpoints ".length));
+    expect(body.outpost).toBeUndefined();
+    expect(body.pinned_to_server).toBe(true);
+    expect(screen.getByText(/collected by/).textContent).toMatch(/the server/);
+  });
+
   it("names a refused login and goes back to the credentials, taking the pair back out", async () => {
     const calls = stub({ pollFails: { status: 409, detail: "the endpoint is gated, so the poll was not sent: auth: the agent answered authorizationError for the community" } });
     await mount();
