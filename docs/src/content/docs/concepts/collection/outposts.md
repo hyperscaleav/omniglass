@@ -510,7 +510,7 @@ so an outpost keeping its schedule logs nothing.
 
 ## Limits today
 
-- **The server's own outpost reports no self-figures.** The built-in outpost has no platform component, so its heartbeat and loss ratios are dropped, not shown. Tracked in [#3511](https://github.com/hyperscaleav/omniglass/issues/3511).
+- **The server's own outpost reports no self-figures and no command-queue health.** The built-in outpost has no platform component, so its heartbeat and loss ratios, and the health of the queue of commands waiting for the server to take them, are dropped, not shown. Tracked in [#3511](https://github.com/hyperscaleav/omniglass/issues/3511).
 
 - **Cadence is the driver's.** A poll's interval is its driver's `schedule.every`; an operator cannot override it. Tracked in [#1373](https://github.com/hyperscaleav/omniglass/issues/1373).
 - **One reply carries the whole worklist.** An outpost's worklist is capped by the bus's `max_payload` (1 MB), so one outpost can run only so much. Tracked in [#2606](https://github.com/hyperscaleav/omniglass/issues/2606).
