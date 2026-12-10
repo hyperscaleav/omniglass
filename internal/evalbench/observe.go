@@ -141,7 +141,17 @@ func (o *outcomes) reachedOf(snap map[outcomeKey]expectation, firing map[outcome
 			ok = have && math.Abs(v-e.wantValue) < 1e-9
 		}
 		if ok {
-			d := max(0, phaseEnd.Sub(e.committed))
+			seen := phaseEnd
+			if k.kind == storage.EvalComponentCalc || k.kind == storage.EvalSystemCalc {
+				// A calc value is timed at its row's computed_at, the start of
+				// the drain's transaction that wrote it, not at the read after
+				// the tick's later phases. One outside the commit and the read is
+				// another clock's, and the read stands.
+				if t := at[k]; !t.Before(e.committed) && !t.After(phaseEnd) {
+					seen = t
+				}
+			}
+			d := max(0, seen.Sub(e.committed))
 			o.latency[k.kind] = append(o.latency[k.kind], d)
 			if !e.burst {
 				// A burst's outcomes are timed by its drain (BurstFigures).
@@ -151,7 +161,7 @@ func (o *outcomes) reachedOf(snap map[outcomeKey]expectation, firing map[outcome
 				o.burstN++
 				o.burstDrain = max(o.burstDrain, d)
 			}
-			o.log = append(o.log, reachedRec{kind: k.kind, committed: e.committed, seen: phaseEnd, sustain: e.sustain, wantFiring: e.wantFiring,
+			o.log = append(o.log, reachedRec{kind: k.kind, committed: e.committed, seen: seen, sustain: e.sustain, wantFiring: e.wantFiring,
 				txn: at[k], burst: e.burst})
 			delete(o.pending, k)
 		}

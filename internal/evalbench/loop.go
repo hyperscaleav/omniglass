@@ -218,24 +218,19 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	stop := make(chan struct{})
 	start := time.Now().Truncate(time.Second).Add(time.Second)
 	l.start = start
-	ticker := func(p Phase, every int, pass func(context.Context, time.Time) error) {
+	// ticker runs pass on phase p's ticker, and kicked (when kicks is not
+	// nil) on each kick between ticks, on one goroutine.
+	ticker := func(p Phase, every int, pass func(context.Context, time.Time) error, kicks <-chan struct{}, kicked func(context.Context) error) {
 		defer wg.Done()
 		time.Sleep(time.Until(start))
 		t := time.NewTicker(time.Duration(every) * time.Second)
 		defer t.Stop()
-		for {
-			select {
-			case <-stop:
-				return
-			case <-ctx.Done():
-				return
-			case tick := <-t.C:
-				l.late(p, time.Since(tick))
-				if err := pass(ctx, tick); err != nil {
-					fail(err)
-					return
-				}
-			}
+		tick := func(ctx context.Context, at time.Time) error {
+			l.late(p, time.Since(at))
+			return pass(ctx, at)
+		}
+		if err := passLoop(ctx, stop, t.C, kicks, tick, kicked); err != nil {
+			fail(err)
 		}
 	}
 	// Each replica: its calc tick, its sweep, and its share of ingest (the
@@ -266,15 +261,22 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	for r := range n {
 		if l.act != nil {
 			wg.Add(1)
-			go ticker(PhaseDrain, int(notifier.TickEvery.Seconds()), func(ctx context.Context, _ time.Time) error { return l.drainPass(ctx, r) })
+			go ticker(PhaseDrain, int(notifier.TickEvery.Seconds()), func(ctx context.Context, _ time.Time) error { return l.drainPass(ctx, r) }, nil, nil)
 		}
 		wg.Add(2)
+		// The production candidate's landings kick its event pass, which the
+		// server runs at once on its calc tick goroutine (bus.Server's
+		// startCalcTick): so does the bench.
+		var kicks <-chan struct{}
+		if l.name == kickedCandidate {
+			kicks = l.reps[r].gw.EventKicks()
+		}
 		go ticker(PhaseCalc, l.cfg.CalcEvery, func(ctx context.Context, tick time.Time) error {
 			return l.calcPass(ctx, r, conns[r][PhaseCalc], tick)
-		})
+		}, kicks, func(ctx context.Context) error { return l.kickedEventPass(ctx, r, conns[r][PhaseCalc]) })
 		go ticker(PhaseSweep, l.cfg.SweepEvery, func(ctx context.Context, _ time.Time) error {
 			return l.sweepPass(ctx, r, conns[r][PhaseSweep], time.Now().UTC()) // the server sweeps at its clock's now
-		})
+		}, nil, nil)
 		// The saturation mode hands every batch to the slots at once and
 		// counts the ones not yet landed as ingest's backlog, so the
 		// stream never waits on a slot; otherwise a slot that falls behind
@@ -419,6 +421,54 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 		return 0, 0, firstErr
 	}
 	return wall, time.Since(drainStart), ctx.Err()
+}
+
+// kickedCandidate is the candidate whose landings kick its event pass (the
+// pipeline, as the server drives it).
+const kickedCandidate = "production"
+
+// passLoop runs onTick on each of ticks and onKick on each of kicks (nil:
+// none), one at a time, until stop closes or ctx ends; a kick waiting when
+// the loop comes round runs before a tick. It returns the first error.
+func passLoop(ctx context.Context, stop <-chan struct{}, ticks <-chan time.Time, kicks <-chan struct{},
+	onTick func(context.Context, time.Time) error, onKick func(context.Context) error) error {
+	for {
+		select {
+		case <-kicks:
+			if err := onKick(ctx); err != nil {
+				return err
+			}
+			continue
+		default:
+		}
+		select {
+		case <-stop:
+			return nil
+		case <-ctx.Done():
+			return nil
+		case <-kicks:
+			if err := onKick(ctx); err != nil {
+				return err
+			}
+		case at := <-ticks:
+			if err := onTick(ctx, at); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// kickedEventPass is one event pass a landing's kick asked for, on replica
+// r's calc loop between ticks, recorded as a pass outside any tick.
+func (l *loop) kickedEventPass(ctx context.Context, r int, obs *pgx.Conn) error {
+	_, end, err := l.phaseOn(ctx, r, PhaseCalc, func(ctx context.Context) error {
+		defer l.reps[r].led.timePass(storage.PipelineEventPass, PhaseCalc, true)()
+		return l.reps[r].gw.EventTick(ctx)
+	})
+	if err != nil {
+		return err
+	}
+	return l.observeOn(ctx, r, PhaseCalc, -1, obs, end)
 }
 
 // drainWait waits, every poll and up to limit, while busy says awaited work

@@ -79,6 +79,8 @@ type passRec struct {
 	// keep is whether a system pass did its housekeeping (reloaded the keys
 	// and reconciled the marks a lost write left).
 	keep bool
+	// kicked is an event pass a landing's kick ran between ticks.
+	kicked bool
 }
 
 // tickRec is one tick of the calc loop: when its ticker fired, when it
@@ -146,7 +148,7 @@ func (t *timeline) pass(r passRec) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r.tick = -1
-	if r.kind != passSweep && len(t.ticks) > 0 {
+	if r.kind != passSweep && !r.kicked && len(t.ticks) > 0 {
 		r.tick = len(t.ticks) - 1
 	}
 	if r.kind == passSystem {
@@ -225,9 +227,8 @@ type stagesInput struct {
 }
 
 // evalPass is the pass kind that first evaluates a kind's changed sample. A
-// component event rule's is the tick's event pass: the bench's production
-// candidate wakes the evaluator but, unlike the server, does not run the
-// event pass on the landing's kick, so the wake waits for the next tick.
+// component event rule's is the event pass the landing's kick ran (or a
+// tick's, when one ran first).
 func evalPass(k storage.EvalKind) passKind {
 	switch k {
 	case storage.EvalComponentEvent:

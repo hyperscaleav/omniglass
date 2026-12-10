@@ -195,6 +195,13 @@ rule asks for. The reference is how often the pass that brings it runs, and two 
 component event rule's alarm comes on the sweep, every 5 seconds, so its reference is 7 seconds. A
 system event rule's alarm and a calc rule's value come on the tick, every second, so theirs is 3
 seconds. Even an idle server spends up to one pass of it: a sample waits for the pass that reads it.
+As on the server, a landing that wakes the component event rules runs their pass at once, between
+ticks, and a calc value is timed at the start of the transaction that wrote it (its `computed_at`).
+A one-replica run on the wall clock also splits each outcome's time into stages: the wait for the
+tick, the wait for its phase in the tick, the sustain, the wait for the pass that acts once the
+sustain runs out, the time inside that pass, and the read. For the slowest one percent of each kind
+it names the stage that held them and what that pass was doing (a 5 second housekeeping pass, a sweep
+longer than a tick, a tick that started late).
 Each step records, for each kind, its lateness (p50, p99 and the slowest), its reference, and any
 outcome that never came. It also records each backlog read once a second over the stream (where it
 started and ended, its deepest and how fast it grew, the burst's seconds left out), how long the ticks

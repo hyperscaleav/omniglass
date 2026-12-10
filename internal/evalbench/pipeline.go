@@ -50,7 +50,10 @@ func (l *ledger) PipelinePhase(phase string) func() { return l.timePhase(phase, 
 
 // timePhase starts phase name, its evaluations read on loop phase p's
 // account, and returns what ends it.
-func (l *ledger) timePhase(name string, p Phase) func() {
+func (l *ledger) timePhase(name string, p Phase) func() { return l.timePass(name, p, false) }
+
+// timePass is timePhase for a pass kicked outside any tick when kicked.
+func (l *ledger) timePass(name string, p Phase, kicked bool) func() {
 	start := time.Now()
 	var e0, t0, s0, d0 [nKinds]int64
 	for k := range nKinds {
@@ -61,7 +64,7 @@ func (l *ledger) timePhase(name string, p Phase) func() {
 		end := time.Now()
 		took := end.Sub(start)
 		if pk, ok := passKindOf(name); ok && l.tl != nil {
-			r := passRec{kind: pk, start: start, end: end}
+			r := passRec{kind: pk, start: start, end: end, kicked: kicked}
 			for k := range nKinds {
 				r.evals += l.b[p][k].evaluations.Load() - e0[k]
 				r.skips += l.b[p][k].skips.Load() - s0[k]

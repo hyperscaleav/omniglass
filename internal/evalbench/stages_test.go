@@ -1,6 +1,8 @@
 package evalbench
 
 import (
+	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -109,4 +111,94 @@ func contains(xs []string, x string) bool {
 		}
 	}
 	return false
+}
+
+// A component wake the landing kicked is evaluated by an event pass of its
+// own, run on the calc loop at once as the server runs it, not by the next
+// tick: its to_tick is the kicked pass's start, well under a tick.
+func TestPlaceKickedComponentWake(t *testing.T) {
+	t0 := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	ms := time.Millisecond
+	in := tickedInput(t0, 4, func(int) time.Duration { return 100 * ms })
+	committed := t0.Add(1200 * ms)
+	kicked := passRec{kind: passEvent, tick: -1, start: committed.Add(3 * ms), end: committed.Add(20 * ms)}
+	in.passes[passEvent] = append(in.passes[passEvent], kicked)
+	slices.SortFunc(in.passes[passEvent], func(a, b passRec) int { return a.start.Compare(b.start) })
+	r := reachedRec{kind: storage.EvalComponentEvent, committed: committed, seen: committed.Add(25 * ms), wantFiring: true, txn: committed.Add(5 * ms)}
+	p, ok := place(in, r)
+	if !ok {
+		t.Fatal("not placed")
+	}
+	if !p.eval.start.Equal(kicked.start) || p.eval.tick != -1 {
+		t.Fatalf("evaluated in %+v, want the kicked pass", p.eval)
+	}
+	if got := p.stages["to_tick"]; got != 3*ms {
+		t.Fatalf("to_tick %v, want 3 ms", got)
+	}
+}
+
+// The kicked pass is recorded outside any tick, whatever tick ran before it.
+func TestTimelineKickedPassHasNoTick(t *testing.T) {
+	var tl timeline
+	now := time.Now()
+	tl.beginTick(now, now)
+	tl.pass(passRec{kind: passEvent, start: now, end: now, kicked: true})
+	tl.pass(passRec{kind: passEvent, start: now, end: now})
+	if got := tl.passes[passEvent]; got[0].tick != -1 || got[1].tick != 0 {
+		t.Fatalf("ticks %d, %d; want -1 for the kicked pass and 0 for the tick's", got[0].tick, got[1].tick)
+	}
+}
+
+// The calc loop runs the event pass on a kick at once, between ticks, and
+// the tick on its ticker, one at a time on one goroutine, as the server's
+// calc tick goroutine does.
+func TestPassLoopRunsTheEventPassOnAKick(t *testing.T) {
+	ticks := make(chan time.Time)
+	kicks := make(chan struct{}, 1)
+	var got []string
+	done := make(chan error, 1)
+	stop := make(chan struct{})
+	go func() {
+		done <- passLoop(context.Background(), stop, ticks, kicks,
+			func(context.Context, time.Time) error { got = append(got, "tick"); return nil },
+			func(context.Context) error { got = append(got, "kick"); return nil })
+	}()
+	kicks <- struct{}{}
+	ticks <- time.Now()
+	kicks <- struct{}{}
+	ticks <- time.Now()
+	close(stop)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"kick", "tick", "kick", "tick"}; !slices.Equal(got, want) {
+		t.Fatalf("ran %v, want %v", got, want)
+	}
+}
+
+// A calc outcome is timed at its row's computed_at, the start of the drain's
+// transaction that wrote it, not at the end of the tick the read followed
+// (after the system pass); a computed_at outside the commit and the read
+// (another clock's) falls back to the read.
+func TestCalcOutcomeTimedAtComputedAt(t *testing.T) {
+	commit := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	k := outcomeKey{storage.EvalComponentCalc, "peak", "c"}
+	o := newOutcomes()
+	o.expect(expectation{kind: storage.EvalComponentCalc, rule: "peak", owner: "c", wantValue: 1, committed: commit})
+	o.mu.Lock()
+	o.reachedOf(o.pending, nil, map[outcomeKey]float64{k: 1}, map[outcomeKey]time.Time{k: commit.Add(300 * time.Millisecond)}, commit.Add(time.Second))
+	o.mu.Unlock()
+	if got := o.latency[storage.EvalComponentCalc]; len(got) != 1 || got[0] != 300*time.Millisecond {
+		t.Fatalf("latency %v, want 300 ms (its computed_at)", got)
+	}
+	if o.log[0].seen != commit.Add(300*time.Millisecond) {
+		t.Fatalf("seen %v, want its computed_at", o.log[0].seen)
+	}
+	o.expect(expectation{kind: storage.EvalComponentCalc, rule: "peak", owner: "c", wantValue: 2, committed: commit})
+	o.mu.Lock()
+	o.reachedOf(o.pending, nil, map[outcomeKey]float64{k: 2}, map[outcomeKey]time.Time{k: commit.Add(-time.Second)}, commit.Add(time.Second))
+	o.mu.Unlock()
+	if got := o.latency[storage.EvalComponentCalc]; got[1] != time.Second {
+		t.Fatalf("latency %v, want 1 s (computed_at before the commit is another clock's: the read)", got)
+	}
 }
