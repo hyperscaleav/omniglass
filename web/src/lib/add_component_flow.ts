@@ -161,6 +161,13 @@ export function simChoice(plan: SimPlan): SimChoice | null {
   return { outpost: plan.outpost, address: plan.address, driver: ep.driver as string, inputs: { ...(ep.inputs ?? {}) } };
 }
 
+// withoutSimulated: the driver inputs with the ones "use a simulated device"
+// filled taken out (a value equal to the simulation's own). What the operator
+// typed instead stays.
+export function withoutSimulated(inputs: Record<string, string>, sim: SimChoice): Record<string, string> {
+  return Object.fromEntries(Object.entries(inputs).filter(([k, v]) => sim.inputs[k] !== v));
+}
+
 // simOutpostFor: the outpost a new simulated device is planned on, the
 // connected one nearest above the component's place (a lab runs one per site,
 // #2933, and only the simulator beside the site's outpost serves a device

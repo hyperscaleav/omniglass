@@ -1,5 +1,5 @@
 import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js";
-import { createStore } from "solid-js/store";
+import { createStore, reconcile } from "solid-js/store";
 import { A, useNavigate, useSearchParams } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
@@ -27,6 +27,7 @@ import {
   inheritedLocation,
   productOption,
   simChoice,
+  withoutSimulated,
   simOutpostFor,
   slotsFor,
   splitInputs,
@@ -205,7 +206,8 @@ export default function AddComponentFlow(): JSX.Element {
   // The server cannot reach the simulated devices, which answer only on an
   // outpost's network, so a server choice offers none and prefills none (#3513).
   const onServer = () => d.outpost === SERVER_PIN;
-  const simulated = createMemo(() => (plan.data && !onServer() ? simChoice(plan.data) : null));
+  const simPlanned = createMemo(() => (plan.data ? simChoice(plan.data) : null));
+  const simulated = createMemo(() => (onServer() ? null : simPlanned()));
   const usingSim = () => !!simulated() && d.inputs.host === simulated()!.address && d.outpost === simulated()!.outpost;
   const collectorHint = () =>
     onServer()
@@ -213,6 +215,13 @@ export default function AddComponentFlow(): JSX.Element {
       : outposts.data?.length === 1
         ? "The only outpost, so it collects this."
         : "The outpost on the device's network collects it.";
+  // Choosing the server starts the endpoint over: what the simulated device
+  // filled in goes, what the operator typed stays.
+  function collectBy(v: string) {
+    const s = simPlanned();
+    if (v === SERVER_PIN && s) setD("inputs", reconcile(withoutSimulated({ ...d.inputs }, s)));
+    setD("outpost", v);
+  }
   function useSimulated() {
     const s = simulated();
     if (s) setD({ outpost: s.outpost, driver: s.driver, inputs: { ...s.inputs } });
@@ -497,7 +506,7 @@ export default function AddComponentFlow(): JSX.Element {
                 Show every driver
               </label>
               <FieldRow label="Collected by" hint={collectorHint()}>
-                <OutpostSelect value={d.outpost} onChange={(v) => setD("outpost", v)} allowNone={false} />
+                <OutpostSelect value={d.outpost} onChange={collectBy} allowNone={false} />
               </FieldRow>
               <DriverInputFields
                 inputs={split().params}

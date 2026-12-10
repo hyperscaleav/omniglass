@@ -12,6 +12,7 @@ import {
   productOption,
   secretOptions,
   simChoice,
+  withoutSimulated,
   simOutpostFor,
   slotsFor,
   splitInputs,
@@ -142,6 +143,16 @@ describe("simChoice", () => {
   });
   it("is nothing when the simulator can only be probed", () => {
     expect(simChoice({ outpost: "edge-hq", product: "x", address: "127.60.0.9", endpoints: [{ transport: "tcp", target: "127.60.0.9:80" }] })).toBeNull();
+  });
+});
+
+describe("withoutSimulated", () => {
+  const sim = { outpost: "edge-hq", address: "127.60.0.9", driver: "edge-snmp", inputs: { host: "127.60.0.9", port: "161", community: "sim-community" } };
+  it("drops the inputs the simulation filled and keeps the ones the operator typed", () => {
+    expect(withoutSimulated({ host: "127.60.0.9", port: "1161", community: "sim-community" }, sim)).toEqual({ port: "1161" });
+  });
+  it("keeps a host the operator typed", () => {
+    expect(withoutSimulated({ host: "10.0.0.5" }, sim)).toEqual({ host: "10.0.0.5" });
   });
 });
 

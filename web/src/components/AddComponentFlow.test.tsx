@@ -325,6 +325,34 @@ describe("AddComponentFlow", () => {
     expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe("");
   });
 
+  async function toEndpointInLab() {
+    stub({ presentation: "lab" });
+    await mount("/components/add");
+    await pickInPicker(screen.getByLabelText("Product"), "Boreal Edge 55");
+    await next();
+    await waitFor(() => expect(current()).toBe("Where"));
+    await next();
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+  }
+
+  it("switching to the server after taking the simulated device clears its host and offers none (#3513)", async () => {
+    await toEndpointInLab();
+    fireEvent.click(await screen.findByRole("button", { name: "Use a simulated device" }));
+    await waitFor(() => expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe("127.60.0.9"));
+    fireEvent.change(screen.getByLabelText("Collected by"), { target: { value: "@server" } });
+    await waitFor(() => expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe(""));
+    expect(screen.queryByTestId("simulated-device")).toBeNull();
+  });
+
+  it("switching to the server keeps a host the operator typed (#3513)", async () => {
+    await toEndpointInLab();
+    await screen.findByTestId("simulated-device");
+    fireEvent.input(screen.getByLabelText(/host/), { target: { value: "10.0.0.5" } });
+    fireEvent.change(screen.getByLabelText("Collected by"), { target: { value: "@server" } });
+    await waitFor(() => expect(screen.queryByTestId("simulated-device")).toBeNull());
+    expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe("10.0.0.5");
+  });
+
   it("names a refused login and goes back to the credentials, taking the pair back out", async () => {
     const calls = stub({ pollFails: { status: 409, detail: "the endpoint is gated, so the poll was not sent: auth: the agent answered authorizationError for the community" } });
     await mount();
