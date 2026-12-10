@@ -877,8 +877,11 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 		return err
 	}
 	// The member's open system alarms close at once, as replaced (#3207):
-	// whoever fills the slot next is evaluated afresh.
-	if err := p.clearReplacedTx(ctx, tx, actorID, sys.ID, component.ID); err != nil {
+	// whoever fills the slot next is evaluated afresh. Each clear's recompute
+	// waits for the one below, so the component's health lock is not taken
+	// after the system's and its locations' (#3489).
+	hctx, deferred := deferHealth(ctx)
+	if err := p.clearReplacedTx(hctx, tx, actorID, sys.ID, component.ID); err != nil {
 		return err
 	}
 	// The system's members moved: its calc rules recompute on the next tick.
@@ -891,7 +894,9 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 	}
 	// The assignment row is already gone, so walking the component's assignments
 	// would no longer reach this system. Naming it is what makes the drop visible.
-	if err := p.recomputeChain(ctx, tx, []ownerRef{{ID: component.ID, Name: component.Name}}, []ownerRef{{ID: sys.ID, Name: sys.Name}}, nil); err != nil {
+	deferred.components.add(ownerRef{ID: component.ID, Name: component.Name})
+	deferred.systems.add(ownerRef{ID: sys.ID, Name: sys.Name})
+	if err := deferred.flush(ctx, p, tx); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
