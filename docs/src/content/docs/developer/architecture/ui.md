@@ -13,12 +13,29 @@ is assembled from are the [design system](https://github.com/hyperscaleav/omnigl
 
 ## The stack
 
-SolidJS with `@solidjs/router`, TanStack Query for every server read, Kobalte for the interactive
+SolidJS 2 with `@solidjs/router` 2, whose `query()` is the read cache for every server read, Kobalte for the interactive
 primitives behind the in-house wrappers in `web/src/components/ui/`, and daisyUI 5 on Tailwind 4 for
 styling. The theme is dark-first on the brand palette (teal `#21cab9` on navy `#080c16`), and a
 component names semantic tokens only, never a hard-coded color. Logic that decides what a page shows
 lives in pure modules under `web/src/lib/` (the outline, the detail landing, the edit URL), unit-tested
 without a browser, and the components render what they return.
+
+## Reads and writes
+
+Every server read is a router `query()` declared in `web/src/lib/` next to the fetch function it
+wraps, such as `tagsQuery = query(listTags, "tags")`. A query's key is its name and its arguments, and
+the router shares one fetch between every reader of a key. A component follows a read with `useRead`
+(`web/src/lib/read.ts`), which hands it the data, the error, whether the first answer is still on its
+way and whether a read is in flight, so each surface draws its own loading, error and denied states
+([ADR-3446](/developer/architecture/decisions/adr-3446/)). A failed read is tried again three times with
+backoff before its error shows, never a refusal (403). A read is read again when the tab comes back
+into view, unless its answer is younger than the read's `staleTime` or it opts out.
+
+The router keeps an answer while a component reads it and for five seconds after, and the back and
+forward buttons keep a page's answers for three minutes. There is no other cache. A write calls
+`revalidate` with the key, or the start of the keys, it changed: `revalidate(tagsQuery.key)` reads
+every tag read again. A query's name joins its group with a slash (`user-groups/members`), so
+`revalidate("user-groups")` reaches every read of a group.
 
 ## Information architecture
 
@@ -94,7 +111,7 @@ health, `GET /search` for the `⌘K` command palette.
 
 Where a surface draws samples, it binds a [view binding](/developer/architecture/views/), whose answer is a
 `ViewResult`: typed series per entity and key for a metric or a property, a page of rows for events and
-logs. `createViewBinding` (`web/src/lib/binding.ts`) reads the history through the query cache, then
+logs. `createViewBinding` (`web/src/lib/binding.ts`) reads the history through the router's read cache, then
 folds in the live rows from the tab's one `/views:watch` stream, so a chart moves as the server
 records rather than on a poll. Platform health's sparklines are drawn this way.
 
@@ -104,8 +121,9 @@ Each tab holds one live stream, `/views:watch`, and the server says on it what c
 does not poll ([ADR-2731](/developer/architecture/decisions/adr-2731/)).
 Two kinds of read ride it, both through the tab's one hub (`web/src/lib/live.ts`):
 
-- **A read of state** (a system's health, its slots, its members) is `liveQuery`: `useQuery` with the
-  `topics` it shows, such as `system:<id>`. A `changed` notice for a topic refetches the query through
+- **A read of state** (a system's health, its slots, its members) is a `liveRead`: the router's
+  `liveQuery` over a read and the `topics` it shows, such as `system:<id>`, followed with `useRead` like
+  any other read. A `changed` notice for a topic reads it again through
   the route it already reads, debounced 250 ms, so a burst of writes is one request; a `reset` (the
   stream could not resume) refetches everything the topics show. A topic the stream names `gone` (its
   entity was deleted, or no longer resolves for the caller) refetches its query once, so the page shows
@@ -117,13 +135,14 @@ The hub owns the connection. It reconnects with jittered exponential backoff (1 
 tabs do not all land together after a restart), closes the stream in a tab hidden for 30 s and resumes
 it from where it was on focus (a browser allows a few sockets per origin over HTTP/1.1), and only while
 no stream delivers (a refused open, the per-user cap, a buffering proxy that holds the first event past
-10 s) does it refresh what it holds every 30 s. A slow-changing read (a catalog, a setting) keeps a long
-stale time and follows nothing. A configured presentation, such as a severity level's label and color,
+10 s) does it refresh what it holds every 30 s. A slow-changing read (a catalog, a setting) follows
+nothing and is read again when a page that shows it opens. A configured presentation, such as a severity level's label and color,
 resolves in the browser from its catalog read, so a result never bakes it in.
 
 A vitest guard (`web/src/polling-guard.test.ts`) fails on a `refetchInterval`, a `setInterval`, a
 `new EventSource` or a `setTimeout` that re-schedules a read anywhere in `web/src` but `lib/clock.ts`
-(the tick that moves ages on screen) and `lib/live.ts`. The pages that still poll while they move over
+(the tick that moves ages on screen), `lib/live.ts` and `lib/read.ts` (the retry backoff, and the timer
+behind a page's `refetchInterval`). The pages that still poll while they move over
 are listed in `web/src/polling-allowlist.json`, and the list only shrinks: a file on it that no longer
 polls fails until it is taken off. The system page is the first moved; the commands in flight, the
 simulation page, the component, endpoint and location pages, alarms, the sidebar and inbox, and the

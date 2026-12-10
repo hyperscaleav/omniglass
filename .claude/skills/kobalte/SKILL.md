@@ -40,7 +40,7 @@ classes as defaults, a props API in the console's terms (not a re-export of Koba
 focus goes), and a row in the design-system table. Then consume it.
 
 **Import Kobalte's named exports, never its namespaces.** `import { Content, Root, Title } from
-"@kobalte/core/dialog"`, not `Dialog.Content`. Kobalte 0.13 builds each namespace with
+"@kobalte/core/dialog"`, not `Dialog.Content`. Kobalte (0.13, and still 2.x) builds each namespace with
 `Object.assign` onto a root function, and `Dialog` and `AlertDialog` share that root: whichever
 module loaded last owned `Dialog.Content`, and every Drawer announced itself as an alertdialog until
 `ModalDialog` moved to the named exports. The same shape can bite any two primitives sharing a root.

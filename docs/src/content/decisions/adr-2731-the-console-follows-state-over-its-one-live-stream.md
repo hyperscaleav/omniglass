@@ -46,7 +46,9 @@ refs: [2731, 2724, 1830, 2732]
      a newly joined binding past its history's cursor. A stream opened with no position refetches what
      was read before it opened, the one window a notice could not cover.
   7. **The hub owns the connection.** `liveQuery` (`web/src/lib/live.ts`) is `useQuery` with `topics`,
-     refetching on a notice (debounced 250 ms) and on a reset. The hub reconnects with jittered
+     refetching on a notice (debounced 250 ms) and on a reset. **Amended (#3446):** on Solid 2 it is
+     `liveRead`, the router's `liveQuery` over the same hub, read with `useRead`
+     ([ADR-3446](/developer/architecture/decisions/adr-3446/)); the hub and the stream are unchanged. The hub reconnects with jittered
      exponential backoff (1 s doubling to 30 s), closes the stream in a tab hidden 30 s and resumes it on
      focus, and refreshes every 30 s only while no stream delivers (a refused open, the per-user cap, no
      first event within 10 s behind a buffering proxy).
