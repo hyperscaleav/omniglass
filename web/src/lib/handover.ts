@@ -81,8 +81,17 @@ const [pageName, setPageName] = createSignal<string | undefined>(undefined, { ow
 // namePage is the name or address of the entity the page shows, set by the
 // Page primitive for a detail page, so omnibot is handed the page by its
 // entity's name or address.
-export function namePage(name: string | undefined) {
+// owner is the page that set the name; a page leaving clears only its own, so
+// a page mounted before the last one is torn down (a redirect) keeps its name.
+let nameOwner: object | undefined;
+export function namePage(name: string | undefined, owner?: object) {
+  nameOwner = owner;
   setPageName(name);
+}
+export function releasePageName(owner: object) {
+  if (nameOwner !== owner) return;
+  nameOwner = undefined;
+  setPageName(undefined);
 }
 
 // A detail page also hands the bar its trail: the path above its title, each crumb a link.
@@ -95,8 +104,17 @@ const [header, setHeader] = createSignal<PageHeader | undefined>(undefined, { ow
 // as the page's one header row (#2575); pageHeaded is true while one is mounted.
 export const pageHeader = header;
 export const pageHeaded = () => header() !== undefined;
-export function setPageHeader(h: PageHeader | undefined) {
+// The same rule for the header: a page leaving clears it only while it is the
+// page that set it.
+let headerOwner: object | undefined;
+export function setPageHeader(h: PageHeader | undefined, owner?: object) {
+  headerOwner = owner;
   setHeader(h);
+}
+export function releasePageHeader(owner: object) {
+  if (headerOwner !== owner) return;
+  headerOwner = undefined;
+  setHeader(undefined);
 }
 
 // pageHere is the page the person is on, the context every prompt carries.
