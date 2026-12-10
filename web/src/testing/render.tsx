@@ -12,7 +12,7 @@ import { afterEach } from "vitest";
 import { render as mount, type JSX } from "@solidjs/web";
 import { createRoot, flush } from "solid-js";
 import { browserHistory, createRouter, query, type RouteDefinition, type RouteSectionProps } from "@solidjs/router";
-import { configure, getQueriesForElement } from "@testing-library/dom";
+import { configure, fireEvent as domFireEvent, getQueriesForElement } from "@testing-library/dom";
 import { WAIT_LIMIT_MS } from "./limits";
 
 // Every waitFor and findBy gets the one limit (#3482), not the library's 1 s.
@@ -93,4 +93,21 @@ export function cleanup() {
 
 afterEach(cleanup);
 
-export { screen, fireEvent, waitFor, within, getConfig } from "@testing-library/dom";
+// fireEvent dispatches the event, then flushes: Solid 2 applies a write on
+// the next microtask, so without the flush a test reading the page right
+// after a click would see it as it was before.
+type FireEvent = typeof domFireEvent;
+const flushed =
+  <F extends (...a: never[]) => unknown>(f: F): F =>
+  ((...a: Parameters<F>) => {
+    const r = f(...a);
+    flush();
+    return r;
+  }) as F;
+export const fireEvent: FireEvent = Object.assign(
+  flushed(domFireEvent as (...a: never[]) => boolean),
+  Object.fromEntries(Object.entries(domFireEvent).map(([k, v]) => [k, typeof v === "function" ? flushed(v as (...a: never[]) => unknown) : v])),
+) as FireEvent;
+
+export { flush };
+export { screen, waitFor, within, getConfig } from "@testing-library/dom";
