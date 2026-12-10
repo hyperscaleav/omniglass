@@ -1,8 +1,9 @@
 import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A } from "@solidjs/router";
+
 import { useMe, canFleet } from "../lib/auth";
 import { alarmOnThisHref } from "../lib/rule_form";
+import { withBase } from "../lib/base";
 
 // "Alarm on this" (#2432): from a component's metric or property, the way to a
 // rule about it. It opens the new-rule form with Reads and the component filled
@@ -13,14 +14,14 @@ export default function AlarmOnThis(p: { reads: string; componentId: string; lab
   const me = useMe();
   return (
     <Show when={canFleet(me.data, "rule", "create")}>
-      <A
-        href={alarmOnThisHref(p.reads, p.componentId)}
+      <a
+        href={withBase(alarmOnThisHref(p.reads, p.componentId))}
         class="link text-[11px] text-faint hover:text-base-content"
         aria-label={`Alarm on ${p.label}`}
         data-testid={`alarm-on-${p.reads}`}
       >
         Alarm on this
-      </A>
+      </a>
     </Show>
   );
 }

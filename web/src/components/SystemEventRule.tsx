@@ -3,7 +3,7 @@ import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "./SeverityOptions";
 import { For, Show, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A } from "@solidjs/router";
+
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import BladeTitle from "./BladeTitle";
 import FieldRow from "./FieldRow";
@@ -54,6 +54,7 @@ import {
   type SystemPreviewPoint,
   type SystemRuleFiring,
 } from "../lib/system_event_rules";
+import { withBase } from "../lib/base";
 
 // A system event rule's own parts on the Event rules page (#3329), which lists
 // both tiers as Calc rules does: its blade (its criteria over a standard's
@@ -255,7 +256,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             <section class="flex flex-col gap-2">
               <Eyebrow label="Explains" hint={SYSTEM_RULE_HINTS.explains} />
               <span class="flex flex-wrap gap-1.5">
-                <For each={r().explains}>{(x) => <A href={systemEventRuleHref(x)} class="badge badge-outline badge-sm font-data">{x}</A>}</For>
+                <For each={r().explains}>{(x) => <a href={withBase(systemEventRuleHref(x))} class="badge badge-outline badge-sm font-data">{x}</a>}</For>
               </span>
             </section>
           </Show>
@@ -289,7 +290,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             <Eyebrow
               label={`Open alarms${state.data ? ` (${state.data.open.length})` : ""}`}
               hint={SYSTEM_RULE_HINTS.open}
-              right={<A href={alarmsForRuleHref(r().name)} class="link text-[11px] text-muted hover:text-base-content">See them on the alarms page</A>}
+              right={<a href={withBase(alarmsForRuleHref(r().name))} class="link text-[11px] text-muted hover:text-base-content">See them on the alarms page</a>}
             />
             <Show when={state.data} fallback={<span class="text-[12px] text-faint">Loading…</span>}>
               <SystemStateList
@@ -358,14 +359,14 @@ function SystemStateList<T extends Pick<SystemRuleFiring, "system" | "system_id"
             <li class="flex flex-col gap-1.5 px-3 py-2 text-sm">
               <span class="flex items-center gap-2">
                 <span class="flex min-w-0 flex-col">
-                  <A href={`/systems/${it.system_id}`} class="truncate font-medium hover:underline">{it.system}</A>
+                  <a href={withBase(`/systems/${it.system_id}`)} class="truncate font-medium hover:underline">{it.system}</a>
                   <span class="truncate text-[11px] text-faint">
                     <For each={it.members.filter((m) => m.component_id)}>
                       {(m, i) => (
                         <>
                           {i() > 0 ? ", " : ""}
                           <span class="font-data">{m.slot}</span>{" "}
-                          <A href={`/components/${m.component_id}`} class="hover:underline">{m.component}</A>
+                          <a href={withBase(`/components/${m.component_id}`)} class="hover:underline">{m.component}</a>
                         </>
                       )}
                     </For>

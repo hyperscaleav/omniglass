@@ -332,7 +332,6 @@ function SubscriptionForm(p: {
             <FieldRow bind="name" info="How the API and CLI address this subscription: lowercase letters, digits and hyphens, unique among your own.">
               <input
                 class={["input input-bordered w-full font-data", { "input-error": !!(touched() && errors().name) || !!nameRefused() }]}
-               
                 value={ident.name()}
                 onInput={(e) => { ident.setName(e.currentTarget.value); setNameRefused(null); }}
                 aria-required="true"

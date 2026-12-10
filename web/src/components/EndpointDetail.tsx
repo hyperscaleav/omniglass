@@ -1,7 +1,7 @@
 import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useQuery } from "@tanstack/solid-query";
-import { A } from "@solidjs/router";
+
 import Collapsible from "./ui/Collapsible";
 import Eyebrow from "./Eyebrow";
 import KVStacked from "./KVStacked";
@@ -23,6 +23,7 @@ import { rel } from "../lib/format";
 import { inputRows, paramRows, boundSecrets, pollRows } from "../lib/endpoint_detail";
 import { valueWords } from "../lib/value_format";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // EndpointDetail (#2436): the one body that tells an endpoint's whole story.
 // The component page's endpoint row (expanded) and the endpoint drawer both
@@ -139,7 +140,7 @@ export default function EndpointDetail(props: {
               <Eyebrow label="Driver" hint="The driver this endpoint was attached through: it declares the inputs, the polls and the transport. A bare probe endpoint has none." />
               <Show when={e().driver} fallback={none("a bare probe endpoint: no driver")}>
                 <span class="flex flex-wrap items-baseline gap-2 text-sm">
-                  <A href={drawerHref("driver", e().driver!)} class="link link-primary font-data">{e().driver}</A>
+                  <a href={withBase(drawerHref("driver", e().driver!))} class="link link-primary font-data">{e().driver}</a>
                   <Show when={driver()?.version}>
                     <span class="font-data text-[11px] text-faint">v{driver()!.version}</span>
                   </Show>

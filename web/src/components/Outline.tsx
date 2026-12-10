@@ -263,7 +263,6 @@ export default function Outline(props: {
               aria-selected={isSel() ? "true" : "false"}
               tabindex={tabKey() === key ? 0 : -1}
               class={[`group/row relative grid ${OUTLINE_COLS} ${INDENT_VARS} h-9 cursor-pointer items-center px-4 outline-none hover:bg-base-content/[0.03] focus-visible:bg-base-content/[0.05] focus-visible:shadow-[inset_0_0_0_1px_var(--color-primary)]`, { "bg-primary/[0.07] shadow-[inset_2px_0_0_var(--color-primary)]": isSel() }]}
-             
               style={guides(r().depth)}
               onFocus={() => setFocusKey(key)}
               onKeyDown={(e) => onKey(e, r(), i())}

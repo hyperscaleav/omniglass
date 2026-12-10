@@ -1,8 +1,9 @@
-import { A } from "@solidjs/router";
+
 import { Show, children } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Info } from "./icons";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // InfoTip: the small (i) affordance that sits next to a field label and reveals
 // help text on hover or keyboard focus, via the Tooltip wrapper (ui/). The content
@@ -40,9 +41,9 @@ export default function InfoTip(props: { text: string; label?: string; href?: st
                 </a>
               }
             >
-              <A href={href()} class="link link-primary whitespace-nowrap font-medium">
+              <a href={withBase(href())} class="link link-primary whitespace-nowrap font-medium">
                 {props.hrefText ?? "Learn more"} {"\u2192"}
-              </A>
+              </a>
             </Show>
           </>
         )}

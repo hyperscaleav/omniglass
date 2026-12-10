@@ -154,7 +154,6 @@ export default function AddSimSystemForm(props: { outposts: string[]; close: () 
       <FieldRow bind="name" info="Optional. Lowercase letters, digits and hyphens; left empty, a name is minted from the system type. Component names are minted the same way, and each gets the lowest free address in the simulated block." hint={shown("name")}>
         <input
           class={["input input-bordered w-full font-data", { "input-error": !!shown("name") }]}
-         
           autocomplete="off"
           placeholder="minted from the type"
           value={draft().name}

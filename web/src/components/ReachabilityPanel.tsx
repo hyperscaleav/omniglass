@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import { useQuery } from "@tanstack/solid-query";
-import { A } from "@solidjs/router";
+
 import { ChevronRight, Plus, Sliders } from "./icons";
 import Button from "./Button";
 import SessionPill from "./SessionPill";
@@ -15,6 +15,7 @@ import { entityLabel } from "../lib/entities";
 import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
 import { REACHABILITY_KEY, getReachability, endpointWord, pendingNotice, type ReachEndpoint } from "../lib/reachability";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // The Endpoints panel on the component detail: an endpoint belongs to its
 // component, so it surfaces here (not a top-level tab). One row per endpoint (an
@@ -127,7 +128,7 @@ function EndpointRow(p: { iface: ReachEndpoint; component: string; manageId?: st
         {(n) => (
           <div data-testid="endpoint-pending-notice" class="px-3 pb-2.5 text-[12px] text-muted">
             {n().text}{" "}
-            <A href={n().href} class="link link-primary whitespace-nowrap font-medium">{n().linkLabel}</A>
+            <a href={withBase(n().href)} class="link link-primary whitespace-nowrap font-medium">{n().linkLabel}</a>
           </div>
         )}
       </Show>

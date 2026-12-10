@@ -1,5 +1,6 @@
 import { Show, type ParentComponent, createEffect } from "solid-js";
-import { useLocation, useNavigate } from "@solidjs/router";
+import { useLocation } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import { useMe } from "../lib/auth";
 import { useAuthStatus } from "../lib/authStatus";
 import { encodeNext } from "../lib/next";

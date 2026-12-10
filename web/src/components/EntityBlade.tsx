@@ -1,4 +1,4 @@
-import { useNavigate } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import { useQuery } from "@tanstack/solid-query";
 import Button from "./Button";
 import ComponentDetail from "./ComponentDetail";

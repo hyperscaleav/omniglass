@@ -1,6 +1,7 @@
 import { Show, createMemo } from "solid-js";
 import { useQuery } from "@tanstack/solid-query";
-import { useNavigate, useSearchParams } from "@solidjs/router";
+import { useSearchParams } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import Button from "./Button";
 import FormActionBar from "./FormActionBar";
 import { EntityCreateForm } from "./EntityForm";

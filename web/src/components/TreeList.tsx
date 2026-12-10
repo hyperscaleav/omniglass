@@ -412,7 +412,6 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
     return (
       <th
         class={["sticky top-0 z-5 select-none bg-base-200 text-left", { "cursor-pointer": sortable() }]}
-       
         onClick={() => sortable() && toggleSort(p.col)}
       >
         <span class="inline-flex items-center gap-1">
@@ -510,7 +509,6 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
               <span class="flex min-w-0 items-baseline">
                 <span
                   class={["truncate font-medium", { "font-data text-[13px]": labelIsName(identityOf(n)) }]}
-                 
                 >
                   {n.display}
                 </span>

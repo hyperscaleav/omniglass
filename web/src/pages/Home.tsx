@@ -1,7 +1,7 @@
 import { Show, Suspense } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 import { useQuery } from "@tanstack/solid-query";
-import { useNavigate } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import Page from "../components/Page";
 import { fleetView, FLEET_VIEW_KEY } from "../lib/fleet";
 import { listLocations, LOCATIONS_KEY } from "../lib/locations";

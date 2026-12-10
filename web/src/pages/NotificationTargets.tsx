@@ -420,7 +420,6 @@ function TestPanel(p: { target: NotificationTarget }): JSX.Element {
           <div
             role="status"
             class={["alert alert-soft text-sm", { "alert-success": r().ok, "alert-warning": !r().ok }]}
-           
             data-testid="target-test-result"
             data-ok={String(r().ok)}
           >

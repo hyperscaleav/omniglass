@@ -1,6 +1,6 @@
 import { Show, For, createSignal, createEffect, createResource } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A } from "@solidjs/router";
+
 import InfoTip from "../components/InfoTip";
 import PasswordField from "../components/PasswordField";
 import Button from "../components/Button";
@@ -20,6 +20,7 @@ import { scopeWords, permissionLabel } from "../lib/access";
 import { useQuery } from "@tanstack/solid-query";
 import { confirmAction } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // Profile is the signed-in operator's own account surface: edit your label
 // and email, change your password, and (pedagogically) see the identity model you
@@ -292,7 +293,6 @@ export default function Profile() {
             id="tok-ttl"
             type="number"
             class={["input input-bordered w-full font-data", { "input-error": !!tokenTtlError(tokenTtl()) }]}
-           
             value={tokenTtl()}
             onInput={(e) => setTokenTtl(e.currentTarget.value === "" ? "" : Number(e.currentTarget.value))}
             disabled={tokenBusy()}
@@ -457,10 +457,10 @@ export default function Profile() {
                   text="Rules you write for yourself: when an alarm on a component you can read is raised or cleared, you are told in your inbox or by email."
                 />
               </div>
-              <A href="/profile/subscriptions" class="btn btn-quiet btn-sm gap-1.5">
+              <a href={withBase("/profile/subscriptions")} class="btn btn-quiet btn-sm gap-1.5">
                 <Bell size={15} />
                 Manage subscriptions
-              </A>
+              </a>
             </div>
           </div>
         </Show>
@@ -536,7 +536,6 @@ function Note(props: { note: Note }) {
       <div
         role="alert"
         class={["alert alert-soft text-sm", { "alert-success": props.note!.tone === "success", "alert-error": props.note!.tone === "error" }]}
-       
       >
         <span>{props.note!.text}</span>
       </div>

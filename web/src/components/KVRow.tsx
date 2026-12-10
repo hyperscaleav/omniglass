@@ -69,7 +69,6 @@ export default function KVRow(props: {
         "border-t border-base-300": !props.first,
         "cursor-pointer hover:bg-base-content/5": rowClickable(),
       }]}
-     
       onClick={rowClickable() ? () => props.onDrillIn?.() : undefined}
     >
       <Tooltip as="span"
@@ -92,7 +91,6 @@ export default function KVRow(props: {
             <Show when={props.value !== undefined}>
               <span
                 class={["min-w-0 max-w-[60%] truncate text-right font-data text-sm text-base-content/70", { "font-medium text-base-content": props.emphasize }]}
-               
               >
                 {props.value}
               </span>

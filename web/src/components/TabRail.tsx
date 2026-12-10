@@ -34,7 +34,6 @@ export default function TabRail(props: { tabs: TabDef[]; state: TabState; guard?
                 "border border-b-0 border-base-300 bg-base-100 font-medium": props.state.active() === t.key,
                 "text-muted hover:text-base-content": props.state.active() !== t.key,
               }]}
-             
               onClick={() => {
                 const leave = t.key === props.state.active() || !props.guard ? true : props.guard.confirmLeave();
                 if (leave === true) return props.state.select(t.key);

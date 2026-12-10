@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A } from "@solidjs/router";
+
 import Popover from "./ui/Popover";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/solid-query";
 import Button from "./Button";
@@ -71,6 +71,7 @@ import {
   type ValueSpan,
 } from "../lib/timeline_lanes";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // TimelineOverlay (#2425): one component's or one system's history on one time
 // axis. Lanes stack top down: health (a system adds a row per member), every
@@ -631,7 +632,7 @@ export default function TimelineOverlay(props: {
           <Show when={isOpen("members")}>
             <For each={memberRows()}>
               {(m) => (
-                <Row label={<A href={`/components/${m.id}`} class="link-hover truncate">{m.label}</A>} height={11} title={m.name} testid="timeline-member-row">
+                <Row label={<a href={withBase(`/components/${m.id}`)} class="link-hover truncate">{m.label}</a>} height={11} title={m.name} testid="timeline-member-row">
                   <Spans spans={m.spans} height={11} fill={healthFill} />
                 </Row>
               )}

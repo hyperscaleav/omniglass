@@ -113,7 +113,6 @@ function SettleWindowField(p: {
     <FieldRow label={SETTLE_LABEL} hint={SETTLE_HINT} eyebrow={p.eyebrow}>
       <input
         class={["input input-bordered w-full font-data", { "input-error": !!p.draft.error }]}
-       
         type="number"
         aria-required={p.targeted}
         placeholder={p.targeted ? "e.g. 15" : "0"}

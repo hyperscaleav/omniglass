@@ -1,7 +1,7 @@
 import { For, Index, Show, createContext, createMemo, createSignal, createUniqueId, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
-import { A } from "@solidjs/router";
+
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
@@ -66,6 +66,7 @@ import TierFilter from "../components/TierFilter";
 import type { Chip } from "../lib/predicate";
 import RulePreview, { pointBody } from "../components/RulePreview";
 import { fromCalcPreview } from "../lib/rule_preview";
+import { withBase } from "../lib/base";
 
 // Calc rules (Catalog > Actions > Calc rules, #999, #1018; epic #525): the
 // calc rule catalog, a sibling of Rules and Severity in the catalog's Actions
@@ -336,7 +337,7 @@ function StateRow(p: { o: CalcOwnerState }): JSX.Element {
   return (
     <li class="flex flex-col gap-1 px-3 py-2 text-sm" data-owner={p.o.owner}>
       <span class="flex items-baseline gap-2">
-        <A href={href()} class="truncate font-medium hover:underline">{p.o.owner}</A>
+        <a href={withBase(href())} class="truncate font-medium hover:underline">{p.o.owner}</a>
         <Show when={p.o.value !== undefined && p.o.value !== null}>
           <span class="font-data text-[12px]">{stateValue(p.o.value)}</span>
         </Show>
@@ -371,7 +372,7 @@ function StateRow(p: { o: CalcOwnerState }): JSX.Element {
               {(m, i) => (
                 <>
                   {i() > 0 ? ", " : ""}
-                  <A href={`/components/${m.component_id}`} class="hover:underline">{m.component}</A>
+                  <a href={withBase(`/components/${m.component_id}`)} class="hover:underline">{m.component}</a>
                 </>
               )}
             </For>
@@ -665,7 +666,6 @@ function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string
           aria-invalid={err("name") ? "true" : undefined}
           aria-describedby={err("name") ? `${id}-name` : undefined}
           class={["input input-bordered input-sm w-full font-data", { "input-error": !!err("name") }]}
-         
           placeholder={p.lane === "metric" ? "tcp-worst" : "in-use"}
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
@@ -810,7 +810,6 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
       aria-label={q.label}
       ref={bindSelectValue(() => q.value, () => keyOptions())}
       class={["select select-bordered w-full", { "select-error": !!q.invalid }]}
-     
       onChange={(e) => q.onChange(e.currentTarget.value)}
     >
       <option value="" disabled>Choose a property or metric…</option>
@@ -835,7 +834,6 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
       <FieldRow bind="name" info={CALC_HINTS.name}>
         <input
           class={["input input-bordered w-full font-data", { "input-error": !!nameErr() }]}
-         
           aria-required="true"
           value={d.name}
           placeholder="busy-flag"
@@ -884,7 +882,6 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
                     aria-invalid={inputErr(i) ? "true" : undefined}
                     aria-describedby={inputErr(i) ? errId : undefined}
                     class={["input input-bordered w-full font-data text-[13px]", { "input-error": !!inputErr(i) && !!x().key }]}
-                   
                     placeholder="t"
                     spellcheck={false}
                     autocomplete="off"

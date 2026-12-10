@@ -146,7 +146,6 @@ export default function BladeField(props: BladeFieldProps): JSX.Element {
             fallback={
               <input
                 class={["input input-bordered w-full", { "font-data": props.mono }]}
-               
                 placeholder={props.placeholder}
                 value={editText()}
                 onInput={(e) => props.onInput?.(e.currentTarget.value)}
@@ -155,7 +154,6 @@ export default function BladeField(props: BladeFieldProps): JSX.Element {
           >
             <textarea
               class={["textarea textarea-bordered w-full", { "font-data": props.mono }]}
-             
               rows={props.rows ?? 4}
               placeholder={props.placeholder}
               value={editText()}

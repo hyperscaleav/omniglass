@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { useNavigate, useSearchParams } from "@solidjs/router";
+import { useSearchParams } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import { useQueries, useQuery } from "@tanstack/solid-query";
 import Popover from "./ui/Popover";
 import ListShell from "./ListShell";

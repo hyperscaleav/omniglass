@@ -1,7 +1,8 @@
 import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A } from "@solidjs/router";
+
 import type { HealthMemberBody } from "../api/api.gen";
+import { withBase } from "../lib/base";
 
 // OutsideSlotNotice (#2459): the members of a system that fill no slot, said
 // plainly with what that means for health and the way to change it. A member
@@ -38,9 +39,9 @@ export default function OutsideSlotNotice(props: { members?: HealthMemberBody[];
         </span>
         <Show when={props.placeHref}>
           {(href) => (
-            <A href={href()} data-testid="place-in-slot" class="btn btn-quiet btn-xs ml-auto">
+            <a href={withBase(href())} data-testid="place-in-slot" class="btn btn-quiet btn-xs ml-auto">
               Place in a slot
-            </A>
+            </a>
           )}
         </Show>
       </div>

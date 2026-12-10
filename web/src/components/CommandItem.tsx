@@ -1,6 +1,6 @@
 import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A } from "@solidjs/router";
+
 import { useQuery } from "@tanstack/solid-query";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
@@ -27,6 +27,7 @@ import { componentInstances, componentInstancesKey } from "../lib/component_inst
 import { rowNoun } from "../lib/instance_groups";
 import { fmtClock, fmtTime, rel } from "../lib/format";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // CommandItem (#2929): a command as an item of an event list. Collapsed it is
 // one quiet line, never wrapped: when, what was asked, and its outcome with the
@@ -166,7 +167,7 @@ function Detail(props: { c: Command; asked: string; id: string; href?: string })
           </Show>
           <KVStacked label="Issued by" value={props.c.issuer || "a purged user"} />
           <Show when={props.href}>
-            {(href) => <A href={href()} class="link link-primary text-[12px]" aria-label="Link to this command">Link to this command</A>}
+            {(href) => <a href={withBase(href())} class="link link-primary text-[12px]" aria-label="Link to this command">Link to this command</a>}
           </Show>
         </Group>
         <Group label="How it settled">

@@ -41,7 +41,6 @@ export default function ColumnMenu(props: ColumnMenuProps) {
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => { const from = drag(); if (from !== null && from !== i()) props.onMove(from, i()); setDrag(null); }}
                   onDragEnd={() => setDrag(null)}
-                 
                 >
                   <div class="flex items-center gap-2 px-2 py-1.5">
                     <span class="cursor-grab text-faint"><GripVertical size={13} /></span>

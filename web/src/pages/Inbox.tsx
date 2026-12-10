@@ -1,6 +1,6 @@
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A, useNavigate } from "@solidjs/router";
+
 import { useQuery } from "@tanstack/solid-query";
 import Page from "../components/Page";
 import Button from "../components/Button";
@@ -10,6 +10,7 @@ import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { INBOX_PAGE, inboxEntryHref, inboxListKey, listInbox, useInboxMarks, type InboxEntry } from "../lib/inbox";
 import Tooltip from "../components/ui/Tooltip";
+import { useNavigate, withBase } from "../lib/base";
 
 // The console inbox (#1355, epic #1341): the notifications addressed to the
 // signed-in person on the inbox channel, newest first. Each entry says what
@@ -178,7 +179,6 @@ function InboxRow(props: { entry: InboxEntry; busy: boolean; disabled: boolean; 
   return (
     <li
       class={["flex items-start gap-3 px-4 py-3", { "bg-base-100/40": isUnread() }]}
-     
       data-testid="inbox-entry"
       data-unread={isUnread() ? "true" : "false"}
     >
@@ -198,7 +198,7 @@ function InboxRow(props: { entry: InboxEntry; busy: boolean; disabled: boolean; 
           <p class="line-clamp-2 whitespace-pre-line text-xs text-faint" data-testid="inbox-entry-text">{e().text}</p>
         </Show>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted" data-testid="inbox-entry-meta">
-          <Tooltip as={A} href={inboxEntryHref(e())} class="link link-hover font-data text-base-content/80" onClick={props.onFollow} content="Open the component's activity, where this alarm sits">
+          <Tooltip as="a" href={withBase(inboxEntryHref(e()))} class="link link-hover font-data text-base-content/80" onClick={props.onFollow} content="Open the component's activity, where this alarm sits">
             {e().component}
           </Tooltip>
           <span class={TRANSITION_PILL[e().transition] ?? "badge badge-sm badge-ghost"}>{e().transition}</span>

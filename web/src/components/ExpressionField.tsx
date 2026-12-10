@@ -169,7 +169,6 @@ export default function ExpressionField(p: {
   const host = (
     <div
       class={["textarea textarea-bordered min-h-0 w-full px-2 py-1.5 font-data text-sm leading-snug", { "textarea-error": refused() }]}
-     
     />
   ) as HTMLDivElement;
   // A FieldRow's <label for> points at the host, which is not labelable:

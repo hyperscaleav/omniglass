@@ -1,7 +1,7 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import AlarmInstance from "../components/AlarmInstance";
 import Page from "../components/Page";
-import { A, useSearchParams } from "@solidjs/router";
+import { useSearchParams } from "@solidjs/router";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import AlarmDuration from "../components/AlarmDuration";
 import { keepPreviousData, useQuery } from "@tanstack/solid-query";
@@ -23,6 +23,7 @@ import { useSeverity } from "../lib/severity";
 import type { Chip } from "../lib/predicate";
 import Tooltip from "../components/ui/Tooltip";
 import { groupByRoot, rootWords } from "../lib/consequence";
+import { withBase } from "../lib/base";
 
 // Alarms (#2333): the fleet's alarm queue, the page an operator triages from.
 // Every active alarm the caller may read, worst severity first and newest first
@@ -136,12 +137,12 @@ export default function Alarms() {
           <span class="flex flex-wrap items-baseline gap-1.5">
             <Show
               when={isSystemAlarm(a)}
-              fallback={<A href={`/components/${a.component_id}`} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.component}</A>}
+              fallback={<a href={withBase(`/components/${a.component_id}`)} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.component}</a>}
             >
               <span data-testid="alarm-system-owner" class="flex items-baseline gap-1.5">
                 <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-xs" content="This alarm is the system's own: a rule evaluated its slots together">system</Tooltip>
                 <Show when={a.system_id} fallback={<span class="font-data text-sm">{a.system}</span>}>
-                  {(sid) => <A href={`/systems/${sid()}`} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.system}</A>}
+                  {(sid) => <a href={withBase(`/systems/${sid()}`)} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.system}</a>}
                 </Show>
               </span>
             </Show>
@@ -167,7 +168,7 @@ export default function Alarms() {
               <Show when={a.root_alarm} fallback="an upstream outage">
                 {(r) => (
                   <Show when={r().component_id} fallback={<span>{r().message || "the system's alarm"}</span>}>
-                    <A href={`/components/${r().component_id}`} class="font-data hover:underline" onClick={(e) => e.stopPropagation()}>{r().component}</A>
+                    <a href={withBase(`/components/${r().component_id}`)} class="font-data hover:underline" onClick={(e) => e.stopPropagation()}>{r().component}</a>
                   </Show>
                 )}
               </Show>
@@ -180,7 +181,7 @@ export default function Alarms() {
             <Tooltip as="span" class="min-w-0 truncate" content={a.instance ? `${a.message} on ${a.instance}` : a.message}>{a.message}<AlarmInstance instance={a.instance} /></Tooltip>
             <Show when={a.raised_by_rule}>
               {(rule) => (
-                <Tooltip as={A} href={ruleHrefOf(a, rule())} class="min-w-0 shrink-[4] truncate font-data text-[11px] text-faint hover:text-base-content hover:underline" content={ruleTip(a)} onClick={(e) => e.stopPropagation()}>{rule()}</Tooltip>
+                <Tooltip as="a" href={withBase(ruleHrefOf(a, rule()))} class="min-w-0 shrink-[4] truncate font-data text-[11px] text-faint hover:text-base-content hover:underline" content={ruleTip(a)} onClick={(e) => e.stopPropagation()}>{rule()}</Tooltip>
               )}
             </Show>
           </span>
@@ -195,7 +196,7 @@ export default function Alarms() {
               <>
                 <Show when={i() > 0}>, </Show>
                 <Show when={systemOf(a).ids[i()]} fallback={name}>
-                  {(id) => <A href={`/systems/${id()}`} class="hover:underline" onClick={(e) => e.stopPropagation()}>{name}</A>}
+                  {(id) => <a href={withBase(`/systems/${id()}`)} class="hover:underline" onClick={(e) => e.stopPropagation()}>{name}</a>}
                 </Show>
               </>
             )}
@@ -209,7 +210,7 @@ export default function Alarms() {
           when={a.location_id}
           fallback={<Tooltip as="span" tabIndex={0} class="font-data text-xs text-base-content/70" content={a.location_path}>{a.location}</Tooltip>}
         >
-          {(id) => <Tooltip as={A} href={`/locations/${id()}`} class="font-data text-xs text-base-content/70 hover:underline" content={a.location_path} onClick={(e: MouseEvent) => e.stopPropagation()}>{a.location}</Tooltip>}
+          {(id) => <Tooltip as="a" href={withBase(`/locations/${id()}`)} class="font-data text-xs text-base-content/70 hover:underline" content={a.location_path} onClick={(e: MouseEvent) => e.stopPropagation()}>{a.location}</Tooltip>}
         </Show>
       ),
     },
@@ -303,14 +304,14 @@ export default function Alarms() {
                     when={isSystemAlarm(a)}
                     fallback={<KVStacked label="Systems" value={<span class="font-data text-xs">{(a.systems ?? []).join(", ") || "none"}</span>} />}
                   >
-                    <KVStacked label="System" value={<Show when={a.system_id} fallback={<span class="font-data text-xs">{a.system}</span>}>{(sid) => <A href={`/systems/${sid()}`} class="link font-data text-xs">{a.system}</A>}</Show>} />
+                    <KVStacked label="System" value={<Show when={a.system_id} fallback={<span class="font-data text-xs">{a.system}</span>}>{(sid) => <a href={withBase(`/systems/${sid()}`)} class="link font-data text-xs">{a.system}</a>}</Show>} />
                     <KVStacked label="Slots" value={<span class="font-data text-xs">{slotWords(a.slots) || "none named"}</span>} />
                   </Show>
                   <Show when={a.raised_by_rule}>
                     {(rule) => (
                       <KVStacked
                         label={a.raised_by_rule_kind === "system_event_rule" ? "Raised by system rule" : "Raised by rule"}
-                        value={<A href={ruleHrefOf(a, rule())} class="link font-data text-xs">{rule()}</A>}
+                        value={<a href={withBase(ruleHrefOf(a, rule()))} class="link font-data text-xs">{rule()}</a>}
                       />
                     )}
                   </Show>

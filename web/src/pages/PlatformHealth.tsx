@@ -1,6 +1,6 @@
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A, useNavigate, useSearchParams } from "@solidjs/router";
+import { useSearchParams } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import Eyebrow from "../components/Eyebrow";
 import TimeseriesChart from "../components/TimeseriesChart";
@@ -54,6 +54,7 @@ import {
   type PlatformView,
 } from "../lib/platformhealth";
 import Tooltip from "../components/ui/Tooltip";
+import { useNavigate, withBase } from "../lib/base";
 
 // Platform health (#1644): whether Omniglass itself is well. Every figure here
 // is a sample on a platform component the fleet already has (each outpost and each
@@ -103,17 +104,16 @@ export default function PlatformHealth() {
     <Page
       title={PLATFORM_HEALTH_NAME}
       actions={
-        <A href="/platform/capacity" class="btn btn-quiet btn-sm gap-1.5">
+        <a href={withBase("/platform/capacity")} class="btn btn-quiet btn-sm gap-1.5">
           Capacity
           <ArrowUpRight size={14} />
-        </A>
+        </a>
       }
     >
       <Show when={view.error}>
         <div
           role="alert"
           class={["alert alert-soft text-sm", { "alert-warning": (view.error as { status?: number }).status === 403, "alert-error": (view.error as { status?: number }).status !== 403 }]}
-         
         >
           {platformRefusal(view.error)}
         </div>
@@ -154,12 +154,12 @@ function Header(props: { view: PlatformView }) {
       <Fact label="Platform" sub={props.view.system ? "the platform system's health" : "needs a fleet-wide system read"}>
         <Show when={props.view.system} fallback={<span class="text-faint">-</span>}>
           {(s) => (
-            <A href={`/systems/${s().id}`} class="inline-flex items-center gap-1 hover:underline">
+            <a href={withBase(`/systems/${s().id}`)} class="inline-flex items-center gap-1 hover:underline">
               <span data-testid="platform-health">
                 <HealthBadge health={s().health} size="md" />
               </span>
               <ArrowUpRight size={14} />
-            </A>
+            </a>
           )}
         </Show>
       </Fact>
@@ -267,13 +267,13 @@ function OutpostCards(props: { view: PlatformView }) {
             <li class={["rounded-box border border-base-300 bg-base-200 p-3", { [ROW_TONE[rowHealth() ?? ""] ?? ""]: !!ROW_TONE[rowHealth() ?? ""] }]} data-testid={`platform-outpost-card-${n().name}`}>
               <div class="flex flex-wrap items-center gap-2">
                 <Show when={n().component} fallback={<span class="font-medium">{entityLabel(n())}</span>}>
-                  <A href={`/components/${n().component}`} class="font-medium hover:underline">{entityLabel(n())}</A>
+                  <a href={withBase(`/components/${n().component}`)} class="font-medium hover:underline">{entityLabel(n())}</a>
                 </Show>
                 <span class={`badge badge-sm ${PILL[pill()]}`}>{outpostStatusLabel(pill())}</span>
                 <Show when={rowHealth()}>{(h) => <HealthBadge health={h()} size="xs" />}</Show>
-                <A href={`/outposts?n=${encodeURIComponent(n().name)}`} class="btn btn-quiet btn-xs btn-square ml-auto" aria-label={`Open ${n().name} in Outposts`}>
+                <a href={withBase(`/outposts?n=${encodeURIComponent(n().name)}`)} class="btn btn-quiet btn-xs btn-square ml-auto" aria-label={`Open ${n().name} in Outposts`}>
                   <ArrowUpRight size={14} />
-                </A>
+                </a>
               </div>
               <dl class="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3">
                 <KeyedFor each={platformColumns(props.view)} by={(c) => c.key}>
@@ -313,13 +313,12 @@ function OutpostRow(props: { outpost: PlatformOutpost; view: PlatformView }) {
       data-testid={`platform-outpost-${props.outpost.name}`}
       data-health={rowHealth() ?? undefined}
       class={[ROW_TONE[rowHealth() ?? ""] ?? "", { "cursor-pointer hover:bg-base-200": !!props.outpost.component }]}
-     
       onClick={open}
     >
       <td class="max-w-36">
         <div class="flex flex-col">
           <Show when={props.outpost.component} fallback={<span class="font-medium">{title()}</span>}>
-            <A href={`/components/${props.outpost.component}`} class="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{title()}</A>
+            <a href={withBase(`/components/${props.outpost.component}`)} class="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{title()}</a>
           </Show>
           <Show when={props.outpost.label && props.outpost.label !== props.outpost.name}>
             <span class="text-xs text-faint">{props.outpost.name}</span>
@@ -344,13 +343,12 @@ function OutpostRow(props: { outpost: PlatformOutpost; view: PlatformView }) {
         <td
           class={["tnum whitespace-nowrap text-right", { "text-faint": props.outpost.loss === undefined, "font-semibold text-error": lossTinted(props.outpost.loss) }]}
           data-figure="loss"
-         
         >
           {outpostLossText(props.outpost)}
         </td>
       </Show>
       <td class="text-right">
-        <Tooltip as={A} href={drawerHref("outpost", props.outpost.name)} class="btn btn-quiet btn-xs btn-square" aria-label={`Open ${props.outpost.name} in Outposts`} content="Open this outpost's blade on the Outposts page" onClick={(e) => e.stopPropagation()}>
+        <Tooltip as="a" href={withBase(drawerHref("outpost", props.outpost.name))} class="btn btn-quiet btn-xs btn-square" aria-label={`Open ${props.outpost.name} in Outposts`} content="Open this outpost's blade on the Outposts page" onClick={(e) => e.stopPropagation()}>
           <ArrowUpRight size={14} />
         </Tooltip>
       </td>
@@ -378,9 +376,9 @@ function ServerPanels(props: { server: PlatformServer; view: PlatformView; open:
         onOpenChange={props.onOpenChange}
       >
         <div class="mb-3 text-xs">
-          <A href={`/components/${props.server.component}?tab=telemetry`} class="inline-flex items-center gap-1 hover:underline">
+          <a href={withBase(`/components/${props.server.component}?tab=telemetry`)} class="inline-flex items-center gap-1 hover:underline">
             Open {props.server.name}'s component <ArrowUpRight size={12} />
-          </A>
+          </a>
         </div>
         <div class="grid gap-4 xl:grid-cols-2">
           <KeyedFor each={props.server.groups} by={(p) => p.name}>
@@ -405,7 +403,6 @@ function Panel(props: { panel: PlatformPanel; server: PlatformServer; view: Plat
   return (
     <section
       class={["card border bg-base-200", { "border-warning/60": alarms().length > 0, "border-base-300": alarms().length === 0 }]}
-     
       data-testid={`server-panel-${props.panel.name}`}
       data-panel={props.panel.name}
       data-flagged={alarms().length > 0 ? "true" : "false"}
@@ -532,7 +529,6 @@ function Row(props: { row: PanelRow; server: PlatformServer; view: PlatformView;
       <tr class={{ "cursor-pointer hover:bg-base-content/5 has-[:focus-visible]:bg-base-content/5 has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-primary": reported() }}
         data-testid={`panel-row-${props.row.key}`}
         data-instance={props.row.instance}
-       
         onClick={() => reported() && setExpanded(!expanded())}
       >
         <td class={{ "pl-5": !!props.indent }}>

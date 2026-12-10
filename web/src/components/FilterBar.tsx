@@ -263,7 +263,6 @@ export default function FilterBar<T>(props: {
                       role="option"
                       aria-selected={sel() === i()}
                       class={["flex w-full items-center justify-between gap-3 rounded-field px-2 py-1.5 text-left text-sm", { "bg-primary/15": sel() === i() }]}
-                     
                       onMouseDown={(e) => {
                         e.preventDefault();
                         accept(i());

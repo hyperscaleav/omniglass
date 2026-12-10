@@ -84,7 +84,6 @@ export function IdentityCell(props: { entity: Labelled; weight?: number }) {
       <span class="flex min-w-0 items-baseline">
         <span
           class={["truncate", { "font-data text-[13px]": isIdentifier() }]}
-         
           style={{ "font-weight": props.weight ?? 500 }}
         >
           <Show when={isIdentifier() && namespace()} fallback={label()}>

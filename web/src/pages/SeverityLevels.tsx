@@ -348,7 +348,6 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
       <FieldRow bind="name" info={SEVERITY_HINTS.name}>
         <input
           class={["input input-bordered w-full font-data", { "input-error": !!shown("name") }]}
-         
           aria-required="true"
           value={d.name}
           placeholder="major"
@@ -360,7 +359,6 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
         <select
           ref={bindSelectValue(() => d.color, () => true)}
           class={["select select-bordered w-full", { "select-error": !!shown("color") }]}
-         
           aria-required="true"
           onChange={(e) => { setD("color", e.currentTarget.value as LevelDraft["color"]); touch("color"); }}
         >
@@ -378,7 +376,6 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
       <FieldRow label="Rank" info={SEVERITY_HINTS.rank}>
         <input
           class={["input input-bordered w-full font-data", { "input-error": !!shown("rank") }]}
-         
           aria-required="true"
           inputmode="numeric"
           placeholder="35"

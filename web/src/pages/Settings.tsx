@@ -285,7 +285,6 @@ function SettingRow(props: {
                 type="text"
                 aria-label={props.settingKey}
                 class={["input input-bordered input-sm join-item min-w-0 grow font-data", { "input-error": !!fieldErr() }]}
-               
                 value={draft()}
                 onInput={(e) => setDraft(e.currentTarget.value)}
               />
@@ -294,7 +293,6 @@ function SettingRow(props: {
             <select
               aria-label={props.settingKey}
               class={["select select-bordered select-sm join-item min-w-0 grow", { "select-error": !!fieldErr() }]}
-             
               value={draft()}
               onChange={(e) => setDraft(e.currentTarget.value)}
             >

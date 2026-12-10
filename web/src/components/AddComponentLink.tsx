@@ -1,6 +1,6 @@
 import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useNavigate } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import Button from "./Button";
 import { Plus } from "./icons";
 import { can, useMe } from "../lib/auth";

@@ -1,6 +1,6 @@
 import { Show, createContext, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useNavigate } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import { useQuery } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";

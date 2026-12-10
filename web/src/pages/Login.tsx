@@ -1,5 +1,6 @@
 import { Show, createSignal, createResource } from "solid-js";
-import { useNavigate, useSearchParams } from "@solidjs/router";
+import { useSearchParams } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import { useGuestLogin, useLogin, useTokenLogin } from "../lib/auth";
 import { resolveNext } from "../lib/next";
 import { ssoErrorMessage } from "../lib/ssoErrors";

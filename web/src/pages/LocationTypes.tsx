@@ -484,7 +484,6 @@ function NameRuleEditor(p: {
         <div class="flex flex-col gap-2 pl-6">
           <input
             class={["input input-bordered input-sm w-full font-data", { "input-error": !!p.stemError }]}
-           
             aria-label="Name stem"
             placeholder="wing"
             value={p.stem}

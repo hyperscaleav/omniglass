@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useNavigate } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import Button from "./Button";
 import Drawer from "./Drawer";
 import DrawerPlot, { type PlotLane, type PlotLine } from "./DrawerPlot";
@@ -392,7 +392,6 @@ function InstanceRow(p: {
       data-testid={`drawer-instance-${p.item.instance}`}
       data-dim={p.hl && p.hl !== p.item.instance ? "true" : "false"}
       class={["transition-opacity", { "bg-base-200/60": p.hl === p.item.instance, "opacity-40": !!p.hl && p.hl !== p.item.instance }]}
-     
       onMouseEnter={() => p.onHighlight(p.item.instance)}
       onMouseLeave={() => p.onHighlight(undefined)}
       onFocusIn={() => p.onHighlight(p.item.instance)}

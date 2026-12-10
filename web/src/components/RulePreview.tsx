@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A } from "@solidjs/router";
+
 import { useQuery } from "@tanstack/solid-query";
 import Eyebrow from "./Eyebrow";
 import FieldRow from "./FieldRow";
@@ -16,6 +16,7 @@ import { STANDARDS_KEY, listStandards } from "../lib/standards";
 import { SYSTEMS_KEY, listSystems } from "../lib/systems";
 import { componentOptions } from "../lib/rule_form";
 import type { PreviewAnswer, PreviewTone } from "../lib/rule_preview";
+import { withBase } from "../lib/base";
 
 // RulePreview is the one preview every rule kind takes (#3329), on its blade
 // and in its form alike: a point picked (a product or component for a
@@ -148,7 +149,7 @@ export function PreviewAnswerView(p: { answer: PreviewAnswer }): JSX.Element {
                     a hover away); where it sits and whether it is bound go beneath. */}
                 <span class="flex min-w-0 items-center gap-2">
                   <Tooltip as="span" class="min-w-0 truncate" content={o.owner}>
-                    <A href={o.href} class="link link-hover font-medium">{o.owner}</A>
+                    <a href={withBase(o.href)} class="link link-hover font-medium">{o.owner}</a>
                   </Tooltip>
                   <Show when={o.outcome}>
                     <span data-testid="preview-outcome" class={`badge badge-sm ml-auto flex-none whitespace-nowrap ${TONE[o.tone]}`}>{o.outcome}</span>

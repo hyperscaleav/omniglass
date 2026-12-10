@@ -1,5 +1,5 @@
 import { For, Show, createMemo, createResource } from "solid-js";
-import { A, useLocation, useNavigate } from "@solidjs/router";
+import { useLinkState, useLocation } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import { navItems, filterNav, filterWhen, navAllow, type NavItem } from "../lib/nav";
 import { SIMULATION_KEY, getSimulation, sidebarPollMs, simulatorConnected } from "../lib/simulation";
@@ -10,10 +10,12 @@ import { PanelLeft, LogOut } from "./icons";
 import { BrandMark, Wordmark } from "./Brand";
 import Button from "./Button";
 import Tooltip from "./ui/Tooltip";
+import { useNavigate, withBase } from "../lib/base";
 
 // The navigation rail: a daisyUI `menu` with collapsible clusters, the brand
 // lockup, a collapse toggle, and an identity footer. Routing and active state go
-// through the Solid router (`<A>` with activeClass), styled by daisyUI.
+// through the Solid router (plain `<a>`, active from useLinkState), styled by
+// daisyUI.
 const BASE = "/web";
 
 export default function Sidebar(props: { collapsed: boolean; onToggle: () => void; drawer?: boolean }) {
@@ -68,7 +70,6 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
   return (
     <aside
       class={["flex flex-none flex-col border-r border-base-300 bg-base-200 transition-[width] duration-200", { "w-16": props.collapsed, "w-60": !props.collapsed, "h-full max-w-[85vw]": props.drawer }]}
-     
     >
       {/* The brand mark stays in this h-14 row in both states (vertically centered,
           horizontally centered when collapsed to match the nav icons): collapsing
@@ -98,8 +99,8 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
 
       <div class="border-t border-base-300 p-3">
         <div class={["flex items-center gap-2.5", { "justify-center": props.collapsed }]}>
-          <Tooltip as={A}
-            href="/profile"
+          <Tooltip as="a"
+            href={withBase("/profile")}
             class="flex min-w-0 items-center gap-2.5 rounded-field hover:bg-base-300"
             classList={{ "flex-1 p-1 -m-1": !props.collapsed }}
             data-testid="user-chip"
@@ -148,22 +149,20 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
 }
 
 function Leaf(props: { item: NavItem; collapsed: boolean }) {
+  const link = useLinkState(() => withBase(props.item.path!), { end: props.item.path === "/" });
   const Icon = props.item.icon;
   return (
     <li>
-      <A
-        href={props.item.path!}
-        end={props.item.path === "/"}
-        activeClass="menu-active"
-        class="gap-3"
-        classList={{ "tooltip tooltip-right justify-center": props.collapsed }}
+      <a
+        href={withBase(props.item.path!)}
+        class={["gap-3", { "menu-active": link.active(), "tooltip tooltip-right justify-center": props.collapsed }]}
         data-tip={props.collapsed ? props.item.label : undefined}
       >
         <Icon size={17} />
         <Show when={!props.collapsed}>
           <span class="flex-1 truncate">{props.item.label}</span>
         </Show>
-      </A>
+      </a>
     </li>
   );
 }
@@ -178,9 +177,9 @@ function Group(props: { item: NavItem; rel: string; collapsed: boolean }) {
       when={!props.collapsed}
       fallback={
         <li>
-          <A href={children()[0].path} class="tooltip tooltip-right justify-center" classList={{ "menu-active": childActive() }} data-tip={props.item.label}>
+          <a href={withBase(children()[0].path)} class={["tooltip tooltip-right justify-center", { "menu-active": childActive() }]} data-tip={props.item.label}>
             <Icon size={17} />
-          </A>
+          </a>
         </li>
       }
     >
@@ -192,7 +191,9 @@ function Group(props: { item: NavItem; rel: string; collapsed: boolean }) {
               and pad so child labels land on the parent-label rail at 49px. */}
           <ul class="ms-5 ps-2.25">
             <For each={children()}>
-              {(c, i) => (
+              {(c, i) => {
+                const link = useLinkState(() => withBase(c.path));
+                return (
                 <>
                   {/* A non-folding section header (daisyUI menu-title) opens each
                       run of children sharing a section. Children arrive already
@@ -202,12 +203,13 @@ function Group(props: { item: NavItem; rel: string; collapsed: boolean }) {
                     <li class="menu-title px-2 pb-0.5 pt-2 text-[10.5px] uppercase tracking-wider">{c.section}</li>
                   </Show>
                   <li>
-                    <A href={c.path} activeClass="menu-active">
+                    <a href={withBase(c.path)} class={{ "menu-active": link.active() }}>
                       <span class="flex-1 truncate">{c.label}</span>
-                    </A>
+                    </a>
                   </li>
                 </>
-              )}
+                );
+              }}
             </For>
           </ul>
         </details>

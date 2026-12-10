@@ -1,7 +1,8 @@
-import { A } from "@solidjs/router";
+
 import { For, Show } from "solid-js";
 import { crumbLayout, type Crumb } from "../lib/breadcrumb";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // The breadcrumb primitive (#633), filling Page.tsx's breadcrumb slot: a
 // trail whose last two crumbs never shrink while every earlier one may
@@ -30,7 +31,7 @@ export default function Breadcrumb(props: { crumbs: Crumb[] }) {
               }
             >
               {(href) => (
-                <Tooltip as={A} href={href()} class="truncate hover:text-base-content" style={styles()[i()]} content={crumb.title ?? crumb.label}>
+                <Tooltip as="a" href={withBase(href())} class="truncate hover:text-base-content" style={styles()[i()]} content={crumb.title ?? crumb.label}>
                   {crumb.label}
                 </Tooltip>
               )}

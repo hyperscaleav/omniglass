@@ -173,7 +173,6 @@ export default function CreateIdentity(props: CreateIdentityProps): JSX.Element 
           <input
             ref={(el) => props.nameRef?.(el)}
             class={["input input-bordered join-item w-full min-w-0 font-data", { "input-locked": nameState() === "generated", "input-error": !!props.nameError?.() }]}
-           
             aria-invalid={!!props.nameError?.()}
             value={nameState() === "generated" ? nameText() : props.namePen.value()}
             readOnly={nameState() === "generated"}
@@ -204,7 +203,6 @@ export default function CreateIdentity(props: CreateIdentityProps): JSX.Element 
               "input-locked": displayState() === "generated",
               "italic text-muted": displayState() === "generated" && !labelAvailable(),
             }]}
-           
             value={displayState() === "generated" ? labelText() || nameText() : props.displayPen.value()}
             readOnly={displayState() === "generated"}
             placeholder={props.displayPlaceholder}

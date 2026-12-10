@@ -232,7 +232,6 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
                   // rows pass beneath them cleanly).
                   "min-h-0 flex-1 overflow-y-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-base-200": cfg.fill,
                 }]}
-               
               >
                 <FlatTable
                   columns={cfg.columns}

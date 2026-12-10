@@ -14,7 +14,6 @@ export default function PanelFooter(props: { dimmed?: boolean; notice?: JSX.Elem
   return (
     <footer
       class={["flex flex-none flex-col gap-2 border-t border-base-300 bg-base-100 px-5 py-3", { "pointer-events-none opacity-55": !!props.dimmed }]}
-     
     >
       {props.notice}
       <div class="flex items-center gap-2">{props.children}</div>

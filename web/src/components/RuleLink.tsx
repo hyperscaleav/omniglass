@@ -1,11 +1,12 @@
 import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A } from "@solidjs/router";
+
 import { calcRuleHref } from "../lib/calc_rules";
 import { drawerHref } from "../lib/drawer_address";
 import InfoTip from "./InfoTip";
 import { writerLabel } from "../lib/catalog_usage";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // ruleHref is where a rule opens: the Rules page, its blade open (#951). The
 // ref is the rule's name or its uuid; the Rules page resolves either.
@@ -30,7 +31,7 @@ export default function RuleLink(props: { name: string; id?: string }): JSX.Elem
           </Tooltip>
         }
       >
-        <A href={ruleHref(props.id!)} class="font-data text-base-content/70 hover:underline">{props.name}</A>
+        <a href={withBase(ruleHref(props.id!))} class="font-data text-base-content/70 hover:underline">{props.name}</a>
       </Show>
     </span>
   );
@@ -44,7 +45,7 @@ export function CalcRuleLink(props: { name: string; id: string }): JSX.Element {
   return (
     <span class="shrink-0 text-[11px] text-faint">
       by calc rule{" "}
-      <A href={calcRuleHref(props.id)} class="font-data text-base-content/70 hover:underline">{props.name}</A>
+      <a href={withBase(calcRuleHref(props.id))} class="font-data text-base-content/70 hover:underline">{props.name}</a>
     </span>
   );
 }
@@ -59,7 +60,7 @@ export function CalcWriterLine(props: { writer: CalcWriter }): JSX.Element {
     <span class="inline-flex items-center gap-1.5 text-sm" data-testid="written-by">
       <span>
         Written by calc rule{" "}
-        <A href={calcRuleHref(props.writer.rule_id)} class="font-data hover:underline">{props.writer.rule}</A>
+        <a href={withBase(calcRuleHref(props.writer.rule_id))} class="font-data hover:underline">{props.writer.rule}</a>
       </span>
       <InfoTip
         label="written by a calc rule"
@@ -74,7 +75,7 @@ export function CalcWriterCell(props: { writer?: CalcWriter | null }): JSX.Eleme
   return (
     <Show when={props.writer}>
       {(w) => (
-        <Tooltip as={A} href={calcRuleHref(w().rule_id)} class="truncate font-data text-[12px] hover:underline" content={`Written by calc rule ${w().rule}`}>
+        <Tooltip as="a" href={withBase(calcRuleHref(w().rule_id))} class="truncate font-data text-[12px] hover:underline" content={`Written by calc rule ${w().rule}`}>
           {w().rule}
         </Tooltip>
       )}

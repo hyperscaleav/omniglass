@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A } from "@solidjs/router";
+
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
@@ -39,6 +39,7 @@ import {
   type RuleBinding,
   type RuleKind,
 } from "../lib/rule_bindings";
+import { withBase } from "../lib/base";
 
 // RuleBindings is a rule's bindings (#3257): where it applies. A component
 // rule binds to products (every component built from one) and components, an
@@ -113,7 +114,7 @@ export function PointRef(p: { point: PointKind; id?: string; name: string }): JS
       {(r) => (
         <Show
           when={p.point !== "transport" && ENTITIES[p.point as EntityKind].broad}
-          fallback={<A href={`/${p.point}s/${r().id}`} class="text-primary underline-offset-2 hover:underline">{r().label}</A>}
+          fallback={<a href={withBase(`/${p.point}s/${r().id}`)} class="text-primary underline-offset-2 hover:underline">{r().label}</a>}
         >
           <EntityLink kind={p.point as "product" | "standard"} entity={{ name: r().address, label: r().label }} />
         </Show>

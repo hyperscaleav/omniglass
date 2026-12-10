@@ -1,6 +1,6 @@
 import { Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useNavigate } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import { useQuery } from "@tanstack/solid-query";
 import Eyebrow from "./Eyebrow";
 import Button from "./Button";

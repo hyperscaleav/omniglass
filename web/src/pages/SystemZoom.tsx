@@ -1,5 +1,6 @@
 import { Show, createEffect, createMemo } from "solid-js";
-import { useLocation, useNavigate, useParams } from "@solidjs/router";
+import { useLocation, useParams } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import { useQuery } from "@tanstack/solid-query";
 import Page from "../components/Page";
 import DetailGate from "../components/DetailGate";

@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal, createUniqueId } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A } from "@solidjs/router";
+
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import ConfirmDialog from "./ui/ConfirmDialog";
@@ -41,6 +41,7 @@ import {
   type SignalRole,
 } from "../lib/dependencies";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // DependenciesPanel is a component's dependency edges (#2428, #1648), both
 // ways: UPSTREAM is what this component needs (power from an outlet, a host,
@@ -228,7 +229,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
 
   const UpstreamRow = (p: { d: Dependency }) => (
     <li data-testid={`dep-up-${edgeKey(p.d)}`} class="flex items-center gap-2 px-3 py-1.5">
-      <A href={`/components/${p.d.upstream_id}`} class="min-w-0 flex-1 truncate hover:underline">{labelOf(p.d.upstream_id, p.d.upstream)}</A>
+      <a href={withBase(`/components/${p.d.upstream_id}`)} class="min-w-0 flex-1 truncate hover:underline">{labelOf(p.d.upstream_id, p.d.upstream)}</a>
       <KindBadge kind={p.d.kind} outlet={p.d.outlet} port={p.d.port} role={p.d.role} />
       <PortDown d={p.d} upstream={labelOf(p.d.upstream_id, p.d.upstream)} />
       <PortUnknown d={p.d} upstream={labelOf(p.d.upstream_id, p.d.upstream)} />
@@ -244,7 +245,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
 
   const DownstreamRow = (p: { dep: Dependent }) => (
     <li data-testid={`dep-down-${p.dep.id}`} class="flex items-center gap-2 px-3 py-1.5">
-      <A href={`/components/${p.dep.id}`} class="min-w-0 flex-1 truncate hover:underline">{labelOf(p.dep.id, p.dep.name)}</A>
+      <a href={withBase(`/components/${p.dep.id}`)} class="min-w-0 flex-1 truncate hover:underline">{labelOf(p.dep.id, p.dep.name)}</a>
       <For each={p.dep.edges}>{(e) => <><KindBadge kind={e.kind} outlet={e.outlet} port={e.port} role={e.role} /><PortDown d={e} upstream="This component" /><PortUnknown d={e} upstream="This component" /></>}</For>
       <HealthBadge health={healthOf(p.dep.id)} size="sm" />
     </li>
@@ -344,7 +345,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
             </Show>
             <Show when={further().length > 0}>
               <p data-testid="dep-held-through" class="text-xs text-base-content/70">
-                Held through <For each={further()}>{(h, i) => <>{i() > 0 ? ", " : ""}<Show when={h.id} fallback={<>a component you cannot open</>}><A href={`/components/${h.id}`} class="underline">{labelOf(h.id, h.name)}</A></Show></>}</For>, further up the chain.
+                Held through <For each={further()}>{(h, i) => <>{i() > 0 ? ", " : ""}<Show when={h.id} fallback={<>a component you cannot open</>}><a href={withBase(`/components/${h.id}`)} class="underline">{labelOf(h.id, h.name)}</a></Show></>}</For>, further up the chain.
               </p>
             </Show>
           </div>
@@ -379,9 +380,9 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
                     <li data-testid={`dep-proposal-${p.id}`} class="flex flex-col gap-1 px-3 py-2">
                       <div class="flex flex-wrap items-center gap-2">
                         <span class="min-w-0 flex-1 truncate">
-                          <A href={`/components/${p.component_id}`} class="hover:underline">{who()}</A>
+                          <a href={withBase(`/components/${p.component_id}`)} class="hover:underline">{who()}</a>
                           <span class="text-muted"> depends on </span>
-                          <A href={`/components/${p.upstream_id}`} class="hover:underline">{on()}</A>
+                          <a href={withBase(`/components/${p.upstream_id}`)} class="hover:underline">{on()}</a>
                         </span>
                         <KindBadge kind={p.kind} outlet={p.outlet} port={p.port} />
                         <Show when={canDecide()}>

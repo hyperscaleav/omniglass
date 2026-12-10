@@ -116,7 +116,6 @@ export default function LabelPenField(props: {
           // not read as one. Same treatment the create form gives the same fact.
           "italic text-muted": state() === "generated" && platform() && !available(),
         }]}
-       
         value={state() === "generated" ? (available() ? rendered() : entityLabel(props.entity())) : props.pen.value()}
         readOnly={state() === "generated"}
         placeholder={props.placeholder}

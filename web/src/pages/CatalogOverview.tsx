@@ -1,11 +1,12 @@
 import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A } from "@solidjs/router";
+
 import { useQuery } from "@tanstack/solid-query";
 import Page from "../components/Page";
 import { useMe, can } from "../lib/auth";
 import { entryCount, entryHref, visibleGroups, type CatalogEntry, type CatalogGroup } from "../lib/catalog";
 import Tooltip from "../components/ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // The Catalog overview (/catalog): the landing the shell's Overview entry
 // opens, inside the shell's pane. One card per catalog group, DERIVED from the
@@ -78,9 +79,9 @@ function EntryRow(props: { entry: CatalogEntry; catalogName: string }) {
         </div>
       }
     >
-      <A href={entryHref(props.entry)} class={`${rowClass} hover:bg-base-300`} data-entry={props.entry.label}>
+      <a href={withBase(entryHref(props.entry))} class={`${rowClass} hover:bg-base-300`} data-entry={props.entry.label}>
         {inner()}
-      </A>
+      </a>
     </Show>
   );
 }

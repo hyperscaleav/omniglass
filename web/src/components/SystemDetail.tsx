@@ -1,7 +1,7 @@
 import Tooltip from "./ui/Tooltip";
 import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
 import AlarmInstance from "./AlarmInstance";
-import { A, useNavigate } from "@solidjs/router";
+
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
@@ -64,6 +64,7 @@ import { deleteSystem } from "../lib/systems";
 import { LOCATIONS_KEY, deleteLocation, listLocations } from "../lib/locations";
 
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
+import { useNavigate, withBase } from "../lib/base";
 
 // The system's detail view (#636, reoriented in #872). Systems are the unit
 // Omniglass monitors; locations are folders and metadata; components are the
@@ -469,7 +470,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                         {(a) => (
                           <div
                             class={["flex flex-col gap-1.5", { "ml-3 border-l-2 border-base-300 pl-2.5": a.nested }]}
-                           
                             data-testid={a.owner === "system" ? "why-system-alarm" : undefined}
                             data-alarm={a.id}
                             data-nested={a.nested ? "true" : undefined}
@@ -493,7 +493,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                                 {/* The rule's label only where it adds to the message:
                                     a shipped rule's label is often its message. */}
                                 <Show when={a.rule && ruleWords(a.rule).trim().toLowerCase() !== a.message.trim().toLowerCase()}>
-                                  <A data-testid="why-rule" href={ruleHref(a.rule)} class="font-data text-xs text-base-content/80 hover:underline">{ruleWords(a.rule)}</A>
+                                  <a data-testid="why-rule" href={withBase(ruleHref(a.rule))} class="font-data text-xs text-base-content/80 hover:underline">{ruleWords(a.rule)}</a>
                                 </Show>
                                 {/* The slots by name: on the system's own page a slot
                                     names its member; the members ride the tooltip. */}
@@ -642,7 +642,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                             "text-warning": uptimeTone() === "warn",
                             "text-error": uptimeTone() === "bad",
                           }]}
-                         
                         >
                           <Show when={uptime() !== null} fallback="–">
                             {uptime()}<span class="text-lg">%</span>

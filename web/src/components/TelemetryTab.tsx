@@ -1,6 +1,7 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useNavigate, useSearchParams } from "@solidjs/router";
+import { useSearchParams } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import { useQuery } from "@tanstack/solid-query";
 import FlatTable, { type FlatColumn } from "./FlatTable";
 import { TrendCell, TrendHeader } from "./TelemetryTrend";
@@ -657,7 +658,6 @@ function ChipStrip(p: { row: KeyRow; now: number; active?: TelemetryItem; onActi
                 data-testid={`chip-${x.instance}`}
                 data-active={p.active?.id === x.id ? "true" : undefined}
                 class={[`${CHIP} cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60`, { "border-primary/60 bg-base-200 ring-1 ring-primary/40": p.active?.id === x.id, "border-base-300 hover:border-base-content/30": p.active?.id !== x.id }]}
-               
                 aria-pressed={p.active?.id === x.id}
                 aria-label={`${p.row.label}, ${instanceLabel(x)}: ${valueWords(x.value, x.unit)}${x.presence === "missing" ? ", missing" : staleness(x, p.now) ? ", stale" : ""}`}
                 onClick={() => p.onActive(x)}

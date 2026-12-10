@@ -1,7 +1,7 @@
 import { batch, createMemo, createSignal, createEffect, onCleanup } from "solid-js";
 import ModalDialog, { DialogHeading } from "./ui/ModalDialog";
 import Search, { type SearchOption } from "./ui/Search";
-import { useNavigate } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import { navItems, filterNav, navAllow, type NavAllow } from "../lib/nav";
 import { entryHref, visibleGroups } from "../lib/catalog";
 import { useMe, can } from "../lib/auth";

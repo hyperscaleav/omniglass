@@ -1,11 +1,12 @@
 import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A } from "@solidjs/router";
+
 import type { ValueOriginBody } from "../api/api.gen";
 import { calcRuleHref } from "../lib/calc_rules";
 import { ruleHref } from "./RuleLink";
 import { Info } from "./icons";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // ValueOrigin (#2864): the one mark that says where a value the console shows
 // came from, on every property row, vital, metric card, instance row and event
@@ -39,7 +40,7 @@ function ruleLine(o: ValueOriginData): JSX.Element {
     <>
       {calc ? "by calc rule" : "by event rule"}{" "}
       <Show when={o.rule_id} fallback={<span class="font-data">{o.rule}</span>}>
-        <A href={href()} class="font-data text-base-content/70 hover:underline">{o.rule}</A>
+        <a href={withBase(href())} class="font-data text-base-content/70 hover:underline">{o.rule}</a>
       </Show>
     </>
   );

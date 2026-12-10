@@ -1,7 +1,8 @@
 import { Show } from "solid-js";
-import { A } from "@solidjs/router";
+
 import Tooltip from "./ui/Tooltip";
 import { impactedWords, type AlarmRoot } from "../lib/consequence";
+import { withBase } from "../lib/base";
 
 // ImpactedBy is what a health header adds beside the badge when the owner is
 // impacted (#3102, ADR-2895): every alarm pulling it down is a consequence of
@@ -20,7 +21,7 @@ export default function ImpactedBy(props: { health?: { health?: string; cause?: 
       >
         <span class="text-faint">· </span>impacted by{" "}
         <Show when={props.health?.root_alarm} fallback="an upstream outage">
-          {(r) => <A href={`/components/${r().component_id}`} class="font-data font-semibold hover:underline">{r().component}</A>}
+          {(r) => <a href={withBase(`/components/${r().component_id}`)} class="font-data font-semibold hover:underline">{r().component}</a>}
         </Show>
       </Tooltip>
     </Show>

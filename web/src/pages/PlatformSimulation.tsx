@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, on as onChange, type Signal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A } from "@solidjs/router";
+
 import { useQuery } from "@tanstack/solid-query";
 import InfoTip from "../components/InfoTip";
 import KeyedFor from "../components/KeyedFor";
@@ -30,6 +30,7 @@ import {
   type PlatformSimOutpost,
 } from "../lib/platformhealth";
 import Tooltip from "../components/ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // Platform health's simulation section (#1647): with a simulator connected,
 // what each device saw against what the platform collected. The simulator is
@@ -169,7 +170,6 @@ function Figure(props: { label: string; tip: string; value: string | null }) {
       </div>
       <div
         class={["tnum text-lg font-semibold", { "text-faint": props.value == null }]}
-       
         data-figure={props.label}
       >
         {props.value ?? "-"}
@@ -318,7 +318,7 @@ function DeviceTable(props: { outpost: PlatformSimOutpost; query: Signal<string>
               {(d) => (
                 <tr class={{ "bg-warning/5": d.unhit }} data-testid="platform-sim-device" data-component={d.component_id} data-received={deviceReceived(d)}>
                   <td class="whitespace-nowrap align-middle">
-                    <Tooltip as={A} href={`/simulation?c=${encodeURIComponent(d.component_id)}&tab=impairments`} class="font-medium hover:underline" content="Open the device's drawer on the Simulation page">
+                    <Tooltip as="a" href={withBase(`/simulation?c=${encodeURIComponent(d.component_id)}&tab=impairments`)} class="font-medium hover:underline" content="Open the device's drawer on the Simulation page">
                       {d.component || d.component_id}
                     </Tooltip>
                   </td>

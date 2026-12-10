@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
-import { A, useSearchParams } from "@solidjs/router";
+import { useSearchParams } from "@solidjs/router";
 import Page from "../components/Page";
 import Button from "../components/Button";
 import Drawer from "../components/Drawer";
@@ -49,6 +49,7 @@ import {
   type SimOutpost,
 } from "../lib/simulation";
 import Truncate from "../components/ui/Truncate";
+import { withBase } from "../lib/base";
 
 // Simulation (#890): the simulated fleet, live. Per outpost a card that answers
 // "is monitoring working": the simulator's link and what it may do (ports below
@@ -262,7 +263,7 @@ function AddedNote(props: { result: AddSimSystemResult; onDismiss: () => void })
     <div role="status" class="alert alert-success alert-soft flex items-center justify-between text-sm" data-testid="sim-system-added">
       <span>
         Added simulated system{" "}
-        <A href={`/systems/${props.result.system_id}`} class="font-data font-semibold hover:underline">{props.result.system}</A> on{" "}
+        <a href={withBase(`/systems/${props.result.system_id}`)} class="font-data font-semibold hover:underline">{props.result.system}</a> on{" "}
         <span class="font-data">{props.result.outpost}</span>: {n()} {n() === 1 ? "component" : "components"}
         <Show when={short().length > 0}>
           , short <span data-testid="sim-system-short">{short().map((r) => `${r.slot} (${r.reason ?? "nothing simulated fits"})`).join(", ")}</span>
@@ -607,7 +608,6 @@ function AddComponentForm(props: { outposts: string[]; close: () => void }) {
       <FieldRow bind="name" info="The new component's name: lowercase letters, digits and hyphens. The address is chosen for you, the lowest free one in the simulated block." hint={shown("name")}>
         <input
           class={["input input-bordered w-full font-data", { "input-error": !!shown("name") }]}
-         
           autocomplete="off"
           placeholder="lab-display-1"
           aria-required="true"

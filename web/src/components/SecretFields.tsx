@@ -68,7 +68,6 @@ export default function SecretFields(props: { secretId: string; fields: SecretFi
               <input
                 readonly
                 class={["input input-bordered join-item w-full font-data text-sm", { "text-faint": f.secret && shown()[f.name] === undefined }]}
-               
                 value={display(f)}
               />
               <Show when={f.secret && props.canReveal}>

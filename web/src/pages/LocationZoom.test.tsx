@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { render, screen, fireEvent, within, cleanup, waitFor } from "../testing/render";
-import { A, Router, Route } from "@solidjs/router";
+import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Locations from "./Locations";
 import { withTopBar } from "../lib/testheader";
@@ -12,6 +12,7 @@ import { uuidFor } from "../lib/testids";
 import { pickTree, treeChoices, treeOptions, treeValue } from "../components/TreeSelect.testkit";
 import { pageHeader } from "../lib/handover";
 import { serve, reply, type Table, type Req } from "../testing/server";
+import { withBase } from "../lib/base";
 
 // A location's detail view (#872): systems are the unit, locations are folders. A
 // location holding one system lands on that system; a folder (no system, or a
@@ -173,7 +174,7 @@ async function mount(path = `/web/locations/${uuidFor("lz-hq")}`, opts: { lateTy
       <Router base="/web">
         <Route path="/locations/:id" component={withTopBar(Locations)} />
         <Route path="/explore" component={() => <div data-testid="fleet-page" />} />
-        <Route path="/start" component={() => <A data-testid="configure-link" href={`/locations/${uuidFor("lz-room")}?tab=configure`}>Configure location</A>} />
+        <Route path="/start" component={() => <a data-testid="configure-link" href={withBase(`/locations/${uuidFor("lz-room")}?tab=configure`)}>Configure location</a>} />
         <Route path="/systems/:id" component={() => <div data-testid="system-page" />} />
         <Route path="/locations/create" component={() => <div data-testid="create-page" />} />
       </Router>

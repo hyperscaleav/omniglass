@@ -1,7 +1,7 @@
 import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
-import { A, useNavigate, useSearchParams } from "@solidjs/router";
+import { useSearchParams } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import FieldRow from "./FieldRow";
@@ -60,6 +60,7 @@ import { createFormActions } from "../lib/formactions";
 import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
+import { useNavigate, withBase } from "../lib/base";
 
 // AddComponentFlow (#2460): adding a device is one path that ends with data.
 // Six steps on one page: the product and the name, where it sits (system,
@@ -339,9 +340,9 @@ export default function AddComponentFlow(): JSX.Element {
     <section class="fade-in flex max-w-3xl flex-col gap-4" data-testid="add-component-flow">
       <div class="flex items-center justify-between gap-3">
         <Button class="flex-none" onClick={() => void cancel()}>{"←"} Explore</Button>
-        <A href={`/components/create${param("under") ? `?under=${encodeURIComponent(param("under"))}` : ""}`} class="link link-hover text-xs text-muted">
+        <a href={withBase(`/components/create${param("under") ? `?under=${encodeURIComponent(param("under"))}` : ""}`)} class="link link-hover text-xs text-muted">
           Use the plain form (advanced)
-        </A>
+        </a>
       </div>
       <div class="card border border-base-300 bg-base-200 og-pad flex flex-col gap-5">
         <div class="flex flex-col gap-4">
@@ -351,7 +352,6 @@ export default function AddComponentFlow(): JSX.Element {
               {(s, i) => (
                 <li
                   class={["step", { "step-primary": i <= stepIndex() }]}
-                 
                   aria-current={s().key === step() ? "step" : undefined}
                   data-content={i < stepIndex() ? "✓" : String(i + 1)}
                 >
@@ -460,7 +460,7 @@ export default function AddComponentFlow(): JSX.Element {
                             {(c) => (
                               <>
                                 <span class="font-data">{c.address}</span>
-                                <A class="link link-hover truncate" href={`/components/${c.component_id}`}>{c.component}</A>
+                                <a class="link link-hover truncate" href={withBase(`/components/${c.component_id}`)}>{c.component}</a>
                               </>
                             )}
                           </For>

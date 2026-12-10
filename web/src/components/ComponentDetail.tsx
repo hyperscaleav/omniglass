@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
 import AlarmInstance from "./AlarmInstance";
-import { A, useNavigate, useSearchParams } from "@solidjs/router";
+import { useSearchParams } from "@solidjs/router";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/solid-query";
 import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
@@ -61,6 +61,7 @@ import { SYSTEM_HEALTH_PREFIX, SYSTEM_HEALTHS_KEY, componentHealth as readCompon
 import { isRoomOf, slotsOf } from "../lib/detail";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
+import { useNavigate, withBase } from "../lib/base";
 
 // ComponentDetail (#637, reoriented in #872, one body for both hosts since
 // #2423): a component's whole detail body, rendered by its page
@@ -425,7 +426,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                             <Show when={a.consequential}>
                               <span data-testid="why-root" class="shrink-0 text-xs text-base-content/80">
                                 <Show when={a.root_alarm} fallback="upstream outage">
-                                  {(r) => <>upstream <A href={`/components/${r().component_id}`} class="font-data hover:underline">{r().component}</A>{rootSuffix(r(), fmtTime)}</>}
+                                  {(r) => <>upstream <a href={withBase(`/components/${r().component_id}`)} class="font-data hover:underline">{r().component}</a>{rootSuffix(r(), fmtTime)}</>}
                                 </Show>
                               </span>
                             </Show>

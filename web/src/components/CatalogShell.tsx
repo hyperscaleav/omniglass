@@ -1,10 +1,11 @@
 import { For, Show, createEffect, createMemo, createSignal, on, type ParentComponent } from "solid-js";
-import { A, useHref, useLocation, useNavigate } from "@solidjs/router";
+import { useLinkState, useLocation } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import Button from "./Button";
 import { ChevronDown } from "./icons";
 import { useMe, can } from "../lib/auth";
 import { OVERVIEW_PATH, entryActive, entryCount, entryHref, visibleGroups, type CatalogEntry } from "../lib/catalog";
+import { useNavigate, withBase } from "../lib/base";
 
 // The Catalog shell: a layout route (routeTable.ts wraps the catalog routes in
 // a parent route with component CatalogShell) drawing the two-column chrome around every
@@ -23,6 +24,7 @@ import { OVERVIEW_PATH, entryActive, entryCount, entryHref, visibleGroups, type 
 // its own overflow and the pane scrolls beside it, so the subrail never leaves
 // the screen and a page can fill the pane (h-full) without a guessed offset.
 const CatalogShell: ParentComponent = (props) => {
+  const overview = useLinkState(() => withBase(OVERVIEW_PATH), { end: true });
   const me = useMe();
   const groups = createMemo(() => visibleGroups((tokens) => can(me.data, ...tokens)));
 
@@ -46,14 +48,13 @@ const CatalogShell: ParentComponent = (props) => {
       <nav
         id="catalog-subrail"
         class={["w-full flex-none overflow-y-auto min-[1100px]:block min-[1100px]:max-h-full min-[1100px]:w-52.5 min-[1100px]:self-start", { hidden: !open() }]}
-       
         aria-label="Catalog sections"
       >
         <ul class="menu w-full flex-nowrap gap-0.5 p-0 [&_li>*]:rounded-field">
           <li>
-            <A href={OVERVIEW_PATH} end activeClass="menu-active">
+            <a href={withBase(OVERVIEW_PATH)} class={{ "menu-active": overview.active() }}>
               <span class="flex-1 truncate">Overview</span>
-            </A>
+            </a>
           </li>
           <For each={groups()}>
             {(g) => (
@@ -86,22 +87,22 @@ function Entry(props: { entry: CatalogEntry }) {
   const location = useLocation();
   const active = () => entryActive(props.entry, location.pathname, location.search);
   const navigate = useNavigate();
-  const href = useHref(() => entryHref(props.entry));
+  const href = () => withBase(entryHref(props.entry));
+  const link = useLinkState(() => withBase(props.entry.path ?? ""));
   return (
     <Show
       when={props.entry.query}
       fallback={
-        <A href={props.entry.path!} activeClass="menu-active">
+        <a href={withBase(props.entry.path!)} class={{ "menu-active": link.active() }}>
           <span class="flex-1 truncate">{props.entry.label}</span>
           <EntryCount entry={props.entry} />
-        </A>
+        </a>
       }
     >
       {/* A router link marks every query of its path current, so a filtered
           slot is its own anchor: active, and aria-current, on its query. */}
       <a class={{ "menu-active": active() }}
         href={href()}
-       
         aria-current={active() ? "page" : undefined}
         onClick={(e) => {
           if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;

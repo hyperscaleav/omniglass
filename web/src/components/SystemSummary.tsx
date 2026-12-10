@@ -1,6 +1,6 @@
 import { For, Show, createMemo } from "solid-js";
 import AlarmInstance from "./AlarmInstance";
-import { useNavigate } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import { useQuery } from "@tanstack/solid-query";
 import HealthBadge from "./HealthBadge";
 import SeverityBadge from "./SeverityBadge";

@@ -62,7 +62,6 @@ export default function FieldControl(props: {
             "border-t border-base-300": !props.first,
             "cursor-pointer hover:bg-base-content/5": !!props.onDrillIn,
           }]}
-         
           onClick={props.onDrillIn ? () => props.onDrillIn?.() : undefined}
         >
           <span class="min-w-0 truncate text-sm">
@@ -74,7 +73,6 @@ export default function FieldControl(props: {
           <span class="flex-1" />
           <span
             class={["min-w-0 max-w-[60%] truncate text-right font-data text-sm", { "font-medium text-primary": props.isSet, "text-base-content/70": !props.isSet }]}
-           
           >
             {hasResolved() ? props.resolved : "—"}
           </span>
@@ -104,7 +102,6 @@ export default function FieldControl(props: {
           </span>
           <label
             class={["flex shrink-0 items-center gap-1.5 text-[11px]", { "text-primary": overriding(), "text-faint": !overriding() }]}
-           
           >
             <span>Override</span>
             <input

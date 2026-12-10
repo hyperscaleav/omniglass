@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "../components/SeverityOptions";
 import { createStore } from "solid-js";
-import { A, useSearchParams } from "@solidjs/router";
+import { useSearchParams } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
@@ -101,6 +101,7 @@ import CatalogKey from "../components/CatalogKey";
 import RuleBindings from "../components/RuleBindings";
 import TierFilter from "../components/TierFilter";
 import type { Chip } from "../lib/predicate";
+import { withBase } from "../lib/base";
 
 // Event rules (Catalog > Event rules, #921): both event rule catalogs on one
 // page (#3329, architect ruling), as Calc rules serves both calc tiers. A row's
@@ -539,7 +540,7 @@ function StateList<T extends { component: string; component_id: string; instance
               <span class="flex items-center gap-2">
                 <span class="flex min-w-0 flex-col">
                   <span class="flex min-w-0 items-baseline gap-1.5">
-                    <A href={`/components/${it.component_id}`} class="truncate font-medium hover:underline">{it.component}</A>
+                    <a href={withBase(`/components/${it.component_id}`)} class="truncate font-medium hover:underline">{it.component}</a>
                     <Show when={it.instance}><span class="font-data text-[11px] text-faint">{it.instance}</span></Show>
                   </span>
                   <Show when={where(it.component_id)}>
@@ -676,7 +677,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
                   <Show when={r().severity}>
                     {(sev) => <span class="text-[11px]"><EntityLink kind="severity_level" entity={{ name: sev(), label: "Open level" }} /></span>}
                   </Show>
-                  <A href="/severity-levels" class="link text-[11px] text-faint hover:text-base-content">All levels</A>
+                  <a href={withBase("/severity-levels")} class="link text-[11px] text-faint hover:text-base-content">All levels</a>
                 </span>
               }
             />
@@ -788,7 +789,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             <Eyebrow
               label={`Open alarms${state.data ? ` (${state.data.open.length})` : ""}`}
               hint={RULE_HINTS.open}
-              right={<A href={alarmsForRuleHref(r().name)} class="link text-[11px] text-muted hover:text-base-content">See them on the alarms page</A>}
+              right={<a href={withBase(alarmsForRuleHref(r().name))} class="link text-[11px] text-muted hover:text-base-content">See them on the alarms page</a>}
             />
             <Show when={state.data} fallback={<span class="text-[12px] text-faint">Loading…</span>}>
               <StateList
@@ -1130,7 +1131,6 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         <input
           ref={focus.register("name")}
           class={["input input-bordered w-full font-data", { "input-error": !!shown("name") }]}
-         
           aria-required="true"
           value={d.name}
           placeholder="too-hot"
@@ -1187,7 +1187,6 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
                 ref={focus.register("fireValue")}
                 aria-label="Fire value"
                 class={["input input-bordered min-w-0 flex-1 font-data", { "input-error": !!shown("fireValue") }]}
-               
                 inputmode={d.lane === "metric" ? "decimal" : "text"}
                 placeholder={d.lane === "metric" ? "40" : "down"}
                 value={d.fireValue}
@@ -1217,7 +1216,6 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         <input
           ref={focus.register("fireSustain")}
           class={["input input-bordered w-full font-data", { "input-error": !!shown("fireSustain") }]}
-         
           placeholder="15s"
           value={d.fireSustain}
           onInput={(e) => { setD("fireSustain", e.currentTarget.value); touch("fireSustain"); }}
@@ -1246,7 +1244,6 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
                   ref={focus.register("clearValue")}
                   aria-label="Clear value"
                   class={["input input-bordered min-w-0 flex-1 font-data", { "input-error": !!shown("clearValue") }]}
-                 
                   inputmode={d.lane === "metric" ? "decimal" : "text"}
                   placeholder={d.lane === "metric" ? "35" : "up"}
                   value={d.clearValue}
@@ -1277,7 +1274,6 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         <input
           ref={focus.register("clearSustain")}
           class={["input input-bordered w-full font-data", { "input-error": !!shown("clearSustain") }]}
-         
           placeholder="0s"
           value={d.clearSustain}
           onInput={(e) => { setD("clearSustain", e.currentTarget.value); touch("clearSustain"); }}
@@ -1299,7 +1295,6 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         <select
           ref={(el) => { focus.register("fireEventType")(el); bindSelectValue(() => d.fireEventType, () => eventTypes.data)(el); }}
           class={["select select-bordered w-full font-data", { "select-error": !!shown("fireEventType") }]}
-         
           onChange={(e) => { setD("fireEventType", e.currentTarget.value); touch("fireEventType"); }}
         >
           <For each={eventTypes.data ?? []}>{(t) => <option value={t.name}>{t.name}</option>}</For>

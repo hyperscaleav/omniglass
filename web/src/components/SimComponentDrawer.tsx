@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useNavigate } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Drawer from "./Drawer";
 import Button from "./Button";
@@ -549,7 +549,6 @@ function ImpairmentSection(props: {
         autocomplete="off"
         placeholder="0"
         class={["input input-bordered w-full font-data tnum", { "input-error": !!props.errors[k] }]}
-       
         value={props.draft[k]}
         disabled={!props.loaded}
         aria-invalid={props.errors[k] ? "true" : undefined}

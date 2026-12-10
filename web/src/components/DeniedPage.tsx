@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js";
-import { A } from "@solidjs/router";
+
 import { Ban } from "./icons";
+import { withBase } from "../lib/base";
 
 // DeniedPage (#2442): the face of a whole page the person may not read, the way
 // DetailGate is the face of one entity that is missing or failed. It says which
@@ -31,8 +32,8 @@ export default function DeniedPage(props: { section: string; needs?: string[]; f
         </p>
       </Show>
       <div class="flex gap-3 text-sm">
-        <A href="/" class="link link-primary">Home</A>
-        <A href="/profile" class="link link-primary">Profile</A>
+        <a href={withBase("/")} class="link link-primary">Home</a>
+        <a href={withBase("/profile")} class="link link-primary">Profile</a>
       </div>
       <p class="text-xs text-faint">Your Profile lists the roles and permissions you hold.</p>
     </section>

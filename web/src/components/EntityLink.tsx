@@ -1,8 +1,9 @@
 import { Show, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A, useInRouter } from "@solidjs/router";
+import { useInRouter } from "@solidjs/router";
 import { drawerHref, type DrawerKind } from "../lib/drawer_address";
 import { entityLabel, type Labelled } from "../lib/entities";
+import { withBase } from "../lib/base";
 
 // EntityLink is the console's one link to an entity another page owns (#2430): a
 // reference a drawer renders (a product's vendor, a rule's severity) becomes a way
@@ -35,7 +36,7 @@ export default function EntityLink(props: EntityLinkProps): JSX.Element {
       when={inRouter}
       fallback={<a href={href()} class={cls()} data-entity-link={props.kind}>{text()}</a>}
     >
-      <A href={href()} class={cls()} data-entity-link={props.kind}>{text()}</A>
+      <a href={withBase(href())} class={cls()} data-entity-link={props.kind}>{text()}</a>
     </Show>
   );
 }
@@ -53,7 +54,7 @@ export function FleetLink(props: { kind: "component" | "system"; row: Labelled &
   return (
     <span class="flex min-w-0 items-baseline">
       <Show when={inRouter} fallback={<a href={href()} class={cls()} data-fleet-link={props.kind}>{entityLabel(props.row)}</a>}>
-        <A href={href()} class={cls()} data-fleet-link={props.kind}>{entityLabel(props.row)}</A>
+        <a href={withBase(href())} class={cls()} data-fleet-link={props.kind}>{entityLabel(props.row)}</a>
       </Show>
       {where()}
     </span>

@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, createUniqueId } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { A } from "@solidjs/router";
+
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
@@ -34,6 +34,7 @@ import {
 } from "../lib/identity_bindings";
 import { confirmAction } from "../lib/confirm";
 import Truncate from "./ui/Truncate";
+import { withBase } from "../lib/base";
 
 // IdentitiesPanel is a conduit component's identities (#1389, ADR-1282): a
 // component that speaks for many owners collects once, and each value it
@@ -235,7 +236,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
                               <td class="text-faint"><ArrowRight size={13} /></td>
                               <td>
                                 <span class="inline-flex items-baseline gap-2">
-                                  <A href={ownerHref(b())} class="min-w-0 hover:underline"><Show when={b().owner_kind === "system"} fallback={ownerLabel(b())}><SystemName label={ownerLabel(b())} address={ownerAddress(b())} /></Show></A>
+                                  <a href={withBase(ownerHref(b()))} class="min-w-0 hover:underline"><Show when={b().owner_kind === "system"} fallback={ownerLabel(b())}><SystemName label={ownerLabel(b())} address={ownerAddress(b())} /></Show></a>
                                   <span class="text-[11px] text-faint">{b().owner_kind}</span>
                                 </span>
                               </td>
