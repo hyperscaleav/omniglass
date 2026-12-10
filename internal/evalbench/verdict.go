@@ -23,15 +23,19 @@ import (
 const lateTicks = 2
 
 // lateLimit is how late, beyond its rule's sustain, an outcome of kind may
-// come: a component event rule's streak matures on the sweep, so its limit
-// is one sweep and two calc ticks (5 s and 2 s at the server's cadences); a
-// system event rule's and a calc rule's on the tick, so two ticks (2 s).
+// come: the cadence of the pass that matures it and two ticks more. A
+// component event rule's streak matures on the sweep (5 s at the server's
+// cadence, so 7 s); a system event rule's streak and a calc rule's value on
+// the tick (1 s, so 3 s). An idle server already spends up to one cadence
+// of it: a sample waits for the pass that evaluates it, and a streak for the
+// pass after its sustain.
 func lateLimit(kind storage.EvalKind, calcEvery, sweepEvery int) time.Duration {
 	tick := time.Duration(max(calcEvery, 1)) * time.Second
+	stage := tick
 	if kind == storage.EvalComponentEvent {
-		return time.Duration(max(sweepEvery, 1))*time.Second + lateTicks*tick
+		stage = time.Duration(max(sweepEvery, 1)) * time.Second
 	}
-	return lateTicks * tick
+	return stage + lateTicks*tick
 }
 
 // StepBacklog is one queue's backlog over a capacity step's stream, read

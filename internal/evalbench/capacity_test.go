@@ -199,10 +199,10 @@ func TestStepsAndTheBottleneck(t *testing.T) {
 		t.Errorf("result = %+v next %+v, want 3,000 held, the evaluation backlog at 9 times what holds", res, res.Next)
 	}
 	// Outcomes late past their limit fail a step, named by kind.
-	late := run(300, held, 2500)
+	late := run(300, held, 3750)
 	ls := stepOf(4500, fleet, late, cfg)
 	if bn := bottleneckOf(ls, cfg, late); ls.Held || bn.Phase != string(storage.EvalSystemCalc) || bn.LagRatio != 1.25 {
-		t.Errorf("a late step = %+v, bottleneck %+v; want system_calc 1.25 times its 2 s limit", ls, bn)
+		t.Errorf("a late step = %+v, bottleneck %+v; want system_calc 1.25 times its 3 s limit", ls, bn)
 	}
 	// Every step held: the ceiling is above the steps, there is no bottleneck.
 	all := &CapacityResult{Steps: []CapacityStep{g}}

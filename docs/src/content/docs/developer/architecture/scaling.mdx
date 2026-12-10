@@ -191,9 +191,10 @@ renders. `EVAL_BENCH_ARGS` takes:
 
 How late an outcome may come is a limit a person would notice, kept apart from keeping up. An
 outcome's lateness is the time from the sample that set it off to the outcome, less the sustain its
-rule asks for. A component event rule's alarm comes on the sweep, so its limit is the sweep's 5
-seconds and 2 more seconds (7 seconds). A system event rule's alarm and a calc rule's value come on the
-tick, so their limit is 2 seconds. Each step records, for each kind, its lateness (p50, p99 and the
+rule asks for. Its limit is how often the pass that brings it runs, and two seconds more. A component
+event rule's alarm comes on the sweep, every 5 seconds, so its limit is 7 seconds. A system event
+rule's alarm and a calc rule's value come on the tick, every second, so their limit is 3 seconds. Even
+an idle server spends up to one pass of it: a sample waits for the pass that reads it. Each step records, for each kind, its lateness (p50, p99 and the
 slowest), its limit, and any outcome that never came. It also records each backlog read once a second
 over the stream (where it started and ended, its deepest and how fast it grew, the burst's seconds left
 out), how long the ticks ran on after the stream, and the share of the stream the tick and the sweep

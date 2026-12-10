@@ -9,14 +9,14 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// The lateness limits, at the server's cadences: a component event streak
-// matures on the 5 s sweep, so 5 s and two ticks; the rest on the 1 s tick,
-// so two ticks.
+// The lateness limits, at the server's cadences: the cadence of the pass
+// that matures an outcome and two ticks, so 7 s for a component event
+// streak (the 5 s sweep) and 3 s for the rest (the 1 s tick).
 func TestLateLimits(t *testing.T) {
 	t.Parallel()
 	for k, want := range map[storage.EvalKind]time.Duration{
-		storage.EvalComponentEvent: 7 * time.Second, storage.EvalSystemEvent: 2 * time.Second,
-		storage.EvalComponentCalc: 2 * time.Second, storage.EvalSystemCalc: 2 * time.Second,
+		storage.EvalComponentEvent: 7 * time.Second, storage.EvalSystemEvent: 3 * time.Second,
+		storage.EvalComponentCalc: 3 * time.Second, storage.EvalSystemCalc: 3 * time.Second,
 	} {
 		if got := lateLimit(k, serverCalcEvery, serverSweepEvery); got != want {
 			t.Errorf("%s: %s, want %s", k, got, want)
