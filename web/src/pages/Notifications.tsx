@@ -1,7 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { useRead, revalidated } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import BladeField from "../components/BladeField";
@@ -139,7 +138,7 @@ function NotificationTypeBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteNotificationType(r);
       blades.close();
-      revalidate(notificationTypesQuery.key);
+      await revalidated(notificationTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -151,7 +150,7 @@ function NotificationTypeBladeBody(p: { name: string }): JSX.Element {
     setErr(null);
     try {
       await updateNotificationType(r, { label: label(), description: description(), subject: subject(), text: text() });
-      revalidate(notificationTypesQuery.key);
+      await revalidated(notificationTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e;
@@ -322,7 +321,7 @@ export function CreateNotificationTypeForm(p: { onCreated: (r: NotificationTypeR
         subject: subject(),
         text: text(),
       });
-      revalidate(notificationTypesQuery.key);
+      await revalidated(notificationTypesQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

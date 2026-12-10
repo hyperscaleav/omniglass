@@ -1,7 +1,7 @@
 import { For, Show, createSignal } from "solid-js";
+import { revalidated } from "../lib/read";
 import type { JSX } from "@solidjs/web";
 import Popover from "./ui/Popover";
-import { revalidate } from "@solidjs/router";
 import Button from "./Button";
 import ActionFailure from "./ActionFailure";
 import { Moon } from "./icons";
@@ -96,7 +96,7 @@ export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; 
     try {
       await write();
       retries.delete(key());
-      revalidate([
+      await revalidated([
         COMPONENT_ALARMS_PREFIX,
         fleetViewQuery.key,
         FLEET_ALARMS_PREFIX,

@@ -1,7 +1,6 @@
 import { For, Show, createEffect, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { useRead, revalidated } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
@@ -207,7 +206,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
     try {
       await deleteLocationType(r);
       blades.close();
-      revalidate(locationTypesQuery.key);
+      await revalidated(locationTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -231,7 +230,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
     try {
       await restoreLocationType(r);
       reseedOnRead = true;
-      revalidate(locationTypesQuery.key);
+      await revalidated(locationTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -263,7 +262,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
     }
     try {
       await updateLocationType(r, body);
-      revalidate(locationTypesQuery.key);
+      await revalidated(locationTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -415,7 +414,7 @@ export function CreateLocationTypeForm(p: { onCreated: (t: LocationType) => void
         icon: icon().trim() || "map-pin",
         allowed_parent_types: allowedParents(),
       });
-      revalidate(locationTypesQuery.key);
+      await revalidated(locationTypesQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

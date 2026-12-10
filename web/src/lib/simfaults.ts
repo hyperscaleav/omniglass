@@ -1,7 +1,6 @@
-import { revalidate } from "@solidjs/router";
 import { rel } from "./format";
 import { COMPONENT_ALARMS_PREFIX, FLEET_ALARMS_PREFIX } from "./alarms";
-import { keyPrefix } from "./read";
+import { keyPrefix, revalidated } from "./read";
 import { componentSimQuery, impairmentQuery, simulationQuery, fireSim, impairmentSummary, isImpaired, setImpairment, toImpairment, HEALTHY, type Impairment, type SimComponent, type SimSurface } from "./simulation";
 
 // The fault vocabulary of the Simulation console (#2462): what an operator can
@@ -190,7 +189,7 @@ export async function applyFaultSteps(componentId: string, steps: readonly Fault
     await runFaultSteps(componentId, steps);
   } finally {
     await Promise.all([
-      revalidate([simulationQuery.keyFor(), keyPrefix(componentSimQuery, componentId), keyPrefix(impairmentQuery, componentId), COMPONENT_ALARMS_PREFIX, FLEET_ALARMS_PREFIX]),
+      revalidated([simulationQuery.keyFor(), keyPrefix(componentSimQuery, componentId), keyPrefix(impairmentQuery, componentId), COMPONENT_ALARMS_PREFIX, FLEET_ALARMS_PREFIX]),
     ]);
   }
 }

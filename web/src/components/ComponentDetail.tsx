@@ -1,7 +1,6 @@
 import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
 import AlarmInstance from "./AlarmInstance";
 import { useSearchParams } from "@solidjs/router";
-import { revalidate } from "@solidjs/router";
 import { keyPrefix, revalidated, useRead, useReads } from "../lib/read";
 import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
@@ -266,7 +265,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     remove: (cid) => deleteComponent(cid),
     onDeleted: () => (props.host === "blade" ? blades.close() : navigate("/explore")),
     invalidate: () =>
-      revalidate([componentsQuery.key, fleetViewQuery.key, SYSTEM_SLOTS_PREFIX, SYSTEM_HEALTH_PREFIX, systemHealthsQuery.key]),
+      revalidated([componentsQuery.key, fleetViewQuery.key, SYSTEM_SLOTS_PREFIX, SYSTEM_HEALTH_PREFIX, systemHealthsQuery.key]),
   });
   // A blade has no gate of its own above it: the body says pending and miss.
   const pending = () => view.isPending || components.isPending;

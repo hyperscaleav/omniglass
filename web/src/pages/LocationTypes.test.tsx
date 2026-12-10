@@ -138,6 +138,30 @@ describe("LocationTypes page", async () => {
     expect(screen.queryByText(/Derived from the label/)).toBeNull();
   });
 
+  // A create opens the new row's blade only once the list holds it: the blade
+  // reads its row from the list, so opening it first showed "not found".
+  it("opens the new row's blade on create, never a not-found one", async () => {
+    const rows = [...seed];
+    await mount(admin, {
+      "/location-types": () => ({ location_types: rows }),
+      "POST /location-types": (req: Req) => {
+        const body = req.body as { name: string; label: string };
+        const made: LocationType = { id: uuidFor("lt-lab"), name: body.name, label: body.label, namespace: "local", official: false, forked: false, icon: "map-pin", allowed_parent_types: [] };
+        rows.push(made);
+        return made;
+      },
+    });
+    fireEvent.click(screen.getByText("New location type"));
+    fireEvent.input(await screen.findByPlaceholderText("Wing"), { target: { value: "Lab" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create location type" }));
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => { if (document.body.textContent?.includes("Location type not found.")) seen.push("not found"); });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await waitFor(() => expect(within(asides()[asides().length - 1] as HTMLElement).getAllByText("Lab").length).toBeGreaterThan(0));
+    watch.disconnect();
+    expect(seen).toEqual([]);
+  });
+
   // Regression for the nested-<label> bug: the picker used to live inside the
   // shared Field component, whose root is a for-less <label>. A click anywhere
   // in that label (the heading, the hint) forwards to the first labelable

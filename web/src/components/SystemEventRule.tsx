@@ -4,7 +4,6 @@ import SeverityOptions from "./SeverityOptions";
 import { For, Show, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
-import { revalidate } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
 import BladeTitle from "./BladeTitle";
 import FieldRow from "./FieldRow";
@@ -118,7 +117,7 @@ export const systemEventRuleBlade: BladeDef = {
 // read them, so both refresh with the lists.
 function useRefresh() {
   return () => Promise.all([
-    revalidate([SYSTEM_EVENT_RULES_KEY, SYSTEM_HEALTH_PREFIX, FLEET_ALARMS_PREFIX]),
+    revalidated([SYSTEM_EVENT_RULES_KEY, SYSTEM_HEALTH_PREFIX, FLEET_ALARMS_PREFIX]),
     invalidateRuleReads(),
   ]);
 }

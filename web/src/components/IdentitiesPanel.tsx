@@ -1,8 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, createUniqueId } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { useRead, revalidated } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import { ArrowRight, Check, Plus, RefreshCw, X } from "./icons";
@@ -122,7 +121,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
   const [busy, setBusy] = createSignal(false);
 
   const refresh = () =>
-    revalidate([identityBindingsQuery.keyFor(props.component), unboundIdentitiesQuery.keyFor(props.component)]);
+    revalidated([identityBindingsQuery.keyFor(props.component), unboundIdentitiesQuery.keyFor(props.component)]);
 
   const openPicker = (row: string) => {
     setOpen(open() === row ? null : row);
@@ -146,7 +145,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
       // picker stops offering it.
       if ((e as { status?: number } | null)?.status === 404) {
         setPicked("");
-        void revalidate([systemsQuery.key, componentsQuery.key]);
+        void revalidated([systemsQuery.key, componentsQuery.key]);
       }
     } finally {
       setBusy(false);

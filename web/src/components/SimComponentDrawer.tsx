@@ -1,8 +1,8 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useNavigate } from "../lib/base";
-import { query, revalidate } from "@solidjs/router";
-import { useRead, setRead } from "../lib/read";
+import { query } from "@solidjs/router";
+import { useRead, setRead, revalidated } from "../lib/read";
 import Drawer from "./Drawer";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
@@ -155,7 +155,7 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
       const saved = await setImpairment(props.id, body);
       setRead(impairmentQuery, [props.id], saved);
       setDraft(draftOf(saved));
-      revalidate([componentSimQuery.keyFor(props.id), simulationQuery.keyFor()]);
+      await revalidated([componentSimQuery.keyFor(props.id), simulationQuery.keyFor()]);
     } catch (e) {
       setErr(describeError(e));
     } finally {
@@ -186,13 +186,13 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
       } catch (er) {
         // Not one transaction: say what was already removed, so the operator
         // is not left guessing why the component stopped collecting.
-        revalidate(endpointsQuery.key);
+        await revalidated(endpointsQuery.key);
         throw { detail: `${describeError(er)}${gone.length ? ` (already removed: its ${gone.join(", ")} endpoint${gone.length === 1 ? "" : "s"}; the component remains)` : ""}` };
       }
       // Its own sim read is dropped, not read again: the component is gone, and
       // a read now would only 404 under a page that is about to close or leave.
       query.delete(componentSimQuery.keyFor(props.id));
-      revalidate([simulationQuery.keyFor(), componentsQuery.key, endpointsQuery.key]);
+      await revalidated([simulationQuery.keyFor(), componentsQuery.key, endpointsQuery.key]);
       props.onRemoved();
     } catch (e) {
       setErr(describeError(e));
@@ -430,7 +430,7 @@ function StatusSection(props: {
     props.setErr(null);
     try {
       await updateComponent(props.id, { product: product() });
-      revalidate([componentSimQuery.keyFor(props.id), simulationQuery.keyFor(), componentsQuery.key]);
+      await revalidated([componentSimQuery.keyFor(props.id), simulationQuery.keyFor(), componentsQuery.key]);
     } catch (e) {
       props.setErr(describeError(e));
     } finally {
@@ -773,7 +773,7 @@ function OperationBody(props: { id: string; initial: FireDraft; sets: SimSet[]; 
     setErr(null);
     try {
       setAnswer(await fireSim(props.id, fireBody(d())));
-      void revalidate([componentSimQuery.keyFor(props.id), simulationQuery.keyFor()]);
+      void revalidated([componentSimQuery.keyFor(props.id), simulationQuery.keyFor()]);
     } catch (e) {
       setAnswer(null);
       setErr(describeError(e));

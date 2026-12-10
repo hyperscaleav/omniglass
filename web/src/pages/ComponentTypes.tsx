@@ -1,7 +1,6 @@
 import { Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
-import { revalidate } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
@@ -237,7 +236,7 @@ function ComponentTypeBladeBody(p: { id: string }): JSX.Element {
     try {
       await restoreComponentType(r);
       reseedOnRead = true;
-      revalidate(componentTypesQuery.key);
+      await revalidated(componentTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }

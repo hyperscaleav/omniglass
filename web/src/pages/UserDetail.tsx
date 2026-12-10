@@ -1,8 +1,8 @@
 import { entityLabel } from "../lib/entities";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { query, revalidate, useSearchParams } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { query, useSearchParams } from "@solidjs/router";
+import { useRead, revalidated } from "../lib/read";
 import GrantBuilder from "../components/GrantBuilder";
 import { RelatedList } from "../components/DetailShell";
 import KVStacked from "../components/KVStacked";
@@ -74,7 +74,7 @@ export function UserDetail(props: { id: string }) {
   // / Purge. Mutations invalidate the USERS_KEY prefix, covering this and the list.
   const user = useRead(userQuery, () => [props.id] as const);
   const p = () => user.data ?? null;
-  const refresh = () => revalidate(USERS_KEY);
+  const refresh = () => revalidated(USERS_KEY);
   const [actErr, setActErr] = createSignal<string | null>(null);
 
   // The profile picture, fetched as a data URL only when the user has one
@@ -185,7 +185,7 @@ export function UserDetail(props: { id: string }) {
           if (Object.keys(patch).length) await updateUser(props.id, patch);
         }
         await grantCommit();
-        revalidate(USERS_KEY);
+        await revalidated(USERS_KEY);
       } catch (e) {
         setActErr(describeError(e));
         throw e; // keep edit mode open for a retry
@@ -629,7 +629,7 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
     for (const r of diff.removes) {
       await revokeGrant(props.user.id, r.id);
     }
-    revalidate(USERS_KEY);
+    await revalidated(USERS_KEY);
   }
 
   return (

@@ -1,7 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { useRead, revalidated } from "../lib/read";
 import Button from "./Button";
 import Picker, { type PickerOption } from "./ui/Picker";
 import { Check, Pencil, Plus, X } from "./icons";
@@ -208,7 +207,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
   const refresh = () =>
     Promise.all([
       invalidateRuleReads(),
-      revalidate([...standardRulesKeys(std()), catalogRuleQuery.key, SYSTEM_HEALTH_PREFIX, FLEET_ALARMS_PREFIX]),
+      revalidated([...standardRulesKeys(std()), catalogRuleQuery.key, SYSTEM_HEALTH_PREFIX, FLEET_ALARMS_PREFIX]),
     ]);
 
   // The preview: a conforming system, chosen by the reader, evaluated as it reads now.
