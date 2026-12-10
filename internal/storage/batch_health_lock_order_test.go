@@ -17,16 +17,16 @@ import (
 // then systems, then locations, each by id), however many of its systems
 // raise (#3489). Where a fire could be correlated (a rule another rule
 // explains), the batch writes each fire on its own, and each raise used to
-// recompute its own system's chain at once: room-101's system, then hq, then
-// room-102's system. A raise on a room-102 member (the event rule sweep's)
-// takes that member's lock, room-102's, then hq's, the other way round, and
-// Postgres aborted one of the two with a deadlock (40P01), as CI logged on the
-// capacity bench.
+// recompute its own system's chain at once: system room-101, then the
+// location hq, then system room-102. A raise on a member of system room-102
+// (the event rule sweep's) takes that member's lock, room-102's, then hq's,
+// the other way round, and Postgres aborted one of the two with a deadlock
+// (40P01), as CI logged on the capacity bench.
 //
-// The test stands in for that raise. It holds the member's and room-102's
-// health locks, lets the tick's batch run into room-102's, waits past the
-// deadlock detector's one check for the batch's wait, and then takes hq's as
-// the raise would next. The batch must not be holding it.
+// The test stands in for that raise. It holds the member's and system
+// room-102's health locks, lets the tick's batch run into room-102's, waits
+// past the deadlock detector's one check for the batch's wait, and then takes
+// hq's as the raise would next. The batch must not be holding it.
 func TestASystemBatchTakesNoSystemsHealthLockAfterALocations(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
@@ -38,7 +38,7 @@ func TestASystemBatchTakesNoSystemsHealthLockAfterALocations(t *testing.T) {
 		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
 		t.Fatal(err)
 	}
-	// A second room in hq, made after the first, so its system's id is the
+	// A second system in hq, made after the first, so its system's id is the
 	// larger one and the batch reaches it second.
 	std := "classroom-std"
 	sys2, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "room-102", StandardID: &std, LocationName: strptr("hq")}, f.all, f.all, f.all)
@@ -65,11 +65,11 @@ func TestASystemBatchTakesNoSystemsHealthLockAfterALocations(t *testing.T) {
 	if err := f.gw.SetAssignmentRoute(ctx, "", "room-102", "projection", "proj-2", "out1", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	// No picture in both rooms, so the next tick's batch fires no-picture on
+	// No picture in both systems, so the next tick's batch fires no-picture on
 	// both systems.
-	for _, room := range [][2]string{{f.projectorN, "core-1"}, {"proj-2", "core-2"}} {
-		f.report(t, room[0], "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
-		f.report(t, room[1], "selected-source#out1", "hdmi1")
+	for _, members := range [][2]string{{f.projectorN, "core-1"}, {"proj-2", "core-2"}} {
+		f.report(t, members[0], "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
+		f.report(t, members[1], "selected-source#out1", "hdmi1")
 	}
 
 	// A raise on proj-2 recomputes its chain: proj-2's lock, then room-102's.
@@ -95,7 +95,7 @@ func TestASystemBatchTakesNoSystemsHealthLockAfterALocations(t *testing.T) {
 	if err := <-tick; err != nil {
 		t.Fatal(err)
 	}
-	// Both rooms' alarms are raised: the batch, not a fallback, did its work.
+	// Both systems' alarms are raised: the batch, not a fallback, did its work.
 	for _, sys := range []string{f.sysID, sys2.ID} {
 		got, err := f.gw.ListSystemAlarms(ctx, sys, storage.AlarmRange{Window: time.Hour}, 50, f.all)
 		if err != nil {

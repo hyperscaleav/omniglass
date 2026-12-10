@@ -50,9 +50,9 @@
   Re-read the set after locking and lock newcomers until it is stable, and evaluate only what is held.
 - **Instance (#3489):** the health recompute's order (components, then systems, then locations, each by
   id) holds inside one `recomputeChain` call only. A system batch writing each fire of an explained rule
-  on its own recomputed each system's chain at once, so it took room B's system lock after room A's
-  location lock, while the event rule sweep's raise on a room B member took room B's lock and then the
-  location's: 40P01 on the capacity bench. Fixed by the batch deferring every recompute its writes ask for
+  on its own recomputed each system's chain at once, so it took system B's lock after system A's
+  location lock, while the event rule sweep's raise on a member of system B took system B's lock and
+  then the location's: 40P01 on the capacity bench. Fixed by the batch deferring every recompute its writes ask for
   (`deferHealth`, carried on ctx so the single-transition paths it reuses defer too) and recomputing once
   at its end (`TestASystemBatchTakesNoSystemsHealthLockAfterALocations`; the component batch's replay path,
   `TestAComponentBatchTakesNoComponentsHealthLockAfterALocations`). The same shape, found by tracing
