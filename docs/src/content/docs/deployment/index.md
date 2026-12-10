@@ -6,7 +6,8 @@ sidebar:
 ---
 
 **For:** the people who install Omniglass and keep it running: the platform or IT team that owns
-the server, its PostgreSQL database and the outposts that collect from the fleet.
+the server, its PostgreSQL database and the outposts that collect from the fleet. The server
+collects too, from any endpoint no outpost holds, so a small install can run with no outpost.
 
 Omniglass is a single self-contained Go binary with the operator console compiled in, plus a
 bring-your-own PostgreSQL database. A deployment is that one binary in one of its run modes (`server`,

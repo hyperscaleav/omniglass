@@ -206,8 +206,8 @@ A test runs the poll once, now, through the outpost that holds the endpoint, out
   unreachable probe, or a reboot in flight) refuses the run and nothing is sent. The card carries
   the gate's own reason, the same one the endpoint's notice shows. The notice beside the card
   offers the way to lift it (**Retry** or **Open endpoint**) where it shows one.
-- **No outpost:** the endpoint is placed on no outpost, or its outpost is not connected, so nothing
-  can run the poll.
+- **No outpost:** no outpost holds the endpoint and server collection is off, or its outpost is not
+  connected, so nothing can run the poll. An endpoint the server collects runs like any other.
 - **Failed or timed out:** the outpost ran the poll and could not complete it (it names why), or
   did not answer within the run's budget; too many runs in flight at once is told apart too.
 

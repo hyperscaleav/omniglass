@@ -313,7 +313,8 @@ deleted. Its name, `_server`, is reserved, so creating an outpost with it is ref
 
 ## Load distribution across a site's outposts
 
-An endpoint runs on the outpost its `outpost_id` names, set by hand. A site with two outposts
+An endpoint runs on the outpost its placement names, set by hand. An endpoint with none set is
+collected by the server (see [Server collection](#server-collection)). A site with two outposts
 splits its components only as an operator splits them, and a lost outpost's endpoints wait for someone
 to re-point them.
 
