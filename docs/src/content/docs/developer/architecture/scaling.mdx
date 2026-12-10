@@ -250,7 +250,8 @@ the product's driver polls it, and changes as often as the estimate says. A devi
 reported in the same second, as one poll reports them. A value a rule reads moves between values
 that do not fire the rule, so the rule is evaluated without an alarm each time. Faults still come
 at `-change-every`, on top. A value no rule reads is reported too, so the server lands what a real
-system sends. Values of the platform's own health (the server's and the outpost's) are left out of
+system sends. The fleet holds only the rules its standard and products bind: none of the calc rules
+the bench adds to a scenario's mix, and no windowed rule unless the window share dial asks for one. Values of the platform's own health (the server's and the outpost's) are left out of
 the figures below.
 
 Each run records, per system a second, what it did: samples, changes, event lines, evaluations of

@@ -83,7 +83,8 @@ type FleetSeed struct {
 // catalog, its standards (whose rules are the system event rules), the room
 // rules (system calc) and binds them; the boot seed's official component
 // event rules bind to the lab's products; the bench adds its component calc
-// rules (seedBenchCalcRules).
+// rules (seedBenchCalcRules) to a scenario's mix, never to a fleet of one
+// standard (#3454).
 //
 // With a standard set, every system of the plan is one of that standard
 // (oneStandard): a fleet of one standard, to read how many of it one server
@@ -140,8 +141,13 @@ func prepare(ctx context.Context, dsn string, systems int, fleet fleetOf) (Fleet
 		components += res.Components
 		have += n
 	}
-	if err := seedBenchCalcRules(ctx, gw, dsn); err != nil {
-		return FleetSeed{}, err
+	// A fleet of one standard runs only the rules its standard and products
+	// bind, as a real system does (#3454): the bench's own peak rules are
+	// for the scenario's mix, to give the component calc tier owners.
+	if fleet.Standard == "" {
+		if err := seedBenchCalcRules(ctx, gw, dsn); err != nil {
+			return FleetSeed{}, err
+		}
 	}
 	if err := seedProbeLane(ctx, gw, dsn); err != nil {
 		return FleetSeed{}, err

@@ -387,6 +387,12 @@ func TestStandardRunMeetsItsEstimate(t *testing.T) {
 	if got == nil {
 		t.Fatal("no per-system figures")
 	}
+	// A real system runs no rule the bench made up: a fleet of one standard
+	// holds none of the bench's own calc rules, so none is evaluated.
+	if got.BenchRuleEvalsPerS != 0 || len(rep.Fleet.Driven[storage.EvalComponentCalc]) != 0 {
+		t.Errorf("the bench's own rules: %.4f evaluations a second a system, driven %v; want none on a standard run",
+			got.BenchRuleEvalsPerS, rep.Fleet.Driven[storage.EvalComponentCalc])
+	}
 	t.Logf("per system a second, measured against estimated: %+v against %+v", *got, *est)
 	for _, k := range []struct {
 		name          string
