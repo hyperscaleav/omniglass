@@ -137,6 +137,16 @@ func (p *PG) ServerCollectionEnabled(ctx context.Context) (bool, error) {
 	return s.Collection.ServerEnabled, nil
 }
 
+// ServerPrivateRangesAllowed reads the collection.server_private_ranges_allowed
+// setting: whether the server may dial private addresses when it collects.
+func (p *PG) ServerPrivateRangesAllowed(ctx context.Context) (bool, error) {
+	s, err := p.platformSettings(ctx, p.pool)
+	if err != nil {
+		return false, err
+	}
+	return s.Collection.ServerPrivateRangesAllowed, nil
+}
+
 // ServerCollectorName is how a read names the server where it would name the
 // built-in outpost: never the row's own name (#3513).
 const ServerCollectorName = "the server"

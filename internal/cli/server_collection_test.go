@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,23 @@ type fakeMinter struct {
 	name, token string
 	err         error
 	minted      int
+	// private is the private-ranges setting; it is read under mu so a test
+	// can flip it while the job runs.
+	mu         sync.Mutex
+	private    bool
+	privateErr error
+}
+
+func (f *fakeMinter) ServerPrivateRangesAllowed(context.Context) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.private, f.privateErr
+}
+
+func (f *fakeMinter) setPrivate(v bool) {
+	f.mu.Lock()
+	f.private = v
+	f.mu.Unlock()
 }
 
 func (f *fakeMinter) BuiltinOutpostCredential(context.Context) (string, string, error) {
@@ -30,8 +48,10 @@ func (f *fakeMinter) BuiltinOutpostCredential(context.Context) (string, string, 
 func TestTheServerRunsTheEngineAsTheBuiltInOutpost(t *testing.T) {
 	m := &fakeMinter{name: "_server", token: "secret-token"}
 	var got outpost.Config
+	started := make(chan struct{})
 	run := func(ctx context.Context, cfg outpost.Config) (collection.WorklistReply, error) {
 		got = cfg
+		close(started)
 		<-ctx.Done()
 		return collection.WorklistReply{}, nil
 	}
@@ -42,9 +62,10 @@ func TestTheServerRunsTheEngineAsTheBuiltInOutpost(t *testing.T) {
 	go func() {
 		done <- runServerCollection(ctx, m, "nats://127.0.0.1:4222", "v9", t.TempDir(), log, run)
 	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for got.Name == "" && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the engine did not start")
 	}
 	if got.Name != "_server" || got.Version != "v9" || !got.KeepDefaultLogger {
 		t.Fatalf("engine config = %+v, want the built-in name, the server's version and its own logger kept", got)
@@ -80,5 +101,88 @@ func TestAFailedServerCollectionRunRetriesLater(t *testing.T) {
 	}
 	if d := runServerCollection(context.Background(), ok, "nats://x", "v", t.TempDir(), log, failing); d != serverCollectionRetry {
 		t.Fatalf("after a failed run it waits %v, want %v", d, serverCollectionRetry)
+	}
+}
+
+// The server never collects unguarded: the config always carries a guard, and
+// the guard follows the setting (#3513).
+func TestServerCollectionConfigAlwaysHasAGuard(t *testing.T) {
+	for _, allow := range []bool{true, false} {
+		cfg := serverCollectionConfig(outpost.Credentials{}, "v", t.TempDir(), allow)
+		if cfg.DialGuard == nil {
+			t.Fatalf("allow=%v: the config has no guard", allow)
+		}
+		if cfg.DialGuard.AllowPrivate != allow {
+			t.Fatalf("allow=%v: guard AllowPrivate = %v", allow, cfg.DialGuard.AllowPrivate)
+		}
+	}
+}
+
+// If the setting cannot be read the engine does not start.
+func TestServerCollectionDoesNotStartWithoutTheSetting(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	m := &fakeMinter{name: "_server", token: "t", privateErr: errors.New("no database")}
+	ran := false
+	run := func(context.Context, outpost.Config) (collection.WorklistReply, error) {
+		ran = true
+		return collection.WorklistReply{}, nil
+	}
+	if d := runServerCollection(context.Background(), m, "nats://x", "v", t.TempDir(), log, run); d != serverCollectionRetry {
+		t.Fatalf("waits %v, want %v", d, serverCollectionRetry)
+	}
+	if ran {
+		t.Fatal("the engine started without the setting")
+	}
+}
+
+// A changed setting restarts the engine with the new guard, and the watcher
+// ends with the run.
+func TestAChangedPrivateRangesSettingRestartsTheEngine(t *testing.T) {
+	old := serverCollectionWatch
+	serverCollectionWatch = 10 * time.Millisecond
+	defer func() { serverCollectionWatch = old }()
+
+	m := &fakeMinter{name: "_server", token: "t", private: true}
+	var mu sync.Mutex
+	var guards []bool
+	run := func(ctx context.Context, cfg outpost.Config) (collection.WorklistReply, error) {
+		mu.Lock()
+		guards = append(guards, cfg.DialGuard.AllowPrivate)
+		mu.Unlock()
+		<-ctx.Done()
+		return collection.WorklistReply{}, nil
+	}
+	count := func() int { mu.Lock(); defer mu.Unlock(); return len(guards) }
+	waitCount := func(n int) {
+		deadline := time.Now().Add(5 * time.Second)
+		for count() < n && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if count() < n {
+			t.Fatalf("engine started %d times, want %d", count(), n)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan time.Duration, 1)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	go func() { done <- runServerCollection(ctx, m, "nats://x", "v", t.TempDir(), log, run) }()
+	waitCount(1)
+	m.setPrivate(false)
+	waitCount(2)
+	m.setPrivate(true)
+	waitCount(3)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the job did not stop with its context")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(guards) < 3 || !guards[0] || guards[1] || !guards[2] {
+		t.Fatalf("guards across starts = %v, want true, false, true", guards)
+	}
+	if m.minted != 1 {
+		t.Fatalf("minted %d times, want 1 (a restart reuses the credential)", m.minted)
 	}
 }
