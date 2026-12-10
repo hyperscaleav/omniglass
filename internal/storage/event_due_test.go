@@ -2,8 +2,10 @@ package storage_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -155,6 +157,126 @@ func TestIngestHoldsNoRuleRowLockAndOpensNoAlarm(t *testing.T) {
 	}
 	if n := openAlarms(t, f, "bar-1"); n != 1 || dueMarks(t, f) != 0 {
 		t.Fatalf("the tick left %d alarms and %d marks, want 1 and none", n, dueMarks(t, f))
+	}
+}
+
+// holdWaker keeps the wakes it is handed, for the test to deliver late.
+type holdWaker struct {
+	mu    sync.Mutex
+	wakes []storage.Wake
+}
+
+func (w *holdWaker) Wake(_ context.Context, wakes []storage.Wake) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.wakes = append(w.wakes, wakes...)
+}
+
+func (w *holdWaker) take() []storage.Wake {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := w.wakes
+	w.wakes = nil
+	return out
+}
+
+// A wake that reaches its tick after a later sample of the same value landed
+// is still evaluated, on the newest sample (#3476). The later sample changed
+// nothing, so its landing wrote no mark and sent no wake: the late wake is the
+// only thing that evaluates the series. Dropping it as history and spending its
+// mark left the fault with no alarm for as long as the value held.
+func TestALateWakePassedByAnUnchangedSampleStillEvaluates(t *testing.T) {
+	t.Parallel()
+	f := newHealthFixture(t)
+	ctx := context.Background()
+	hotRule(t, f, "bar-1")
+	waker := &holdWaker{}
+	gw, err := storage.NewPG(ctx, f.dsn, storage.WithWaker(waker))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	gw.EventKicks() // the server drives: a landing evaluates nothing itself
+	// Both samples land after the rule's binding was written, so the second
+	// reads as unchanged (a sample older than a rule write is marked).
+	at := time.Now()
+	sample := func(ts time.Time) []storage.MetricSampleWrite {
+		return []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: "bar-1", Key: "room-temperature", Value: 35, TS: ts}}
+	}
+	if err := insertMetrics(ctx, gw, sample(at)); err != nil {
+		t.Fatal(err)
+	}
+	first := waker.take()
+	if len(first) != 1 {
+		t.Fatalf("the fault's landing sent %d wakes, want 1", len(first))
+	}
+	if err := insertMetrics(ctx, gw, sample(at.Add(500*time.Millisecond))); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(waker.take()); n != 0 {
+		t.Fatalf("the unchanged sample's landing sent %d wakes, want none", n)
+	}
+	gw.ReceiveWakes(first)
+	if err := gw.EventTick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := openAlarms(t, f, "bar-1"); n != 1 {
+		t.Fatalf("the late wake left %d alarms open, want the fault's one", n)
+	}
+	if n := dueMarks(t, f); n != 0 {
+		t.Fatalf("the tick left %d due marks, want none", n)
+	}
+}
+
+// The same holds for a series a failed batch evaluates on its own: a sample of
+// the same value landing between that evaluation's read of the newest sample
+// and its decision writes no mark and sends no wake, so the evaluation decides
+// on what it read rather than passing the series over (#3476).
+func TestASeriesEvaluatedAloneIsNotPassedOverByAnUnchangedSample(t *testing.T) {
+	t.Parallel()
+	f := newHealthFixture(t)
+	ctx := context.Background()
+	hotRule(t, f, "bar-1")
+	waker := &holdWaker{}
+	gw, err := storage.NewPG(ctx, f.dsn, storage.WithWaker(waker))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	gw.EventKicks()
+	gw.ExportSetBatchHook(func(stage string) error {
+		if stage == "series" {
+			return errors.New("injected batch failure")
+		}
+		return nil
+	})
+	const instance = "zone-alone"
+	at := time.Now()
+	sample := func(ts time.Time) []storage.MetricSampleWrite {
+		return []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: "bar-1", Key: "room-temperature", Instance: instance, Value: 35, TS: ts}}
+	}
+	if err := insertMetrics(ctx, gw, sample(at)); err != nil {
+		t.Fatal(err)
+	}
+	var landed error
+	storage.ExportBeforeEvaluation(instance, func() {
+		landed = insertMetrics(ctx, gw, sample(at.Add(500*time.Millisecond)))
+	})
+	gw.ReceiveWakes(waker.take())
+	if err := gw.EventTick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if landed != nil {
+		t.Fatal(landed)
+	}
+	if n := len(waker.take()); n != 0 {
+		t.Fatalf("the unchanged sample's landing sent %d wakes, want none", n)
+	}
+	if n := openAlarms(t, f, "bar-1"); n != 1 {
+		t.Fatalf("the series evaluated alone left %d alarms open, want the fault's one", n)
+	}
+	if n := dueMarks(t, f); n != 0 {
+		t.Fatalf("the tick left %d due marks, want none", n)
 	}
 }
 

@@ -338,23 +338,28 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 	todo := e.due(marks, newest)
 	// A carried sample is checked against its series' newest in the database,
 	// the batch's one statement a lane in place of one per sample: one a later
-	// landing has passed is history and decides nothing (its own mark evaluates
-	// the newer).
+	// landing has passed is history and decides nothing, and the series is
+	// evaluated on its newest stored sample in its place. The newer sample
+	// cannot be left to a mark of its own: a landing whose value did not change
+	// writes no mark and sends no wake (dueMarkOnChangeSQL), so this evaluation
+	// may be the only one the series gets (#3476).
 	var carriedTodo []seriesMark
 	for _, m := range todo {
 		if _, ok := o.carried[m]; ok {
 			carriedTodo = append(carriedTodo, m)
 		}
 	}
+	passed := map[seriesMark]bool{}
 	if len(carriedTodo) > 0 {
 		got, err := e.newestOf(ctx, tx, carriedTodo)
 		if err != nil {
 			return err
 		}
-		todo = slices.DeleteFunc(todo, func(m seriesMark) bool {
-			g, ok := got[m]
-			return ok && g.ts.After(newest[m].ts)
-		})
+		for _, m := range carriedTodo {
+			if g, ok := got[m]; ok && g.ts.After(newest[m].ts) {
+				newest[m], passed[m] = g, true
+			}
+		}
 	}
 	spend := map[seriesMark]time.Time{}
 	for _, m := range marks {
@@ -387,8 +392,13 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 				n := newest[m]
 				// Each sample the landing carried for the series is evaluated in
 				// order, against the streak the one before it left, as an
-				// ingest evaluated them; the newest is the last.
-				for _, smp := range append(slices.Clone(o.carried[m].prior), newestSample{ts: n.ts, value: n.value}) {
+				// ingest evaluated them; the newest is the last. A series a later
+				// landing passed is evaluated on that newest alone.
+				var prior []newestSample
+				if !passed[m] {
+					prior = o.carried[m].prior
+				}
+				for _, smp := range append(slices.Clone(prior), newestSample{ts: n.ts, value: n.value}) {
 					mctx := jctx
 					steps, pending := 0, false
 					if o.prints {
@@ -484,6 +494,12 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 		}
 	}
 	n := newest[m]
+	// The series is decided on the newest sample read above, as a batch decides
+	// its series, with no second look for a newer one: a sample landing since
+	// with the same value wrote no mark and sent no wake, so passing the series
+	// over here would leave it unevaluated (#3476); one with another value has
+	// its own mark.
+	ev.newestKnown = true
 	// evaluate, not observe: observe swallows a rule's failure (an ingest is
 	// never refused for a rule's sake), which here would note the series
 	// evaluated and lose the evaluation of a sample that may never land again (a
