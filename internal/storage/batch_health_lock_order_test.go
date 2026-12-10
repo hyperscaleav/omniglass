@@ -273,6 +273,65 @@ func (h *lockHolder) waits(t *testing.T, key string) bool {
 	return waiting
 }
 
+// waitsOnTx reports whether another session waits for tx to end, as a writer
+// does when it queues on a row tx holds a lock on. It reads pg_locks, never
+// pg_stat_activity, for the reason awaitWaiter gives (#3516). tx must hold the
+// row lock already, so it has a transaction id.
+func waitsOnTx(t *testing.T, tx pgx.Tx) bool {
+	t.Helper()
+	var waiting bool
+	if err := tx.QueryRow(context.Background(), `select exists (select 1 from pg_locks w
+		join pg_locks m on m.locktype = 'transactionid' and m.granted and m.pid = pg_backend_pid()
+		where w.locktype = 'transactionid' and not w.granted and w.pid <> pg_backend_pid()
+		  and w.transactionid = m.transactionid)`).Scan(&waiting); err != nil {
+		t.Fatal(err)
+	}
+	return waiting
+}
+
+// A writer that queues on a row from a connection opened after the holder
+// started looking is seen to wait (#3516), as with an advisory lock.
+func TestARowLockHolderSeesAWriterThatConnectsLate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	setup, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = setup.Close(context.Background()) })
+	if _, err := setup.Exec(ctx, `create table late_row (id int primary key); insert into late_row values (1)`); err != nil {
+		t.Fatal(err)
+	}
+	h := newLockHolder(t, dsn)
+	if _, err := h.tx.Exec(ctx, `select id from late_row where id = 1 for update`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		conn, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			done <- err
+			return
+		}
+		defer func() { _ = conn.Close(ctx) }()
+		_, err = conn.Exec(ctx, `select id from late_row where id = 1 for update`)
+		done <- err
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for !waitsOnTx(t, h.tx) {
+		if time.Now().After(deadline) {
+			t.Fatal("the writer never waited on the row the holder locks")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	h.commit(ctx, t)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A level's health effect edit recomputes every component with an open alarm
 // at it, and takes their health locks once, in the one order (#3489). One
 // recompute per component took the second component's lock after the first
