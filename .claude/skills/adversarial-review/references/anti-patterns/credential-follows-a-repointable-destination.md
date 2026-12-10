@@ -25,3 +25,17 @@ the credential holder controls (an endpoint target being loopback, a self-declar
   the seed-allocated simulated block, internal/storage/sim_devices.go), with a test that an unmarked
   database and an out-of-block loopback component get nothing
   (`TestSimlistCarriesAWebhookSubscriptionToTheSimulatorAlone`).
+
+A third form (#3513, fixed in review): the destination is the collector, and a change of collector
+counts as a move only when the patch names an outpost.
+
+- **Cue:** a check that re-resolves a bound credential "when the outpost changes", gated on the
+  patch carrying an outpost field, while another field (`pinned_to_server`) also changes which
+  collector holds the endpoint.
+- **Failure:** a role with `endpoint:update` but no `secret:bind` PATCHes `{"pinned_to_server": true}`
+  on a driver endpoint placed on an outpost. The endpoint leaves the outpost and the server's engine
+  sends the credential from the server's network, where the same move with `outpost: <other>` is a 403.
+- **Fix:** compute the collector change before the secret check and pass it in
+  (`collectorChanged` in `patchedConnection`, internal/storage/endpoints.go), so every change of
+  collector re-resolves the secrets under the editor's scope
+  (`TestHandingASecretToAOutpostTakesSecretBind`, the pin PATCH).

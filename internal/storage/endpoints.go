@@ -710,11 +710,16 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	// an outpost move re-resolves every attached secret under the editor's own scope,
 	// so an edit cannot send a credential its editor could not use to a new
 	// address or outpost; a raw target patch on it refuses.
-	params, inputs, err := p.patchedConnection(ctx, tx, before, patch)
+	outpostID, err := endpointOutpostID(ctx, tx, patch.Outpost)
 	if err != nil {
 		return nil, err
 	}
-	outpostID, err := endpointOutpostID(ctx, tx, patch.Outpost)
+	toServer := patch.Server != nil && *patch.Server
+	// A change of collector sends the attached credential to a new place: an
+	// outpost, or the server from an outpost (#3513). Clearing a pin leaves the
+	// endpoint where it is (it has no outpost), so it moves nothing.
+	collectorChanged := outpostID != nil || (toServer && before.OutpostID != nil)
+	params, inputs, err := p.patchedConnection(ctx, tx, before, patch, collectorChanged)
 	if err != nil {
 		return nil, err
 	}
@@ -723,7 +728,6 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	// the endpoint unplaced (the server collects it while server collection is
 	// on, and no one does when it is off). moved says the edit changes the
 	// endpoint's outpost at all.
-	toServer := patch.Server != nil && *patch.Server
 	if toServer && outpostID != nil {
 		return nil, fmt.Errorf("%w: outpost: an endpoint is on an outpost or on the server, not both", ErrEndpointPatchInvalid)
 	}
@@ -806,7 +810,7 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 // the caller's secret scope, its target derived from them; a params patch
 // on it may set only the timeout, and a transport only the one its driver
 // speaks.
-func (p *PG) patchedConnection(ctx context.Context, tx pgx.Tx, before *Endpoint, patch EndpointPatch) (params, inputs []byte, err error) {
+func (p *PG) patchedConnection(ctx context.Context, tx pgx.Tx, before *Endpoint, patch EndpointPatch, collectorChanged bool) (params, inputs []byte, err error) {
 	if before.DriverID == nil {
 		if len(patch.Inputs) > 0 {
 			return nil, nil, fmt.Errorf("%w: inputs: a bare endpoint has no driver inputs; set its params", ErrEndpointPatchInvalid)
@@ -857,9 +861,9 @@ func (p *PG) patchedConnection(ctx context.Context, tx pgx.Tx, before *Endpoint,
 		}
 		current = extra
 	}
-	// An outpost move sends the attached credential to a new outpost, so it re-resolves
-	// every attached secret under the editor's scope as an address edit does.
-	if len(patch.Inputs) == 0 && current == nil && patch.Outpost == nil {
+	// A change of collector (an outpost, or the server) sends the attached credential
+	// to a new place, so it re-resolves every attached secret under the editor's scope as an address edit does.
+	if len(patch.Inputs) == 0 && current == nil && !collectorChanged {
 		return nil, nil, nil
 	}
 	stored := map[string]string{}
