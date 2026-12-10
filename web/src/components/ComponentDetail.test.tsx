@@ -412,6 +412,11 @@ describe("Delete, by the host's way out", () => {
     expect(keys).toContainEqual([...SYSTEM_HEALTH_PREFIX]);
   });
 
+  // This test does not use answerConfirms(true) like its neighbours. The delete
+  // runs inside the confirm dialog (entity_delete.ts), which owns the refusal:
+  // it stays open and shows the 409's reason as its alert. answerConfirms runs
+  // the act and answers false on a throw, so the dialog (and the alert this
+  // test is about) would never render. The test drives the real dialog instead.
   it("a refused delete keeps the blade open and says why", async () => {
     const detail = "component is still referenced by another record, for example a system slot it staffs";
     const r = await mountBlade("/web/explore", { over: { "DELETE /components/{name}": () => reply({ title: "Conflict", status: 409, detail }, 409) } });

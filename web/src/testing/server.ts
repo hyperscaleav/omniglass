@@ -19,7 +19,7 @@
 // request that returns a value, or reply(value, status) for another status.
 // A request no route answers gets a 404 and fails the test when it ends, so a
 // test never passes on a read it forgot to answer.
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
 
 export type Req = {
   method: string;
@@ -152,8 +152,9 @@ export function serve(table: Record<string, unknown> = {}): Server {
     }
   };
 
-  const original = globalThis.fetch;
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => handle(input, init)) as typeof fetch;
+  // vi.stubGlobal remembers the real fetch itself, so the restore below
+  // puts back what was there before the first stub, not what this call saw.
+  vi.stubGlobal("fetch", ((input: RequestInfo | URL, init?: RequestInit) => handle(input, init)) as typeof fetch);
 
   const server: Server = {
     calls,
@@ -183,7 +184,7 @@ export function serve(table: Record<string, unknown> = {}): Server {
   active = {
     server,
     restore: () => {
-      globalThis.fetch = original;
+      vi.unstubAllGlobals();
     },
   };
   return server;

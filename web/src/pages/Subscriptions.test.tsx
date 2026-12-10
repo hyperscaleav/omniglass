@@ -210,6 +210,7 @@ describe("Subscriptions", () => {
     expect(await screen.findByTestId("subs-denied")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "New subscription" })).toBeNull();
     expect(screen.queryByTestId("subs-list")).toBeNull();
+    await server.settle();
     expect(server.calls.filter((c) => c.path !== "/auth/me")).toEqual([]);
   });
 
