@@ -423,3 +423,82 @@ func TestAComponentBatchTakesNoComponentsHealthLockAfterALocations(t *testing.T)
 		}
 	}
 }
+
+// A landing that evaluates its samples' event rules as they land takes its
+// health locks once, in the one order (#3367). The evaluation bench's
+// reference (per-mark-serial) evaluates each sample in the landing's
+// transaction, and each raise recomputed its component's chain at once:
+// proj-1, room-101, hq, then proj-2. On two evaluation holders, the other
+// holder's raise on proj-2 takes proj-2's lock, then room-102's, then hq's,
+// and the two deadlocked on every run of the bench with an endpoint on
+// every component. Two sessions hold the two projectors' locks; the landing
+// queues on one, which is let go; it then queues on the other, whose holder
+// takes hq as that raise would next.
+func TestALandingThatEvaluatesTakesNoComponentsHealthLockAfterALocations(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	ctx := f.ctx
+	std := "classroom-std"
+	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "room-102", StandardID: &std, LocationName: strptr("hq")}, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	projector := storagetest.MintProduct(t, ctx, f.gw, "projector").Name
+	proj2, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "proj-2", ProductName: &projector}, f.all, f.all, f.all, f.all, f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.AssignSlot(ctx, "", "room-102", "projection", "proj-2", f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "lamp-hot",
+		SampleKey: "room-temperature", Fire: criteria("gt", 30), Severity: "high", Message: "Lamp running hot"}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, f.gw, "lamp-hot", f.projectorN, "proj-2")
+	ev, err := f.gw.Evaluator("per-mark-serial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := storage.IngestBatch{BatchID: fmt.Sprintf("land-lock-order-%d", time.Now().UnixNano()), Writer: storage.OutpostWriter("", "")}
+	for _, c := range []string{f.projectorN, "proj-2"} {
+		b.Groups = append(b.Groups, storage.IngestGroup{TaskID: "t-" + c, Writer: storage.OutpostWriter(c, "ep-"+c),
+			Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: c, Key: "room-temperature", Value: 35, Source: "poll", TS: time.Now()}}})
+	}
+	keys := []string{"health/component/" + f.projector, "health/component/" + proj2.ID}
+	holders := []*lockHolder{newLockHolder(t, f.dsn), newLockHolder(t, f.dsn)}
+	for i, h := range holders {
+		h.lock(ctx, t, keys[i])
+	}
+	var hq string
+	if err := holders[0].tx.QueryRow(ctx, `select id::text from location where name = 'hq'`).Scan(&hq); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		res, err := ev.Land(ctx, b)
+		if err == nil && !res.Landed {
+			err = fmt.Errorf("land: %+v", res)
+		}
+		done <- err
+	}()
+	second := runIntoSecond(t, holders, keys, done)
+	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := second.try(wait, "health/location/"+hq); err != nil {
+		t.Fatalf("a raise on a projector holding its health lock could not take hq's (%v): the landing took hq's before that projector's", err)
+	}
+	second.commit(ctx, t)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	// Both raises still happened: the landing evaluated both samples.
+	for _, c := range []string{f.projectorN, "proj-2"} {
+		alarms, err := f.gw.ListAlarms(ctx, c, storage.AlarmFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(alarms) != 1 {
+			t.Fatalf("%s has %d open alarms, want the rule's one", c, len(alarms))
+		}
+	}
+}
