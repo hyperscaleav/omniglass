@@ -82,7 +82,7 @@ export default function ComponentLeaf() {
   const failure = () => view.error ?? components.error;
 
   return (
-    <BladesContext.Provider value={blades}>
+    <BladesContext value={blades}>
     <Page title={component() ? entityLabel(component()!) : "Component"} name={component()?.name} trail={crumbs()} kind={{ key: "components", label: "Components", href: "/components" }} system={primarySystem()}>
       <DetailGate
         noun="component"
@@ -103,6 +103,6 @@ export default function ComponentLeaf() {
       </DetailGate>
     </Page>
     <BladeStack controller={blades} registry={fleetRegistry} />
-    </BladesContext.Provider>
+    </BladesContext>
   );
 }

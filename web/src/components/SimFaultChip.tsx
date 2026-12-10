@@ -1,4 +1,5 @@
-import { Show, createSignal, type JSX } from "solid-js";
+import { Show, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import { Plug, X } from "./icons";

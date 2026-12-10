@@ -65,10 +65,10 @@ export default function CreatePage(props: { kind: "location" | "system" | "compo
         >
           <div class="flex flex-col gap-5">
             <h2 class="text-lg font-semibold tracking-tight">New system from a standard</h2>
-            <FormActionsContext.Provider value={actions}>
+            <FormActionsContext value={actions}>
               <SystemFromStandardForm location={under()} onDone={(href) => navigate(href)} onCancel={back} />
               <FormActionBar actions={actions} inline />
-            </FormActionsContext.Provider>
+            </FormActionsContext>
           </div>
         </Show>
       </div>

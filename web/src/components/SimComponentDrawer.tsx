@@ -1,4 +1,5 @@
-import { For, Show, createEffect, createMemo, createSignal, on, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { useNavigate } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Drawer from "./Drawer";
@@ -547,8 +548,8 @@ function ImpairmentSection(props: {
         inputmode="decimal"
         autocomplete="off"
         placeholder="0"
-        class="input input-bordered w-full font-data tnum"
-        classList={{ "input-error": !!props.errors[k] }}
+        class={["input input-bordered w-full font-data tnum", { "input-error": !!props.errors[k] }]}
+       
         value={props.draft[k]}
         disabled={!props.loaded}
         aria-invalid={props.errors[k] ? "true" : undefined}
@@ -727,7 +728,7 @@ function OperationList(props: { surface: SimSurface; address: string; canFire: b
           {(key) => (
             <Show when={rowBy(key)}>
               {(r0) => { const r = r0(); return (
-            <li data-op={r.key} classList={{ "bg-base-200/40": props.open === r.key }}>
+            <li class={{ "bg-base-200/40": props.open === r.key }} data-op={r.key}>
               <Show
                 when={props.canFire && surfaceKind(s()) !== "none"}
                 fallback={<OperationLine lead={r.lead} detail={r.detail} summary={r.summary} />}
@@ -739,7 +740,7 @@ function OperationList(props: { surface: SimSurface; address: string; canFire: b
                   onClick={() => props.onToggle(r.key)}
                 >
                   <span class="min-w-0 flex-1"><OperationLine lead={r.lead} detail={r.detail} summary={r.summary} /></span>
-                  <span class="flex-none pr-3 text-faint transition-transform" classList={{ "rotate-90": props.open === r.key }}><ChevronRight size={13} /></span>
+                  <span class={["flex-none pr-3 text-faint transition-transform", { "rotate-90": props.open === r.key }]}><ChevronRight size={13} /></span>
                 </button>
                 <Show when={props.open === r.key}>
                   <OperationBody id={props.id} initial={r.draft()} sets={r.sets ?? []} target={`${props.address}${s().port > 0 ? `:${s().port}` : ""}`} />

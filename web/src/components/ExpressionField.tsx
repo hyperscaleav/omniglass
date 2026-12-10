@@ -1,4 +1,5 @@
-import { For, Show, createEffect, createSignal, createUniqueId, on, onCleanup, untrack, type JSX } from "solid-js";
+import { For, Show, createEffect, createSignal, createUniqueId, on, onCleanup, untrack } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import InfoTip from "./InfoTip";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
@@ -167,8 +168,8 @@ export default function ExpressionField(p: {
 
   const host = (
     <div
-      class="textarea textarea-bordered min-h-0 w-full px-2 py-1.5 font-data text-sm leading-snug"
-      classList={{ "textarea-error": refused() }}
+      class={["textarea textarea-bordered min-h-0 w-full px-2 py-1.5 font-data text-sm leading-snug", { "textarea-error": refused() }]}
+     
     />
   ) as HTMLDivElement;
   // A FieldRow's <label for> points at the host, which is not labelable:
@@ -273,7 +274,7 @@ export default function ExpressionField(p: {
                     </pre>
                   )}
                 </Show>
-                <span class="flex flex-wrap items-baseline gap-x-2 text-[11px]" classList={{ [SEVERITY_TEXT[d.severity]]: true }}>
+                <span class={["flex flex-wrap items-baseline gap-x-2 text-[11px]", { [SEVERITY_TEXT[d.severity]]: true }]}>
                   <span>
                     <Show when={d.severity !== "error"}>
                       <span class="font-semibold">{SEVERITY_WORD[d.severity]}: </span>

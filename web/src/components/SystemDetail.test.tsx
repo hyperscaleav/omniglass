@@ -159,9 +159,9 @@ async function mountBlade(path = "/web/explore", table: Table = world()) {
             controller = createBladeController();
             controller.push({ kind: "system", id: SID });
             return (
-              <BladesContext.Provider value={controller}>
+              <BladesContext value={controller}>
                 <BladeStack controller={controller} registry={fleetRegistry} />
-              </BladesContext.Provider>
+              </BladesContext>
             );
           }}
         />

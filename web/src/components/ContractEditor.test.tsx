@@ -62,9 +62,9 @@ function host(server: Server, kind: ClassifierKind, opts: { lane?: Lane; officia
   if (opts.editing ?? true) edit.begin();
   const result = render(() => (
     <QueryClientProvider client={qc}>
-      <BladeEditContext.Provider value={edit}>
+      <BladeEditContext value={edit}>
         <ContractEditor namespace="local" classifier={kind} lane={opts.lane} id="meeting-room" official={opts.official ?? false} />
-      </BladeEditContext.Provider>
+      </BladeEditContext>
     </QueryClientProvider>
   ));
   return { ...result, edit, server };

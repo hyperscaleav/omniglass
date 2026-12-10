@@ -1,5 +1,6 @@
-import { type Accessor, type Component, type JSX, For, Show, createEffect, createMemo, createSignal, untrack } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { type Accessor, type Component, For, Show, createEffect, createMemo, createSignal, untrack } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Dynamic } from "@solidjs/web";
 import { useMe, can } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { resolveFilterKeys, type Chip, type FilterKeys } from "../lib/predicate";
@@ -410,8 +411,8 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
     const active = () => sort()?.key === p.col;
     return (
       <th
-        class="sticky top-0 z-5 select-none bg-base-200 text-left"
-        classList={{ "cursor-pointer": sortable() }}
+        class={["sticky top-0 z-5 select-none bg-base-200 text-left", { "cursor-pointer": sortable() }]}
+       
         onClick={() => sortable() && toggleSort(p.col)}
       >
         <span class="inline-flex items-center gap-1">
@@ -508,8 +509,8 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
                   still reads the pen, which is the half that stayed. */}
               <span class="flex min-w-0 items-baseline">
                 <span
-                  class="truncate font-medium"
-                  classList={{ "font-data text-[13px]": labelIsName(identityOf(n)) }}
+                  class={["truncate font-medium", { "font-data text-[13px]": labelIsName(identityOf(n)) }]}
+                 
                 >
                   {n.display}
                 </span>
@@ -629,7 +630,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
     // push or pop, and without the provider it throws before it renders. FlatList has
     // always done this; TreeList did not, which left both interface blades dead on
     // every TreeList page (#336).
-    <BladesContext.Provider value={blades}>
+    <BladesContext value={blades}>
       <Show when={cfg.error?.()}>
         <div role="alert" class="alert alert-error alert-soft mb-4 text-sm">
           <span>Could not load {cfg.entity.plural.toLowerCase()}: {describeError(cfg.error?.())}</span>
@@ -648,6 +649,6 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
           </Drawer>
         )}
       </Show>
-    </BladesContext.Provider>
+    </BladesContext>
   );
 }

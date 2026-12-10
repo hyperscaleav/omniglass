@@ -1,5 +1,6 @@
-import { Show, useContext, type JSX } from "solid-js";
-import { A, RouterContext } from "@solidjs/router";
+import { Show, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { A, useInRouter } from "@solidjs/router";
 import { drawerHref, type DrawerKind } from "../lib/drawer_address";
 import { entityLabel, type Labelled } from "../lib/entities";
 
@@ -24,7 +25,7 @@ type EntityLinkProps = {
 } & ({ entity: Labelled; address?: never } | { address: string; entity?: never });
 
 export default function EntityLink(props: EntityLinkProps): JSX.Element {
-  const inRouter = !!useContext(RouterContext);
+  const inRouter = useInRouter();
   const address = () => props.entity?.name ?? props.address!;
   const href = () => drawerHref(props.kind, address(), props.extra);
   const text = () => (props.entity ? entityLabel(props.entity) : address());
@@ -44,7 +45,7 @@ export default function EntityLink(props: EntityLinkProps): JSX.Element {
 // unique only within its placement, so the id is the address that cannot be
 // ambiguous). The text is the row's label as the console reads it everywhere.
 export function FleetLink(props: { kind: "component" | "system"; row: Labelled & { id: string; location?: string }; class?: string }): JSX.Element {
-  const inRouter = !!useContext(RouterContext);
+  const inRouter = useInRouter();
   const href = () => `/${props.kind === "component" ? "components" : "systems"}/${props.row.id}`;
   const cls = () => `text-primary hover:underline underline-offset-2 truncate ${props.class ?? ""}`;
   // Generated labels repeat across rooms ("Display 1"), so the place disambiguates.

@@ -1,7 +1,8 @@
-import { For, Show, createEffect, createMemo, createSignal, useContext, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "../components/SeverityOptions";
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 import { A, useSearchParams } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -362,7 +363,7 @@ export default function Rules(): JSX.Element {
   ];
 
   return (
-    <RulesUiContext.Provider value={{ openEdit: (id) => { blades.close(); setEditing(id); } }}>
+    <RulesUiContext value={{ openEdit: (id) => { blades.close(); setEditing(id); } }}>
       <div class="flex min-h-full flex-col gap-4">
         <FlatList<Row>
           config={{
@@ -447,7 +448,7 @@ export default function Rules(): JSX.Element {
           </Drawer>
         )}
       </Show>
-    </RulesUiContext.Provider>
+    </RulesUiContext>
   );
 }
 
@@ -564,7 +565,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
-  const ui = useContext(RulesUiContext);
+  const ui = useContext(RulesUiContext) ?? undefined;
   const lookup = useRuleLookup(p.name);
   const row = lookup.row;
   // An open alarm opens its timeline in place, as on the component (#950).
@@ -1128,8 +1129,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       <FieldRow bind="name" info={RULE_HINTS.name}>
         <input
           ref={focus.register("name")}
-          class="input input-bordered w-full font-data"
-          classList={{ "input-error": !!shown("name") }}
+          class={["input input-bordered w-full font-data", { "input-error": !!shown("name") }]}
+         
           aria-required="true"
           value={d.name}
           placeholder="too-hot"
@@ -1185,8 +1186,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
               <input
                 ref={focus.register("fireValue")}
                 aria-label="Fire value"
-                class="input input-bordered min-w-0 flex-1 font-data"
-                classList={{ "input-error": !!shown("fireValue") }}
+                class={["input input-bordered min-w-0 flex-1 font-data", { "input-error": !!shown("fireValue") }]}
+               
                 inputmode={d.lane === "metric" ? "decimal" : "text"}
                 placeholder={d.lane === "metric" ? "40" : "down"}
                 value={d.fireValue}
@@ -1215,8 +1216,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       <FieldRow label={RULE_FIELD_LABELS.fireSustain} info={RULE_HINTS.sustain}>
         <input
           ref={focus.register("fireSustain")}
-          class="input input-bordered w-full font-data"
-          classList={{ "input-error": !!shown("fireSustain") }}
+          class={["input input-bordered w-full font-data", { "input-error": !!shown("fireSustain") }]}
+         
           placeholder="15s"
           value={d.fireSustain}
           onInput={(e) => { setD("fireSustain", e.currentTarget.value); touch("fireSustain"); }}
@@ -1244,8 +1245,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
                 <input
                   ref={focus.register("clearValue")}
                   aria-label="Clear value"
-                  class="input input-bordered min-w-0 flex-1 font-data"
-                  classList={{ "input-error": !!shown("clearValue") }}
+                  class={["input input-bordered min-w-0 flex-1 font-data", { "input-error": !!shown("clearValue") }]}
+                 
                   inputmode={d.lane === "metric" ? "decimal" : "text"}
                   placeholder={d.lane === "metric" ? "35" : "up"}
                   value={d.clearValue}
@@ -1275,8 +1276,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       <FieldRow label={RULE_FIELD_LABELS.clearSustain} info={RULE_HINTS.sustain}>
         <input
           ref={focus.register("clearSustain")}
-          class="input input-bordered w-full font-data"
-          classList={{ "input-error": !!shown("clearSustain") }}
+          class={["input input-bordered w-full font-data", { "input-error": !!shown("clearSustain") }]}
+         
           placeholder="0s"
           value={d.clearSustain}
           onInput={(e) => { setD("clearSustain", e.currentTarget.value); touch("clearSustain"); }}
@@ -1297,8 +1298,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       <FieldRow label="Fire event type" info={RULE_HINTS.events}>
         <select
           ref={(el) => { focus.register("fireEventType")(el); bindSelectValue(() => d.fireEventType, () => eventTypes.data)(el); }}
-          class="select select-bordered w-full font-data"
-          classList={{ "select-error": !!shown("fireEventType") }}
+          class={["select select-bordered w-full font-data", { "select-error": !!shown("fireEventType") }]}
+         
           onChange={(e) => { setD("fireEventType", e.currentTarget.value); touch("fireEventType"); }}
         >
           <For each={eventTypes.data ?? []}>{(t) => <option value={t.name}>{t.name}</option>}</For>

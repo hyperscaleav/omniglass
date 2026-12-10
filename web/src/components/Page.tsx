@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { createEffect, createRenderEffect, onCleanup, Show } from "solid-js";
 import { namePage, setPageHeader } from "../lib/handover";
 import { navByPath } from "../lib/nav";
@@ -38,7 +38,7 @@ export default function Page(props: {
   createRenderEffect(() => setPageHeader({ title: title(), hint: subtitle(), trail: props.trail, kind: props.kind, system: props.system }));
   onCleanup(() => setPageHeader(undefined));
   return (
-    <section class="og-stack flex flex-col" classList={{ "h-full min-h-0": props.fill }}>
+    <section class={["og-stack flex flex-col", { "h-full min-h-0": props.fill }]}>
       <Show when={props.actions}>
         <div class="flex flex-wrap items-center justify-end gap-2">{props.actions}</div>
       </Show>

@@ -1,6 +1,7 @@
 import { entityLabel } from "../lib/entities";
-import { For, Show, createEffect, createMemo, createSignal, type JSX } from "solid-js";
-import { createStore } from "solid-js/store";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createStore } from "solid-js";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import { Check, GripVertical, Pencil, Trash, X } from "./icons";
@@ -249,7 +250,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       (r.assigned_to ?? []).length > 1 &&
       (r.positions ?? []).length === (r.assigned_to ?? []).length;
     return (
-    <div class="flex flex-col gap-1.5 px-3 py-2.5" classList={{ "border-t border-base-300": !first() }}>
+    <div class={["flex flex-col gap-1.5 px-3 py-2.5", { "border-t border-base-300": !first() }]}>
       <div class="flex flex-wrap items-baseline gap-2">
         <span class="text-sm font-medium">{entityLabel(r)}</span>
         <span class="font-data text-[11px] text-faint">{r.name}</span>

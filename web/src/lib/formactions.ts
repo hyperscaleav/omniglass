@@ -101,10 +101,10 @@ export function createFormActions(): FormActions {
   };
 }
 
-export const FormActionsContext: Context<FormActions | undefined> = createContext<FormActions>();
+export const FormActionsContext: Context<FormActions | null> = createContext<FormActions | null>(null);
 
 export function useFormActions(): FormActions {
-  const a = useContext(FormActionsContext);
+  const a = useContext(FormActionsContext) ?? undefined;
   if (!a) throw new Error("useFormActions called outside a FormActionsContext provider (is the body inside a Drawer?)");
   return a;
 }

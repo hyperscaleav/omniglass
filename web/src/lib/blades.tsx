@@ -1,4 +1,5 @@
-import { type Context, type JSX, createContext, createSignal, useContext } from "solid-js";
+import { type Context, createContext, createSignal, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { describeError } from "./format";
 
 // The blade stack's shared state and cross-entity refs. A stack entry is a
@@ -90,10 +91,10 @@ export function createBladeController(): BladeController {
   return { stack, push, pop, close, filter, isTop, guard };
 }
 
-export const BladesContext: Context<BladeController | undefined> = createContext<BladeController>();
+export const BladesContext: Context<BladeController | null> = createContext<BladeController | null>(null);
 
 export function useBlades(): BladeController {
-  const c = useContext(BladesContext);
+  const c = useContext(BladesContext) ?? undefined;
   if (!c) throw new Error("useBlades called outside a BladesContext provider");
   return c;
 }
@@ -283,10 +284,10 @@ export function createEditSlot(): BladeEdit {
   };
 }
 
-export const BladeEditContext: Context<BladeEdit | undefined> = createContext<BladeEdit>();
+export const BladeEditContext: Context<BladeEdit | null> = createContext<BladeEdit | null>(null);
 
 export function useBladeEdit(): BladeEdit {
-  const e = useContext(BladeEditContext);
+  const e = useContext(BladeEditContext) ?? undefined;
   if (!e) throw new Error("useBladeEdit called outside a BladeEditContext provider");
   return e;
 }

@@ -27,7 +27,7 @@ function isAdminTier(perm: string): boolean {
 function PermRow(props: { perm: string; held: boolean }) {
   return (
     <div class="flex items-center gap-2 whitespace-nowrap font-data text-[11px] leading-5">
-      <span class="w-3 shrink-0 text-center" classList={{ "text-success": props.held, "text-faint": !props.held }}>
+      <span class={["w-3 shrink-0 text-center", { "text-success": props.held, "text-faint": !props.held }]}>
         {props.held ? "✓" : "·"}
       </span>
       <Tooltip as="span" tabIndex={0}

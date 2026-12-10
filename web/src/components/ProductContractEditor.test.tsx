@@ -42,11 +42,11 @@ async function mount(opts: { me?: Me; official?: boolean; lines?: ClassifierProp
   if (opts.editing ?? true) edit.begin();
   const r = render(() => (
     <QueryClientProvider client={qc}>
-      <BladeEditContext.Provider value={edit}>
+      <BladeEditContext value={edit}>
         <SignedIn>
           <ProductContractEditor namespace="local" productId="tsw-1070" official={opts.official ?? false} />
         </SignedIn>
-      </BladeEditContext.Provider>
+      </BladeEditContext>
     </QueryClientProvider>
   ));
   await server.settle();

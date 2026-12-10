@@ -1,4 +1,5 @@
-import { For, Show, createEffect, createMemo, createSignal, on, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import BladeField from "./BladeField";
@@ -418,7 +419,7 @@ export default function EntityForm(props: {
   };
 
   return (
-    <section data-testid="entity-form" class="flex flex-col gap-5" classList={{ "p-4": props.host === "page" }}>
+    <section data-testid="entity-form" class={["flex flex-col gap-5", { "p-4": props.host === "page" }]}>
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
       </Show>
@@ -794,7 +795,7 @@ export function EntityCreateForm(props: {
           </Show>
           <Show when={isLocation()}>
             <FieldRow label="Location type" hint="What kind of location this is. It decides which parents are legal, and whether the platform can name it.">
-              <select ref={focus.register("locationType")} class="select select-bordered w-full" classList={{ "select-error": !!shown("locationType") }} aria-invalid={!!shown("locationType")} value={locationType()} onChange={(e) => setLocationType(e.currentTarget.value)}>
+              <select ref={focus.register("locationType")} class={["select select-bordered w-full", { "select-error": !!shown("locationType") }]} aria-invalid={!!shown("locationType")} value={locationType()} onChange={(e) => setLocationType(e.currentTarget.value)}>
                 <option value="" disabled>Select a type…</option>
                 <For each={locationTypes.data}>{(t) => <option value={t.name}>{t.label}</option>}</For>
               </select>
@@ -803,7 +804,7 @@ export function EntityCreateForm(props: {
           </Show>
           <Show when={isComponent()}>
             <FieldRow label="Product" hint="What this component is an instance of. Required; use a generic until a real product is modeled.">
-              <select ref={focus.register("product")} class="select select-bordered w-full" classList={{ "select-error": !!shown("product") }} aria-invalid={!!shown("product")} value={product()} onChange={(e) => setProduct(e.currentTarget.value)}>
+              <select ref={focus.register("product")} class={["select select-bordered w-full", { "select-error": !!shown("product") }]} aria-invalid={!!shown("product")} value={product()} onChange={(e) => setProduct(e.currentTarget.value)}>
                 <option value="" disabled>Choose a product…</option>
                 <For each={productOptions()}>{(pr) => <option value={pr.name}>{pr.label}</option>}</For>
               </select>

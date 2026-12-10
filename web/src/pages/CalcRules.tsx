@@ -1,5 +1,6 @@
-import { For, Index, Show, createContext, createMemo, createSignal, createUniqueId, useContext, type JSX } from "solid-js";
-import { createStore } from "solid-js/store";
+import { For, Index, Show, createContext, createMemo, createSignal, createUniqueId, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createStore } from "solid-js";
 import { A } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -188,7 +189,7 @@ function CalcLive(p: { rule: CalcRule }): JSX.Element {
 }
 
 type CalcUi = { openEdit: (name: string) => void };
-const CalcUiContext = createContext<CalcUi>();
+const CalcUiContext = createContext<CalcUi | null>(null);
 
 export default function CalcRules(): JSX.Element {
   const me = useMe();
@@ -223,7 +224,7 @@ export default function CalcRules(): JSX.Element {
   ];
 
   return (
-    <CalcUiContext.Provider value={{ openEdit: (id) => { blades.close(); setEditing(id); } }}>
+    <CalcUiContext value={{ openEdit: (id) => { blades.close(); setEditing(id); } }}>
       <div class="flex min-h-full flex-col gap-4">
         <FlatList<CalcRule>
           config={{
@@ -281,7 +282,7 @@ export default function CalcRules(): JSX.Element {
           </Drawer>
         )}
       </Show>
-    </CalcUiContext.Provider>
+    </CalcUiContext>
   );
 }
 
@@ -397,7 +398,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
-  const ui = useContext(CalcUiContext);
+  const ui = useContext(CalcUiContext) ?? undefined;
   const lookup = useCalcLookup(p.name);
   const row = lookup.row;
   const [err, setErr] = createSignal<string | null>(null);
@@ -663,8 +664,8 @@ function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string
           aria-label={`New ${noun} name`}
           aria-invalid={err("name") ? "true" : undefined}
           aria-describedby={err("name") ? `${id}-name` : undefined}
-          class="input input-bordered input-sm w-full font-data"
-          classList={{ "input-error": !!err("name") }}
+          class={["input input-bordered input-sm w-full font-data", { "input-error": !!err("name") }]}
+         
           placeholder={p.lane === "metric" ? "tcp-worst" : "in-use"}
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
@@ -808,8 +809,8 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
     <select
       aria-label={q.label}
       ref={bindSelectValue(() => q.value, () => keyOptions())}
-      class="select select-bordered w-full"
-      classList={{ "select-error": !!q.invalid }}
+      class={["select select-bordered w-full", { "select-error": !!q.invalid }]}
+     
       onChange={(e) => q.onChange(e.currentTarget.value)}
     >
       <option value="" disabled>Choose a property or metric…</option>
@@ -833,8 +834,8 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
       </FieldRow>
       <FieldRow bind="name" info={CALC_HINTS.name}>
         <input
-          class="input input-bordered w-full font-data"
-          classList={{ "input-error": !!nameErr() }}
+          class={["input input-bordered w-full font-data", { "input-error": !!nameErr() }]}
+         
           aria-required="true"
           value={d.name}
           placeholder="busy-flag"
@@ -882,8 +883,8 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
                     aria-label={`Input ${i + 1} alias`}
                     aria-invalid={inputErr(i) ? "true" : undefined}
                     aria-describedby={inputErr(i) ? errId : undefined}
-                    class="input input-bordered w-full font-data text-[13px]"
-                    classList={{ "input-error": !!inputErr(i) && !!x().key }}
+                    class={["input input-bordered w-full font-data text-[13px]", { "input-error": !!inputErr(i) && !!x().key }]}
+                   
                     placeholder="t"
                     spellcheck={false}
                     autocomplete="off"

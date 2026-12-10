@@ -1,4 +1,5 @@
-import { For, Show, createEffect, createMemo, createSignal, on as onChange, type JSX, type Signal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on as onChange, type Signal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { A } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import InfoTip from "../components/InfoTip";
@@ -167,8 +168,8 @@ function Figure(props: { label: string; tip: string; value: string | null }) {
         <InfoTip text={props.tip} label={props.label} />
       </div>
       <div
-        class="tnum text-lg font-semibold"
-        classList={{ "text-faint": props.value == null }}
+        class={["tnum text-lg font-semibold", { "text-faint": props.value == null }]}
+       
         data-figure={props.label}
       >
         {props.value ?? "-"}
@@ -203,7 +204,7 @@ function GapTable(props: { gaps: PlatformSimGap[] | null }) {
               return (
                 <tr class={ROW_TONE[tone]} data-testid="platform-sim-gap" data-gap={g.gap} data-protocol={g.protocol} data-tone={tone} data-ratio={g.ratio ?? ""}>
                   <td class="whitespace-nowrap">{gapName(g.gap)}</td>
-                  <td classList={{ "text-faint": !g.protocol }}>{gapProtocolText(g)}</td>
+                  <td class={{ "text-faint": !g.protocol }}>{gapProtocolText(g)}</td>
                   <td class={`tnum text-right ${RATIO_TONE[tone]}`}>{ratioText(g.ratio)}</td>
                   <td class="tnum whitespace-nowrap text-right text-muted">{g.count} / {g.in}</td>
                   <td><span class={`badge badge-sm ${READING_BADGE[g.reading] ?? ""}`}>{g.reading}</span></td>
@@ -315,7 +316,7 @@ function DeviceTable(props: { outpost: PlatformSimOutpost; query: Signal<string>
               }
             >
               {(d) => (
-                <tr data-testid="platform-sim-device" data-component={d.component_id} data-received={deviceReceived(d)} classList={{ "bg-warning/5": d.unhit }}>
+                <tr class={{ "bg-warning/5": d.unhit }} data-testid="platform-sim-device" data-component={d.component_id} data-received={deviceReceived(d)}>
                   <td class="whitespace-nowrap align-middle">
                     <Tooltip as={A} href={`/simulation?c=${encodeURIComponent(d.component_id)}&tab=impairments`} class="font-medium hover:underline" content="Open the device's drawer on the Simulation page">
                       {d.component || d.component_id}

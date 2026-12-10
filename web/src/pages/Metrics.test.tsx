@@ -6,7 +6,8 @@ import { Router, Route } from "@solidjs/router";
 import Metrics from "./Metrics";
 import { type MetricRow } from "../lib/metric_types";
 import { useMe, type Me } from "../lib/auth";
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { serve } from "../testing/server";
 
 // The Metrics page is a single FlatList over the /metric-types catalog: the

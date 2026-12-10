@@ -1,5 +1,5 @@
 import { Show } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { Dynamic } from "@solidjs/web";
 import { A } from "@solidjs/router";
 import { can, useMe } from "../lib/auth";
 import { useQuery } from "@tanstack/solid-query";

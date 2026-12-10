@@ -148,9 +148,9 @@ async function mountBlade(path = "/web/explore?tab=configure", w: World = {}) {
             controller.push({ kind: "component", id: CID });
             return (
               <SignedIn>
-                <BladesContext.Provider value={controller}>
+                <BladesContext value={controller}>
                   <BladeStack controller={controller} registry={fleetRegistry} />
-                </BladesContext.Provider>
+                </BladesContext>
               </SignedIn>
             );
           }}

@@ -1,4 +1,5 @@
-import { type Accessor, type JSX, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import { type Accessor, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import FilterBar from "./FilterBar";
 import Button from "./Button";
 import { buildPredicate, type Chip, type FilterKey } from "../lib/predicate";
@@ -65,7 +66,7 @@ export default function ListShell<T>(props: {
   const filtered = createMemo(() => (props.pageSize ? matched().slice(0, shown()) : matched()));
   const count = () => (props.counted && chips().length > 0 ? { shown: matched().length, total: props.rows.length } : undefined);
   return (
-    <div class="og-stack flex flex-col" classList={{ "h-full min-h-0": props.fill }}>
+    <div class={["og-stack flex flex-col", { "h-full min-h-0": props.fill }]}>
       <Show when={props.error}>
         <div role="alert" class="alert alert-error alert-soft text-sm">
           <span>{props.errorLabel ? `${props.errorLabel}: ` : ""}{describeError(props.error)}</span>
@@ -79,7 +80,7 @@ export default function ListShell<T>(props: {
           </div>
         )}
       </Show>
-      <div class="card overflow-hidden border border-base-300 bg-base-200 p-0" classList={{ "flex min-h-0 flex-1 flex-col": props.fill }}>
+      <div class={["card overflow-hidden border border-base-300 bg-base-200 p-0", { "flex min-h-0 flex-1 flex-col": props.fill }]}>
         <div class="border-b border-base-300 px-3 py-2.5">
           <FilterBar
             keys={props.filterKeys}

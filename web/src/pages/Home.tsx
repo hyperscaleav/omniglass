@@ -1,5 +1,5 @@
 import { Show, Suspense } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { Dynamic } from "@solidjs/web";
 import { useQuery } from "@tanstack/solid-query";
 import { useNavigate } from "@solidjs/router";
 import Page from "../components/Page";
@@ -126,7 +126,7 @@ function Stat(props: { label: string; value: string; unit: string; tone?: string
     >
       <div class="card-body gap-1 p-5">
         <div class="eyebrow">{props.label}</div>
-        <div class="tnum text-3xl font-semibold leading-none" classList={{ [props.tone ?? ""]: !!props.tone, "text-faint": !props.tone }}>{props.value}</div>
+        <div class={["tnum text-3xl font-semibold leading-none", { [props.tone ?? ""]: !!props.tone, "text-faint": !props.tone }]}>{props.value}</div>
         <div class="text-xs text-faint">{props.unit}</div>
       </div>
     </Dynamic>

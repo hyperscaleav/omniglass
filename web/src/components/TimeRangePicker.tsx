@@ -84,8 +84,8 @@ export default function TimeRangePicker(props: { range: TimeRange; onChange: (r:
                     role="radio"
                     aria-checked={isPreset(p.key) ? "true" : "false"}
                     data-testid={`time-range-preset-${p.key}`}
-                    class="flex w-full cursor-pointer items-center justify-between rounded-field px-2 py-1.5 text-left hover:bg-base-content/5"
-                    classList={{ "font-medium text-primary": isPreset(p.key) }}
+                    class={["flex w-full cursor-pointer items-center justify-between rounded-field px-2 py-1.5 text-left hover:bg-base-content/5", { "font-medium text-primary": isPreset(p.key) }]}
+                   
                     tabindex={tabStop(i()) ? 0 : -1}
                     onKeyDown={(e) => onArrow(e, i())}
                     onClick={() => pick({ kind: "preset", preset: p.key })}

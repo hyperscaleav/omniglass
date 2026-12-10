@@ -1,4 +1,5 @@
-import { For, Show, createMemo, type JSX } from "solid-js";
+import { For, Show, createMemo } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { A } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import Button from "./Button";
@@ -136,7 +137,7 @@ function Detail(props: { c: Command; asked: string; id: string; href?: string })
               <Show when={i() > 0}>
                 <span class="text-faint" aria-hidden="true">›</span>
               </Show>
-              <span classList={{ "text-base-content/85": s.reached, "text-faint": !s.reached }}>{s.label}</span>
+              <span class={{ "text-base-content/85": s.reached, "text-faint": !s.reached }}>{s.label}</span>
               <Show when={s.reached && s.at}>
                 <Tooltip as="span" tabIndex={0} class="tabular-nums text-faint" content={fmtTime(s.at!)}>
                   {i() === 0 ? clockTime(s.at!) : offsetWords(props.c.issued_at, s.at!)}

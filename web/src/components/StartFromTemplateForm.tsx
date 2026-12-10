@@ -1,4 +1,5 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FieldRow from "./FieldRow";
 import { Plus } from "./icons";
@@ -127,7 +128,7 @@ export function OutpostSelect(props: { value: string; onChange: (v: string) => v
       info="The outpost an attached endpoint is placed on, so its collection reaches the component. Needed only when you give an address."
       hint={props.needed ? "An address needs an outpost to place its endpoint on." : undefined}
     >
-      <select class="select select-bordered w-full" classList={{ "select-error": props.needed }} value={props.value} onChange={(e) => props.onChange(e.currentTarget.value)}>
+      <select class={["select select-bordered w-full", { "select-error": props.needed }]} value={props.value} onChange={(e) => props.onChange(e.currentTarget.value)}>
         <option value="">None</option>
         <For each={sorted()}>{(n) => <option value={n.name}>{entityLabel(n)}</option>}</For>
       </select>
@@ -139,7 +140,7 @@ export function NameField(props: { value: string; onInput: (v: string) => void; 
   const err = () => nameStemError(props.value.trim());
   return (
     <FieldRow bind="name" info={props.info} hint={err() ?? undefined}>
-      <input class="input input-bordered w-full font-data" classList={{ "input-error": !!err() }} autocomplete="off" placeholder={props.placeholder} value={props.value} onInput={(e) => props.onInput(e.currentTarget.value)} />
+      <input class={["input input-bordered w-full font-data", { "input-error": !!err() }]} autocomplete="off" placeholder={props.placeholder} value={props.value} onInput={(e) => props.onInput(e.currentTarget.value)} />
     </FieldRow>
   );
 }

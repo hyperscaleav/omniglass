@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { hostPlatform, shortcutModifier, shortcutHint } from "../lib/platform";
 import { A } from "@solidjs/router";

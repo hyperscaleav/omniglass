@@ -1,5 +1,6 @@
-import { For, Show, createContext, createEffect, createMemo, createSignal, useContext, type JSX } from "solid-js";
-import { createStore } from "solid-js/store";
+import { For, Show, createContext, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createStore } from "solid-js";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
@@ -101,7 +102,7 @@ const columns: FlatColumn<SeverityLevel>[] = [
 // (a form never stacks over a blade), and saving or closing lands back on the
 // level's blade (by its new name after a rename).
 type LevelsUi = { openEdit: (name: string) => void };
-const LevelsUiContext = createContext<LevelsUi>();
+const LevelsUiContext = createContext<LevelsUi | null>(null);
 
 export default function SeverityLevels(): JSX.Element {
   const me = useMe();
@@ -118,7 +119,7 @@ export default function SeverityLevels(): JSX.Element {
   };
 
   return (
-    <LevelsUiContext.Provider value={{ openEdit: (name) => { blades.close(); setEditing(name); } }}>
+    <LevelsUiContext value={{ openEdit: (name) => { blades.close(); setEditing(name); } }}>
       <FlatList<SeverityLevel>
         config={{
           entity: { name: "severity level", plural: "severity levels" },
@@ -154,7 +155,7 @@ export default function SeverityLevels(): JSX.Element {
           </Drawer>
         )}
       </Show>
-    </LevelsUiContext.Provider>
+    </LevelsUiContext>
   );
 }
 
@@ -177,7 +178,7 @@ function SeverityLevelBladeBody(p: { name: string }): JSX.Element {
   const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
-  const ui = useContext(LevelsUiContext);
+  const ui = useContext(LevelsUiContext) ?? undefined;
   const row = useLevelRow(p.name);
   const [err, setErr] = createSignal<string | null>(null);
   const canUpdate = () => canFleet(me.data, "severity_level", "update");
@@ -346,8 +347,8 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
       </FieldRow>
       <FieldRow bind="name" info={SEVERITY_HINTS.name}>
         <input
-          class="input input-bordered w-full font-data"
-          classList={{ "input-error": !!shown("name") }}
+          class={["input input-bordered w-full font-data", { "input-error": !!shown("name") }]}
+         
           aria-required="true"
           value={d.name}
           placeholder="major"
@@ -358,8 +359,8 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
       <FieldRow label="Color" info={SEVERITY_HINTS.color}>
         <select
           ref={bindSelectValue(() => d.color, () => true)}
-          class="select select-bordered w-full"
-          classList={{ "select-error": !!shown("color") }}
+          class={["select select-bordered w-full", { "select-error": !!shown("color") }]}
+         
           aria-required="true"
           onChange={(e) => { setD("color", e.currentTarget.value as LevelDraft["color"]); touch("color"); }}
         >
@@ -376,8 +377,8 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
       </div>
       <FieldRow label="Rank" info={SEVERITY_HINTS.rank}>
         <input
-          class="input input-bordered w-full font-data"
-          classList={{ "input-error": !!shown("rank") }}
+          class={["input input-bordered w-full font-data", { "input-error": !!shown("rank") }]}
+         
           aria-required="true"
           inputmode="numeric"
           placeholder="35"

@@ -1,4 +1,5 @@
-import { For, Match, Show, Switch, createMemo, createSignal, onCleanup, type JSX } from "solid-js";
+import { For, Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import StateStrip from "./StateStrip";
 import TimeseriesChart from "./TimeseriesChart";
 import Tooltip from "./ui/Tooltip";

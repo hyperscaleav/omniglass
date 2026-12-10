@@ -54,11 +54,11 @@ async function mount(opts: { me?: Me; namespace?: string; official?: boolean; ro
   if (opts.editing ?? true) edit.begin();
   const result = render(() => (
     <QueryClientProvider client={qc}>
-      <BladeEditContext.Provider value={edit}>
+      <BladeEditContext value={edit}>
         <SignedIn>
           <SlotEditor namespace={opts.namespace ?? "local"} id="meeting-room" official={opts.official ?? false} />
         </SignedIn>
-      </BladeEditContext.Provider>
+      </BladeEditContext>
     </QueryClientProvider>
   ));
   await server.settle();

@@ -1,5 +1,6 @@
-import { type JSX, Show, splitProps } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { Show, splitProps } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Dynamic } from "@solidjs/web";
 import { Tooltip as K } from "@kobalte/core/tooltip";
 import type { Placement } from "./placement";
 import type { Component } from "solid-js";

@@ -1,4 +1,5 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { A } from "@solidjs/router";
 import Popover from "./ui/Popover";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/solid-query";
@@ -683,7 +684,7 @@ export default function TimelineOverlay(props: {
                       }}
                     >
                       <title>{tip()}</title>
-                      <rect x={x(a.from)} y={3} width={w()} height={8} rx={a.open ? 0 : 2} style={{ fill: sevFill(a.severity) }} classList={{ "opacity-60": a.acknowledged }} />
+                      <rect class={{ "opacity-60": a.acknowledged }} x={x(a.from)} y={3} width={w()} height={8} rx={a.open ? 0 : 2} style={{ fill: sevFill(a.severity) }} />
                       <Show when={w() > 40}>
                         <text x={x(a.from) + 4} y={10} font-size="8.5" class="fill-base-100 font-medium" pointer-events="none">
                           {durationText(a.duration)}

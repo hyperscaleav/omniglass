@@ -67,14 +67,14 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
 
   return (
     <aside
-      class="flex flex-none flex-col border-r border-base-300 bg-base-200 transition-[width] duration-200"
-      classList={{ "w-16": props.collapsed, "w-60": !props.collapsed, "h-full max-w-[85vw]": props.drawer }}
+      class={["flex flex-none flex-col border-r border-base-300 bg-base-200 transition-[width] duration-200", { "w-16": props.collapsed, "w-60": !props.collapsed, "h-full max-w-[85vw]": props.drawer }]}
+     
     >
       {/* The brand mark stays in this h-14 row in both states (vertically centered,
           horizontally centered when collapsed to match the nav icons): collapsing
           only drops the wordmark, never moves the mark. The toggle moves to its own
           row below when collapsed, since the mark and toggle cannot share the w-16. */}
-      <div class="flex h-14 items-center gap-2" classList={{ "justify-center": props.collapsed, "justify-between px-4 pr-2": !props.collapsed }}>
+      <div class={["flex h-14 items-center gap-2", { "justify-center": props.collapsed, "justify-between px-4 pr-2": !props.collapsed }]}>
         <Show when={!props.collapsed} fallback={<BrandMark />}><Lockup /></Show>
         <Show when={!props.collapsed}>
           <Button square icon={PanelLeft} onClick={props.onToggle} title={props.drawer ? "Close navigation" : "Collapse"} label={props.drawer ? "Close navigation" : "Toggle sidebar"} class="text-faint" />
@@ -97,7 +97,7 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
       </ul>
 
       <div class="border-t border-base-300 p-3">
-        <div class="flex items-center gap-2.5" classList={{ "justify-center": props.collapsed }}>
+        <div class={["flex items-center gap-2.5", { "justify-center": props.collapsed }]}>
           <Tooltip as={A}
             href="/profile"
             class="flex min-w-0 items-center gap-2.5 rounded-field hover:bg-base-300"

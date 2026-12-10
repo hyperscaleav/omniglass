@@ -6,7 +6,8 @@ import * as lib from "../lib/notification_types";
 import { type NotificationTypeRow } from "../lib/notification_types";
 import { type Component } from "../lib/components";
 import { useMe, type Me } from "../lib/auth";
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { serve, type Server } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 

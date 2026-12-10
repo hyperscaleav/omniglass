@@ -1,4 +1,5 @@
-import { For, Show, createEffect, createMemo, createSignal, useContext, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { catalogAddress, findCatalogRow, type CatalogIdRef, type CatalogNameRef } from "../lib/catalog_key";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
@@ -230,7 +231,7 @@ export default function ContractEditor(props: {
   // controls are edit-state affordances, rendered only while the blade is in
   // edit mode (the pencil is the one route to them). Outside any blade context
   // the panel renders read-only, the same rule BladeField follows.
-  const blade = useContext(BladeEditContext);
+  const blade = useContext(BladeEditContext) ?? undefined;
   const bladeEditing = () => !!blade?.editing();
   // A read-only contract: an official classifier is release-owned, and declaring is
   // the classifier's own :update (withdrawing its :delete, as the server gates them).

@@ -405,7 +405,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             <Show when={leafTab() === "overview"}>
               <div class="flex min-w-0 flex-1 flex-col gap-5 p-4">
                 <Show when={activeAlarms().length > 0}>
-                  <section data-testid="leaf-alarms" class="flex flex-col gap-1.5 rounded-box border p-3" classList={{ "border-error/40 bg-error/5": inOutage(), "border-warning/40 bg-warning/5": !inOutage() && affectsHealth(), "border-base-300": !affectsHealth() }}>
+                  <section data-testid="leaf-alarms" class={["flex flex-col gap-1.5 rounded-box border p-3", { "border-error/40 bg-error/5": inOutage(), "border-warning/40 bg-warning/5": !inOutage() && affectsHealth(), "border-base-300": !affectsHealth() }]}>
                     <h2 class="eyebrow">Why</h2>
                     <For each={activeAlarms()}>
                       {(a) => (

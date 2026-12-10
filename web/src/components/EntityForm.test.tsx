@@ -122,9 +122,9 @@ async function mountHost(kind: "system" | "location", id: string, host: "page" |
             const blades = createBladeController();
             slot = createEditSlot();
             return (
-              <BladesContext.Provider value={blades}>
+              <BladesContext value={blades}>
                 <SignedIn><EntityForm kind={kind} id={id} slot={slot} host={host} /></SignedIn>
-              </BladesContext.Provider>
+              </BladesContext>
             );
           }}
         />
@@ -320,7 +320,7 @@ describe("a component's memberships, editable from its own face (#767)", () => {
         <Router base="/web">
           <Route path="/x" component={() => {
             slot = createEditSlot();
-            return <BladesContext.Provider value={createBladeController()}><SignedIn><EntityForm kind="component" id={comp} slot={slot} host="blade" /></SignedIn></BladesContext.Provider>;
+            return <BladesContext value={createBladeController()}><SignedIn><EntityForm kind="component" id={comp} slot={slot} host="blade" /></SignedIn></BladesContext>;
           }} />
         </Router>
       </QueryClientProvider>
@@ -548,7 +548,7 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
         <Router base="/web">
           <Route path="/x" component={() => {
             slot = createEditSlot();
-            return <BladesContext.Provider value={createBladeController()}><SignedIn><EntityForm kind={kind} id={kind === "component" ? comp : alpha} slot={slot} host="page" /></SignedIn></BladesContext.Provider>;
+            return <BladesContext value={createBladeController()}><SignedIn><EntityForm kind={kind} id={kind === "component" ? comp : alpha} slot={slot} host="page" /></SignedIn></BladesContext>;
           }} />
         </Router>
       </QueryClientProvider>
@@ -922,9 +922,9 @@ describe("the one form, system rename precheck", () => {
               const blades = createBladeController();
               slot = createEditSlot();
               return (
-                <BladesContext.Provider value={blades}>
+                <BladesContext value={blades}>
                   <SignedIn><EntityForm kind="system" id={uuidFor("child-sys")} slot={slot} host="page" /></SignedIn>
-                </BladesContext.Provider>
+                </BladesContext>
               );
             }}
           />
@@ -1011,9 +1011,9 @@ describe("the one form, location rename precheck", () => {
               const blades = createBladeController();
               slot = createEditSlot();
               return (
-                <BladesContext.Provider value={blades}>
+                <BladesContext value={blades}>
                   <SignedIn><EntityForm kind="location" id={uuidFor("child-loc")} slot={slot} host="page" /></SignedIn>
-                </BladesContext.Provider>
+                </BladesContext>
               );
             }}
           />

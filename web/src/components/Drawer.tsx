@@ -1,4 +1,5 @@
-import { type JSX, Show, useContext } from "solid-js";
+import { Show, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import ModalDialog, { DialogClose, DialogHeading } from "./ui/ModalDialog";
 import { X } from "./icons";
 import FormActionBar from "./FormActionBar";
@@ -32,7 +33,7 @@ export default function Drawer(props: {
 }) {
   // A Drawer opened from inside a blade (a detail body's Issue command or
   // Open simulation, #2423) rises over the stack too, or it opens behind it.
-  const inBlade = useContext(BladeEditContext) !== undefined;
+  const inBlade = useContext(BladeEditContext) !== null;
   const layer = () => (props.above || inBlade ? { "z-index": 1000 } : undefined);
   const actions = createFormActions();
   return (
@@ -52,13 +53,13 @@ export default function Drawer(props: {
           </DialogClose>
         </div>
       </header>
-      <FormActionsContext.Provider value={actions}>
+      <FormActionsContext value={actions}>
         <div class="flex-1 overflow-auto p-5">{props.children}</div>
         <Show when={props.footer}>
           <div class="border-t border-base-300 p-3">{props.footer}</div>
         </Show>
         <FormActionBar actions={actions} />
-      </FormActionsContext.Provider>
+      </FormActionsContext>
     </ModalDialog>
   );
 }

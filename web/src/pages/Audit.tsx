@@ -1,4 +1,5 @@
-import { For, Show, createSignal, onMount, type JSX } from "solid-js";
+import { For, Show, createSignal, onMount } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import Page from "../components/Page";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Button from "../components/Button";

@@ -82,11 +82,11 @@ async function mountDrawer() {
   const blades = { pop: () => {} } as unknown as BladeController;
   const r = render(() => (
     <QueryClientProvider client={client()}>
-      <BladesContext.Provider value={blades}>
-        <BladeEditContext.Provider value={slot}>
+      <BladesContext value={blades}>
+        <BladeEditContext value={slot}>
           <Router><Route path="/*" component={() => <endpointBlade.Body id={eid} />} /></Router>
-        </BladeEditContext.Provider>
-      </BladesContext.Provider>
+        </BladeEditContext>
+      </BladesContext>
     </QueryClientProvider>
   ));
   await server.settle();

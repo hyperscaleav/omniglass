@@ -1,4 +1,5 @@
-import { Show, For, createSignal, createEffect, createResource, type JSX } from "solid-js";
+import { Show, For, createSignal, createEffect, createResource } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { A } from "@solidjs/router";
 import InfoTip from "../components/InfoTip";
 import PasswordField from "../components/PasswordField";
@@ -290,8 +291,8 @@ export default function Profile() {
           <input
             id="tok-ttl"
             type="number"
-            class="input input-bordered w-full font-data"
-            classList={{ "input-error": !!tokenTtlError(tokenTtl()) }}
+            class={["input input-bordered w-full font-data", { "input-error": !!tokenTtlError(tokenTtl()) }]}
+           
             value={tokenTtl()}
             onInput={(e) => setTokenTtl(e.currentTarget.value === "" ? "" : Number(e.currentTarget.value))}
             disabled={tokenBusy()}
@@ -534,8 +535,8 @@ function Note(props: { note: Note }) {
     <Show when={props.note}>
       <div
         role="alert"
-        class="alert alert-soft text-sm"
-        classList={{ "alert-success": props.note!.tone === "success", "alert-error": props.note!.tone === "error" }}
+        class={["alert alert-soft text-sm", { "alert-success": props.note!.tone === "success", "alert-error": props.note!.tone === "error" }]}
+       
       >
         <span>{props.note!.text}</span>
       </div>

@@ -1,6 +1,6 @@
 /* @refresh reload */
 import { type ParentComponent } from "solid-js";
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 import { Router } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import "./app.css";

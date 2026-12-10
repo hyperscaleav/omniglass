@@ -334,7 +334,7 @@ export default function GrantBuilder(props: {
                       }}
                       onMouseEnter={() => setSel(i())}
                     >
-                      <span classList={{ "font-data": s.kind !== "scope" && s.kind !== "op" && s.kind !== "role" }}>{s.label}</span>
+                      <span class={{ "font-data": s.kind !== "scope" && s.kind !== "op" && s.kind !== "role" }}>{s.label}</span>
                       <Show when={s.kind === "role" && s.value !== s.label}>
                         <span class="font-data text-[11px] text-faint">{(s as { value: string }).value}</span>
                       </Show>

@@ -1,5 +1,6 @@
-import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js";
-import { createStore } from "solid-js/store";
+import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createStore } from "solid-js";
 import { A, useNavigate, useSearchParams } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
@@ -349,14 +350,14 @@ export default function AddComponentFlow(): JSX.Element {
             <Index each={STEPS}>
               {(s, i) => (
                 <li
-                  class="step"
-                  classList={{ "step-primary": i <= stepIndex() }}
+                  class={["step", { "step-primary": i <= stepIndex() }]}
+                 
                   aria-current={s().key === step() ? "step" : undefined}
                   data-content={i < stepIndex() ? "✓" : String(i + 1)}
                 >
                   <Show
                     when={i < stepIndex() && !created() && !busy()}
-                    fallback={<span classList={{ "font-semibold": s().key === step() }}>{s().title}</span>}
+                    fallback={<span class={{ "font-semibold": s().key === step() }}>{s().title}</span>}
                   >
                     <button type="button" class="link link-hover" onClick={() => setStep(s().key)}>{s().title}</button>
                   </Show>

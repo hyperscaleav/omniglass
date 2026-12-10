@@ -1,4 +1,5 @@
-import { For, Show, createEffect, createMemo, createSignal, on, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { useNavigate } from "@solidjs/router";
 import Button from "./Button";
 import Drawer from "./Drawer";
@@ -325,7 +326,7 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
               <Show when={metric()} fallback={
                 <For each={propRows().slice(0, shown())} fallback={<EmptyRow cols={many() ? 5 : 4} pending={q.isPending} />}>
                   {(r) => (
-                    <tr data-testid="history-row" class="transition-opacity" classList={{ "opacity-40": dimRow(r.instance) }}>
+                    <tr data-testid="history-row" class={["transition-opacity", { "opacity-40": dimRow(r.instance) }]}>
                       {/* A stretch carried in from before the range is no change. */}
                       <td class="text-xs text-muted">{r.carried ? <span class="text-faint">range start</span> : historyTime(r.t, p.now)}</td>
                       <Show when={many()}><td class="font-data text-xs">{instanceName(r.instance)}</td></Show>
@@ -338,7 +339,7 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
               }>
                 <For each={metricRows().slice(0, shown())} fallback={<EmptyRow cols={many() ? 4 : 3} pending={q.isPending} />}>
                   {(r) => (
-                    <tr data-testid="history-row" class="transition-opacity" classList={{ "opacity-40": dimRow(r.instance) }}>
+                    <tr data-testid="history-row" class={["transition-opacity", { "opacity-40": dimRow(r.instance) }]}>
                       <td class="text-xs text-muted">{historyTime(r.t, p.now)}</td>
                       <Show when={many()}><td class="font-data text-xs">{instanceName(r.instance)}</td></Show>
                       <td class="font-data text-xs">{fmt(r.value)}</td>
@@ -390,8 +391,8 @@ function InstanceRow(p: {
     <tr
       data-testid={`drawer-instance-${p.item.instance}`}
       data-dim={p.hl && p.hl !== p.item.instance ? "true" : "false"}
-      class="transition-opacity"
-      classList={{ "bg-base-200/60": p.hl === p.item.instance, "opacity-40": !!p.hl && p.hl !== p.item.instance }}
+      class={["transition-opacity", { "bg-base-200/60": p.hl === p.item.instance, "opacity-40": !!p.hl && p.hl !== p.item.instance }]}
+     
       onMouseEnter={() => p.onHighlight(p.item.instance)}
       onMouseLeave={() => p.onHighlight(undefined)}
       onFocusIn={() => p.onHighlight(p.item.instance)}

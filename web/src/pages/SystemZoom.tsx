@@ -60,7 +60,7 @@ export default function SystemZoom() {
   const missing = () => !!view.data && !view.isFetching && !system() && !ambiguous();
 
   return (
-    <BladesContext.Provider value={blades}>
+    <BladesContext value={blades}>
     <Page title={title()} name={system()?.name} trail={crumbs()} kind={{ key: "systems", label: "Systems", href: "/systems" }}>
       <DetailGate
         noun="system"
@@ -76,6 +76,6 @@ export default function SystemZoom() {
       </DetailGate>
     </Page>
     <BladeStack controller={blades} registry={fleetRegistry} />
-    </BladesContext.Provider>
+    </BladesContext>
   );
 }

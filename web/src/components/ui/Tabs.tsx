@@ -1,4 +1,5 @@
-import { For, type JSX } from "solid-js";
+import { For } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Content, List, Root, Trigger } from "@kobalte/core/tabs";
 
 // Tabs: a small set of views of one thing, one shown at a time (#2485), over

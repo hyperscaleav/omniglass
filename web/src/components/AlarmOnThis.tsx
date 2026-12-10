@@ -1,4 +1,5 @@
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { A } from "@solidjs/router";
 import { useMe, canFleet } from "../lib/auth";
 import { alarmOnThisHref } from "../lib/rule_form";

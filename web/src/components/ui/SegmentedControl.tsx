@@ -1,4 +1,5 @@
-import { For, type JSX } from "solid-js";
+import { For } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Item, ItemInput, ItemLabel, Label, Root } from "@kobalte/core/segmented-control";
 
 // SegmentedControl: one of a few mutually exclusive modes, all visible at once

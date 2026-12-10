@@ -1,4 +1,5 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/solid-query";
 import FieldRow from "./FieldRow";
 import Eyebrow from "./Eyebrow";
@@ -152,8 +153,8 @@ export default function AddSimSystemForm(props: { outposts: string[]; close: () 
       </Show>
       <FieldRow bind="name" info="Optional. Lowercase letters, digits and hyphens; left empty, a name is minted from the system type. Component names are minted the same way, and each gets the lowest free address in the simulated block." hint={shown("name")}>
         <input
-          class="input input-bordered w-full font-data"
-          classList={{ "input-error": !!shown("name") }}
+          class={["input input-bordered w-full font-data", { "input-error": !!shown("name") }]}
+         
           autocomplete="off"
           placeholder="minted from the type"
           value={draft().name}
@@ -272,7 +273,7 @@ function PlanRow(props: { slot: SimSlotFill }) {
           <Tooltip as="span" class="block truncate font-data text-xs text-base-content/70" content={r().product}>{r().product}</Tooltip>
         </Show>
       </td>
-      <td class="text-right font-data tnum text-sm" classList={{ "text-faint": isShort() }}>{r().count}</td>
+      <td class={["text-right font-data tnum text-sm", { "text-faint": isShort() }]}>{r().count}</td>
     </tr>
   );
 }

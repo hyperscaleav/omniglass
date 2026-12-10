@@ -1,4 +1,5 @@
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 // A system's name with its address beside it (#2757), the one rendering of the
 // pair (lib/system_name.ts decides the address). The name reads as it always

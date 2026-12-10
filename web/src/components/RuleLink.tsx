@@ -1,4 +1,5 @@
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { A } from "@solidjs/router";
 import { calcRuleHref } from "../lib/calc_rules";
 import { drawerHref } from "../lib/drawer_address";

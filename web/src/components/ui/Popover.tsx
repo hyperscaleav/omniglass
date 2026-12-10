@@ -1,4 +1,5 @@
-import { type JSX, splitProps } from "solid-js";
+import { splitProps } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 import { Popover as K } from "@kobalte/core/popover";
 import { Tooltip as KT } from "@kobalte/core/tooltip";

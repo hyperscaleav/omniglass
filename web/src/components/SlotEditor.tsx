@@ -1,4 +1,5 @@
-import { For, Show, createEffect, createMemo, createSignal, useContext, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import CatalogRef from "./CatalogRef";
@@ -484,7 +485,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
   // controls are edit-state affordances, rendered only while the blade is in
   // edit mode (the pencil is the one route to them). Outside any blade context
   // the panel renders read-only, the same rule BladeField follows.
-  const blade = useContext(BladeEditContext);
+  const blade = useContext(BladeEditContext) ?? undefined;
   const bladeEditing = () => !!blade?.editing();
   // An official standard is release-owned; declaring is its own :update, withdrawing
   // its :delete, as the server gates them.

@@ -1,4 +1,5 @@
-import { type JSX, Show, createComputed, on } from "solid-js";
+import { Show, createComputed, on } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { CloseButton, Content, Overlay, Portal, Root, Title } from "@kobalte/core/dialog";
 import { Content as AlertContent } from "@kobalte/core/alert-dialog";
 

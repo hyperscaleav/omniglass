@@ -45,8 +45,8 @@ const CatalogShell: ParentComponent = (props) => {
       </Button>
       <nav
         id="catalog-subrail"
-        class="w-full flex-none overflow-y-auto min-[1100px]:block min-[1100px]:max-h-full min-[1100px]:w-52.5 min-[1100px]:self-start"
-        classList={{ hidden: !open() }}
+        class={["w-full flex-none overflow-y-auto min-[1100px]:block min-[1100px]:max-h-full min-[1100px]:w-52.5 min-[1100px]:self-start", { hidden: !open() }]}
+       
         aria-label="Catalog sections"
       >
         <ul class="menu w-full flex-nowrap gap-0.5 p-0 [&_li>*]:rounded-field">
@@ -99,9 +99,9 @@ function Entry(props: { entry: CatalogEntry }) {
     >
       {/* A router link marks every query of its path current, so a filtered
           slot is its own anchor: active, and aria-current, on its query. */}
-      <a
+      <a class={{ "menu-active": active() }}
         href={href()}
-        classList={{ "menu-active": active() }}
+       
         aria-current={active() ? "page" : undefined}
         onClick={(e) => {
           if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;

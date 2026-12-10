@@ -1,4 +1,5 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { fmtTime } from "../lib/format";
 import Time from "./Time";
 import { formatAttributes } from "../lib/events";

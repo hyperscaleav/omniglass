@@ -1,4 +1,5 @@
-import { For, Show, createMemo, type Accessor, type JSX } from "solid-js";
+import { For, Show, createMemo, type Accessor } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 // KeyedFor renders a list by a key of each item, not by the item itself.
 // Solid's For keeps a row while its item is the same object, but a polled read

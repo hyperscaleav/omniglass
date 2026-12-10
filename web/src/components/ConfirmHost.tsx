@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createSignal, on, onCleanup } from "solid-js";
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 import { useQueryClient, type QueryClient } from "@tanstack/solid-query";
 import type { DeleteBlocker } from "../api/api.gen";
 import ConfirmDialog from "./ui/ConfirmDialog";

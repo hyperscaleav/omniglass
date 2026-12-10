@@ -1,4 +1,5 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import Page from "../components/Page";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -49,7 +50,7 @@ function fieldsPreview(s: Secret): JSX.Element {
         {(f, i) => (
           <>
             <Show when={i()}><span class="text-faint">, </span></Show>
-            <span class="text-faint">{f.name}</span>=<span classList={{ "text-faint": f.secret }}>{f.value}</span>
+            <span class="text-faint">{f.name}</span>=<span class={{ "text-faint": f.secret }}>{f.value}</span>
           </>
         )}
       </For>

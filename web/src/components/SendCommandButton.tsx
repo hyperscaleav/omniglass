@@ -1,4 +1,5 @@
-import { Show, createSignal, onCleanup, type JSX } from "solid-js";
+import { Show, createSignal, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import Button from "./Button";
 import Drawer from "./Drawer";
 import IssueCommandForm from "./IssueCommandForm";

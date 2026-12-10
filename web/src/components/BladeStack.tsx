@@ -1,5 +1,6 @@
-import { type JSX, For, Show, createEffect, onCleanup } from "solid-js";
-import { Dynamic, Portal } from "solid-js/web";
+import { For, Show, createEffect, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Dynamic, Portal } from "@solidjs/web";
 import { Ban, ChevronLeft, MoreHorizontal, Pencil, RotateCcw, Save, Trash, X } from "./icons";
 import Button from "./Button";
 import PanelFooter from "./PanelFooter";
@@ -137,15 +138,15 @@ export default function BladeStack(props: {
           return (
             <Show when={def()}>
               {(d) => (
-                <BladeEditContext.Provider value={edit}>
+                <BladeEditContext value={edit}>
                   <aside
                     data-blade
                     tabindex={-1}
                     role="dialog"
                     aria-modal={isTop() ? "true" : undefined}
                     aria-labelledby={titleId}
-                    class="fixed inset-y-0 flex w-full flex-col border-l border-base-300 bg-base-100 shadow-2xl outline-none"
-                    classList={{ "max-w-md": d().width !== "wide", "max-w-[45rem]": d().width === "wide" }}
+                    class={["fixed inset-y-0 flex w-full flex-col border-l border-base-300 bg-base-100 shadow-2xl outline-none", { "max-w-md": d().width !== "wide", "max-w-[45rem]": d().width === "wide" }]}
+                   
                     data-blade-width={d().width ?? "narrow"}
                     style={{ right: `${(top() - i()) * 40}px`, "z-index": 61 + i() }}
                     onKeyDown={(e) => isTop() && trapTab(e, e.currentTarget)}
@@ -170,8 +171,8 @@ export default function BladeStack(props: {
                         the accessibility tree) until it is returned to, so two
                         stacked detail bodies never offer two of every tab. */}
                     <div
-                      class="flex-1 overflow-auto p-5"
-                      classList={{ "pointer-events-none opacity-55": !isTop() }}
+                      class={["flex-1 overflow-auto p-5", { "pointer-events-none opacity-55": !isTop() }]}
+                     
                       inert={isTop() ? undefined : true}
                       aria-hidden={isTop() ? undefined : "true"}
                     >
@@ -234,7 +235,7 @@ export default function BladeStack(props: {
                               <div class="dropdown dropdown-top dropdown-end">
                                 <Button square icon={MoreHorizontal} label="More actions" tabindex={0} />
                                 <ul tabindex={0} class="dropdown-content menu z-50 mb-1.5 w-48 rounded-box border border-base-300 bg-base-100 p-1.5 shadow-2xl">
-                                  <For each={edit.secondary()}>{(s) => <li><button class="flex items-center gap-2.5" classList={{ "text-error": s.tone === "danger" }} onClick={() => s.onClick()}>{s.icon}{s.label}</button></li>}</For>
+                                  <For each={edit.secondary()}>{(s) => <li><button class={["flex items-center gap-2.5", { "text-error": s.tone === "danger" }]} onClick={() => s.onClick()}>{s.icon}{s.label}</button></li>}</For>
                                 </ul>
                               </div>
                             </Show>
@@ -280,7 +281,7 @@ export default function BladeStack(props: {
                       <div class="absolute inset-0 cursor-pointer" onClick={() => props.controller.push(ref)} />
                     </Show>
                   </aside>
-                </BladeEditContext.Provider>
+                </BladeEditContext>
               )}
             </Show>
           );

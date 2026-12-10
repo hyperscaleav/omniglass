@@ -1,4 +1,5 @@
-import { For, Index, Show, createSignal, type JSX } from "solid-js";
+import { For, Index, Show, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { useQuery } from "@tanstack/solid-query";
 import Page from "../components/Page";
 import Eyebrow from "../components/Eyebrow";
@@ -84,7 +85,7 @@ export default function PlatformCapacity() {
       kind={{ key: "platform", label: PLATFORM_HEALTH_NAME, href: "/platform" }}
     >
       <Show when={view.error}>
-        <div role="alert" class="alert alert-soft text-sm" classList={{ "alert-warning": status() === 403, "alert-error": status() !== 403 }}>
+        <div role="alert" class={["alert alert-soft text-sm", { "alert-warning": status() === 403, "alert-error": status() !== 403 }]}>
           {capacityRefusal(view.error)}
         </div>
       </Show>
@@ -257,8 +258,8 @@ function QueueRow(props: { queue: CapacityQueue }) {
   const kind = () => isKindRow(q());
   return (
     <li class="grid grid-cols-1 items-center gap-x-4 gap-y-2 py-3 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,9rem)]" data-testid="queue" data-queue={q().queue} data-bottleneck={q().bottleneck ? "true" : undefined}>
-      <div class="flex min-w-0 items-center gap-1.5" classList={{ "pl-4": kind() }}>
-        <span class="truncate text-sm font-medium" classList={{ "font-normal text-muted": kind() }}>{queueName(q().queue)}</span>
+      <div class={["flex min-w-0 items-center gap-1.5", { "pl-4": kind() }]}>
+        <span class={["truncate text-sm font-medium", { "font-normal text-muted": kind() }]}>{queueName(q().queue)}</span>
         <InfoTip text={q().counted_in ? queueTip(q().queue) : [queueTip(q().queue), limitTip(q())].filter(Boolean).join(" ")} label={queueName(q().queue)} />
         <Show when={q().bottleneck}>
           <span class="badge badge-sm badge-soft badge-warning" data-testid="bottleneck">Bottleneck</span>
@@ -396,7 +397,7 @@ function NameList(props: { testid: string; label: string; hint: string; items: s
       <Card testid={props.testid} label={props.label} hint={props.hint}>
         <ul class="flex flex-wrap gap-2">
           <For each={props.items ?? []}>
-            {(n) => <li class="badge badge-soft" classList={{ "font-data": !props.name }}>{props.name ? props.name(n) : n}</li>}
+            {(n) => <li class={["badge badge-soft", { "font-data": !props.name }]}>{props.name ? props.name(n) : n}</li>}
           </For>
         </ul>
       </Card>

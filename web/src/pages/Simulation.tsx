@@ -1,4 +1,5 @@
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import { A, useSearchParams } from "@solidjs/router";
 import Page from "../components/Page";
@@ -408,7 +409,7 @@ function SimTable(props: {
             <thead>
               <tr>
                 <th>Name</th>
-                <For each={cols()}>{(c) => <th classList={{ "text-right": !!c.right }}>{c.label}</th>}</For>
+                <For each={cols()}>{(c) => <th class={{ "text-right": !!c.right }}>{c.label}</th>}</For>
                 <th />
               </tr>
             </thead>
@@ -605,8 +606,8 @@ function AddComponentForm(props: { outposts: string[]; close: () => void }) {
       </FieldRow>
       <FieldRow bind="name" info="The new component's name: lowercase letters, digits and hyphens. The address is chosen for you, the lowest free one in the simulated block." hint={shown("name")}>
         <input
-          class="input input-bordered w-full font-data"
-          classList={{ "input-error": !!shown("name") }}
+          class={["input input-bordered w-full font-data", { "input-error": !!shown("name") }]}
+         
           autocomplete="off"
           placeholder="lab-display-1"
           aria-required="true"

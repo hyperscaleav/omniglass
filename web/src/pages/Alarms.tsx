@@ -132,7 +132,7 @@ export default function Alarms() {
     { key: "severity", label: "Severity", width: "80px", cell: (a) => <SeverityBadge name={a.severity} /> },
     {
       key: "component", label: "Component", cell: (a) => (
-        <span class="flex flex-col gap-0.5" classList={{ "-ml-3 border-l-2 border-base-300 pl-2.5": !!a.consequential }} data-testid={a.consequential ? "alarm-consequence" : undefined}>
+        <span class={["flex flex-col gap-0.5", { "-ml-3 border-l-2 border-base-300 pl-2.5": !!a.consequential }]} data-testid={a.consequential ? "alarm-consequence" : undefined}>
           <span class="flex flex-wrap items-baseline gap-1.5">
             <Show
               when={isSystemAlarm(a)}

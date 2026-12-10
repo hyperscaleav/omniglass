@@ -1,4 +1,5 @@
-import { For, Show, createSignal, type JSX } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { A, useNavigate } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import Page from "../components/Page";
@@ -176,8 +177,8 @@ function InboxRow(props: { entry: InboxEntry; busy: boolean; disabled: boolean; 
   const isUnread = () => !e().read_at;
   return (
     <li
-      class="flex items-start gap-3 px-4 py-3"
-      classList={{ "bg-base-100/40": isUnread() }}
+      class={["flex items-start gap-3 px-4 py-3", { "bg-base-100/40": isUnread() }]}
+     
       data-testid="inbox-entry"
       data-unread={isUnread() ? "true" : "false"}
     >
@@ -189,7 +190,7 @@ function InboxRow(props: { entry: InboxEntry; busy: boolean; disabled: boolean; 
       <div class="flex min-w-0 flex-1 flex-col gap-1">
         <div class="flex min-w-0 items-baseline gap-2">
           <span class="sr-only">{isUnread() ? "Unread: " : "Read: "}</span>
-          <span class="truncate text-sm" classList={{ "font-semibold": isUnread(), "text-base-content/70": !isUnread() }}>
+          <span class={["truncate text-sm", { "font-semibold": isUnread(), "text-base-content/70": !isUnread() }]}>
             {e().subject || "(no subject)"}
           </span>
         </div>

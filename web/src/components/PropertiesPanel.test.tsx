@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { Router, Route } from "@solidjs/router";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import PropertiesPanel, { propertyResolutionBlade, propertyBladeId } from "./PropertiesPanel";
 import { type EffectiveProperty } from "../lib/component_properties";
 import { createEditSlot, type BladeEdit } from "../lib/blades";

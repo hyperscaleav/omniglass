@@ -154,9 +154,9 @@ describe("Drawer action rail", () => {
 describe("Drawer inside a blade", () => {
   it("layers over the stack when it sits in a blade", () => {
     render(() => (
-      <BladeEditContext.Provider value={createEditSlot()}>
+      <BladeEditContext value={createEditSlot()}>
         <Drawer open={true} onClose={() => {}} title="Issue a command"><div>fields</div></Drawer>
-      </BladeEditContext.Provider>
+      </BladeEditContext>
     ));
     expect((screen.getByRole("dialog") as HTMLElement).style.zIndex).toBe("1000");
   });

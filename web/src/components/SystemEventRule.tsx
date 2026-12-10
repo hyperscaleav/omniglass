@@ -1,7 +1,8 @@
 import RuleSeverity from "./RuleSeverity";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "./SeverityOptions";
-import { For, Show, createMemo, createSignal, useContext, type JSX } from "solid-js";
+import { For, Show, createMemo, createSignal, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { A } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import BladeTitle from "./BladeTitle";
@@ -128,7 +129,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
-  const ui = useContext(RulesUiContext);
+  const ui = useContext(RulesUiContext) ?? undefined;
   const refresh = useRefresh();
   const lookup = useRuleLookup(p.address);
   const row = lookup.row;

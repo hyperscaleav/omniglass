@@ -1,5 +1,6 @@
-import { Show, createSignal, onCleanup, type JSX } from "solid-js";
-import { Portal } from "solid-js/web";
+import { Show, createSignal, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Portal } from "@solidjs/web";
 import { CloseButton, Description, List, Region, Root, Title, toaster } from "@kobalte/core/toast";
 import Button from "../Button";
 import { X } from "../icons";

@@ -1,4 +1,5 @@
-import type { Accessor, JSX } from "solid-js";
+import type { Accessor } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import SegmentedControl from "./ui/SegmentedControl";
 import type { Chip } from "../lib/predicate";
 import { tierOf, withTier, type TierChoice } from "../lib/tier_filter";

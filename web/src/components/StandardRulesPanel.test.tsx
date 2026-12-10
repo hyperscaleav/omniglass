@@ -83,9 +83,9 @@ async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; act
     <QueryClientProvider client={qc}>
       <Router root={(props) => <>{props.children}</>}>
         <Route path="*" component={() => (
-          <BladeEditContext.Provider value={edit}>
+          <BladeEditContext value={edit}>
             <StandardRulesPanel namespace={STD.namespace} id={STD.id} standardId={uuidFor("std")} official={opts.official ?? false} />
-          </BladeEditContext.Provider>
+          </BladeEditContext>
         )} />
       </Router>
     </QueryClientProvider>

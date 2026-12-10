@@ -1,6 +1,7 @@
 import { createIdentity } from "../lib/entities";
 import Page from "../components/Page";
-import { Show, For, createEffect, createMemo, createSignal, on, type JSX } from "solid-js";
+import { Show, For, createEffect, createMemo, createSignal, on } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import ModalDialog, { DialogHeading } from "../components/ui/ModalDialog";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -373,7 +374,7 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
               <div class="overflow-hidden rounded-box border border-base-300">
                 <For each={outpostTasks()}>
                   {(t, i) => (
-                    <div class="flex items-center gap-2 px-3 py-1.5 text-sm" classList={{ "border-t border-base-300": i() > 0 }}>
+                    <div class={["flex items-center gap-2 px-3 py-1.5 text-sm", { "border-t border-base-300": i() > 0 }]}>
                       <span class="font-data text-base-content/80">{t.iface}</span>
                       <span class="text-faint">/</span>
                       <span class="text-faint">reachability</span>

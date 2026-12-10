@@ -49,9 +49,9 @@ async function mount(routes: Table = {}) {
   const slot = createEditSlot();
   render(() => (
     <QueryClientProvider client={qc}>
-      <BladeEditContext.Provider value={slot}>
+      <BladeEditContext value={slot}>
         <CreateEndpointForm component="amp-1" onCreated={() => {}} />
-      </BladeEditContext.Provider>
+      </BladeEditContext>
     </QueryClientProvider>
   ));
   await server.settle();
@@ -164,11 +164,11 @@ describe("endpoint edit blade, driver-attached", () => {
     const blades = { pop: () => {} } as unknown as BladeController;
     render(() => (
       <QueryClientProvider client={qc}>
-        <BladesContext.Provider value={blades}>
-          <BladeEditContext.Provider value={slot}>
+        <BladesContext value={blades}>
+          <BladeEditContext value={slot}>
             <Router><Route path="/*" component={() => <endpointBlade.Body id={row.id} />} /></Router>
-          </BladeEditContext.Provider>
-        </BladesContext.Provider>
+          </BladeEditContext>
+        </BladesContext>
       </QueryClientProvider>
     ));
     await server.settle();
@@ -269,11 +269,11 @@ describe("endpoint blade, held session", () => {
     const blades = { pop: () => {} } as unknown as BladeController;
     render(() => (
       <QueryClientProvider client={qc}>
-        <BladesContext.Provider value={blades}>
-          <BladeEditContext.Provider value={slot}>
+        <BladesContext value={blades}>
+          <BladeEditContext value={slot}>
             <Router><Route path="/*" component={() => <endpointBlade.Body id={row.id} />} /></Router>
-          </BladeEditContext.Provider>
-        </BladesContext.Provider>
+          </BladeEditContext>
+        </BladesContext>
       </QueryClientProvider>
     ));
     await server.settle();
@@ -350,11 +350,11 @@ describe("endpoint blade, a probe's gate with no held session", () => {
     const blades = { pop: () => {} } as unknown as BladeController;
     render(() => (
       <QueryClientProvider client={qc}>
-        <BladesContext.Provider value={blades}>
-          <BladeEditContext.Provider value={slot}>
+        <BladesContext value={blades}>
+          <BladeEditContext value={slot}>
             <Router><Route path="/*" component={() => <endpointBlade.Body id={row.id} />} /></Router>
-          </BladeEditContext.Provider>
-        </BladesContext.Provider>
+          </BladeEditContext>
+        </BladesContext>
       </QueryClientProvider>
     ));
     await server.settle();

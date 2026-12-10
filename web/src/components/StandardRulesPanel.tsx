@@ -1,4 +1,5 @@
-import { For, Show, createEffect, createMemo, createSignal, useContext, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import Picker, { type PickerOption } from "./ui/Picker";
@@ -195,7 +196,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
   const byKey = createMemo(() => new Map(rows().map((r) => [keyOf(r), r])));
   const rowOf = (r: { namespace: string; rule: string }) => byKey().get(`${r.namespace}/${r.rule}`);
 
-  const blade = useContext(BladeEditContext);
+  const blade = useContext(BladeEditContext) ?? undefined;
   const bladeEditing = () => !!blade?.editing();
   // Adding a rule writes the catalog and binds it to the standard; editing
   // writes the catalog rule. Both are catalog authoring, so they wait for the

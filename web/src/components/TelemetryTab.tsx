@@ -1,4 +1,5 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { useNavigate, useSearchParams } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import FlatTable, { type FlatColumn } from "./FlatTable";
@@ -555,7 +556,7 @@ function ItemName(p: { entry: Extract<TelemetryEntry, { kind: "item" }>; group: 
         </span>
       </Match>
       <Match when={true}>
-        <span class="inline-flex items-center gap-2" classList={{ "pl-14": p.entry.variant === "indent", "pl-5": p.entry.variant !== "indent" }}>
+        <span class={["inline-flex items-center gap-2", { "pl-14": p.entry.variant === "indent", "pl-5": p.entry.variant !== "indent" }]}>
           <KindIcon lane={it().lane} probe={it().probe} />
           <NameLabel label={it().label} unit={it().unit} keyName={it().key} />
           {/* Grouped by kind, nothing else says which instance a row is. */}
@@ -577,9 +578,9 @@ function ChipFace(p: { item: TelemetryItem; now: number; active: boolean }): JSX
   return (
     <>
       <span class="font-data text-faint">{instanceName(p.item.instance)}</span>
-      <span class="font-data tabular-nums" classList={{ "opacity-50": p.item.presence === "missing" }}>{f().text}<Show when={f().unit === "%"}>%</Show></span>
+      <span class={["font-data tabular-nums", { "opacity-50": p.item.presence === "missing" }]}>{f().text}<Show when={f().unit === "%"}>%</Show></span>
       <Show when={chipStale(p.item, p.now)}>
-        <span aria-hidden="true" class="inline-block size-1.5 self-center rounded-full" classList={{ "bg-base-content/30": p.item.presence === "missing", "bg-warning": p.item.presence !== "missing" }} />
+        <span aria-hidden="true" class={["inline-block size-1.5 self-center rounded-full", { "bg-base-content/30": p.item.presence === "missing", "bg-warning": p.item.presence !== "missing" }]} />
       </Show>
     </>
   );
@@ -655,8 +656,8 @@ function ChipStrip(p: { row: KeyRow; now: number; active?: TelemetryItem; onActi
                 type="button"
                 data-testid={`chip-${x.instance}`}
                 data-active={p.active?.id === x.id ? "true" : undefined}
-                class={`${CHIP} cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60`}
-                classList={{ "border-primary/60 bg-base-200 ring-1 ring-primary/40": p.active?.id === x.id, "border-base-300 hover:border-base-content/30": p.active?.id !== x.id }}
+                class={[`${CHIP} cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60`, { "border-primary/60 bg-base-200 ring-1 ring-primary/40": p.active?.id === x.id, "border-base-300 hover:border-base-content/30": p.active?.id !== x.id }]}
+               
                 aria-pressed={p.active?.id === x.id}
                 aria-label={`${p.row.label}, ${instanceLabel(x)}: ${valueWords(x.value, x.unit)}${x.presence === "missing" ? ", missing" : staleness(x, p.now) ? ", stale" : ""}`}
                 onClick={() => p.onActive(x)}
@@ -677,7 +678,7 @@ function ChipStrip(p: { row: KeyRow; now: number; active?: TelemetryItem; onActi
       >
         <For each={p.row.instances}>
           {(x) => (
-            <span data-testid={`chip-face-${x.instance}`} class={CHIP} classList={{ "border-primary/60 bg-base-200 ring-1 ring-primary/40": p.active?.id === x.id, "border-base-300": p.active?.id !== x.id }}>
+            <span data-testid={`chip-face-${x.instance}`} class={[CHIP, { "border-primary/60 bg-base-200 ring-1 ring-primary/40": p.active?.id === x.id, "border-base-300": p.active?.id !== x.id }]}>
               <ChipFace item={x} now={p.now} active={p.active?.id === x.id} />
             </span>
           )}

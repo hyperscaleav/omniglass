@@ -462,14 +462,14 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       </section>
                     }
                   >
-                    <section data-testid="alarm-strip" class="flex flex-col gap-1.5 rounded-box border p-3" classList={{ [WHY_SLOT]: !alarms().some((a) => timelines.isOpen(a.id)), "border-error/40 bg-error/5": inOutage(), "border-warning/40 bg-warning/5": counts() && !inOutage(), "border-base-300": !counts() }}>
+                    <section data-testid="alarm-strip" class={["flex flex-col gap-1.5 rounded-box border p-3", { [WHY_SLOT]: !alarms().some((a) => timelines.isOpen(a.id)), "border-error/40 bg-error/5": inOutage(), "border-warning/40 bg-warning/5": counts() && !inOutage(), "border-base-300": !counts() }]}>
                       <h2 class="eyebrow">Why</h2>
                       <div class="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
                       <For each={alarms()}>
                         {(a) => (
                           <div
-                            class="flex flex-col gap-1.5"
-                            classList={{ "ml-3 border-l-2 border-base-300 pl-2.5": a.nested }}
+                            class={["flex flex-col gap-1.5", { "ml-3 border-l-2 border-base-300 pl-2.5": a.nested }]}
+                           
                             data-testid={a.owner === "system" ? "why-system-alarm" : undefined}
                             data-alarm={a.id}
                             data-nested={a.nested ? "true" : undefined}
@@ -637,12 +637,12 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       <div data-testid="uptime-kpi" class="flex min-w-36 flex-col justify-between gap-1 rounded-box border border-base-300 bg-base-100 p-3.5">
                         <Eyebrow label="Uptime" hint="The healthy share of the last 30 days (or of the system's life, if younger): the availability KPI a status page leads with. It keeps its own fixed window; the Timeline's Health lane draws the same record over the page's time range." />
                         <span
-                          class="font-mono text-3xl tabular-nums"
-                          classList={{
+                          class={["font-mono text-3xl tabular-nums", {
                             "text-healthy": uptimeTone() === "good",
                             "text-warning": uptimeTone() === "warn",
                             "text-error": uptimeTone() === "bad",
-                          }}
+                          }]}
+                         
                         >
                           <Show when={uptime() !== null} fallback="–">
                             {uptime()}<span class="text-lg">%</span>

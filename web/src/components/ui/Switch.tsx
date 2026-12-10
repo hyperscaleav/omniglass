@@ -1,4 +1,5 @@
-import { type JSX, Show } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Control, Description, Input, Label, Root, Thumb } from "@kobalte/core/switch";
 
 // Switch: an on/off setting that takes effect as a state, not a choice
@@ -46,7 +47,7 @@ export default function Switch(props: SwitchProps) {
           }}
         />
       </Control>
-      <span class="flex flex-col" classList={{ "sr-only": !!props.hideLabel }}>
+      <span class={["flex flex-col", { "sr-only": !!props.hideLabel }]}>
         <Label class="cursor-pointer text-sm">{props.label}</Label>
         <Show when={props.description}>
           <Description class="text-xs text-faint">{props.description}</Description>

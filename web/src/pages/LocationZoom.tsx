@@ -78,7 +78,7 @@ export default function LocationZoom() {
   const missing = () => !!view.data && !view.isFetching && !location() && !ambiguous();
 
   return (
-    <BladesContext.Provider value={blades}>
+    <BladesContext value={blades}>
       <Page title={location() ? entityLabel(location()!) : "Location"} name={location()?.name} trail={crumbs()} kind={{ key: "locations", label: "Locations", href: "/locations" }}>
         <DetailGate
           noun="location"
@@ -94,6 +94,6 @@ export default function LocationZoom() {
         </DetailGate>
       </Page>
       <BladeStack controller={blades} registry={fleetRegistry} />
-    </BladesContext.Provider>
+    </BladesContext>
   );
 }

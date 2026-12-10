@@ -1,4 +1,5 @@
-import { For, Match, Show, Switch, createContext, createMemo, createSignal, useContext, type JSX } from "solid-js";
+import { For, Match, Show, Switch, createContext, createMemo, createSignal, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
@@ -89,7 +90,7 @@ function statusPill(enabled: boolean): JSX.Element {
 // and saving or closing lands back on the target's blade (the Rules page's
 // model, since a form never stacks over a blade).
 type TargetsUi = { openEdit: (name: string) => void };
-const TargetsUiContext = createContext<TargetsUi>();
+const TargetsUiContext = createContext<TargetsUi | null>(null);
 
 export default function NotificationTargets(): JSX.Element {
   const me = useMe();
@@ -119,7 +120,7 @@ export default function NotificationTargets(): JSX.Element {
   ];
 
   return (
-    <TargetsUiContext.Provider value={{ openEdit: (name) => { blades.close(); setEditing(name); } }}>
+    <TargetsUiContext value={{ openEdit: (name) => { blades.close(); setEditing(name); } }}>
       <div class="flex min-h-full flex-col gap-4">
         <FlatList<NotificationTarget>
           config={{
@@ -166,7 +167,7 @@ export default function NotificationTargets(): JSX.Element {
           </Drawer>
         )}
       </Show>
-    </TargetsUiContext.Provider>
+    </TargetsUiContext>
   );
 }
 
@@ -198,7 +199,7 @@ function TargetBladeBody(p: { name: string }): JSX.Element {
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
-  const ui = useContext(TargetsUiContext);
+  const ui = useContext(TargetsUiContext) ?? undefined;
   const lookup = useTargetLookup(p.name);
   const row = lookup.row;
   const rules = useQuery(() => ({ queryKey: ACTION_RULES_KEY, queryFn: listActionRules, enabled: can(me.data, "rule", "read") }));
@@ -418,8 +419,8 @@ function TestPanel(p: { target: NotificationTarget }): JSX.Element {
         {(r) => (
           <div
             role="status"
-            class="alert alert-soft text-sm"
-            classList={{ "alert-success": r().ok, "alert-warning": !r().ok }}
+            class={["alert alert-soft text-sm", { "alert-success": r().ok, "alert-warning": !r().ok }]}
+           
             data-testid="target-test-result"
             data-ok={String(r().ok)}
           >

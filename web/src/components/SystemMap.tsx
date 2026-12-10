@@ -1,5 +1,5 @@
 import { createMemo, createSignal, Index, onCleanup, onMount, Show } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { Dynamic } from "@solidjs/web";
 import { useNavigate } from "@solidjs/router";
 import Tooltip from "./ui/Tooltip";
 import { fitMarkers, layoutMarkers, type MapMarker, type Rect, type StandardMapDecl } from "../lib/system_map";

@@ -1,4 +1,5 @@
-import { For, Show, createMemo, createSignal, onCleanup, type JSX } from "solid-js";
+import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { niceTicks, timeStep, timeTickLabel, timeTicks } from "../lib/axis";
 import type { Cursor } from "../lib/cursor";
 import { cursorText, snapCursor, stepCursor, transitionEdges } from "../lib/plot_cursor";
@@ -260,7 +261,7 @@ export default function DrawerPlot(p: {
               const dim = () => !!p.highlight && !on();
               return (
                 <g data-testid={`plot-lane-${l.id}`} data-dim={dim() ? "true" : "false"} style={{ opacity: dim() ? 0.3 : 1 }} onPointerEnter={() => p.onHighlight?.(l.id)} onPointerLeave={() => p.onHighlight?.(undefined)}>
-                  <text data-testid="plot-lane-label" x={padL() - 6} y={top() + LANE_H / 2 + 3.5} text-anchor="end" font-size="10" class="font-data" classList={{ "fill-base-content": on(), "fill-base-content/60": !on() }}>
+                  <text data-testid="plot-lane-label" x={padL() - 6} y={top() + LANE_H / 2 + 3.5} text-anchor="end" font-size="10" class={["font-data", { "fill-base-content": on(), "fill-base-content/60": !on() }]}>
                     {l.label}
                   </text>
                   <rect x={padL()} y={top()} width={inner()} height={LANE_H} fill="transparent" />
