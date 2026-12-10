@@ -104,6 +104,17 @@ func TestMeasuredRates(t *testing.T) {
 	if !ok || r.From != EvaluationsMeasured || !near(r.PerSystem, 10*1.5/20) || !near(r.CalcPerSystem, 2*1.5/20) {
 		t.Errorf("rates = %+v %v", r, ok)
 	}
+	// The install's own mix by kind, the platform's own rules left out.
+	if !near(r.ByKind.ComponentEvent, 8*1.5/20) || !near(r.ByKind.SystemCalc, 2*1.5/20) || r.ByKind.SystemEvent != 0 {
+		t.Errorf("by kind = %+v", r.ByKind)
+	}
+	own := []QueueReading{{Queue: "evaluation:component_event", ArrivalPerSecond: 2}}
+	if r, _ := MeasuredRates(live, own, 20, 100, 100); !near(r.ByKind.ComponentEvent, 6.0/20) || !near(r.ByKind.Total(), r.PerSystem) {
+		t.Errorf("by kind less the platform's = %+v, all %v", r.ByKind, r.PerSystem)
+	}
+	if r, _ := MeasuredRates(append(live, QueueReading{Queue: "evaluation:other", ArrivalPerSecond: 1}), nil, 20, 100, 100); r.ByKind.Total() != 0 {
+		t.Errorf("a kind the model does not know leaves the rate unsplit: %+v", r.ByKind)
+	}
 	if r, _ := MeasuredRates(live, nil, 20, 0, 150); !near(r.PerSystem, 0.5) {
 		t.Errorf("with no observed samples there is nothing to scale by: %+v", r)
 	}

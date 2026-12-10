@@ -46,6 +46,13 @@ type capacityWire struct {
 		RAMState   string `json:"ram_state"`
 		DiskState  string `json:"disk_state"`
 	} `json:"roles"`
+	Pipeline struct {
+		Formula  string   `json:"formula"`
+		Workers  int      `json:"workers"`
+		Target   float64  `json:"target"`
+		Complete bool     `json:"complete"`
+		Missing  []string `json:"missing"`
+	} `json:"pipeline"`
 	NotMeasured               []string `json:"not_measured"`
 	NotYetCalibrated          []string `json:"not_yet_calibrated"`
 	NotForecastYet            []string `json:"not_forecast_yet"`
@@ -417,6 +424,16 @@ func TestCapacitySizeAtTheBenchsLoadPerSystem(t *testing.T) {
 	}
 	if bench.Plan.Servers < 1 {
 		t.Errorf("plan servers = %d, want at least 1", bench.Plan.Servers)
+	}
+	// The pipeline's formula, on the server's one worker at the measured
+	// target; the committed bench reports no per-phase steps yet, so it
+	// names what it lacks rather than a cost.
+	p := bench.Pipeline
+	if p.Formula == "" || p.Workers != 1 || p.Target <= 0 {
+		t.Errorf("pipeline = %+v, want the formula on one worker at a target", p)
+	}
+	if !p.Complete && len(p.Missing) == 0 {
+		t.Error("an incomplete formula names nothing missing")
 	}
 }
 

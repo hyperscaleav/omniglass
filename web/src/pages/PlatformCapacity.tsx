@@ -29,6 +29,7 @@ import {
   diskWhen,
   fmtBytes,
   fmtCores,
+  fmtMs,
   fmtRate,
   gapText,
   isKindRow,
@@ -37,7 +38,10 @@ import {
   missingGroups,
   NOT_USED_TEXT,
   notMeasuredName,
+  notSplitText,
   pct,
+  phaseName,
+  pipelineMissingName,
   planText,
   queueName,
   queueTip,
@@ -126,6 +130,7 @@ function CapacityView(props: { body: Capacity; whatIf?: boolean; onWhatIf?: () =
         <Evaluations body={b()} />
         <SystemsPerServer body={b()} />
       </div>
+      <Pipeline body={b()} />
       <Show when={(b().queues ?? []).length > 0}>
         <Card testid="queues" label="Queues" action={props.onWhatIf && <Button icon={Sliders} size="sm" onClick={props.onWhatIf}>What if</Button>} hint="100% is the most a queue can keep up with: past it, its backlog grows without end. Its target is where its work starts to land late: the busiest the bench ran it while it still met its deadline.">
           <ul class="flex flex-col divide-y divide-base-300">
@@ -248,6 +253,72 @@ function SystemsPerServer(props: { body: Capacity }) {
           <span class="font-data tnum">{fmtCount(n())}</span>
         </Fact>
       )}
+    </Show>
+  );
+}
+
+// The evaluation pipeline's formula (#3391): its parts for this fleet, or,
+// until the bench has measured them, its workers, its target and what it
+// still lacks. With no worker count the server cannot say, and it takes no
+// space.
+function Pipeline(props: { body: Capacity }) {
+  const p = () => props.body.pipeline;
+  const missing = () => (p()?.missing ?? []).map(pipelineMissingName);
+  return (
+    <Show when={p() && p().workers > 0}>
+      <Card
+        testid="pipeline"
+        label="Evaluation pipeline"
+        hint="How many systems the rule evaluation pipeline holds. Each worker has 1000 ms a second and is sized to use a target share of it. The passes take a fixed time whatever the fleet; what is left, over what one system costs, is the systems it holds."
+      >
+        <p class="font-data text-sm" data-testid="pipeline-formula">{p().formula}</p>
+        <table class="table table-sm">
+          <tbody>
+            <tr data-testid="pipeline-workers">
+              <th class="font-normal text-muted">Workers (W)</th>
+              <td class="font-data tnum">{fmtCount(p().workers)}</td>
+              <td class="text-xs text-faint">goroutines that run the rules at once</td>
+            </tr>
+            <tr data-testid="pipeline-target">
+              <th class="font-normal text-muted">Target (u)</th>
+              <td class="font-data tnum">{pct(p().target)}</td>
+              <td class="text-xs text-faint">{p().target_measured ? "of each worker's second, the busiest the bench ran it on time" : "of each worker's second, a hand-picked fallback"}</td>
+            </tr>
+            <Show when={p().complete && p().cost_per_system_ms !== undefined}>
+              <tr data-testid="pipeline-cost">
+                <th class="font-normal text-muted">Cost per system (c)</th>
+                <td class="font-data tnum">{fmtMs(p().cost_per_system_ms!)}</td>
+                <td class="text-xs text-faint">a second: its evaluations, more for each that opens or clears a mark</td>
+              </tr>
+              <tr data-testid="pipeline-fixed">
+                <th class="font-normal text-muted">Fixed cost (F)</th>
+                <td class="font-data tnum">{fmtMs(p().fixed_ms!)}</td>
+                <td class="text-xs text-faint">a second, whatever the fleet</td>
+              </tr>
+              <tr data-testid="pipeline-not-split">
+                <th class="font-normal text-muted">Does not split</th>
+                <td class="font-data tnum">{fmtMs(p().fixed_not_split_ms!)}</td>
+                <td class="text-xs text-faint">a second of {notSplitText(p().not_split)}: every worker pays it</td>
+              </tr>
+              <tr data-testid="pipeline-systems">
+                <th class="font-normal text-muted">Holds</th>
+                <td class="font-data tnum">{fmtCount(p().systems ?? 0)}</td>
+                <td class="text-xs text-faint">systems at the target</td>
+              </tr>
+            </Show>
+          </tbody>
+        </table>
+        <Show when={!p().complete && missing().length > 0}>
+          <p class="text-sm text-muted" data-testid="pipeline-missing">
+            Not measured yet: {missing().join("; ")}. Until it is, the pipeline is sized by the most the bench saw it complete.
+          </p>
+        </Show>
+        <Show when={p().complete && (p().phases ?? []).length > 0}>
+          <p class="text-xs text-faint" data-testid="pipeline-phases">
+            {(p().phases ?? []).map((ph) => `${phaseName(ph.phase)} ${fmtMs(ph.fixed_ms)} fixed, ${fmtMs(ph.per_system_ms)} a system`).join("; ")}.
+          </p>
+        </Show>
+      </Card>
     </Show>
   );
 }

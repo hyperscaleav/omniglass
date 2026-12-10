@@ -1931,6 +1931,83 @@ export type CapacityHostFactsBody = {
   speed_ratio: number;
 };
 
+/**
+ * The part of the pipeline's work: event_pass (component event rules), calc_drain (calc rules), system_pass (system event rules) or sweep (held streaks, every 5 seconds)
+ */
+export type CapacityPipelinePhaseBodyPhase = typeof CapacityPipelinePhaseBodyPhase[keyof typeof CapacityPipelinePhaseBodyPhase];
+
+
+export const CapacityPipelinePhaseBodyPhase = {
+  event_pass: 'event_pass',
+  calc_drain: 'calc_drain',
+  system_pass: 'system_pass',
+  sweep: 'sweep',
+} as const;
+
+export type CapacityPipelinePhaseBody = {
+  /** Worker milliseconds a second its passes cost whatever the fleet */
+  fixed_ms: number;
+  /** True when its fixed cost divides between the workers; false when every worker pays it */
+  fixed_splits: boolean;
+  /** Worker milliseconds a second it costs for each system */
+  per_system_ms: number;
+  /** The part of the pipeline's work: event_pass (component event rules), calc_drain (calc rules), system_pass (system event rules) or sweep (held streaks, every 5 seconds) */
+  phase: CapacityPipelinePhaseBodyPhase;
+};
+
+/**
+ * Where the transitions came from: bench (counted on the bench's own fleet) or bench_share (a standard's evaluations times the bench's measured share of them that open or clear a mark)
+ */
+export type CapacityPipelineBodyTransitionsFrom = typeof CapacityPipelineBodyTransitionsFrom[keyof typeof CapacityPipelineBodyTransitionsFrom];
+
+
+export const CapacityPipelineBodyTransitionsFrom = {
+  bench: 'bench',
+  bench_share: 'bench_share',
+} as const;
+
+export type CapacityPipelineBody = {
+  /** True when the bench has measured every part of the formula, and the evaluation queue is priced by it; false while it is priced by its measured maximum, missing naming what is not measured */
+  complete: boolean;
+  /** c: worker milliseconds a second one system costs (its evaluations by rule kind, more for each that opens or clears a mark, and its share of the sweep), divided between the workers. Absent while the formula is not complete */
+  cost_per_system_ms?: number;
+  /** F: worker milliseconds a second the passes cost whatever the fleet, at these workers: the part that does not divide counted once per worker, plus the part that does. Absent while the formula is not complete */
+  fixed_ms?: number;
+  /** The fixed cost every worker pays, of the phases in not_split. Absent while the formula is not complete */
+  fixed_not_split_ms?: number;
+  /** The fixed cost the workers divide: the calc drain's and the platform's own rules'. Absent while the formula is not complete */
+  fixed_split_ms?: number;
+  /** The formula the pipeline is sized by, in words: systems = (W x 1000 ms x u - F) / c */
+  formula: string;
+  /**
+     * The parts of the formula the bench has not measured: pipeline:<phase or rule kind>:<figure>, pipeline:transitions, pipeline:evaluations_by_kind, pipeline:workers or pipeline:evaluation_rate
+     * @nullable
+     */
+  missing: string[] | null;
+  /**
+     * The phases whose fixed cost does not divide between workers: each reads its whole set on every worker
+     * @nullable
+     */
+  not_split: string[] | null;
+  /**
+     * Each phase's part of c and F. Empty while the formula is not complete
+     * @nullable
+     */
+  phases: CapacityPipelinePhaseBody[] | null;
+  /** The systems the pipeline holds at the target, from the formula. Absent while the formula is not complete */
+  systems?: number;
+  /** u: the share of each worker's second the pipeline is sized to */
+  target: number;
+  /** True when the target was measured on the bench; false when it is the hand-picked fallback */
+  target_measured: boolean;
+  /** Where the transitions came from: bench (counted on the bench's own fleet) or bench_share (a standard's evaluations times the bench's measured share of them that open or clear a mark) */
+  transitions_from?: CapacityPipelineBodyTransitionsFrom;
+  /** Each worker's busy share at this fleet, from the formula. Absent while the formula is not complete */
+  utilization?: number;
+  /** W: the evaluation pipeline's workers; 0 when unknown */
+  workers: number;
+};
+
 export type CapacityGapBody = {
   /** Its forecast utilization */
   forecast: number;
@@ -2181,6 +2258,8 @@ export type CapacityBody = {
      * @nullable
      */
   not_yet_calibrated: string[] | null;
+  /** The evaluation pipeline's formula for this fleet, systems = (W x 1000 ms x u - F) / c: its cost per system, its fixed cost per pass, its workers, its target and which fixed cost does not divide between workers */
+  pipeline: CapacityPipelineBody;
   /** The deployment that brings every calibrated queue under its target (each queue's target field): the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why */
   plan: CapacityPlanBody;
   /**
@@ -2245,6 +2324,29 @@ export type CapacityDeploymentInput = {
   outbox_workers?: number;
   /** Days kept per lane (metric, property, trend) */
   retention_days_by_lane?: CapacityDeploymentInputRetentionDaysByLane;
+};
+
+export type CapacityKindRatesInput = {
+  /**
+     * Component calc rule evaluations a second
+     * @minimum 0
+     */
+  component_calc: number;
+  /**
+     * Component event rule evaluations a second
+     * @minimum 0
+     */
+  component_event: number;
+  /**
+     * System calc rule evaluations a second
+     * @minimum 0
+     */
+  system_calc: number;
+  /**
+     * System event rule evaluations a second
+     * @minimum 0
+     */
+  system_event: number;
 };
 
 export type CapacityPollInput = {
@@ -2316,6 +2418,8 @@ export type CapacityStandardLoadInput = {
      * @minimum 0
      */
   changes_per_s: number;
+  /** The same evaluations (event rule, calc and window) by the rule kind that runs them, which the pipeline prices each at its own cost; left out, the pipeline's formula cannot price this standard by kind */
+  evaluations_by_kind?: CapacityKindRatesInput;
   /**
      * Event lines a second one system's devices land
      * @minimum 0

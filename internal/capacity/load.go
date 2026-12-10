@@ -133,9 +133,9 @@ func (a SystemLoad) noEvents() bool {
 // WithTransitionShare is a with its transitions read as share (each event
 // kind's transitions per evaluation, measured on the bench) times its
 // evaluations, marked TransitionsBenchShare. A load that knows its own
-// transitions keeps them.
+// transitions keeps them, and a share of nothing measured changes nothing.
 func (a SystemLoad) WithTransitionShare(share KindRates) SystemLoad {
-	if a.TransitionsFrom != "" && a.TransitionsFrom != TransitionsBenchShare {
+	if (a.TransitionsFrom != "" && a.TransitionsFrom != TransitionsBenchShare) || (share.ComponentEvent <= 0 && share.SystemEvent <= 0) {
 		return a
 	}
 	a.TransitionsByKind = a.EvaluationsByKind.Times(KindRates{ComponentEvent: share.ComponentEvent, SystemEvent: share.SystemEvent})
