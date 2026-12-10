@@ -238,7 +238,10 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
     setDrawerOpen(false);
     setTimeout(() => {
       state.setValue(undefined);
-      if (a && (!document.activeElement || document.activeElement === document.body)) rowMenu(a)?.focus();
+      // Nothing had it, or it is still in the closing drawer (a busy machine
+      // can run this before the drawer is gone): the row takes it.
+      const at = document.activeElement;
+      if (a && (!at || at === document.body || at.closest("[role=dialog]"))) rowMenu(a)?.focus();
       after?.();
     }, 0);
   };
