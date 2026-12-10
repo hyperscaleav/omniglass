@@ -184,12 +184,12 @@ func SettleModeOf(b *driver.CommandBinding, settleable bool) string {
 // command c and command_type ct: the endpoint an outpost took it over, else the
 // endpoint PendingOutpostCommands would pick (the first, by name, of the
 // component's endpoints whose driver binds the type). One row or none.
-const commandRideSQL = `left join lateral (
-		select e.id, e.name, e.outpost_id, e.driver_id from endpoint e
+var commandRideSQL = `left join lateral (
+		select e.id, e.name, ` + collectorSQL("e.outpost_id", "e.transport") + ` as outpost_id, e.driver_id from endpoint e
 		where e.id = c.dispatched_endpoint_id
 		union all
 		select * from (
-			select e.id, e.name, e.outpost_id, e.driver_id from endpoint e join driver dr on dr.id = e.driver_id
+			select e.id, e.name, ` + collectorSQL("e.outpost_id", "e.transport") + ` as outpost_id, e.driver_id from endpoint e join driver dr on dr.id = e.driver_id
 			where c.dispatched_endpoint_id is null and c.owner_kind = 'component' and e.component = c.component_id
 			  and jsonb_path_exists(dr.spec, '$.commands[*] ? (@.command_type == $ct)', jsonb_build_object('ct', ct.name))
 			order by e.name limit 1) candidate
@@ -208,11 +208,11 @@ var commandReadCols = `c.id, c.ts, c.component_id::text, comp.name, ct.name, c.i
 	(select pr.value from property pr where pr.command_id = c.id and pr.provenance = 'intended' order by pr.id desc limit 1),
 	(select m.value from metric_declared m where m.command_id = c.id order by m.id desc limit 1),
 	coalesce(ride.id::text, ''), coalesce(ride.name, ''),
-	coalesce((select n.name from outpost n where n.user_id = ride.outpost_id), ''),
+	coalesce((select ` + collectorNameSQL("n") + ` from outpost n where n.user_id = ride.outpost_id), ''),
 	coalesce(drv.name, ''), drv.spec`
 
 // commandReadFrom joins what the read shape needs.
-const commandReadFrom = `from command c
+var commandReadFrom = `from command c
 	join command_type ct on ct.id = c.command_type_id
 	join component comp on comp.id = c.component_id
 	left join property_type pt on pt.id = ct.target_property_type_id

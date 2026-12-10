@@ -64,6 +64,12 @@ func (b IngestBatch) outpostSelfGroup(bt *batchTx) (g landGroup, refused error, 
 		return landGroup{}, nil, false
 	}
 	component := bt.arcs[outpostSelfArc(r.Outpost)]
+	if component == "" && r.Outpost == BuiltinOutpostName {
+		// The server's own outpost has no platform component, so its figures
+		// have nowhere to land. That is by design, not a refusal to count on
+		// every window (#3513).
+		return landGroup{}, nil, false
+	}
 	if component == "" {
 		return landGroup{}, &KeyWriterError{Key: r.Metrics[0].Key, Class: writerclass.Platform, Writer: writerclass.Process, self: true}, true
 	}

@@ -32,8 +32,11 @@ type endpointBody struct {
 	Transport        string                `json:"transport" doc:"The transport name (the wire this endpoint speaks over), from the built-in transports"`
 	Component        *string               `json:"component,omitempty" doc:"The owning component name; absent for a server-hosted endpoint"`
 	ComponentID      *string               `json:"component_id,omitempty" doc:"The owning component's id; the stable form of component"`
-	Outpost          *string               `json:"outpost,omitempty" doc:"The outpost placement name, if assigned"`
+	Outpost          *string               `json:"outpost,omitempty" doc:"The outpost placement name, if assigned. Absent for an endpoint with no outpost and for one pinned to the server"`
 	OutpostID        *string               `json:"outpost_id,omitempty" doc:"The placed outpost's id; the stable form of outpost"`
+	PinnedToServer   bool                  `json:"pinned_to_server" doc:"True when the endpoint is held by the server on purpose (set server on create or update). It stays the server's however placement later resolves; false for an endpoint that is merely unplaced"`
+	CollectedBy      string                `json:"collected_by" enum:"outpost,server,none" doc:"Who collects the endpoint: its outpost, the server (an endpoint with no outpost while server collection is on, one pinned to the server, or a webhook the server receives), or none (no outpost and server collection is off, with the reason in collection_note)"`
+	CollectionNote   string                `json:"collection_note,omitempty" doc:"Why nothing collects the endpoint, when collected_by is none"`
 	Params           json.RawMessage       `json:"params,omitempty" doc:"The address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss)"`
 	Driver           *string               `json:"driver,omitempty" doc:"The driver this endpoint was attached through (#813); absent for a bare probe endpoint"`
 	DriverID         *string               `json:"driver_id,omitempty" doc:"The attached driver's id; the stable form of driver"`
@@ -88,7 +91,11 @@ func webhookBody(w *storage.EndpointWebhook) *endpointWebhookBody {
 // endpointWithWebhook is an endpoint's single read: its body, and a webhook
 // endpoint's block.
 func endpointWithWebhook(ctx context.Context, gw storage.Gateway, it *storage.Endpoint) (*endpointOutput, error) {
-	out := &endpointOutput{Body: toEndpointBody(it)}
+	on, err := gw.ServerCollectionEnabled(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("read the collection settings")
+	}
+	out := &endpointOutput{Body: toEndpointBody(it, on)}
 	w, err := webhookBodyOf(ctx, gw, it)
 	if err != nil {
 		return nil, mapEndpointErr(err)
@@ -97,12 +104,16 @@ func endpointWithWebhook(ctx context.Context, gw storage.Gateway, it *storage.En
 	return out, nil
 }
 
-func toEndpointBody(it *storage.Endpoint) endpointBody {
+// toEndpointBody is an endpoint's body. serverOn is the collection setting
+// server_enabled, which decides who collects an endpoint with no outpost.
+func toEndpointBody(it *storage.Endpoint, serverOn bool) endpointBody {
 	b := endpointBody{
 		ID: it.ID, Name: it.Name, Label: it.Label, Transport: it.Transport,
 		Component: it.Component, ComponentID: it.ComponentID,
 		Outpost: it.Outpost, OutpostID: it.OutpostID, OutOfBand: it.OutOfBand,
+		PinnedToServer: it.PinnedToServer,
 	}
+	b.CollectedBy, b.CollectionNote = storage.CollectorOf(it, serverOn)
 	if len(it.Params) > 0 {
 		b.Params = json.RawMessage(it.Params)
 	}
@@ -139,7 +150,8 @@ type createEndpointInput struct {
 		Transport string          `json:"transport,omitempty" doc:"A transport name from the built-in transports (GET /transports); the endpoint is named by it, unique within the component. Exactly one of transport (a bare probe endpoint) or driver (an attach) is set"`
 		Label     string          `json:"label,omitempty" maxLength:"200" doc:"What an operator reads in lists (Control processor). Settable here because the name is derived from the transport, so it says how the device is reached and never what the connection is for"`
 		Component *string         `json:"component,omitempty" doc:"Owning component, by name or id; omit for a server-hosted endpoint (needs an all-scoped grant)"`
-		Outpost   *string         `json:"outpost,omitempty" doc:"Outpost placement, by name or id"`
+		Outpost   *string         `json:"outpost,omitempty" doc:"Outpost placement, by name or id. Omit it to leave the endpoint to the server, which collects any endpoint no outpost holds"`
+		Server    bool            `json:"server,omitempty" doc:"Pin the endpoint to the server: it is collected there on purpose, whatever places later say. Not with outpost, and not on a webhook"`
 		Params    json.RawMessage `json:"params,omitempty" doc:"Address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss); an attach derives them from the inputs instead"`
 		Driver    *string         `json:"driver,omitempty" doc:"Attach this driver (by name or id): the spec derives the transport and params, and the endpoint's tasks derive from the spec's functions"`
 		Inputs    inputScalars    `json:"inputs,omitempty" doc:"The inputs the driver's spec declares (host, port, credentials as secret reference names); required ones must be supplied, defaults fill the rest"`
@@ -151,6 +163,7 @@ type updateEndpointInput struct {
 	Endpoint string `path:"endpoint" doc:"The endpoint, as <component>/<endpoint name> (the component by name, dotted address or uuid) or by its uuid. The slash is percent-encoded in a URL, as the CLI does" example:"boi.17c.415a.$comp.display-1/https"`
 	Body     struct {
 		Outpost   *string         `json:"outpost,omitempty" doc:"Reassign the outpost placement, by name or id"`
+		Server    *bool           `json:"server,omitempty" doc:"true pins the endpoint to the server; false takes the pin off, leaving the endpoint with no outpost. Not true together with outpost"`
 		Label     *string         `json:"label,omitempty" maxLength:"200" doc:"A new label; an empty string clears it, and the surface falls back to the derived name. Omit to leave it alone"`
 		Params    json.RawMessage `json:"params,omitempty" doc:"Replace the address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss). On a driver-attached endpoint only the timeout is set here: its address derives from its host and port inputs"`
 		Inputs    inputScalars    `json:"inputs,omitempty" doc:"A driver-attached endpoint's inputs, edited in place (#1061): the host, the port, an attached secret's reference name, any input the driver declares. Merged over the stored inputs and validated against the driver; a value it refuses is a 400 naming the input. Changing where a credential is sent needs the caller to hold secret:bind on it, a 403 naming secret:bind without it"`
@@ -202,10 +215,14 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if err != nil {
 			return nil, mapEndpointErr(err)
 		}
+		on, err := gw.ServerCollectionEnabled(ctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("read the collection settings")
+		}
 		out := &listEndpointsOutput{}
 		out.Body.Endpoints = make([]endpointBody, 0, len(eps))
 		for i := range eps {
-			out.Body.Endpoints = append(out.Body.Endpoints, toEndpointBody(&eps[i]))
+			out.Body.Endpoints = append(out.Body.Endpoints, toEndpointBody(&eps[i], on))
 		}
 		return out, nil
 	})
@@ -250,6 +267,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			Label:     in.Body.Label,
 			Component: in.Body.Component,
 			Outpost:   in.Body.Outpost,
+			Server:    in.Body.Server,
 			Params:    []byte(in.Body.Params),
 			Driver:    in.Body.Driver,
 			Inputs:    in.Body.Inputs.strings(),
@@ -289,6 +307,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		use := a.secretBind(ctx)
 		it, err := gw.UpdateEndpoint(ctx, actorID(ctx), in.Endpoint, storage.EndpointPatch{
 			Outpost:   in.Body.Outpost,
+			Server:    in.Body.Server,
 			Params:    []byte(in.Body.Params),
 			Label:     in.Body.Label,
 			Inputs:    in.Body.Inputs.strings(),
@@ -304,7 +323,11 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if err != nil {
 			return nil, a.mapEndpointWriteErr(ctx, gw, err)
 		}
-		return &endpointOutput{Body: toEndpointBody(it)}, nil
+		on, err := gw.ServerCollectionEnabled(ctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("read the collection settings")
+		}
+		return &endpointOutput{Body: toEndpointBody(it, on)}, nil
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -324,7 +347,11 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if err != nil {
 			return nil, mapEndpointErr(err)
 		}
-		return &endpointOutput{Body: toEndpointBody(it)}, nil
+		on, err := gw.ServerCollectionEnabled(ctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("read the collection settings")
+		}
+		return &endpointOutput{Body: toEndpointBody(it, on)}, nil
 	})
 
 	huma.Register(api, a.gated(huma.Operation{

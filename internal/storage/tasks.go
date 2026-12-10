@@ -62,7 +62,8 @@ func taskID(endpointID, mode string, spec []byte) string {
 // projection resolves it to the outpost's name, which is what Task.Outpost carries.
 // Callers always join `endpoint i on i.id = t.endpoint_id`.
 const taskSelectJoin = `t.id, coalesce(t.label, ''), t.mode, t.endpoint_id,
-	(select n.name from outpost n where n.user_id = i.outpost_id) as outpost_id, i.outpost_id,
+	(select n.name from outpost n where n.user_id = i.outpost_id and not n.built_in) as outpost_id,
+	(select n.user_id from outpost n where n.user_id = i.outpost_id and not n.built_in),
 	t.spec, t.enabled, t.created_at, t.updated_at`
 
 func scanTask(row pgx.Row) (*Task, error) {
@@ -224,8 +225,8 @@ func (p *PG) ResolveTaskOwner(ctx context.Context, taskID, outpostName string) (
 	// have the write side resolve it a second time is exactly the shape #627
 	// makes ambiguous.
 	err := p.pool.QueryRow(ctx, `
-		select i.component, (select n.name from outpost n where n.user_id = i.outpost_id), i.id, i.name, i.transport,
-			coalesce(i.outpost_id::text, '')
+		select i.component, (select n.name from outpost n where n.user_id = `+collectorSQL("i.outpost_id", "i.transport")+`), i.id, i.name, i.transport,
+			coalesce(`+collectorSQL("i.outpost_id", "i.transport")+`::text, '')
 		from task t
 		join endpoint i on i.id = t.endpoint_id
 		where t.id = $1`, taskID).Scan(&componentID, &ifaceOutpost, &owner.EndpointID, &owner.EndpointName, &owner.Transport, &owner.OutpostID)
@@ -261,10 +262,10 @@ func (p *PG) ResolveTaskOwners(ctx context.Context, outpostName string, taskIDs 
 	// statement's own condition: a row it returns is one ResolveTaskOwner
 	// would have bound.
 	rows, err := p.pool.Query(ctx, `
-		select t.id, i.component::text, i.id, i.name, i.transport, i.outpost_id::text
+		select t.id, i.component::text, i.id, i.name, i.transport, n.user_id::text
 		from task t
 		join endpoint i on i.id = t.endpoint_id
-		join outpost n on n.user_id = i.outpost_id
+		join outpost n on n.user_id = `+collectorSQL("i.outpost_id", "i.transport")+`
 		where t.id = any($1::text[]) and n.name = $2 and i.component is not null`, taskIDs, outpostName)
 	if err != nil {
 		return nil, fmt.Errorf("storage: resolve task owners for %s: %w", outpostName, err)

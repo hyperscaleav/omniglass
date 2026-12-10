@@ -164,7 +164,7 @@ func (p *PG) commandStop(ctx context.Context, q querier, id int64) (commandStopF
 	var f commandStopFacts
 	err := q.QueryRow(ctx, `select c.dispatched_at is not null, c.executed_at is not null, coalesce(c.exec_error, ''),
 			ride.id is not null, coalesce(ride.name, ''),
-			coalesce((select n.name from outpost n where n.user_id = ride.outpost_id), '')
+			coalesce((select `+collectorNameSQL("n")+` from outpost n where n.user_id = ride.outpost_id), '')
 		from command c join command_type ct on ct.id = c.command_type_id
 		`+commandRideSQL+`
 		where c.id = $1`, id).Scan(&f.delivered, &f.executed, &f.execErr, &f.carried, &f.endpoint, &f.outpost)
@@ -193,11 +193,11 @@ func timeoutWords(commandType, target, window string, delivered, executed, carri
 	case executed:
 		return fmt.Sprintf("the component answered, but no observation of %s arrived within its %s settle window", target, window)
 	case delivered && outpost != "":
-		return fmt.Sprintf("delivered to outpost %s, which sent no execution report within its %s settle window", outpost, window)
+		return fmt.Sprintf("delivered to %s, which sent no execution report within its %s settle window", collectorPhrase(outpost), window)
 	case delivered:
 		return fmt.Sprintf("delivered, but no execution report arrived within its %s settle window", window)
 	case carried && outpost != "":
-		return fmt.Sprintf("queued for outpost %s, which did not take it within its %s settle window", outpost, window)
+		return fmt.Sprintf("queued for %s, which did not take it within its %s settle window", collectorPhrase(outpost), window)
 	case carried:
 		return fmt.Sprintf("queued on endpoint %s, which is placed on no outpost, so nothing took it within its %s settle window", endpoint, window)
 	default:
@@ -214,11 +214,11 @@ func deliveryTimeoutWords(commandType string, delivered, carried bool, endpoint,
 	window := fmt.Sprintf("%d minute", int(CommandDeliveryWindow.Minutes()))
 	switch {
 	case delivered && outpost != "":
-		return fmt.Sprintf("delivered to outpost %s, which sent no execution report within its %s delivery window", outpost, window)
+		return fmt.Sprintf("delivered to %s, which sent no execution report within its %s delivery window", collectorPhrase(outpost), window)
 	case delivered:
 		return fmt.Sprintf("delivered, but no execution report arrived within its %s delivery window", window)
 	case carried && outpost != "":
-		return fmt.Sprintf("queued for outpost %s, which did not take it within its %s delivery window", outpost, window)
+		return fmt.Sprintf("queued for %s, which did not take it within its %s delivery window", collectorPhrase(outpost), window)
 	case carried:
 		return fmt.Sprintf("queued on endpoint %s, which is placed on no outpost", endpoint)
 	default:

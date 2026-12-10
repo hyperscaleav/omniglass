@@ -139,7 +139,7 @@ func commandCandidates(lower, components string, issuedOnly bool) string {
 	return `
 		select distinct on (c.id)
 			c.id, c.ts, c.status, c.dispatched_at, c.first_dispatched_at, c.delivery_count, ct.name as command_type, c.params,
-			i.id as endpoint_id, i.transport, i.params as endpoint_params, i.outpost_id, d.spec,
+			i.id as endpoint_id, i.transport, i.params as endpoint_params, ` + collectorSQL("i.outpost_id", "i.transport") + ` as outpost_id, d.spec,
 			ct.disruptive, ct.quiet_seconds, ct.hold_seconds, ct.disruptive_when,
 			c.component_id::text as target_id, coalesce(ct.power_outlet_param, '') as power_outlet_param
 		from ` + from + `
@@ -162,6 +162,17 @@ func commandCandidates(lower, components string, issuedOnly bool) string {
 // is skipped with its execution error recorded, so it stops being redelivered
 // and the fault is visible on the row.
 func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]CommandDelivery, error) {
+	// With server collection off the server's own outpost takes no command:
+	// it dials nothing (#3513).
+	if outpost == BuiltinOutpostName {
+		on, err := p.ServerCollectionEnabled(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !on {
+			return nil, nil
+		}
+	}
 	// Read only this outpost's components' commands (#1631): the here CTE is
 	// the components with a driver-attached endpoint placed on this outpost, and
 	// the candidate fragment searches command by those components, through
@@ -185,7 +196,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		with here as (
 			select distinct e.component as component_id
 			from endpoint e
-			where e.outpost_id = (select user_id from outpost where name = $1)
+			where `+collectedBySQL("e.outpost_id", "e.transport", "(select user_id from outpost where name = $1)")+`
 			  and e.driver_id is not null
 			  and e.component is not null
 		),
@@ -370,7 +381,7 @@ func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int6
 				order by k.id
 				for update skip locked)
 			returning c.id, c.delivery_count, extract(epoch from c.first_dispatched_at - c.ts) * 1000, c.first_dispatched_at,
-				(select n.platform_component_id::text from endpoint i join outpost n on n.user_id = i.outpost_id where i.id = u.endpoint_id)`,
+				(select n.platform_component_id::text from endpoint i join outpost n on n.user_id = `+collectorSQL("i.outpost_id", "i.transport")+` where i.id = u.endpoint_id)`,
 			ids, endpoints)
 		if err != nil {
 			return fmt.Errorf("storage: mark %d commands dispatched: %w", len(ids), err)
@@ -483,7 +494,7 @@ func (p *PG) RecordCommandExecution(ctx context.Context, outpost string, command
 		  and exists (
 			select 1 from endpoint i
 			where i.id = c.dispatched_endpoint_id
-			  and i.outpost_id = (select user_id from outpost where name = $2))
+			  and `+collectedBySQL("i.outpost_id", "i.transport", "(select user_id from outpost where name = $2)")+`)
 		returning c.owner_kind, coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text,
 			c.instance, (select name from command_type where id = c.command_type_id), c.dispatched_endpoint_id::text,
 			extract(epoch from c.executed_at - c.first_dispatched_at) * 1000, c.executed_at,
@@ -895,8 +906,8 @@ func (p *PG) holdSet(ctx context.Context, target, outpostName string, power bool
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: hold-set edges for %s: %w", target, err)
 	}
-	rows, err = p.pool.Query(ctx, `select id::text, component::text, outpost_id::text, out_of_band from endpoint
-		where component = any($1::uuid[]) and outpost_id = $2`, reach, outpostName)
+	rows, err = p.pool.Query(ctx, `select id::text, component::text, `+collectorSQL("outpost_id", "transport")+`::text, out_of_band from endpoint
+		where component = any($1::uuid[]) and `+collectedBySQL("outpost_id", "transport", "$2::uuid"), reach, outpostName)
 	if err != nil {
 		return nil, fmt.Errorf("storage: hold-set endpoints for %s: %w", target, err)
 	}
@@ -941,7 +952,7 @@ func (p *PG) settleWatches(ctx context.Context, ids []int64, outpost string) (ma
 		select c.id, (extract(epoch from (c.ts + make_interval(secs => c.window) - clock_timestamp())) * 1000)::bigint,
 			t.id::text, coalesce(t.spec->>'function', ''), coalesce(dr.spec, '{}'::jsonb)
 		from c join endpoint e on e.component = c.component_id
-			and e.outpost_id = (select user_id from outpost where name = $2)
+			and `+collectedBySQL("e.outpost_id", "e.transport", "(select user_id from outpost where name = $2)")+`
 		join task t on t.endpoint_id = e.id
 		join driver dr on dr.id = e.driver_id
 		where c.target <> '' and t.enabled

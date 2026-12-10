@@ -318,6 +318,11 @@ func Run(ctx context.Context, gw storage.Gateway) error {
 	if err := gw.EnsurePlatform(ctx); err != nil {
 		return fmt.Errorf("seed: platform system: %w", err)
 	}
+	// The server's own hidden outpost (#3513), which the server's collection
+	// engine runs as.
+	if err := gw.EnsureBuiltinOutpost(ctx); err != nil {
+		return fmt.Errorf("seed: built-in outpost: %w", err)
+	}
 	return nil
 }
 

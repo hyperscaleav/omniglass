@@ -885,6 +885,14 @@ type Gateway interface {
 	// reserved platform system if absent and gives every outpost without one its
 	// platform component. Idempotent.
 	EnsurePlatform(ctx context.Context) error
+	// EnsureBuiltinOutpost is the boot seed's step for the server's own hidden
+	// outpost (#3513). Idempotent.
+	EnsureBuiltinOutpost(ctx context.Context) error
+	// BuiltinOutpostCredential mints the credential the server's own process
+	// runs the built-in outpost with (#3513), replacing any earlier one.
+	BuiltinOutpostCredential(ctx context.Context) (name, token string, err error)
+	// ServerCollectionEnabled reads collection.server_enabled (#3513).
+	ServerCollectionEnabled(ctx context.Context) (bool, error)
 	// EnsureServerComponent is a server's boot step (#1627): the platform
 	// component of the server booting under identity, created the first time
 	// that identity boots.

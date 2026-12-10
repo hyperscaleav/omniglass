@@ -95,6 +95,17 @@ type Config struct {
 	// Once runs a single claim + pull + heartbeat cycle and returns, for tests
 	// and one-shot invocations.
 	Once bool
+	// Credentials, when set, is the bus credential the engine runs with, so it
+	// makes no claim: the server's own in-process engine (#3513) is handed the
+	// one it minted itself. Nil claims it from ServerURL with Name and Token,
+	// as an outpost process does.
+	Credentials *Credentials
+	// KeepDefaultLogger leaves the process's default logger as it is. An
+	// outpost process owns its process, so by default Run makes its own logger
+	// the default, which is what ships any slog call as a self-log (ADR-0066).
+	// An embedder with a log of its own (the server) sets this, so the engine
+	// ships the logs it writes through its own logger and leaves the rest.
+	KeepDefaultLogger bool
 	// Dialer is the tcp probe primitive the outpost runs its tcp tasks with. Nil
 	// defaults to the real collection.NewTalliedTCPDialer(Tally); tests inject a fake.
 	Dialer collection.TCPDialer
@@ -175,16 +186,23 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// optionally `source`), which the mapping lifts into the outpost_log columns.
 	sink := newLogSink(slog.NewTextHandler(os.Stderr, nil))
 	logger := slog.New(sink).With("outpost", cfg.Name)
-	defer installDefaultLogger(logger)()
+	if !cfg.KeepDefaultLogger {
+		defer installDefaultLogger(logger)()
+	}
 
 	// The lane pool is sized first, from the outpost's own limits, so the boot
 	// log states it even when the server is not there to claim from.
 	lanes, lanesFrom := resolveLaneWorkers(cfg.LaneWorkers, AutoLaneWorkers)
 	logger.Info("lane workers", "facility", "collection", "workers", lanes, "source", lanesFrom)
 
-	creds, err := Claim(ctx, cfg.ServerURL, cfg.Name, cfg.Token)
-	if err != nil {
-		return collection.WorklistReply{}, err
+	var creds Credentials
+	if cfg.Credentials != nil {
+		creds = *cfg.Credentials
+	} else {
+		var err error
+		if creds, err = Claim(ctx, cfg.ServerURL, cfg.Name, cfg.Token); err != nil {
+			return collection.WorklistReply{}, err
+		}
 	}
 	nc, err := connectBus(creds.NatsURL, creds.Username, creds.Password, cfg.Name)
 	if err != nil {

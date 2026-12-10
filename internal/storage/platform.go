@@ -359,7 +359,7 @@ func (p *PG) EnsurePlatform(ctx context.Context) error {
 		sysID = &s.ID
 	}
 
-	rows, err := tx.Query(ctx, `select name from outpost where platform_component_id is null order by name`)
+	rows, err := tx.Query(ctx, `select name from outpost where platform_component_id is null and not built_in order by name`)
 	if err != nil {
 		return fmt.Errorf("storage: list outposts without a platform component: %w", err)
 	}

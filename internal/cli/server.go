@@ -375,7 +375,7 @@ func startBus(c config.Config, gw *storage.PG, componentID string, rec *platform
 		Host: host, Port: port, StoreDir: c.NatsStoreDir,
 		Release: version, DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec,
 		NodeName: nodeName, Cluster: cluster, ClientAdvertise: c.BusClientAdvertise,
-		ClockJobs: clockJobs(gw, log, c.ServerName, version, notif),
+		ClockJobs: clockJobs(gw, log, c.ServerName, version, c.DataDir, notif),
 	}, gw)
 }
 
@@ -400,7 +400,7 @@ func databaseWriteProbe(db writeProber) heartbeat.Probe {
 
 // clockJobs is the periodic jobs outside the bus that run on one server at a
 // time, on the clock the bus holds (ADR-0419, #3268).
-func clockJobs(gw *storage.PG, log *slog.Logger, serverName, version string, notif *notifier.Notifier) func(*bus.Server) []clock.Job {
+func clockJobs(gw *storage.PG, log *slog.Logger, serverName, version, dataDir string, notif *notifier.Notifier) func(*bus.Server) []clock.Job {
 	return func(b *bus.Server) []clock.Job {
 		started := time.Now()
 		// The heartbeat (#1986): off until the heartbeat settings name a
@@ -421,6 +421,9 @@ func clockJobs(gw *storage.PG, log *slog.Logger, serverName, version string, not
 			// refusal revokes what came through it.
 			sso.NewSweeper(gw, egress.Options{}, log).Job(),
 			hb.Job(),
+			// The server's own collection (#3513): the outpost engine, run
+			// as the built-in outpost, on the one server holding the lease.
+			serverCollectionJob(gw, b, version, dataDir, log),
 		}
 	}
 }

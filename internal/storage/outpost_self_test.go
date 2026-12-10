@@ -210,3 +210,29 @@ func TestOutpostSelfReportWithNoPlatformComponentIsRefused(t *testing.T) {
 		t.Errorf("landed %+v, want the task's rows alone %+v", f.rows(t), want)
 	}
 }
+
+// TestTheBuiltInOutpostsSelfReportIsDroppedWithoutARefusal: the server's own
+// outpost has no platform component, so its figures of itself have nowhere to
+// land (#3513). They are dropped quietly, not refused on every window, and the
+// tick's task rows land.
+func TestTheBuiltInOutpostsSelfReportIsDroppedWithoutARefusal(t *testing.T) {
+	t.Parallel()
+	f := newGroupFixture(t)
+	ctx := context.Background()
+	if err := f.gw.EnsureBuiltinOutpost(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ts := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
+	res, err := f.gw.LandBatch(ctx, storage.IngestBatch{
+		BatchID:     "tick-server",
+		Writer:      storage.OutpostWriter("", ""),
+		Groups:      []storage.IngestGroup{taskGroup("task-a", f.disp1, f.outpost, "on", ts)},
+		OutpostSelf: selfReport(storage.BuiltinOutpostName, ts),
+	})
+	if err != nil {
+		t.Fatalf("land the tick: %v", err)
+	}
+	if !res.Landed || len(res.Refused) != 0 {
+		t.Fatalf("result = %+v, want landed with nothing refused", res)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // TestParseRejection holds the endpoint-rejection read (#1059): a gate reads
@@ -127,26 +128,28 @@ func TestParseGateReasonsServesEveryReasonBesideTheRefusal(t *testing.T) {
 	}
 }
 
-// TestPendingReason holds why a verdict is null (#981): an endpoint no outpost
-// probes is waiting on an assignment, an assigned one on its first probe, and a
+// TestPendingReason holds why a verdict is null (#981): an endpoint nothing
+// collects (no outpost, and the server's collection off) is waiting on an
+// assignment, one an outpost or the server collects on its first probe, and a
 // row with a verdict is waiting on nothing, so the field is absent.
 func TestPendingReason(t *testing.T) {
 	t.Parallel()
 	verdict := &reachReadingBody{Value: "up"}
 	cases := []struct {
-		name    string
-		outpost string
-		verdict *reachReadingBody
-		want    string
+		name        string
+		collectedBy string
+		verdict     *reachReadingBody
+		want        string
 	}{
-		{"no outpost, no verdict", "", nil, pendingNoOutpost},
-		{"outpost assigned, no verdict", "edge-1", nil, pendingAwaitingProbe},
-		{"outpost assigned, verdict", "edge-1", verdict, ""},
-		{"no outpost, verdict", "", verdict, ""},
+		{"nothing collects it, no verdict", storage.CollectedByNone, nil, pendingNoOutpost},
+		{"outpost assigned, no verdict", storage.CollectedByOutpost, nil, pendingAwaitingProbe},
+		{"the server collects it, no verdict", storage.CollectedByServer, nil, pendingAwaitingProbe},
+		{"outpost assigned, verdict", storage.CollectedByOutpost, verdict, ""},
+		{"nothing collects it, verdict", storage.CollectedByNone, verdict, ""},
 	}
 	for _, c := range cases {
-		if got := pendingReason(c.outpost, c.verdict); got != c.want {
-			t.Errorf("%s: pendingReason(%q, %v) = %q, want %q", c.name, c.outpost, c.verdict, got, c.want)
+		if got := pendingReason(c.collectedBy, c.verdict); got != c.want {
+			t.Errorf("%s: pendingReason(%q, %v) = %q, want %q", c.name, c.collectedBy, c.verdict, got, c.want)
 		}
 	}
 }
