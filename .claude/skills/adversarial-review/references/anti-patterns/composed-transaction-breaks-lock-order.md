@@ -61,3 +61,12 @@
   component at a time (`TestAnUnassignTakesNoComponentsHealthLockAfterItsSystems`,
   `TestASeverityEffectEditTakesNoComponentsHealthLockAfterALocations`). Cue: two `recomputeChain` calls,
   however indirect, in one transaction.
+- **Instance (#3367):** the same shape survived in the evaluation bench's reference landing, which
+  evaluates each sample in the landing's transaction (`eventsEvaluated`): each raise recomputed its own
+  component's chain at once, so the landing took a second component's and system's locks after the
+  first one's location. On two evaluation holders with an endpoint on every component, the other
+  holder's system evaluation (holding a system's lock, waiting on the location's) deadlocked with it
+  on most bench runs, which read as the two holders deadlocking. Fixed by the landing deferring its
+  recomputes when it evaluates (`landBatch`), pinned by
+  `TestALandingThatEvaluatesTakesNoComponentsHealthLockAfterALocations`. Cue: a mode only the bench
+  runs still composes the write paths, and its deadlocks cost the bench retries and lag.
