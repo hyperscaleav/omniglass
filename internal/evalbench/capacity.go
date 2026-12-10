@@ -51,8 +51,12 @@ type CapacityStep struct {
 	DrainSeconds   float64        `json:"drain_seconds"`
 	TickBusyShare  float64        `json:"tick_busy_share"`
 	SweepBusyShare float64        `json:"sweep_busy_share"`
-	WallSeconds    float64        `json:"wall_seconds"`
-	CalcTickLag    Latency        `json:"calc_tick_lag"`
+	// BusiestHeldTickShare is the busiest tick of the steps that held
+	// before this one in the same run, 0 when none did: outcomes past their
+	// limit fail the step only at a busier tick (lateFails).
+	BusiestHeldTickShare float64 `json:"busiest_held_tick_share"`
+	WallSeconds          float64 `json:"wall_seconds"`
+	CalcTickLag          Latency `json:"calc_tick_lag"`
 	// SweepLag is the steady state's sweeps: a scripted burst's are left
 	// out (Burst has them), so the p99 of a run's sixty-odd sweeps is not
 	// the one sweep that met every sustained fault maturing at once.
@@ -210,21 +214,26 @@ func steadySweepLag(c Candidate) Latency {
 	return c.SweepLag
 }
 
-// factsOf are what candidate c's run gives a step's verdict.
-func factsOf(c Candidate) stepFacts {
-	return stepFacts{backlogs: c.Backlogs, lateness: c.Lateness, aborted: c.Aborted, burst: c.SweepBurst}
+// factsOf are what a step's verdict reads, from the step alone, so a
+// report's steps can be held again from what they recorded (Recheck).
+func factsOf(st CapacityStep) stepFacts {
+	return stepFacts{backlogs: st.Backlogs, lateness: st.Lateness, aborted: st.Aborted, burst: st.Burst,
+		tickBusy: st.TickBusyShare, heldBusy: st.BusiestHeldTickShare}
 }
 
-// stepOf is c, a candidate's run at systems systems, as a capacity step.
-func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config) CapacityStep {
-	f := factsOf(c)
-	held, why := stepVerdict(f)
-	st := CapacityStep{Systems: systems, Load: cfg.Load, Units: len(fleet.Units), Series: len(fleet.Series), Held: held, Verdict: "held",
+// stepOf is c, a candidate's run at systems systems, as a capacity step;
+// heldBusy is the busiest tick of the steps that held before it in the run.
+func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config, heldBusy float64) CapacityStep {
+	st := CapacityStep{Systems: systems, Load: cfg.Load, Units: len(fleet.Units), Series: len(fleet.Series), Verdict: "held",
 		WallSeconds: c.WallSeconds, CalcTickLag: c.CalcTickLag, SweepLag: steadySweepLag(c), Burst: c.SweepBurst, IngestStartLag: c.IngestStartLag,
 		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{},
 		ChangesPerS: c.ChangesPerS, WindowEvalsPerS: c.WindowEvalsPerS, EventLinesPerS: c.EventLinesPerS, BurstOutcomes: c.Burst, PerSystem: c.PerSystem,
 		PipelinePhases: c.PipelinePhases, Backlogs: c.Backlogs, Lateness: c.Lateness, DrainSeconds: c.DrainSeconds}
 	st.TickBusyShare, st.SweepBusyShare = busyShares(c.PipelinePhases, cfg.SimSeconds)
+	st.BusiestHeldTickShare = heldBusy
+	f := factsOf(st)
+	held, why := stepVerdict(f)
+	st.Held = held
 	st.Queues = stepQueues(c, cfg, f)
 	for _, o := range c.Outcome {
 		st.Unresolved += o.Unresolved
@@ -264,8 +273,8 @@ func busyShares(phases []PipelinePhase, seconds int) (tick, sweep float64) {
 // ingest for a stream cut short, the outbox drain for a burst that never
 // drained, else the queue whose backlog grew or the kind whose outcomes were
 // late, furthest past its limit.
-func bottleneckOf(st CapacityStep, cfg Config, c Candidate) *Bottleneck {
-	_, why := stepVerdict(factsOf(c))
+func bottleneckOf(st CapacityStep) *Bottleneck {
+	_, why := stepVerdict(factsOf(st))
 	var total float64
 	for _, v := range st.DBMsPerS {
 		total += v
@@ -275,11 +284,21 @@ func bottleneckOf(st CapacityStep, cfg Config, c Candidate) *Bottleneck {
 		EvaluatorMillicores: st.EvaluatorMillicores, PostgresMillicores: st.PostgresMillicores}
 }
 
+// busiestHeld is the busiest tick among steps that held, 0 when none did.
+func busiestHeld(steps []CapacityStep) float64 {
+	most := 0.0
+	for _, st := range steps {
+		if st.Held && st.Failed == "" {
+			most = max(most, st.TickBusyShare)
+		}
+	}
+	return most
+}
+
 // finishCapacity sets a result's largest held size (over a dial, the value
-// of the heaviest step held) and its bottleneck from its steps and the
-// candidate runs they came from, by the step's place in Steps.
-func finishCapacity(res *CapacityResult, cfg Config, runs map[int]Candidate) {
-	for i, st := range res.Steps {
+// of the heaviest step held) and its bottleneck from its steps.
+func finishCapacity(res *CapacityResult) {
+	for _, st := range res.Steps {
 		if st.Failed != "" {
 			continue
 		}
@@ -292,7 +311,7 @@ func finishCapacity(res *CapacityResult, cfg Config, runs map[int]Candidate) {
 			continue
 		}
 		if res.Next == nil {
-			res.Next = bottleneckOf(st, cfg, runs[i])
+			res.Next = bottleneckOf(st)
 		}
 	}
 }
@@ -386,19 +405,17 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 	rep.Settings.CapacitySteps = cfg.CapacitySteps
 	rep.Settings.CapacityDial, rep.Settings.CapacityDialSteps = cfg.CapacityDial, cfg.CapacityDialSteps
 	results := make([]*CapacityResult, len(names))
-	runs := make([]map[int]Candidate, len(names))
 	active := make([]bool, len(names))
 	for i, n := range names {
 		results[i] = &CapacityResult{Candidate: n, Replicas: cfg.Replicas, Dial: cfg.CapacityDial}
-		runs[i] = map[int]Candidate{}
 		active[i] = true
 	}
 	// A step that cannot run ends the run, but not its report: the steps that
 	// finished stay, the failed one carries its error, and the caller writes
 	// the report before it exits non-zero.
 	finish := func() Report {
-		for i, r := range results {
-			finishCapacity(r, cfg, runs[i])
+		for _, r := range results {
+			finishCapacity(r)
 			rep.Capacity = append(rep.Capacity, *r)
 		}
 		return rep
@@ -472,10 +489,9 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 			if rep.Host.CommitRoundTripMs == 0 {
 				rep.Host.CommitRoundTripMs = rtt
 			}
-			st := stepOf(size, fleet, c, stepCfg)
+			st := stepOf(size, fleet, c, stepCfg, busiestHeld(results[i].Steps))
 			st.Value = step.value
 			cfg.logf("capacity: %s at %s: %s", name, stepName(cfg, step), st.Verdict)
-			runs[i][len(results[i].Steps)] = c
 			results[i].Steps = append(results[i].Steps, st)
 			active[i] = st.Held || cfg.pastLag
 		}

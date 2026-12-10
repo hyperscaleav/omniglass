@@ -120,6 +120,9 @@ func Merge(in []SectionInput, kind, standbyOn string) (Merged, error) {
 		sec := Section{ID: s.ID, Title: title, Measurement: true, Runs: copyReports(s.Reports)}
 		for i := range sec.Runs {
 			r := &sec.Runs[i]
+			// Each capacity step is held by the verdict as it stands, from
+			// what it recorded (#3454).
+			Recheck(r)
 			if first == nil {
 				first = r
 			} else if a, b := first.Host, r.Host; a.CPU != b.CPU || a.Cores != b.Cores || math.Round(a.MemGiB) != math.Round(b.MemGiB) || a.Postgres != b.Postgres {

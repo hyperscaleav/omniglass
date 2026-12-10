@@ -1,7 +1,8 @@
 // Command evalbench is `make eval-bench` (#3340): it runs each evaluation
 // candidate over a synthetic fleet (internal/evalbench) and writes one run's
 // JSON report; `evalbench merge` puts runs into the file the scaling page
-// renders. A diagnostic, never a gate (ADR-0094).
+// renders; `evalbench recheck` holds a report's capacity steps again by the
+// verdict as it stands, from what they recorded. A diagnostic, never a gate (ADR-0094).
 package main
 
 import (
@@ -29,6 +30,9 @@ func main() {
 func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "merge" {
 		return merge(os.Args[2:])
+	}
+	if len(os.Args) > 1 && os.Args[1] == "recheck" {
+		return recheck(os.Args[2:])
 	}
 	d := evalbench.DefaultConfig()
 	var (
@@ -264,4 +268,34 @@ func merge(args []string) error {
 	}
 	fmt.Println(m.HostClass.Summary)
 	return evalbench.WriteMerged(*out, m)
+}
+
+// recheck is `evalbench recheck`: it holds each report's capacity steps
+// again by the verdict as it stands, from what each step recorded, with no
+// rerun (#3454), and prints a row a step; -write puts the new verdicts back
+// into each file.
+//
+//	evalbench recheck [-write] report.json ...
+func recheck(args []string) error {
+	fs := flag.NewFlagSet("recheck", flag.ContinueOnError)
+	write := fs.Bool("write", false, "write each report back with its steps held again")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() == 0 {
+		return fmt.Errorf("recheck: name the reports, e.g. bin/eval-bench-run.json")
+	}
+	for _, p := range fs.Args() {
+		r, err := evalbench.ReadReport(p)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s\n%s\n", p, evalbench.RecheckTable(evalbench.Recheck(&r)))
+		if *write {
+			if err := evalbench.WriteJSON(p, r); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

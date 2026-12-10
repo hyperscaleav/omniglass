@@ -655,7 +655,7 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 		}
 		// The verdict is the rule over the step's own backlogs and lateness
 		// (#3454), each read on every step.
-		held, _ := stepVerdict(stepFacts{backlogs: st.Backlogs, lateness: st.Lateness, aborted: st.Aborted, burst: st.Burst})
+		held, _ := stepVerdict(factsOf(st))
 		if held != st.Held || len(st.Backlogs) != len(backlogQueues) || len(st.Lateness) != 4 || st.TickBusyShare <= 0 || st.SweepBusyShare <= 0 {
 			t.Errorf("step %d held %v, its own figures say %v; backlogs %+v, lateness %+v, busy %.3f/%.3f", i, st.Held, held, st.Backlogs, st.Lateness, st.TickBusyShare, st.SweepBusyShare)
 		}

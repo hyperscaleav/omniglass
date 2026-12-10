@@ -186,7 +186,7 @@ renders. `EVAL_BENCH_ARGS` takes:
 - `-candidates`, `-replicas 2`, `-drop-wakes`: what to run.
 - `-actions=false`, `-burst`: leave the action rules out, to read their effect on the evaluators; fault this many units at once, midway through the stream, to fill the outbox.
 - `-clock sim`: a correctness check on a simulated clock, not a measurement.
-- `-capacity-steps 3000,6000,12000`: the capacity mode. Each size runs on the wall clock, with the fleet grown from the size before, until a size does not hold. A size holds when the server keeps up with it: the evaluation backlog and the ingest backlog do not grow, every outcome comes, and no kind of outcome comes later than its limit. A step fails when either backlog grows past what the saturation mode allows (a batch's worth, or 5 percent of what the queue finished), when an outcome never comes or the p99 of a kind's outcomes is past its limit, when the stream is cut short, or when a burst's queue never empties within the drain limit. How long a calc tick, a sweep or a landing took is reported but does not fail a step: a rare slow tick is not a queue that cannot keep up. `-capacity-abort-late` cuts a step short when ingest is that far behind.
+- `-capacity-steps 3000,6000,12000`: the capacity mode. Each size runs on the wall clock, with the fleet grown from the size before, until a size does not hold. A size holds when the server keeps up with it: the evaluation backlog and the ingest backlog do not grow, every outcome comes, and no kind of outcome comes later than its limit. A step fails when either backlog grows past what the saturation mode allows (a batch's worth, or 5 percent of what the queue finished), when an outcome never comes, when the stream is cut short, or when a burst's queue never empties within the drain limit. Late outcomes fail a step in two cases: when a kind's p99 is past one and a half times its limit, or when it is past its limit and the tick was busier than at any step that held before it in the same run. A step no busier than one that held, a little past its limit, still holds: at that load the server kept up, and the miss is a rare slow outcome. How long a calc tick, a sweep or a landing took is reported but does not fail a step: a rare slow tick is not a queue that cannot keep up. `-capacity-abort-late` cuts a step short when ingest is that far behind.
 - `-capacity-dial name=v1,v2,...`: the capacity mode over one dial (below). The fleet stays at `-systems`. Only the named dial moves; the others stay where the other flags put them. The steps stop at the first one that does not hold.
 
 How late an outcome may come is a limit a person would notice, kept apart from keeping up. An
@@ -198,7 +198,9 @@ an idle server spends up to one pass of it: a sample waits for the pass that rea
 slowest), its limit, and any outcome that never came. It also records each backlog read once a second
 over the stream (where it started and ended, its deepest and how fast it grew, the burst's seconds left
 out), how long the ticks ran on after the stream, and the share of the stream the tick and the sweep
-were busy.
+were busy, and the busiest tick among the steps that held before it. `evalbench recheck report.json`
+holds a report's steps again by the rule as it stands, from what they recorded, and prints a line a
+step (`-write` saves what it finds); `evalbench merge` does the same to every run it merges.
 - `-scenario`: the lab scenario the fleet is built from, `corporate` by default or `university`.
 - `-standard`: every system in the fleet is one of this standard of the scenario. Name it alone (`training-room`) or as a size of its parent (`classroom/large`). With `-capacity-steps`, it shows how many of that standard one server holds.
 

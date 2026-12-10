@@ -211,7 +211,7 @@ func TestCapacityPlanStepsOneDial(t *testing.T) {
 	// Over a dial, the held value is the heaviest step that held before the
 	// first that did not.
 	res := &CapacityResult{Dial: DialEvents, Steps: []CapacityStep{{Value: 0, Held: true}, {Value: 60, Held: true}, {Value: 600, Verdict: "sweep lagged"}}}
-	finishCapacity(res, cfg, map[int]Candidate{})
+	finishCapacity(res)
 	if res.HeldValue == nil || *res.HeldValue != 60 || res.Next == nil || res.Next.Value != 600 {
 		t.Errorf("held %v, bottleneck %+v; want 60 held and the bottleneck at 600", res.HeldValue, res.Next)
 	}

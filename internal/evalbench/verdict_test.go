@@ -70,6 +70,9 @@ func TestStepBacklogs(t *testing.T) {
 
 // The verdict: a stream cut short and a burst never drained first; else the
 // queue or kind furthest past its limit; a slow tick is no reason at all.
+// Outcomes past their limit fail a step only at a tick busier than the
+// busiest step that held before it, or past one and a half times the limit;
+// a backlog grown or an outcome never come fails it however idle.
 func TestStepVerdict(t *testing.T) {
 	t.Parallel()
 	ok := []StepBacklog{{Queue: QueueEvaluation, Allowed: 200}, {Queue: QueueIngest, Allowed: 500}}
@@ -95,10 +98,19 @@ func TestStepVerdict(t *testing.T) {
 	}{
 		{"everything kept up", stepFacts{backlogs: ok, lateness: lat("", 0, 0)}, true, "", 0, ""},
 		{"lateness at its limit holds", stepFacts{backlogs: ok, lateness: lat(storage.EvalSystemEvent, 2000, 0)}, true, "", 0, ""},
-		{"late past its limit", stepFacts{backlogs: ok, lateness: lat(storage.EvalSystemEvent, 3000, 0)}, false, "system_event", 1.5, "late"},
-		{"an outcome never came", stepFacts{backlogs: ok, lateness: lat(storage.EvalComponentCalc, 0, 3)}, false, "component_calc", 0, "never came"},
-		{"a backlog grew", stepFacts{backlogs: grew, lateness: lat("", 0, 0)}, false, QueueEvaluation, 3, "backlog grew"},
-		{"the furthest past its limit", stepFacts{backlogs: grew, lateness: lat(storage.EvalSystemCalc, 8000, 0)}, false, "system_calc", 4, "late"},
+		// Past its limit at a tick busier than any step that held: late.
+		{"late past its limit", stepFacts{backlogs: ok, lateness: lat(storage.EvalSystemEvent, 2800, 0), tickBusy: 0.6, heldBusy: 0.4}, false, "system_event", 1.4, "late"},
+		// A hairline past its limit while no busier than a step that held:
+		// a tail of a worker that keeps up, not a queue falling behind.
+		{"a hairline miss at low busy holds", stepFacts{backlogs: ok, lateness: lat(storage.EvalSystemEvent, 2036, 0), tickBusy: 0.38, heldBusy: 0.4}, true, "", 0, ""},
+		{"at the busiest held, still holds", stepFacts{backlogs: ok, lateness: lat(storage.EvalSystemEvent, 2400, 0), tickBusy: 0.4, heldBusy: 0.4}, true, "", 0, ""},
+		// The first step has no step held before it: past its limit is late.
+		{"past its limit with none held before", stepFacts{backlogs: ok, lateness: lat(storage.EvalSystemEvent, 2400, 0), tickBusy: 0.1}, false, "system_event", 1.2, "late"},
+		// Past one and a half times its limit is late however idle.
+		{"past 1.5 times its limit always fails", stepFacts{backlogs: ok, lateness: lat(storage.EvalSystemEvent, 3100, 0), tickBusy: 0.1, heldBusy: 0.9}, false, "system_event", 1.55, "late"},
+		{"an outcome never came", stepFacts{backlogs: ok, lateness: lat(storage.EvalComponentCalc, 0, 3), tickBusy: 0.1, heldBusy: 0.9}, false, "component_calc", 0, "never came"},
+		{"a backlog grew", stepFacts{backlogs: grew, lateness: lat("", 0, 0), heldBusy: 0.9}, false, QueueEvaluation, 3, "backlog grew"},
+		{"the furthest past its limit", stepFacts{backlogs: grew, lateness: lat(storage.EvalSystemCalc, 8000, 0), heldBusy: 0.9}, false, "system_calc", 4, "late"},
 		{"a stream cut short", stepFacts{backlogs: grew, aborted: "ingest 40 s behind"}, false, "ingest", 0, "40 s"},
 		{"a burst never drained", stepFacts{backlogs: ok, burst: &SweepBurst{DrainS: 90}}, false, PhaseDrain.String(), 0, "drained"},
 		{"a burst that drained holds", stepFacts{backlogs: ok, burst: &SweepBurst{DrainS: 9, Drained: true}}, true, "", 0, ""},

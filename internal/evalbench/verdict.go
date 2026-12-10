@@ -12,9 +12,10 @@ import (
 // backlog growing without end; how late an outcome comes is a separate limit,
 // the one a person sees. A step holds when neither queue's backlog grew past
 // what the saturation mode allows (backlogHolds, the one rule both modes
-// read), every outcome came, each kind's outcomes came no later than its
-// limit at the p99 beyond what its rule's sustain asks, the stream ran to its
-// end and a scripted burst drained. How long a calc tick, a sweep or a
+// read), every outcome came, the stream ran to its end, a scripted burst
+// drained, and no kind's outcomes came late by lateFails: past their limit
+// beyond their rule's sustain at a tick busier than the busiest step that
+// held, or past one and a half times it. How long a calc tick, a sweep or a
 // landing took is reported beside it, never a reason a step fails: a rare
 // slow tick is a tail, not a queue that cannot keep up.
 
@@ -113,12 +114,36 @@ func latenessOf(late map[storage.EvalKind][]time.Duration, unresolved map[storag
 	return out
 }
 
-// stepFacts are what a step's verdict reads.
+// stepFacts are what a step's verdict reads: its backlogs, its lateness,
+// its stream and burst, how busy its tick was, and how busy the busiest step
+// that held before it in the same run was (0 when none did).
 type stepFacts struct {
 	backlogs []StepBacklog
 	lateness []KindLateness
 	aborted  string
 	burst    *SweepBurst
+	tickBusy float64
+	heldBusy float64
+}
+
+// lateHardShare is how far past its limit, as a multiple of it, a kind's p99
+// lateness fails a step however idle the tick was.
+const lateHardShare = 1.5
+
+// lateFails is whether kind l's outcomes fail a step whose tick was busy
+// tickBusy, the busiest step that held before it heldBusy (#3454): an
+// outcome that never came always does; a p99 past lateHardShare times the
+// limit always does; a p99 past the limit only when the tick was busier
+// than any step that held, since at no more load than that the miss is a
+// rare tail of a worker that keeps up, not a queue falling behind.
+func lateFails(l KindLateness, tickBusy, heldBusy float64) bool {
+	switch {
+	case l.Unresolved > 0:
+		return true
+	case l.Lateness.P99Ms > lateHardShare*l.LimitMs:
+		return true
+	}
+	return l.Lateness.P99Ms > l.LimitMs && tickBusy > heldBusy
 }
 
 // stepFailure is why a step did not hold: the queue, kind or phase that gave
@@ -160,7 +185,7 @@ func stepVerdict(f stepFacts) (bool, stepFailure) {
 		switch {
 		case l.Unresolved > 0:
 			take(stepFailure{string(l.Kind), math.Inf(1), fmt.Sprintf("%d %s outcomes never came", l.Unresolved, l.Kind)})
-		case l.Lateness.P99Ms > l.LimitMs:
+		case lateFails(l, f.tickBusy, f.heldBusy):
 			take(stepFailure{string(l.Kind), round2(l.Lateness.P99Ms / l.LimitMs), fmt.Sprintf("%s outcomes p99 %.0f ms late against a limit of %.0f ms", l.Kind, l.Lateness.P99Ms, l.LimitMs)})
 		}
 	}
@@ -185,7 +210,7 @@ func queueHeld(q string, f stepFacts) bool {
 	switch q {
 	case QueueEvaluation:
 		for _, l := range f.lateness {
-			if !l.Met {
+			if lateFails(l, f.tickBusy, f.heldBusy) {
 				return false
 			}
 		}
