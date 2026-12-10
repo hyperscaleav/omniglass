@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSignal, flush } from "solid-js";
 import { query, revalidate } from "@solidjs/router";
 import { render, screen, waitFor } from "../testing/render";
-import { readDefaults, retryDelay, useRead } from "./read";
+import { keyPrefix, readDefaults, retryDelay, useRead } from "./read";
 
 // A read that answers after a moment, counting its calls; fail makes the next
 // answers reject.
@@ -168,6 +168,37 @@ describe("useRead", () => {
     }
   });
 
+  // The tab coming back into view reads again what it shows, as the console
+  // always has: a page left open behind another tab is fresh when you return.
+  // staleTime holds that off for an answer younger than it, and a read can opt
+  // out.
+  it("reads again when the tab comes back into view, unless its answer is fresh or it opts out", async () => {
+    const a = source("r11", 0);
+    const b = source("r12", 0);
+    const c = source("r13", 0);
+    let hidden = false;
+    const vis = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => (hidden ? "hidden" : "visible"));
+    try {
+      render(() => {
+        const ra = useRead(a.get, () => ["a"]);
+        const rb = useRead(b.get, () => ["b"], { staleTime: 60_000 });
+        const rc = useRead(c.get, () => ["c"], { refetchOnFocus: false });
+        return <p data-testid="v">{`${ra.data?.n ?? "-"}${rb.data?.n ?? "-"}${rc.data?.n ?? "-"}`}</p>;
+      });
+      await waitFor(() => expect(text("v")).toBe("111"));
+      hidden = true;
+      document.dispatchEvent(new Event("visibilitychange"));
+      await new Promise((r) => setTimeout(r, 10));
+      expect([a.s.calls, b.s.calls, c.s.calls]).toEqual([1, 1, 1]);
+      hidden = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(text("v")).toBe("211"));
+      expect([a.s.calls, b.s.calls, c.s.calls]).toEqual([2, 1, 1]);
+    } finally {
+      vis.mockRestore();
+    }
+  });
+
   it("refetch reads its key again", async () => {
     const { s, get } = source("r10", 0);
     let refetch!: () => void;
@@ -180,5 +211,19 @@ describe("useRead", () => {
     refetch();
     await waitFor(() => expect(text("v")).toBe("2"));
     expect(s.calls).toBe(2);
+  });
+});
+
+describe("keyPrefix", () => {
+  const telemetry = query(async (component: string, metric: string) => `${component}/${metric}`, "telemetry");
+  it("matches every read that starts with its arguments, and no other", () => {
+    const p = keyPrefix(telemetry, "projector-1");
+    expect(telemetry.keyFor("projector-1", "power").startsWith(p)).toBe(true);
+    expect(telemetry.keyFor("projector-1", "input").startsWith(p)).toBe(true);
+    expect(telemetry.keyFor("projector-10", "power").startsWith(p)).toBe(false);
+  });
+  it("with no arguments is the source's name", () => {
+    expect(keyPrefix(telemetry)).toBe("telemetry");
+    expect(keyPrefix(telemetry)).toBe(telemetry.key);
   });
 });

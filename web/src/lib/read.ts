@@ -42,6 +42,11 @@ export type ReadOptions<T> = {
   // keepPrevious keeps the last arguments' answer on screen while new
   // arguments load, instead of showing nothing until they answer.
   keepPrevious?: boolean;
+  // refetchOnFocus reads again when the tab comes back into view (on unless
+  // turned off here). staleTime (ms, default 0) skips that for an answer
+  // younger than it.
+  refetchOnFocus?: boolean;
+  staleTime?: number;
 };
 
 export type Read<T> = {
@@ -62,6 +67,21 @@ export type Read<T> = {
 // readDefaults are the app's defaults; the test setup turns retry off so a
 // failure shows at once.
 export const readDefaults: { retry: Retry } = { retry: queryRetry };
+
+// The reads on screen that read again when the tab comes back into view: each
+// gives its key now, or undefined when it should not.
+const onFocus = new Set<() => string | undefined>();
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    const keys = new Set<string>();
+    for (const due of onFocus) {
+      const k = due();
+      if (k !== undefined) keys.add(k);
+    }
+    if (keys.size) revalidate([...keys]);
+  });
+}
 
 const RETRY_MAX_MS = 30_000;
 
@@ -150,6 +170,9 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
     { equals: (x, y) => x?.key === y?.key },
   );
   const key = () => want()?.key;
+  // live: the source is a liveRead, fresh over the stream, so it never needs
+  // to read again on focus or on a timer.
+  let live = false;
 
   // A new key starts from nothing, unless the caller keeps the last answer.
   createEffect(key, (k) => {
@@ -168,7 +191,9 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
       const w = want();
       if (!w) return undefined;
       setFetching(true);
-      return answers(w.key, call(...w.args));
+      const r = call(...w.args);
+      live = Symbol.asyncIterator in (r as object);
+      return answers(w.key, r);
     },
     (a) => {
       if (!a || a.key !== key()) return;
@@ -226,6 +251,25 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
     },
   );
 
+  // The tab coming back into view reads again, unless the answer is younger
+  // than staleTime.
+  let answeredAt = 0;
+  createEffect(
+    () => s.settled && s.data,
+    () => {
+      answeredAt = Date.now();
+    },
+  );
+  if (o.refetchOnFocus !== false) {
+    const due = () => {
+      const k = key();
+      if (k === undefined || live || fetching()) return undefined;
+      return Date.now() - answeredAt >= (o.staleTime ?? 0) ? k : undefined;
+    };
+    onFocus.add(due);
+    onCleanup(() => onFocus.delete(due));
+  }
+
   onCleanup(() => {
     const k = key();
     const r = k === undefined ? undefined : retrying.get(k);
@@ -270,4 +314,14 @@ export function setRead<S extends ReadSource>(source: S, args: ArgsOf<S>, value:
   const k = (source.keyFor as (...a: ArgsOf<S>) => string)(...args);
   query.set(k, value as never);
   revalidate(k, false);
+}
+
+// keyPrefix is the key every read of a source shares when its first arguments
+// are these, for revalidate: keyPrefix(telemetry, "projector-1") matches
+// telemetry("projector-1", "power") and telemetry("projector-1", "input"),
+// but not telemetry("projector-10", ...). With no arguments it is the source's
+// name, which matches every read of it (the same as revalidate(source.key)).
+export function keyPrefix<S extends ReadSource>(source: S, ...args: Partial<ArgsOf<S>>): string {
+  const full = (source.keyFor as (...a: unknown[]) => string)(...args);
+  return args.length ? full.slice(0, -1) : full.slice(0, -2);
 }
