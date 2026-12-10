@@ -143,7 +143,8 @@ func serverCollectionConfig(creds outpost.Credentials, version, dataDir string, 
 		DialGuard:   &collection.Guard{AllowPrivate: allowPrivate},
 		// The server's own log is kept as it is; the engine ships the logs it
 		// writes through its own logger.
-		KeepDefaultLogger: true,
-		SpoolDir:          filepath.Join(dataDir, "spool", "server-collection"),
+		KeepDefaultLogger:  true,
+		SkipProcessFigures: true,
+		SpoolDir:           filepath.Join(dataDir, "spool", "server-collection"),
 	}
 }

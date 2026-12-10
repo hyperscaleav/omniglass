@@ -59,6 +59,12 @@ type Config struct {
 	Name           string
 	Token          string
 	HeartbeatEvery time.Duration
+
+	// SkipProcessFigures leaves the process figures out of the engine's report
+	// (#3513). The server's embedded engine sets it: it shares the server's
+	// process, which the server already reports on its platform component.
+	SkipProcessFigures bool
+
 	// ProbeEvery is how often each reachability probe runs (#1273), on the
 	// dispatcher's timer, never the heartbeat (#1634). Zero is
 	// DefaultProbeEvery.
@@ -458,6 +464,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// before the first pull, so an outpost the server keeps refusing still
 	// reports that loss (#1882).
 	self := newOutpostReport(cfg.ReportEvery, reportSeed, reportStart)
+	self.skipProcess = cfg.SkipProcessFigures
 	self.lanes(lanes)
 	self.worklist(0, reportStart)
 

@@ -175,3 +175,11 @@ func TestAChangedPrivateRangesSettingRestartsTheEngine(t *testing.T) {
 		t.Fatalf("guards across starts = %v, want true, false, true", guards)
 	}
 }
+
+// The embedded engine shares the server's process, which the server reports on
+// its own platform component, so it skips the process figures (#3513).
+func TestServerCollectionConfigSkipsTheProcessFigures(t *testing.T) {
+	if cfg := serverCollectionConfig(outpost.Credentials{}, "v", t.TempDir(), false); !cfg.SkipProcessFigures {
+		t.Fatal("the engine would write process figures the server already writes")
+	}
+}
