@@ -225,20 +225,6 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 // before a runner that keeps falling behind fails it.
 const replicaAttempts = 3
 
-// capacityAttempts is how many runs TestCapacityStepsGrowTheFleet makes
-// before a machine that cannot hold its first step fails it.
-const capacityAttempts = 3
-
-// firstStepLagged is the verdict of a capacity run's first step when it did
-// not hold, or "" when it held (or the run has no capacity step to read, which
-// the test's own checks then report).
-func firstStepLagged(rep Report) string {
-	if len(rep.Capacity) != 1 || len(rep.Capacity[0].Steps) == 0 || rep.Capacity[0].Steps[0].Held {
-		return ""
-	}
-	return rep.Capacity[0].Steps[0].Verdict
-}
-
 // voidedBy is the reason the first void digest comparison in rep gives, or
 // "" when every comparison held (matched or not) or any one mismatched: a
 // mismatch is checked, and fails, on the run that made it, even beside a
@@ -617,11 +603,11 @@ func checkNewFigures(t *testing.T, rep Report, c Candidate) {
 // grown by the difference, not reseeded; each step reports its lag p99s, its
 // database time by phase and its CPU, and the result its largest size held.
 //
-// The bench stops at the first step that does not hold, so the test needs
-// this machine to hold 20 systems: that is its premise, not what it checks.
-// A busy runner misses a tick there now and then (#3460), so a run whose
-// first step did not hold is run again on a fresh database, up to
-// capacityAttempts times.
+// The bench normally stops at the first step that does not hold. This test
+// is about how the fleet grows, not how fast the machine is, so it takes both
+// steps whatever their lag (Config.pastLag, #3488): a busy runner misses a
+// tick at 20 systems on every run, and a retry did not help (#3460). The stop
+// rule itself is TestCapacityStopsAtTheFirstStepThatLags.
 func TestCapacityStepsGrowTheFleet(t *testing.T) {
 	// Serial: a container and two wall-clock runs.
 	if testing.Short() {
@@ -633,42 +619,21 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 	// more) grow past it in two chunks each, the second under its own prefix.
 	defer func(old int) { scenarioMax = old }(scenarioMax)
 	scenarioMax = 15
-	var (
-		db  *database
-		cfg Config
-		rep Report
-	)
-	defer func() {
-		if db != nil {
-			db.stop()
-		}
-	}()
-	for attempt := 1; ; attempt++ {
-		if db != nil {
-			db.stop()
-		}
-		var err error
-		if db, err = startContainer(ctx); err != nil {
-			t.Fatal(err)
-		}
-		cfg = DefaultConfig()
-		cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.PrimaryDSN = 20, 15, 20, db.dsn
-		cfg.CapacitySteps = []int{20, 40}
-		cfg.SweepEvery, cfg.sustainCap = 1, time.Second
-		cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
-		cfg.Candidates = []string{storage.EvaluatorNames()[1]}
-		cfg.Now, cfg.Log = time.Now(), testLog{t}
-		if rep, err = Run(ctx, cfg); err != nil {
-			t.Fatal(err)
-		}
-		lagged := firstStepLagged(rep)
-		if lagged == "" {
-			break
-		}
-		if attempt == capacityAttempts {
-			t.Fatalf("this machine could not hold %d systems on any of %d runs (the last: %s); that is its lag, not a fleet that failed to grow", cfg.CapacitySteps[0], capacityAttempts, lagged)
-		}
-		t.Logf("run %d: the first step did not hold (%s); running again on a fresh database", attempt, lagged)
+	db, err := startContainer(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.stop()
+	cfg := DefaultConfig()
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.PrimaryDSN = 20, 15, 20, db.dsn
+	cfg.CapacitySteps = []int{20, 40}
+	cfg.SweepEvery, cfg.sustainCap, cfg.pastLag = 1, time.Second, true
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Candidates = []string{storage.EvaluatorNames()[1]}
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if !rep.Measurement || len(rep.Capacity) != 1 || len(rep.Candidates) != 0 {
 		t.Fatalf("report: measurement %v, %d capacity results, %d candidates; want one result and no candidate runs", rep.Measurement, len(rep.Capacity), len(rep.Candidates))

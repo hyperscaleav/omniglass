@@ -417,20 +417,3 @@ func TestVoidedByNamesOnlyAVoidComparison(t *testing.T) {
 		t.Fatalf("a mismatch beside a void comparison: %q, want none, so the mismatch fails this run", got)
 	}
 }
-
-// The capacity steps test runs again only when its first step did not hold.
-func TestFirstStepLaggedNamesOnlyAFirstStepThatDidNotHold(t *testing.T) {
-	t.Parallel()
-	run := func(steps ...CapacityStep) Report {
-		return Report{Capacity: []CapacityResult{{Steps: steps}}}
-	}
-	if got := firstStepLagged(run(CapacityStep{Held: true}, CapacityStep{Held: false, Verdict: "x"})); got != "" {
-		t.Fatalf("first step held: %q, want none (a later step that lags is the result)", got)
-	}
-	if got := firstStepLagged(run(CapacityStep{Held: false, Verdict: "sweep p99 lag 1328 ms"})); got != "sweep p99 lag 1328 ms" {
-		t.Fatalf("first step did not hold: %q, want its verdict", got)
-	}
-	if got := firstStepLagged(Report{}); got != "" {
-		t.Fatalf("no capacity result: %q, want none", got)
-	}
-}
