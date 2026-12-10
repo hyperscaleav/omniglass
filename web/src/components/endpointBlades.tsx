@@ -61,8 +61,8 @@ export function OutpostSelect(props: { value: string; onChange: (v: string) => v
   // binder rather than a value= prop (lib/selectvalue.ts, #772).
   return (
     <select id={props.id} ref={bindSelectValue(() => props.value, () => outposts.data)} class="select select-bordered w-full" disabled={props.disabled} onChange={(e) => props.onChange(e.currentTarget.value)}>
-      <Show when={props.allowNone ?? true}><option value="">Unassigned</option></Show>
-      <option value={SERVER_PIN}>The server</option>
+      <Show when={props.allowNone ?? true}><option value="">The server (default)</option></Show>
+      <option value={SERVER_PIN}>{props.allowNone ?? true ? "The server (pinned)" : "The server"}</option>
       <For each={outposts.data}>{(n) => <option value={n.name}>{n.name}</option>}</For>
     </select>
   );

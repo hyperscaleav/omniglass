@@ -592,7 +592,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                   <span class="text-muted">via {iface().outpost}</span>
                                 </Show>
                                 <Show when={iface().collected_by === "server"}>
-                                  <span class="text-muted">via The server</span>
+                                  <span class="text-muted">via the server</span>
                                 </Show>
                                 <Show when={lastSeenAt(iface())}>
                                   {(ts) => <span class="text-faint">{iface().webhook ? "last heard" : "last seen"} {ageWords(ts(), pageNow())}</span>}

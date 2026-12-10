@@ -81,6 +81,25 @@ describe("CreateEndpointForm", () => {
     expect(body.params).toEqual({ target: "10.0.0.9:22" });
   });
 
+  it("names the server's two states apart: the default and the pin (#3513)", async () => {
+    const bodies: unknown[] = [];
+    const { submit } = await mount({
+      "POST /endpoints": (req: Req) => {
+        bodies.push(req.body);
+        return { id: uuidFor("e1"), name: "tcp", transport: "tcp" };
+      },
+    });
+    const select = (await screen.findByLabelText("Outpost")) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(["The server (default)", "The server (pinned)"]);
+    fireEvent.input(screen.getByPlaceholderText("10.0.0.1:22"), { target: { value: "10.0.0.9:22" } });
+    fireEvent.change(select, { target: { value: "@server" } });
+    submit();
+    await waitFor(() => expect(bodies.length).toBe(1));
+    const body = bodies[0] as Record<string, unknown>;
+    expect(body.outpost).toBeUndefined();
+    expect(body.pinned_to_server).toBe(true);
+  });
+
   it("attach mode posts a driver and its inputs, no transport/params", async () => {
     const bodies: unknown[] = [];
     const { submit } = await mount({
