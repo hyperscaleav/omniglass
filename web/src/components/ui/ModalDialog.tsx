@@ -58,6 +58,12 @@ export default function ModalDialog(props: ModalDialogProps) {
     if (opener && opener !== document.body && opener.isConnected) {
       e.preventDefault();
       opener.focus();
+    } else {
+      // Nothing to return to (a dialog a link opened): if the page already
+      // put the focus somewhere outside the panel, such as the row a drawer
+      // stood for, keep it there rather than let Kobalte send it to the body.
+      const at = document.activeElement;
+      if (at && at !== document.body && !panel?.contains(at)) e.preventDefault();
     }
     opener = null;
   };
