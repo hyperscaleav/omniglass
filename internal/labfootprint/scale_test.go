@@ -1022,6 +1022,63 @@ func TestScaleDeliveryPushLaneUnsettled(t *testing.T) {
 	}
 }
 
+// served is one batch the server's own collection engine published (#3513): the
+// ledger of an outpost's, under the server token as its outpost.
+func served(boot string, seq uint64, s int, declared delivery.Declared) delivery.Receipt {
+	r := receipt(boot, seq, s, declared, nil)
+	r.Outpost = delivery.ServerCollector
+	return r
+}
+
+// The server's collection engine and the push lane are two publishers (#3513):
+// a push boot and a server-collection boot read as two lanes, and neither ends
+// the other. The push boot here has not settled; the server's boot starting
+// after its last batch must not read it as ended, as it would if both carried
+// no outpost. The server lane reconciles its spool hop as an outpost does.
+func TestScaleDeliveryServerLaneIsNeitherPushNorOutpost(t *testing.T) {
+	m := func(n, before uint64) delivery.Declared {
+		return delivery.Declared{delivery.Metric: {Count: n, Before: before}}
+	}
+	third := served("srv-boot", 3, 300, m(10, 20))
+	third.Loss = delivery.OutpostLoss{
+		Dropped: []delivery.Drop{{Cause: delivery.SpoolOverflow, From: 2, To: 2, Items: map[delivery.Kind]uint64{delivery.Metric: 10}}},
+	}
+	rep := SummarizeScale(deliveryRun(
+		pushed(1, 100, m(3, 0), nil),
+		pushed(2, 150, m(3, 3), nil),
+		served("srv-boot", 1, 200, m(10, 0)),
+		third,
+		served("srv-boot", 4, 700, m(10, 30)),
+	))
+	if len(rep.DeliveryEnded) != 0 {
+		t.Errorf("a boot reads as ended by the other publisher's boot: %+v", rep.DeliveryEnded)
+	}
+	if len(rep.DeliveryUnsettled) != 1 || rep.DeliveryUnsettled[0].Boot != "push-boot" || rep.DeliveryUnsettled[0].Outpost != "" {
+		t.Errorf("unsettled = %+v, want the push boot alone", rep.DeliveryUnsettled)
+	}
+	var server []DeliveryRow
+	for _, r := range rep.Delivery {
+		switch r.Lane {
+		case LaneServer:
+			server = append(server, r)
+		case LanePush:
+			t.Errorf("a server-collection row on the push lane, or a settled push row: %+v", r)
+		}
+	}
+	if len(server) != 2 || server[0].Hop != delivery.Outpost || server[1].Hop != delivery.Ingest {
+		t.Fatalf("server lane rows = %+v, want its spool hop then ingest", server)
+	}
+	if server[0].In != 30 || server[0].Out != 20 || server[0].Outcomes[delivery.SpoolOverflow] != 10 {
+		t.Errorf("server spool row = %+v, want 30 in, 20 shipped, 10 spool-overflow", server[0])
+	}
+	table := rep.Table()
+	for _, want := range []string{"metric      server   outpost  30", "unsettled   push lane, boot push-boot: no ratio"} {
+		if !strings.Contains(table, want) {
+			t.Errorf("the table has no %q:\n%s", want, table)
+		}
+	}
+}
+
 // A run that read no receipts says so, not a table of nothing.
 func TestScaleDeliveryNotRead(t *testing.T) {
 	run := deliveryRun()

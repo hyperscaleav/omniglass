@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { listOutposts, getOutpost, createOutpost, enrollOutpost, outpostStatus, releaseNotice, mismatchNotice, outpostStatusLabel, OUTPOST_DOWN_AFTER_MS, outpostFilterKeys, type Outpost } from "./outposts";
 import { buildPredicate, type Chip } from "./predicate";
+import { ago, freezeClock } from "../testing/clock";
 
 // The data layer is the unit under test; fetch is the seam we fake, so these
 // assert the request shape and the response handling without a server.
@@ -92,10 +93,12 @@ describe("outpostStatus", () => {
 
 // outpostFilterKeys are the console's shared faceted search over the outposts list: name
 // (substring, the default) and status (exact, derived). Matching is client-side via
-// lib/predicate, exactly as the other lists drive it.
+// lib/predicate, exactly as the other lists drive it. The clock stands still (#3499),
+// so edge-east is silent for exactly ten minutes and its status is exact.
+freezeClock();
 const outposts: Outpost[] = [
-  { name: "edge-hq", enrolled: true, last_heartbeat_at: new Date().toISOString(), tags: {} }, // up
-  { name: "edge-east", enrolled: true, last_heartbeat_at: new Date(Date.now() - 10 * 60_000).toISOString(), tags: {} }, // down
+  { name: "edge-hq", enrolled: true, last_heartbeat_at: ago(0), tags: {} }, // up
+  { name: "edge-east", enrolled: true, last_heartbeat_at: ago(10 * 60_000), tags: {} }, // down
   { name: "edge-new", enrolled: false, tags: {} }, // never
 ];
 const matched = (chips: Chip[]): string[] => outposts.filter(buildPredicate(outpostFilterKeys, chips)).map((n) => n.name);

@@ -1,8 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, fireEvent, screen, waitFor, cleanup } from "@solidjs/testing-library";
-import { Router, Route, useLocation } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { renderRoutes, fireEvent, screen, waitFor, cleanup } from "../testing/render";
+import { useLocation } from "@solidjs/router";
 import FlatList from "./FlatList";
 import TreeList, { type ListConfig, type ListNode } from "./TreeList";
 import type { BladeDef } from "../lib/blades";
@@ -29,31 +28,29 @@ function Where() {
 
 function mountFlat(kind: "drawer" | "blade", at = "/list", extra: Partial<Parameters<typeof FlatList<R>>[0]["config"]> = {}) {
   window.history.pushState({}, "", at);
-  return render(() => (
-    <Router>
-      <Route
-        path="/list"
-        component={() => (
-          <>
-            <Where />
-            <FlatList<R>
-              config={{
-                entity: { name: "thing", plural: "things" },
-                rows: () => rows,
-                filterKeys,
-                columns,
-                rowId: (r) => r.id,
-                ...(kind === "drawer"
-                  ? { detail: (r: R) => ({ title: <span>drawer {r.id}</span>, body: <div>drawer-body {r.id}</div> }) }
-                  : { blades: { registry, rootKind: "thing" } }),
-                ...extra,
-              }}
-            />
-          </>
-        )}
-      />
-    </Router>
-  ));
+  return renderRoutes([
+    {
+      path: "/list",
+      component: () => (
+        <>
+          <Where />
+          <FlatList<R>
+            config={{
+              entity: { name: "thing", plural: "things" },
+              rows: () => rows,
+              filterKeys,
+              columns,
+              rowId: (r) => r.id,
+              ...(kind === "drawer"
+                ? { detail: (r: R) => ({ title: <span>drawer {r.id}</span>, body: <div>drawer-body {r.id}</div> }) }
+                : { blades: { registry, rootKind: "thing" } }),
+              ...extra,
+            }}
+          />
+        </>
+      ),
+    },
+  ]);
 }
 
 const where = () => screen.getByTestId("where").textContent;
@@ -153,22 +150,17 @@ function treeCfg(): ListConfig<N> {
 
 function mountTree(at: string) {
   window.history.pushState({}, "", at);
-  const qc = new QueryClient();
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route
-          path="/tree"
-          component={() => (
-            <>
-              <Where />
-              <TreeList<N> config={treeCfg()} />
-            </>
-          )}
-        />
-      </Router>
-    </QueryClientProvider>
-  ));
+  return renderRoutes([
+    {
+      path: "/tree",
+      component: () => (
+        <>
+          <Where />
+          <TreeList<N> config={treeCfg()} />
+        </>
+      ),
+    },
+  ]);
 }
 
 describe("TreeList drawer address", () => {

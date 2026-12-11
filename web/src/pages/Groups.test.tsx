@@ -1,69 +1,76 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { describe, it, expect, afterEach } from "vitest";
+import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import Groups from "./Groups";
-import { GROUPS_KEY, type Group, type GroupMapping, type GroupMember } from "../lib/groups";
-import { USERS_KEY, ROLES_KEY, type User } from "../lib/users";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Group, type GroupMapping, type GroupMember } from "../lib/groups";
+import { type User } from "../lib/users";
+import { useMe, type Me } from "../lib/auth";
+import { Show } from "solid-js";
 import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { pageHeader } from "../lib/handover";
+import { serve, reply, type Server, type Req } from "../testing/server";
 
 // The Groups page is a config over the shared FlatList (rooted on group): a row per
-// group opens the group blade (members drill into the member's user blade), and the
-// per-group caches are seeded so no server is needed. `>` grants every permission.
+// group opens the group blade (members drill into the member's user blade), and a
+// fake server answers the directory and the per-group reads. `>` grants every permission.
 const group: Group = { id: uuidFor("g-hd"), name: "help-desk", label: "Help Desk", description: "Support crew", member_count: 1, grant_count: 0 };
 const members: GroupMember[] = [{ user_id: uuidFor("u-alice"), kind: "person", name: "alice" }];
 const alice: User = { id: uuidFor("u-alice"), kind: "person", active: true, person: { username: "alice", email: "alice@example.com", label: "Alice Ng" }, grants: [], groups: [{ id: uuidFor("g-hd"), name: "Help Desk" }] };
 const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 
-function mount(opts: { members?: GroupMember[]; mappings?: GroupMapping[]; rows?: Group[] } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...GROUPS_KEY, uuidFor("g-hd"), "idp-mappings"], opts.mappings ?? []);
-  qc.setQueryData([...GROUPS_KEY], opts.rows ?? [group]);
-  qc.setQueryData([...GROUPS_KEY, uuidFor("g-hd")], group);
-  qc.setQueryData([...GROUPS_KEY, uuidFor("g-hd"), "members"], opts.members ?? members);
-  qc.setQueryData([...GROUPS_KEY, uuidFor("g-hd"), "grants"], []);
-  qc.setQueryData([...USERS_KEY], [alice]);
-  qc.setQueryData([...USERS_KEY, alice.id], alice); // the drilled user blade fetches getUser by id
-  qc.setQueryData([...ME_KEY], me);
-  qc.setQueryData([...ROLES_KEY], []);
-  qc.setQueryData(["locations"], []);
-  qc.setQueryData(["systems"], []);
-  qc.setQueryData(["components"], []);
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <Groups />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+type State = { rows: Group[]; deleted: boolean };
+
+// What the API answers: the directory, one group's detail, members, grants and
+// mappings, the users and roles its pickers read, and the caller. A group the
+// directory no longer holds is a 404, as the real server says.
+function api(state: State, opts: { members?: GroupMember[]; mappings?: GroupMapping[] }) {
+  return serve({
+    "/auth/me": me,
+    "/user-groups": () => ({ groups: state.rows }),
+    "/user-groups/{group}": (req: Req) => state.rows.find((g) => g.id === req.params.group) ?? reply({ title: "not found" }, 404),
+    "/user-groups/{group}/members": { members: opts.members ?? members },
+    "/user-groups/{group}/grants": { grants: [] },
+    "/user-groups/{group}/idp-mappings": { mappings: opts.mappings ?? [] },
+    "/users": { users: [alice] },
+    "/users/{id}": alice, // the drilled user blade fetches getUser by id
+    "/users/{id}/sessions": { sessions: [] },
+    "/users/{id}/identity-links": { links: [] },
+    "/roles": { roles: [], permission_universe: [] },
+    "/locations": { locations: [] },
+    "/systems": { systems: [] },
+    "/components": { components: [] },
+  });
+}
+
+// The app mounts a page once the caller is known (the route guard), and this
+// page builds its New button from the caller when it mounts.
+function Known() {
+  const who = useMe();
+  return <Show when={who.data}><Groups /></Show>;
+}
+
+let current: Server;
+
+async function mount(opts: { members?: GroupMember[]; mappings?: GroupMapping[]; rows?: Group[] } = {}) {
+  const state: State = { rows: opts.rows ?? [group], deleted: false };
+  const server = (current = api(state, opts));
+  const r = render(() => <Known />);
+  await server.settle();
+  return { ...r, server, state };
 }
 
 const asides = () => document.querySelectorAll("aside[data-blade]");
 
 describe("Groups page", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it("renders a directory row per group with its member and grant counts", () => {
-    mount();
+  it("renders a directory row per group with its member and grant counts", async () => {
+    await mount();
     expect(screen.getByText("Help Desk")).toBeTruthy();
     expect(screen.getByText("help-desk")).toBeTruthy(); // the name beneath the label
     expect(screen.getByText("Support crew")).toBeTruthy();
   });
 
-  it("shows a group's name once when it carries no label", () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...GROUPS_KEY], [{ id: uuidFor("g-bare"), name: "night-ops" } as Group]);
-    qc.setQueryData([...ME_KEY], me);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router>
-          <Route path="*" component={() => <Groups />} />
-        </Router>
-      </QueryClientProvider>
-    ));
+  it("shows a group's name once when it carries no label", async () => {
+    await mount({ rows: [{ id: uuidFor("g-bare"), name: "night-ops" } as Group] });
     // The label IS the name, so rendering it twice would be noise.
     expect(screen.getAllByText("night-ops")).toHaveLength(1);
   });
@@ -71,7 +78,7 @@ describe("Groups page", () => {
   it("opens the group a link names by its name, so a target's group link lands on the drawer", async () => {
     window.history.pushState({}, "", "/?open=help-desk");
     try {
-      mount();
+      await mount();
       const b = await waitFor(() => {
         const el = asides()[0];
         if (!el) throw new Error("no blade yet");
@@ -84,8 +91,9 @@ describe("Groups page", () => {
   });
 
   it("opens read-only with a footer bar; Delete is always there, Edit reveals the member controls", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Help Desk"));
+    await current.settle();
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
@@ -106,8 +114,9 @@ describe("Groups page", () => {
   });
 
   it("stages a member removal in edit mode and Cancel reverts it", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Help Desk"));
+    await current.settle();
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
@@ -128,21 +137,20 @@ describe("Groups page", () => {
     // The DELETE 204s and the directory refetch returns an empty list; a GET of the
     // deleted group's own detail 404s (as the real server would). The blade must
     // close, and the dead detail query must not be refetched (an orphan 404).
-    let detailRefetched = false;
     answerConfirms(true);
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      const url = typeof input === "string" ? input : req.url;
-      const method = typeof input === "string" ? "GET" : req.method;
-      if (method === "DELETE") return new Response(null, { status: 204 });
-      if (method === "GET" && url.includes(`/user-groups/${uuidFor("g-hd")}`)) {
-        detailRefetched = true;
-        return new Response(JSON.stringify({ title: "not found" }), { status: 404, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ groups: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    const { server, state } = await mount();
+    let detailRefetched = false;
+    server.set(`DELETE /user-groups/{group}`, () => {
+      state.deleted = true;
+      state.rows = [];
+      return reply(null, 204);
     });
-    mount();
+    server.set("/user-groups/{group}", (req: Req) => {
+      if (state.deleted) detailRefetched = true;
+      return state.rows.find((g) => g.id === req.params.group) ?? reply({ title: "not found" }, 404);
+    });
     fireEvent.click(screen.getByText("Help Desk"));
+    await current.settle();
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
@@ -154,7 +162,7 @@ describe("Groups page", () => {
   });
 
   it("disables Create and shows an inline error for an invalid group name", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New user group"));
     const name = (await screen.findByPlaceholderText("field-crew")) as HTMLInputElement;
     const createBtn = () => screen.getByText("Create user group").closest("button") as HTMLButtonElement;
@@ -168,16 +176,11 @@ describe("Groups page", () => {
 
   it("opens a newly created group straight in edit mode to add members and grants", async () => {
     const created: Group = { id: uuidFor("g-new"), name: "field-crew", label: "Field Crew", description: "" };
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      const url = typeof input === "string" ? input : req.url;
-      const method = typeof input === "string" ? "GET" : req.method;
-      if (method === "POST" && url.includes("/user-groups")) {
-        return new Response(JSON.stringify(created), { status: 201, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ groups: [created] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    const { server, state } = await mount();
+    server.set("POST /user-groups", () => {
+      state.rows = [created];
+      return reply(created, 201);
     });
-    mount();
     fireEvent.click(screen.getByText("New user group"));
     const name = (await screen.findByPlaceholderText("field-crew")) as HTMLInputElement;
     fireEvent.input(name, { target: { value: "field-crew" } });
@@ -195,8 +198,9 @@ describe("Groups page", () => {
   });
 
   it("drills from a group member to a user blade nested over the group (group -> user)", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Help Desk")); // open the group blade
+    await current.settle();
     const groupBlade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
@@ -204,14 +208,17 @@ describe("Groups page", () => {
     });
     // The member renders in the group blade; clicking it opens the user blade over it.
     fireEvent.click(within(groupBlade).getByText("alice"));
+    await current.settle();
     await waitFor(() => expect(asides().length).toBe(2));
   });
 
   it("makes the user blade terminal (its groups do not drill back) so depth stays bounded", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Help Desk"));
+    await current.settle();
     await waitFor(() => expect(asides().length).toBe(1));
     fireEvent.click(within(asides()[0] as HTMLElement).getByText("alice"));
+    await current.settle();
     await waitFor(() => expect(asides().length).toBe(2));
     // The user blade (group is the root) shows the user's groups read-only: clicking
     // one does not open a third blade.
@@ -225,10 +232,10 @@ describe("Groups page", () => {
 // sign-on brought, and the mapping editor stages claim values beside the
 // members, applied on Save.
 describe("Groups identity provider mappings", () => {
-  afterEach(() => vi.restoreAllMocks());
   const issuer = "https://login.example.com/tenant";
   const openBlade = async () => {
     fireEvent.click(screen.getByText("Help Desk"));
+    await current.settle();
     return waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
@@ -237,23 +244,16 @@ describe("Groups identity provider mappings", () => {
   };
 
   it("marks a member single sign-on brought, naming the provider's host", async () => {
-    mount({ members: [...members, { user_id: uuidFor("u-bob"), kind: "person", name: "bob", source: "idp", issuer }] });
+    await mount({ members: [...members, { user_id: uuidFor("u-bob"), kind: "person", name: "bob", source: "idp", issuer }] });
     const blade = await openBlade();
     expect(within(blade).getByText("from SSO (login.example.com)")).toBeTruthy();
     expect(within(blade).getAllByText(/^from SSO/)).toHaveLength(1); // alice is local
   });
 
   it("lists the mapped claim values and stages a new one, posted on Save", async () => {
-    const posted: unknown[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const req = input instanceof Request ? input : new Request(input, init);
-      if (req.method === "POST" && req.url.includes("/idp-mappings")) {
-        posted.push(await req.json());
-        return new Response(JSON.stringify({ id: uuidFor("m-new"), group_id: group.id, group: group.name, issuer, claim_value: "night-ops", created_at: "2026-11-23T00:00:00Z" }), { status: 201, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
-    });
-    mount({ mappings: [{ id: uuidFor("m-av"), group_id: group.id, issuer, claim_value: "av-support" }] });
+    const { server } = await mount({ mappings: [{ id: uuidFor("m-av"), group_id: group.id, issuer, claim_value: "av-support" }] });
+    server.set(`POST /user-groups/{group}/idp-mappings`, reply({ id: uuidFor("m-new"), group_id: group.id, group: group.name, issuer, claim_value: "night-ops", created_at: "2026-11-23T00:00:00Z" }, 201));
+    const posted = () => server.callsTo("POST", `/user-groups/${group.id}/idp-mappings`).map((c) => c.body);
     const blade = await openBlade();
     expect(within(blade).getByText("av-support")).toBeTruthy();
     expect(within(blade).queryByPlaceholderText(/groups claim value/)).toBeNull(); // edit-only
@@ -262,9 +262,9 @@ describe("Groups identity provider mappings", () => {
     fireEvent.input(entry, { target: { value: "night-ops" } });
     fireEvent.keyDown(entry, { key: "Enter" });
     expect(within(blade).getByText("night-ops")).toBeTruthy();
-    expect(posted).toHaveLength(0); // staged, not sent
+    expect(posted()).toHaveLength(0); // staged, not sent
     fireEvent.click(within(blade).getByText("Save"));
-    await waitFor(() => expect(posted).toEqual([{ claim_value: "night-ops" }]));
+    await waitFor(() => expect(posted()).toEqual([{ claim_value: "night-ops" }]));
   });
 });
 
@@ -275,7 +275,7 @@ describe("Groups identity provider mappings", () => {
 // types into an input its DOM value stops tracking the signal.
 describe("Groups create identity", () => {
   const openCreate = async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New user group"));
     const display = (await screen.findByPlaceholderText("Field Crew")) as HTMLInputElement;
     return { display, name: screen.getByPlaceholderText("field-crew") as HTMLInputElement };
@@ -306,7 +306,7 @@ describe("edit as a URL fact", () => {
 
   it("opens the group's blade in edit when the URL carries ?g=<id>&edit=1", async () => {
     window.history.pushState({}, "", `/?g=${uuidFor("g-hd")}&edit=1`);
-    mount();
+    await mount();
     // The blade footer's edit pair is the witness: Save renders only in edit mode.
     await waitFor(() => expect(screen.getByText("Save")).toBeTruthy());
   });
@@ -315,14 +315,14 @@ describe("edit as a URL fact", () => {
 // The page wears the nav header, and an empty directory teaches what a group is for
 // and offers the create action (#2447), as Inbox and Subscriptions do.
 describe("Groups page chrome (#2447)", () => {
-  it("wears the Page header with the nav hint", () => {
-    mount();
+  it("wears the Page header with the nav hint", async () => {
+    await mount();
     expect(pageHeader()?.title).toBe("User groups");
     expect(pageHeader()?.hint).toContain("membership and the grants members inherit");
   });
 
   it("an empty directory says what a group is for and offers New user group", async () => {
-    mount({ rows: [] });
+    await mount({ rows: [] });
     const empty = await screen.findByTestId("list-empty");
     expect(empty.textContent).toMatch(/grants/i);
     fireEvent.click(within(empty).getByRole("button", { name: /New user group/ }));

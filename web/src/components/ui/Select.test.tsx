@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { createSignal } from "solid-js";
-import { render, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { render, fireEvent, screen, waitFor } from "../../testing/render";
 import Select from "./Select";
 
 type Opt = { code: string; name: string; disabled?: boolean };
@@ -60,6 +60,7 @@ describe("Select keyboard contract", () => {
     const list = await screen.findByRole("listbox");
     await waitFor(() => expect(list.contains(document.activeElement)).toBe(true));
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    fireEvent.keyUp(document.activeElement!, { key: "ArrowDown" });
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
     expect(picked).toEqual([]);

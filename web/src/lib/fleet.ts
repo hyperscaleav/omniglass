@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { FleetViewOutputBody } from "../api/api.gen";
+import { query } from "@solidjs/router";
 
 // The fleet view: the scoped projection every fleet surface reads (locations,
 // their systems, each system's components with its recorded health), and the
@@ -15,7 +16,7 @@ export type FleetView = FleetViewOutputBody;
 export type FleetLocation = NonNullable<FleetView["locations"]>[number];
 export type FleetSystem = NonNullable<FleetView["systems"]>[number];
 
-export const FLEET_VIEW_KEY = ["fleet-view"] as const;
+export const fleetViewQuery = query(fleetView, "fleet-view");
 
 export async function fleetView(): Promise<FleetView> {
   const { data, error } = await api.GET("/views/fleet");

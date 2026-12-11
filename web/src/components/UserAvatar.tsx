@@ -1,5 +1,6 @@
-import { Show, createResource } from "solid-js";
-import { type User, userAvatarUrl, userInitials, userName } from "../lib/users";
+import { Show } from "solid-js";
+import { useRead } from "../lib/read";
+import { type User, userAvatarQuery, userInitials, userName } from "../lib/users";
 
 // UserAvatar renders a user's profile picture when it has one, else the
 // initials placeholder (the same gradient disc used across the console). The image
@@ -9,10 +10,8 @@ import { type User, userAvatarUrl, userInitials, userName } from "../lib/users";
 export default function UserAvatar(props: { user: User; size?: string; textClass?: string }) {
   const size = () => props.size ?? "w-7";
   const textClass = () => props.textClass ?? "text-[10px]";
-  const [url] = createResource(
-    () => props.user.person?.has_avatar ?? false,
-    (has) => (has ? userAvatarUrl(props.user.id) : Promise.resolve(null)),
-  );
+  const avatar = useRead(userAvatarQuery, () => !!props.user.person?.has_avatar && ([props.user.id] as const), { refetchOnFocus: false });
+  const url = () => avatar.data;
   return (
     <Show
       when={url()}

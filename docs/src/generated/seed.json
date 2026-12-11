@@ -857,6 +857,12 @@
    "description": "Seconds since the outpost's last heartbeat reached the server (since its enrollment, before its first), written by the server every platform tick; keeps growing while the outpost is silent."
   },
   {
+   "name": "release-skew",
+   "data_type": "int",
+   "label": "Release Skew",
+   "description": "How far an outpost's release is from the server's, written by the server every platform tick. 0 is the same version, 1 is a patch apart (it still works), 2 means it needs an upgrade and its collection is paused. Not written for an outpost that has not checked in or names no version."
+  },
+  {
    "name": "rule-sweep-age",
    "data_type": "float",
    "unit": "s",
@@ -2194,6 +2200,7 @@
    "probe_keys": [
     "icmp-reachable",
     "icmp-rtt-avg",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2210,6 +2217,7 @@
    "probe_keys": [
     "tcp-open",
     "tcp-connect-time",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2231,6 +2239,7 @@
     "endpoint-responsive",
     "tls-certificate-expiry",
     "tls-certificate-days-left",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2267,6 +2276,7 @@
     "tcp-connect-time",
     "telnet-response-time",
     "endpoint-responsive",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2288,6 +2298,7 @@
     "ssh-handshake-time",
     "endpoint-responsive",
     "endpoint-authenticated",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2306,6 +2317,7 @@
     "tcp-connect-time",
     "http-response-time",
     "endpoint-responsive",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2328,6 +2340,7 @@
     "endpoint-responsive",
     "tls-certificate-expiry",
     "tls-certificate-days-left",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2346,6 +2359,7 @@
     "tcp-connect-time",
     "http-response-time",
     "endpoint-responsive",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2368,6 +2382,7 @@
     "endpoint-responsive",
     "tls-certificate-expiry",
     "tls-certificate-days-left",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -6172,6 +6187,28 @@
    "fire": "value \u003e 90",
    "clear": "value \u003c= 90",
    "severity": "high",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "outpost-upgrade-required",
+   "label": "Outpost upgrade required",
+   "description": "An outpost runs a release that does not work with this server, so its collection is paused until it is upgraded.",
+   "sample_key": "release-skew",
+   "fire": "value \u003e= 2",
+   "clear": "value \u003c 2",
+   "severity": "high",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "outpost-version-differs",
+   "label": "Outpost version differs",
+   "description": "An outpost works with this server but runs a different version of it, a patch apart. Nothing is paused; put both on the same version when you can.",
+   "sample_key": "release-skew",
+   "fire": "value == 1",
+   "clear": "value != 1",
+   "severity": "warning",
    "fire_event_type": "rule-fired",
    "clear_event_type": "rule-cleared"
   },

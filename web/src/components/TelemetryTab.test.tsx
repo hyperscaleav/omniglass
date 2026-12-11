@@ -1,28 +1,28 @@
 import "@testing-library/jest-dom/vitest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { Route, Router, useLocation } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
+import { useLocation } from "@solidjs/router";
 import TelemetryTab from "./TelemetryTab";
-import { ME_KEY, type Me } from "../lib/auth";
-import { effectivePropertiesKey } from "../lib/component_properties";
-import { effectiveMetricsKey } from "../lib/component_metrics";
-import { systemMetricsKey } from "../lib/system_metrics";
-import { ownerPropertiesKey } from "../lib/owner_properties";
-import { componentInstancesKey, type ComponentInstance, type ComponentKeyInstances } from "../lib/component_instances";
-import { DRIVERS_KEY } from "../lib/drivers";
+import { type Me } from "../lib/auth";
+import { type ComponentInstance, type ComponentKeyInstances } from "../lib/component_instances";
 import type { ProbeRow } from "../lib/component_leaf";
 import type { DetailHost } from "../lib/tabstate";
 import { answerConfirms, resetAnswers } from "../lib/confirm.testkit";
 import { axeViolations } from "../test-axe";
 import { uuidFor } from "../lib/testids";
-import { api } from "../api/client";
-import { ViewHub } from "../lib/live";
 import { DEFAULT_RANGE } from "../lib/time_range";
-import { PROPERTIES_KEY } from "../lib/properties";
-import { seriesId, telemetryTrendsKey, type TelemetryTrends } from "../lib/telemetry_trends";
+import { seriesId } from "../lib/telemetry_trends";
 import { STEADY_TONE, stateTone } from "../lib/state_palette";
-import { valueDrawerKey, type DrawerData } from "../lib/value_drawer";
+import type { ChartBucket } from "../lib/chart";
+import type { ValueSpan } from "../lib/timeline_lanes";
+import { serve, type Req, type Server, type Table } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
+import { idleWatch } from "../testing/idle_watch";
+import { revalidated } from "../lib/read";
+import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // The Telemetry tab (#3093): every value of a component in one list,
 // grouped by key, instance, kind or not at all, its ⋯ menu offering only
@@ -32,7 +32,9 @@ import { valueDrawerKey, type DrawerData } from "../lib/value_drawer";
 // row and its remove, Alarm on this) is pinned here on the list.
 
 const CID = "c-switch";
-const iso = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const iso = (secondsAgo: number) => ago(secondsAgo * 1000);
 const root: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const noViews: Me = { user: { id: "u-nv", kind: "person" }, person: { username: "nv" }, permissions: ["component:read", "driver:read", "property:read", "rule:create"], fleet_permissions: ["rule:create"], grants: [] };
 const viewer: Me = { user: { id: "u-v", kind: "person" }, person: { username: "viewer" }, permissions: ["component:read", "driver:read"], grants: [] };
@@ -45,80 +47,118 @@ const tkey = (key: string, label: string, lane: "metric" | "property", poll: str
 });
 const probe: ProbeRow = { key: "snmp:icmp-reachable", check: "icmp-reachable", label: "Ping Answers", word: "answers", up: true, ts: iso(30), endpoint: "snmp" };
 
-function seed(me: Me = root) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], me);
-  qc.setQueryData([...effectivePropertiesKey(CID)], [
-    { property_type_name: "firmware", label: "Firmware", value: "2.4.1", is_set: false, from_contract: true, observed_at: iso(20), value_origin: { kind: "polled", label: "polled", summary: "Read by the system poll of snmp." } },
-    { property_type_name: "model-number", label: "Model Number", value: "SW-8", is_set: false, from_contract: true, value_origin: { kind: "default", label: "default", summary: "The contract's default." } },
-  ]);
-  qc.setQueryData([...effectiveMetricsKey(CID)], [
-    { metric_type_name: "cpu-utilization", label: "CPU Utilization", data_type: "float", unit: "ratio", value: 0.04, is_sampled: true, from_contract: true, required: false, instance: "snmp", instance_count: 1, missing_count: 0, metric_type_id: "m1", source: "snmp", observed_at: iso(10), instances: [{ instance: "snmp", ts: iso(10), value: 0.04, source: "snmp", endpoint: true, presence: "live" }] },
-    // Last sampled ten minutes ago on a 30 s poll: stale.
-    { metric_type_name: "uptime", label: "Uptime", data_type: "float", unit: "s", value: 3600, is_sampled: true, from_contract: true, required: false, instance: "snmp", instance_count: 1, missing_count: 0, metric_type_id: "m2", source: "snmp", observed_at: iso(600), instances: [{ instance: "snmp", ts: iso(600), value: 3600, source: "snmp", endpoint: true, presence: "live" }] },
-  ]);
-  qc.setQueryData([...componentInstancesKey(CID)], [
-    tkey("link-state", "Link State", "property", "ports", "port", [cell("ge1", "up"), cell("ge2", "down"), cell("ge3", "up", { presence: "missing", missing_since: iso(120), ends_at: iso(-3600) })]),
-    tkey("link-speed", "Link Speed", "metric", "port-stats", "port", [cell("ge1", 1000), cell("ge2", 100)], "Mbps"),
-    tkey("outlet-state", "Outlet State", "property", "outlets", "outlet", [cell("1", "on")]),
-  ]);
-  // The trends (#3094) over the last 24 hours, five-minute buckets: the
-  // catalog declares link-state's values down then up, so down takes the
-  // first colour wherever it appears.
-  qc.setQueryData([...PROPERTIES_KEY], [{ name: "link-state", data_type: "string", validation: { enum: ["down", "up"] }, official: true }]);
-  qc.setQueryData([...telemetryTrendsKey(CID, ["cpu-utilization", "link-speed", "uptime"], ["firmware", "icmp-reachable", "link-state", "model-number", "outlet-state"], DEFAULT_RANGE)], trends());
-  for (const [key, lane, d] of drawerReads()) qc.setQueryData([...valueDrawerKey("components", CID, key, lane, DEFAULT_RANGE)], d);
-  qc.setQueryData([...DRIVERS_KEY], [{ id: uuidFor("tt-driver"), name: "sw-snmp", label: "Switch", official: true, spec: { version: 1, transport: "snmp", polls: [{ name: "system", schedule: { every: "30s" }, request: {}, emits: [{ name: "uptime" }, { name: "cpu-utilization" }] }] } }]);
-  return qc;
-}
+const properties = () => [
+  { property_type_name: "firmware", label: "Firmware", value: "2.4.1", is_set: false, from_contract: true, observed_at: iso(20), value_origin: { kind: "polled", label: "polled", summary: "Read by the system poll of snmp." } },
+  { property_type_name: "model-number", label: "Model Number", value: "SW-8", is_set: false, from_contract: true, value_origin: { kind: "default", label: "default", summary: "The contract's default." } },
+];
+const metrics = () => [
+  { metric_type_name: "cpu-utilization", label: "CPU Utilization", data_type: "float", unit: "ratio", value: 0.04, is_sampled: true, from_contract: true, required: false, instance: "snmp", instance_count: 1, missing_count: 0, metric_type_id: "m1", source: "snmp", observed_at: iso(10), instances: [{ instance: "snmp", ts: iso(10), value: 0.04, source: "snmp", endpoint: true, presence: "live" }] },
+  // Last sampled ten minutes ago on a 30 s poll: stale.
+  { metric_type_name: "uptime", label: "Uptime", data_type: "float", unit: "s", value: 3600, is_sampled: true, from_contract: true, required: false, instance: "snmp", instance_count: 1, missing_count: 0, metric_type_id: "m2", source: "snmp", observed_at: iso(600), instances: [{ instance: "snmp", ts: iso(600), value: 3600, source: "snmp", endpoint: true, presence: "live" }] },
+];
+const instances = () => [
+  tkey("link-state", "Link State", "property", "ports", "port", [cell("ge1", "up"), cell("ge2", "down"), cell("ge3", "up", { presence: "missing", missing_since: iso(120), ends_at: iso(-3600) })]),
+  tkey("link-speed", "Link Speed", "metric", "port-stats", "port", [cell("ge1", 1000), cell("ge2", 100)], "Mbps"),
+  tkey("outlet-state", "Outlet State", "property", "outlets", "outlet", [cell("1", "on")]),
+];
 
-const TO = Date.now();
+const TO = FROZEN_NOW;
 const FROM = TO - 24 * 3600_000;
 const STEP = 300_000;
 const bucket = (i: number, avg: number) => ({ ts: new Date(FROM + i * STEP).toISOString(), count: 1, avg, min: avg, max: avg, last: avg });
 const span = (value: string, from: number, to: number) => ({ value, from: FROM + from * 3600_000, to: FROM + to * 3600_000 });
-function trends(): TelemetryTrends {
+
+// What a views run holds for a set of series: metric buckets, and a
+// property's value carried in with each change after it.
+type Series = { metrics: Record<string, ChartBucket[]>; properties: Record<string, ValueSpan[]> };
+const named = (id: string) => {
+  const [key, instance] = id.split("\u0000");
+  return { key, instance };
+};
+const wireMetrics = (m: Series["metrics"], keys: string[]) =>
+  Object.entries(m).map(([id, buckets]) => ({ ...named(id), buckets })).filter((x) => keys.includes(x.key));
+const wireProperties = (p: Series["properties"], keys: string[]) =>
+  Object.entries(p)
+    .map(([id, spans]) => ({ ...named(id), carried_in: spans[0].value, points: spans.slice(1).map((x) => ({ ts: new Date(x.from).toISOString(), value: x.value })) }))
+    .filter((x) => keys.includes(x.key));
+
+// The trends (#3094) over the last 24 hours, five-minute buckets: the
+// catalog declares link-state's values down then up, so down takes the
+// first colour wherever it appears.
+const trends = (): Series => ({
+  metrics: {
+    [seriesId("cpu-utilization", "snmp")]: [bucket(0, 0.02), bucket(100, 0.2), bucket(287, 0.04)],
+    [seriesId("link-speed", "ge1")]: [bucket(0, 1000), bucket(287, 1000)],
+    [seriesId("link-speed", "ge2")]: [bucket(0, 100), bucket(287, 100)],
+  },
+  properties: {
+    [seriesId("firmware", "")]: [span("2.4.1", 0, 24)],
+    [seriesId("link-state", "ge1")]: [span("up", 0, 24)],
+    [seriesId("link-state", "ge2")]: [span("up", 0, 12), span("down", 12, 24)],
+    [seriesId("outlet-state", "1")]: [span("on", 0, 24)],
+    [seriesId("icmp-reachable", "snmp")]: [span("up", 0, 24)],
+  },
+});
+
+// The value drawer's reads (#3095), one key at a time: a property's changes
+// through the views run, a metric's samples through its series route.
+const drawerProperties = (): Series["properties"] => ({
+  [seriesId("firmware", "")]: [span("2.4.1", 0, 24)],
+  [seriesId("link-state", "ge1")]: [span("up", 0, 24)],
+  [seriesId("link-state", "ge2")]: [span("up", 0, 12), span("down", 12, 24)],
+  [seriesId("link-state", "ge3")]: [span("up", 0, 24)],
+  [seriesId("icmp-reachable", "snmp")]: [span("up", 0, 24)],
+});
+const drawerSamples = (metric: string) =>
+  metric === "cpu-utilization"
+    ? [{ ts: new Date(FROM + 7200_000).toISOString(), value: 0.04, instance: "snmp", provenance: "polled" }, { ts: new Date(FROM + 3600_000).toISOString(), value: 0.02, instance: "snmp", provenance: "polled" }]
+    : [];
+
+type Binding = { primitive: "metric" | "property"; kind: string; keys: string[] };
+// A list's trend read names every key it draws; the drawer's names one.
+const runViews = (system: Series) => (req: Req) => {
+  const { bindings } = req.body as { bindings: Binding[] };
   return {
-    from: FROM, to: TO, stepMs: STEP,
-    metrics: {
-      [seriesId("cpu-utilization", "snmp")]: [bucket(0, 0.02), bucket(100, 0.2), bucket(287, 0.04)],
-      [seriesId("link-speed", "ge1")]: [bucket(0, 1000), bucket(287, 1000)],
-      [seriesId("link-speed", "ge2")]: [bucket(0, 100), bucket(287, 100)],
-    },
-    properties: {
-      [seriesId("firmware", "")]: [span("2.4.1", 0, 24)],
-      [seriesId("link-state", "ge1")]: [span("up", 0, 24)],
-      [seriesId("link-state", "ge2")]: [span("up", 0, 12), span("down", 12, 24)],
-      [seriesId("outlet-state", "1")]: [span("on", 0, 24)],
-      [seriesId("icmp-reachable", "snmp")]: [span("up", 0, 24)],
-    },
+    results: bindings.map((b) => {
+      if (b.kind === "system") return b.primitive === "metric" ? { metric: wireMetrics(system.metrics, b.keys) } : { property: wireProperties(system.properties, b.keys) };
+      if (b.primitive === "metric") return { metric: wireMetrics(trends().metrics, b.keys) };
+      return { property: wireProperties(b.keys.length > 1 ? trends().properties : drawerProperties(), b.keys) };
+    }),
+  };
+};
+
+const noSeries: Series = { metrics: {}, properties: {} };
+
+const propertyTypes = { properties: [{ name: "link-state", data_type: "string", validation: { enum: ["down", "up"] }, official: true }] };
+
+function table(me: Me = root, over: Table = {}): Table {
+  return {
+    "/auth/me": me,
+    "/components/{name}/properties": { properties: properties() },
+    "/components/{name}/metrics": { metrics: metrics() },
+    "/components/{name}/instances": { keys: instances() },
+    "/property-types": propertyTypes,
+    "/drivers": { drivers: [{ id: uuidFor("tt-driver"), name: "sw-snmp", label: "Switch", official: true, spec: { version: 1, transport: "snmp", polls: [{ name: "system", schedule: { every: "30s" }, request: {}, emits: [{ name: "uptime" }, { name: "cpu-utilization" }] }] } }] },
+    "/components/{name}/metrics/{metric}/samples": (req: Req) => ({ samples: drawerSamples(req.params.metric) }),
+    "POST /views:run": runViews(noSeries),
+    "/views:watch": idleWatch,
+    ...over,
   };
 }
 
-// The value drawer's reads (#3095), one per key a test opens.
-function drawerReads(): [string, "metric" | "property", DrawerData][] {
-  const spans = (m: Record<string, { value: string; from: number; to: number }[]>) => new Map(Object.entries(m));
-  const none = new Map();
-  return [
-    ["firmware", "property", { from: FROM, to: TO, points: none, spans: spans({ "": [span("2.4.1", 0, 24)] }) }],
-    ["link-state", "property", { from: FROM, to: TO, points: none, spans: spans({ ge1: [span("up", 0, 24)], ge2: [span("up", 0, 12), span("down", 12, 24)], ge3: [span("up", 0, 24)] }) }],
-    ["icmp-reachable", "property", { from: FROM, to: TO, points: none, spans: spans({ snmp: [span("up", 0, 24)] }) }],
-    ["cpu-utilization", "metric", { from: FROM, to: TO, points: new Map([["snmp", [{ t: FROM + 3600_000, v: 0.02 }, { t: FROM + 7200_000, v: 0.04 }]]]), spans: none }],
-  ];
-}
-
 let loc: ReturnType<typeof useLocation>;
-function mount(opts: { me?: Me; path?: string; host?: DetailHost; onRemove?: (i: string) => Promise<unknown>; onTimeline?: () => void; canRemove?: boolean } = {}) {
+let server: Server;
+async function mount(opts: { me?: Me; path?: string; host?: DetailHost; onRemove?: (i: string) => Promise<unknown>; onTimeline?: () => void; canRemove?: boolean; over?: Table } = {}) {
   window.history.pushState({}, "", opts.path ?? "/web/components/c-switch");
-  const qc = seed(opts.me);
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route
-          path="/components/:id"
-          component={() => {
-            loc = useLocation();
-            return (
+  server = serve(table(opts.me, opts.over));
+  const r = renderRoutes(
+    [
+      {
+        path: "/components/:id",
+        component: () => {
+          loc = useLocation();
+          return (
+            <SignedIn>
               <TelemetryTab
                 id={CID}
                 componentId={CID}
@@ -131,33 +171,17 @@ function mount(opts: { me?: Me; path?: string; host?: DetailHost; onRemove?: (i:
                 onTimeline={() => opts.onTimeline?.()}
                 range={DEFAULT_RANGE}
               />
-            );
-          }}
-        />
-        <Route path="/rules" component={() => <div data-testid="rules-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
-  return Object.assign(r, { qc });
+            </SignedIn>
+          );
+        },
+      },
+      { path: "/rules", component: () => <div data-testid="rules-page" /> },
+    ],
+    { base: "/web" },
+  );
+  await server.settle();
+  return r;
 }
-
-// The console shares one view hub, so a stream an earlier test left failing
-// retries on its own backoff and can push this test's stream open by a
-// second or more. Each test follows topics on a hub of its own instead, with
-// no settle, so a stream opens when the test asks for one and not on the
-// clock of whatever ran before.
-const hubs = vi.hoisted(() => ({ current: undefined as unknown }));
-vi.mock("../lib/live", async (importOriginal) => {
-  const live = await importOriginal<typeof import("../lib/live")>();
-  return {
-    ...live,
-    liveQuery: ((o: never, hub?: unknown) => live.liveQuery(o, (hub ?? hubs.current) as never)) as typeof live.liveQuery,
-  };
-});
-
-beforeEach(() => {
-  hubs.current = new ViewHub({ open: (url, signal) => fetch(url, { signal, headers: { Accept: "text/event-stream" } }), settleMs: 0 });
-});
 
 afterEach(() => {
   cleanup();
@@ -177,7 +201,7 @@ const choose = async (menu: HTMLElement, label: RegExp) => {
 
 describe("TelemetryTab", () => {
   it("lists one row per key by default, each with its kind icon, name, unit and value", async () => {
-    mount();
+    await mount();
     const tab = await screen.findByTestId("telemetry-tab");
     expect(tab.dataset.group).toBe("key");
     const keys = within(tab).getAllByTestId(/^key-row-/).map((r) => r.dataset.testid);
@@ -195,7 +219,7 @@ describe("TelemetryTab", () => {
   });
 
   it("shows a key's instances as chips, and expands to a sub-row each", async () => {
-    mount();
+    await mount();
     const row = await screen.findByTestId("key-row-link-state");
     expect(within(row).getByTestId("instance-tag").textContent).toBe("3 ports");
     expect(within(row).getAllByTestId(/^chip-face-/).map((c) => c.textContent)).toEqual(["ge1up", "ge2down", "ge3up"]);
@@ -205,7 +229,7 @@ describe("TelemetryTab", () => {
   });
 
   it("groups by instance under the driver's row noun, keeps the choice in the address, and folds a one-key instance", async () => {
-    mount();
+    await mount();
     fireEvent.click(within(await screen.findByTestId("group-by")).getByText("Instance"));
     await waitFor(() => expect(loc.search).toContain("group=instance"));
     const heads = screen.getAllByTestId(/^group-head-/).map((h) => h.textContent);
@@ -215,7 +239,7 @@ describe("TelemetryTab", () => {
   });
 
   it("reads its grouping and filters from the address, so a link lands on the same list", async () => {
-    mount({ path: "/web/components/c-switch?group=none&kind=metric&q=link" });
+    await mount({ path: "/web/components/c-switch?group=none&kind=metric&q=link" });
     const tab = await screen.findByTestId("telemetry-tab");
     expect(tab.dataset.group).toBe("none");
     expect(screen.getByRole("columnheader", { name: "Instance" })).toBeInTheDocument();
@@ -224,7 +248,7 @@ describe("TelemetryTab", () => {
   });
 
   it("writes the kind filter and the text filter to the address", async () => {
-    mount();
+    await mount();
     fireEvent.click(within(await screen.findByTestId("kind-filter")).getByText("Properties"));
     await waitFor(() => expect(loc.search).toContain("kind=property"));
     fireEvent.input(screen.getByTestId("text-filter"), { target: { value: "ge2" } });
@@ -233,7 +257,7 @@ describe("TelemetryTab", () => {
   });
 
   it("keeps a blade's grouping in its own state, never in the page's address", async () => {
-    mount({ host: "blade" });
+    await mount({ host: "blade" });
     fireEvent.click(within(await screen.findByTestId("group-by")).getByText("Kind"));
     await waitFor(() => expect(screen.getByTestId("telemetry-tab").dataset.group).toBe("kind"));
     expect(loc.search).toBe("");
@@ -241,7 +265,7 @@ describe("TelemetryTab", () => {
   });
 
   it("shows every value once under each grouping", async () => {
-    mount();
+    await mount();
     await screen.findByTestId("telemetry-tab");
     const count = () =>
       screen.queryAllByTestId(/^item-row-/).length +
@@ -253,7 +277,7 @@ describe("TelemetryTab", () => {
   });
 
   it("marks a stale value with a warning age and a trailing clock, and a contract default with a tag", async () => {
-    mount();
+    await mount();
     const stale = within(await screen.findByTestId("key-row-uptime")).getByTestId("stale-marker");
     expect(stale).toHaveClass("text-warning");
     expect(stale.textContent).toBe("10m ago");
@@ -272,23 +296,19 @@ describe("TelemetryTab", () => {
   // Every read serves observed_at (#3091): a value whose read carries none
   // shows a dash, and the list makes no series read to guess one.
   it("shows a dash for a value whose read carries no observed_at, and reads no series to guess one", async () => {
-    const get = vi.spyOn(api, "GET");
-    try {
-      const r = mount();
-      r.qc.setQueryData([...effectiveMetricsKey(CID)], [
-        { metric_type_name: "due-polls", label: "Due Polls", data_type: "float", value: 4, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m3", source: "snmp", instances: [] },
-      ]);
-      const row = await screen.findByTestId("key-row-due-polls");
-      expect(within(row).getByTestId("observed-none")).toBeInTheDocument();
-      await new Promise((res) => setTimeout(res, 20));
-      expect(get.mock.calls.some(([path]) => String(path).includes("/samples"))).toBe(false);
-    } finally {
-      get.mockRestore();
-    }
+    await mount({
+      over: {
+        "/components/{name}/metrics": { metrics: [{ metric_type_name: "due-polls", label: "Due Polls", data_type: "float", value: 4, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m3", source: "snmp", instances: [] }] },
+      },
+    });
+    const row = await screen.findByTestId("key-row-due-polls");
+    expect(within(row).getByTestId("observed-none")).toBeInTheDocument();
+    await new Promise((res) => setTimeout(res, 20));
+    expect(server.calls.some((c) => c.path.includes("/samples"))).toBe(false);
   });
 
   it("offers Source, History and Alarm on this to a viewer who may create rules; History opens the value's drawer", async () => {
-    mount();
+    await mount();
     const menu = await openMenu(await screen.findByTestId("key-row-firmware"));
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace("›", "").trim())).toEqual(["Source", "History", "Alarm on this"]);
     expect(menu.textContent).toContain("Firmware");
@@ -298,24 +318,25 @@ describe("TelemetryTab", () => {
   });
 
   it("opens Source in the menu with the sentence of what collection did", async () => {
-    mount();
+    await mount();
     const menu = await openMenu(await screen.findByTestId("key-row-firmware"));
     await choose(menu, /Source/);
     expect((await screen.findByTestId("menu-source-detail")).textContent).toBe("Read by the system poll of snmp.");
   });
 
   it("leads from a calculated value to the calc rule that wrote it", async () => {
-    const r = mount();
-    r.qc.setQueryData([...effectiveMetricsKey(CID)], [
-      { metric_type_name: "uptime", label: "Uptime", data_type: "float", value: 120, is_sampled: true, from_contract: false, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m2", source: "", value_origin: { kind: "calculated", label: "calc rule up", summary: "Calculated by calc rule up.", rule: "up", rule_id: "r-up" } },
-    ]);
+    await mount({
+      over: {
+        "/components/{name}/metrics": { metrics: [{ metric_type_name: "uptime", label: "Uptime", data_type: "float", value: 120, is_sampled: true, from_contract: false, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m2", source: "", value_origin: { kind: "calculated", label: "calc rule up", summary: "Calculated by calc rule up.", rule: "up", rule_id: "r-up" } }] },
+      },
+    });
     const menu = await openMenu(await screen.findByTestId("key-row-uptime"));
     await choose(menu, /Calc rule up/);
-    await waitFor(() => expect(`${loc.pathname}${loc.search}`).toBe("/web/calc-rules?open=r-up"));
+    await waitFor(() => expect(`${window.location.pathname}${window.location.search}`).toBe("/web/calc-rules?open=r-up"));
   });
 
   it("leaves Alarm on this out for a viewer who may not create rules", async () => {
-    mount({ me: viewer });
+    await mount({ me: viewer });
     const menu = await openMenu(await screen.findByTestId("key-row-firmware"));
     expect(within(menu).queryByText("Alarm on this")).toBeNull();
     expect(within(menu).getByText("History")).toBeInTheDocument();
@@ -324,13 +345,13 @@ describe("TelemetryTab", () => {
   // A probe's result is a property like any other (#3094, a gap #3093's
   // capture found: the probe row had no menu).
   it("offers a probe's result its Source, History and Alarm on this", async () => {
-    mount();
+    await mount();
     const menu = await openMenu(await screen.findByTestId("key-row-probe:snmp:icmp-reachable"));
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace(/\W+$/, ""))).toEqual(["Source", "History", "Alarm on this"]);
     await choose(menu, /^Source/);
     expect((await screen.findByTestId("menu-source-detail")).textContent).toBe("Reported by the outpost itself over snmp, not by a driver's function.");
     cleanup();
-    mount();
+    await mount();
     await choose(await openMenu(await screen.findByTestId("key-row-probe:snmp:icmp-reachable")), /History/);
     // A probe's result is recorded per endpoint, so its drawer is addressed by it.
     await waitFor(() => expect(new URLSearchParams(loc.search).get("value")).toBe("icmp-reachable:snmp"));
@@ -338,7 +359,7 @@ describe("TelemetryTab", () => {
   });
 
   it("acts on the instance chosen in the chip popover, and lists every instance there", async () => {
-    mount();
+    await mount();
     const row = await screen.findByTestId("key-row-link-speed");
     fireEvent.keyDown(document.body, { key: "Tab" });
     fireEvent.click(within(row).getByTestId("chip-strip"));
@@ -349,7 +370,7 @@ describe("TelemetryTab", () => {
   });
 
   it("reaches the chips from the keyboard: Enter opens the panel on a chip, the arrows move", async () => {
-    mount();
+    await mount();
     const strip = within(await screen.findByTestId("key-row-link-speed")).getByTestId("chip-strip");
     strip.focus();
     fireEvent.keyDown(strip, { key: "Enter" });
@@ -364,12 +385,13 @@ describe("TelemetryTab", () => {
   // pass 15): a poll hands back fresh objects, and the open menu and its
   // row stay.
   it("keeps an open menu and its row across a poll", async () => {
-    const r = mount();
+    await mount();
     const row = await screen.findByTestId("key-row-firmware");
     const trigger = within(row).getByTestId("row-menu");
     await openMenu(row);
-    r.qc.setQueryData([...effectivePropertiesKey(CID)], (old: unknown[] | undefined) => (old ?? []).map((p) => ({ ...(p as object) })));
-    await new Promise((res) => setTimeout(res, 20));
+    server.set("/components/{name}/properties", { properties: properties().map((p) => ({ ...p, observed_at: iso(1) })) });
+    await revalidated();
+    await server.settle();
     expect(screen.getByTestId("key-row-firmware")).toBe(row);
     expect(within(row).getByTestId("row-menu")).toBe(trigger);
     expect(screen.getByRole("menu")).toBeInTheDocument();
@@ -378,7 +400,7 @@ describe("TelemetryTab", () => {
   it("offers Remove on a missing instance to a viewer who may update the component", async () => {
     const onRemove = vi.fn(() => Promise.resolve());
     const asked = answerConfirms(true);
-    mount({ path: "/web/components/c-switch?group=none", onRemove });
+    await mount({ path: "/web/components/c-switch?group=none", onRemove });
     const row = await screen.findByTestId("item-row-link-state-ge3");
     expect(within(row).getByTestId("missing-tag").textContent).toBe("missing");
     expect(within(row).getByTestId("value")).toHaveClass("opacity-50");
@@ -387,29 +409,20 @@ describe("TelemetryTab", () => {
     await waitFor(() => expect(onRemove).toHaveBeenCalledWith("ge3"));
     expect(asked.mock.calls[0][0]).toContain("Remove port ge3 from the list?");
     cleanup();
-    mount({ path: "/web/components/c-switch?group=none", canRemove: false });
+    await mount({ path: "/web/components/c-switch?group=none", canRemove: false });
     const menu2 = await openMenu(await screen.findByTestId("item-row-link-state-ge3"));
     expect(within(menu2).queryByText(/^Remove/)).toBeNull();
   });
 
   it("teaches an empty component what will land here", async () => {
-    const qc = seed();
-    qc.setQueryData([...effectivePropertiesKey(CID)], []);
-    qc.setQueryData([...effectiveMetricsKey(CID)], []);
-    qc.setQueryData([...componentInstancesKey(CID)], []);
+    server = serve(table(root, { "/components/{name}/properties": { properties: [] }, "/components/{name}/metrics": { metrics: [] }, "/components/{name}/instances": { keys: [] } }));
     window.history.pushState({}, "", "/web/components/c-switch");
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router base="/web">
-          <Route path="/components/:id" component={() => <TelemetryTab id={CID} componentId={CID} host="page" probes={[]} drivers={[]} reporter="it" canRemove={false} onRemove={() => Promise.resolve()} onTimeline={() => {}} range={DEFAULT_RANGE} />} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    renderRoutes([{ path: "/components/:id", component: () => <SignedIn><TelemetryTab id={CID} componentId={CID} host="page" probes={[]} drivers={[]} reporter="it" canRemove={false} onRemove={() => Promise.resolve()} onTimeline={() => {}} range={DEFAULT_RANGE} /></SignedIn> }], { base: "/web" });
     expect((await screen.findByTestId("telemetry-empty")).textContent).toContain("Nothing collected yet");
   });
 
   it("draws each row's trend: a sparkline, a state strip, an envelope across instances, a share over time", async () => {
-    mount();
+    await mount();
     const kind = async (id: string) => {
       const row = await screen.findByTestId(id);
       return within(row).queryByTestId(/^trend-(spark|strip|envelope|share)$/)?.dataset.testid ?? within(row).queryByTestId("trend-none")?.dataset.testid;
@@ -431,7 +444,7 @@ describe("TelemetryTab", () => {
   // and 11): one column, one horizontal padding, nothing inset in either.
   // Live, at 1320x860 and 1280x800 in every grouping, the two measured 0px apart.
   it("starts the Trend header where the trends start: the same column box and padding", async () => {
-    mount();
+    await mount();
     const box = within(await screen.findByTestId("key-row-cpu-utilization")).getByTestId("trend-box");
     const td = box.closest("td")!;
     const th = screen.getByTestId("trend-header").closest("th")!;
@@ -445,7 +458,7 @@ describe("TelemetryTab", () => {
   });
 
   it("draws a steady property quiet grey and a changing one in its values' catalog colours", async () => {
-    mount({ path: "/web/components/c-switch?group=none" });
+    await mount({ path: "/web/components/c-switch?group=none" });
     const steady = within(await screen.findByTestId("item-row-firmware")).getByTestId("trend-strip");
     expect(steady.dataset.steady).toBe("true");
     expect(steady.querySelector(`.${CSS.escape(STEADY_TONE.split(" ")[0])}`)).not.toBeNull();
@@ -457,7 +470,7 @@ describe("TelemetryTab", () => {
   });
 
   it("shares one cursor: a hairline in every row, the readout only on the focused row, its time in the Trend header", async () => {
-    mount();
+    await mount();
     const cpu = within(await screen.findByTestId("key-row-cpu-utilization")).getByTestId("trend-box");
     expect(screen.getByTestId("trend-header").textContent).toBe("Trend");
     expect(screen.queryAllByTestId("trend-hairline")).toHaveLength(0);
@@ -481,7 +494,7 @@ describe("TelemetryTab", () => {
   });
 
   it("reads a key across its instances at the cursor", async () => {
-    mount();
+    await mount();
     const box = within(await screen.findByTestId("key-row-link-speed")).getByTestId("trend-box");
     box.focus();
     fireEvent.keyDown(box, { key: "End" });
@@ -494,7 +507,7 @@ describe("TelemetryTab", () => {
   });
 
   it("leaves the Trend column out for a viewer without view:read, whose trends the views read would refuse", async () => {
-    mount({ me: noViews });
+    await mount({ me: noViews });
     await screen.findByTestId("key-row-firmware");
     expect(screen.queryByTestId("trend-header")).toBeNull();
     expect(screen.queryAllByTestId("trend-box")).toHaveLength(0);
@@ -502,7 +515,7 @@ describe("TelemetryTab", () => {
 
   // The value drawer (#3095): a row, or its menu's History, opens it.
   it("opens a value's drawer from its row, addressed in the page's address", async () => {
-    mount();
+    await mount();
     const row = await screen.findByTestId("key-row-cpu-utilization");
     fireEvent.click(within(row).getAllByRole("cell")[0]);
     await waitFor(() => expect(new URLSearchParams(loc.search).get("value")).toBe("cpu-utilization"));
@@ -512,7 +525,7 @@ describe("TelemetryTab", () => {
   });
 
   it("returns the focus to the row's actions on Escape, closing the dialog before it clears the address", async () => {
-    mount();
+    await mount();
     const row = await screen.findByTestId("key-row-firmware");
     fireEvent.click(within(row).getAllByRole("cell")[0]);
     const dlg = await screen.findByRole("dialog");
@@ -523,7 +536,7 @@ describe("TelemetryTab", () => {
   });
 
   it("returns the focus to the row on close, from a drawer a link opened", async () => {
-    mount({ path: "/web/components/c-switch?value=link-state:ge2" });
+    await mount({ path: "/web/components/c-switch?value=link-state:ge2" });
     const dlg = await screen.findByRole("dialog");
     expect(within(dlg).getByTestId("value-drawer-title").textContent).toBe("Link State, Port ge2");
     fireEvent.click(within(dlg).getByRole("button", { name: "Close" }));
@@ -532,7 +545,7 @@ describe("TelemetryTab", () => {
   });
 
   it("opens a key across its instances, one swimlane each, and focuses one from its table", async () => {
-    mount({ path: "/web/components/c-switch?value=link-state" });
+    await mount({ path: "/web/components/c-switch?value=link-state" });
     const dlg = await screen.findByRole("dialog");
     expect(within(dlg).getAllByTestId("plot-lane-label").map((l) => l.textContent)).toEqual(["ge1", "ge2", "ge3"]);
     fireEvent.click(within(dlg).getByRole("button", { name: "Open Port ge2" }));
@@ -543,7 +556,7 @@ describe("TelemetryTab", () => {
   });
 
   it("does not open the drawer from a click on the row's own controls", async () => {
-    mount();
+    await mount();
     const row = await screen.findByTestId("key-row-link-state");
     fireEvent.click(within(row).getByTestId("key-expand"));
     await screen.findByTestId("sub-row-link-state-ge1");
@@ -553,27 +566,27 @@ describe("TelemetryTab", () => {
 
   it("leaves the drawer for the Timeline, clearing its address", async () => {
     const onTimeline = vi.fn();
-    mount({ path: "/web/components/c-switch?value=firmware", onTimeline });
+    await mount({ path: "/web/components/c-switch?value=firmware", onTimeline });
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Show on Timeline" }));
     await waitFor(() => expect(onTimeline).toHaveBeenCalled());
     expect(new URLSearchParams(loc.search).get("value")).toBeNull();
   });
 
   it("opens nothing for an address the component does not hold", async () => {
-    mount({ path: "/web/components/c-switch?value=no-such-key" });
+    await mount({ path: "/web/components/c-switch?value=no-such-key" });
     await screen.findByTestId("key-row-firmware");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("keeps a blade's drawer in its own state, never in the page's address", async () => {
-    mount({ host: "blade" });
+    await mount({ host: "blade" });
     fireEvent.click(within(await screen.findByTestId("key-row-firmware")).getAllByRole("cell")[0]);
     expect(within(await screen.findByRole("dialog")).getByTestId("value-drawer-title").textContent).toBe("Firmware");
     expect(loc.search).toBe("");
   });
 
   it("is clean under axe, with no nested interactive control", async () => {
-    const r = mount();
+    const r = await mount();
     await screen.findByTestId("key-row-link-state");
     expect(await axeViolations(r.container)).toEqual([]);
   });
@@ -583,36 +596,37 @@ describe("TelemetryTab", () => {
 // the actions a system supports. Aggregating its members is #3070.
 describe("TelemetryTab on a system", () => {
   const SID = "sys-room";
-  function mountSystem(me: Me = root, onTimeline: () => void = () => {}) {
+  const sysProps = () => [
+    { property_type_name: "occupancy-mode", label: "Occupancy Mode", value: "meeting", is_set: true, from_contract: true, observed_at: iso(40), value_origin: { kind: "polled", label: "polled", summary: "Written by the room scene." } },
+  ];
+  const sysMetric = (value = 21.5, observed = 12) => ({ metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", unit: "C", value, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m9", source: "calc", observed_at: iso(observed), instances: [], value_origin: { kind: "calculated", label: "calculated", summary: "Averaged from the room sensors." } });
+  // The system's own series, read through system bindings (#3094).
+  const sysSeries = (): Series => ({
+    metrics: { [seriesId("room-temperature", "")]: [bucket(0, 21), bucket(287, 21.5)] },
+    properties: { [seriesId("occupancy-mode", "")]: [span("idle", 0, 20), span("meeting", 20, 24)] },
+  });
+  async function mountSystem(me: Me = root, onTimeline: () => void = () => {}, over: Table = {}) {
     window.history.pushState({}, "", "/web/systems/sys-room");
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...ME_KEY], me);
-    qc.setQueryData([...ownerPropertiesKey("system", SID)], [
-      { property_type_name: "occupancy-mode", label: "Occupancy Mode", value: "meeting", is_set: true, from_contract: true, observed_at: iso(40), value_origin: { kind: "polled", label: "polled", summary: "Written by the room scene." } },
-    ]);
-    qc.setQueryData([...systemMetricsKey(SID)], [
-      { metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", unit: "C", value: 21.5, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m9", source: "calc", observed_at: iso(12), instances: [], value_origin: { kind: "calculated", label: "calculated", summary: "Averaged from the room sensors." } },
-    ]);
-    // The system's own series, read through system bindings (#3094).
-    qc.setQueryData([...telemetryTrendsKey(SID, ["room-temperature"], ["occupancy-mode"], DEFAULT_RANGE, "systems")], {
-      from: FROM, to: TO, stepMs: STEP,
-      metrics: { [seriesId("room-temperature", "")]: [bucket(0, 21), bucket(287, 21.5)] },
-      properties: { [seriesId("occupancy-mode", "")]: [span("idle", 0, 20), span("meeting", 20, 24)] },
-    } satisfies TelemetryTrends);
-    return render(() => (
-      <QueryClientProvider client={qc}>
-        <Router base="/web">
-          <Route
-            path="/systems/:id"
-            component={() => <TelemetryTab owner="systems" id={SID} componentId="" host="page" probes={[]} drivers={[]} reporter="the system" canRemove={false} onRemove={() => Promise.resolve()} onTimeline={onTimeline} range={DEFAULT_RANGE} />}
-          />
-        </Router>
-      </QueryClientProvider>
-    ));
+    server = serve({
+      "/auth/me": me,
+      "/systems/{name}/properties": { properties: sysProps() },
+      "/systems/{name}/metrics": { metrics: [sysMetric()] },
+      "/systems/{name}/metrics/{metric}/samples": { samples: [] },
+      "/property-types": propertyTypes,
+      "POST /views:run": runViews(sysSeries()),
+      "/views:watch": idleWatch,
+      ...over,
+    });
+    const r = renderRoutes(
+      [{ path: "/systems/:id", component: () => <SignedIn><TelemetryTab owner="systems" id={SID} componentId="" host="page" probes={[]} drivers={[]} reporter="the system" canRemove={false} onRemove={() => Promise.resolve()} onTimeline={onTimeline} range={DEFAULT_RANGE} /></SignedIn> }],
+      { base: "/web" },
+    );
+    await server.settle();
+    return r;
   }
 
   it("lists the system's own properties and metrics, each with when it was last observed", async () => {
-    mountSystem();
+    await mountSystem();
     const tab = await screen.findByTestId("telemetry-tab");
     const keys = within(tab).getAllByTestId(/^key-row-/).map((r) => r.dataset.testid);
     expect(keys).toEqual(["key-row-occupancy-mode", "key-row-room-temperature"]);
@@ -623,7 +637,7 @@ describe("TelemetryTab on a system", () => {
   });
 
   it("draws the system's own trends from the system's series", async () => {
-    mountSystem();
+    await mountSystem();
     expect(within(await screen.findByTestId("key-row-room-temperature")).getByTestId("trend-spark")).toBeInTheDocument();
     expect(within(screen.getByTestId("key-row-occupancy-mode")).getByTestId("trend-strip").dataset.changes).toBe("1");
   });
@@ -635,41 +649,33 @@ describe("TelemetryTab on a system", () => {
     let ctl!: ReadableStreamDefaultController<Uint8Array>;
     const watches: string[] = [];
     let metricReads = 0;
-    const metric = (value: number) => ({ metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", unit: "C", value, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m9", source: "calc", observed_at: iso(1), instances: [], value_origin: { kind: "calculated", label: "calculated", summary: "Averaged from the room sensors." } });
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.includes("/views:watch")) {
-        watches.push(decodeURIComponent(url));
+    await mountSystem(root, () => {}, {
+      "/views:watch": (req: Req) => {
+        watches.push(decodeURIComponent(req.query.toString()));
         const body = new ReadableStream<Uint8Array>({ start: (c) => (ctl = c) });
         return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
-      }
-      if (url.includes(`/systems/${SID}/metrics`)) {
+      },
+      // The first read is the refresh a newly opened stream makes; the next is
+      // the notice's.
+      "/systems/{name}/metrics": () => {
         metricReads++;
-        // The first read is the refresh a newly opened stream makes; the
-        // next is the notice's.
-        return new Response(JSON.stringify({ metrics: [metric(metricReads === 1 ? 21.5 : 23.75)] }), { status: 200, headers: { "content-type": "application/json" } });
-      }
-      return new Response(null, { status: 204 });
+        return { metrics: [sysMetric(metricReads === 1 ? 21.5 : 23.75, 1)] };
+      },
     });
-    try {
-      mountSystem();
-      await screen.findByTestId("key-row-room-temperature");
-      await waitFor(() => expect(watches.some((w) => w.includes(`system:${SID}`))).toBe(true));
-      const send = (event: string, data: unknown, id: string) =>
-        ctl.enqueue(new TextEncoder().encode(`id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
-      send("mark", { cursor: "boot.1" }, "boot.1");
-      await waitFor(() => expect(metricReads).toBe(1));
-      expect(within(screen.getByTestId("key-row-room-temperature")).getByTestId("value").textContent).toContain("21.5");
-      send("changed", { topic: `system:${SID}`, kind: "system", id: SID, op: "update", v: 2 }, "boot.2");
-      await waitFor(() => expect(metricReads).toBe(2));
-      await waitFor(() => expect(within(screen.getByTestId("key-row-room-temperature")).getByTestId("value").textContent).toContain("23.75"));
-    } finally {
-      fetchSpy.mockRestore();
-    }
+    await screen.findByTestId("key-row-room-temperature");
+    await waitFor(() => expect(watches.some((w) => w.includes(`system:${SID}`))).toBe(true));
+    const send = (event: string, data: unknown, id: string) =>
+      ctl.enqueue(new TextEncoder().encode(`id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+    send("mark", { cursor: "boot.1" }, "boot.1");
+    await waitFor(() => expect(metricReads).toBe(1));
+    expect(within(screen.getByTestId("key-row-room-temperature")).getByTestId("value").textContent).toContain("21.5");
+    send("changed", { topic: `system:${SID}`, kind: "system", id: SID, op: "update", v: 2 }, "boot.2");
+    await waitFor(() => expect(metricReads).toBe(2));
+    await waitFor(() => expect(within(screen.getByTestId("key-row-room-temperature")).getByTestId("value").textContent).toContain("23.75"));
   });
 
   it("offers Source and History but never Alarm on this: an alarm needs a component", async () => {
-    mountSystem(root);
+    await mountSystem(root);
     // root may create rules (the component's menu offers it), so the omission is the system's.
     const menu = await openMenu(await screen.findByTestId("key-row-room-temperature"));
     expect(within(menu).getByRole("menuitem", { name: /source/i })).toBeInTheDocument();

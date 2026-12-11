@@ -44,8 +44,6 @@ export const channelOf = (e: AuditEvent): string => e.channel || DIRECT_CHANNEL;
 // generated enum, so the facet offers a channel before any loaded row has it.
 export const KNOWN_CHANNELS: string[] = Object.values(ListAuditLogChannel);
 
-export const AUDIT_KEY = ["audit-log"] as const;
-
 // The number of rows a single page fetches; "load older" pages back from the
 // oldest loaded row via the server `before` cursor. Kept under the server's 500 cap.
 export const AUDIT_PAGE = 100;

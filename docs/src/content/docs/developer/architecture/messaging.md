@@ -242,9 +242,11 @@ outcome on the batch's receipt, so the accounting commits exactly when the data 
 - **out**: `stored`; `coalesced` (an unchanged property value the transition guard skipped on
   purpose); `unbound` (an identity no binding places, which is the operator's configuration and shows
   in the conduit's
-  [unbound inbox](/concepts/collection/#shared-api-collection-one-component-many-owners)).
+  [unbound inbox](/concepts/collection/#shared-api-collection-one-component-many-owners)); `task-gone`
+  (the batch's task no longer exists: the operator deleted what it measured, so there is nothing to
+  store it for and nothing lost).
 - **lost**: the refusals (`refused-unregistered`, `refused-writer`, `refused-instance`,
-  `refused-invalid`, `refused-empty`, `refused-write`), `orphaned` (its task's owner gone),
+  `refused-invalid`, `refused-empty`, `refused-write`), `orphaned` (its task still exists but is placed on another outpost),
   `unidentified`, `missing`, and the causes a whole batch is given up for (`refused-owner`,
   `refused-task`, `refused-batch`, `refused-metadata`, `abandoned` after its hundredth failed landing).
 

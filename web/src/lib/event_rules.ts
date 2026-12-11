@@ -5,6 +5,7 @@ import type { SeverityLevel } from "./severity";
 import type { PreviewEventRule } from "./expressions";
 import { rel } from "./format";
 import { entityNameError } from "./names";
+import { query } from "@solidjs/router";
 
 // The event rules data layer (#918, #921; ADR-0144): thin typed wrappers over
 // /event-rules plus the pure core the Rules page reads a rule through. A rule
@@ -35,9 +36,10 @@ export type RuleFiring = RuleFiringBody;
 export type CreateEventRule = CreateEventRuleInputBody;
 export type UpdateEventRule = UpdateEventRuleInputBody;
 
-export const EVENT_RULES_KEY = ["event_rules"] as const;
+export const EVENT_RULES_KEY = "event_rules";
+export const eventRulesQuery = query(listEventRules, EVENT_RULES_KEY);
 // Keyed by the rule's namespace and name (ADR-0318), so builtin/x and local/x keep apart.
-export const ruleStateKey = (ref: CatalogNameRef) => ["event_rules", ref.namespace, ref.name, "state"] as const;
+export const ruleStateQuery = query((namespace: string, name: string) => getRuleState({ namespace, name }), `${EVENT_RULES_KEY}/state`);
 
 export async function listEventRules(): Promise<EventRule[]> {
   const { data, error } = await api.GET("/event-rules");

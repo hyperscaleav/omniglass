@@ -1,6 +1,9 @@
 import { api } from "../api/client";
 import type { CatalogIdRef } from "./catalog_key";
 import type { EffectiveSlotBody, SlotSpecBody, SystemSlotBody } from "../api/api.gen";
+import { query } from "@solidjs/router";
+import { keyPrefix } from "./read";
+import { liveRead } from "./live";
 
 // The system-slots data layer: thin typed wrappers over the generated client.
 //
@@ -35,9 +38,14 @@ export type SlotSpec = SlotSpecBody;
 // One cache namespace per arc, so a standard and a system that share an address
 // never collide.
 // The prefix every system's slots share, for a write that moves them all.
-export const SYSTEM_SLOTS_PREFIX = ["system-slots"] as const;
-export const systemSlotsKey = (name: string) => [...SYSTEM_SLOTS_PREFIX, name] as const;
-export const standardSlotsKey = (id: string) => ["standard-slots", id] as const;
+export const SYSTEM_SLOTS_PREFIX = "system-slots";
+export const systemSlotsQuery = query(systemSlots, SYSTEM_SLOTS_PREFIX);
+// The system page's read: fresh over the tab's stream on the system's topic.
+export const systemSlotsLive = liveRead(`${SYSTEM_SLOTS_PREFIX}/live`, (name: string) => systemSlots(name), (name) => [`system:${name}`]);
+// systemSlotsKeys is every read of one system's slots, for revalidate.
+export const systemSlotsKeys = (name: string): string[] => [keyPrefix(systemSlotsQuery, name), keyPrefix(systemSlotsLive, name)];
+// A standard's declared slots, by its uuid (the namespace rides to the read).
+export const standardSlotsQuery = query((id: string, namespace: string) => standardSlots({ namespace, id }), "standard-slots");
 
 // systemSlots reads every slot this system needs filled: those its standard
 // declares (from_standard true) plus those declared directly on it.

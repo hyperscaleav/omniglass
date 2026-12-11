@@ -1,6 +1,7 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js";
-import { useNavigate, useSearchParams } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { useSearchParams } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import FlatTable, { type FlatColumn } from "./FlatTable";
 import { TrendCell, TrendHeader } from "./TelemetryTrend";
 import InfoTip from "./InfoTip";
@@ -14,21 +15,21 @@ import Tooltip from "./ui/Tooltip";
 import { ChevronRight, MoreHorizontal, Search } from "./icons";
 import { can, canFleet, useMe } from "../lib/auth";
 import { CursorProvider } from "../lib/cursor";
-import { liveQuery } from "../lib/live";
-import { PROPERTIES_KEY, listProperties } from "../lib/properties";
+import { useRead } from "../lib/read";
+import { propertiesQuery } from "../lib/properties";
 import { declaredValues, valueColorIndex } from "../lib/state_palette";
-import { itemTrend, keyTrend, telemetryTrends, telemetryTrendsKey, trendKeys, trendReadout, type RowTrend } from "../lib/telemetry_trends";
+import { itemTrend, keyTrend, telemetryTrendsLive, trendKeys, trendsArgs, trendReadout, type RowTrend } from "../lib/telemetry_trends";
 import { rangePhrase, type TimeRange } from "../lib/time_range";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { confirmAction } from "../lib/confirm";
-import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics";
-import { effectiveProperties, effectivePropertiesKey } from "../lib/component_properties";
-import { systemMetrics, systemMetricsKey } from "../lib/system_metrics";
-import { ownerProperties, ownerPropertiesKey } from "../lib/owner_properties";
-import { componentInstances, componentInstancesKey } from "../lib/component_instances";
+import { effectiveMetricsQuery } from "../lib/component_metrics";
+import { effectivePropertiesQuery } from "../lib/component_properties";
+import { systemMetricsLive } from "../lib/system_metrics";
+import { systemPropertiesLive } from "../lib/owner_properties";
+import { componentInstancesQuery } from "../lib/component_instances";
 import { instanceName, type ProbeRow } from "../lib/component_leaf";
 import { glanceIntervals, type Glance } from "../lib/glance";
-import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
+import { driversQuery } from "../lib/drivers";
 import { nounWords, removeWords, type InstanceGroup } from "../lib/instance_groups";
 import { alarmOnThisHref } from "../lib/rule_form";
 import { calcRuleHref } from "../lib/calc_rules";
@@ -154,24 +155,20 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // system's topic on the tab's stream, as its trends do (never a timer).
   const ofSystem = () => props.owner === "systems";
   // At a glance reads nothing itself: its host reads the glance view.
-  const listTopics = () => (ofSystem() ? [`system:${props.id}`] : []);
-  const propsQ = liveQuery(() =>
-    ofSystem()
-      ? { queryKey: ownerPropertiesKey("system", props.id) as readonly unknown[], queryFn: () => ownerProperties("system", props.id), topics: props.glance ? [] : listTopics(), enabled: !props.glance }
-      : { queryKey: effectivePropertiesKey(props.id) as readonly unknown[], queryFn: () => effectiveProperties(props.id), topics: listTopics(), enabled: !props.glance },
-  );
-  const metricsQ = liveQuery(() =>
-    ofSystem()
-      ? { queryKey: systemMetricsKey(props.id) as readonly unknown[], queryFn: () => systemMetrics(props.id), topics: props.glance ? [] : listTopics(), enabled: !props.glance }
-      : { queryKey: effectiveMetricsKey(props.id) as readonly unknown[], queryFn: () => effectiveMetrics(props.id), topics: listTopics(), enabled: !props.glance },
-  );
-  const instancesQ = useQuery(() => ({ queryKey: componentInstancesKey(props.id), queryFn: () => componentInstances(props.id), enabled: !ofSystem() && !props.glance }));
-  const driversQ = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: !props.glance && props.drivers.length > 0 && can(me.data, "driver", "read"), staleTime: 60_000 }));
+  const own = () => !props.glance;
+  const sysProps = useRead(systemPropertiesLive, () => ofSystem() && own() && ([props.id] as const));
+  const compProps = useRead(effectivePropertiesQuery, () => !ofSystem() && own() && ([props.id] as const));
+  const sysMetrics = useRead(systemMetricsLive, () => ofSystem() && own() && ([props.id] as const));
+  const compMetrics = useRead(effectiveMetricsQuery, () => !ofSystem() && own() && ([props.id] as const));
+  const propsQ = () => (ofSystem() ? sysProps : compProps);
+  const metricsQ = () => (ofSystem() ? sysMetrics : compMetrics);
+  const instancesQ = useRead(componentInstancesQuery, () => !ofSystem() && own() && ([props.id, undefined] as const));
+  const driversQ = useRead(driversQuery, () => own() && props.drivers.length > 0 && can(me.data, "driver", "read") && ([] as const), { staleTime: 60_000 });
   const intervals = createMemo(() => (props.glance ? glanceIntervals(props.glance) : driverIntervals(driversQ.data ?? [], props.drivers)));
   const items = createMemo(() =>
     props.glance
       ? telemetryItems({ properties: props.glance.properties, metrics: props.glance.metrics, instances: props.glance.instances, probes: [], intervals: intervals() })
-      : telemetryItems({ properties: propsQ.data ?? [], metrics: metricsQ.data ?? [], instances: instancesQ.data ?? [], probes: props.probes, intervals: intervals() }),
+      : telemetryItems({ properties: propsQ().data ?? [], metrics: metricsQ().data ?? [], instances: instancesQ.data ?? [], probes: props.probes, intervals: intervals() }),
   );
   const glanceKeys = createMemo(() => (props.glance?.keys ?? []).map((k) => k.key));
   const shown = createMemo(() => filterItems(items(), state.kind(), state.text()));
@@ -188,7 +185,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // row's ⋯ menu then acts on, until the menu closes.
   const [active, setActive] = createSignal<Record<string, TelemetryItem | undefined>>({});
   const setActiveFor = (key: string, x: TelemetryItem | undefined) => setActive((a) => ({ ...a, [key]: x }));
-  const pending = () => !props.glance && (propsQ.isPending || metricsQ.isPending || (!ofSystem() && instancesQ.isPending));
+  const pending = () => !props.glance && (propsQ().isPending || metricsQ().isPending || (!ofSystem() && instancesQ.isPending));
 
   // The trends (#3094): every key the list holds over the page's range, in
   // one views run that follows the component's topic on the tab's stream
@@ -197,16 +194,17 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   const canTrend = () => can(me.data, "view", "read");
   // At a glance trends only the keys it lists.
   const trended = createMemo(() => (props.glance ? items().filter((x) => !x.probe && glanceKeys().includes(x.key)) : items()));
-  const keys = createMemo(() => trendKeys(trended()), undefined, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
-  const trendsQ = liveQuery(() => ({
-    queryKey: telemetryTrendsKey(props.id, keys().metrics, keys().properties, props.range, props.owner),
-    queryFn: () => telemetryTrends(props.id, keys().metrics, keys().properties, props.range, props.owner),
-    topics: props.glanceFollow ? [props.glanceFollow.topic] : [`${ofSystem() ? "system" : "component"}:${props.id}`],
-    enabled: canTrend() && keys().metrics.length + keys().properties.length > 0,
-  }));
+  const keys = createMemo(() => trendKeys(trended()), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  const trendsQ = useRead(
+    telemetryTrendsLive,
+    () =>
+      canTrend() &&
+      keys().metrics.length + keys().properties.length > 0 &&
+      trendsArgs(props.id, keys().metrics, keys().properties, props.range, props.owner, props.glanceFollow?.topic ?? ""),
+  );
   // A value's colour is its place in the catalog's declared values, so it
   // keeps one colour in every row, view and range.
-  const typesQ = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties, enabled: can(me.data, "property", "read"), staleTime: 300_000 }));
+  const typesQ = useRead(propertiesQuery, () => can(me.data, "property", "read") && ([] as const), { staleTime: 300_000 });
   const declared = createMemo(() => declaredValues(typesQ.data ?? []));
   const colorOf = (key: string, value: string, seen: readonly string[]) => valueColorIndex(declared().get(key), value, seen);
   const trendOf = (e: TelemetryEntry): RowTrend | undefined => (e.kind === "key" ? keyTrend(trendsQ.data, e.row) : e.kind === "item" ? itemTrend(trendsQ.data, e.item) : undefined);
@@ -224,7 +222,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
     return resolveAddress(items(), a) ?? (pending() ? prev : undefined);
   });
   const [drawerOpen, setDrawerOpen] = createSignal(true);
-  createEffect(on(() => state.value(), (v) => v && setDrawerOpen(true)));
+  createEffect(() => state.value(), (v) => { if (v) setDrawerOpen(true); });
   // A row's ⋯ is where the focus returns: it takes it before the drawer
   // opens (the dialog restores whatever had it), and again on close when
   // nothing had it (a drawer a link opened).
@@ -240,7 +238,10 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
     setDrawerOpen(false);
     setTimeout(() => {
       state.setValue(undefined);
-      if (a && (!document.activeElement || document.activeElement === document.body)) rowMenu(a)?.focus();
+      // Nothing had it, or it is still in the closing drawer (a busy machine
+      // can run this before the drawer is gone): the row takes it.
+      const at = document.activeElement;
+      if (a && (!at || at === document.body || at.closest("[role=dialog]"))) rowMenu(a)?.focus();
       after?.();
     }, 0);
   };
@@ -524,7 +525,7 @@ function NameCell(p: { entry: () => TelemetryEntry; group: GroupBy; open: (key: 
               type="button"
               data-testid="key-expand"
               class="inline-flex cursor-pointer items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
-              aria-expanded={p.open(r().key)}
+              aria-expanded={p.open(r().key) ? "true" : "false"}
               aria-label={`${p.open(r().key) ? "Collapse" : "Expand"} ${r().label}, ${n()} ${words().many}`}
               onClick={() => p.onToggle(r().key)}
             >
@@ -555,7 +556,7 @@ function ItemName(p: { entry: Extract<TelemetryEntry, { kind: "item" }>; group: 
         </span>
       </Match>
       <Match when={true}>
-        <span class="inline-flex items-center gap-2" classList={{ "pl-14": p.entry.variant === "indent", "pl-5": p.entry.variant !== "indent" }}>
+        <span class={["inline-flex items-center gap-2", { "pl-14": p.entry.variant === "indent", "pl-5": p.entry.variant !== "indent" }]}>
           <KindIcon lane={it().lane} probe={it().probe} />
           <NameLabel label={it().label} unit={it().unit} keyName={it().key} />
           {/* Grouped by kind, nothing else says which instance a row is. */}
@@ -577,9 +578,9 @@ function ChipFace(p: { item: TelemetryItem; now: number; active: boolean }): JSX
   return (
     <>
       <span class="font-data text-faint">{instanceName(p.item.instance)}</span>
-      <span class="font-data tabular-nums" classList={{ "opacity-50": p.item.presence === "missing" }}>{f().text}<Show when={f().unit === "%"}>%</Show></span>
+      <span class={["font-data tabular-nums", { "opacity-50": p.item.presence === "missing" }]}>{f().text}<Show when={f().unit === "%"}>%</Show></span>
       <Show when={chipStale(p.item, p.now)}>
-        <span aria-hidden="true" class="inline-block size-1.5 self-center rounded-full" classList={{ "bg-base-content/30": p.item.presence === "missing", "bg-warning": p.item.presence !== "missing" }} />
+        <span aria-hidden="true" class={["inline-block size-1.5 self-center rounded-full", { "bg-base-content/30": p.item.presence === "missing", "bg-warning": p.item.presence !== "missing" }]} />
       </Show>
     </>
   );
@@ -655,9 +656,8 @@ function ChipStrip(p: { row: KeyRow; now: number; active?: TelemetryItem; onActi
                 type="button"
                 data-testid={`chip-${x.instance}`}
                 data-active={p.active?.id === x.id ? "true" : undefined}
-                class={`${CHIP} cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60`}
-                classList={{ "border-primary/60 bg-base-200 ring-1 ring-primary/40": p.active?.id === x.id, "border-base-300 hover:border-base-content/30": p.active?.id !== x.id }}
-                aria-pressed={p.active?.id === x.id}
+                class={[`${CHIP} cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60`, { "border-primary/60 bg-base-200 ring-1 ring-primary/40": p.active?.id === x.id, "border-base-300 hover:border-base-content/30": p.active?.id !== x.id }]}
+                aria-pressed={p.active?.id === x.id ? "true" : "false"}
                 aria-label={`${p.row.label}, ${instanceLabel(x)}: ${valueWords(x.value, x.unit)}${x.presence === "missing" ? ", missing" : staleness(x, p.now) ? ", stale" : ""}`}
                 onClick={() => p.onActive(x)}
               >
@@ -677,7 +677,7 @@ function ChipStrip(p: { row: KeyRow; now: number; active?: TelemetryItem; onActi
       >
         <For each={p.row.instances}>
           {(x) => (
-            <span data-testid={`chip-face-${x.instance}`} class={CHIP} classList={{ "border-primary/60 bg-base-200 ring-1 ring-primary/40": p.active?.id === x.id, "border-base-300": p.active?.id !== x.id }}>
+            <span data-testid={`chip-face-${x.instance}`} class={[CHIP, { "border-primary/60 bg-base-200 ring-1 ring-primary/40": p.active?.id === x.id, "border-base-300": p.active?.id !== x.id }]}>
               <ChipFace item={x} now={p.now} active={p.active?.id === x.id} />
             </span>
           )}

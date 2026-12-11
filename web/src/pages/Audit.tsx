@@ -1,4 +1,5 @@
-import { For, Show, createSignal, onMount, type JSX } from "solid-js";
+import { For, Show, createSignal, onSettled } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import Page from "../components/Page";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Button from "../components/Button";
@@ -244,7 +245,9 @@ export default function Audit() {
       older ? setLoadingOlder(false) : setLoading(false);
     }
   }
-  onMount(() => load());
+  onSettled(() => {
+    void load();
+  });
   const oldest = () => {
     const r = rows();
     return r.length ? r[r.length - 1].ts : undefined;

@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Route, Router } from "@solidjs/router";
+import { render, screen } from "../testing/render";
 import RecentNotifications from "./RecentNotifications";
-import { recentNotificationsKey, type Notification } from "../lib/action_rules";
+import { type Notification } from "../lib/action_rules";
 import { PILL_NEUTRAL } from "../lib/subscriptions";
+import { serve } from "../testing/server";
 
 // A blade's recent notifications (#1346) say how each delivery stands, in the
 // one status pill the alarm timeline wears too (#1413). A notification an
@@ -19,22 +18,15 @@ const base: Notification = {
   action_rule: "page-ops",
 };
 
-function mount(rows: Notification[]) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...recentNotificationsKey({ target: "ops-chat" })], rows);
-  window.history.pushState({}, "", "/x");
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/x" component={() => <RecentNotifications target="ops-chat" hint="h" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+async function mount(rows: Notification[]) {
+  const server = serve({ "/notifications": { notifications: rows } });
+  render(() => <RecentNotifications target="ops-chat" hint="h" />);
+  await server.settle();
 }
 
 describe("RecentNotifications", () => {
   it("reads a notification a snooze suppressed as snoozed, in the shared neutral pill", async () => {
-    mount([{ ...base, last_error: "the alarm is snoozed until 2026-10-29 14:30 UTC by root" }]);
+    await mount([{ ...base, last_error: "the alarm is snoozed until 2026-10-29 14:30 UTC by root" }]);
     const row = await screen.findByTestId("recent-notification");
     expect(row.getAttribute("data-status")).toBe("suppressed");
     const pill = row.querySelector("[data-testid=notification-status]") as HTMLElement;
@@ -49,7 +41,7 @@ describe("RecentNotifications", () => {
   });
 
   it("says a queued row's last error is being retried, and a failed row's as it stands", async () => {
-    mount([
+    await mount([
       { ...base, id: "00000000-0000-7000-8000-000000000002", status: "queued", last_error: "the receiver answered 503" },
       { ...base, id: "00000000-0000-7000-8000-000000000003", status: "failed", last_error: "the receiver answered 503" },
     ]);

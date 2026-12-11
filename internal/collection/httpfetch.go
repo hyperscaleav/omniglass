@@ -81,14 +81,19 @@ type HTTPFetcher interface {
 }
 
 // NewHTTPFetcher returns the real http fetcher.
-func NewHTTPFetcher() HTTPFetcher { return httpFetcher{} }
+func NewHTTPFetcher(opts ...DialOption) HTTPFetcher { return httpFetcher{guard: guardOf(opts)} }
 
 // NewTalliedHTTPFetcher is the real http fetcher counting each connection and
 // each request (a digest challenge and its answer are two) on the outpost's
 // tally (#1639).
-func NewTalliedHTTPFetcher(tally *RequestTally) HTTPFetcher { return httpFetcher{tally: tally} }
+func NewTalliedHTTPFetcher(tally *RequestTally, opts ...DialOption) HTTPFetcher {
+	return httpFetcher{tally: tally, guard: guardOf(opts)}
+}
 
-type httpFetcher struct{ tally *RequestTally }
+type httpFetcher struct {
+	tally *RequestTally
+	guard *Guard
+}
 
 // fetchTransport is the fetcher's transport: one request per connection, so
 // the outpost's connections reconcile against the component's accepts.
@@ -104,7 +109,8 @@ func (f httpFetcher) Exchange(ctx context.Context, x HTTPExchange) (HTTPAnswer, 
 	if x.BodyCap <= 0 {
 		x.BodyCap = DefaultBodyCap
 	}
-	dialer := &net.Dialer{Timeout: x.Timeout}
+	nd := newDialer(f.guard, x.Timeout, 0)
+	dialer := &nd
 	tr := fetchTransport(dialer, x)
 	// Each attempt is its own call: the dial (on the transport's goroutine)
 	// begins the attempt that is current, and the loop settles it.

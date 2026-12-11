@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { CatalogNameRef } from "./catalog_key";
+import { query } from "@solidjs/router";
 
 // The Properties catalog data layer: thin typed wrappers over the /property-types
 // surface. A property is a canonical, typed, non-numeric signal named by a key
@@ -30,7 +31,7 @@ export type PropertyRow = {
   writer_class?: string;
 };
 
-export const PROPERTIES_KEY = ["properties"] as const;
+export const propertiesQuery = query(listProperties, "properties");
 
 export async function listProperties(): Promise<PropertyRow[]> {
   const { data, error } = await api.GET("/property-types");

@@ -1,9 +1,10 @@
-import { Show, createSignal, createResource } from "solid-js";
-import { useNavigate, useSearchParams } from "@solidjs/router";
+import { Show, createSignal } from "solid-js";
+import { useSearchParams } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import { useGuestLogin, useLogin, useTokenLogin } from "../lib/auth";
 import { resolveNext } from "../lib/next";
 import { ssoErrorMessage } from "../lib/ssoErrors";
-import { api } from "../api/client";
+import { useAuthStatus } from "../lib/authStatus";
 import { BrandMark, Wordmark } from "../components/Brand";
 import Button from "../components/Button";
 
@@ -27,20 +28,17 @@ export default function Login() {
   // Whether an owner exists yet: the bootstrap hint shows only before the first
   // owner is created. Default to true (and undefined while loading) so the hint
   // never flashes for an already-bootstrapped system.
-  const [status] = createResource(async () => {
-    const { data } = await api.GET("/auth/status");
-    return { bootstrapped: data?.bootstrapped ?? true, sso: (data?.sso_providers ?? []) as string[], guest: data?.guest_enabled ?? false };
-  });
-  const bootstrapped = () => status()?.bootstrapped;
+  const status = useAuthStatus();
+  const bootstrapped = () => status.data?.bootstrapped;
   // Single sign-on (#2362): a provider is configured, so the page offers it. The
   // button is a plain navigation: the server's start route sends the browser to
   // the provider, which sends it back to the callback; a refusal lands here
   // again with its code in ?sso_error=, shown as that code's fixed message.
-  const ssoProvider = () => status()?.sso[0];
+  const ssoProvider = () => (status.data?.sso_providers ?? [])[0];
   const ssoError = () => ssoErrorMessage(params.sso_error);
   // Guest sign-in (#3226): on, the page offers one button that starts a
   // read-only session for the platform guest, with no password.
-  const guest = () => status()?.guest === true;
+  const guest = () => status.data?.guest_enabled === true;
   // With guest sign-in on, the account form waits behind a quiet link, so the
   // owner and everyone else can still sign in with their own accounts.
   const [anotherUser, setAnotherUser] = createSignal(false);

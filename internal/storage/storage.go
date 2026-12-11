@@ -885,6 +885,8 @@ type Gateway interface {
 	// reserved platform system if absent and gives every outpost without one its
 	// platform component. Idempotent.
 	EnsurePlatform(ctx context.Context) error
+	// ServerCollectionEnabled reads collection.server_enabled (#3513).
+	ServerCollectionEnabled(ctx context.Context) (bool, error)
 	// EnsureServerComponent is a server's boot step (#1627): the platform
 	// component of the server booting under identity, created the first time
 	// that identity boots.
@@ -958,6 +960,10 @@ type Gateway interface {
 	// ResolveTaskOwners is ResolveTaskOwner for every task of one outpost's
 	// batch in one read (#1582); a task it refuses is absent from the map.
 	ResolveTaskOwners(ctx context.Context, outpostName string, taskIDs []string) (map[string]TaskOwner, error)
+	// GoneTasks reports which of the task ids have no task row at all, so a
+	// batch for a deleted task reads apart from one for a task another outpost
+	// holds. Only the ids ResolveTaskOwners left out need asking about.
+	GoneTasks(ctx context.Context, taskIDs []string) (map[string]bool, error)
 	GetOutpost(ctx context.Context, name string, read scope.Set) (*Outpost, error)
 	ListOutposts(ctx context.Context, read scope.Set) ([]Outpost, error)
 
@@ -1583,6 +1589,12 @@ type PG struct {
 
 	// held is the gateway pool's connection hold time (#3281).
 	held heldTally
+
+	// serverComponent is the platform component of the server this gateway
+	// belongs to, set when it boots (EnsureServerComponent). The server's own
+	// collection (#3513) reports its figures there, since it is no outpost
+	// with a component of its own.
+	serverComponent atomic.Pointer[string]
 
 	pool   *pgxpool.Pool
 	secret secret.Provider

@@ -1,37 +1,32 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { cleanup, fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
+import { revalidate } from "@solidjs/router";
 import ComponentLeaf from "../pages/ComponentLeaf";
 import BladeStack from "./BladeStack";
 import { BladesContext, createBladeController, type BladeController } from "../lib/blades";
 import { fleetRegistry } from "../lib/fleetBlades";
-import { FLEET_VIEW_KEY, type FleetView } from "../lib/fleet";
-import { COMPONENTS_KEY } from "../lib/components";
-import { componentSystemsKey } from "../lib/members";
-import { REACHABILITY_KEY } from "../lib/reachability";
-import { componentAlarmsReadKey } from "../lib/alarms";
-import { effectivePropertiesKey } from "../lib/component_properties";
-import { effectiveMetricsKey } from "../lib/component_metrics";
-import { PRODUCTS_KEY } from "../lib/products";
-import { LOCATIONS_KEY } from "../lib/locations";
-import { LOCATION_TYPES_KEY } from "../lib/location_types";
-import { TAGS_KEY } from "../lib/tags";
-import { PROPERTIES_KEY } from "../lib/properties";
-import { systemSlotsKey, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
+import { type FleetView } from "../lib/fleet";
+import { SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
 import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
-import { ME_KEY, type Me } from "../lib/auth";
-import { componentCommandsKey } from "../lib/commands";
-import { EVENTS_KEY } from "../lib/events";
-import { ENDPOINTS_KEY } from "../lib/endpoints";
-import { DRIVERS_KEY } from "../lib/drivers";
-import { componentGlanceKey } from "../lib/glance";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
-import { seedSeverityLevels } from "../lib/testseverity";
+import { SEEDED_LEVELS } from "../lib/testseverity";
 import { clickDelete } from "./configure.testkit";
 import { answerConfirms, resetAnswers } from "../lib/confirm.testkit";
-import { api } from "../api/client";
-import { componentInstancesKey, type ComponentKeyInstances } from "../lib/component_instances";
+import { type ComponentKeyInstances } from "../lib/component_instances";
+import { serve, reply, type Req, type Table } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
+import { idleWatch } from "../testing/idle_watch";
+import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
+
+// revalidate answers as it always did; the mock only records what it was asked to read again.
+vi.mock("@solidjs/router", async (orig) => {
+  const real = await orig<typeof import("@solidjs/router")>();
+  return { ...real, revalidate: vi.fn(real.revalidate) };
+});
 
 // ComponentDetail (#2423): the component page and the component blade render
 // ONE body, so a blade shows every section, tab and action its page shows.
@@ -52,70 +47,120 @@ const view: FleetView = {
   ],
 } as unknown as FleetView;
 
-const iso = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const iso = (secondsAgo: number) => ago(secondsAgo * 1000);
 
-function seed(actions: string[] = ["update", "delete"]) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  seedSeverityLevels(qc);
-  qc.setQueryData([...ME_KEY], me);
-  qc.setQueryData([...FLEET_VIEW_KEY], view);
-  qc.setQueryData([...COMPONENTS_KEY], [{ id: CID, name: "videobar-1", label: "Video Bar 1", location_id: uuidFor("cd-room"), product: "kestrel-vroom", actions }]);
-  qc.setQueryData([...PRODUCTS_KEY], [{ id: uuidFor("cd-p"), name: "kestrel-vroom", label: "Kestrel VRoom", vendor: "kestrel", driver: "kestrel-http" }]);
-  qc.setQueryData([...LOCATIONS_KEY], []);
-  qc.setQueryData([...LOCATION_TYPES_KEY], []);
-  qc.setQueryData([...TAGS_KEY], []);
-  qc.setQueryData([...systemSlotsKey(SID)], [{ name: "conf-bar", label: "Conferencing Bar", assigned_to: ["videobar-1"] }]);
-  qc.setQueryData([...componentSystemsKey(CID)], [{ component: "videobar-1", system: "boardroom", system_id: SID, primary: true, system_count: 1 }]);
-  qc.setQueryData([...REACHABILITY_KEY(CID)], { component: "videobar-1", endpoints: [] });
-  qc.setQueryData([...componentAlarmsReadKey(CID)], {
-    alarms: [{ id: "al-1", component: "videobar-1", component_id: CID, severity: "high", message: "No route to host", raised_at: iso(9600), active: true, acknowledged: false, raised_by_rule: "icmp-unreachable" }],
-  });
-  qc.setQueryData([...effectivePropertiesKey(CID)], [{ property_type_name: "serial-number", label: "Serial Number", value: "SN-1183", is_set: true, from_contract: true }]);
-  qc.setQueryData([...effectiveMetricsKey(CID)], [{ metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false }]);
-  qc.setQueryData([...componentCommandsKey(CID)], []);
-  qc.setQueryData([...EVENTS_KEY(CID)], { component: "videobar-1", events: [] });
-  qc.setQueryData([...ENDPOINTS_KEY], []);
-  qc.setQueryData([...DRIVERS_KEY], []);
-  qc.setQueryData([...componentInstancesKey(CID)], []);
-  qc.setQueryData([...componentGlanceKey(CID)], { keys: [], properties: [], metrics: [], instances: [] });
-  return qc;
+// What a test changes about the world: the viewer, the component row, the
+// reads under the page. Anything else is a route in `over`.
+type World = {
+  actions?: string[];
+  me?: Me;
+  view?: FleetView;
+  component?: Record<string, unknown>;
+  properties?: unknown[];
+  metrics?: unknown[];
+  instances?: ComponentKeyInstances[];
+  reach?: unknown;
+  propertyTypes?: unknown[];
+  endpoints?: unknown[];
+  glance?: unknown;
+  over?: Table;
+};
+
+const noGlance = { keys: [], properties: [], metrics: [], instances: [] };
+
+function world(w: World = {}): Table {
+  return {
+    "/auth/me": w.me ?? me,
+    "/severity-levels": { severity_levels: SEEDED_LEVELS },
+    "/views/fleet": w.view ?? view,
+    "/components": { components: [{ id: CID, name: "videobar-1", label: "Video Bar 1", location_id: uuidFor("cd-room"), product: "kestrel-vroom", actions: w.actions ?? ["update", "delete"], ...w.component }] },
+    "/products": { products: [{ id: uuidFor("cd-p"), name: "kestrel-vroom", label: "Kestrel VRoom", vendor: "kestrel", driver: "kestrel-http" }] },
+    "/locations": { locations: [] },
+    "/location-types": { location_types: [] },
+    "/tags": { tags: [] },
+    "/systems/{name}/slots": { slots: [{ name: "conf-bar", label: "Conferencing Bar", assigned_to: ["videobar-1"] }] },
+    "/components/{name}/memberships": { memberships: [{ component: "videobar-1", system: "boardroom", system_id: SID, primary: true, system_count: 1 }] },
+    "/components/{name}/reachability": w.reach ?? { component: "videobar-1", endpoints: [] },
+    "/components/{name}/alarms": {
+      alarms: [{ id: "al-1", component: "videobar-1", component_id: CID, severity: "high", message: "No route to host", raised_at: iso(9600), active: true, acknowledged: false, raised_by_rule: "icmp-unreachable" }],
+    },
+    "/components/{name}/properties": { properties: w.properties ?? [{ property_type_name: "serial-number", label: "Serial Number", value: "SN-1183", is_set: true, from_contract: true }] },
+    "/components/{name}/metrics": { metrics: w.metrics ?? [{ metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false }] },
+    "/components/{name}/commands": { commands: [] },
+    "/components/{name}/events": { component: "videobar-1", events: [] },
+    "/components/{name}/health": { health: "healthy", transitions: [] },
+    "/components/{name}/simulation": { component: "videobar-1", surfaces: [] },
+    "/components/{name}/instances": { keys: w.instances ?? [] },
+    "/views/components/{name}/glance": w.glance ?? noGlance,
+    "/endpoints": { endpoints: w.endpoints ?? [] },
+    "/drivers": { drivers: [] },
+    "/outposts": { outposts: [] },
+    "/outposts/{name}": (req: Req) => ({ name: req.params.name, enrolled: true, last_heartbeat_at: iso(5), tags: {} }),
+    "/systems/{name}/health": { health: "healthy", slots: [] },
+    "/systems/{name}/members": { members: [] },
+    "/views/systems/{name}/glance": { ...noGlance, members: [] },
+    "/standards": { standards: [] },
+    "/component-types": { component_types: [] },
+    "/transports": { transports: [] },
+    "/systems": { systems: [] },
+    "/auth/status": { setup_complete: true },
+    "/auth/me/notifications": { notifications: [], unread: 0 },
+    "/views:watch": idleWatch,
+    "POST /views:run": { results: [], cursor: "" },
+    "/property-types": { properties: w.propertyTypes ?? [] },
+    "/metric-types": { metric_types: [] },
+    "/command-types": { command_types: [] },
+    "/event-rules": { event_rules: [] },
+    "/calc-rules": { calc_rules: [] },
+    "/dependency-proposals": { proposals: [] },
+    "/components/{name}:listTags": { tags: [] },
+    "/components/{name}/effective-tags": { tags: [] },
+    "/components/{name}/effective-variables": { variables: [] },
+    "/components/{name}/effective-secrets": { secrets: [] },
+    "/components/{name}/dependencies": { upstream: [], downstream: [] },
+    "/components/{name}/identity-bindings": { bindings: [] },
+    "/components/{name}/unbound-identities": { identities: [] },
+    "/views/components/{name}/event-rules": { event_rules: [], actions: [] },
+    "/views/components/{name}/calc-rules": { calc_rules: [], actions: [] },
+    ...w.over,
+  };
 }
 
-function mountPage(path = `/web/components/${CID}`, qc = seed()) {
+async function mountPage(path = `/web/components/${CID}`, w: World = {}) {
   window.history.pushState({}, "", path);
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/components/:id" component={ComponentLeaf} />
-        <Route path="/explore" component={() => <div data-testid="explore-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
-  return qc;
+  const server = serve(world(w));
+  renderRoutes([
+    { path: "/components/:id", component: () => <SignedIn><ComponentLeaf /></SignedIn> },
+    { path: "/explore", component: () => <div data-testid="explore-page" /> },
+  ], { base: "/web" });
+  await server.settle();
+  return { server };
 }
 
-function mountBlade(path = "/web/explore?tab=configure", qc = seed()) {
+async function mountBlade(path = "/web/explore?tab=configure", w: World = {}) {
   window.history.pushState({}, "", path);
+  const server = serve(world(w));
   let controller!: BladeController;
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route
-          path="/explore"
-          component={() => {
-            controller = createBladeController();
-            controller.push({ kind: "component", id: CID });
-            return (
-              <BladesContext.Provider value={controller}>
-                <BladeStack controller={controller} registry={fleetRegistry} />
-              </BladesContext.Provider>
-            );
-          }}
-        />
-      </Router>
-    </QueryClientProvider>
-  ));
-  return { qc, controller: () => controller };
+  renderRoutes([
+    {
+      path: "/explore",
+      component: () => {
+        controller = createBladeController();
+        controller.push({ kind: "component", id: CID });
+        return (
+          <SignedIn>
+            <BladesContext value={controller}>
+              <BladeStack controller={controller} registry={fleetRegistry} />
+            </BladesContext>
+          </SignedIn>
+        );
+      },
+    },
+  ], { base: "/web" });
+  await server.settle();
+  return { server, controller: () => controller };
 }
 
 // The section ids a host renders for the body, in document order.
@@ -134,6 +179,7 @@ async function sectionsPerTab(root: () => HTMLElement) {
 
 afterEach(() => {
   cleanup();
+  resetAnswers();
   vi.restoreAllMocks();
 });
 
@@ -141,21 +187,16 @@ describe("a location the reader may not read (#3040)", () => {
   // A second system shares the room, so the room is not the component's
   // system's alone and its location card shows.
   const shared = { ...view, systems: [...(view.systems ?? []), { id: uuidFor("cd-s-b"), name: "huddle", label: "Huddle", location: uuidFor("cd-room"), health: "healthy", dots: [] }] } as unknown as FleetView;
-  const unplaced = (extra: Record<string, unknown>) => {
-    const qc = seed();
-    qc.setQueryData([...FLEET_VIEW_KEY], shared);
-    qc.setQueryData([...COMPONENTS_KEY], [{ id: CID, name: "videobar-1", label: "Video Bar 1", product: "kestrel-vroom", actions: [], ...extra }]);
-    return qc;
-  };
+  const unplaced = (extra: Record<string, unknown>): World => ({ view: shared, actions: [], component: { location_id: undefined, ...extra } });
 
   it("a component with no location of its own reads its primary system's", async () => {
-    mountPage(undefined, unplaced({}));
+    await mountPage(undefined, unplaced({}));
     const mark = await screen.findByTestId("location-provenance");
     expect(mark.textContent).toBe("from its system");
   });
 
   it("a location withheld from the reader is still its own: the system's is not put in its place", async () => {
-    mountPage(undefined, unplaced({ location_withheld: true }));
+    await mountPage(undefined, unplaced({ location_withheld: true }));
     await screen.findByTestId("component-detail");
     expect(screen.queryByTestId("location-provenance")).toBeNull();
   });
@@ -163,10 +204,10 @@ describe("a location the reader may not read (#3040)", () => {
 
 describe("one body in two hosts", () => {
   it("the blade renders every section, on every tab, that the page renders", async () => {
-    mountPage();
+    await mountPage();
     const onPage = await sectionsPerTab(() => screen.getByTestId("component-detail"));
     cleanup();
-    mountBlade();
+    await mountBlade();
     const blade = await screen.findByRole("dialog");
     await within(blade).findByTestId("component-detail");
     const inBlade = await sectionsPerTab(() => within(blade).getByTestId("component-detail"));
@@ -183,13 +224,13 @@ describe("one body in two hosts", () => {
   });
 
   it("the fleet blade is the wide variant", async () => {
-    mountBlade();
+    await mountBlade();
     const blade = await screen.findByRole("dialog");
     expect(blade.getAttribute("data-blade-width")).toBe("wide");
   });
 
   it("each Why row carries the rule, the actions and Troubleshoot in both hosts", async () => {
-    mountPage();
+    await mountPage();
     const why = await screen.findByTestId("leaf-alarms");
     expect(within(why).getByText(/by rule/).textContent).toContain("icmp-unreachable");
     expect(within(why).getByRole("button", { name: "Troubleshoot No route to host with omnibot" })).toBeTruthy();
@@ -199,10 +240,7 @@ describe("one body in two hosts", () => {
 
 describe("a failed read in a blade", () => {
   it("says the read failed and offers Retry, never that the component was deleted", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ title: "Bad Gateway", status: 502, detail: "upstream down" }), { status: 502, headers: { "Content-Type": "application/problem+json" } }));
-    const qc = seed();
-    qc.removeQueries({ queryKey: [...COMPONENTS_KEY] });
-    mountBlade("/web/explore", qc);
+    await mountBlade("/web/explore", { over: { "/components": () => reply({ title: "Bad Gateway", status: 502, detail: "upstream down" }, 502) } });
     const blade = await screen.findByRole("dialog");
     expect(await within(blade).findByRole("button", { name: "Retry" })).toBeTruthy();
     expect(within(blade).queryByText(/No component answers/)).toBeNull();
@@ -211,7 +249,7 @@ describe("a failed read in a blade", () => {
 
 describe("the tab is the host's", () => {
   it("switching tabs in a blade leaves the page's address untouched", async () => {
-    mountBlade("/web/explore?node=x");
+    await mountBlade("/web/explore?node=x");
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Telemetry" }));
     expect(within(blade).getByTestId("telemetry-tab")).toBeTruthy();
@@ -222,13 +260,13 @@ describe("the tab is the host's", () => {
   });
 
   it("a page's ?tab= is not the blade's: the blade opens on Overview", async () => {
-    mountBlade("/web/explore?tab=configure");
+    await mountBlade("/web/explore?tab=configure");
     const blade = await screen.findByRole("dialog");
     expect((await within(blade).findByRole("tab", { name: "Overview" })).getAttribute("aria-selected")).toBe("true");
   });
 
   it("on a page, a tab writes ?tab= and an old address still lands", async () => {
-    mountPage(`/web/components/${CID}?tab=events`);
+    await mountPage(`/web/components/${CID}?tab=events`);
     expect((await screen.findByRole("tab", { name: "Timeline" })).getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("tab", { name: "Configure" }));
     await waitFor(() => expect(window.location.search).toBe("?tab=configure"));
@@ -237,14 +275,14 @@ describe("the tab is the host's", () => {
   // #3093: Activity retired into the Timeline, so its addresses land there.
   for (const old of ["activity", "logs"]) {
     it(`an old ?tab=${old} address opens the Timeline`, async () => {
-      mountPage(`/web/components/${CID}?tab=${old}`);
+      await mountPage(`/web/components/${CID}?tab=${old}`);
       expect((await screen.findByRole("tab", { name: "Timeline" })).getAttribute("aria-selected")).toBe("true");
       expect(screen.queryByRole("tab", { name: "Activity" })).toBeNull();
     });
   }
 
   it("has four tabs: Overview, Telemetry, Timeline and Configure", async () => {
-    mountPage();
+    await mountPage();
     await screen.findByTestId("component-detail");
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Telemetry", "Timeline", "Configure"]);
   });
@@ -253,7 +291,7 @@ describe("the tab is the host's", () => {
 describe("one edit model", () => {
   it("edits from the blade's Configure, and the leave guard asks before a tab switch drops drafts", async () => {
     const confirm = answerConfirms(false);
-    mountBlade("/web/explore");
+    await mountBlade("/web/explore");
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
     fireEvent.click(await within(blade).findByRole("button", { name: "Edit" }));
@@ -268,7 +306,7 @@ describe("one edit model", () => {
   it("closing or popping a blade with unsaved drafts asks first, and keeps the blade on No", async () => {
     // No to the Close, no to the Escape, then yes.
     const asked = answerConfirms(false, false, true);
-    const r = mountBlade("/web/explore");
+    const r = await mountBlade("/web/explore");
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
     fireEvent.click(await within(blade).findByRole("button", { name: "Edit" }));
@@ -287,7 +325,7 @@ describe("one edit model", () => {
   // and a ⋯ menu holding Delete, no separate row; editing swaps them for
   // Cancel and Save in the same place.
   it("Configure's Edit and ⋯ menu sit in the tab rail, on the page and in a blade", async () => {
-    mountPage(`/web/components/${CID}?tab=configure`);
+    await mountPage(`/web/components/${CID}?tab=configure`);
     const rail = await screen.findByTestId("tab-rail");
     const edit = await within(rail).findByRole("button", { name: "Edit" });
     expect(within(rail).getByRole("button", { name: "More actions" })).toBeTruthy();
@@ -295,7 +333,7 @@ describe("one edit model", () => {
     const form = await screen.findByTestId("entity-form");
     expect(edit.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     cleanup();
-    mountBlade();
+    await mountBlade();
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
     const brail = await within(blade).findByTestId("tab-rail");
@@ -309,27 +347,23 @@ describe("one edit model", () => {
   // Details, read-only: no Edit, no Delete.
   it("offers a read-only viewer the form as Details, in both hosts, with no Edit and no Delete", async () => {
     const viewer: Me = { user: { id: "u-v", kind: "person" }, person: { username: "v" }, permissions: ["component:read", "system:read", "location:read", "product:read", "tag:read"], grants: [] };
-    const asViewer = () => {
-      const qc = seed(["read"]);
-      qc.setQueryData([...ME_KEY], viewer);
-      return qc;
-    };
-    mountPage(`/web/components/${CID}`, asViewer());
+    const asViewer = (): World => ({ actions: ["read"], me: viewer });
+    await mountPage(`/web/components/${CID}`, asViewer());
     fireEvent.click(await screen.findByRole("tab", { name: "Details" }));
     const form = await screen.findByTestId("entity-form");
     expect(screen.queryByRole("tab", { name: "Configure" })).toBeNull();
-    expect(form.textContent).toContain("Video Bar 1");
+    await waitFor(() => expect(form.textContent).toContain("Video Bar 1"));
     expect(form.textContent).toMatch(/ClassificationProductKestrel VRoom/);
     expect(form.textContent).toContain("Tags");
     const rail = screen.getByTestId("tab-rail");
     expect(within(rail).queryByRole("button", { name: "Edit" })).toBeNull();
     expect(within(rail).queryByRole("button", { name: "More actions" })).toBeNull();
     cleanup();
-    mountBlade("/web/explore", asViewer());
+    await mountBlade("/web/explore", asViewer());
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Details" }));
     const bform = await within(blade).findByTestId("entity-form");
-    expect(bform.textContent).toContain("Video Bar 1");
+    await waitFor(() => expect(bform.textContent).toContain("Video Bar 1"));
     expect(bform.textContent).toMatch(/ClassificationProductKestrel VRoom/);
     expect(within(blade).queryByRole("button", { name: "Edit" })).toBeNull();
     expect(within(blade).queryByRole("button", { name: "More actions" })).toBeNull();
@@ -337,7 +371,7 @@ describe("one edit model", () => {
 
   it("Delete is in the ⋯ menu and still opens the confirmation; editing swaps to Cancel and Save in place", async () => {
     const asked = answerConfirms(false);
-    mountPage(`/web/components/${CID}?tab=configure`);
+    await mountPage(`/web/components/${CID}?tab=configure`);
     const rail = await screen.findByTestId("tab-rail");
     expect(within(rail).queryByRole("button", { name: "Delete" })).toBeNull();
     fireEvent.click(await within(rail).findByRole("button", { name: "More actions" }));
@@ -351,7 +385,7 @@ describe("one edit model", () => {
   });
 
   it("the page's ?edit=1 lands on Configure, already editing", async () => {
-    mountPage(`/web/components/${CID}?edit=1`);
+    await mountPage(`/web/components/${CID}?edit=1`);
     expect(await screen.findByDisplayValue("videobar-1")).toBeTruthy();
   });
 });
@@ -360,9 +394,7 @@ describe("Delete, by the host's way out", () => {
   // Delete sits in the Configure face's rail, so a caller who may delete
   // but not update still gets the tab, read-only, with its Delete (#2463).
   it("a caller with delete but not update still reaches Delete", async () => {
-    const qc = seed(["delete"]);
-    qc.setQueryData([...ME_KEY], { ...me, permissions: ["*:read", "component:delete"] });
-    mountPage(`/web/components/${CID}?tab=configure`, qc);
+    await mountPage(`/web/components/${CID}?tab=configure`, { actions: ["delete"], me: { ...me, permissions: ["*:read", "component:delete"] } });
     const rail = await screen.findByTestId("tab-rail");
     expect(await within(rail).findByRole("button", { name: "More actions" })).toBeTruthy();
     expect(within(rail).queryByRole("button", { name: "Edit" })).toBeNull();
@@ -370,36 +402,38 @@ describe("Delete, by the host's way out", () => {
 
   it("in a blade, refreshes the slots and health reads and closes the stack", async () => {
     answerConfirms(true);
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
-    const r = mountBlade("/web/explore");
-    const spy = vi.spyOn(r.qc, "invalidateQueries");
+    const r = await mountBlade("/web/explore", { over: { "DELETE /components/{name}": () => reply(null, 204) } });
+    vi.mocked(revalidate).mockClear();
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
     await clickDelete(blade);
     await waitFor(() => expect(r.controller().stack()).toEqual([]));
-    const keys = spy.mock.calls.map((c) => (c[0] as { queryKey: readonly unknown[] }).queryKey);
-    expect(keys).toContainEqual([...SYSTEM_SLOTS_PREFIX]);
-    expect(keys).toContainEqual([...SYSTEM_HEALTH_PREFIX]);
+    const keys = vi.mocked(revalidate).mock.calls.flatMap(([k]) => (Array.isArray(k) ? k : k === undefined ? [] : [k]));
+    expect(keys).toContain(SYSTEM_SLOTS_PREFIX);
+    expect(keys).toContain(SYSTEM_HEALTH_PREFIX);
   });
 
+  // This test does not use answerConfirms(true) like its neighbours. The delete
+  // runs inside the confirm dialog (entity_delete.ts), which owns the refusal:
+  // it stays open and shows the 409's reason as its alert. answerConfirms runs
+  // the act and answers false on a throw, so the dialog (and the alert this
+  // test is about) would never render. The test drives the real dialog instead.
   it("a refused delete keeps the blade open and says why", async () => {
-    answerConfirms(true);
     const detail = "component is still referenced by another record, for example a system slot it staffs";
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () => new Response(JSON.stringify({ title: "Conflict", status: 409, detail }), { status: 409, headers: { "Content-Type": "application/problem+json" } }),
-    );
-    const r = mountBlade("/web/explore");
+    const r = await mountBlade("/web/explore", { over: { "DELETE /components/{name}": () => reply({ title: "Conflict", status: 409, detail }, 409) } });
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
     await clickDelete(blade);
-    expect((await within(blade).findByRole("alert")).textContent).toContain("system slot it staffs");
+    const ask = await screen.findByRole("alertdialog");
+    fireEvent.click(within(ask).getByRole("button", { name: "Delete component" }));
+    expect((await within(ask).findByRole("alert")).textContent).toContain("system slot it staffs");
+    expect(r.server.callsTo("DELETE", `/components/${CID}`)).toHaveLength(1);
     expect(r.controller().stack().length).toBe(1);
   });
 
   it("on the page, leaves for Explore", async () => {
     answerConfirms(true);
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
-    mountPage(`/web/components/${CID}?tab=configure`);
+    await mountPage(`/web/components/${CID}?tab=configure`, { over: { "DELETE /components/{name}": () => reply(null, 204) } });
     await clickDelete();
     expect(await screen.findByTestId("explore-page")).toBeTruthy();
   });
@@ -407,7 +441,7 @@ describe("Delete, by the host's way out", () => {
 
 describe("a nested open stacks on the ambient stack", () => {
   it("a system it serves opens over the component's blade", async () => {
-    const r = mountBlade("/web/explore");
+    const r = await mountBlade("/web/explore");
     const blade = await screen.findByRole("dialog");
     const serves = await within(blade).findByTestId("leaf-memberships");
     fireEvent.click(within(serves).getByRole("button", { name: /^Boardroom System/ }));
@@ -425,32 +459,30 @@ describe("a key's instances", () => {
     instances: [
       { instance: "1", value: "on", ts: iso(600), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) },
       { instance: "3", value: "off", ts: iso(900), source: "snmp", sources: ["snmp"], endpoint: false, presence: "missing", last_observed_at: iso(800),
-        missing_since: iso(770), expiry_seconds: 7 * 86400, ends_at: new Date(Date.now() - 800_000 + 7 * 86400_000).toISOString() },
+        missing_since: iso(770), expiry_seconds: 7 * 86400, ends_at: ago(800_000 - 7 * 86400_000) },
     ],
   };
-  const seeded = (permissions: string[]) => {
-    const qc = seed();
-    qc.setQueryData([...ME_KEY], { ...me, permissions });
-    qc.setQueryData([...componentInstancesKey(CID)], [outlets]);
-    qc.setQueryData([...effectivePropertiesKey(CID)], [
+  const seeded = (permissions: string[]): World => ({
+    me: { ...me, permissions },
+    instances: [outlets],
+    properties: [
       { property_type_name: "serial-number", label: "Serial Number", value: "SN-1183", is_set: true, from_contract: true },
       { property_type_name: "outlet-state", label: "Outlet State", value: null, is_set: false, from_contract: false, reconciliation: { is: "off", is_instance: "3", drift: false } },
-    ]);
-    return qc;
-  };
+    ],
+  });
   const menuOf = async (row: HTMLElement) => {
     fireEvent.keyDown(within(row).getByTestId("row-menu"), { key: "Enter" });
     return screen.findByRole("menu");
   };
 
   it("lists the key by its instances on Telemetry, and not among what it is", async () => {
-    mountPage(`/web/components/${CID}`, seeded([">"]));
+    await mountPage(`/web/components/${CID}`, seeded([">"]));
     const identity = await screen.findByTestId("leaf-identity");
     expect(within(identity).queryByText("Outlet State")).toBeNull();
     expect(within(identity).getByText("Serial Number")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Telemetry" }));
     const row = await screen.findByTestId("key-row-outlet-state");
-    expect(within(row).getAllByTestId(/^chip-face-/).map((c) => c.textContent)).toEqual(["1on", "3off"]);
+    expect((await within(row).findAllByTestId(/^chip-face-/)).map((c) => c.textContent)).toEqual(["1on", "3off"]);
     // Listed once: by its instances, never again as the component's own value.
     expect(screen.queryByTestId("item-row-outlet-state")).toBeNull();
   });
@@ -460,23 +492,22 @@ describe("a key's instances", () => {
   // speaks of that list only.
   it("removes a missing row from its own table read, and says so of that list alone", async () => {
     const asked = answerConfirms(true);
-    const del = vi.spyOn(api, "DELETE").mockResolvedValue({ data: undefined, error: undefined } as never);
     try {
-      mountPage(`/web/components/${CID}?tab=telemetry&group=none`, seeded([">"]));
+      const { server } = await mountPage(`/web/components/${CID}?tab=telemetry&group=none`, { ...seeded([">"]), over: { "DELETE /components/{name}/instances/{instance}": () => reply(null, 204) } });
       const menu = await menuOf(await screen.findByTestId("item-row-outlet-state-3"));
       const item = within(menu).getByRole("menuitem", { name: "Remove outlet 3" });
       item.focus();
       fireEvent.keyDown(item, { key: "Enter" });
-      await waitFor(() => expect(del).toHaveBeenCalledWith("/components/{name}/instances/{instance}", { params: { path: { name: CID, instance: "3" }, query: { endpoint: "snmp", poll: "outlets" } } }));
+      await waitFor(() => expect(server.callsTo("DELETE", `/components/${CID}/instances/3`)).toHaveLength(1));
+      expect(new URLSearchParams(server.callsTo("DELETE", `/components/${CID}/instances/3`)[0].query).toString()).toBe("endpoint=snmp&poll=outlets");
       expect(asked).toHaveBeenCalledWith(expect.not.stringMatching(/also names?/));
     } finally {
-      del.mockRestore();
       resetAnswers();
     }
   });
 
   it("offers a viewer the rows and no remove", async () => {
-    mountPage(`/web/components/${CID}?tab=telemetry&group=none`, seeded(["*:read"]));
+    await mountPage(`/web/components/${CID}?tab=telemetry&group=none`, seeded(["*:read"]));
     const row = await screen.findByTestId("item-row-outlet-state-3");
     const menu = await menuOf(row);
     expect(within(menu).queryByRole("menuitem", { name: /^Remove/ })).toBeNull();
@@ -511,8 +542,7 @@ describe("which keys are listed by their instances", () => {
   // #1729: since #1595 a probe's up/down is a property the metric lane never
   // carries; Telemetry lists it beside the timings it explains.
   it("lists each probe's up or down state on Telemetry, observed at its last probe run (#3091)", async () => {
-    const qc = seed();
-    qc.setQueryData([...REACHABILITY_KEY(CID)], {
+    const reach = {
       component: "videobar-1",
       endpoints: [{
         endpoint: "https", transport: "https", outpost: "edge-1", last_seen: iso(4), reachability: { value: "up", ts: iso(4) },
@@ -522,13 +552,13 @@ describe("which keys are listed by their instances", () => {
         ],
         history: [],
       }],
-    });
+    };
     // The labels are the catalog's, whatever it says: not constants of the console.
-    qc.setQueryData([...PROPERTIES_KEY], [
+    const propertyTypes = [
       { name: "icmp-reachable", label: "Ping Answers", data_type: "string", official: true },
       { name: "tcp-open", label: "Port Accepts", data_type: "string", official: true },
-    ]);
-    mountPage(`/web/components/${CID}?tab=telemetry`, qc);
+    ];
+    await mountPage(`/web/components/${CID}?tab=telemetry`, { reach, propertyTypes });
     const icmp = await screen.findByTestId("key-row-probe:https:icmp-reachable");
     expect(icmp.textContent).toContain("Ping Answers");
     expect(within(icmp).getByTestId("value").textContent).toBe("down");
@@ -541,13 +571,11 @@ describe("which keys are listed by their instances", () => {
   });
 
   it("lists a probe key by its endpoints, and the table key and the static key by their instances", async () => {
-    const qc = seed();
-    qc.setQueryData([...componentInstancesKey(CID)], [probe, fans, outlets]);
-    qc.setQueryData([...effectiveMetricsKey(CID)], [
+    const metrics = [
       { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false,
         instance: "http", instance_count: 2, instances: [{ instance: "http", source: "http", value: 6.1, ts: iso(20), endpoint: true, presence: "live" }, { instance: "snmp", source: "snmp", value: 5.9, ts: iso(25), endpoint: true, presence: "live" }] },
-    ]);
-    mountPage(`/web/components/${CID}?tab=telemetry`, qc);
+    ];
+    await mountPage(`/web/components/${CID}?tab=telemetry`, { instances: [probe, fans, outlets], metrics });
     const rtt = await screen.findByTestId("key-row-icmp-rtt-avg");
     expect(within(rtt).getByTestId("instance-tag").textContent).toBe("2 endpoints");
     expect(within(rtt).getAllByTestId(/^chip-face-/).map((c) => c.textContent)).toEqual(["http6.1", "snmp5.9"]);
@@ -568,18 +596,17 @@ describe("which keys are listed by their instances", () => {
         { instance: "ge2", value: 58.08, ts: iso(20), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) },
       ],
     };
-    const qc = seed();
-    qc.setQueryData([...componentInstancesKey(CID)], [power]);
-    qc.setQueryData([...effectiveMetricsKey(CID)], [
+    const metrics = [
       { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false, instance: "" },
       { metric_type_name: "poe-power", label: "PoE Power", data_type: "float", value: 64.28, is_sampled: true, from_contract: true, required: false, instance: "" },
       { metric_type_name: "port-poe-power", label: "Port PoE Power", data_type: "float", value: 58.08, is_sampled: true, from_contract: true, required: false, instance: "ge2", instance_count: 2 },
-    ]);
-    mountPage(`/web/components/${CID}`, qc);
+    ];
+    const withPower = { instances: [power], metrics };
+    await mountPage(`/web/components/${CID}`, withPower);
     await screen.findByTestId("leaf-identity");
     expect(screen.queryByTestId("metrics-grid")).toBeNull();
     cleanup();
-    mountPage(`/web/components/${CID}?tab=timeline`, qc);
+    await mountPage(`/web/components/${CID}?tab=timeline`, withPower);
     const timeline = await screen.findByTestId("timeline-tab");
     // The Timeline is the overlay alone (#3096): no metrics grid below it.
     expect(within(timeline).queryByTestId("metrics-grid")).toBeNull();
@@ -594,9 +621,7 @@ describe("which keys are listed by their instances", () => {
     const at = (instance: string, value: unknown) => ({ instance, value, ts: iso(20), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live" as const, last_observed_at: iso(20) });
     const state: ComponentKeyInstances = { key: "link-state", lane: "property", label: "Link State", data_type: "string", table: true, static: false, tables, polls: ports, instances: [at("ge1", "up"), at("ge2", "down")] };
     const power: ComponentKeyInstances = { key: "port-poe-power", lane: "metric", label: "Port PoE Power", data_type: "float", unit: "W", table: true, static: false, tables, polls: ports, instances: [at("ge1", 6.2), at("ge2", 0)] };
-    const qc = seed();
-    qc.setQueryData([...componentInstancesKey(CID)], [state, power]);
-    mountPage(`/web/components/${CID}?tab=telemetry&group=instance`, qc);
+    await mountPage(`/web/components/${CID}?tab=telemetry&group=instance`, { instances: [state, power] });
     await screen.findByTestId("group-head-noun:port");
     expect(screen.getAllByTestId(/^group-head-noun:port/).map((h) => h.textContent)).toEqual(["Ports · 2", "Port ge1", "Port ge2"]);
     expect(within(screen.getByTestId("item-row-port-poe-power-ge1")).getByTestId("value").textContent).toBe("6.2W");
@@ -613,37 +638,26 @@ describe("the identity card's Driver row", () => {
   };
 
   it("shows the driver the endpoint runs, not the product's", async () => {
-    const qc = seed();
-    qc.setQueryData([...ENDPOINTS_KEY], [attached("kestrel-web")]);
-    mountPage(`/web/components/${CID}`, qc);
+    await mountPage(`/web/components/${CID}`, { endpoints: [attached("kestrel-web")] });
     await waitFor(async () => expect((await driverRow()).textContent).toContain("kestrel-web"));
     expect((await driverRow()).textContent).not.toContain("kestrel-http");
   });
 
   it("ignores another component's endpoint", async () => {
-    const qc = seed();
-    qc.setQueryData([...ENDPOINTS_KEY], [attached("other-driver", uuidFor("cd-other"))]);
-    mountPage(`/web/components/${CID}`, qc);
+    await mountPage(`/web/components/${CID}`, { endpoints: [attached("other-driver", uuidFor("cd-other"))] });
     expect((await driverRow()).textContent).not.toContain("other-driver");
   });
 
   it("does not claim none is attached when the endpoints list was refused", async () => {
-    const qc = seed();
-    qc.removeQueries({ queryKey: [...ENDPOINTS_KEY] });
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = (input as Request).url;
-      if (url.endsWith("/endpoints")) return new Response(JSON.stringify({ title: "Forbidden", status: 403 }), { status: 403, headers: { "Content-Type": "application/json" } });
-      return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
-    });
-    mountPage(`/web/components/${CID}`, qc);
+    const { server } = await mountPage(`/web/components/${CID}`, { over: { "/endpoints": () => reply({ title: "Forbidden", status: 403 }, 403) } });
     const row = await driverRow();
-    await waitFor(() => expect(qc.getQueryState([...ENDPOINTS_KEY])?.status).toBe("error"));
+    expect(server.callsTo("GET", "/endpoints")).not.toHaveLength(0);
     expect(row.textContent).toContain("kestrel-http");
     expect(row.textContent).not.toContain("none attached");
   });
 
   it("offers the product's driver as a suggestion when none is attached", async () => {
-    mountPage();
+    await mountPage();
     const row = await driverRow();
     expect(row.textContent).toContain("kestrel-http");
     expect(row.textContent).toContain("suggested");
@@ -652,20 +666,22 @@ describe("the identity card's Driver row", () => {
 
 describe("value origins (#2864)", () => {
   it("names in each row's Source where its value came from", async () => {
-    const qc = seed();
-    qc.setQueryData([...effectiveMetricsKey(CID)], [
+    const metrics = [
       { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false,
         instance: "", value_origin: { kind: "polled", label: "ping-driver, poll rtt", summary: "Read by ping-driver's rtt poll over http.", driver: "ping-driver", polls: ["rtt"], endpoint: "http" } },
       { metric_type_name: "uptime", label: "Uptime", data_type: "float", value: 120, is_sampled: true, from_contract: false, required: false, instance: "",
         value_origin: { kind: "calculated", label: "calc rule up", summary: "Calculated by calc rule up.", rule: "up", rule_id: "r-up" } },
-    ]);
-    mountPage(`/web/components/${CID}?tab=telemetry`, qc);
+    ];
+    await mountPage(`/web/components/${CID}?tab=telemetry`, { metrics });
     const source = async (testid: string) => {
       fireEvent.keyDown(within(await screen.findByTestId(testid)).getByTestId("row-menu"), { key: "Enter" });
       const item = await screen.findByRole("menuitem", { name: /Source/ });
       item.focus();
       fireEvent.keyDown(item, { key: "Enter" });
       const text = (await screen.findByTestId("menu-source-detail")).textContent;
+      // A browser sends the key's release to the focused element, which the
+      // swap has moved; Kobalte 2 ignores Escape while it thinks Enter is held.
+      fireEvent.keyUp(document.activeElement ?? document.body, { key: "Enter" });
       fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
       return text;
@@ -677,34 +693,22 @@ describe("value origins (#2864)", () => {
 
 // #2750: the Timeline offers the time picker, and its event and log lanes read the range.
 describe("the Timeline follows the page's range (#2750, #3096)", () => {
-  const stubReads = () => {
-    const reads: { primitive: string; from: string }[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const req = input instanceof Request ? input : new Request(String(input));
-        const url = new URL(req.url);
-        if (url.pathname.endsWith("/views:run")) {
-          const b = (await req.clone().json()).bindings[0];
-          reads.push({ primitive: b.primitive, from: b.from });
-          return new Response(JSON.stringify({ cursor: "b", now: new Date().toISOString(), results: [{ covered_from: b.from, cursor: "b", entities: [], from: b.from, to: b.to, events: [], logs: [] }] }), { status: 200, headers: { "content-type": "application/json" } });
-        }
-        return new Response(JSON.stringify(url.pathname.endsWith("/alarms") ? { alarms: [] } : []), { status: 200, headers: { "content-type": "application/json" } });
-      }),
-    );
-    return reads;
+  const reads: { primitive: string; from: string }[] = [];
+  const views = (req: Req) => {
+    const b = (req.body as { bindings: { primitive: string; from: string; to: string }[] }).bindings[0];
+    reads.push({ primitive: b.primitive, from: b.from });
+    return { cursor: "b", now: ago(0), results: [{ covered_from: b.from, cursor: "b", entities: [], from: b.from, to: b.to, events: [], logs: [] }] };
   };
-  afterEach(() => vi.unstubAllGlobals());
 
   it("offers the picker, and its Events and Logs lanes read the picked range", async () => {
-    const reads = stubReads();
-    mountPage(`/web/components/${CID}?tab=activity&range=1h`, seed());
+    reads.length = 0;
+    await mountPage(`/web/components/${CID}?tab=activity&range=1h`, { over: { "POST /views:run": views } });
     expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 1 hour");
     expect((await screen.findByTestId("timeline-overlay")).isConnected).toBe(true);
     for (const primitive of ["event", "log"]) {
       await waitFor(() => expect(reads.some((r) => r.primitive === primitive)).toBe(true));
       const since = Date.parse(reads.find((r) => r.primitive === primitive)!.from);
-      expect(Math.abs(Date.now() - 3600_000 - since)).toBeLessThan(120_000);
+      expect(since).toBe(FROZEN_NOW - 3600_000);
     }
   });
 });
@@ -716,24 +720,20 @@ describe("the Timeline follows the page's range (#2750, #3096)", () => {
 describe("the component's glance", () => {
   const serial = { property_type_name: "serial-number", label: "Serial Number", value: "SN-1183", is_set: true, from_contract: true };
   const rtt = { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false };
-  const glancing = (keys: { key: string; lane: "property" | "metric" }[], perms: string[] = [">"]) => {
-    const qc = seed();
-    qc.setQueryData([...ME_KEY], { ...me, permissions: perms });
-    qc.setQueryData([...componentGlanceKey(CID)], {
-      keys: keys.map((k) => ({ ...k, every_seconds: 30 })),
-      properties: keys.some((k) => k.key === "serial-number") ? [serial] : [],
-      metrics: keys.some((k) => k.key === "icmp-rtt-avg") ? [rtt] : [],
-      instances: [],
-    });
-    return qc;
-  };
+  const glanceOf = (keys: { key: string; lane: "property" | "metric" }[]) => ({
+    keys: keys.map((k) => ({ ...k, every_seconds: 30 })),
+    properties: keys.some((k) => k.key === "serial-number") ? [serial] : [],
+    metrics: keys.some((k) => k.key === "icmp-rtt-avg") ? [rtt] : [],
+    instances: [],
+  });
+  const glancing = (keys: { key: string; lane: "property" | "metric" }[], perms: string[] = [">"]): World => ({ me: { ...me, permissions: perms }, glance: glanceOf(keys) });
   const both = [
     { key: "icmp-rtt-avg", lane: "metric" as const },
     { key: "serial-number", lane: "property" as const },
   ];
 
   it("lists the starred values below Why, in the glance's order", async () => {
-    mountPage(`/web/components/${CID}`, glancing(both));
+    await mountPage(`/web/components/${CID}`, glancing(both));
     const glance = await screen.findByTestId("at-a-glance");
     const rows = [...glance.querySelectorAll("[data-testid^=key-row-]")].map((r) => r.getAttribute("data-testid"));
     expect(rows).toEqual(["key-row-icmp-rtt-avg", "key-row-serial-number"]);
@@ -744,24 +744,25 @@ describe("the component's glance", () => {
   });
 
   it("renders the same section in a blade", async () => {
-    mountBlade("/web/explore", glancing(both));
+    await mountBlade("/web/explore", glancing(both));
     const glance = await screen.findByTestId("at-a-glance");
     expect(glance.querySelectorAll("[data-testid^=key-row-]")).toHaveLength(2);
   });
 
   it("follows the glance as it changes, with no component row written", async () => {
-    const qc = glancing(both);
-    mountPage(`/web/components/${CID}`, qc);
+    const { server } = await mountPage(`/web/components/${CID}`, glancing(both));
     await screen.findByTestId("at-a-glance");
-    qc.setQueryData([...componentGlanceKey(CID)], { keys: [{ key: "serial-number", lane: "property", every_seconds: 0 }], properties: [serial], metrics: [], instances: [] });
+    server.set("/views/components/{name}/glance", { keys: [{ key: "serial-number", lane: "property", every_seconds: 0 }], properties: [serial], metrics: [], instances: [] });
+    revalidate();
+    await server.settle();
     await waitFor(() => expect([...screen.getByTestId("at-a-glance").querySelectorAll("[data-testid^=key-row-]")].map((r) => r.getAttribute("data-testid"))).toEqual(["key-row-serial-number"]));
   });
 
   it("shows the glance to a reader without driver:read, and has no section when nothing is starred", async () => {
-    mountPage(`/web/components/${CID}`, glancing(both, ["component:read", "property:read", "metric:read"]));
+    await mountPage(`/web/components/${CID}`, glancing(both, ["component:read", "property:read", "metric:read"]));
     expect((await screen.findByTestId("at-a-glance")).querySelectorAll("[data-testid^=key-row-]")).toHaveLength(2);
     cleanup();
-    mountPage(`/web/components/${CID}`, glancing([]));
+    await mountPage(`/web/components/${CID}`, glancing([]));
     await screen.findByTestId("leaf-identity");
     expect(screen.queryByTestId("at-a-glance")).toBeNull();
   });
@@ -769,25 +770,18 @@ describe("the component's glance", () => {
   // A reader who may not issue commands: the Issue button reads the catalog
   // for one who may (#2466), and that is not the glance's.
   it("reads the glance view, never the driver catalog, for the section", async () => {
-    const qc = glancing(both, ["component:read", "property:read", "metric:read", "view:read"]);
-    qc.removeQueries({ queryKey: [...DRIVERS_KEY] });
-    const reads: string[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      reads.push(String(input instanceof Request ? input.url : input));
-      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
-    });
-    mountPage(`/web/components/${CID}`, qc);
+    const { server } = await mountPage(`/web/components/${CID}`, glancing(both, ["component:read", "property:read", "metric:read", "view:read"]));
     await screen.findByTestId("at-a-glance");
     await new Promise((r) => setTimeout(r, 50));
-    expect(reads.filter((u) => /\/drivers(\?|$)/.test(u))).toEqual([]);
+    expect(server.callsTo("GET", "/drivers")).toEqual([]);
   });
 
   it("opens the Timeline's Metrics lane on the starred metric it holds", async () => {
-    mountPage(`/web/components/${CID}?tab=timeline`, glancing(both));
+    await mountPage(`/web/components/${CID}?tab=timeline`, glancing(both));
     const lane = await screen.findByTestId("timeline-lane-metrics");
     await waitFor(() => expect(lane.textContent).toContain("1"));
     cleanup();
-    mountPage(`/web/components/${CID}?tab=timeline`, glancing([]));
+    await mountPage(`/web/components/${CID}?tab=timeline`, glancing([]));
     expect((await screen.findByTestId("timeline-lane-metrics")).textContent).toContain("0");
   });
 });

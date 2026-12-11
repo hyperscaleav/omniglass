@@ -1,4 +1,4 @@
-import { render } from "@solidjs/testing-library";
+import { render } from "./testing/render";
 import { describe, it, expect, type TestContext } from "vitest";
 import Tooltip from "./components/ui/Tooltip";
 import { tipOf } from "./test-tip";

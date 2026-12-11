@@ -1,4 +1,5 @@
-import { For, Show, createEffect, createMemo, createSignal, createUniqueId, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { OP, opsFor, tokenToChip, chipGlyph, valueless, type FilterKey, type Chip, type OpKey } from "../lib/predicate";
 import { Search, X } from "./icons";
 import Button from "./Button";
@@ -55,13 +56,17 @@ export default function FilterBar<T>(props: {
 
   // The draft follows the text: bare words only, since "key:" is still being
   // staged into a chip and a half-typed key would match nothing.
-  createEffect(() => {
-    if (!props.onDraft) return;
-    const t = text();
-    props.onDraft(t.trim() && !t.includes(":") ? tokenToChip(t, props.keys, fallbackKey()) : null);
-  });
-
   const fallbackKey = () => (props.keys.find((k) => k.hint === "substring") ?? props.keys[0])?.key ?? "";
+  createEffect(
+    () => {
+      if (!props.onDraft) return undefined;
+      const t = text();
+      return t.trim() && !t.includes(":") ? tokenToChip(t, props.keys, fallbackKey()) : null;
+    },
+    (chip) => {
+      if (chip !== undefined) props.onDraft?.(chip);
+    },
+  );
   const keyOf = (k: string) => props.keys.find((s) => s.key === k);
 
   const suggestions = createMemo<Suggestion[]>(() => {
@@ -238,7 +243,7 @@ export default function FilterBar<T>(props: {
             placeholder={props.chips.length ? "" : (props.placeholder ?? "filter: key, operator, value")}
             role="combobox"
             aria-label={props.placeholder ?? "filter: key, operator, value"}
-            aria-expanded={open()}
+            aria-expanded={open() ? "true" : "false"}
             aria-controls={listId}
             aria-haspopup="listbox"
             aria-autocomplete="list"
@@ -260,16 +265,15 @@ export default function FilterBar<T>(props: {
                     <button
                       id={`${listId}-opt-${i()}`}
                       role="option"
-                      aria-selected={sel() === i()}
-                      class="flex w-full items-center justify-between gap-3 rounded-field px-2 py-1.5 text-left text-sm"
-                      classList={{ "bg-primary/15": sel() === i() }}
+                      aria-selected={sel() === i() ? "true" : "false"}
+                      class={["flex w-full items-center justify-between gap-3 rounded-field px-2 py-1.5 text-left text-sm", { "bg-primary/15": sel() === i() }]}
                       onMouseDown={(e) => {
                         e.preventDefault();
                         accept(i());
                       }}
                       onMouseEnter={() => setSel(i())}
                     >
-                      <span class="inline-flex items-center gap-2" classList={{ "font-semibold": s.kind === "key" }}>
+                      <span class={["inline-flex items-center gap-2", { "font-semibold": s.kind === "key" }]}>
                         <Show when={s.kind === "op"}>
                           <span class="w-4 text-center font-data text-primary">{(s as { glyph: string }).glyph}</span>
                         </Show>
@@ -304,7 +308,7 @@ export default function FilterBar<T>(props: {
           {/* Never wider than the row: a trailing rail that can wrap (a row of
               view controls) wraps inside the bar instead of running past the
               card's clipped edge on a narrow window. */}
-          <div class="flex max-w-full flex-none items-center gap-1.5" classList={{ "ml-auto": !(props.count && props.chips.length > 0) }}>{props.trailing}</div>
+          <div class={["flex max-w-full flex-none items-center gap-1.5", { "ml-auto": !(props.count && props.chips.length > 0) }]}>{props.trailing}</div>
         </Show>
       </div>
     </div>

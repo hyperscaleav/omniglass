@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "../testing/render";
 import ExpressionField from "./ExpressionField";
 import FieldRow from "./FieldRow";
 import { warmExpressionEditor } from "./ExpressionField.testing";

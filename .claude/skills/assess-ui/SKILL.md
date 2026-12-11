@@ -139,8 +139,8 @@ architect reviews in the PR.
 ## Interaction proof (pixels are not behavior)
 
 - `make test-web` green: typecheck first (vitest never typechecks), then the component
-  tests. New logic gets tests in the house shape (`@solidjs/testing-library`, the query
-  cache seeded directly; `web/src/pages/Locations.test.tsx` is the worked example).
+  tests. New logic gets tests in the house shape (`web/src/testing/render.tsx`, the reads
+  answered by the fake server in `web/src/testing/server.ts`; `web/src/pages/Locations.test.tsx` is the worked example).
 - A new route registers in `web/src/lib/routemanifest.ts`, which buys it the e2e smoke
   (`routes.spec.ts` walks the manifest and fails on any `pageerror` or `console.error`).
   A new operator flow extends `console.spec.ts`. Routes or flows changed means

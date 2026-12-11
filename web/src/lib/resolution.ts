@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { ResolvedSecretBody, ResolvedTagBody, ResolvedVariableBody } from "../api/api.gen";
+import { query } from "@solidjs/router";
 
 // The effective-values data layer: a component's tags as the cascade resolves
 // them, with the provenance the flat pill list throws away.
@@ -14,9 +15,6 @@ import type { ResolvedSecretBody, ResolvedTagBody, ResolvedVariableBody } from "
 // caller with no system in hand gets.
 
 export type ResolvedTag = ResolvedTagBody;
-
-export const effectiveTagsKey = (name: string, forSystem: string) =>
-  ["effective-tags", name, forSystem] as const;
 
 export async function effectiveTags(name: string, forSystem: string): Promise<ResolvedTag[]> {
   const { data, error } = await api.GET("/components/{name}/effective-tags", {
@@ -81,8 +79,9 @@ export interface ResolvedValue {
   winner: boolean;
 }
 
-export const effectiveVariablesKey = (name: string) => ["effective-variables", name] as const;
-export const effectiveSecretsKey = (name: string) => ["effective-secrets", name] as const;
+export const effectiveTagsQuery = query(effectiveTags, "effective-tags");
+export const effectiveVariablesQuery = query(effectiveVariables, "effective-variables");
+export const effectiveSecretsQuery = query(effectiveSecrets, "effective-secrets");
 
 export async function effectiveVariables(name: string): Promise<ResolvedVariable[]> {
   const { data, error } = await api.GET("/components/{name}/effective-variables", {

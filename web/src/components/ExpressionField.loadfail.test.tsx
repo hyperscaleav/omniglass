@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "../testing/render";
 import ExpressionField from "./ExpressionField";
 
 // The editor is a chunk of its own (#1000). A tab still holding an old

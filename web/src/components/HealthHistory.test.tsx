@@ -1,16 +1,18 @@
 import { describe, it, expect } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "../testing/render";
 import HealthHistory from "./HealthHistory";
 import type { HealthTransition } from "../lib/health";
 import { fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
+import { ago, freezeClock } from "../testing/clock";
 
 // The history strip is the surface that answers "when did this change", so the
 // one thing it must never do is render a state it knows as a state it does not.
 // Both of its lookups (the segment tone and the row pill) fall back to the
 // no-data styling for an unrecognized health, which makes every health the
 // maps forget indistinguishable from never having been measured.
-const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
 
 const at = (ts: string, health: string): HealthTransition =>
   ({ ts, health: health }) as HealthTransition;

@@ -26,6 +26,7 @@ import {
   withLane,
 } from "./event_rules";
 import { uuidFor } from "./testids";
+import { ago, freezeClock } from "../testing/clock";
 
 const reach: EventRule = {
   id: uuidFor("rule-reachability-lost"), name: "reachability-lost", label: "Reachability lost",
@@ -77,10 +78,11 @@ describe("reading a rule in words", () => {
 });
 
 describe("when a rule last evaluated a sample", () => {
+  freezeClock();
   it("says a rule that has evaluated nothing so, and otherwise how long ago, with the bound", () => {
     expect(judgedWords(undefined)).toBe("Has not evaluated a sample yet");
-    const ago = new Date(Date.now() - 12_000).toISOString();
-    expect(judgedWords(ago)).toBe("Last evaluated a sample 12s ago (to within 5s)");
+    const at = ago(12_000);
+    expect(judgedWords(at)).toBe("Last evaluated a sample 12s ago (to within 5s)");
   });
 });
 

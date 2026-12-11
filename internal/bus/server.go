@@ -92,14 +92,18 @@ type Server struct {
 		sync.Mutex
 		evaluated, marked int64
 	}
-	wake            *wakeHub
-	ns              *server.Server
-	nc              *nats.Conn
-	store           Store
-	subs            []*nats.Subscription
-	push            *delivery.Publisher // the push lane's ledger, one boot per server process (#1696)
-	streamEpoch     string              // OG_TELEMETRY's creation time, keying a batch with no id (batchID)
-	internalToken   string
+	wake          *wakeHub
+	ns            *server.Server
+	nc            *nats.Conn
+	store         Store
+	subs          []*nats.Subscription
+	push          *delivery.Publisher // the push lane's ledger, one boot per server process (#1696)
+	streamEpoch   string              // OG_TELEMETRY's creation time, keying a batch with no id (batchID)
+	internalToken string
+	// serverSecret is the password the server's own collection engine logs in
+	// with (#3513), made at boot and held only here: nothing stores it and
+	// nothing logs it.
+	serverSecret    string
 	sims            *simhub.Registry          // the simulators beside this server's outposts
 	stopSweep       chan struct{}             // ends the settlement sweep
 	stopReconcile   context.CancelFunc        // ends the rule reconcile loop
@@ -155,7 +159,11 @@ func New(cfg Config, store Store) (*Server, error) {
 	if _, err := rand.Read(tok); err != nil {
 		return nil, fmt.Errorf("bus: internal token: %w", err)
 	}
-	s := &Server{release: cfg.Release, store: store, internalToken: hex.EncodeToString(tok), sims: simhub.New(), orphans: newOrphanTally(orphanWindow),
+	sec := make([]byte, 32)
+	if _, err := rand.Read(sec); err != nil {
+		return nil, fmt.Errorf("bus: server collection secret: %w", err)
+	}
+	s := &Server{release: cfg.Release, store: store, internalToken: hex.EncodeToString(tok), serverSecret: hex.EncodeToString(sec), sims: simhub.New(), orphans: newOrphanTally(orphanWindow),
 		worklistWorkers: worklistWorkers(cfg.WorklistWorkers, cfg.DBPoolSize), metrics: pipelineMetrics{cfg.Metrics},
 		platformComponentID: cfg.PlatformComponentID, extraJobs: cfg.ClockJobs, sweepClock: newSweepClock(time.Now()), push: delivery.NewPublisher(collection.NewBatchID(), time.Now, pushTurnWait)}
 	s.evals, s.polls = platformmetric.NewEvalLedger(platformmetric.DefaultCostTop), platformmetric.NewCosts(platformmetric.DefaultCostTop)
@@ -215,7 +223,7 @@ func New(cfg Config, store Store) (*Server, error) {
 		StoreDir:                   storeDir,
 		NoLog:                      true,
 		NoSigs:                     true,
-		CustomClientAuthentication: &outpostAuth{store: store, internalToken: s.internalToken},
+		CustomClientAuthentication: &outpostAuth{store: store, internalToken: s.internalToken, serverSecret: s.serverSecret},
 	}
 	if cfg.Cluster.Clustered() {
 		cluster, routes, err := cfg.Cluster.options()
@@ -460,6 +468,15 @@ func (s *Server) ClientURL() string { return s.ns.ClientURL() }
 // Addr is the address the bus bound: the port the kernel handed it when it
 // was asked for port 0.
 func (s *Server) Addr() net.Addr { return s.ns.Addr() }
+
+// ServerCollectionLogin is the login the server's own collection engine uses
+// on this bus (#3513): the server token as the user name and a secret made at
+// boot as the password. It is no outpost: nothing in the database holds it,
+// and the subjects it may use are the ones an outpost named by the server
+// token gets, which are the engine's own.
+func (s *Server) ServerCollectionLogin() (name, password string) {
+	return storage.ServerToken, s.serverSecret
+}
 
 // LocalURL is the URL a client on this host dials to reach the bus, the
 // default the outpost-claim exchange advertises when no URL is configured.

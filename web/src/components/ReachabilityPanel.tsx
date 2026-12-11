@@ -1,6 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
-import { useQuery } from "@tanstack/solid-query";
-import { A } from "@solidjs/router";
+
 import { ChevronRight, Plus, Sliders } from "./icons";
 import Button from "./Button";
 import SessionPill from "./SessionPill";
@@ -12,9 +11,11 @@ import { AvailabilityStrip, PILL } from "./EndpointGate";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { endpointNotice, portClosedDatagram, silentDatagram, NO_ANSWER_CAUSES, PORT_CLOSED_WHAT } from "../lib/session";
 import { entityLabel } from "../lib/entities";
-import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
-import { REACHABILITY_KEY, getReachability, endpointWord, pendingNotice, type ReachEndpoint } from "../lib/reachability";
+import { endpointsQuery } from "../lib/endpoints";
+import { useRead } from "../lib/read";
+import { reachabilityQuery, endpointWord, pendingNotice, type ReachEndpoint } from "../lib/reachability";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // The Endpoints panel on the component detail: an endpoint belongs to its
 // component, so it surfaces here (not a top-level tab). One row per endpoint (an
@@ -59,7 +60,7 @@ function EndpointRow(p: { iface: ReachEndpoint; component: string; manageId?: st
           type="button"
           class="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left"
           onClick={() => setOpen((v) => !v)}
-          aria-expanded={open()}
+          aria-expanded={open() ? "true" : "false"}
         >
           <span class={`shrink-0 text-faint transition-transform ${open() ? "rotate-90" : ""}`}><ChevronRight size={14} /></span>
           <div class="flex w-52 shrink-0 flex-col gap-0.5">
@@ -127,7 +128,7 @@ function EndpointRow(p: { iface: ReachEndpoint; component: string; manageId?: st
         {(n) => (
           <div data-testid="endpoint-pending-notice" class="px-3 pb-2.5 text-[12px] text-muted">
             {n().text}{" "}
-            <A href={n().href} class="link link-primary whitespace-nowrap font-medium">{n().linkLabel}</A>
+            <a href={withBase(n().href)} class="link link-primary whitespace-nowrap font-medium">{n().linkLabel}</a>
           </div>
         )}
       </Show>
@@ -154,14 +155,14 @@ export default function ReachabilityPanel(p: {
   // endpoint's detail blade by id (the caller gates on endpoint:read).
   onOpenEndpoint?: (id: string) => void;
 }) {
-  const q = useQuery(() => ({ queryKey: REACHABILITY_KEY(p.name), queryFn: () => getReachability(p.name) }));
+  const q = useRead(reachabilityQuery, () => [p.name] as const);
   const ifaces = createMemo(() => q.data?.endpoints ?? []);
   // Rows are kept by endpoint id, never by the objects a read hands back: the
   // component's view polls this read and every poll returns fresh objects,
   // which would rebuild each row, closing an expanded one and dropping a retry
   // that waits on its session (#1059).
   const keyOf = (it: ReachEndpoint, i: number) => it.id ?? `${it.endpoint}#${i}`;
-  const keys = createMemo(() => ifaces().map(keyOf), undefined, {
+  const keys = createMemo(() => ifaces().map(keyOf), {
     equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
   });
   const byKey = createMemo(() => new Map(ifaces().map((it, i) => [keyOf(it, i), it])));
@@ -170,7 +171,7 @@ export default function ReachabilityPanel(p: {
   // open its detail blade. Matched by component_id, not the component name
   // (#627): p.name is now the component's own uuid, and two components can
   // legally share a name, so a name match could pull in a sibling's rows.
-  const endpoints = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: () => listEndpoints(), enabled: !!p.onOpenEndpoint }));
+  const endpoints = useRead(endpointsQuery, () => !!p.onOpenEndpoint && ([] as const));
   const idByName = createMemo(() => {
     const m = new Map<string, string>();
     for (const it of endpoints.data ?? []) if (it.component_id === p.name) m.set(it.name, it.id);

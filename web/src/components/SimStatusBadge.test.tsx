@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render } from "@solidjs/testing-library";
+import { render } from "../testing/render";
 import SimStatusBadge from "./SimStatusBadge";
 import type { SimComponent } from "../lib/simulation";
 import { tipOf } from "../test-tip";

@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/transport"
 )
 
 // The storage half of the on-demand outpost run (#1163, ADR-1163): checking a
@@ -276,8 +277,21 @@ func (p *PG) PlanEndpointRun(ctx context.Context, actorID, ref, poll string, rea
 	if ep.DriverID == nil {
 		return nil, fmt.Errorf("%w: endpoint %q has no driver attached, so it has no polls (its reachability probe runs on its own)", ErrNoSuchPoll, ep.Name)
 	}
-	if ep.Outpost == nil {
-		return nil, fmt.Errorf("%w: endpoint %q is placed on no outpost, so no outpost can run its poll", ErrEndpointUnplaced, ep.Name)
+	// A nil outpost
+	// is the server's own endpoint, not a missing collector: the server runs
+	// it on its engine while server collection is on (#3513).
+	collector := ""
+	if ep.Outpost != nil {
+		collector = *ep.Outpost
+	} else {
+		on, err := p.ServerCollectionEnabled(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if kind, _ := CollectorOf(ep, on); kind != CollectedByServer || transport.IsPush(ep.Transport) {
+			return nil, fmt.Errorf("%w: endpoint %q is placed on no outpost and the server is not collecting it, so nothing can run its poll", ErrEndpointUnplaced, ep.Name)
+		}
+		collector = ServerToken
 	}
 	// A poll-mode task with no function is the endpoint's reachability probe,
 	// not a poll an operator can name: it is neither listed nor matched.
@@ -310,12 +324,12 @@ func (p *PG) PlanEndpointRun(ctx context.Context, actorID, ref, poll string, rea
 		}
 		return nil, fmt.Errorf("%w: endpoint %q has no poll named %q; its polls are %s", ErrNoSuchPoll, ep.Name, poll, polls)
 	}
-	run := &EndpointPoll{EndpointID: ep.ID, Endpoint: ep.Name, OutpostName: *ep.Outpost, TaskID: taskID, Poll: poll}
+	run := &EndpointPoll{EndpointID: ep.ID, Endpoint: ep.Name, OutpostName: collector, TaskID: taskID, Poll: poll}
 	if ep.Component != nil {
 		run.Component = *ep.Component
 	}
 	endpointID := ep.ID
-	if err := writeAuditRes(ctx, tx, actorID, "run", "endpoint", endpointID, nil, map[string]any{"poll": poll, "outpost": run.OutpostName}); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "run", "endpoint", endpointID, nil, map[string]any{"poll": poll, "outpost": CollectorDisplay(collector)}); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -385,4 +399,13 @@ func (p *PG) endpointSealed(ctx context.Context, ep *Endpoint) ([]string, error)
 		}
 	}
 	return sealed, nil
+}
+
+// CollectorDisplay is the name a read or an audit row shows for an outpost
+// name: "the server" for the server token, never its own name.
+func CollectorDisplay(name string) string {
+	if name == ServerToken {
+		return ServerCollectorName
+	}
+	return name
 }

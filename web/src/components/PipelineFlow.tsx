@@ -1,5 +1,6 @@
-import { createSignal, For, Show, type JSX } from "solid-js";
-import { A } from "@solidjs/router";
+import { createSignal, For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+
 import InfoTip from "./InfoTip";
 import KeyedFor from "./KeyedFor";
 import { ArrowRight } from "./icons";
@@ -17,6 +18,7 @@ import {
   type PlatformPipelineHop,
 } from "../lib/platformhealth";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // Where work is lost (#1646): the path an item takes from its run to the store,
 // drawn as the hops the view returns, in the order an item crosses them. Each
@@ -53,13 +55,13 @@ export default function PipelineFlow(props: { pipeline: PlatformPipeline; bare?:
       <div class={props.bare ? "flex flex-col gap-4" : "card-body gap-4 p-5"}>
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-1.5">
-            <h2 class="eyebrow" classList={{ "sr-only": props.bare }}>Where work is lost</h2>
+            <h2 class={["eyebrow", { "sr-only": props.bare }]}>Where work is lost</h2>
             <InfoTip label="the loss ratio" text={RATIO_RULE} />
           </div>
           <div role="group" aria-label="Kind" class="tabs tabs-box tabs-sm w-fit">
             <For each={choices()}>
               {(k) => (
-                <button type="button" class="tab" classList={{ "tab-active": kind() === k }} aria-pressed={kind() === k} onClick={() => setKind(k)}>
+                <button type="button" class={["tab", { "tab-active": kind() === k }]} aria-pressed={kind() === k ? "true" : "false"} onClick={() => setKind(k)}>
                   {k === "all" ? "All" : KIND_LABEL[k]}
                 </button>
               )}
@@ -102,9 +104,8 @@ function HopButton(props: { hop: PlatformPipelineHop; kind: PipelineKindChoice; 
       type="button"
       data-testid={`pipeline-hop-${props.hop.id}`}
       data-hop={props.hop.id}
-      aria-pressed={props.pressed}
-      class="flex min-w-36 cursor-pointer flex-col gap-1 rounded-box border bg-base-100 px-3 py-2 text-left transition-colors hover:border-base-content/30 focus-visible:outline-2 focus-visible:outline-primary"
-      classList={{ "border-primary": props.pressed, "border-base-300": !props.pressed }}
+      aria-pressed={props.pressed ? "true" : "false"}
+      class={["flex min-w-36 cursor-pointer flex-col gap-1 rounded-box border bg-base-100 px-3 py-2 text-left transition-colors hover:border-base-content/30 focus-visible:outline-2 focus-visible:outline-primary", { "border-primary": props.pressed, "border-base-300": !props.pressed }]}
       onClick={() => props.onSelect()}
     >
       <span class="text-sm font-medium">{props.hop.label}</span>
@@ -138,8 +139,7 @@ function LossFigure(props: { ratio: number | undefined; absent: boolean; testid:
     <span
       data-testid={props.testid}
       data-tinted={String(tinted())}
-      class="tnum font-semibold"
-      classList={{ "text-error": tinted(), "font-normal text-faint": props.ratio === undefined }}
+      class={["tnum font-semibold", { "text-error": tinted(), "font-normal text-faint": props.ratio === undefined }]}
     >
       {text()}
     </span>
@@ -176,7 +176,7 @@ function HopDetail(props: { hop: PlatformPipelineHop; pipeline: PlatformPipeline
           <KeyedFor each={props.hop.by_component} by={(c) => c.component} fallback={<li class="text-xs text-faint">No component has recorded this hop yet.</li>}>
             {(c) => (
               <li data-testid={`pipeline-component-${c().name}`} class="flex flex-wrap items-baseline justify-between gap-2">
-                <Tooltip as={A} href={`/components/${c().component}?tab=telemetry`} class="font-medium hover:underline" content="Open the component, where each delivery series lives">{c().name}</Tooltip>
+                <Tooltip as="a" href={withBase(`/components/${c().component}?tab=telemetry`)} class="font-medium hover:underline" content="Open the component, where each delivery series lives">{c().name}</Tooltip>
                 <Figures figure={componentFigure(c(), props.kind)} />
               </li>
             )}

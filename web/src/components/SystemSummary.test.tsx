@@ -1,14 +1,11 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, within } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { render, screen, within } from "../testing/render";
 import SystemSummary from "./SystemSummary";
-import { FLEET_VIEW_KEY, type FleetView } from "../lib/fleet";
-import { systemHealthKey, type FleetHealth } from "../lib/health";
-import { SYSTEMS_KEY } from "../lib/systems";
-import { STANDARDS_KEY } from "../lib/standards";
+import { type FleetView } from "../lib/fleet";
+import { type FleetHealth } from "../lib/health";
 import { uuidFor } from "../lib/testids";
-import { MAJOR_LEVEL, SEEDED_LEVELS, seedSeverityLevels } from "../lib/testseverity";
+import { MAJOR_LEVEL, SEEDED_LEVELS } from "../lib/testseverity";
+import { serve } from "../testing/server";
 
 // The brief system card a location holding several systems shows (#872). Its alarm
 // lines wear the severity catalog's label and color (#921), worst first, so an
@@ -35,25 +32,24 @@ const health = {
   transitions: [],
 } as unknown as FleetHealth;
 
-function mount() {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...FLEET_VIEW_KEY], view);
-  qc.setQueryData([...systemHealthKey(sys)], health);
-  qc.setQueryData([...SYSTEMS_KEY], []);
-  qc.setQueryData([...STANDARDS_KEY], []);
-  seedSeverityLevels(qc, [...SEEDED_LEVELS, MAJOR_LEVEL]);
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router><Route path="*" component={() => <SystemSummary systemId={sys} />} /></Router>
-    </QueryClientProvider>
-  ));
+async function mount() {
+  const server = serve({
+    "/views/fleet": view,
+    "/systems/{name}/health": health,
+    "/systems": { systems: [] },
+    "/standards": { standards: [] },
+    "/severity-levels": { severity_levels: [...SEEDED_LEVELS, MAJOR_LEVEL] },
+  });
+  const r = render(() => <SystemSummary systemId={sys} />);
+  await server.settle();
+  return r;
 }
 
 describe("SystemSummary", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("renders each alarm's severity by the catalog's label and color, worst first", () => {
-    mount();
+  it("renders each alarm's severity by the catalog's label and color, worst first", async () => {
+    await mount();
     const card = screen.getByTestId(`system-summary-${sys}`);
     const chips = [...card.querySelectorAll<HTMLElement>("[data-severity]")];
     expect(chips.map((c) => c.textContent)).toEqual(["Major", "Warning"]);

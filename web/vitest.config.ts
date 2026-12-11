@@ -1,5 +1,6 @@
 import { defineConfig, configDefaults } from "vitest/config";
-import solid from "vite-plugin-solid";
+import solid from "@solidjs/vite-plugin";
+import { TEST_LIMIT_MS } from "./src/testing/limits";
 
 // jsdom so component tests can render; the data-layer tests need only the
 // happy-dom-free environment for fetch mocking. The browser e2e (Playwright) lives
@@ -9,6 +10,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
+    testTimeout: TEST_LIMIT_MS,
     setupFiles: ["./src/test-setup.ts"],
     exclude: [...configDefaults.exclude, "e2e/**"],
   },

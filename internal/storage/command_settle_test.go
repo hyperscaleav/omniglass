@@ -456,6 +456,58 @@ func TestAQueuedCommandNoOutpostTookTimesOut(t *testing.T) {
 	}
 }
 
+// A queued command on an unplaced endpoint names the server as what did not
+// take it only while server collection is on; with the setting off nothing
+// would take it, and the reason says the endpoint is placed on no outpost
+// (#3513).
+func TestAQueuedCommandNamesTheServerOnlyWhileServerCollectionIsOn(t *testing.T) {
+	t.Parallel()
+	r := newSettleRig(t, "")
+	if _, err := r.conn.Exec(r.ctx, `update endpoint set outpost_id = null`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.Exec(r.ctx, `update command_type set settle_window_seconds = 1 where name = 'set-input'`); err != nil {
+		t.Fatal(err)
+	}
+	timedOut := func(id int64) string {
+		t.Helper()
+		var status, reason string
+		if err := r.conn.QueryRow(r.ctx, `select status, coalesce(reason, '') from command where id = $1`, id).Scan(&status, &reason); err != nil {
+			t.Fatal(err)
+		}
+		if status != "timed-out" {
+			t.Fatalf("command %d status = %q (%s), want timed-out", id, status, reason)
+		}
+		return reason
+	}
+	on := r.issueQueued(t, "hdmi2")
+	time.Sleep(1500 * time.Millisecond)
+	if err := r.gw.SweepCommandSettlements(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := timedOut(on); !strings.Contains(got, "queued for the server") {
+		t.Fatalf("with server collection on: %q, want it queued for the server", got)
+	}
+	if _, err := r.gw.UpsertSettingBinding(r.ctx, "", "platform", "collection", map[string]any{"server_enabled": false}, nil); err != nil {
+		t.Fatal(err)
+	}
+	off := r.issueQueued(t, "hdmi3")
+	time.Sleep(1500 * time.Millisecond)
+	if err := r.gw.SweepCommandSettlements(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := timedOut(off); strings.Contains(got, "the server") || !strings.Contains(got, "placed on no outpost") {
+		t.Fatalf("with server collection off: %q, want the endpoint placed on no outpost, no server named", got)
+	}
+	var comp string
+	if err := r.conn.QueryRow(r.ctx, `select component_id::text from command where id = $1`, off).Scan(&comp); err != nil {
+		t.Fatal(err)
+	}
+	if rec, err := r.gw.GetComponentCommand(r.ctx, comp, off); err != nil || rec.Outpost != "" {
+		t.Fatalf("read of a command queued with server collection off = %q, %v, want no collector named", rec.Outpost, err)
+	}
+}
+
 // ownerLevelRig adds a display to the rig that no endpoint can command (no
 // driver binds set-input on it), so an un-instanced set-input on it is an
 // owner-level intent, judged on every observed instance of video-input.

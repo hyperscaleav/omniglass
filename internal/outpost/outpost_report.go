@@ -63,6 +63,10 @@ type outpostReport struct {
 	// rt is the runtime sampler the server shares, so the outpost's CPU time
 	// reads as the time between two of its ticks.
 	rt platformmetric.Runtime
+	// skipProcess leaves the process figures out (#3513): the server's embedded
+	// engine shares the server's process, whose figures the server reports on
+	// its own platform component.
+	skipProcess bool
 
 	samples []*ogv1.MetricSample
 }
@@ -139,7 +143,7 @@ func (r *outpostReport) sessions(held map[collection.SessionState]int, at time.T
 
 // process records what the outpost's process costs now.
 func (r *outpostReport) process(p platformmetric.Process, at time.Time) {
-	if r == nil {
+	if r == nil || r.skipProcess {
 		return
 	}
 	for _, rd := range r.rt.Readings(p) {

@@ -1,4 +1,3 @@
-import { createSignal } from "solid-js";
 import type { BladeDestructive } from "./blades";
 import { confirmDelete } from "./confirm";
 
@@ -9,8 +8,7 @@ import { confirmDelete } from "./confirm";
 // way (the 409's blockers, each with its own link and delete), so the
 // operator clears them and retries without leaving. Only a success leaves,
 // by the host's own way out (a blade closes its stack, a page goes back to
-// Explore). err stays for a host that renders a failure of its own; the
-// dialog owns the delete's.
+// Explore). The dialog owns the delete's failure, so the hook returns none.
 export function useEntityDelete(opts: {
   kindLabel: string;
   id: string;
@@ -21,7 +19,6 @@ export function useEntityDelete(opts: {
   onDeleted: () => void;
   consequence?: string;
 }) {
-  const [err] = createSignal<string | null>(null);
   const destructive = (): BladeDestructive | undefined =>
     opts.actions().includes("delete")
       ? {
@@ -42,5 +39,5 @@ export function useEntityDelete(opts: {
           },
         }
       : undefined;
-  return { destructive, err };
+  return { destructive };
 }

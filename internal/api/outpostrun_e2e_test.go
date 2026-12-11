@@ -437,6 +437,24 @@ func TestHandingASecretToAOutpostTakesSecretBind(t *testing.T) {
 		t.Errorf("the refused edit moved the host to %q", ep.Inputs["host"])
 	}
 	s.c.do(binder, http.MethodPatch, "/endpoints/"+ep.ID, move, http.StatusOK)
+
+	// Pinning the endpoint to the server moves its credential off the outpost
+	// too (#3513), so it takes secret:bind as a move to another outpost does.
+	pin := map[string]any{"pinned_to_server": true}
+	if code, raw := s.c.send(reader, http.MethodPatch, "/endpoints/"+ep.ID, pin); code != http.StatusForbidden || !strings.Contains(string(raw), "secret:bind") {
+		t.Errorf("a pin to the server without secret:bind = %d %s, want 403 naming it", code, raw)
+	}
+	var placed struct {
+		Outpost string `json:"outpost"`
+		Pinned  bool   `json:"pinned_to_server"`
+	}
+	if err := json.Unmarshal(s.c.do(s.owner, http.MethodGet, "/endpoints/"+ep.ID, nil, http.StatusOK), &placed); err != nil {
+		t.Fatal(err)
+	}
+	if placed.Outpost != "edge-api" || placed.Pinned {
+		t.Errorf("the refused pin moved the endpoint: outpost %q, pinned %v", placed.Outpost, placed.Pinned)
+	}
+	s.c.do(binder, http.MethodPatch, "/endpoints/"+ep.ID, pin, http.StatusOK)
 }
 
 // An agent acting for its person binds a credential it never reads (#2047): it

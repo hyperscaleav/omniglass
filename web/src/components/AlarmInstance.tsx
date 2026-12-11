@@ -1,4 +1,5 @@
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 // AlarmInstance names what a rule's alarm is about within its component, read
 // after its message: the endpoint a reachability alarm names ("Reachability

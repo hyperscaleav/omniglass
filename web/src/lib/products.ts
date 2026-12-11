@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import type { CatalogIdRef } from "./catalog_key";
 import { type ComponentType, resolveComponentTypeIcon } from "./component_types";
+import { query } from "@solidjs/router";
 
 // The products data layer: thin typed wrappers over the generated client for the
 // product catalog (the model a component is an instance of, e.g. "Kestrel
@@ -48,7 +49,7 @@ export function resolveProductIcon(product: { icon?: string; component_type?: st
   return product.icon || resolveComponentTypeIcon(product.component_type, typesByName);
 }
 
-export const PRODUCTS_KEY = ["products"] as const;
+export const productsQuery = query(listProducts, "products");
 
 export async function listProducts(): Promise<Product[]> {
   const { data, error } = await api.GET("/products");

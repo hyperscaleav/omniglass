@@ -138,10 +138,12 @@ type reachEndpointBody struct {
 	Label         string                `json:"label,omitempty" doc:"The friendly string an operator reads; absent when unset, and the row then reads the derived name verbatim"`
 	Transport     string                `json:"transport" doc:"The transport (icmp, tcp, ...)"`
 	Address       string                `json:"address,omitempty" doc:"The probed address (target[:port]) from the endpoint params"`
-	Outpost       string                `json:"outpost,omitempty" doc:"The outpost that probes this endpoint"`
+	Outpost       string                `json:"outpost,omitempty" doc:"The outpost that probes this endpoint; absent when the server does, or when nothing does"`
+	CollectedBy   string                `json:"collected_by,omitempty" enum:"outpost,server,none" doc:"Who probes this endpoint: its outpost, the server (an endpoint with no outpost while server collection is on, or one pinned to the server), or none (no outpost and server collection is off). Absent on a push endpoint, which nothing probes"`
 	LastSeen      *time.Time            `json:"last_seen,omitempty" doc:"When the endpoint last delivered a batch, by the server's clock and to within a few seconds, whatever it carried (any lane, any series, an unchanged value); absent until one lands"`
+	Reason        string                `json:"reason,omitempty" doc:"Why the probe reads as it does (endpoint-responsive-reason) on a transport that is not udp or snmp (those say it on the responsive reading): the probe's own word, such as refused or timeout, or the sentence the server's address guard gives when it will not dial the address (the server does not connect to loopback addresses). Absent until a probe has landed one. Cut to 500 characters"`
 	Reachability  *reachReadingBody     `json:"reachability" doc:"The latest reachability reading (up or down), or null if none yet (pending says why)"`
-	Pending       string                `json:"pending,omitempty" enum:"no-outpost,awaiting-probe" doc:"Why reachability is null, present only while it is: no-outpost, the endpoint has no outpost assigned so nothing probes it (create and enroll an outpost, run it, then assign the endpoint to it); awaiting-probe, an outpost is assigned and its first probe has not landed. Absent once a reachability exists, and on a push endpoint, which has no reachability to wait for. Derived at read time, not stored"`
+	Pending       string                `json:"pending,omitempty" enum:"no-outpost,awaiting-probe" doc:"Why reachability is null, present only while it is: no-outpost, the endpoint has no outpost assigned and server collection is off, so nothing probes it (assign it to an outpost, or turn server collection on); awaiting-probe, an outpost or the server collects it and its first probe has not landed. Absent once a reachability exists, and on a push endpoint, which has no reachability to wait for. Derived at read time, not stored"`
 	Responsive    *reachReadingBody     `json:"responsive,omitempty" doc:"The layer-7 responds rung (the protocol itself answered), when a probe has climbed it"`
 	Authenticated *reachReadingBody     `json:"authenticated,omitempty" doc:"The auth rung (the probe's credential was accepted, or a held session's login passed), present only when a credential was tried"`
 	Session       *reachSessionBody     `json:"session,omitempty" doc:"The endpoint's held session, while it is configured to hold one (a standing listen task, or a driver declaring a session): its latest state, when it changed, and why"`
@@ -182,11 +184,15 @@ func registerReachabilityRoutes(api huma.API, a *authenticator, gw storage.Gatew
 			}
 			return nil, huma.Error500InternalServerError("read reachability")
 		}
+		serverOn, err := gw.ServerCollectionEnabled(ctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("read the collection settings")
+		}
 		out := &reachabilityOutput{}
 		out.Body.Component = comp.Name
 		out.Body.Endpoints = make([]reachEndpointBody, 0, len(ifaces))
 		for i := range ifaces {
-			row, err := composeEndpoint(ctx, gw, comp.ID, ifaces[i], reachHistoryWindow)
+			row, err := composeEndpoint(ctx, gw, comp.ID, ifaces[i], reachHistoryWindow, serverOn)
 			if err != nil {
 				// mapRefErr first: comp.ID is always a uuid (GetComponent
 				// above already resolved it), so LatestProperty/
@@ -251,7 +257,7 @@ func nameUpstreams(ctx context.Context, gw storage.Gateway, read scope.Set, rows
 // metric sinks. All reads are keyed by the verified component name and the
 // endpoint name (the sample instance). Each reading is timed by its own
 // series' observed stamp (#3091).
-func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it storage.ComponentEndpoint, window time.Duration) (reachEndpointBody, error) {
+func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it storage.ComponentEndpoint, window time.Duration, serverOn bool) (reachEndpointBody, error) {
 	row := reachEndpointBody{
 		ID:        it.ID,
 		Endpoint:  it.Name,
@@ -264,6 +270,16 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 	}
 
 	row.LastSeen = it.LastSeenAt
+	if !transport.IsPush(it.Transport) {
+		switch {
+		case it.OutpostName != "":
+			row.CollectedBy = storage.CollectedByOutpost
+		case serverOn:
+			row.CollectedBy = storage.CollectedByServer
+		default:
+			row.CollectedBy = storage.CollectedByNone
+		}
+	}
 	if transport.IsPush(it.Transport) {
 		// A push endpoint has nothing to dial: no verdict, no layers, no
 		// history, only when it was last heard and how it is authenticated.
@@ -282,7 +298,7 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 	if verdict != nil {
 		row.Reachability = &reachReadingBody{Value: verdict.Value, TS: verdict.TS, ObservedAt: verdict.ObservedAt}
 	}
-	row.Pending = pendingReason(row.Outpost, row.Reachability)
+	row.Pending = pendingReason(row.CollectedBy, row.Reachability)
 	responsive, err := gw.LatestProperty(ctx, comp, responsiveKey, it.Name)
 	if err != nil {
 		return row, err
@@ -297,6 +313,15 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 			if why != nil {
 				row.Responsive.Reason = capReason(why.Value)
 			}
+		}
+	}
+	if !datagramTransport(it.Transport) {
+		why, err := gw.LatestProperty(ctx, comp, responsiveReasonKey, it.Name)
+		if err != nil {
+			return row, err
+		}
+		if why != nil {
+			row.Reason = capReason(why.Value)
 		}
 	}
 	authed, err := gw.LatestProperty(ctx, comp, authKey, it.Name)
@@ -398,14 +423,15 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 	return row, nil
 }
 
-// pendingReason says why an endpoint has no verdict yet: no outpost assigned
-// means nothing will ever probe it, an assigned outpost just has not landed its
-// first probe. A row with a verdict is waiting on nothing (#981).
-func pendingReason(outpost string, verdict *reachReadingBody) string {
+// pendingReason says why an endpoint has no verdict yet: nothing collecting it
+// (no outpost, and server collection off) means nothing will ever probe it,
+// while an outpost or the server just has not landed its first probe. A row
+// with a verdict is waiting on nothing (#981).
+func pendingReason(collectedBy string, verdict *reachReadingBody) string {
 	switch {
 	case verdict != nil:
 		return ""
-	case outpost == "":
+	case collectedBy == storage.CollectedByNone:
 		return pendingNoOutpost
 	default:
 		return pendingAwaitingProbe

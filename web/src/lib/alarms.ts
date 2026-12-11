@@ -3,6 +3,8 @@ import type { AlarmBody, AlarmTimelineEntryBody } from "../api/api.gen";
 import { compareSeverity, type SeverityLevel } from "./severity";
 import { fmtClock, fmtDay } from "./format";
 import { durationText } from "./timeline";
+import { query } from "@solidjs/router";
+import { keyPrefix } from "./read";
 
 // The alarms data layer: thin typed wrappers over the generated client, plus the
 // pure ordering and splitting the panel renders.
@@ -22,13 +24,12 @@ export type Alarm = AlarmBody;
 // Both the active set and the recent history come from one route, so one cache
 // key covers both and clearing an alarm invalidates a single entry.
 // The prefix every component's alarms share, for a write that moves them all.
-export const COMPONENT_ALARMS_PREFIX = ["component-alarms"] as const;
-export const componentAlarmsKey = (name: string) => [...COMPONENT_ALARMS_PREFIX, name] as const;
+export const COMPONENT_ALARMS_PREFIX = "component-alarms";
 
 // The alarms read with the component's own health beside them (#934), the
-// one its active alarms make. Keyed under componentAlarmsKey, so whatever
-// invalidates a component's alarms (an acknowledge) refreshes this too.
-export const componentAlarmsReadKey = (name: string) => [...componentAlarmsKey(name), "health"] as const;
+// one its active alarms make. Named under COMPONENT_ALARMS_PREFIX, so whatever
+// invalidates every component's alarms refreshes this too; componentAlarmsKeys
+// does it for one component.
 export type ComponentAlarmsRead = { alarms: Alarm[]; health?: string };
 
 export async function componentAlarmsRead(name: string): Promise<ComponentAlarmsRead> {
@@ -38,6 +39,8 @@ export async function componentAlarmsRead(name: string): Promise<ComponentAlarms
   if (error) throw error;
   return { alarms: (data?.alarms ?? []) as Alarm[], health: data?.health };
 }
+
+export const componentAlarmsReadQuery = query(componentAlarmsRead, `${COMPONENT_ALARMS_PREFIX}/health`);
 
 // componentAlarms reads every alarm on the component, cleared ones included: the
 // panel shows what is wrong now above what was recently wrong, and the cleared row
@@ -49,6 +52,11 @@ export async function componentAlarms(name: string): Promise<Alarm[]> {
   if (error) throw error;
   return (data?.alarms ?? []) as Alarm[];
 }
+
+export const componentAlarmsQuery = query(componentAlarms, COMPONENT_ALARMS_PREFIX);
+
+// componentAlarmsKeys is every read of one component's alarms, for revalidate.
+export const componentAlarmsKeys = (name: string): string[] => [keyPrefix(componentAlarmsQuery, name), keyPrefix(componentAlarmsReadQuery, name)];
 
 export type RaiseAlarm = {
   // A severity level by name, from the catalog (GET /severity-levels).
@@ -200,8 +208,7 @@ export type AlarmTimelineEntry = AlarmTimelineEntryBody;
 
 // Every alarm's timeline shares one prefix, so an acknowledge or a clear can
 // refresh whichever timeline is open.
-export const ALARM_TIMELINE_PREFIX = ["alarm-timeline"] as const;
-export const alarmTimelineKey = (component: string, id: string) => [...ALARM_TIMELINE_PREFIX, component, id] as const;
+export const ALARM_TIMELINE_PREFIX = "alarm-timeline";
 // An open timeline refreshes on its alarm list's cadence.
 export const ALARM_TIMELINE_POLL_MS = 5_000;
 
@@ -228,6 +235,8 @@ export async function alarmTimeline(component: string, id: string): Promise<Alar
   if (error) throw error;
   return (data?.entries ?? []) as AlarmTimelineEntry[];
 }
+
+export const alarmTimelineQuery = query(alarmTimeline, ALARM_TIMELINE_PREFIX);
 
 const AUDIT_WORDS: Record<string, string> = {
   raise: "raised",
@@ -266,8 +275,7 @@ export async function retryNotification(id: string): Promise<void> {
 // The fleet queue (#2333): every active alarm the caller may read, one row each,
 // worst first. One key prefix for every filter and page count, so an
 // acknowledge or a snooze refreshes whichever queue is open.
-export const FLEET_ALARMS_PREFIX = ["fleet-alarms"] as const;
-export const fleetAlarmsKey = (query: FleetAlarmsQuery, pages: number) => [...FLEET_ALARMS_PREFIX, query, pages] as const;
+export const FLEET_ALARMS_PREFIX = "fleet-alarms";
 
 // The queue polls at the leaf cadence: there is no alarm stream to follow, and
 // the ingest tail does not carry rule-derived transitions.
@@ -310,3 +318,5 @@ export async function fleetAlarms(query: FleetAlarmsQuery, pages = 1): Promise<F
   }
   return { alarms, more: true };
 }
+
+export const fleetAlarmsQuery = query(fleetAlarms, FLEET_ALARMS_PREFIX);

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
+import { cleanup, render, screen, within } from "../testing/render";
 import SystemMap from "./SystemMap";
 import { rectsOverlap, type MapMarker, type Rect, type StandardMapDecl } from "../lib/system_map";
 import type { MemberContext } from "../lib/detail";
@@ -70,9 +69,7 @@ afterEach(() => {
 function mount(width: number) {
   boxWidth = width;
   render(() => (
-    <Router>
-      <Route path="*" component={() => <SystemMap decl={decl} markers={markers} member={member} />} />
-    </Router>
+    <SystemMap decl={decl} markers={markers} member={member} />
   ));
   return screen.getByTestId("system-map");
 }
@@ -131,9 +128,7 @@ describe("the system map's labels fit and do not collide (#1072)", () => {
   it("sizes to a system's few members instead of drawing the whole empty room (#2465)", () => {
     boxWidth = 600;
     render(() => (
-      <Router>
-        <Route path="*" component={() => <SystemMap decl={decl} markers={markers.slice(3, 5)} member={member} />} />
-      </Router>
+      <SystemMap decl={decl} markers={markers.slice(3, 5)} member={member} />
     ));
     const box = screen.getByTestId("system-map");
     // The two stage mics sit at 0.4 and 0.6: a window a third of the room wide.

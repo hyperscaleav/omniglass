@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent, screen, within } from "@solidjs/testing-library";
+import { fireEvent, screen, within } from "../testing/render";
 import { createLeaveGuard, LEAVE_PROMPT } from "./leave_guard";
 
 const slotOf = (dirty: () => boolean) => ({ dirty });

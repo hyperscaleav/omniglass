@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { uuidFor } from "../lib/testids";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
+import { cleanup, fireEvent, render, screen, waitFor } from "../testing/render";
 import { createSignal } from "solid-js";
 import TimelineOverlay from "./TimelineOverlay";
 import TimeseriesChart from "./TimeseriesChart";
 import { CursorProvider, createCursor } from "../lib/cursor";
 import type { TimeRange } from "../lib/time_range";
+import { ago as agoMs, freezeClock, FROZEN_NOW } from "../testing/clock";
 
 // The overlay timeline (#2425): one component's or system's history on one
 // axis, read over the page's range. Tested on its own against the real reads,
@@ -27,8 +26,10 @@ afterEach(() => {
 });
 
 const MIN = 60_000;
-const now = Date.now();
-const ago = (m: number) => new Date(now - m * MIN).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const now = FROZEN_NOW;
+const ago = (m: number) => agoMs(m * MIN);
 
 type Read = { path: string; search: URLSearchParams; body?: { bindings: { primitive: string; from?: string; to?: string; keys?: string[] }[] } };
 
@@ -83,21 +84,12 @@ function stub(reads: Read[], permissions: string[] = ["*:*"]) {
 }
 
 function mount(range: () => TimeRange, extra?: () => unknown) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const cursor = createCursor();
   render(() => (
-    <Router
-      root={() => (
-        <QueryClientProvider client={qc}>
-          <CursorProvider cursor={cursor}>
-            <TimelineOverlay starred={starredProp()} kind="components" id="disp" range={range()} />
-            {extra?.() as never}
-          </CursorProvider>
-        </QueryClientProvider>
-      )}
-    >
-      <Route path="*" component={() => null} />
-    </Router>
+    <CursorProvider cursor={cursor}>
+      <TimelineOverlay starred={starredProp()} kind="components" id="disp" range={range()} />
+      {extra?.() as never}
+    </CursorProvider>
   ));
   return cursor;
 }
@@ -187,14 +179,14 @@ describe("TimelineOverlay", () => {
   it("reads a preset through now, so what happened seconds ago is on it", async () => {
     const reads: Read[] = [];
     stub(reads);
-    const opened = Date.now();
+    const opened = FROZEN_NOW;
     mount(() => hour);
     await waitFor(() => expect(reads.some((r) => r.path === "/components/disp/commands")).toBe(true));
     for (const r of reads.filter((r) => r.path === "/components/disp/commands" || r.path === "/components/disp/health")) {
-      expect(Date.parse(r.search.get("until") ?? "")).toBeGreaterThanOrEqual(opened);
+      expect(Date.parse(r.search.get("until") ?? "")).toBe(opened);
     }
     for (const r of reads.filter((r) => r.body?.bindings[0].to)) {
-      expect(Date.parse(r.body!.bindings[0].to!)).toBeGreaterThanOrEqual(opened);
+      expect(Date.parse(r.body!.bindings[0].to!)).toBe(opened);
     }
   });
 

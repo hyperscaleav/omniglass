@@ -1,18 +1,19 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
+import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import Metrics from "./Metrics";
-import { METRICS_KEY, type MetricRow } from "../lib/metric_types";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type MetricRow } from "../lib/metric_types";
+import { useMe, type Me } from "../lib/auth";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { serve } from "../testing/server";
 
 // The Metrics page is a single FlatList over the /metric-types catalog: the
 // numeric lane of the signal catalog, the twin of the Properties page. A metric
 // type carries the numeric facts the property lane never holds (unit, precision)
 // and its data type is int|float. Official rows are read-only;
-// custom rows are writable only when the caller holds metric_type:*. Data is
-// seeded into the query cache so no server is needed.
+// custom rows are writable only when the caller holds metric_type:*. A fake server
+// answers the catalog and the caller.
 const seed: MetricRow[] = [
   { name: "icmp-rtt-avg", data_type: "float", label: "ICMP RTT (avg)", unit: "ms", precision: 1, namespace: "builtin", official: true },
   { name: "cpu-load", data_type: "float", label: "CPU load", unit: "percent", namespace: "builtin", official: true },
@@ -32,15 +33,29 @@ const cataloger: Me = {
 
 const asides = () => document.querySelectorAll("aside[data-blade]");
 
-function mount(me: Me = admin) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...METRICS_KEY], seed);
-  qc.setQueryData([...ME_KEY], me);
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router><Route path="*" component={Metrics} /></Router>
-    </QueryClientProvider>
+// The app mounts a page once the caller is known (the route guard), and this
+// page builds its New button from the caller when it mounts.
+function Known(p: { children: JSX.Element }) {
+  const me = useMe();
+  return <Show when={me.data}>{p.children}</Show>;
+}
+
+async function mount(me: Me = admin, rows: MetricRow[] = seed) {
+  const server = serve({
+    "/auth/me": me,
+    "/metric-types": { metric_types: rows },
+    // What the blade's used-by reads ask beside the catalog.
+    "/products": { products: [] },
+    "/drivers": { drivers: [] },
+    "/event-rules": { event_rules: [] },
+    "/calc-rules": { calc_rules: [] },
+    "/system-calc-rules": { calc_rules: [] },
+  });
+  const r = render(() => (
+    <Known><Metrics /></Known>
   ));
+  await server.settle();
+  return r;
 }
 
 async function openBlade(rowText: string): Promise<HTMLElement> {
@@ -48,6 +63,8 @@ async function openBlade(rowText: string): Promise<HTMLElement> {
   return waitFor(() => {
     const el = asides()[0];
     if (!el) throw new Error("no blade yet");
+    // The blade reads the catalog itself, so its body lands a moment after it opens.
+    if (/not found/i.test(el.textContent ?? "")) throw new Error("blade still reading");
     return el as HTMLElement;
   });
 }
@@ -58,7 +75,7 @@ describe("Metrics page", () => {
   // A metric a calc rule writes names its rule, linked by id, in the list and
   // on its blade (#1019).
   it("names the calc rule that writes a metric", async () => {
-    mount();
+    await mount();
     const row = screen.getByText("boot-count").closest("tr")!;
     const link = within(row).getByRole("link", { name: "boot-count-calc" });
     expect(link.getAttribute("href")).toContain("/calc-rules?open=11111111-1111-7111-8111-111111111111");
@@ -66,14 +83,15 @@ describe("Metrics page", () => {
     const blade = await waitFor(() => {
       const el = document.querySelectorAll("aside[data-blade]")[0];
       if (!el) throw new Error("no blade yet");
+      if (/not found/i.test(el.textContent ?? "")) throw new Error("blade still reading");
       return el as HTMLElement;
     });
     expect(within(blade).getByText(/Written by calc rule/)).toBeTruthy();
     expect(within(blade).getByRole("link", { name: "boot-count-calc" })).toBeTruthy();
   });
 
-  it("lists the seeded metric types with their units", () => {
-    mount();
+  it("lists the seeded metric types with their units", async () => {
+    await mount();
     expect(screen.getByText("icmp-rtt-avg")).toBeInTheDocument();
     expect(screen.getByText("cpu-load")).toBeInTheDocument();
     expect(screen.getByText("boot-count")).toBeInTheDocument();
@@ -81,8 +99,8 @@ describe("Metrics page", () => {
     expect(within(row).getByText("ms")).toBeInTheDocument();
   });
 
-  it("renders the label above the name in one identity cell, no Label column", () => {
-    mount();
+  it("renders the label above the name in one identity cell, no Label column", async () => {
+    await mount();
     const cell = screen.getByText("icmp-rtt-avg").closest("td");
     expect(cell?.textContent).toContain("ICMP RTT (avg)");
     expect(screen.getByRole("columnheader", { name: "Name" })).toBeTruthy();
@@ -90,7 +108,7 @@ describe("Metrics page", () => {
   });
 
   it("shows unit, precision, and data type on the blade; an official row is read-only", async () => {
-    mount();
+    await mount();
     const blade = await openBlade("ICMP RTT (avg)");
     expect(within(blade).getByText("float")).toBeInTheDocument();
     expect(within(blade).getByText("Unit")).toBeInTheDocument();
@@ -105,25 +123,25 @@ describe("Metrics page", () => {
   });
 
   it("lets a role-scoped metric_type user edit a custom row", async () => {
-    mount(cataloger);
+    await mount(cataloger);
     const blade = await openBlade("boot-count");
     expect(within(blade).getByLabelText("Edit")).toBeInTheDocument();
     fireEvent.click(within(blade).getByLabelText("Edit"));
     expect(within(blade).getByRole("button", { name: /delete/i })).toBeInTheDocument();
   });
 
-  it("shows New metric for an admin and for a role-scoped metric_type:create holder", () => {
-    mount(admin);
+  it("shows New metric for an admin and for a role-scoped metric_type:create holder", async () => {
+    await mount(admin);
     expect(screen.getByText("New metric")).toBeInTheDocument();
   });
 
-  it("shows New metric under the exact resource the API stamps (metric_type)", () => {
-    mount(cataloger);
+  it("shows New metric under the exact resource the API stamps (metric_type)", async () => {
+    await mount(cataloger);
     expect(screen.getByText("New metric")).toBeInTheDocument();
   });
 
-  it("hides New metric from a read-only viewer", () => {
-    mount(viewer);
+  it("hides New metric from a read-only viewer", async () => {
+    await mount(viewer);
     expect(screen.queryByText("New metric")).toBeNull();
   });
 });
@@ -140,37 +158,31 @@ describe("Metrics page, a name in two namespaces", () => {
   ];
 
   function mountTwins(path = "/") {
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...METRICS_KEY], twins);
-    qc.setQueryData([...ME_KEY], admin);
     history.replaceState(null, "", path);
-    return render(() => (
-      <QueryClientProvider client={qc}>
-        <Router><Route path="*" component={Metrics} /></Router>
-      </QueryClientProvider>
-    ));
+    return mount(admin, twins);
   }
 
   const bladeKey = (blade: HTMLElement) => blade.querySelector("[data-catalog-key]")?.getAttribute("data-catalog-key");
 
-  it("lists each row under its namespace", () => {
-    mountTwins();
+  it("lists each row under its namespace", async () => {
+    await mountTwins();
     expect(screen.getByText("Shipped temperature").closest("tr")!.textContent).toContain("builtin/temperature");
     expect(screen.getByText("Our temperature").closest("tr")!.textContent).toContain("local/temperature");
   });
 
   it("opens the shipped row as itself though the operator's row shadows its name", async () => {
-    mountTwins();
+    await mountTwins();
     const blade = await openBlade("Shipped temperature");
     expect(bladeKey(blade)).toBe("builtin/temperature");
     expect(within(blade).getByText("celsius")).toBeTruthy();
   });
 
   it("opens a link naming the bare key as the row the search path reaches, the operator's", async () => {
-    mountTwins("/?open=temperature");
+    await mountTwins("/?open=temperature");
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
+      if (/not found/i.test(el.textContent ?? "")) throw new Error("blade still reading");
       return el as HTMLElement;
     });
     expect(bladeKey(blade)).toBe("local/temperature");

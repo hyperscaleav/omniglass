@@ -110,6 +110,25 @@ describe("reason", () => {
     };
     expect(reason(iface, now)).toMatch(/unreachable/i);
   });
+  // The server's address guard (#3513) refuses to dial an unsafe address and
+  // serves its sentence as the endpoint's reason: show it as written.
+  it("shows the server's sentence when its guard refused the address", () => {
+    const sentence = "the server does not connect to loopback addresses (127.0.0.1)";
+    expect(reason({ ...base, collected_by: "server", reason: sentence }, now)).toBe(sentence);
+  });
+  it("reads as before when the endpoint has no guard reason", () => {
+    const iface: ReachEndpoint = {
+      ...base,
+      layers: [{ layer: "ping", check: "icmp-reachable", value: "down", ts: ago(5_000) }],
+    };
+    const before = reason(iface, now);
+    expect(before).toMatch(/unreachable/i);
+    // A probe's bare word (refused, timeout) is not a sentence to show.
+    expect(reason({ ...iface, reason: "timeout" }, now)).toBe(before);
+  });
+  it("shows no guard reason while the endpoint is not down", () => {
+    expect(reason({ ...base, reachability: { value: "up", ts: ago(5_000) }, reason: "the server does not connect to loopback addresses (127.0.0.1)" }, now)).toBe("");
+  });
   it("is empty when the interface is not down", () => {
     expect(reason({ ...base, reachability: { value: "up", ts: ago(5_000) } }, now)).toBe("");
   });

@@ -48,3 +48,25 @@
   locks on the rules it found reaching a system, then re-read the bindings in later statements and
   evaluated a rule a binding had just added, unlocked; that rule's edit then deadlocked with it.
   Re-read the set after locking and lock newcomers until it is stable, and evaluate only what is held.
+- **Instance (#3489):** the health recompute's order (components, then systems, then locations, each by
+  id) holds inside one `recomputeChain` call only. A system batch writing each fire of an explained rule
+  on its own recomputed each system's chain at once, so it took system B's lock after system A's
+  location lock, while the event rule sweep's raise on a member of system B took system B's lock and
+  then the location's: 40P01 on the capacity bench. Fixed by the batch deferring every recompute its writes ask for
+  (`deferHealth`, carried on ctx so the single-transition paths it reuses defer too) and recomputing once
+  at its end (`TestASystemBatchTakesNoSystemsHealthLockAfterALocations`; the component batch's replay path,
+  `TestAComponentBatchTakesNoComponentsHealthLockAfterALocations`). The same shape, found by tracing
+  every health lock a transaction takes across the storage suite: an unassign whose replaced-alarm clear
+  recomputed the system before the member's own recompute, and a severity effect edit recomputing one
+  component at a time (`TestAnUnassignTakesNoComponentsHealthLockAfterItsSystems`,
+  `TestASeverityEffectEditTakesNoComponentsHealthLockAfterALocations`). Cue: two `recomputeChain` calls,
+  however indirect, in one transaction.
+- **Instance (#3367):** the same shape survived in the evaluation bench's reference landing, which
+  evaluates each sample in the landing's transaction (`eventsEvaluated`): each raise recomputed its own
+  component's chain at once, so the landing took a second component's and system's locks after the
+  first one's location. On two evaluation holders with an endpoint on every component, the other
+  holder's system evaluation (holding a system's lock, waiting on the location's) deadlocked with it
+  on most bench runs, which read as the two holders deadlocking. Fixed by the landing deferring its
+  recomputes when it evaluates (`landBatch`), pinned by
+  `TestALandingThatEvaluatesTakesNoComponentsHealthLockAfterALocations`. Cue: a mode only the bench
+  runs still composes the write paths, and its deadlocks cost the bench retries and lag.

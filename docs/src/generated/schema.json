@@ -3184,6 +3184,18 @@
       "type": "boolean",
       "nullable": false,
       "default": "false"
+     },
+     {
+      "name": "pinned_to_server",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     }
+    ],
+    "checks": [
+     {
+      "name": "endpoint_pinned_to_server_check",
+      "expr": "CHECK (((NOT pinned_to_server) OR ((outpost_id IS NULL) AND (transport \u003c\u003e 'webhook'::text))))"
      }
     ],
     "uniques": [

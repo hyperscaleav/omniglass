@@ -1,32 +1,33 @@
-import { PRODUCTS_KEY, listProducts } from "./products";
-import { COMPONENT_TYPES_KEY, listComponentTypes } from "./component_types";
-import { VENDORS_KEY, listVendors } from "./vendors";
-import { DRIVERS_KEY, listDrivers } from "./drivers";
-import { STANDARDS_KEY, listStandards } from "./standards";
-import { SYSTEM_TYPES_KEY, listSystemTypes } from "./system_types";
-import { LOCATION_TYPES_KEY, listLocationTypes } from "./location_types";
-import { METRICS_KEY, listMetricTypes } from "./metric_types";
-import { PROPERTIES_KEY, listProperties } from "./properties";
-import { EVENT_TYPES_KEY, listEventTypes } from "./event_types";
-import { COMMAND_TYPES_KEY, listCommandTypes } from "./command_types";
-import { NOTIFICATION_TYPES_KEY, listNotificationTypes } from "./notification_types";
-import { NOTIFICATION_TARGETS_KEY, listNotificationTargets } from "./notification_targets";
-import { ACTION_RULES_KEY, listActionRules } from "./action_rules";
-import { CALC_RULES_KEY, listCalcRules } from "./calc_rules";
+import { productsQuery } from "./products";
+import { componentTypesQuery } from "./component_types";
+import { vendorsQuery } from "./vendors";
+import { driversQuery } from "./drivers";
+import { standardsQuery } from "./standards";
+import { systemTypesQuery } from "./system_types";
+import { locationTypesQuery } from "./location_types";
+import { metricTypesQuery } from "./metric_types";
+import { propertiesQuery } from "./properties";
+import { eventTypesQuery } from "./event_types";
+import { commandTypesQuery } from "./command_types";
+import { notificationTypesQuery } from "./notification_types";
+import { notificationTargetsQuery } from "./notification_targets";
+import { actionRulesQuery } from "./action_rules";
+import { calcRulesQuery } from "./calc_rules";
 import { listEventRules } from "./event_rules";
 import { listSystemEventRules } from "./system_event_rules";
-import { severityLevelsKey, listSeverityLevels } from "./severity";
-import { TAGS_KEY, listTags } from "./tags";
-import { TEMPLATES_KEY, listTemplates } from "./templates";
+import { severityLevelsQuery } from "./severity";
+import { tagsQuery } from "./tags";
+import { templatesQuery } from "./templates";
+import { query } from "@solidjs/router";
 import { type Me, can } from "./auth";
 import { type BladeLock } from "./blades";
 
 // The Event rules slot counts both tiers (#3329), as its page lists them.
-export const ALL_EVENT_RULES_KEY = ["event_rules", "both_tiers"] as const;
 async function listAllEventRules(): Promise<unknown[]> {
   const [c, s] = await Promise.all([listEventRules(), listSystemEventRules()]);
   return [...c, ...s];
 }
+export const allEventRulesQuery = query(listAllEventRules, "event_rules/both_tiers");
 
 // The Catalog group table: the single source of truth for the catalog area's
 // IA. The CatalogShell subrail renders it as navigation (one link per entry,
@@ -42,6 +43,9 @@ async function listAllEventRules(): Promise<unknown[]> {
 // no nav slot; /secret-types stays routed and renders inside the shell's pane,
 // reachable by URL under its secret:read gate).
 
+// A catalog's list read: a router query with no arguments that answers its rows.
+export type CatalogRead = (() => Promise<readonly unknown[]>) & { keyFor: () => string; key: string };
+
 export type CatalogEntry = {
   label: string;
   // The canonical route this entry opens.
@@ -50,10 +54,9 @@ export type CatalogEntry = {
   // vocabulary); absent means ungated. A caller failing the gate loses the
   // entry, and with it the entry's count query (never created).
   gate?: string[];
-  // The catalog's shared list-query key and fetch, the exact pair its list
-  // page uses (one cache, one failure domain per catalog).
-  key?: readonly string[];
-  list?: () => Promise<readonly unknown[]>;
+  // The catalog's shared list query, the exact one its list page reads
+  // (one cache, one failure domain per catalog).
+  read?: CatalogRead;
   // A slot that opens its page filtered (the Templates slots, #1329): the
   // query string the link carries, and the rows of the shared list it counts.
   // The page and every slot still share the one list key; only the count
@@ -64,7 +67,7 @@ export type CatalogEntry = {
 
 // The Templates slot over the catalog list: the standard templates, the one
 // kind the catalog holds (ADR-3287), so it sits with the standards.
-const templatesSlot: CatalogEntry = { label: "Templates", path: "/templates", gate: ["template", "read"], key: TEMPLATES_KEY, list: listTemplates };
+const templatesSlot: CatalogEntry = { label: "Templates", path: "/templates", gate: ["template", "read"], read: templatesQuery };
 
 // entryHref is where an entry's link goes: its route plus any filter it opens.
 export function entryHref(e: CatalogEntry): string {
@@ -108,53 +111,53 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
     header: "Telemetry",
     copy: "What you receive, typed by lane: metrics (quantities), properties (values), events (happenings).",
     entries: [
-      { label: "Metrics", path: "/metrics", gate: ["metric_type", "read"], key: METRICS_KEY, list: listMetricTypes },
-      { label: "Properties", path: "/properties", gate: ["property_type", "read"], key: PROPERTIES_KEY, list: listProperties },
-      { label: "Events", path: "/event-types", gate: ["event_type", "read"], key: EVENT_TYPES_KEY, list: listEventTypes },
+      { label: "Metrics", path: "/metrics", gate: ["metric_type", "read"], read: metricTypesQuery },
+      { label: "Properties", path: "/properties", gate: ["property_type", "read"], read: propertiesQuery },
+      { label: "Events", path: "/event-types", gate: ["event_type", "read"], read: eventTypesQuery },
     ],
   },
   {
     header: "Actions",
     copy: "What you send or run: commands (the instructions you issue, with a target and a settle window), rules (what opens an alarm, and when), calc rules (a value derived from others), severity (how bad that alarm is), notifications (what a message about an alarm says), action rules (when it is sent) and targets (where it goes).",
     entries: [
-      { label: "Commands", path: "/command-types", gate: ["command_type", "read"], key: COMMAND_TYPES_KEY, list: listCommandTypes },
+      { label: "Commands", path: "/command-types", gate: ["command_type", "read"], read: commandTypesQuery },
       // Both event rule tiers on one page (#3329): the component rules and
       // the system event rules over a standard's slots.
-      { label: "Event rules", path: "/event-rules", gate: ["rule", "read"], key: ALL_EVENT_RULES_KEY, list: listAllEventRules },
+      { label: "Event rules", path: "/event-rules", gate: ["rule", "read"], read: allEventRulesQuery },
       // The calc rules (#999), each catalog its own page beside the rules.
-      { label: "Calc rules", path: "/calc-rules", gate: ["rule", "read"], key: CALC_RULES_KEY, list: listCalcRules },
+      { label: "Calc rules", path: "/calc-rules", gate: ["rule", "read"], read: calcRulesQuery },
       // The levels a rule raises at, beside the rules (#921).
-      { label: "Severity levels", path: "/severity-levels", gate: ["severity_level", "read"], key: severityLevelsKey, list: listSeverityLevels },
+      { label: "Severity levels", path: "/severity-levels", gate: ["severity_level", "read"], read: severityLevelsQuery },
       // The outbound message catalog (#618), the commands' peer.
-      { label: "Notifications", path: "/notifications", gate: ["notification_type", "read"], key: NOTIFICATION_TYPES_KEY, list: listNotificationTypes },
+      { label: "Notifications", path: "/notifications", gate: ["notification_type", "read"], read: notificationTypesQuery },
       // When a message is sent and where it goes (#1346), beside what it says.
       // Targets are admin-only, so the gate hides the slot from everyone else.
-      { label: "Action rules", path: "/action-rules", gate: ["rule", "read"], key: ACTION_RULES_KEY, list: listActionRules },
-      { label: "Notification targets", path: "/notification-targets", gate: ["notification_target", "read"], key: NOTIFICATION_TARGETS_KEY, list: listNotificationTargets },
+      { label: "Action rules", path: "/action-rules", gate: ["rule", "read"], read: actionRulesQuery },
+      { label: "Notification targets", path: "/notification-targets", gate: ["notification_target", "read"], read: notificationTargetsQuery },
     ],
   },
   {
     header: "Components",
     copy: "A component points at a product (its shape), a product names its vendor, a driver is how we talk to it, and a component type is the device-class type it is classified under.",
     entries: [
-      { label: "Vendors", path: "/vendors", gate: ["vendor", "read"], key: VENDORS_KEY, list: listVendors },
-      { label: "Products", path: "/products", gate: ["product", "read"], key: PRODUCTS_KEY, list: listProducts },
-      { label: "Drivers", path: "/drivers", gate: ["driver", "read"], key: DRIVERS_KEY, list: listDrivers },
+      { label: "Vendors", path: "/vendors", gate: ["vendor", "read"], read: vendorsQuery },
+      { label: "Products", path: "/products", gate: ["product", "read"], read: productsQuery },
+      { label: "Drivers", path: "/drivers", gate: ["driver", "read"], read: driversQuery },
       // "Types": the Components header already says where it lives (mirrors
       // Locations' own Types entry below). The device-class type catalog
       // (ADR-0085): a product is classified under one of its types.
-      { label: "Types", path: "/component-types", gate: ["component_type", "read"], key: COMPONENT_TYPES_KEY, list: listComponentTypes },
+      { label: "Types", path: "/component-types", gate: ["component_type", "read"], read: componentTypesQuery },
     ],
   },
   {
     header: "Systems",
     copy: "A system type is what a system is for (meeting, teaching, signage); a standard is the contract it is built to, the properties every conforming system exposes.",
     entries: [
-      { label: "Standards", path: "/standards", gate: ["standard", "read"], key: STANDARDS_KEY, list: listStandards },
+      { label: "Standards", path: "/standards", gate: ["standard", "read"], read: standardsQuery },
       // "Types": the Systems header already says where it lives (mirrors the
       // Components and Locations groups). The system type taxonomy
       // (ADR-0096): a system is classified as one of its types.
-      { label: "Types", path: "/system-types", gate: ["system_type", "read"], key: SYSTEM_TYPES_KEY, list: listSystemTypes },
+      { label: "Types", path: "/system-types", gate: ["system_type", "read"], read: systemTypesQuery },
       templatesSlot,
     ],
   },
@@ -163,13 +166,13 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
     copy: "A location type classifies a location, says where it may sit, and carries its contract. Campus, building, floor and room ship; any hierarchy of your own works the same way.",
     entries: [
       // "Types": the Locations header already says where it lives.
-      { label: "Types", path: "/location-types", gate: ["location_type", "read"], key: LOCATION_TYPES_KEY, list: listLocationTypes },
+      { label: "Types", path: "/location-types", gate: ["location_type", "read"], read: locationTypesQuery },
     ],
   },
   {
     header: "Metadata",
     copy: "Tags: the governed key vocabulary the whole fleet labels with.",
-    entries: [{ label: "Tags", path: "/tags", gate: ["tag", "read"], key: TAGS_KEY, list: listTags }],
+    entries: [{ label: "Tags", path: "/tags", gate: ["tag", "read"], read: tagsQuery }],
   },
 ];
 

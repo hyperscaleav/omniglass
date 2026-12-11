@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { createSignal } from "solid-js";
-import { render, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { render, fireEvent, screen, waitFor } from "../../testing/render";
 import ModalDialog, { DialogClose, DialogHeading } from "./ModalDialog";
 // Imported so the alert-dialog module is loaded in this file, as it is in the
 // console's bundle: the role regression below only shows with both present.

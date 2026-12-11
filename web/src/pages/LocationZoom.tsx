@@ -1,13 +1,14 @@
 import { Show, createEffect, createMemo } from "solid-js";
-import { useLocation, useNavigate, useParams } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { useLocation, useParams } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
+import { useRead } from "../lib/read";
 import Page from "../components/Page";
 import DetailGate from "../components/DetailGate";
 import LocationDetail from "../components/LocationDetail";
 import BladeStack from "../components/BladeStack";
 import { BladesContext, createBladeController } from "../lib/blades";
 import { fleetRegistry } from "../lib/fleetBlades";
-import { FLEET_VIEW_KEY, ancestors, fleetView, locationIndex } from "../lib/fleet";
+import { fleetViewQuery, ancestors, locationIndex } from "../lib/fleet";
 import { landingFor } from "../lib/detail";
 import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
@@ -34,32 +35,42 @@ export default function LocationZoom() {
   const id = () => params.id;
   const blades = createBladeController();
 
-  const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
+  const view = useRead(fleetViewQuery);
 
   const location = createMemo(() => (view.data ? locationIndex(view.data).get(id()) : undefined));
   // A name-shaped address resolves to the uuid, query kept (#759's rule).
   // Only an unambiguous name resolves: names scope to placement, so a bare
   // name can legally be two rows.
-  createEffect(() => {
-    if (!view.data || location()) return;
-    const matches = (view.data.locations ?? []).filter((l) => l.name === id());
-    if (matches.length === 1) navigate(`/locations/${matches[0].id}${route.search}`, { replace: true });
-  });
+  createEffect(
+    () => {
+      if (!view.data || location()) return undefined;
+      const matches = (view.data.locations ?? []).filter((l) => l.name === id());
+      return matches.length === 1 ? matches[0].id : undefined;
+    },
+    (uuid) => {
+      if (uuid) navigate(`/locations/${uuid}${route.search}`, { replace: true });
+    },
+  );
   // A location holding one system lands on it, query kept; a configure intent
   // becomes the system's Configure tab and the location's own edit.
-  createEffect(() => {
-    if (!view.data || !location()) return;
-    const landing = landingFor(view.data, id());
-    if (landing.kind !== "system") return;
-    const q = new URLSearchParams(route.search);
-    if (q.get("edit") === "1") {
-      q.delete("edit");
-      q.set("tab", "configure");
-      q.set("edit", "location");
-    }
-    const qs = q.toString();
-    navigate(`/systems/${landing.id}${qs ? `?${qs}` : ""}`, { replace: true });
-  });
+  createEffect(
+    () => {
+      if (!view.data || !location()) return undefined;
+      const landing = landingFor(view.data, id());
+      return landing.kind === "system" ? landing.id : undefined;
+    },
+    (systemId) => {
+      if (!systemId) return;
+      const q = new URLSearchParams(route.search);
+      if (q.get("edit") === "1") {
+        q.delete("edit");
+        q.set("tab", "configure");
+        q.set("edit", "location");
+      }
+      const qs = q.toString();
+      navigate(`/systems/${systemId}${qs ? `?${qs}` : ""}`, { replace: true });
+    },
+  );
 
   const crumbs = createMemo(() => {
     if (!view.data) return [];
@@ -78,7 +89,7 @@ export default function LocationZoom() {
   const missing = () => !!view.data && !view.isFetching && !location() && !ambiguous();
 
   return (
-    <BladesContext.Provider value={blades}>
+    <BladesContext value={blades}>
       <Page title={location() ? entityLabel(location()!) : "Location"} name={location()?.name} trail={crumbs()} kind={{ key: "locations", label: "Locations", href: "/locations" }}>
         <DetailGate
           noun="location"
@@ -94,6 +105,6 @@ export default function LocationZoom() {
         </DetailGate>
       </Page>
       <BladeStack controller={blades} registry={fleetRegistry} />
-    </BladesContext.Provider>
+    </BladesContext>
   );
 }

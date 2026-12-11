@@ -542,6 +542,14 @@ func standardRuleDedup(ruleID, identity string) string {
 //  4. Rule rows FOR UPDATE, then alarm rows and the health locks a raise or
 //     clear takes, in whatever order the rules interleave them.
 //
+// Health locks are taken in the one global order (components, then systems,
+// then locations, each by id) and once per transaction: a transaction that
+// may recompute more than once defers to one recompute at its end
+// (deferHealth, #3489). That order is the cross-holder rule (#3367): two
+// evaluation holders on disjoint keys still share the health locks of a
+// location over both their systems, and of the fleet, and since every holder
+// takes them in the same order they wait on each other and never deadlock.
+//
 // Above level 1 sits a variable's name lock (#3255, rule_variables.go): a
 // rule or binding write whose criteria read a variable takes it before its
 // point's rows. A variable write takes it, then its row, and marks the

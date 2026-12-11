@@ -1,5 +1,6 @@
-import { type JSX, Show, splitProps } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { Show, omit } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Dynamic } from "@solidjs/web";
 import { Tooltip as K } from "@kobalte/core/tooltip";
 import type { Placement } from "./placement";
 import type { Component } from "solid-js";
@@ -40,12 +41,10 @@ export type TooltipProps = Omit<JSX.HTMLAttributes<HTMLElement>, "content"> & {
 };
 
 export default function Tooltip(props: TooltipProps) {
-  const [root, own, trigger] = splitProps(
-    props,
-    ["placement", "gutter", "openDelay", "closeDelay", "open", "onOpenChange"],
-    ["content", "as", "contentClass", "contentTestId", "children"],
-  );
-  const [, bare] = splitProps(trigger, ["tabIndex"]);
+  const root = props;
+  const own = props;
+  const trigger = omit(props, "placement", "gutter", "openDelay", "closeDelay", "open", "onOpenChange", "content", "as", "contentClass", "contentTestId", "children");
+  const bare = omit(trigger, "tabIndex", "tabindex");
   // An empty tip (a conditional that resolved to nothing) is no tooltip: the
   // trigger renders bare, without the tabIndex a tip would earn.
   return (

@@ -84,6 +84,10 @@ const ACT_TIMEOUT = 10_000;
 const CLI_TIMEOUT = 30_000;
 const CLI_TYPE_MS = 35;
 const CLI_TYPE_MAX_MS = 2_500;
+// The scrim that dims the console while a cli step's panel is up (#3389): how
+// dark it is (0 to 1) and how long it takes to fade in or out.
+const DIM_ALPHA = 0.9;
+const DIM_MS = 250;
 
 // Runs a cli step's command against the lab: the server and the owner token
 // in the env the CLI reads, the repo's freshly built bin/ first on PATH, and
@@ -336,7 +340,13 @@ async function awaitReady(browser, base, storageState, ready) {
 async function play(page, base, step, total, cursor, phase, redraw = async () => {}) {
   const at = (name, timeoutMs) => Object.assign(phase, { name, timeoutMs });
   await overlay(page, 'ring', null);
-  if (step.kind !== 'cli') await overlay(page, 'term', null);
+  if (step.kind !== 'cli') {
+    // Back on the console: close the panel and brighten the page before the
+    // cursor moves, so the action happens on a bright page (#3389).
+    await overlay(page, 'term', null);
+    const wasDim = await overlay(page, 'dim', null);
+    if (wasDim) await page.waitForTimeout(DIM_MS);
+  }
   await overlay(page, 'caption', { text: step.caption, n: step.n, total });
   await page.waitForTimeout(PACE.read);
   switch (step.kind) {
@@ -352,6 +362,7 @@ async function play(page, base, step, total, cursor, phase, redraw = async () =>
       const shown = out.text.replace(/\s+$/, '').split('\n').slice(0, step.lines);
       const typeMs = Math.min(CLI_TYPE_MAX_MS, String(step.run).length * CLI_TYPE_MS);
       await overlay(page, 'cursor', { ...cursor, ms: 0, hide: true });
+      await overlay(page, 'dim', { alpha: DIM_ALPHA, ms: DIM_MS });
       await overlay(page, 'term', { cmd: step.run, out: shown, typeMs });
       await page.waitForTimeout(typeMs + PACE.load);
       return shown.join('\n');
@@ -452,8 +463,7 @@ async function point(page, el, cursor) {
 async function overlay(page, what, arg) {
   for (let i = 0; i < 2; i++) {
     try {
-      await page.evaluate(([w, a]) => window.__walkthrough?.[w](a), [what, arg]);
-      return;
+      return await page.evaluate(([w, a]) => window.__walkthrough?.[w](a), [what, arg]);
     } catch {
       await page.waitForLoadState('domcontentloaded').catch(() => {});
     }
@@ -511,6 +521,7 @@ const OVERLAY = () => {
         color:#f2f6fb;font:500 20px/1.4 "IBM Plex Sans",ui-sans-serif,system-ui,sans-serif;
         opacity:0;transition:opacity .25s}
       .n{flex:none;color:#21cab9;font:600 14px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.04em}
+      .scrim{position:fixed;inset:0;border:0;outline:0;background-color:rgba(0,0,0,0);transition-property:background-color;transition-timing-function:ease-out}
       .term{position:fixed;left:50%;top:56px;transform:translateX(-50%);width:min(1100px,calc(100vw - 80px));
         max-height:calc(100vh - 200px);overflow:hidden;padding:16px 20px;border-radius:12px;
         background:rgba(8,12,22,.96);border:1px solid rgba(33,202,185,.45);box-shadow:0 12px 40px rgba(0,0,0,.6);
@@ -521,7 +532,7 @@ const OVERLAY = () => {
       .bar .fill{height:100%;width:0;background:#21cab9}
       .term .p{color:#21cab9}
       .term .o{color:#aab6c8}
-    </style><div class="ring"></div><div class="term"><span class="p">$ </span><span class="c"></span><div class="o"></div></div><div class="cap"><span class="n"></span><span class="t"></span></div><div class="bar"></div><div class="cur"></div>`;
+    </style><div class="scrim"></div><div class="ring"></div><div class="term"><span class="p">$ </span><span class="c"></span><div class="o"></div></div><div class="cap"><span class="n"></span><span class="t"></span></div><div class="bar"></div><div class="cur"></div>`;
     document.documentElement.appendChild(host);
     const cur = root.querySelector('.cur');
     cur.style.transform = `translate(${innerWidth / 2}px,${innerHeight / 2}px)`;
@@ -552,6 +563,15 @@ const OVERLAY = () => {
           cur.style.transition = `width ${ms}ms linear`;
           cur.style.width = '100%';
         }
+      },
+      // Dims the page under the panel and the caption; null brightens it and
+      // says whether it was dim.
+      dim(d) {
+        const scrim = root.querySelector('.scrim');
+        const was = scrim.style.backgroundColor !== '' && !scrim.style.backgroundColor.endsWith(', 0)');
+        if (d) scrim.style.transitionDuration = `${d.ms}ms`;
+        scrim.style.backgroundColor = `rgba(0,0,0,${d ? d.alpha : 0})`;
+        return was;
       },
       term(t) {
         const term = root.querySelector('.term');

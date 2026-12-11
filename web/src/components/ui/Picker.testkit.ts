@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { fireEvent, screen, waitFor, within } from "../../testing/render";
 
 // Drivers for a Picker in a test, the way a keyboard operator uses it: type
 // into the field, then choose from the portalled list (read from the document,

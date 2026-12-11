@@ -1,4 +1,5 @@
-import { Show, children, createUniqueId, type JSX } from "solid-js";
+import { Show, children, createMemo, createRenderEffect, createUniqueId } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import InfoTip from "./InfoTip";
 import ProvenanceDot from "./ProvenanceDot";
 import { IDENTITY_LABELS, type IdentityBinding } from "../lib/entities";
@@ -68,19 +69,23 @@ export default function FieldRow(p: FieldRowProps): JSX.Element {
   // fragment. Label the element so `<label for>` targets it and never pollutes
   // its accessible name.
   const resolved = children(() => <FieldLabelProvider value={labelId}>{p.children}</FieldLabelProvider>);
-  const first = resolved.toArray().find((c): c is Element => c instanceof Element);
   // A composite control (TreeSelect: a group wrapping a Kobalte trigger button)
   // marks the one labelable part with data-field-target; the label points there,
   // since a <label for> aimed at the group div labels nothing.
-  const control = first?.querySelector("[data-field-target]") ?? first;
-  if (control && !control.id) control.id = id;
+  const control = createMemo(() => {
+    const first = resolved.toArray().find((c): c is Element => c instanceof Element);
+    return first?.querySelector("[data-field-target]") ?? first;
+  });
+  createRenderEffect(control, (c) => {
+    if (c && !c.id) c.id = id;
+  });
   return (
-    <div class="flex flex-col" classList={{ "gap-1": !p.eyebrow, "gap-1.5": !!p.eyebrow }}>
+    <div class={["flex flex-col", { "gap-1": !p.eyebrow, "gap-1.5": !!p.eyebrow }]}>
       <span class="flex items-center gap-1.5">
         <label
           id={labelId}
           class={p.eyebrow ? "eyebrow" : "text-[12px] font-medium text-base-content/70"}
-          for={control?.id ?? id}
+          for={control()?.id || id}
         >
           {label()}
         </label>

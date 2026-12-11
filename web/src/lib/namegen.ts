@@ -93,8 +93,8 @@ export interface Pen {
 }
 
 export function createPen(): Pen {
-  const [value, setValue] = createSignal("");
-  const [overridden, setOverridden] = createSignal(false);
+  const [value, setValue] = createSignal("", { ownedWrite: true });
+  const [overridden, setOverridden] = createSignal(false, { ownedWrite: true });
   return {
     value,
     setValue,

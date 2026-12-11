@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "@solidjs/testing-library";
+import { render, screen, fireEvent } from "../testing/render";
 import CreateIdentity from "./CreateIdentity";
 import { createPen } from "../lib/namegen";
 import { type DraftLabel } from "../lib/labeldraft";

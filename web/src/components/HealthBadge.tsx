@@ -1,12 +1,10 @@
 import { Show, type Component } from "solid-js";
-import { Dynamic } from "solid-js/web";
-import { useQuery } from "@tanstack/solid-query";
+import { Dynamic } from "@solidjs/web";
+import { useRead } from "../lib/read";
 import { CircleCheck, CircleDashed, OctagonX, TriangleAlert } from "./icons";
 import {
-  locationHealth,
-  locationHealthKey,
-  systemHealth,
-  systemHealthKey,
+  locationHealthQuery,
+  systemHealthQuery,
   healthOf,
   type HealthState,
 } from "../lib/health";
@@ -56,15 +54,11 @@ export default function HealthBadge(props: {
   quiet?: boolean;
 }) {
   const fetching = () => !props.health && !!(props.system || props.location);
-  const q = useQuery(() => ({
-    queryKey: props.system ? systemHealthKey(props.system) : locationHealthKey(props.location ?? ""),
-    queryFn: () => (props.system ? systemHealth(props.system) : locationHealth(props.location!)),
-    enabled: fetching(),
-    staleTime: 30_000,
-    retry: false,
-    refetchOnWindowFocus: false,
-  }));
-  const state = () => healthOf(props.health ?? q.data?.health);
+  const opts = { staleTime: 30_000, retry: false, refetchOnFocus: false } as const;
+  const sysRead = useRead(systemHealthQuery, () => fetching() && !!props.system && [props.system], opts);
+  const locRead = useRead(locationHealthQuery, () => fetching() && !props.system && [props.location ?? ""], opts);
+  const q = () => (props.system ? sysRead : locRead);
+  const state = () => healthOf(props.health ?? q().data?.health);
   const size = () => `badge-${props.size ?? "sm"}`;
 
   return (

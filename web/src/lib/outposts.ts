@@ -1,6 +1,7 @@
 import { entityLabel } from "./entities";
 import { api } from "../api/client";
 import type { FilterKey } from "./predicate";
+import { query } from "@solidjs/router";
 
 // The outposts data layer: thin typed wrappers over the generated client, so the
 // Outposts page stays declarative and unit-testable against a mocked fetch. Shapes
@@ -35,6 +36,23 @@ export type Outpost = {
   tags: Record<string, string>;
 };
 
+// SERVER_PIN is the outpost select's value for "the server collects this"
+// (#3513). It is a picker value only, never an outpost name: every consumer
+// turns it into the request's own field with outpostPlacement at its commit.
+export const SERVER_PIN = "@server";
+
+// outpostPlacement is the request fields for an outpost select's value: the
+// outpost's name, or the server pin, or nothing for a blank.
+export function outpostPlacement(value: string): { outpost?: string; pinned_to_server?: true } {
+  if (value === SERVER_PIN) return { pinned_to_server: true };
+  return value ? { outpost: value } : {};
+}
+
+// outpostPhrase says where an outpost select's value collects, in plain words.
+export function outpostPhrase(value: string): string {
+  return value === SERVER_PIN ? "the server" : value;
+}
+
 // outpostLabel is the outpost's human label: its label, falling back to the
 // name (the key/fleet address) when unset. Used as the blade title and the list
 // row label, mirroring how component/system/location present name vs label.
@@ -66,7 +84,7 @@ export const UPGRADE_DOC = "https://docs.omniglass.hyperscaleav.com/deployment/p
 // and drops it.
 export type EnrollOutput = { name: string; token: string };
 
-export const OUTPOSTS_KEY = ["outposts"] as const;
+export const outpostsQuery = query(listOutposts, "outposts");
 
 export async function listOutposts(): Promise<Outpost[]> {
   const { data, error } = await api.GET("/outposts");
@@ -76,13 +94,13 @@ export async function listOutposts(): Promise<Outpost[]> {
 
 // One outpost's read, for a surface that needs an outpost or two rather than the
 // fleet's list (a component's Collection card, #934).
-export const outpostKey = (name: string) => ["outpost", name] as const;
-
 export async function getOutpost(name: string): Promise<Outpost> {
   const { data, error } = await api.GET("/outposts/{name}", { params: { path: { name } } });
   if (error) throw error;
   return { ...data, tags: data?.effective_tags ?? {} } as Outpost;
 }
+
+export const outpostQuery = query(getOutpost, "outpost");
 
 export type CreateOutpost = { name: string; label?: string; description?: string; location?: string };
 

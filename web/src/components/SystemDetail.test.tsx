@@ -1,40 +1,30 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { cleanup, fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
 import SystemZoom from "../pages/SystemZoom";
 import { SYSTEM_LEGACY_TABS } from "./SystemDetail";
 import BladeStack from "./BladeStack";
 import { BladesContext, createBladeController, type BladeController } from "../lib/blades";
 import { fleetRegistry } from "../lib/fleetBlades";
-import { FLEET_VIEW_KEY, type FleetView } from "../lib/fleet";
-import { systemHealthKey, type FleetHealth } from "../lib/health";
-import { systemSlotsKey } from "../lib/system_slots";
-import { systemMetricsKey } from "../lib/system_metrics";
-import { systemMembersKey } from "../lib/members";
-import { ownerPropertiesKey } from "../lib/owner_properties";
-import { SYSTEMS_KEY } from "../lib/systems";
-import { COMPONENTS_KEY } from "../lib/components";
-import { COMPONENT_TYPES_KEY } from "../lib/component_types";
-import { SYSTEM_TYPES_KEY } from "../lib/system_types";
-import { LOCATIONS_KEY } from "../lib/locations";
-import { LOCATION_TYPES_KEY } from "../lib/location_types";
-import { STANDARDS_KEY } from "../lib/standards";
-import { PRODUCTS_KEY } from "../lib/products";
-import { TAGS_KEY } from "../lib/tags";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type FleetView } from "../lib/fleet";
+import { type FleetHealth } from "../lib/health";
+import { type Me } from "../lib/auth";
 import { pendingTriage, requestTriage } from "../lib/handover";
 import { uuidFor } from "../lib/testids";
 import { ViewHub } from "../lib/live";
-import { ENDPOINTS_KEY } from "../lib/endpoints";
-import { systemGlanceKey } from "../lib/glance";
-import { DRIVERS_KEY } from "../lib/drivers";
-import { seedSeverityLevels } from "../lib/testseverity";
+import { SEEDED_LEVELS } from "../lib/testseverity";
 import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { fmtTime } from "../lib/format";
-import { seedSystemHealth } from "../lib/health.testkit";
-import { systemRulesKey } from "../lib/standard_rules";
+import { reply, serve, type Req, type Table } from "../testing/server";
+import { idleWatch } from "../testing/idle_watch";
+import { revalidated } from "../lib/read";
+import { ago, freezeClock } from "../testing/clock";
+
+// The clock stands still (#3499), so every age and snooze below is exact.
+freezeClock();
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // SystemDetail (#2423): the system page and the system blade render ONE body,
 // so a blade shows every section, tab and action its page shows.
@@ -72,79 +62,125 @@ const health: FleetHealth = {
   ],
 } as unknown as FleetHealth;
 
-function seed(actions: string[] = ["update", "delete", "rename"]) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  seedSeverityLevels(qc);
-  qc.setQueryData([...ME_KEY], me);
-  qc.setQueryData([...FLEET_VIEW_KEY], view);
-  seedSystemHealth(qc, SID, health);
-  qc.setQueryData([...systemSlotsKey(SID)], [
-    { name: "room-mic", label: "Room Microphone", quorum: 1, assigned: 1, impact: "degraded", from_standard: true, accepted_types: [], pinned_products: [], assigned_to: ["mic-1"], positions: [1], position_labels: [] },
-  ]);
-  qc.setQueryData([...systemMetricsKey(SID)], [
-    { metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", unit: "C", value: 21.5, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m-rt", source: "calc", observed_at: new Date().toISOString(), instances: [] },
-  ]);
-  qc.setQueryData([...ownerPropertiesKey("system", SID)], [
-    { property_type_name: "occupancy-mode", label: "Occupancy Mode", value: "meeting", is_set: true, from_contract: true, observed_at: new Date().toISOString() },
-  ]);
-  qc.setQueryData([...systemMembersKey(SID)], []);
-  qc.setQueryData([...SYSTEMS_KEY], [{ id: SID, name: "boardroom", label: "Boardroom", standard: "huddle-room", location_id: uuidFor("sd-room"), actions }]);
-  qc.setQueryData([...COMPONENTS_KEY], [{ id: MIC, name: "mic-1", label: "", actions: [] }]);
-  qc.setQueryData([...COMPONENT_TYPES_KEY], []);
-  qc.setQueryData([...SYSTEM_TYPES_KEY], []);
-  qc.setQueryData([...LOCATIONS_KEY], [{ id: uuidFor("sd-room"), name: "boardroom-a", label: "Boardroom A", location_type: "room", actions: ["update"] }]);
-  qc.setQueryData([...LOCATION_TYPES_KEY], []);
-  qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("sd-std"), name: "huddle-room", label: "Huddle Room Standard" }]);
-  qc.setQueryData([...PRODUCTS_KEY], []);
-  qc.setQueryData([...TAGS_KEY], []);
-  qc.setQueryData([...systemGlanceKey(SID)], { keys: [], properties: [], metrics: [], instances: [], members: [] });
-  return qc;
+const room = uuidFor("sd-room");
+const stdRef = uuidFor("sd-std");
+const defaultSlots = [
+  { name: "room-mic", label: "Room Microphone", quorum: 1, assigned: 1, impact: "degraded", from_standard: true, accepted_types: [], pinned_products: [], assigned_to: ["mic-1"], positions: [1], position_labels: [] },
+];
+const noGlance = { keys: [], properties: [], metrics: [], instances: [], members: [] };
+
+// What the API answers for this system and its place. A test that wants the page
+// to read something else passes it here (or sets a route on the server later).
+function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; fleet?: unknown; systems?: unknown[]; locations?: unknown[]; standards?: unknown[]; glance?: unknown; members?: unknown[]; rules?: unknown[]; me?: Me } = {}): Table {
+  return {
+    "/auth/me": over.me ?? me,
+    "/severity-levels": { severity_levels: SEEDED_LEVELS },
+    "/views/fleet": over.fleet ?? view,
+    "/systems/{name}/health": over.health ?? health,
+    "/systems/{name}/slots": { slots: over.slots ?? defaultSlots },
+    "/systems/{name}/metrics": {
+      metrics: [
+        { metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", unit: "C", value: 21.5, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m-rt", source: "calc", observed_at: ago(0), instances: [] },
+      ],
+    },
+    "/systems/{name}/properties": {
+      properties: [{ property_type_name: "occupancy-mode", label: "Occupancy Mode", value: "meeting", is_set: true, from_contract: true, observed_at: ago(0) }],
+    },
+    "/systems/{name}/members": { members: over.members ?? [] },
+    "/systems/{name}/system-event-rules": { system_event_rules: over.rules ?? [] },
+    "/systems": { systems: over.systems ?? [{ id: SID, name: "boardroom", label: "Boardroom", standard: "huddle-room", location_id: room, actions: over.actions ?? ["update", "delete", "rename"] }] },
+    "/components": { components: [{ id: MIC, name: "mic-1", label: "", actions: [] }] },
+    "/component-types": { component_types: [] },
+    "/system-types": { system_types: [] },
+    "/locations": { locations: over.locations ?? [{ id: room, name: "boardroom-a", label: "Boardroom A", location_type: "room", actions: ["update"] }] },
+    "/location-types": { location_types: [] },
+    "/standards": { standards: over.standards ?? [{ id: stdRef, name: "huddle-room", label: "Huddle Room Standard" }] },
+    "/products": { products: [] },
+    "/tags": { tags: [] },
+    "/endpoints": { endpoints: [] },
+    "/drivers": { drivers: [] },
+    "/views/systems/{name}/system-event-rules": { system_event_rules: [], actions: [] },
+    "/views/systems/{name}/system-calc-rules": { calc_rules: [], actions: [] },
+    "/system-event-rules": { system_event_rules: [] },
+    "/system-calc-rules": { calc_rules: [] },
+    "/views/systems/{name}/glance": over.glance ?? noGlance,
+    "/auth/status": { setup_complete: true },
+    "/property-types": { properties: [] },
+    "/event-rules": { event_rules: [] },
+    "/calc-rules": { calc_rules: [] },
+    "/locations/{name}/properties": { properties: [] },
+    "/locations/{name}:listTags": { tags: [] },
+    "/systems/{name}:listTags": { tags: [] },
+    "/systems/{name}/alarms": { alarms: [] },
+    "/systems/{name}/metrics/{metric}/samples": { samples: [] },
+    "/views/components/{name}/glance": noGlance,
+    "/views/components/{name}/event-rules": { event_rules: [], actions: [] },
+    "/views/components/{name}/calc-rules": { calc_rules: [], actions: [] },
+    "/components/{name}/alarms": { alarms: [] },
+    "/components/{name}/dependencies": { upstream: [], downstream: [] },
+    "/components/{name}/identity-bindings": { bindings: [] },
+    "/components/{name}/unbound-identities": { identities: [] },
+    "/components/{name}/instances": { keys: [] },
+    "/components/{name}/memberships": { memberships: [] },
+    "/components/{name}/metrics": { metrics: [] },
+    "/components/{name}/properties": { properties: [] },
+    "/components/{name}/reachability": { component: "mic-1", endpoints: [] },
+    "/components/{name}/simulation": { component: "mic-1", surfaces: [] },
+    "/dependency-proposals": { proposals: [] },
+    "POST /views:run": { results: [], cursor: "" },
+    "/views:watch": idleWatch,
+    "DELETE /systems/{name}": () => reply(null, 204),
+  };
 }
 
-function mountPage(path = `/web/systems/${SID}`, qc = seed()) {
+async function mountPage(path = `/web/systems/${SID}`, table: Table = world()) {
   window.history.pushState({}, "", path);
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/systems/:id" component={SystemZoom} />
-        <Route path="/explore" component={() => <div data-testid="explore-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const server = serve(table);
+  renderRoutes(
+    [
+      { path: "/systems/:id", component: SystemZoom },
+      { path: "/explore", component: () => <div data-testid="explore-page" /> },
+    ],
+    { base: "/web" },
+  );
+  await server.settle();
+  return { server };
 }
 
-function mountBlade(path = "/web/explore", qc = seed()) {
+async function mountBlade(path = "/web/explore", table: Table = world()) {
   window.history.pushState({}, "", path);
+  const server = serve(table);
   let controller!: BladeController;
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route
-          path="/explore"
-          component={() => {
-            controller = createBladeController();
-            controller.push({ kind: "system", id: SID });
-            return (
-              <BladesContext.Provider value={controller}>
-                <BladeStack controller={controller} registry={fleetRegistry} />
-              </BladesContext.Provider>
-            );
-          }}
-        />
-        <Route path="/systems/:id" component={() => <div data-testid="system-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
-  return { qc, controller: () => controller };
+  renderRoutes(
+    [
+      {
+        path: "/explore",
+        component: () => {
+          controller = createBladeController();
+          controller.push({ kind: "system", id: SID });
+          return (
+            <BladesContext value={controller}>
+              <BladeStack controller={controller} registry={fleetRegistry} />
+            </BladesContext>
+          );
+        },
+      },
+      { path: "/systems/:id", component: () => <div data-testid="system-page" /> },
+    ],
+    { base: "/web" },
+  );
+  await server.settle();
+  return { server, controller: () => controller };
 }
 
 const sections = (root: HTMLElement) => [...root.querySelectorAll("[data-testid]")].map((e) => e.getAttribute("data-testid")!).filter((t) => !t.startsWith("alarm-marker-"));
 
-async function sectionsPerTab(root: () => HTMLElement) {
+async function sectionsPerTab(root: () => HTMLElement, server: { settle(): Promise<void> }) {
   const out: Record<string, string[]> = {};
   for (const tab of ["Overview", "Telemetry", "Timeline", "Configure"]) {
     fireEvent.click(within(root()).getByRole("tab", { name: tab }));
     await waitFor(() => expect(within(root()).getByRole("tab", { name: tab }).getAttribute("aria-selected")).toBe("true"));
+    await server.settle();
     if (tab === "Configure") await waitFor(() => expect(within(root()).getAllByTestId("entity-form").length).toBe(2));
     out[tab] = sections(root());
   }
@@ -158,7 +194,7 @@ afterEach(() => {
 
 describe("a system's blade is titled by its name and its address (#2757)", () => {
   it("titles the blade by the system's label with its location's label beside it, the blade having no path", async () => {
-    mountBlade();
+    await mountBlade();
     const blade = await screen.findByRole("dialog");
     expect(within(blade).getByText("Boardroom", { selector: "[data-system-label]" })).toBeTruthy();
     expect(within(blade).getByText("Boardroom A", { selector: "[data-system-address]" })).toBeTruthy();
@@ -167,13 +203,13 @@ describe("a system's blade is titled by its name and its address (#2757)", () =>
 
 describe("one body in two hosts", () => {
   it("the blade renders every section, on every tab, that the page renders", async () => {
-    mountPage();
-    const onPage = await sectionsPerTab(() => screen.getByTestId("system-detail"));
+    const page = await mountPage();
+    const onPage = await sectionsPerTab(() => screen.getByTestId("system-detail"), page.server);
     cleanup();
-    mountBlade();
+    const inHost = await mountBlade();
     const blade = await screen.findByRole("dialog");
     await within(blade).findByTestId("system-detail");
-    const inBlade = await sectionsPerTab(() => within(blade).getByTestId("system-detail"));
+    const inBlade = await sectionsPerTab(() => within(blade).getByTestId("system-detail"), inHost.server);
     // The blade's location card says where the room sits (no breadcrumb).
     expect(inBlade.Overview.filter((t) => t !== "location-path")).toEqual(onPage.Overview);
     expect(inBlade.Telemetry.filter((t) => t !== "location-path")).toEqual(onPage.Telemetry);
@@ -189,7 +225,7 @@ describe("one body in two hosts", () => {
   });
 
   it("each Why row offers Acknowledge, the timeline and Troubleshoot in one group, in the blade too", async () => {
-    mountBlade();
+    await mountBlade();
     const blade = await screen.findByRole("dialog");
     const why = await within(blade).findByTestId("alarm-strip");
     const controls = within(why).getByTestId("alarm-controls");
@@ -203,16 +239,16 @@ describe("one body in two hosts", () => {
   // One rule raises one alarm per endpoint: a display down on both its
   // endpoints reads two Reachability lost rows, each naming its endpoint.
   it("names each alarm's endpoint, so two alarms of one rule on one component read apart", async () => {
-    const qc = seed();
     const a = health.slots![0].alarms![0];
-    seedSystemHealth(qc, SID, {
-      ...health,
-      slots: [{ ...health.slots![0], alarms: [
-        { ...a, id: "al-snmp", message: "Reachability lost", instance: "snmp" },
-        { ...a, id: "al-http", message: "Reachability lost", instance: "http" },
-      ] }],
-    });
-    mountPage(undefined, qc);
+    await mountPage(undefined, world({
+      health: {
+        ...health,
+        slots: [{ ...health.slots![0], alarms: [
+          { ...a, id: "al-snmp", message: "Reachability lost", instance: "snmp" },
+          { ...a, id: "al-http", message: "Reachability lost", instance: "http" },
+        ] }],
+      },
+    }));
     const why = await screen.findByTestId("alarm-strip");
     await waitFor(() => expect(within(why).getAllByTestId("alarm-instance")).toHaveLength(2));
     expect(within(why).getAllByTestId("alarm-instance").map((e) => e.textContent).sort()).toEqual(["on http", "on snmp"]);
@@ -222,15 +258,13 @@ describe("one body in two hosts", () => {
   // The Why slot is one fixed, layout-sized height quiet or alarmed (#2568), so an
   // alarm opening moves nothing below it; web/e2e/system-why-slot.spec.ts measures it.
   it("holds the Why slot at one fixed height whether the system is quiet or alarmed", async () => {
-    const qc = seed();
-    mountPage(undefined, qc);
+    await mountPage();
     const strip = await screen.findByTestId("alarm-strip");
     expect(strip.className).toMatch(/\bh-60\b/);
     expect(strip.className).toMatch(/sm:h-36/);
-    const quiet = seed();
-    seedSystemHealth(quiet, SID, { ...health, slots: health.slots!.map((r) => ({ ...r, alarms: [] })), members: [] });
+    const quiet = world({ health: { ...health, slots: health.slots!.map((r) => ({ ...r, alarms: [] })), members: [] } });
     cleanup();
-    mountPage(undefined, quiet);
+    await mountPage(undefined, quiet);
     const clear = await screen.findByTestId("alarm-strip-clear");
     expect(clear.className).toMatch(/\bh-60\b/);
     expect(clear.className).toMatch(/sm:h-36/);
@@ -239,34 +273,35 @@ describe("one body in two hosts", () => {
   // Snooze is offered on a system's alarm as on a component's (#2448): Snooze
   // while it is not snoozed, the chip and Unsnooze once it is.
   it("an unsnoozed alarm offers Snooze, a snoozed one its chip and Unsnooze, page and blade", async () => {
-    const snoozed = (until?: string) => {
-      const qc = seed();
-      seedSystemHealth(qc, SID, {
-        ...health,
-        slots: [{ ...health.slots![0], alarms: [{ ...health.slots![0].alarms![0], ...(until ? { snoozed_until: until, snoozed_by: "alice" } : {}) }] }],
+    const snoozed = (until?: string) =>
+      world({
+        health: {
+          ...health,
+          slots: [{ ...health.slots![0], alarms: [{ ...health.slots![0].alarms![0], ...(until ? { snoozed_until: until, snoozed_by: "alice" } : {}) }] }],
+        },
       });
-      return qc;
-    };
-    mountPage(undefined, snoozed());
+    await mountPage(undefined, snoozed());
     let controls = within(await screen.findByTestId("alarm-strip")).getByTestId("alarm-controls");
     expect(within(controls).getByRole("button", { name: /^Snooze/ })).toBeTruthy();
     expect(within(controls).queryByRole("button", { name: /^Unsnooze/ })).toBeNull();
     cleanup();
-    const until = new Date(Date.now() + 3_600_000).toISOString();
-    mountPage(undefined, snoozed(until));
+    await Promise.resolve(); // a live read of the same key, left in the same tick, would be reused
+    const until = ago(-3_600_000);
+    await mountPage(undefined, snoozed(until));
     controls = within(await screen.findByTestId("alarm-strip")).getByTestId("alarm-controls");
     expect(within(controls).getByRole("button", { name: /^Unsnooze/ })).toBeTruthy();
     expect(within(controls).queryByRole("button", { name: /^Snooze/ })).toBeNull();
     cleanup();
-    mountBlade(undefined, snoozed());
+    await Promise.resolve();
+    await mountBlade(undefined, snoozed());
     const blade = await screen.findByRole("dialog");
     controls = within(await within(blade).findByTestId("alarm-strip")).getByTestId("alarm-controls");
-    expect(within(controls).getByRole("button", { name: /^Snooze/ })).toBeTruthy();
+    expect(await within(controls).findByRole("button", { name: /^Snooze/ })).toBeTruthy();
     expect(within(controls).getByRole("button", { name: /acknowledge/i })).toBeTruthy();
   });
 
   it("a component opens over the system's blade, on the same stack", async () => {
-    const r = mountBlade();
+    const r = await mountBlade();
     const blade = await screen.findByRole("dialog");
     const why = await within(blade).findByTestId("alarm-strip");
     fireEvent.click(within(why).getByRole("button", { name: "mic-1" }));
@@ -274,45 +309,42 @@ describe("one body in two hosts", () => {
   });
 
   it("expands to the system page and closes the stack", async () => {
-    mountBlade();
+    await mountBlade();
     fireEvent.click(await screen.findByRole("button", { name: "Expand" }));
     expect(await screen.findByTestId("system-page")).toBeTruthy();
   });
 });
 
 describe("a system with no components (#2464)", () => {
-  const blank = () => {
-    const qc = seed();
-    qc.setQueryData([...FLEET_VIEW_KEY], { ...view, systems: [{ ...view.systems![0], dots: [] }] });
-    seedSystemHealth(qc, SID, { ...health, slots: [], alarms: [] });
-    qc.setQueryData([...systemSlotsKey(SID)], []);
-    qc.setQueryData([...SYSTEMS_KEY], [{ id: SID, name: "boardroom", label: "Boardroom", location_id: uuidFor("sd-room"), actions: ["update"] }]);
-    return qc;
-  };
+  const blank = (report: unknown = { ...health, slots: [], alarms: [] }) =>
+    world({
+      fleet: { ...view, systems: [{ ...view.systems![0], dots: [] }] },
+      health: report,
+      slots: [],
+      systems: [{ id: SID, name: "boardroom", label: "Boardroom", location_id: room, actions: ["update"] }],
+    });
   it("the page and the blade teach and offer Add component and Start from a standard", async () => {
-    mountPage(undefined, blank());
+    await mountPage(undefined, blank());
     const page = await screen.findByTestId("system-empty");
     expect(within(page).getByRole("button", { name: "Add component" })).toBeTruthy();
     expect(within(page).getByRole("button", { name: "Start from a standard" })).toBeTruthy();
     cleanup();
-    mountBlade(undefined, blank());
+    await mountBlade(undefined, blank());
     const blade = await screen.findByRole("dialog");
     expect(await within(blade).findByTestId("system-empty")).toBeTruthy();
   });
   it("Start from a standard lands on Configure", async () => {
-    mountPage(undefined, blank());
+    await mountPage(undefined, blank());
     fireEvent.click(await screen.findByRole("button", { name: "Start from a standard" }));
     expect(await screen.findByTestId("configure-face")).toBeTruthy();
   });
   it("a system whose occupants are all hidden from the reader is not empty, and says how many (#3033)", async () => {
-    const qc = blank();
-    seedSystemHealth(qc, SID, { ...health, slots: [{ ...health.slots![0], assigned_to: [], down: [], alarms: [], hidden: 2, impaired: false, satisfying: 2 }], alarms: [] } as FleetHealth);
-    mountPage(undefined, qc);
+    await mountPage(undefined, blank({ ...health, slots: [{ ...health.slots![0], assigned_to: [], down: [], alarms: [], hidden: 2, impaired: false, satisfying: 2 }], alarms: [] } as FleetHealth));
     expect(await screen.findByTestId("hidden-occupants")).toHaveTextContent("2 not visible to you");
     expect(screen.queryByTestId("system-empty")).toBeNull();
   });
   it("a system with members shows no empty state", async () => {
-    mountPage(undefined, seed());
+    await mountPage(undefined, world());
     await screen.findByTestId("system-detail");
     expect(screen.queryByTestId("system-empty")).toBeNull();
   });
@@ -320,7 +352,7 @@ describe("a system with no components (#2464)", () => {
 
 describe("the blade's tab and edit are its own", () => {
   it("switching tabs in a blade leaves the page's address untouched", async () => {
-    mountBlade("/web/explore?node=x");
+    await mountBlade("/web/explore?node=x");
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Telemetry" }));
     expect(await within(blade).findByTestId("telemetry-tab")).toBeTruthy();
@@ -328,7 +360,7 @@ describe("the blade's tab and edit are its own", () => {
   });
 
   it("a blade opens on the page's range, and a range chosen in it is its own: the page's address keeps its range", async () => {
-    mountBlade("/web/explore?range=1h");
+    await mountBlade("/web/explore?range=1h");
     const blade = await screen.findByRole("dialog");
     const trigger = await within(blade).findByTestId("time-range-trigger");
     // The blade opens on the page's ?range=, as a component's blade does.
@@ -340,7 +372,7 @@ describe("the blade's tab and edit are its own", () => {
   });
 
   it("edits the system from the blade's Configure, and a page ?edit=location does not reach it", async () => {
-    mountBlade("/web/explore?edit=location");
+    await mountBlade("/web/explore?edit=location");
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
     const face = await within(blade).findByTestId("configure-face");
@@ -355,17 +387,15 @@ describe("the blade's tab and edit are its own", () => {
   // location:delete (#2463): without it a place holding one system could not
   // be deleted from the console at all.
   it("a sole system's location section carries the location's own Delete", async () => {
-    const qc = seed();
-    qc.setQueryData([...LOCATIONS_KEY], [{ id: uuidFor("sd-room"), name: "boardroom-a", label: "Boardroom A", location_type: "room", actions: ["update", "delete"] }]);
     const asked = answerConfirms(false);
-    mountPage(`/web/systems/${SID}?tab=configure`, qc);
+    await mountPage(`/web/systems/${SID}?tab=configure`, world({ locations: [{ id: room, name: "boardroom-a", label: "Boardroom A", location_type: "room", actions: ["update", "delete"] }] }));
     const face = await screen.findByTestId("configure-face-location");
     await clickDelete(face);
     await waitFor(() => expect(asked).toHaveBeenCalledWith(expect.stringContaining('Delete location "boardroom-a"?')));
   });
 
   it("the location section offers no Delete without location:delete", async () => {
-    mountPage(`/web/systems/${SID}?tab=configure`);
+    await mountPage(`/web/systems/${SID}?tab=configure`);
     const face = await screen.findByTestId("configure-face-location");
     await within(face).findByRole("button", { name: "Edit" });
     expect(within(face).queryByRole("button", { name: "More actions" })).toBeNull();
@@ -373,7 +403,7 @@ describe("the blade's tab and edit are its own", () => {
 
   it("closing the blade with unsaved drafts asks first", async () => {
     const asked = answerConfirms(false);
-    const r = mountBlade();
+    const r = await mountBlade();
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
     const face = await within(blade).findByTestId("configure-face");
@@ -386,8 +416,7 @@ describe("the blade's tab and edit are its own", () => {
 
   it("deletes from the blade's Configure and closes the stack", async () => {
     answerConfirms(true);
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
-    const r = mountBlade();
+    const r = await mountBlade();
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
     await clickDelete(blade);
@@ -400,32 +429,32 @@ describe("the system follows its topic live (#2731)", () => {
     let ctl!: ReadableStreamDefaultController<Uint8Array>;
     const watches: string[] = [];
     let healthReads = 0;
+    let report: unknown = health;
     const cleared = { ...health, health: "healthy", slots: [{ ...health.slots![0], impaired: false, down: [], alarms: [] }] };
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.includes("/views:watch")) {
-        watches.push(decodeURIComponent(url));
+    const { server } = await mountPage(undefined, {
+      ...world(),
+      "/views:watch": (req: Req) => {
+        watches.push(decodeURIComponent(`${req.path}?${req.query}`));
         const body = new ReadableStream<Uint8Array>({ start: (c) => (ctl = c) });
         return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
-      }
-      if (url.includes(`/systems/${SID}/health`)) {
+      },
+      "/systems/{name}/health": () => {
         healthReads++;
-        // The first read is the refresh a newly opened stream makes of what
-        // was read before it; the next is the notice's.
-        return new Response(JSON.stringify(healthReads === 1 ? health : cleared), { status: 200, headers: { "content-type": "application/json" } });
-      }
-      return new Response(null, { status: 204 });
+        return report;
+      },
     });
-    mountPage();
     await screen.findAllByText("No route to host");
     await waitFor(() => expect(watches.some((w) => w.includes(`topics=system:${SID}`))).toBe(true));
     const send = (event: string, data: unknown, id: string) =>
       ctl.enqueue(new TextEncoder().encode(`id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
     send("mark", { cursor: "boot.1" }, "boot.1");
-    await waitFor(() => expect(healthReads).toBe(1));
+    // The mark's own refresh of what was read before the stream opened reads the same report.
+    await server.settle();
     expect(screen.queryAllByText("No route to host").length).toBeGreaterThan(0);
+    const before = healthReads;
+    report = cleared;
     send("changed", { topic: `system:${SID}`, kind: "system", id: SID, op: "update", v: 2 }, "boot.2");
-    await waitFor(() => expect(healthReads).toBe(2));
+    await waitFor(() => expect(healthReads).toBeGreaterThan(before));
     await waitFor(() => expect(screen.queryByText("No route to host")).toBeNull());
   });
 });
@@ -440,18 +469,18 @@ describe("Overview's Uptime keeps time with the poll", () => {
   it("a recovery's healthy time reaches Uptime within one 5 s poll", async () => {
     const recovered = Date.parse("2026-08-20T17:00:00Z");
     vi.useFakeTimers({ now: recovered, shouldAdvanceTime: true });
-    const qc = seed();
-    seedSystemHealth(qc, SID, {
-      ...health,
-      health: "healthy",
-      slots: [],
-      transitions: [
-        { ts: new Date(recovered - 60_000).toISOString(), health: "healthy" },
-        { ts: new Date(recovered - 30_000).toISOString(), health: "degraded" },
-        { ts: new Date(recovered).toISOString(), health: "healthy" },
-      ],
-    });
-    mountPage(`/web/systems/${SID}`, qc);
+    await mountPage(`/web/systems/${SID}`, world({
+      health: {
+        ...health,
+        health: "healthy",
+        slots: [],
+        transitions: [
+          { ts: new Date(recovered - 60_000).toISOString(), health: "healthy" },
+          { ts: new Date(recovered - 30_000).toISOString(), health: "degraded" },
+          { ts: new Date(recovered).toISOString(), health: "healthy" },
+        ],
+      },
+    }));
     const kpi = await screen.findByTestId("uptime-kpi");
     // Healthy 30 s of the 60 s recorded so far.
     await waitFor(() => expect(kpi.textContent).toContain("50.0"));
@@ -468,20 +497,20 @@ describe("Overview's Uptime keeps time with the poll", () => {
 // range picker does not belong on a tab the picker governs.
 describe("a system page has Overview, Telemetry, Timeline and Configure (#3097)", () => {
   it("lists exactly those four tabs, Activity gone", async () => {
-    mountPage();
+    await mountPage();
     await screen.findByTestId("system-detail");
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Telemetry", "Timeline", "Configure"]);
     expect(screen.queryByRole("tab", { name: "Activity" })).toBeNull();
   });
 
   it.each(["activity", "history", "events", "logs"])("the retired ?tab=%s address lands on the Timeline", async (old) => {
-    mountPage(`/web/systems/${SID}?tab=${old}`);
+    await mountPage(`/web/systems/${SID}?tab=${old}`);
     await screen.findByTestId("timeline-tab");
     expect(screen.getByRole("tab", { name: "Timeline" }).getAttribute("aria-selected")).toBe("true");
   });
 
   it("the retired ?tab=data address lands on Telemetry, which holds the values it held", async () => {
-    mountPage(`/web/systems/${SID}?tab=data`);
+    await mountPage(`/web/systems/${SID}?tab=data`);
     await screen.findByTestId("telemetry-tab");
     expect(screen.getByRole("tab", { name: "Telemetry" }).getAttribute("aria-selected")).toBe("true");
   });
@@ -491,7 +520,7 @@ describe("a system page has Overview, Telemetry, Timeline and Configure (#3097)"
   });
 
   it("Overview carries Uptime with its 30-day strip; the Timeline carries neither", async () => {
-    mountPage();
+    await mountPage();
     expect(await screen.findByTestId("uptime-kpi")).toBeTruthy();
     expect(screen.getByTestId("health-history-30d")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
@@ -501,7 +530,7 @@ describe("a system page has Overview, Telemetry, Timeline and Configure (#3097)"
   });
 
   it("Telemetry lists the system's own values, and its rows never offer Alarm on this", async () => {
-    mountPage(`/web/systems/${SID}?tab=telemetry`);
+    await mountPage(`/web/systems/${SID}?tab=telemetry`);
     const tab = await screen.findByTestId("telemetry-tab");
     expect(within(tab).getByTestId("key-row-room-temperature").textContent).toContain("21.5");
     expect(within(tab).getByTestId("key-row-occupancy-mode").textContent).toContain("meeting");
@@ -515,7 +544,7 @@ describe("a system page has Overview, Telemetry, Timeline and Configure (#3097)"
   });
 
   it("a Telemetry row's History opens its value drawer, and the drawer's Show on Timeline the Timeline (#3095)", async () => {
-    mountPage(`/web/systems/${SID}?tab=telemetry`);
+    await mountPage(`/web/systems/${SID}?tab=telemetry`);
     const row = await screen.findByTestId("key-row-room-temperature");
     fireEvent.keyDown(within(row).getByTestId("row-menu"), { key: "Enter" });
     const menu = await screen.findByRole("menu");
@@ -548,30 +577,19 @@ describe("the page's range and the current report (#2741, #3097)", () => {
     transitions: [{ ts: iso(NOW - HOUR / 2), health: "outage" }],
   } as unknown as FleetHealth;
 
+  // The system's health answers body; every read of it is kept, with its query.
   const stubHealth = (body: unknown = hourly) => {
-    const reads: URL[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const req = input instanceof Request ? input : new Request(String(input));
-        const url = new URL(req.url);
-        if (url.pathname.endsWith(`/systems/${SID}/health`)) {
-          reads.push(url);
-          return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
-        }
-        const out = req.method === "POST" ? { results: [], cursor: "" } : [];
-        return new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json" } });
-      }),
-    );
-    return reads;
+    const reads: URLSearchParams[] = [];
+    const table = {
+      ...world(),
+      "/systems/{name}/health": (req: { query: URLSearchParams }) => {
+        reads.push(req.query);
+        return body;
+      },
+    };
+    return { reads, table };
   };
-  // A cache with no health in it, so the page's own read is the one drawn.
-  const unseeded = () => {
-    const qc = seed();
-    qc.removeQueries({ queryKey: [...systemHealthKey(SID)] });
-    return qc;
-  };
-  const rangedOf = (reads: URL[]) => reads.filter((u) => u.searchParams.has("since"));
+  const rangedOf = (reads: URLSearchParams[]) => reads.filter((q) => q.has("since"));
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -579,12 +597,11 @@ describe("the page's range and the current report (#2741, #3097)", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   it("with range=1h, Uptime stays the 30-day KPI and no health read carries the range", async () => {
-    const reads = stubHealth();
-    mountPage(`/web/systems/${SID}?range=1h`, unseeded());
+    const { reads, table } = stubHealth();
+    await mountPage(`/web/systems/${SID}?range=1h`, table);
     const kpi = await screen.findByTestId("uptime-kpi");
     // Out for the last half hour of 30 days: 99.9%, whatever the picker says.
     await waitFor(() => expect(kpi.textContent).toContain("of the last 30 days"));
@@ -595,8 +612,7 @@ describe("the page's range and the current report (#2741, #3097)", () => {
   });
 
   it("with no range given, every tab but Configure shows the last 24 hours, the picker on the rail", async () => {
-    stubHealth();
-    mountPage(`/web/systems/${SID}`, unseeded());
+    await mountPage(`/web/systems/${SID}`, stubHealth().table);
     const trigger = await screen.findByTestId("time-range-trigger");
     expect(screen.getByTestId("tab-rail").contains(trigger)).toBe(true);
     expect(trigger.textContent).toContain("Last 24 hours");
@@ -611,8 +627,7 @@ describe("the page's range and the current report (#2741, #3097)", () => {
   });
 
   it("a pick moves every tab's range together", async () => {
-    stubHealth();
-    mountPage(`/web/systems/${SID}`, unseeded());
+    await mountPage(`/web/systems/${SID}`, stubHealth().table);
     fireEvent.click(await screen.findByTestId("time-range-trigger"));
     fireEvent.click(await screen.findByTestId("time-range-preset-7d"));
     await waitFor(() => expect(window.location.search).toContain("range=7d"));
@@ -627,8 +642,7 @@ describe("the page's range and the current report (#2741, #3097)", () => {
   it("the header's since-when reads the current report, not the range", async () => {
     const opened = NOW - 3 * HOUR;
     const bare = { ...hourly, carried_in: undefined, transitions: [{ ts: iso(NOW - 40 * 24 * HOUR), health: "healthy" }, { ts: iso(opened), health: "outage" }] };
-    stubHealth(bare);
-    mountPage(`/web/systems/${SID}?range=1h`, unseeded());
+    await mountPage(`/web/systems/${SID}?range=1h`, stubHealth(bare).table);
     const line = await screen.findByTestId("since-line");
     expect(line.textContent).toContain(fmtTime(iso(opened)));
     expect(line.textContent).toContain("3h");
@@ -639,9 +653,9 @@ describe("the page's range and the current report (#2741, #3097)", () => {
   it("does not poll the unranged current report on Configure", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     vi.setSystemTime(new Date(NOW));
-    const reads = stubHealth();
-    mountPage(`/web/systems/${SID}?tab=configure`);
-    const bare = () => reads.filter((u) => !u.searchParams.has("since")).length;
+    const { reads, table } = stubHealth();
+    await mountPage(`/web/systems/${SID}?tab=configure`, table);
+    const bare = () => reads.filter((q) => !q.has("since")).length;
     // The mount's own first reads are not a poll.
     await vi.advanceTimersByTimeAsync(0);
     const atMount = bare();
@@ -663,18 +677,17 @@ describe("the Why strip holds the system's own alarms", () => {
   });
   const root = sys({ id: "sa-root", message: "Routing mismatch", severity: "warning", raised_by_rule: "routing-mismatch" });
   const kid = sys({ id: "sa-kid", consequential: true, root_alarm: { id: "sa-root", component: "", component_id: "", message: "Routing mismatch", raised_at: "2026-08-15T14:29:00Z" } });
-  const seeded = () => {
-    const qc = seed();
-    seedSystemHealth(qc, SID, { ...health, alarms: [kid, root] } as unknown as FleetHealth);
-    qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("sd-std"), namespace: "local", name: "huddle-room", label: "Huddle Room Standard" }]);
-    qc.setQueryData([...systemRulesKey(SID)], [
-      { name: "no-picture", rule_namespace: "local", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: { expr: "x" }, fire_sustain: "0s", clear_sustain: "0s", explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
-    ]);
-    return qc;
-  };
+  const seeded = () =>
+    world({
+      health: { ...health, alarms: [kid, root] },
+      standards: [{ id: stdRef, namespace: "local", name: "huddle-room", label: "Huddle Room Standard" }],
+      rules: [
+        { rule: "no-picture", rule_namespace: "local", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: { expr: "x" }, fire_sustain: "0s", clear_sustain: "0s", explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
+      ],
+    });
 
   it("names the rule by its label, the slots and members, and puts the consequence under its root", async () => {
-    mountPage(undefined, seeded());
+    await mountPage(undefined, seeded());
     const why = await screen.findByTestId("alarm-strip");
     const rows = await within(why).findAllByTestId("why-system-alarm");
     expect(rows.map((r) => r.getAttribute("data-alarm"))).toEqual(["sa-root", "sa-kid"]);
@@ -691,31 +704,25 @@ describe("the Why strip holds the system's own alarms", () => {
   });
 
   it("leaves the rule out when its label says what the message does", async () => {
-    const qc = seed();
-    seedSystemHealth(qc, SID, { ...health, alarms: [sys({ id: "sa-same", message: "No picture on the display" })] } as unknown as FleetHealth);
-    qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("sd-std"), namespace: "local", name: "huddle-room", label: "Huddle Room Standard" }]);
-    qc.setQueryData([...systemRulesKey(SID)], [
-      { name: "no-picture", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: { expr: "x" }, fire_sustain: "0s", clear_sustain: "0s", explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
-    ]);
-    mountPage(undefined, qc);
+    await mountPage(undefined, world({
+      health: { ...health, alarms: [sys({ id: "sa-same", message: "No picture on the display" })] },
+      standards: [{ id: stdRef, namespace: "local", name: "huddle-room", label: "Huddle Room Standard" }],
+      rules: [
+        { rule: "no-picture", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: { expr: "x" }, fire_sustain: "0s", clear_sustain: "0s", explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
+      ],
+    }));
     const row = (await within(await screen.findByTestId("alarm-strip")).findAllByTestId("why-system-alarm"))[0];
     expect(within(row).queryByTestId("why-rule")).toBeNull();
     expect(within(row).getByTestId("why-slots")).toHaveTextContent("display, source");
   });
 
   it("acknowledges a system's alarm on the system's route, never /components//", async () => {
-    const calls: string[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      calls.push(`${req.method} ${new URL(req.url).pathname}`);
-      return new Response(JSON.stringify({}), { status: 200, headers: { "content-type": "application/json" } });
-    });
-    mountPage(undefined, seeded());
+    const { server } = await mountPage(undefined, { ...seeded(), "POST /systems/{name}/alarms/{id}:acknowledge": {} });
     const why = await screen.findByTestId("alarm-strip");
     const row = (await within(why).findAllByTestId("why-system-alarm"))[0];
     fireEvent.click(within(row).getByRole("button", { name: "Acknowledge" }));
-    await waitFor(() => expect(calls).toContain(`POST /api/v1/systems/${SID}/alarms/sa-root:acknowledge`));
-    expect(calls.some((c) => c.includes("/components//"))).toBe(false);
+    await waitFor(() => expect(server.callsTo("POST", `/systems/${SID}/alarms/sa-root:acknowledge`)).toHaveLength(1));
+    expect(server.calls.some((c) => c.path.includes("/components//"))).toBe(false);
   });
 });
 
@@ -723,20 +730,20 @@ describe("the Why strip holds the system's own alarms", () => {
 // member's, from the one system glance view: the server picks them from each
 // value's provenance, so the page reads no endpoint list and no driver catalog.
 describe("a system's At a glance", () => {
-  const mute = { property_type_name: "mute", label: "Mute", value: "on", is_set: false, from_contract: true, observed_at: new Date().toISOString() };
-  const callState = { property_type_name: "call-state", label: "Call State", value: "active", is_set: false, from_contract: false, observed_at: new Date().toISOString() };
+  const mute = { property_type_name: "mute", label: "Mute", value: "on", is_set: false, from_contract: true, observed_at: ago(0) };
+  const callState = { property_type_name: "call-state", label: "Call State", value: "active", is_set: false, from_contract: false, observed_at: ago(0) };
   const empty = { keys: [], properties: [], metrics: [], instances: [] };
-  const glancing = (o: { own?: boolean; member?: boolean } = { member: true }) => {
-    const qc = seed();
-    qc.setQueryData([...systemGlanceKey(SID)], {
-      ...(o.own ? { ...empty, keys: [{ key: "call-state", lane: "property", every_seconds: 30 }], properties: [callState] } : empty),
-      members: o.member ? [{ ...empty, id: MIC, component: "mic-1", keys: [{ key: "mute", lane: "property", every_seconds: 30 }], properties: [mute] }] : [],
+  const glancing = (o: { own?: boolean; member?: boolean } = { member: true }, over: Parameters<typeof world>[0] = {}) =>
+    world({
+      ...over,
+      glance: {
+        ...(o.own ? { ...empty, keys: [{ key: "call-state", lane: "property", every_seconds: 30 }], properties: [callState] } : empty),
+        members: o.member ? [{ ...empty, id: MIC, component: "mic-1", keys: [{ key: "mute", lane: "property", every_seconds: 30 }], properties: [mute] }] : [],
+      },
     });
-    return qc;
-  };
 
   it("lists each member's starred values under the member, below Why", async () => {
-    mountPage(`/web/systems/${SID}`, glancing());
+    await mountPage(`/web/systems/${SID}`, glancing());
     const outer = await screen.findByTestId("system-at-a-glance");
     const card = await within(outer).findByTestId("at-a-glance");
     expect([...card.querySelectorAll("[data-testid^=key-row-]")].map((r) => r.getAttribute("data-testid"))).toEqual(["key-row-mute"]);
@@ -748,7 +755,7 @@ describe("a system's At a glance", () => {
   // A conduit's driver stars a value it fans out to the room (a meeting
   // platform's call state): the system's own card, first.
   it("leads with the system's own starred values", async () => {
-    mountPage(`/web/systems/${SID}`, glancing({ own: true, member: true }));
+    await mountPage(`/web/systems/${SID}`, glancing({ own: true, member: true }));
     const outer = await screen.findByTestId("system-at-a-glance");
     await waitFor(() => expect(within(outer).getAllByTestId("at-a-glance")).toHaveLength(2));
     const [own, member] = within(outer).getAllByTestId("at-a-glance");
@@ -758,17 +765,18 @@ describe("a system's At a glance", () => {
   });
 
   it("renders no card when nothing is starred", async () => {
-    mountPage(`/web/systems/${SID}`, glancing({}));
+    await mountPage(`/web/systems/${SID}`, glancing({}));
     await screen.findByTestId("overview-tab");
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByTestId("at-a-glance")).toBeNull();
   });
 
   it("keeps each member's card across a report that rebuilds the member rows", async () => {
-    const qc = glancing();
-    mountPage(`/web/systems/${SID}`, qc);
+    const { server } = await mountPage(`/web/systems/${SID}`, glancing());
     const card = await screen.findByTestId("at-a-glance");
-    qc.setQueryData([...systemMembersKey(SID)], [{ system: "boardroom", system_id: SID, component: "mic-1", component_id: MIC, primary: true, system_count: 1, component_health: "outage" }]);
+    server.set("/systems/{name}/members", { members: [{ system: "boardroom", system_id: SID, component: "mic-1", component_id: MIC, primary: true, system_count: 1, component_health: "outage" }] });
+    await revalidated();
+    await server.settle();
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByTestId("at-a-glance")).toBe(card);
   });
@@ -778,7 +786,7 @@ describe("a system's At a glance", () => {
   // the page's live notices (#3069 review).
   it("follows the system's topic, never one per member", async () => {
     const watch = vi.spyOn(ViewHub.prototype, "watch");
-    mountPage(`/web/systems/${SID}`, glancing());
+    await mountPage(`/web/systems/${SID}`, glancing());
     await screen.findByTestId("at-a-glance");
     await waitFor(() => expect(watch.mock.calls.some(([t]) => t.includes(`system:${SID}`))).toBe(true));
     expect(watch.mock.calls.flatMap(([t]) => t)).not.toContain(`component:${MIC}`);
@@ -787,7 +795,7 @@ describe("a system's At a glance", () => {
   // In a blade, the drawer has no Show on Timeline: leaving for the member's
   // page would drop the blade stack (ADR-0129); Open pushes the member instead.
   it("offers no Show on Timeline in a blade", async () => {
-    mountBlade("/web/explore", glancing());
+    await mountBlade("/web/explore", glancing());
     const card = await screen.findByTestId("at-a-glance");
     fireEvent.click(within(within(card).getByTestId("key-row-mute")).getAllByRole("cell")[0]);
     await screen.findByTestId("value-drawer");
@@ -797,35 +805,25 @@ describe("a system's At a glance", () => {
   // A reader who may not issue commands: an alarm row's Send command reads
   // both for one who may (#2466), and that is not the glance's.
   it("reads neither the endpoint list nor the driver catalog for the cards", async () => {
-    const qc = glancing();
-    qc.removeQueries({ queryKey: [...ENDPOINTS_KEY] });
-    qc.removeQueries({ queryKey: [...DRIVERS_KEY] });
-    qc.setQueryData([...ME_KEY], { ...me, permissions: ["system:read", "component:read", "view:read", "location:read"] });
-    const reads: string[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      reads.push(String(input instanceof Request ? input.url : input));
-      return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
-    });
-    mountPage(`/web/systems/${SID}`, qc);
+    const reader = { ...me, permissions: ["system:read", "component:read", "view:read", "location:read"] };
+    const { server } = await mountPage(`/web/systems/${SID}`, glancing({ member: true }, { me: reader }));
     await screen.findByTestId("at-a-glance");
     await new Promise((r) => setTimeout(r, 50));
-    expect(reads.filter((u) => /\/(endpoints|drivers)(\?|$)/.test(u))).toEqual([]);
+    expect(server.calls.filter((c) => /^\/(endpoints|drivers)$/.test(c.path))).toEqual([]);
   });
 
   it("renders the same in a blade", async () => {
-    mountBlade("/web/explore", glancing());
+    await mountBlade("/web/explore", glancing());
     const card = await screen.findByTestId("at-a-glance");
     expect(card.querySelectorAll("[data-testid^=key-row-]")).toHaveLength(1);
   });
 
   it("opens the system's Timeline lanes on its own starred keys", async () => {
-    const qc = glancing({});
-    qc.setQueryData([...systemGlanceKey(SID)], { ...empty, keys: [{ key: "room-temperature", lane: "metric", every_seconds: 60 }], members: [] });
-    mountPage(`/web/systems/${SID}?tab=timeline`, qc);
+    await mountPage(`/web/systems/${SID}?tab=timeline`, world({ glance: { ...empty, keys: [{ key: "room-temperature", lane: "metric", every_seconds: 60 }], members: [] } }));
     const lane = await screen.findByTestId("timeline-lane-metrics");
     await waitFor(() => expect(lane.textContent).toContain("1"));
     cleanup();
-    mountPage(`/web/systems/${SID}?tab=timeline`, glancing({}));
+    await mountPage(`/web/systems/${SID}?tab=timeline`, glancing({}));
     expect((await screen.findByTestId("timeline-lane-metrics")).textContent).toContain("0");
   });
 });

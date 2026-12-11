@@ -1,4 +1,5 @@
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import AcknowledgeButton from "./AcknowledgeButton";
 import { SnoozeControl } from "./SnoozeButton";
 import TroubleshootButton from "./TroubleshootButton";
@@ -89,7 +90,7 @@ export default function AlarmActions(props: {
     );
   return (
     <Show when={hasMember()}>
-    <div data-alarm-actions class="relative inline-flex items-center gap-1.5 self-center" classList={{ "shrink-0 flex-nowrap": !props.wrap, "max-w-full flex-wrap justify-end": props.wrap }}>
+    <div data-alarm-actions class={["relative inline-flex items-center gap-1.5 self-center", { "shrink-0 flex-nowrap": !props.wrap, "max-w-full flex-wrap justify-end": props.wrap }]}>
       <Show when={props.show.ack}>
         <AcknowledgeButton componentId={props.componentId} owner={owner()} alarm={props.alarm} allowed={props.allow?.ack} />
       </Show>

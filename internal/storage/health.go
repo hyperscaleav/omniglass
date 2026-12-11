@@ -288,7 +288,22 @@ type ownerRef struct {
 // location from its children's recorded verdicts (locationHealth). So the
 // cost of a write is its chain's length, not the size of the fleet under it
 // (#1562).
+//
+// The order holds within one call only. A transaction that recomputes twice
+// takes the second call's component and system locks after the first call's
+// location locks, the reverse of any other transaction's order, and the two
+// deadlock (#3489). So a transaction that may recompute more than once (a
+// batch evaluation writing one transition at a time, an edit that moves many
+// owners) defers its recomputes (deferHealth) and recomputes once, at its end,
+// over the union. A call on a ctx carrying a deferral records its owners there
+// and returns.
 func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, systems, locations []ownerRef) error {
+	if d := deferredHealthFrom(ctx); d != nil && !d.flushed {
+		d.components.add(components...)
+		d.systems.add(systems...)
+		d.locations.add(locations...)
+		return nil
+	}
 	affected := newRefSet(systems)
 
 	// The components, then the systems, each kind as one batch (#3447): its
@@ -389,9 +404,9 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 // system born impaired then staffed slot by slot inside one transaction would
 // record `incomplete` and then `healthy` milliseconds apart, an edge no reader
 // could observe because the write is atomic. Recording only the final state
-// leaves one edge per owner and chain level. Locations are not collected: the
-// chain over the deferred systems is derived at flush (locationsOver), and no
-// composite removes a link, which is the only reason a caller names them.
+// leaves one edge per owner and chain level. Locations are collected only
+// where a caller names them (a write that removes a link); the chain over the
+// deferred systems is derived at flush (locationsOver).
 //
 // moved is the components a piece moved in the variable cascade (a slot
 // staffing that made a first membership), whose re-evaluation (ownersMoved)
@@ -400,12 +415,36 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 // product binding write, and the two deadlocked (#3333). At flush no insert
 // follows, so the rule rows are the last row locks the composite takes.
 type healthDeferral struct {
-	components, systems refSet
-	moved               []string
+	components, systems, locations refSet
+	moved                          []string
+	// flushed is set by flush: a recompute asked for after it, on a ctx
+	// still carrying the deferral, runs at once rather than being dropped.
+	flushed bool
 }
 
 func newHealthDeferral() *healthDeferral {
-	return &healthDeferral{components: refSet{}, systems: refSet{}}
+	return &healthDeferral{components: refSet{}, systems: refSet{}, locations: refSet{}}
+}
+
+// deferredHealthKey carries a transaction's healthDeferral on its ctx.
+type deferredHealthKey struct{}
+
+// deferHealth puts a healthDeferral on ctx: every recomputeChain on the
+// returned ctx, however deep in the call, records its owners there instead of
+// taking their health locks. The caller flushes it once, before commit, as the
+// last health work in its transaction (#3489). The ctx-carried form is for a
+// transaction whose recomputes are reached through paths that also run on
+// their own (a batch writing each transition through the single path); a
+// composite whose bodies take the deferral as a parameter keeps that form.
+func deferHealth(ctx context.Context) (context.Context, *healthDeferral) {
+	d := newHealthDeferral()
+	return context.WithValue(ctx, deferredHealthKey{}, d), d
+}
+
+// deferredHealthFrom is the deferral on ctx, nil when a recompute runs at once.
+func deferredHealthFrom(ctx context.Context) *healthDeferral {
+	d, _ := ctx.Value(deferredHealthKey{}).(*healthDeferral)
+	return d
 }
 
 // recomputeOrDefer is recomputeChain for a ...Tx body that a composite may
@@ -422,14 +461,19 @@ func (p *PG) recomputeOrDefer(ctx context.Context, q txQuerier, deferred *health
 }
 
 // flush runs the one re-evaluation of the components the composite moved,
-// then the one recompute for everything it deferred. Owners are deduplicated
-// by id (refSet), so a system staffed by N components is visited once, and so
-// is each location above it.
+// then the one recompute for everything it deferred, the re-evaluation's own
+// included. Owners are deduplicated by id (refSet), so a system staffed by N
+// components is visited once, and so is each location above it.
 func (d *healthDeferral) flush(ctx context.Context, p *PG, tx pgx.Tx) error {
-	if err := p.ownersMoved(ctx, tx, d.moved, nil); err != nil {
+	// A re-evaluation that raises or clears an alarm recomputes too: into the
+	// deferral, so the one recompute below covers it.
+	if err := p.ownersMoved(context.WithValue(ctx, deferredHealthKey{}, d), tx, d.moved, nil); err != nil {
 		return err
 	}
-	return p.recomputeChain(ctx, tx, d.components.sorted(), d.systems.sorted(), nil)
+	// The flush itself recomputes, whatever deferral the ctx carries.
+	d.flushed = true
+	ctx = context.WithValue(ctx, deferredHealthKey{}, (*healthDeferral)(nil))
+	return p.recomputeChain(ctx, tx, d.components.sorted(), d.systems.sorted(), d.locations.sorted())
 }
 
 // movedOrDefer is ownersMoved for a ...Tx body a composite may call: inline

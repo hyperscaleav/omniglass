@@ -85,6 +85,10 @@ type Store interface {
 	// (#1582), each confined to the outpost; a task that is not the outpost's is
 	// absent from the map, an orphan.
 	ResolveTaskOwners(ctx context.Context, outpostName string, taskIDs []string) (map[string]storage.TaskOwner, error)
+	// GoneTasks reports which task ids have no task row, so an orphaned group
+	// for a deleted task counts as task-gone, not loss. It is asked only about
+	// the ids ResolveTaskOwners left out.
+	GoneTasks(ctx context.Context, taskIDs []string) (map[string]bool, error)
 	// ResolveIdentityBindings resolves the identities one batch names on each
 	// conduit against that conduit's bindings, every conduit in one read
 	// (#1282, #1582), in system mode.
@@ -164,13 +168,18 @@ type Store interface {
 }
 
 // outpostAuth implements server.Authentication (the in-process
-// CustomClientAuthentication callback). It admits two kinds of client: the
-// server's own internal client (token = the boot secret, full permissions) and a
+// CustomClientAuthentication callback). It admits three kinds of client: the
+// server's own internal client (token = the boot secret, full permissions), the
+// server's own collection engine (username = the server token, password = a
+// secret made at boot, the subjects of that name only), and an
 // outpost (username = outpost.name, password = enrollment token), which it validates
 // against the store and registers with outpost-scoped subject permissions.
 type outpostAuth struct {
 	store         Store
 	internalToken string
+	// serverSecret is the password of the server's own collection engine
+	// (#3513), which logs in under storage.ServerToken.
+	serverSecret string
 }
 
 // Check authenticates a connecting client and, on success, registers the user's
@@ -192,6 +201,16 @@ func (a *outpostAuth) Check(c server.ClientAuthentication) bool {
 	name, pass := opts.Username, opts.Password
 	if name == "" || pass == "" {
 		return false
+	}
+	// The server's own collection engine (#3513) is no outpost: it logs in
+	// under the server token with the secret the server made at boot, held in
+	// memory, and it gets the subjects of that name and no others.
+	if storage.IsServerToken(name) {
+		if subtle.ConstantTimeCompare([]byte(pass), []byte(a.serverSecret)) != 1 {
+			return false
+		}
+		c.RegisterUser(&server.User{Username: name, Permissions: outpostPermissions(name)})
+		return true
 	}
 	sum := sha256.Sum256([]byte(pass))
 	ctx, cancel := context.WithTimeout(context.Background(), authDeadline)

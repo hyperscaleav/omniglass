@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, it } from "vitest";
 import { createSignal } from "solid-js";
-import { fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { fireEvent, flush, render, screen, within } from "../testing/render";
 import FlatTable from "./FlatTable";
 import { NAME_MIN_W } from "./TreeList";
 
@@ -31,6 +31,7 @@ describe("FlatTable", () => {
     render(() => <FlatTable columns={cols} rows={[{ id: "a", v: 1 }]} />);
     expect(screen.getByTestId("trend-head").textContent).toBe("Trend");
     setAt("05:43:25 PM");
+    flush();
     expect(screen.getByTestId("trend-head").textContent).toBe("Trend · 05:43:25 PM");
     expect(screen.getAllByRole("columnheader")[1]).toContainElement(screen.getByTestId("trend-head"));
   });
@@ -59,6 +60,7 @@ describe("FlatTable", () => {
     render(() => <FlatTable columns={columns} rows={rows()} rowKey={(r) => r.id} />);
     const before = screen.getByText("a").closest("tr");
     setRows([{ id: "a", v: 5 }]);
+    flush();
     expect(screen.getByText("a").closest("tr")).toBe(before);
     expect(screen.getByTestId("v-a").textContent).toBe("5");
   });
@@ -70,6 +72,7 @@ describe("FlatTable", () => {
     render(() => <FlatTable columns={cols} rows={rows()} rowKey={(r) => r.id} trailingAt={(r) => <button type="button">menu {r().id}</button>} />);
     const node = screen.getByTestId("live");
     setRows([{ id: "a", v: 7 }]);
+    flush();
     expect(screen.getByTestId("live")).toBe(node);
     expect(node.textContent).toBe("7");
     expect(draws).toBe(1);

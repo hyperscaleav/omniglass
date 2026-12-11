@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { createSignal } from "solid-js";
-import { render, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { render, fireEvent, screen, waitFor, flush } from "../testing/render";
 import TreeSelect from "./TreeSelect";
 import Drawer from "./Drawer";
 import type { TreeNode } from "../lib/treeselect";
@@ -82,6 +82,8 @@ describe("TreeSelect", () => {
 
     setTree(items);
 
+    flush();
+
     expect(trigger().textContent).toBe("Boardroom");
   });
 
@@ -90,6 +92,7 @@ describe("TreeSelect", () => {
     render(() => <TreeSelect items={items} value={value()} onChange={() => {}} />);
     expect(trigger().textContent).toBe("Campus A");
     setValue("bldg-1");
+    flush();
     expect(trigger().textContent).toBe("Bldg 1");
   });
 

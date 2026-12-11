@@ -24,7 +24,7 @@ import { isLifecycleDate } from "./lifecycle";
 // live surfaces (a rule's detail, the Simulation section); the outpost behind
 // each endpoint (usually one) at a slower cadence, its heartbeat moving no
 // faster. Nothing it polls grows with the fleet: no fleet view, no outpost
-// list. TanStack holds an interval while the tab is hidden.
+// list. useRead holds an interval while the tab is hidden.
 export const LEAF_POLL_MS = 5_000;
 export const LEAF_OUTPOST_POLL_MS = 10_000;
 
@@ -57,7 +57,7 @@ export function collectionState(iface: ReachEndpoint, outpost: Outpost | undefin
   if (iface.webhook) return { kind: "listening" };
   // No outpost at all is its own state (#1454), not an offline one: an outpost that
   // does not exist cannot have stopped heartbeating.
-  const missing = !outpost;
+  const missing = !outpost && iface.collected_by !== "server";
   const status = outpost ? outpostStatus(outpost, now) : undefined;
   // The server takes no data from an outpost that needs an upgrade (#3403), so
   // no sample says anything until the two run compatible versions.

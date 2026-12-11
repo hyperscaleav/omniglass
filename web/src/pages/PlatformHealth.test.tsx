@@ -1,22 +1,26 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
 import PlatformHealth from "./PlatformHealth";
-import { PLATFORM_SIM_KEY, PLATFORM_VIEW_KEY, WARMING_UP, type PlatformServer, type PlatformSimOutpost, type PlatformSimulation, type PlatformView } from "../lib/platformhealth";
-import { SIMULATION_KEY, type SimFleet } from "../lib/simulation";
+import { WARMING_UP, type PlatformServer, type PlatformSimOutpost, type PlatformSimulation, type PlatformView } from "../lib/platformhealth";
+import { type SimFleet } from "../lib/simulation";
 import { OUTPOST_DOWN_AFTER_MS } from "../lib/outposts";
-import { ME_KEY, type Me } from "../lib/auth";
-import { AUTH_STATUS_KEY } from "../lib/authStatus";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { tipOf } from "../test-tip";
 import { axeViolations } from "../test-axe";
+import { reply, serve } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
+import { idleWatch } from "../testing/idle_watch";
+import { revalidated } from "../lib/read";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // The Platform health page (#1644): a header (the build running, its uptime,
 // the platform health linking to its system, a lab badge) over an outpost table
-// whose columns are the groups the view returns. The view is seeded into the
-// query cache, so no server is needed; every clock is the body's read_at.
+// whose columns are the groups the view returns. A fake API server answers the
+// view; every clock is the body's read_at.
 const readAt = "2026-11-09T12:00:00Z";
 const readMs = Date.parse(readAt);
 const ago = (ms: number) => new Date(readMs - ms).toISOString();
@@ -92,28 +96,14 @@ const twoServers = (): PlatformView => ({
   ],
 });
 
-// emptySeries answers every panel's view binding with an empty history, and
-// holds its watch open with nothing on it, so a mounted page's sparklines
-// resolve without a server.
-function emptySeries() {
-  const fetchSpy = vi.fn((req: Request) => {
-    if (new URL(req.url).pathname.endsWith("/views:watch")) {
-      return Promise.resolve(new Response(new ReadableStream(), { status: 200, headers: { "content-type": "text/event-stream" } }));
-    }
-    const result = { cursor: "boot.1", covered_from: ago(3600_000), from: ago(3600_000), to: readAt, entities: [], metric: [] };
-    return Promise.resolve(new Response(
-      JSON.stringify({ cursor: "boot.1", now: readAt, results: [result] }),
-      { status: 200, headers: { "content-type": "application/json" } },
-    ));
-  });
-  vi.stubGlobal("fetch", fetchSpy);
-  return fetchSpy;
-}
+// Every panel's view binding answers an empty history, and the watch is held
+// open with nothing on it, so a mounted page's sparklines resolve.
+const series = () => {
+  const result = { cursor: "boot.1", covered_from: ago(3600_000), from: ago(3600_000), to: readAt, entities: [], metric: [] };
+  return { cursor: "boot.1", now: readAt, results: [result] };
+};
 
-// A seeded view mounts on a client that never retries; a refused one (null)
-// mounts on the production default, three retries with backoff, so only the
-// page's own retry policy can surface the refusal promptly.
-// The simulator fleet is seeded disconnected unless a test connects one, so
+// The simulator fleet answers disconnected unless a test connects one, so
 // the simulation section's condition is the test's to set.
 const disconnected: SimFleet = { connected: false, outposts: [] };
 // Every section is open unless a test says which are: the sections fold to a
@@ -124,52 +114,41 @@ function openAll(view: PlatformView | null): string {
 // A reported row's chart toggle: the button in its first cell, which carries the
 // disclosure state a row cannot.
 const disclosure = (row: HTMLElement) => within(row).getByRole("button", { name: /^Chart for / });
-function mount(view: PlatformView | null, sim: { me?: Me; fleet?: SimFleet; body?: PlatformSimulation; open?: string; presentation?: string } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: view ? { staleTime: Infinity, retry: false } : { staleTime: Infinity } } });
-  if (view) qc.setQueryData([...PLATFORM_VIEW_KEY], view);
-  qc.setQueryData([...ME_KEY], sim.me ?? viewer);
-  qc.setQueryData([...SIMULATION_KEY], sim.fleet ?? disconnected);
-  qc.setQueryData([...AUTH_STATUS_KEY], { bootstrapped: true, lab: true, presentation: sim.presentation ?? "lab", sso_providers: [] });
-  if (sim.body) qc.setQueryData([...PLATFORM_SIM_KEY], sim.body);
+async function mount(view: PlatformView | null, sim: { me?: Me; fleet?: SimFleet; body?: PlatformSimulation; open?: string; presentation?: string } = {}) {
+  // A refused view (null) answers the server's own 403, which only the page's
+  // own retry policy surfaces without trying again.
+  const server = serve({
+    "/auth/me": sim.me ?? viewer,
+    "/views/platform": view ?? reply({ title: "Forbidden", status: 403, detail: "forbidden" }, 403),
+    "/simulation": sim.fleet ?? disconnected,
+    "/auth/status": { bootstrapped: true, lab: true, presentation: sim.presentation ?? "lab", sso_providers: [] },
+    ...(sim.body ? { "/views/platform/simulation": sim.body } : {}),
+    "POST /views:run": series,
+    "/views:watch": idleWatch,
+  });
   // Under the console's own base, so an in-app link proves it routes there.
   const open = sim.open ?? openAll(view);
   window.history.pushState({}, "", open ? `/web/platform?open=${open}` : "/web/platform");
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="*" component={PlatformHealth} />
-      </Router>
-    </QueryClientProvider>
-  ));
-  return Object.assign(r, { qc });
+  const r = render(() => <SignedIn><PlatformHealth /></SignedIn>, { base: "/web" });
+  await server.settle();
+  return Object.assign(r, { server });
 }
 
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
-
-// refuse answers /views/platform with the server's own 403 body, so the page's
-// query runs for real through its retry policy.
-function refuse() {
-  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(
-    JSON.stringify({ title: "Forbidden", status: 403, detail: "forbidden" }),
-    { status: 403, headers: { "content-type": "application/problem+json" } },
-  ))));
-}
-
 
 describe("PlatformHealth page", () => {
   it("keeps a long version on one line inside its tile and carries the full text as a tooltip", async () => {
     const long = "fbb3d54eb-dirty-20261117T233000Z";
-    mount({ ...full, servers: [{ ...full.servers![0], version: long }] });
+    await mount({ ...full, servers: [{ ...full.servers![0], version: long }] });
     const tile = screen.getByTestId("platform-version");
     expect(await tipOf(tile)).toBe(long);
     for (const c of ["min-w-0", "overflow-hidden", "whitespace-nowrap", "text-ellipsis"]) expect(tile).toHaveClass(c);
   });
 
-  it("heads the page with the build, its uptime at read_at, the health linking to its system, and the lab badge", () => {
-    mount(full);
+  it("heads the page with the build, its uptime at read_at, the health linking to its system, and the lab badge", async () => {
+    await mount(full);
     const header = screen.getByTestId("platform-header");
     expect(within(header).getByText("v9.9.9")).toBeInTheDocument();
     expect(within(header).getByText("2h 5m")).toBeInTheDocument();
@@ -185,7 +164,7 @@ describe("PlatformHealth page", () => {
   // attribute a tab walk never reaches: focusing the column's trigger reveals
   // its catalog description.
   it("renders one column per key, by group, each headed with its catalog description", async () => {
-    mount(full);
+    await mount(full);
     const table = screen.getByTestId("platform-outposts");
     expect(within(table).getByText("Checkin")).toBeInTheDocument();
     expect(within(table).getByText("Commands")).toBeInTheDocument();
@@ -195,8 +174,8 @@ describe("PlatformHealth page", () => {
     expect(await screen.findByText("Seconds since the outpost last checked in.")).toBeInTheDocument();
   });
 
-  it("gives each outpost a row: the pill at read_at, its figures, not reported for a missing one, and its health as the row's tone", () => {
-    mount(full);
+  it("gives each outpost a row: the pill at read_at, its figures, not reported for a missing one, and its health as the row's tone", async () => {
+    await mount(full);
     const alpha = screen.getByTestId("platform-outpost-edge-alpha");
     expect(within(alpha).getByText("up")).toBeInTheDocument();
     expect(within(alpha).getByText("3 s")).toBeInTheDocument();
@@ -211,15 +190,15 @@ describe("PlatformHealth page", () => {
   // Where work is lost (#1646): the pipeline sits above the outpost table, and
   // each outpost's Loss group is its own hops' composed ratio, headed with a
   // tooltip that names those hops.
-  it("draws the pipeline above the outpost table", () => {
-    mount(full);
+  it("draws the pipeline above the outpost table", async () => {
+    await mount(full);
     const pipeline = screen.getByTestId("pipeline");
     expect(within(pipeline).getByTestId("pipeline-hop-outpost")).toBeInTheDocument();
     expect(within(pipeline).getByTestId("pipeline-end-to-end")).toHaveTextContent("3%");
   });
 
   it("shows each outpost's composed loss under a Loss group, not reported for an outpost with none", async () => {
-    mount(full);
+    await mount(full);
     const table = screen.getByTestId("platform-outposts");
     expect(within(table).getByText("Loss")).toBeInTheDocument();
     const alpha = screen.getByTestId("platform-outpost-edge-alpha");
@@ -234,14 +213,14 @@ describe("PlatformHealth page", () => {
     expect(await screen.findByText(/own outpost hop took in over the last hour/)).toBeInTheDocument();
   });
 
-  it("opens a row onto its platform component, with a secondary link to the outpost's blade", () => {
-    mount(full);
+  it("opens a row onto its platform component, with a secondary link to the outpost's blade", async () => {
+    await mount(full);
     const alpha = screen.getByTestId("platform-outpost-edge-alpha");
     expect(within(alpha).getByRole("link", { name: "Edge Alpha" })).toHaveAttribute("href", `/web/components/${uuidFor("alpha")}`);
     expect(within(alpha).getByRole("link", { name: "Open edge-alpha in Outposts" })).toHaveAttribute("href", "/web/outposts?open=edge-alpha");
   });
 
-  it("without platform reach renders the outpost rows and the fleet-wide-read line, with no console error", () => {
+  it("without platform reach renders the outpost rows and the fleet-wide-read line, with no console error", async () => {
     const errors = vi.spyOn(console, "error");
     const bare: PlatformView = {
       read_at: readAt, lab: false, figures_read: false, servers: [], groups: full.groups,
@@ -249,7 +228,7 @@ describe("PlatformHealth page", () => {
       outposts: [{ name: "edge-alpha", label: "", enrolled: true, last_heartbeat_at: ago(1000) }, { name: "edge-new", label: "", enrolled: false }],
       loss_hops: ["outpost"],
     };
-    mount(bare);
+    await mount(bare);
     expect(screen.getByTestId("platform-outpost-edge-alpha")).toBeInTheDocument();
     expect(screen.getByTestId("platform-outpost-edge-new")).toBeInTheDocument();
     expect(screen.getByTestId("platform-reach")).toHaveTextContent(/fleet-wide read/);
@@ -264,8 +243,7 @@ describe("PlatformHealth page", () => {
   // A scoped outpost read is refused (403): the page says which read it needs at
   // once, instead of a loading line that never resolves.
   it("on a refusal says the page needs a fleet-wide platform read, with no loading line", async () => {
-    refuse();
-    mount(null);
+    await mount(null);
     const refusal = await screen.findByRole("alert");
     expect(refusal).toHaveTextContent(/fleet-wide platform read/);
     // A refusal is an answer about the caller's read, not a fault: warning, not error.
@@ -275,9 +253,8 @@ describe("PlatformHealth page", () => {
     expect(screen.queryByTestId("platform-outposts")).toBeNull();
   });
 
-  it("gives each server its own panel set, closed until opened, each panel the groups and ranked routes the view returns, in order", () => {
-    emptySeries();
-    mount(twoServers(), { open: "server-lab-server,server-lab-server-b" });
+  it("gives each server its own panel set, closed until opened, each panel the groups and ranked routes the view returns, in order", async () => {
+    await mount(twoServers(), { open: "server-lab-server,server-lab-server-b" });
     const first = screen.getByTestId("server-panels-lab-server");
     const second = screen.getByTestId("server-panels-lab-server-b");
     for (const set of [first, second]) {
@@ -298,8 +275,7 @@ describe("PlatformHealth page", () => {
   // healthy path's 0 landed beside its requests reads "0 / n", not "not
   // reported", and the attempts key is the pair's second figure, not a row
   // of its own.
-  it("reads each path's failures against its own requests, a healthy path as 0 of n", () => {
-    emptySeries();
+  it("reads each path's failures against its own requests, a healthy path as 0 of n", async () => {
     const at = ago(1000);
     const groups: PlatformServer["groups"] = [
       {
@@ -316,7 +292,7 @@ describe("PlatformHealth page", () => {
         ],
       },
     ];
-    mount({ ...full, servers: [{ component: uuidFor("server"), name: "lab-server", started_at: at, health: "healthy", groups, alarms: [] }] });
+    await mount({ ...full, servers: [{ component: uuidFor("server"), name: "lab-server", started_at: at, health: "healthy", groups, alarms: [] }] });
     const requests = screen.getByTestId("server-panel-requests");
     const rows = within(requests).getAllByTestId("panel-row-bus-request-failure-count");
     const byPath = Object.fromEntries(rows.map((r) => [r.getAttribute("data-instance"), r.textContent ?? ""]));
@@ -326,8 +302,7 @@ describe("PlatformHealth page", () => {
   });
 
   it("marks each panel set's heading as a disclosure button, expanded only while the set is open", async () => {
-    emptySeries();
-    mount(twoServers(), { open: "server-lab-server" });
+    await mount(twoServers(), { open: "server-lab-server" });
     const trigger = (name: string) => within(screen.getByTestId(`server-panels-${name}`)).getByRole("button", { name: new RegExp(`^Server ${name}`) });
     expect(trigger("lab-server")).toHaveAttribute("aria-expanded", "true");
     expect(trigger("lab-server-b")).toHaveAttribute("aria-expanded", "false");
@@ -336,10 +311,9 @@ describe("PlatformHealth page", () => {
     expect(decodeURIComponent(window.location.search)).toBe("?open=server-lab-server,server-lab-server-b");
   });
 
-  it("renders a server with no samples yet as not reported on every panel, with no series read and no console error", () => {
+  it("renders a server with no samples yet as not reported on every panel, with no series read and no console error", async () => {
     const errors = vi.spyOn(console, "error");
-    const fetchSpy = emptySeries();
-    mount({ ...full, servers: [{ component: uuidFor("server"), name: "lab-server", started_at: ago(1000), health: "unknown", groups: panels(false), alarms: [] }] });
+    const { server } = await mount({ ...full, servers: [{ component: uuidFor("server"), name: "lab-server", started_at: ago(1000), health: "unknown", groups: panels(false), alarms: [] }] });
     const set = screen.getByTestId("server-panels-lab-server");
     for (const name of ["requests", "ingest", "queues", "retention"]) {
       const panel = within(set).getByTestId(`server-panel-${name}`);
@@ -352,15 +326,15 @@ describe("PlatformHealth page", () => {
     const requests = within(set).getByTestId("server-panel-requests");
     expect(requests).not.toHaveTextContent("owner-level");
     expect(requests).not.toHaveTextContent("newest window");
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(server.callsTo("POST", "/views:run")).toHaveLength(0);
+    expect(server.callsTo("GET", "/views:watch")).toHaveLength(0);
     expect(errors).not.toHaveBeenCalled();
   });
 
-  it("flags only the panel an open alarm names a key of, with the alarm's message", () => {
-    emptySeries();
+  it("flags only the panel an open alarm names a key of, with the alarm's message", async () => {
     const v = twoServers();
     v.servers![0].alarms = [{ rule: "retention-behind", key: "retention-behind", severity: "warning", message: "metric retention is 1 day behind", raised_at: ago(60_000) }];
-    mount(v);
+    await mount(v);
     const set = screen.getByTestId("server-panels-lab-server");
     expect(within(set).getByTestId("server-panel-retention")).toHaveAttribute("data-flagged", "true");
     expect(within(set).getByTestId("server-panel-retention")).toHaveTextContent("metric retention is 1 day behind");
@@ -368,15 +342,9 @@ describe("PlatformHealth page", () => {
   });
 
   it("binds each open panel's sampled keys once, over the last hour, and streams every binding on one connection", async () => {
-    const fetchSpy = emptySeries();
-    mount(twoServers(), { open: "server-lab-server" });
-    const requests = () => fetchSpy.mock.calls.map(([req]) => req);
-    await vi.waitFor(() => expect(requests().some((r) => new URL(r.url).pathname.endsWith("/views:watch"))).toBe(true));
-    const runs = await Promise.all(
-      requests()
-        .filter((r) => new URL(r.url).pathname.endsWith("/views:run"))
-        .map(async (r) => ((await r.clone().json()) as { bindings: { refs: string[]; keys: string[]; window_seconds: number; step_seconds: number }[] }).bindings),
-    );
+    const { server } = await mount(twoServers(), { open: "server-lab-server" });
+    await vi.waitFor(() => expect(server.callsTo("GET", "/views:watch").length).toBeGreaterThan(0));
+    const runs = server.callsTo("POST", "/views:run").map((c) => (c.body as { bindings: { refs: string[]; keys: string[]; window_seconds: number; step_seconds: number }[] }).bindings);
     // One read per panel of the open set, each a single binding.
     expect(runs).toHaveLength(4);
     const requestsPanel = runs.find((b) => b[0].keys.includes("http-request-duration-max"))![0];
@@ -384,17 +352,16 @@ describe("PlatformHealth page", () => {
     // Only the open set binds: the second server's is closed.
     expect(runs.flat().some((b) => b.refs.includes(uuidFor("server-b")))).toBe(false);
     // Every panel rides one stream.
-    const watches = requests().filter((r) => new URL(r.url).pathname.endsWith("/views:watch"));
+    const watches = server.callsTo("GET", "/views:watch");
     expect(watches).toHaveLength(1);
-    expect(JSON.parse(new URL(watches[0].url).searchParams.get("bindings")!)).toHaveLength(4);
+    expect(JSON.parse(new URLSearchParams(watches[0].query).get("bindings")!)).toHaveLength(4);
   });
 
   // The view polls, and every poll is a new body: an operator's location on the
   // page (a set they opened or closed, a row's chart, a key's tooltip) is the
   // same server, key and route in the next body, so it survives the poll.
   it("keeps an opened set, an expanded row and an open tooltip across a poll, with the poll's figures", async () => {
-    emptySeries();
-    const { qc } = mount(twoServers(), { open: "server-lab-server" });
+    const { server } = await mount(twoServers(), { open: "server-lab-server" });
     const first = screen.getByTestId("server-panels-lab-server");
     const second = screen.getByTestId("server-panels-lab-server-b");
     fireEvent.click(within(second).getByRole("button", { name: /^Server lab-server-b/ }));
@@ -409,7 +376,9 @@ describe("PlatformHealth page", () => {
 
     const next = twoServers();
     next.servers![0].groups![0].figures![0].value = 900;
-    qc.setQueryData([...PLATFORM_VIEW_KEY], next);
+    server.set("/views/platform", next);
+    await revalidated();
+    await server.settle();
     await waitFor(() => expect(slow()).toHaveTextContent("900 ms"));
 
     expect(slow()).toBe(row);
@@ -423,8 +392,7 @@ describe("PlatformHealth page", () => {
   // What is open is held by the server's name in the URL, so a server that later
   // sorts ahead of it moves the index, not the set the operator is reading.
   it("keeps the set the operator is reading open when a new server sorts ahead of it", async () => {
-    emptySeries();
-    const { qc } = mount(twoServers(), { open: "server-lab-server" });
+    const { server } = await mount(twoServers(), { open: "server-lab-server" });
     const first = screen.getByTestId("server-panels-lab-server");
     expect(within(first).getByRole("button", { name: /^Server lab-server/ })).toHaveAttribute("aria-expanded", "true");
     const next = twoServers();
@@ -432,7 +400,9 @@ describe("PlatformHealth page", () => {
       { component: uuidFor("server-a"), name: "aa-server", version: "v9.9.9", started_at: ago(1000), health: "healthy", groups: panels(true), alarms: [] },
       ...next.servers!,
     ];
-    qc.setQueryData([...PLATFORM_VIEW_KEY], next);
+    server.set("/views/platform", next);
+    await revalidated();
+    await server.settle();
     await waitFor(() => expect(screen.getByTestId("server-panels-aa-server")).toBeInTheDocument());
     expect(screen.getByTestId("server-panels-lab-server")).toBe(first);
     expect(within(first).getByRole("button", { name: /^Server lab-server/ })).toHaveAttribute("aria-expanded", "true");
@@ -442,11 +412,10 @@ describe("PlatformHealth page", () => {
   // A row's chart is a disclosure, so the keyboard reaches it as the pointer
   // does: a reported row takes focus and Enter or Space opens and closes it;
   // a not-reported row has no chart to open and is not a stop.
-  it("opens a reported row's chart from the keyboard, and skips a row with nothing reported", () => {
-    emptySeries();
+  it("opens a reported row's chart from the keyboard, and skips a row with nothing reported", async () => {
     const v = twoServers();
     v.servers![0].groups![1].figures = [];
-    mount(v);
+    await mount(v);
     const set = screen.getByTestId("server-panels-lab-server");
     const row = within(within(set).getByTestId("server-panel-requests")).getAllByTestId("panel-row-http-request-duration-max")[0];
     const toggle = disclosure(row);
@@ -462,8 +431,7 @@ describe("PlatformHealth page", () => {
   });
 
   it("teaches each key through its catalog description, with a way onto its series on the server's platform component", async () => {
-    emptySeries();
-    mount(twoServers());
+    await mount(twoServers());
     const requests = within(screen.getByTestId("server-panels-lab-server")).getByTestId("server-panel-requests");
     const trigger = within(requests).getByRole("button", { name: "Slowest Request" });
     fireEvent.keyDown(document.body, { key: "Tab" });
@@ -495,27 +463,27 @@ const measured: PlatformSimOutpost = {
 const simBody = (outposts: PlatformSimOutpost[]): PlatformSimulation => ({ read_at: readAt, window_seconds: 600, bracket_seconds: 60, outposts });
 
 describe("PlatformHealth with a simulator", () => {
-  it("is absent with no simulator connected, even on a lab instance", () => {
-    mount(full, { body: simBody([measured]) });
+  it("is absent with no simulator connected, even on a lab instance", async () => {
+    await mount(full, { body: simBody([measured]) });
     expect(screen.queryByTestId("platform-simulation")).toBeNull();
   });
 
-  it("is absent in a showcase, simulator connected (#3225), and present in a lab", () => {
-    mount(full, { fleet: connected, body: simBody([measured]), presentation: "showcase" });
+  it("is absent in a showcase, simulator connected (#3225), and present in a lab", async () => {
+    await mount(full, { fleet: connected, body: simBody([measured]), presentation: "showcase" });
     expect(screen.queryByTestId("platform-simulation")).toBeNull();
     cleanup();
-    mount(full, { fleet: connected, body: simBody([measured]), presentation: "lab" });
+    await mount(full, { fleet: connected, body: simBody([measured]), presentation: "lab" });
     expect(screen.getByTestId("platform-simulation")).toBeInTheDocument();
   });
 
-  it("is absent for a user who cannot read simulation", () => {
+  it("is absent for a user who cannot read simulation", async () => {
     const outpostReader: Me = { user: { id: "n", kind: "person" }, permissions: ["outpost:read", "component:read"], grants: [] };
-    mount(full, { me: outpostReader, fleet: connected, body: simBody([measured]) });
+    await mount(full, { me: outpostReader, fleet: connected, body: simBody([measured]) });
     expect(screen.queryByTestId("platform-simulation")).toBeNull();
   });
 
-  it("is present with a simulator connected: gaps worst first, each read by tone and naming its masking term", () => {
-    mount({ ...full, lab: false }, { fleet: connected, body: simBody([measured]) });
+  it("is present with a simulator connected: gaps worst first, each read by tone and naming its masking term", async () => {
+    await mount({ ...full, lab: false }, { fleet: connected, body: simBody([measured]) });
     const section = screen.getByTestId("platform-simulation");
     expect(within(section).getByText(/last 10 minutes/)).toBeInTheDocument();
     const rows = within(section).getAllByTestId("platform-sim-gap");
@@ -528,8 +496,8 @@ describe("PlatformHealth with a simulator", () => {
     expect(rows[2].className).toBe("");
   });
 
-  it("links each device to its drawer on the Simulation page and and carries no unfinished marker", () => {
-    mount(full, { fleet: connected, body: simBody([measured]) });
+  it("links each device to its drawer on the Simulation page and and carries no unfinished marker", async () => {
+    await mount(full, { fleet: connected, body: simBody([measured]) });
     const device = screen.getByTestId("platform-sim-device");
     expect(within(device).getByRole("link", { name: "lobby-display" })).toHaveAttribute("href", `/web/simulation?c=${uuidFor("display")}&tab=impairments`);
     expect(within(device).getByText("impaired")).toBeInTheDocument();
@@ -541,9 +509,9 @@ describe("PlatformHealth with a simulator", () => {
     expect(screen.queryByText("Busy workers")).toBeNull();
   });
 
-  it("while warming up says why and shows no gap and no number", () => {
+  it("while warming up says why and shows no gap and no number", async () => {
     const warming: PlatformSimOutpost = { ...measured, state: "warming up", start: null, end: null, brackets: 1, gaps: null, protocols: [], devices: [] };
-    mount(full, { fleet: connected, body: simBody([warming]) });
+    await mount(full, { fleet: connected, body: simBody([warming]) });
     const card = screen.getByTestId("platform-sim-edge-alpha");
     expect(within(card).getByTestId("platform-sim-note")).toHaveTextContent(WARMING_UP);
     expect(within(card).queryByTestId("platform-sim-gaps")).toBeNull();
@@ -558,8 +526,8 @@ describe("PlatformHealth with a simulator", () => {
 describe("PlatformHealth folded sections", () => {
   const summaries = () => screen.getAllByTestId("section-summary").map((el) => el.textContent);
 
-  it("opens with every section folded to its summary line and nothing below it mounted", () => {
-    mount({ ...twoServers(), servers: [{ ...twoServers().servers![0], alarms: [{ rule: "r", key: "ingest-lag", severity: "warning", message: "lag", raised_at: ago(1000) }] }] }, { open: "" });
+  it("opens with every section folded to its summary line and nothing below it mounted", async () => {
+    await mount({ ...twoServers(), servers: [{ ...twoServers().servers![0], alarms: [{ rule: "r", key: "ingest-lag", severity: "warning", message: "lag", raised_at: ago(1000) }] }] }, { open: "" });
     expect(summaries()).toEqual(["3% lost end to end, worst at Outpost (3%)", "1 open alarm, Ingest flagged", "1 of 2 up, 1 not up"]);
     expect(screen.queryByTestId("platform-outposts")).toBeNull();
     expect(screen.queryByTestId("pipeline")).toBeNull();
@@ -569,7 +537,7 @@ describe("PlatformHealth folded sections", () => {
   });
 
   it("opens one section on demand and holds it in the URL, closing it drops the parameter", async () => {
-    mount(full, { open: "" });
+    await mount(full, { open: "" });
     fireEvent.click(screen.getByRole("button", { name: /^Outposts/ }));
     await waitFor(() => expect(screen.getByTestId("platform-outposts")).toBeInTheDocument());
     expect(window.location.search).toBe("?open=outposts");
@@ -584,16 +552,16 @@ describe("PlatformHealth folded sections", () => {
     expect(window.location.search).toBe("");
   });
 
-  it("restores the open sections from the URL on a reload", () => {
-    mount(full, { open: "outposts" });
+  it("restores the open sections from the URL on a reload", async () => {
+    await mount(full, { open: "outposts" });
     expect(screen.getByTestId("platform-outposts")).toBeInTheDocument();
     expect(screen.queryByTestId("pipeline")).toBeNull();
     expect(screen.getByRole("button", { name: /^Outposts/ })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: /^Where work is lost/ })).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("folds the simulator section too, with its own summary", () => {
-    mount(full, { open: "", fleet: connected, body: simBody([{ ...measured, gaps: [{ ...measured.gaps![0] }] }]) });
+  it("folds the simulator section too, with its own summary", async () => {
+    await mount(full, { open: "", fleet: connected, body: simBody([{ ...measured, gaps: [{ ...measured.gaps![0] }] }]) });
     expect(summaries()).toContain("no loss, 1 device");
     expect(screen.queryByTestId("platform-sim-devices")).toBeNull();
   });
@@ -609,7 +577,7 @@ describe("PlatformHealth simulator device table", () => {
   });
 
   it("renders at most a page of rows and pages through the rest", async () => {
-    mount(full, { fleet: connected, body: simBody([many(60)]) });
+    await mount(full, { fleet: connected, body: simBody([many(60)]) });
     const rows = () => screen.getAllByTestId("platform-sim-device");
     expect(rows()).toHaveLength(25);
     expect(screen.getByTestId("pager-range")).toHaveTextContent("1-25 of 60");
@@ -620,7 +588,7 @@ describe("PlatformHealth simulator device table", () => {
   });
 
   it("filters by name, system or place, back to the first page, and says when nothing matches", async () => {
-    mount(full, { fleet: connected, body: simBody([many(60)]) });
+    await mount(full, { fleet: connected, body: simBody([many(60)]) });
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     const filter = screen.getByRole("searchbox", { name: /Filter edge-alpha's devices/ });
     fireEvent.input(filter, { target: { value: "room-17" } });
@@ -633,8 +601,8 @@ describe("PlatformHealth simulator device table", () => {
     await waitFor(() => expect(screen.getByText("No device matches the filter.")).toBeInTheDocument());
   });
 
-  it("tells repeated names apart by place and fills every State cell, aligned in the row's own cells", () => {
-    mount(full, { fleet: connected, body: simBody([many(6)]) });
+  it("tells repeated names apart by place and fills every State cell, aligned in the row's own cells", async () => {
+    await mount(full, { fleet: connected, body: simBody([many(6)]) });
     const rows = screen.getAllByTestId("platform-sim-device");
     // Two amp-1 devices read apart by their system and place.
     const amps = rows.filter((r) => r.querySelector("a")!.textContent === "amp-1").map((r) => r.querySelector("[data-testid=platform-sim-device-place]")!.textContent);
@@ -649,12 +617,16 @@ describe("PlatformHealth simulator device table", () => {
   });
 
   it("keeps the filter when the window flaps to restarted and back, which unmounts the table", async () => {
-    const { qc } = mount(full, { fleet: connected, body: simBody([many(60)]) });
+    const { server } = await mount(full, { fleet: connected, body: simBody([many(60)]) });
     fireEvent.input(screen.getByRole("searchbox", { name: /Filter edge-alpha's devices/ }), { target: { value: "room-1" } });
     await waitFor(() => expect(screen.getByTestId("pager-range")).toHaveTextContent("of 11"));
-    qc.setQueryData([...PLATFORM_SIM_KEY], simBody([{ ...many(60), state: "restarted" }]));
+    server.set("/views/platform/simulation", simBody([{ ...many(60), state: "restarted" }]));
+    await revalidated();
+    await server.settle();
     await waitFor(() => expect(screen.queryByTestId("platform-sim-devices")).toBeNull());
-    qc.setQueryData([...PLATFORM_SIM_KEY], simBody([many(60)]));
+    server.set("/views/platform/simulation", simBody([many(60)]));
+    await revalidated();
+    await server.settle();
     await waitFor(() => expect(screen.getByTestId("pager-range")).toHaveTextContent("1-11 of 11"));
     expect((screen.getByRole("searchbox", { name: /Filter edge-alpha's devices/ }) as HTMLInputElement).value).toBe("room-1");
   });
@@ -664,17 +636,15 @@ describe("PlatformHealth accessibility (#1970)", () => {
   // A server panel row opens its chart on Enter or click, so it is a focusable
   // row: aria-expanded is not allowed on a row outside a treegrid, and the
   // toggle's state belongs to a button.
-  it("names each row's chart toggle by the row, so no two toggles read alike", () => {
-    emptySeries();
-    const { container } = mount(twoServers(), { open: "server-lab-server" });
+  it("names each row's chart toggle by the row, so no two toggles read alike", async () => {
+    const { container } = await mount(twoServers(), { open: "server-lab-server" });
     const names = Array.from(container.querySelectorAll("[data-testid^=panel-row-] button[aria-expanded]")).map((b) => b.getAttribute("aria-label"));
     expect(names.length).toBeGreaterThan(1);
     expect(new Set(names).size).toBe(names.length);
   });
 
   it("uses no ARIA attribute its element's role disallows", async () => {
-    emptySeries();
-    const { container } = mount(twoServers(), { open: "server-lab-server" });
+    const { container } = await mount(twoServers(), { open: "server-lab-server" });
     expect(container.querySelectorAll("[data-testid^=panel-row-]").length).toBeGreaterThan(0);
     expect(await axeViolations(container, ["aria-conditional-attr", "aria-prohibited-attr", "aria-allowed-attr"])).toEqual([]);
   });

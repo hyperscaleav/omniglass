@@ -214,6 +214,14 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 	err := p.sampleWrite(ctx, "land batch", func(ctx context.Context, attempt pgx.Tx) error {
 		res = LandResult{}
 		coalesced := 0
+		// A landing that evaluates its samples' event rules (the bench's
+		// reference, eventsEvaluated) raises and clears alarms one sample at a
+		// time. Each recompute waits for the one at the end, so the landing
+		// takes its health locks once, in their order (#3367).
+		var deferred *healthDeferral
+		if ingestEventsOf(ctx) == eventsEvaluated {
+			ctx, deferred = deferHealth(ctx)
+		}
 		// Each attempt (a deadlock retries the whole batch) resolves its owners
 		// and reads its clock afresh, once, for every lane and group (#1274).
 		bt := newBatchTx(attempt)
@@ -313,6 +321,12 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 		}
 		if err := stampEndpointsSeen(ctx, bt, b.seenEndpoints(res.Refused)); err != nil {
 			return err
+		}
+		// The last health work of the landing, after every row it locks.
+		if deferred != nil {
+			if err := deferred.flush(ctx, p, attempt); err != nil {
+				return err
+			}
 		}
 		res.Landed = true
 		return nil

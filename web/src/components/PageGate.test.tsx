@@ -1,34 +1,28 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/solid-query";
+import { cleanup, render, screen, waitFor } from "../testing/render";
+import { query } from "@solidjs/router";
 import PageGate from "./PageGate";
 import { deniedError } from "../api/client";
 import { queryRetry } from "../lib/queryDefaults";
+import { useRead, type Retry } from "../lib/read";
 
 afterEach(cleanup);
 
-// The retry policy is the one the app installs (lib/queryDefaults), with the delay
-// zeroed so a retried failure settles inside the test: a 403 must settle at once,
-// an ordinary failure after its retries.
-function mount(queryFn: () => Promise<unknown>, retryDelay?: number, retry: typeof queryRetry | number = queryRetry) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry, ...(retryDelay === undefined ? {} : { retryDelay }) } } });
+// The retry policy is the one the app installs (lib/queryDefaults): a 403 must
+// settle at once, an ordinary failure after its retries. A read tries again
+// after a second at the soonest, so a test of an ordinary failure turns the
+// retries off to settle inside the test.
+function mount(fn: () => Promise<unknown>, retry: Retry = queryRetry) {
+  const pageQuery = query(fn, "page");
   function Page() {
-    const q = useQuery(() => ({ queryKey: ["page"], queryFn }));
+    const q = useRead(pageQuery, undefined, { retry });
     return (
       <PageGate query={q} section="Settings" needs={["settings:read"]}>
         <p>page body</p>
       </PageGate>
     );
   }
-  window.history.pushState({}, "", "/web/x");
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="*" component={Page} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  return render(() => <Page />);
 }
 
 describe("PageGate", () => {
@@ -46,19 +40,19 @@ describe("PageGate", () => {
   });
 
   it("holds a spinner while the first read is in flight", async () => {
-    mount(() => new Promise(() => {}), 1);
+    mount(() => new Promise(() => {}), false);
     expect(await screen.findByTestId("page-pending")).toBeTruthy();
   });
 
   it("renders the page once the read lands", async () => {
-    mount(async () => ({ ok: true }), 1);
+    mount(async () => ({ ok: true }), false);
     expect(await screen.findByText("page body")).toBeTruthy();
   });
 
   it("offers Retry on an ordinary failure, not the denied face", async () => {
     mount(async () => {
       throw new Error("boom");
-    }, 1);
+    }, false);
     expect(await screen.findByRole("button", { name: /retry/i })).toBeTruthy();
     await waitFor(() => expect(screen.queryByText(/do not have access/i)).toBeNull());
   });
@@ -71,7 +65,7 @@ describe("PageGate under the old retry policy", () => {
   it("leaves the spinner up through the backoff, which is the bug", async () => {
     mount(async () => {
       throw deniedError({ status: 403 });
-    }, undefined, 3);
+    }, 3);
     await new Promise((r) => setTimeout(r, 300));
     expect(screen.queryByText("You do not have access to Settings")).toBeNull();
     expect(screen.getByTestId("page-pending")).toBeTruthy();

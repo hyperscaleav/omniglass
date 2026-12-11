@@ -270,6 +270,8 @@ evaluates it again. Samples of one series that a single landing carried are eval
 streak the one before left, so a port down then up in one batch writes its fire and its clear. A repeated or
 redelivered sample changes nothing, and writes no mark unless a rule on its key reads a window, an age or
 a variable, or holds a streak on the series; a sample older than its series' newest is history and decides nothing.
+A wake that reaches its pass after a newer sample of the series landed is still evaluated, on that newest sample: the
+newer one may carry the same value, and then it wrote no mark of its own (#3476).
 
 **Sustains** hold an edge until it has lasted: `fire_sustain` before firing, `clear_sustain` before
 clearing, both defaulting to `0s` and set independently. A sample pointing at an action starts or continues a
@@ -368,6 +370,8 @@ closes the monitoring loop with no operator: it is bound to every transport whos
 on its component at a level that takes it out of its slots, and whether that takes a system out is the
 slot's impact and quorum. `outpost-silent` reads the `checkin-age` the server writes every 15 s
 ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
+`outpost-upgrade-required` (high) and `outpost-version-differs` (warning) read the `release-skew` the server writes
+beside it: 2 when an outpost runs a version that does not work with the server, 1 when it is a patch apart.
 
 ### A trend rule reads a window, not a sample
 

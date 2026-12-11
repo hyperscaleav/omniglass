@@ -1,4 +1,5 @@
-import { For, Show, type JSX } from "solid-js";
+import { For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { entityLabel } from "../lib/entities";
 import { useSeverity } from "../lib/severity";
 import { NO_SEVERITY_WORDS } from "../lib/rule_words";

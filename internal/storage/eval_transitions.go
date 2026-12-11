@@ -30,13 +30,17 @@ import (
 // for a fire; the evaluator's transitions write no audit row (#3357); and
 // the locks are the batch's: the series' or system's evaluating locks taken
 // before it evaluated, then the alarm rows, then the health locks in recompute
-// order (recomputeChain), the order a transition's own writes took them in.
+// order (recomputeChain), once for the whole batch: the batch defers every
+// recompute its writes ask for (deferHealth) and runs one at its end (#3489).
 //
 // A fire whose component has a dependency edge could be correlated, so the
 // batch writes it through the per-transition path, in order, so a root is
-// named before the notifications it suppresses, exactly as before. A system
-// fire of a rule another rule explains is written set-based, its root found
-// for its round in one statement (flushSystemEdges, #3447).
+// named before the notifications it suppresses, exactly as before. That
+// path's recompute is deferred too: run at once, each transition's chain took
+// the next owner's lock after the last one's locations, the reverse of any
+// other writer's order. A system fire of a rule another rule explains is
+// written set-based, its root found for its round in one statement
+// (flushSystemEdges, #3447).
 // A series evaluated more than once in a batch (a landing that carried several
 // samples) writes its transitions in rounds, one of each series a round.
 

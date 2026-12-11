@@ -236,9 +236,14 @@ type Endpoint struct {
 	Transport   string
 	Component   *string
 	ComponentID *string
-	Outpost     *string
-	OutpostID   *string
-	Params      []byte
+	// Outpost and OutpostID name the outpost the endpoint is placed on, nil when
+	// it has none: the server collects it then (#3513).
+	Outpost   *string
+	OutpostID *string
+	// PinnedToServer is true when the endpoint is held by the server on
+	// purpose, so it stays the server's however placement later resolves.
+	PinnedToServer bool
+	Params         []byte
 	// Driver and DriverID record the attachment that authored this endpoint
 	// (#813): nil for a bare probe endpoint. Inputs is the effective input set
 	// supplied at attach, defaults baked, secret inputs by reference name.
@@ -269,7 +274,10 @@ type EndpointSpec struct {
 	Label     string
 	Component *string
 	Outpost   *string
-	Params    []byte
+	// Server pins the endpoint to the server (#3513): it is collected there on
+	// purpose. It cannot be set with Outpost.
+	Server bool
+	Params []byte
 	// Driver switches the create into an attach (#813): the transport comes
 	// from the driver's spec (setting both refuses), Inputs must satisfy the
 	// spec's declared inputs, and the spec's functions derive the endpoint's
@@ -300,7 +308,11 @@ type EndpointSpec struct {
 // Outpost (re)assignment and Params retarget move here.
 type EndpointPatch struct {
 	Outpost *string
-	Params  []byte
+	// Server pins the endpoint to the server when true (#3513), and clears a
+	// pin when false (the endpoint is then unplaced). It cannot be true with
+	// Outpost.
+	Server *bool
+	Params []byte
 	// Label follows the platform's patch convention: nil leaves it alone, an
 	// empty string clears it. It is the only identity field an operator may
 	// move here, and moving it moves nothing else: the name stays derived.
@@ -335,12 +347,14 @@ const (
 	endpointCols = `id, name, coalesce(label, ''), transport,
 		(select c.name from component c where c.id = endpoint.component) as component_name, component,
 		(select n.name from outpost n where n.user_id = endpoint.outpost_id) as outpost_name_ref, outpost_id,
+		pinned_to_server,
 		params,
 		(select d.name from driver d where d.id = endpoint.driver_id) as driver_name, driver_id, inputs,
 		out_of_band, created_at, updated_at`
 	endpointColsJoin = `i.id, i.name, coalesce(i.label, ''), i.transport,
 		(select c2.name from component c2 where c2.id = i.component) as component_name, i.component,
 		(select n.name from outpost n where n.user_id = i.outpost_id) as outpost_name_ref, i.outpost_id,
+		i.pinned_to_server,
 		i.params,
 		(select d2.name from driver d2 where d2.id = i.driver_id) as driver_name, i.driver_id, i.inputs,
 		i.out_of_band, i.created_at, i.updated_at`
@@ -348,7 +362,7 @@ const (
 
 func scanEndpoint(row pgx.Row) (*Endpoint, error) {
 	var it Endpoint
-	if err := row.Scan(&it.ID, &it.Name, &it.Label, &it.Transport, &it.Component, &it.ComponentID, &it.Outpost, &it.OutpostID, &it.Params, &it.Driver, &it.DriverID, &it.Inputs, &it.OutOfBand, &it.CreatedAt, &it.UpdatedAt); err != nil {
+	if err := row.Scan(&it.ID, &it.Name, &it.Label, &it.Transport, &it.Component, &it.ComponentID, &it.Outpost, &it.OutpostID, &it.PinnedToServer, &it.Params, &it.Driver, &it.DriverID, &it.Inputs, &it.OutOfBand, &it.CreatedAt, &it.UpdatedAt); err != nil {
 		return nil, err
 	}
 	return &it, nil
@@ -573,6 +587,9 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 	if err != nil {
 		return nil, err
 	}
+	if spec.Server && outpostID != nil {
+		return nil, fmt.Errorf("%w: outpost: an endpoint is on an outpost or on the server, not both", ErrEndpointParamsInvalid)
+	}
 	// The transport is a code-registry fact, so an unknown one refuses here,
 	// at write, rather than surfacing as a null FK the way the retired
 	// interface_type lookup used to.
@@ -596,8 +613,8 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 	push := transport.IsPush(spec.Transport)
 	if push {
 		switch {
-		case outpostID != nil:
-			return nil, fmt.Errorf("%w: outpost: a %s endpoint is hosted by the server, so it takes no outpost", ErrEndpointParamsInvalid, spec.Transport)
+		case outpostID != nil || spec.Server:
+			return nil, fmt.Errorf("%w: outpost: a %s endpoint is hosted by the server, so it takes no outpost and no pin", ErrEndpointParamsInvalid, spec.Transport)
 		case componentID == nil:
 			return nil, fmt.Errorf("%w: component: a %s endpoint lands what it is sent on one component; name it", ErrEndpointParamsInvalid, spec.Transport)
 		case plan == nil && string(params) != "{}" && string(params) != "null":
@@ -610,10 +627,10 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 		}
 	}
 	it, err := scanEndpoint(tx.QueryRow(ctx, `
-		insert into endpoint (name, transport, component, outpost_id, params, label, driver_id, inputs, out_of_band)
-		values ($1, $1, $2, $3, $4, $5, $6, $7, $8)
+		insert into endpoint (name, transport, component, outpost_id, params, label, driver_id, inputs, out_of_band, pinned_to_server)
+		values ($1, $1, $2, $3, $4, $5, $6, $7, $8, $9)
 		returning `+endpointCols,
-		spec.Transport, componentID, outpostID, params, labelOrNull(spec.Label), driverID, inputs, spec.OutOfBand))
+		spec.Transport, componentID, outpostID, params, labelOrNull(spec.Label), driverID, inputs, spec.OutOfBand, spec.Server))
 	if err != nil {
 		return nil, mapEndpointWriteErr(err)
 	}
@@ -693,16 +710,37 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	// an outpost move re-resolves every attached secret under the editor's own scope,
 	// so an edit cannot send a credential its editor could not use to a new
 	// address or outpost; a raw target patch on it refuses.
-	params, inputs, err := p.patchedConnection(ctx, tx, before, patch)
-	if err != nil {
-		return nil, err
-	}
 	outpostID, err := endpointOutpostID(ctx, tx, patch.Outpost)
 	if err != nil {
 		return nil, err
 	}
-	if outpostID != nil && transport.IsPush(before.Transport) {
-		return nil, fmt.Errorf("%w: outpost: a %s endpoint is hosted by the server, so it takes no outpost", ErrEndpointPatchInvalid, before.Transport)
+	toServer := patch.Server != nil && *patch.Server
+	// A change of collector sends the attached credential to a new place: an
+	// outpost, or the server from an outpost (#3513). Clearing a pin leaves the
+	// endpoint where it is (it has no outpost), so it moves nothing.
+	collectorChanged := outpostID != nil || (toServer && before.OutpostID != nil)
+	params, inputs, err := p.patchedConnection(ctx, tx, before, patch, collectorChanged)
+	if err != nil {
+		return nil, err
+	}
+	// The placement an edit sets (#3513): an outpost, which takes any pin off,
+	// the server pin, which leaves no outpost, or a cleared pin, which leaves
+	// the endpoint unplaced (the server collects it while server collection is
+	// on, and no one does when it is off). moved says the edit changes the
+	// endpoint's outpost at all.
+	if toServer && outpostID != nil {
+		return nil, fmt.Errorf("%w: outpost: an endpoint is on an outpost or on the server, not both", ErrEndpointPatchInvalid)
+	}
+	if transport.IsPush(before.Transport) && (outpostID != nil || toServer) {
+		return nil, fmt.Errorf("%w: outpost: a %s endpoint is hosted by the server, so it takes no outpost and no pin", ErrEndpointPatchInvalid, before.Transport)
+	}
+	moved := outpostID != nil || toServer
+	pinned := before.PinnedToServer
+	switch {
+	case patch.Server != nil:
+		pinned = toServer
+	case outpostID != nil:
+		pinned = false
 	}
 	// An edit that moves a driver attach onto a simulated address another
 	// component's attach holds on the landing outpost is refused as a create
@@ -710,7 +748,7 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	// or the stored one when only the outpost moves.
 	if before.DriverID != nil && (params != nil || outpostID != nil) {
 		landing := outpostID
-		if landing == nil {
+		if landing == nil && !toServer {
 			landing = before.OutpostID
 		}
 		claim := params
@@ -723,9 +761,9 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 			}
 		}
 	}
-	// Both outposts hear an edit that moves the endpoint: the one it leaves
+	// Both collectors hear an edit that moves the endpoint: the one it leaves
 	// (announced as placed now) and the one it lands on (after the update).
-	if outpostID != nil {
+	if moved {
 		if err := notifyWorklistChanged(ctx, tx, before.ID); err != nil {
 			return nil, err
 		}
@@ -733,7 +771,8 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	setLabel, labelVal := labelPatch(patch.Label)
 	after, err := scanEndpoint(tx.QueryRow(ctx, `
 		update endpoint set
-			outpost_id = coalesce($2, outpost_id),
+			outpost_id = case when $8::boolean then $2 else outpost_id end,
+			pinned_to_server = $9,
 			params    = coalesce($3, params),
 			inputs    = coalesce($6, inputs),
 			label     = case when $5::boolean then $4 else label end,
@@ -741,7 +780,7 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 			updated_at = now()
 		where id = $1
 		returning `+endpointCols,
-		before.ID, outpostID, nullableJSON(params), labelVal, setLabel, nullableJSON(inputs), patch.OutOfBand))
+		before.ID, outpostID, nullableJSON(params), labelVal, setLabel, nullableJSON(inputs), patch.OutOfBand, moved, pinned))
 	if err != nil {
 		return nil, mapEndpointWriteErr(err)
 	}
@@ -771,7 +810,7 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 // the caller's secret scope, its target derived from them; a params patch
 // on it may set only the timeout, and a transport only the one its driver
 // speaks.
-func (p *PG) patchedConnection(ctx context.Context, tx pgx.Tx, before *Endpoint, patch EndpointPatch) (params, inputs []byte, err error) {
+func (p *PG) patchedConnection(ctx context.Context, tx pgx.Tx, before *Endpoint, patch EndpointPatch, collectorChanged bool) (params, inputs []byte, err error) {
 	if before.DriverID == nil {
 		if len(patch.Inputs) > 0 {
 			return nil, nil, fmt.Errorf("%w: inputs: a bare endpoint has no driver inputs; set its params", ErrEndpointPatchInvalid)
@@ -822,9 +861,9 @@ func (p *PG) patchedConnection(ctx context.Context, tx pgx.Tx, before *Endpoint,
 		}
 		current = extra
 	}
-	// An outpost move sends the attached credential to a new outpost, so it re-resolves
-	// every attached secret under the editor's scope as an address edit does.
-	if len(patch.Inputs) == 0 && current == nil && patch.Outpost == nil {
+	// A change of collector (an outpost, or the server) sends the attached credential
+	// to a new place, so it re-resolves every attached secret under the editor's scope as an address edit does.
+	if len(patch.Inputs) == 0 && current == nil && !collectorChanged {
 		return nil, nil, nil
 	}
 	stored := map[string]string{}

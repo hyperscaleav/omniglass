@@ -1,6 +1,6 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { createEffect, createRenderEffect, onCleanup, Show } from "solid-js";
-import { namePage, setPageHeader } from "../lib/handover";
+import { namePage, releasePageHeader, releasePageName, setPageHeader } from "../lib/handover";
 import { navByPath } from "../lib/nav";
 import type { Crumb } from "../lib/breadcrumb";
 
@@ -32,13 +32,19 @@ export default function Page(props: {
   const meta = () => (props.route ? navByPath[props.route] : undefined);
   const title = () => props.title ?? meta()?.label ?? "";
   const subtitle = () => props.subtitle ?? meta()?.hint;
-  createEffect(() => namePage(props.name));
-  onCleanup(() => namePage(undefined));
+  // This page's own token: a page leaving clears the name and header only
+  // while they are still its own, since a redirect mounts the next page first.
+  const self = {};
+  createEffect(() => props.name, (name) => { namePage(name, self); });
+  onCleanup(() => releasePageName(self));
   // The top bar is the page header (#2575): the title and hint go there.
-  createRenderEffect(() => setPageHeader({ title: title(), hint: subtitle(), trail: props.trail, kind: props.kind, system: props.system }));
-  onCleanup(() => setPageHeader(undefined));
+  createRenderEffect(
+    () => ({ title: title(), hint: subtitle(), trail: props.trail, kind: props.kind, system: props.system }),
+    (header) => { setPageHeader(header, self); },
+  );
+  onCleanup(() => releasePageHeader(self));
   return (
-    <section class="og-stack flex flex-col" classList={{ "h-full min-h-0": props.fill }}>
+    <section class={["og-stack flex flex-col", { "h-full min-h-0": props.fill }]}>
       <Show when={props.actions}>
         <div class="flex flex-wrap items-center justify-end gap-2">{props.actions}</div>
       </Show>

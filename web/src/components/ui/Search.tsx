@@ -1,4 +1,5 @@
-import { type JSX, Show, createMemo } from "solid-js";
+import { Show, createMemo } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { type SearchRootItemComponentProps, Content, Control, Input, Item, ItemDescription, ItemLabel, Listbox, NoResult, Root } from "@kobalte/core/search";
 import { Search as SearchIcon } from "../icons";
 

@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
-import { Router, Route, useSearchParams } from "@solidjs/router";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "../testing/render";
+import { useSearchParams } from "@solidjs/router";
 import TabRail from "./TabRail";
 import { createTabState } from "../lib/tabstate";
 
@@ -11,24 +11,17 @@ afterEach(cleanup);
 
 function mount(tabs: { key: string; label: string }[], path = "/x") {
   window.history.pushState({}, "", path);
-  return render(() => (
-    <Router>
-      <Route
-        path="/x"
-        component={() => {
-          const [params] = useSearchParams();
-          const state = createTabState("page", () => tabs);
-          return (
-            <div>
-              <TabRail tabs={tabs} state={state} />
-              <div data-testid="active">{(Array.isArray(params.tab) ? params.tab[0] : params.tab) ?? "(none)"}</div>
-              <div data-testid="edit">{(Array.isArray(params.edit) ? params.edit[0] : params.edit) ?? "(none)"}</div>
-            </div>
-          );
-        }}
-      />
-    </Router>
-  ));
+  return render(() => {
+    const [params] = useSearchParams();
+    const state = createTabState("page", () => tabs);
+    return (
+      <div>
+        <TabRail tabs={tabs} state={state} />
+        <div data-testid="active">{(Array.isArray(params.tab) ? params.tab[0] : params.tab) ?? "(none)"}</div>
+        <div data-testid="edit">{(Array.isArray(params.edit) ? params.edit[0] : params.edit) ?? "(none)"}</div>
+      </div>
+    );
+  });
 }
 
 const TABS = [
@@ -56,11 +49,7 @@ describe("TabRail", () => {
 
   it("carries a page control at its end, outside the tablist (#2304)", () => {
     window.history.pushState({}, "", "/x");
-    render(() => (
-      <Router>
-        <Route path="/x" component={() => <TabRail tabs={TABS} state={createTabState("page", () => TABS)} end={<button data-testid="end-control">Range</button>} />} />
-      </Router>
-    ));
+    render(() => <TabRail tabs={TABS} state={createTabState("page", () => TABS)} end={<button data-testid="end-control">Range</button>} />);
     const rail = screen.getByTestId("tab-rail");
     const end = within(rail).getByTestId("end-control");
     expect(screen.getByRole("tablist").contains(end)).toBe(false);

@@ -1,4 +1,4 @@
-import { createEffect, createRoot, on } from "solid-js";
+import { createEffect, createRoot } from "solid-js";
 import { vi } from "vitest";
 import { pendingConfirm } from "./confirm_store";
 
@@ -16,18 +16,16 @@ export function answerConfirms(...answers: boolean[]) {
   let n = 0;
   createRoot((dispose) => {
     disposers.push(dispose);
-    createEffect(
-      on(pendingConfirm, (req) => {
-        if (!req) return;
-        asked(`${req.title} ${req.body ?? ""}`.trim());
-        const yes = answers[Math.min(n++, answers.length - 1)] ?? false;
-        if (!yes || !req.run) return req.resolve(yes);
-        void req.run().then(
-          () => req.resolve(true),
-          () => req.resolve(false),
-        );
-      }),
-    );
+    createEffect(pendingConfirm, (req) => {
+      if (!req) return;
+      asked(`${req.title} ${req.body ?? ""}`.trim());
+      const yes = answers[Math.min(n++, answers.length - 1)] ?? false;
+      if (!yes || !req.run) return req.resolve(yes);
+      void req.run().then(
+        () => req.resolve(true),
+        () => req.resolve(false),
+      );
+    });
   });
   return asked;
 }

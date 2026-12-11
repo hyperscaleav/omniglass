@@ -1,5 +1,7 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { revalidate } from "@solidjs/router";
+import { keyPrefix, revalidated, useRead } from "../lib/read";
 import { Sliders } from "./icons";
 import InfoTip from "./InfoTip";
 import BladeTitle from "./BladeTitle";
@@ -8,20 +10,18 @@ import DriverInputFields from "./DriverInputFields";
 import {
   type Endpoint,
   type UpdateEndpoint,
-  ENDPOINTS_KEY,
-  TRANSPORTS_KEY,
-  listTransports,
-  listEndpoints,
+  endpointsQuery,
+  transportsQuery,
   createEndpoint,
   updateEndpoint,
   deleteEndpoint,
   endpointTarget,
 } from "../lib/endpoints";
-import { REACHABILITY_KEY, getReachability } from "../lib/reachability";
+import { reachabilityQuery } from "../lib/reachability";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
-import { DRIVERS_KEY, listDrivers, type Driver } from "../lib/drivers";
-import { COMPONENTS_KEY, listComponents } from "../lib/components";
-import { OUTPOSTS_KEY, listOutposts } from "../lib/outposts";
+import { driversQuery, type Driver } from "../lib/drivers";
+import { componentsQuery } from "../lib/components";
+import { outpostsQuery, SERVER_PIN, outpostPlacement } from "../lib/outposts";
 import { bindSelectValue } from "../lib/selectvalue";
 import { entityLabel } from "../lib/entities";
 import { useMe, can } from "../lib/auth";
@@ -44,20 +44,25 @@ import { confirmDelete } from "../lib/confirm";
 // stable and the blade survives on the stack (like the secret cascade blade).
 
 function useEndpointById(id: string): () => Endpoint | null {
-  const endpoints = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: () => listEndpoints() }));
+  const endpoints = useRead(endpointsQuery);
   return () => endpoints.data?.find((x) => x.id === id) ?? null;
 }
 
 // An outpost-placement select shared by the create and edit forms: the enrolled outposts
 // plus an unassigned option. The value is the outpost's name (its address).
+// SERVER_PIN is the select value for "pin this endpoint to the server" (#3513).
+// Every consumer turns it into the request fields with outpostPlacement.
+export { SERVER_PIN };
+
 export function OutpostSelect(props: { value: string; onChange: (v: string) => void; disabled?: boolean; id?: string; allowNone?: boolean }) {
-  const outposts = useQuery(() => ({ queryKey: OUTPOSTS_KEY, queryFn: () => listOutposts() }));
+  const outposts = useRead(outpostsQuery);
   // The enrolled-outpost list answers on its own schedule, and the edit face is
   // routinely on screen first, so the control takes its value through the shared
   // binder rather than a value= prop (lib/selectvalue.ts, #772).
   return (
     <select id={props.id} ref={bindSelectValue(() => props.value, () => outposts.data)} class="select select-bordered w-full" disabled={props.disabled} onChange={(e) => props.onChange(e.currentTarget.value)}>
-      <Show when={props.allowNone ?? true}><option value="">Unassigned</option></Show>
+      <Show when={props.allowNone ?? true}><option value="">The server (default)</option></Show>
+      <option value={SERVER_PIN}>{props.allowNone ?? true ? "The server (pinned)" : "The server"}</option>
       <For each={outposts.data}>{(n) => <option value={n.name}>{n.name}</option>}</For>
     </select>
   );
@@ -90,7 +95,6 @@ function EndpointBladeTitle(props: { id: string }): JSX.Element {
 // creation); the edit slot seeds its inputs each time edit begins, and a Cancel
 // reverts by leaving edit (the next begin re-seeds).
 function EndpointBladeBody(props: { id: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -101,7 +105,7 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   // A driver-attached endpoint's inputs edit in place (#1061): the host, the
   // port, an attached secret's reference name, as the driver declares them.
   const [inputs, setInputs] = createSignal<Record<string, string>>({});
-  const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers }));
+  const drivers = useRead(driversQuery);
   const declaredInputs = createMemo(() => drivers.data?.find((d) => d.name === i()?.driver)?.spec?.inputs ?? []);
   const [err, setErr] = createSignal<string | null>(null);
 
@@ -109,12 +113,7 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   // reachability read: the same cache entry the component's view polls, so
   // the pill moves here as it moves there, and polled here too for a blade
   // opened where nothing else polls it.
-  const reach = useQuery(() => ({
-    queryKey: REACHABILITY_KEY(i()?.component_id ?? ""),
-    queryFn: () => getReachability(i()!.component_id!),
-    enabled: !!i()?.component_id,
-    refetchInterval: LEAF_POLL_MS,
-  }));
+  const reach = useRead(reachabilityQuery, () => !!i()?.component_id && ([i()!.component_id!] as const), { refetchInterval: LEAF_POLL_MS });
   const held = createMemo(() => (reach.data?.endpoints ?? []).find((e) => e.endpoint === i()?.name));
   // The secret input a refused credential is fixed through: the first one the
   // driver declares. Pointing it at a secret holding the right credential
@@ -130,19 +129,18 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   // Invalidate the endpoints list and, when the endpoint is on a component, that
   // component's reachability read, so the component's Endpoints panel refreshes.
   // Keyed on component_id (the uuid), not component (a NAME per the wire,
-  // internal/api/endpoints.go): ReachabilityPanel reads REACHABILITY_KEY by the
+  // internal/api/endpoints.go): ReachabilityPanel reads the reachability query by the
   // component's uuid (#627 review finding 1), and a name-keyed invalidate here
   // missed that cache entry entirely (review round 3, regression 2).
   async function refresh(iface: Endpoint) {
-    await qc.invalidateQueries({ queryKey: ENDPOINTS_KEY });
-    if (iface.component_id) await qc.invalidateQueries({ queryKey: REACHABILITY_KEY(iface.component_id) });
+    await revalidated([endpointsQuery.key, ...(iface.component_id ? [keyPrefix(reachabilityQuery, iface.component_id)] : [])]);
   }
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
   const seedDrafts = () => {
     const iface = i();
-    setOutpost(iface?.outpost ?? "");
+    setOutpost(iface?.pinned_to_server ? SERVER_PIN : iface?.outpost ?? "");
     setTarget(iface ? endpointTarget(iface) : "");
     // The RAW column, never entityLabel: seeding the editor with the fallback
     // would turn "no label" into a label the operator never typed.
@@ -173,7 +171,10 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
     // Patch only the changed mutable fields. A blank outpost or target selection is left
     // unchanged: the API has no clear-placement, so an empty outpost would FK-fault (422).
     const patch: UpdateEndpoint = {};
-    if (outpost() && outpost() !== (iface.outpost ?? "")) patch.outpost = outpost();
+    if (outpost() === SERVER_PIN) {
+      if (!iface.pinned_to_server) patch.pinned_to_server = true;
+    } else if (outpost() && outpost() !== (iface.outpost ?? "")) patch.outpost = outpost();
+    else if (!outpost() && iface.pinned_to_server) patch.pinned_to_server = false;
     // A driver-attached endpoint's target derives from its host and port
     // inputs (edited below, #1061), so a raw target patch is a bare probe
     // endpoint's alone.
@@ -234,14 +235,16 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
             }
           >
             <div class="flex flex-col gap-3">
-              <p class="text-xs text-faint">Set the label an operator reads, reassign the outpost placement, or change where the endpoint connects. The name, type, and component are fixed after creation.</p>
+              <p class="text-xs text-faint">Set the label an operator reads, change who collects it, or change where the endpoint connects. The name, type, and component are fixed after creation.</p>
               <div>
                 <label class="eyebrow mb-1.5 block" for="edit-iface-label">Label</label>
                 <input id="edit-iface-label" autocomplete="off" class="input input-bordered w-full" value={label()} placeholder="Control processor" onInput={(e) => setLabel(e.currentTarget.value)} />
               </div>
               <div>
-                <label class="eyebrow mb-1.5 block" for="edit-iface-outpost">Outpost</label>
-                <OutpostSelect id="edit-iface-outpost" value={outpost()} onChange={setOutpost} />
+                <label class="eyebrow mb-1.5 block" for="edit-iface-outpost">Collected by</label>
+                {/* An endpoint on an outpost has no "unplaced" choice: saving that would
+                    send no placement and move nothing, so it offers the pin instead. */}
+                <OutpostSelect id="edit-iface-outpost" value={outpost()} onChange={setOutpost} allowNone={!iface().outpost} />
               </div>
               {/* A driver-attached endpoint's target is DERIVED from its inputs
                   (its host and port), so it edits through them, in place
@@ -301,13 +304,12 @@ export const endpointCreateBlade: BladeDef = {
 };
 
 function EndpointCreateBody(props: { component: string }): JSX.Element {
-  const qc = useQueryClient();
   const blades = useBlades();
   return (
     <CreateEndpointForm
       component={props.component}
       onCreated={(created) => {
-        void qc.invalidateQueries({ queryKey: REACHABILITY_KEY(props.component) });
+        void revalidate(keyPrefix(reachabilityQuery, props.component));
         blades.pop();
         blades.push({ kind: "endpoint", id: created.id });
       }}
@@ -321,12 +323,11 @@ function EndpointCreateBody(props: { component: string }): JSX.Element {
 // component and hides the picker. On success it invalidates the list and hands the
 // created endpoint to onCreated, which opens its detail blade.
 export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; component?: string }) {
-  const qc = useQueryClient();
   // Always fetched (not gated on `!props.component`): a preset component still
   // needs this list to resolve its uuid to a readable label below. The
-  // TreeList page already warms COMPONENTS_KEY, so this reuses that cache
+  // TreeList page already warms the components read, so this reuses that cache
   // entry rather than issuing a second request.
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: () => listComponents() }));
+  const components = useRead(componentsQuery);
   const componentLabel = () => {
     if (!props.component) return "";
     const match = components.data?.find((c) => c.id === props.component);
@@ -336,11 +337,11 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
   // /transports), so the picker can never drift from what a create refuses;
   // only the built ones are offered, since an unbuilt transport would author
   // a check no outpost can run yet.
-  const transports = useQuery(() => ({ queryKey: TRANSPORTS_KEY, queryFn: listTransports }));
+  const transports = useRead(transportsQuery);
   const builtTransports = () => (transports.data ?? []).filter((t) => t.built);
   // The attachable drivers: the catalog rows that carry a spec (#813). A
   // stub cannot be attached, so the picker never offers one.
-  const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers }));
+  const drivers = useRead(driversQuery);
   const attachable = () => (drivers.data ?? []).filter((d) => !!d.spec);
   const [mode, setMode] = createSignal<"attach" | "probe">("probe");
   const [driverName, setDriverName] = createSignal("");
@@ -386,17 +387,17 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
               inputs: supplied,
               label: label().trim() || undefined,
               component: component() || undefined,
-              outpost: outpost() || undefined,
+              ...outpostPlacement(outpost()),
             }
           : {
               transport: type(),
               label: label().trim() || undefined,
               component: component() || undefined,
-              outpost: outpost() || undefined,
+              ...outpostPlacement(outpost()),
               params: target().trim() ? { target: target().trim() } : undefined,
             },
       );
-      await qc.invalidateQueries({ queryKey: ENDPOINTS_KEY });
+      await revalidated(endpointsQuery.key);
       props.onCreated(created);
     } catch (er) {
       setErr(describeError(er));
@@ -419,8 +420,8 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
         {/* Probe first: a bare reachability check needs no driver. Attach
             derives the endpoint from a driver's spec (#813), whose poll
             functions the outpost then collects over the transport (#814). */}
-        <button type="button" role="tab" aria-selected={mode() === "probe" ? "true" : "false"} class="tab" classList={{ "tab-active": mode() === "probe" }} onClick={() => setMode("probe")}>Probe</button>
-        <button type="button" role="tab" aria-selected={mode() === "attach" ? "true" : "false"} class="tab" classList={{ "tab-active": mode() === "attach" }} onClick={() => setMode("attach")}>Attach a driver</button>
+        <button type="button" role="tab" aria-selected={mode() === "probe" ? "true" : "false"} class={["tab", { "tab-active": mode() === "probe" }]} onClick={() => setMode("probe")}>Probe</button>
+        <button type="button" role="tab" aria-selected={mode() === "attach" ? "true" : "false"} class={["tab", { "tab-active": mode() === "attach" }]} onClick={() => setMode("attach")}>Attach a driver</button>
       </div>
       <Show when={mode() === "probe"}>
         <div>
@@ -473,7 +474,7 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
         </div>
       </Show>
       <div>
-        <label class="eyebrow mb-1.5 block" for="new-iface-outpost">Outpost</label>
+        <label class="eyebrow mb-1.5 block" for="new-iface-outpost">Collected by</label>
         <OutpostSelect id="new-iface-outpost" value={outpost()} onChange={setOutpost} disabled={busy()} />
       </div>
       <Show when={mode() === "probe"}>

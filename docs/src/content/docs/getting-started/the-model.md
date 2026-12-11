@@ -28,7 +28,7 @@ one, and an admin extends it.
 
 ## Collecting
 
-An **outpost** is a collection process placed near the gear. It reaches each component through an
+An **outpost** is a collection process placed near the gear. (The server collects too, by default, any endpoint no outpost holds.) It reaches each component through an
 **endpoint**, a connection over one **transport** (ssh, https, snmp, telnet), and runs **tasks** on
 it: a poll on a cadence, or a listener it holds open. The product's **driver** is the recipe: what to
 fetch, how to read the answer, and what can be set. The outpost parses at the edge and sends back

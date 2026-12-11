@@ -29,10 +29,8 @@ func (p *PG) RecordTermedBatch(ctx context.Context, b TermedBatch) error {
 	if err != nil {
 		return fmt.Errorf("storage: term batch %s: outcome: %w", b.BatchID, err)
 	}
-	var outpost, outpostLoss *string
-	if b.Outpost != "" {
-		outpost = &b.Outpost
-	}
+	var outpostLoss *string
+	outpost := receiptOutpost(b.Outpost)
 	if !b.Ledger.Loss.Empty() {
 		raw, err := json.Marshal(b.Ledger.Loss)
 		if err != nil {

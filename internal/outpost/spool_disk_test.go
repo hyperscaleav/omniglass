@@ -2,8 +2,11 @@ package outpost
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -318,5 +321,175 @@ func TestACarriedBatchAgesFromWhenItWasQueued(t *testing.T) {
 	tick(t, second)
 	if second.pending() != 0 {
 		t.Fatalf("%d batches held past the age cap", second.pending())
+	}
+}
+
+// slowStore is a batchStore whose put waits until released: a slow disk.
+type slowStore struct {
+	entered chan string
+	release chan struct{}
+	mu      sync.Mutex
+	removed []string
+}
+
+func (s *slowStore) put(b *spooledBatch) error {
+	s.entered <- b.id
+	<-s.release
+	b.size, b.data, b.onDisk = len(b.data), nil, true
+	return nil
+}
+func (s *slowStore) load(spooledBatch) ([]byte, error) { return nil, errors.New("not kept") }
+func (s *slowStore) remove(b spooledBatch) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.removed = append(s.removed, b.id)
+}
+func (s *slowStore) setAsideBatch(spooledBatch, error) string { return "" }
+func (s *slowStore) close()                                   {}
+
+func (s *slowStore) removedIDs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.removed...)
+}
+
+// A slow disk holds up only the write itself (#3441): while a batch is being
+// written, the spool still answers and the shipper still sends that batch
+// from memory. A batch a server took while its write was in flight has its
+// file removed once the write lands, so a restart does not send it again.
+func TestASlowDiskDoesNotHoldUpTheSpool(t *testing.T) {
+	t.Parallel()
+	pub := &stubPublisher{}
+	st := &slowStore{entered: make(chan string, 1), release: make(chan struct{})}
+	s := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", pub.publish)
+	s.useStore(st, nil)
+
+	sent := make(chan error, 1)
+	go func() { sent <- s.send(selfLog("slow disk")) }()
+	var id string
+	select {
+	case id = <-st.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the batch was never written")
+	}
+
+	answered := make(chan int, 1)
+	go func() { answered <- s.pending() }()
+	select {
+	case <-answered:
+	case <-time.After(2 * time.Second):
+		close(st.release)
+		t.Fatal("the spool waited on the disk write")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		pub.mu.Lock()
+		n := len(pub.shipped)
+		pub.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			close(st.release)
+			t.Fatal("the shipper waited on the disk write")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	close(st.release)
+	if err := <-sent; err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, s)
+	if got := st.removedIDs(); len(got) != 1 || got[0] != id {
+		t.Fatalf("removed %v, want the shipped batch %s removed once its write landed", got, id)
+	}
+	if s.pending() != 0 {
+		t.Fatalf("%d batches still held", s.pending())
+	}
+}
+
+// A batch the cap drops while its write is still in flight has its file
+// removed once the write lands, so a restart does not send a batch that was
+// counted as dropped.
+func TestABatchDroppedDuringItsWriteIsRemovedFromDisk(t *testing.T) {
+	t.Parallel()
+	pub := &stubPublisher{down: true}
+	st := &slowStore{entered: make(chan string, 2), release: make(chan struct{})}
+	s := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", pub.publish)
+	s.useStore(st, nil)
+	s.mu.Lock()
+	s.held = true
+	s.maxBatches = 1
+	s.mu.Unlock()
+
+	first := make(chan error, 1)
+	go func() { first <- s.send(selfLog("dropped while written")) }()
+	var dropped string
+	select {
+	case dropped = <-st.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first batch was never written")
+	}
+	second := make(chan error, 1)
+	go func() { second <- s.send(selfLog("takes its place")) }()
+	select {
+	case <-st.entered:
+	case <-time.After(5 * time.Second):
+		close(st.release)
+		t.Fatal("the second batch waited on the first one's write")
+	}
+	close(st.release)
+	for _, c := range []chan error{first, second} {
+		if err := <-c; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := st.removedIDs(); len(got) != 1 || got[0] != dropped {
+		t.Fatalf("removed %v, want the dropped batch %s removed once its write landed", got, dropped)
+	}
+	if s.pending() != 1 {
+		t.Fatalf("%d batches held, want 1", s.pending())
+	}
+}
+
+// drain, a stopping outpost's last word, waits for the disk work still in
+// flight too: a batch that shipped from memory while its file was being
+// written has that file written and then removed before drain returns, so
+// the folder is settled before the outpost lets it go.
+func TestDrainWaitsForAWriteInFlight(t *testing.T) {
+	t.Parallel()
+	pub := &stubPublisher{}
+	st := &slowStore{entered: make(chan string, 1), release: make(chan struct{})}
+	s := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", pub.publish)
+	s.useStore(st, nil)
+
+	go func() { _ = s.send(selfLog("last batch")) }()
+	var id string
+	select {
+	case id = <-st.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the batch was never written")
+	}
+	waitIdle(t, s)
+
+	drained := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		drained <- s.drain(ctx)
+	}()
+	select {
+	case err := <-drained:
+		close(st.release)
+		t.Fatalf("drain returned (%v) while a write was in flight", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(st.release)
+	if err := <-drained; err != nil {
+		t.Fatal(err)
+	}
+	if got := st.removedIDs(); len(got) != 1 || got[0] != id {
+		t.Fatalf("removed %v at drain, want the shipped batch %s", got, id)
 	}
 }

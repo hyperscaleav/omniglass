@@ -1,6 +1,6 @@
 import { For, Show, createSignal, type Component } from "solid-js";
-import { Dynamic } from "solid-js/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { Dynamic } from "@solidjs/web";
+import { keyPrefix, revalidated } from "../lib/read";
 import Button from "./Button";
 import ConfirmDialog from "./ui/ConfirmDialog";
 import Eyebrow from "./Eyebrow";
@@ -9,19 +9,19 @@ import KVStacked from "./KVStacked";
 import { RotateCcw, Shuffle, ShieldCheck, TriangleAlert } from "./icons";
 import { useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
-import { ENDPOINTS_KEY } from "../lib/endpoints";
-import { REACHABILITY_KEY } from "../lib/reachability";
+import { endpointsQuery } from "../lib/endpoints";
+import { reachabilityQuery } from "../lib/reachability";
 import {
   KEY_CHANGE_CAUSES,
   OFFERED_KEY_HINT,
   PINNED_KEY_HINT,
-  RETRY_PENDING_KEY,
   keyNoun,
+  markRetryPending,
+  retryPending,
   retryWaiting,
   trustOfferedKey,
   trustRefusal,
   type KeyRefusal,
-  type RetryPending,
 } from "../lib/session";
 
 // A refusal of a changed key, and the way to trust the new one (#1078). The
@@ -91,18 +91,11 @@ export function TrustKeyButton(props: {
   now: number;
 }) {
   const me = useMe();
-  const qc = useQueryClient();
   const [shown, setShown] = createSignal<KeyRefusal | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
-  const pending = useQuery(() => ({
-    queryKey: RETRY_PENDING_KEY(props.endpointID),
-    queryFn: (): RetryPending | null => null,
-    enabled: false,
-    staleTime: Infinity,
-  }));
   const refusal = () => trustRefusal(me.data);
-  const waiting = () => retryWaiting(pending.data, props.waitTS, props.now);
+  const waiting = () => retryWaiting(retryPending(props.endpointID), props.waitTS, props.now);
   const moved = () => {
     const s = shown();
     return !!s && s.offered !== props.refusal.offered;
@@ -122,12 +115,9 @@ export function TrustKeyButton(props: {
     setErr(null);
     try {
       await trustOfferedKey(props.endpointID, s.offered);
-      qc.setQueryData<RetryPending>([...RETRY_PENDING_KEY(props.endpointID)], { ts: mark, at: Date.now() });
+      markRetryPending(props.endpointID, { ts: mark, at: Date.now() });
       setShown(null);
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: [...REACHABILITY_KEY(props.component)] }),
-        qc.invalidateQueries({ queryKey: [...ENDPOINTS_KEY] }),
-      ]);
+      await revalidated([keyPrefix(reachabilityQuery, props.component), endpointsQuery.key]);
     } catch (e) {
       setErr(describeError(e));
     } finally {

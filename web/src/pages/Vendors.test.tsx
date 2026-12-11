@@ -1,16 +1,17 @@
 import "@testing-library/jest-dom/vitest";
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { describe, it, expect } from "vitest";
+import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import Vendors from "./Vendors";
-import { VENDORS_KEY, type Vendor } from "../lib/vendors";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Vendor } from "../lib/vendors";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
+import { serve, type Table } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // Vendors is the manufacturer catalog on the flat FlatList surface (the
 // vendor picker on the component_model form). An official row is
 // read-only, same invariant as the Types catalog's official rows: no edit
-// pencil, no Delete. Data is seeded into the query cache so no server is needed.
+// pencil, no Delete. The fake server answers its reads.
 const seed: Vendor[] = [
   { id: uuidFor("ven-crestron"), name: "crestron", label: "Crestron", kind: "manufacturer", namespace: "builtin", official: true, icon: "crestron-logo" },
   { id: uuidFor("ven-acme-av"), name: "acme-av", label: "Acme AV", kind: "integrator", namespace: "local", official: false, website: "https://acme.example" },
@@ -22,20 +23,20 @@ const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username:
 
 const asides = () => document.querySelectorAll("aside[data-blade]");
 
-function mount(me: Me = admin) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...VENDORS_KEY], seed);
-  qc.setQueryData([...ME_KEY], me);
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Vendors />
-    </QueryClientProvider>
-  ));
+// over adds or replaces routes; vendors is the list the page reads.
+async function mount(me: Me = admin, over: Table = {}, vendors: Vendor[] = seed) {
+  const server = serve({
+    "/auth/me": me,
+    "/vendors": { vendors },
+    "/products": { products: [] },
+    ...over,
+  });
+  const view = render(() => <SignedIn><Vendors /></SignedIn>);
+  await server.settle();
+  return Object.assign(view, { server });
 }
 
 describe("Vendors page", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   // The catalog list puts an UNLABELLED row at the END, not the beginning
   // (#613). The console re-sorts what the gateway already ordered, so fixing
   // `order by nullif(label, '') nulls last, name` in SQL fixed nothing an
@@ -43,17 +44,10 @@ describe("Vendors page", () => {
   // an empty label, so the unlabelled row was the first thing on the page. Found
   // on the live console with the server ordering already correct.
   it("sorts an unlabelled vendor last, not first", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...VENDORS_KEY], [
+    const { container } = await mount(admin, {}, [
       ...seed,
       { id: uuidFor("ven-unlabelled"), name: "aaa-unlabelled", label: "", kind: "manufacturer", official: false },
     ] as Vendor[]);
-    qc.setQueryData([...ME_KEY], admin);
-    const { container } = render(() => (
-      <QueryClientProvider client={qc}>
-        <Vendors />
-      </QueryClientProvider>
-    ));
     await screen.findByText("Crestron");
     // The identity cell renders the label on the primary line and the name
     // below it, except on a row with no label, where the name IS the primary
@@ -65,7 +59,7 @@ describe("Vendors page", () => {
   });
 
   it("lists a seeded vendor, an official row shows the read-only note, and create opens for an admin", async () => {
-    mount();
+    await mount();
     expect(await screen.findByText("Crestron")).toBeInTheDocument();
 
     // official row: one read-only note, no dead pair
@@ -75,7 +69,7 @@ describe("Vendors page", () => {
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    expect(within(blade).getByTestId("footer-note").textContent).toBe("Official, read-only");
+    expect((await within(blade).findByTestId("footer-note")).textContent).toBe("Official, read-only");
     expect(within(blade).queryByLabelText("Edit")).toBeNull();
     expect(within(blade).queryByText("Delete")).toBeNull();
 
@@ -86,25 +80,25 @@ describe("Vendors page", () => {
   });
 
   it("a custom (non-official) row carries edit and delete", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Acme AV"));
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    expect(within(blade).getByLabelText("Edit")).toBeInTheDocument();
+    expect(await within(blade).findByLabelText("Edit")).toBeInTheDocument();
     fireEvent.click(within(blade).getByLabelText("Edit"));
     expect(within(blade).getByRole("button", { name: /delete/i })).toBeInTheDocument();
   });
 
-  it("hides New vendor for a caller without vendor:create", () => {
-    mount(viewer);
+  it("hides New vendor for a caller without vendor:create", async () => {
+    await mount(viewer);
     expect(screen.queryByText(/New vendor/i)).toBeNull();
   });
 
   it("renders a normal https website as a live link", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Acme AV"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -117,7 +111,7 @@ describe("Vendors page", () => {
   });
 
   it("does not render a javascript: website as a live link (stored XSS guard)", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Evil Corp"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -137,13 +131,14 @@ describe("Vendors page", () => {
   // would have passed against the broken code.
   it("updates the blade heading when the label is saved, without reopening", async () => {
     const renamed = seed.map((v) => (v.name === "acme-av" ? { ...v, label: "Acme Audio Visual" } : v));
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = typeof input === "string" ? input : (input as Request).url;
-      const body = url.includes("/vendors/") ? renamed[1] : { vendors: renamed };
-      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    let saved = false;
+    await mount(admin, {
+      "/vendors": () => ({ vendors: saved ? renamed : seed }),
+      "PATCH /vendors/{namespace}/{name}": () => {
+        saved = true;
+        return renamed[1];
+      },
     });
-
-    mount();
     fireEvent.click(screen.getByText("Acme AV"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -152,7 +147,7 @@ describe("Vendors page", () => {
     });
     // The heading starts on the row the operator clicked.
     const heading = blade.querySelector("header .truncate") as HTMLElement;
-    expect(heading.textContent).toBe("Acme AV");
+    await waitFor(() => expect(heading.textContent).toBe("Acme AV"));
 
     fireEvent.click(within(blade).getByText("Edit"));
     const input = await within(blade).findByDisplayValue("Acme AV");
@@ -167,10 +162,8 @@ describe("Vendors page", () => {
 // shows it, and the substring filter matches it. With uuid-shaped fixture ids
 // these fail when the page feeds the uuid anywhere an operator reads or types.
 describe("Vendors addressing honesty (#469)", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("shows the handle in the Name column and finds the row by it in the filter", async () => {
-    mount();
+    await mount();
     expect(await screen.findByText("Acme AV")).toBeInTheDocument();
     const row = screen.getByText("Acme AV").closest("tr")!;
     expect(within(row).getByText("acme-av")).toBeInTheDocument();
@@ -186,10 +179,8 @@ describe("Vendors addressing honesty (#469)", () => {
 // reads the way every other list does instead of spending a second column on the
 // half of the identity that is only sometimes different.
 describe("Vendors identity column", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("carries both identities under one Name header, and no retired second column", async () => {
-    mount();
+    await mount();
     expect(await screen.findByText("Acme AV")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: /^Name$/ })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: /label/i })).toBeNull();
@@ -202,10 +193,8 @@ describe("Vendors identity column", () => {
 // leads, the handle follows it, and a hand-edited handle is the operator's from
 // then on. Vendors used to make the operator type the kebab first, unaided.
 describe("Vendors create form identity", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it("derives the handle from the label until the operator edits the handle", () => {
-    mount();
+  it("derives the handle from the label until the operator edits the handle", async () => {
+    await mount();
     fireEvent.click(screen.getByRole("button", { name: /new vendor/i }));
     const display = screen.getByLabelText(/^Label/) as HTMLInputElement;
     const handle = screen.getByLabelText(/^Name/) as HTMLInputElement;

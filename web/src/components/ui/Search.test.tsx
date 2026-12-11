@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { render, fireEvent, screen, waitFor, within } from "../../testing/render";
 import Search, { type SearchSection } from "./Search";
 
 const SECTIONS: SearchSection[] = [

@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
-import { Router, Route, useSearchParams } from "@solidjs/router";
+import { renderRoutes, screen, cleanup, fireEvent, waitFor } from "../testing/render";
+import { useSearchParams } from "@solidjs/router";
 import { configureTab, createTabState, resolveTab, type TabDef } from "./tabstate";
 import type { Me } from "./auth";
 
@@ -52,25 +52,23 @@ afterEach(cleanup);
 
 function mount(host: "page" | "blade", path = "/x") {
   window.history.pushState({}, "", path);
-  return render(() => (
-    <Router>
-      <Route
-        path="/x"
-        component={() => {
-          const [params] = useSearchParams();
-          const tabs = createTabState(host, () => TABS, { legacy: { events: "activity" } });
-          return (
-            <div>
-              <button onClick={() => tabs.select("activity")}>go</button>
-              <button onClick={() => tabs.select("overview")}>home</button>
-              <div data-testid="active">{tabs.active()}</div>
-              <div data-testid="param">{(Array.isArray(params.tab) ? params.tab[0] : params.tab) ?? "(none)"}</div>
-            </div>
-          );
-        }}
-      />
-    </Router>
-  ));
+  return renderRoutes([
+    {
+      path: "/x",
+      component: () => {
+        const [params] = useSearchParams();
+        const tabs = createTabState(host, () => TABS, { legacy: { events: "activity" } });
+        return (
+          <div>
+            <button onClick={() => tabs.select("activity")}>go</button>
+            <button onClick={() => tabs.select("overview")}>home</button>
+            <div data-testid="active">{tabs.active()}</div>
+            <div data-testid="param">{(Array.isArray(params.tab) ? params.tab[0] : params.tab) ?? "(none)"}</div>
+          </div>
+        );
+      },
+    },
+  ]);
 }
 
 describe("createTabState", () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen, flush } from "../testing/render";
 import { createSignal } from "solid-js";
 import KeyedFor from "./KeyedFor";
 
@@ -28,6 +28,7 @@ describe("KeyedFor", () => {
     const setList = mount([{ name: "a", value: 1 }, { name: "b", value: 2 }]);
     const a = screen.getByTestId("row-a");
     setList([{ name: "a", value: 10 }, { name: "b", value: 20 }]);
+    flush();
     expect(screen.getByTestId("row-a")).toBe(a);
     expect(a).toHaveTextContent("0:10");
     expect(screen.getByTestId("row-b")).toHaveTextContent("1:20");
@@ -37,6 +38,7 @@ describe("KeyedFor", () => {
     const setList = mount([{ name: "a", value: 1 }, { name: "b", value: 2 }]);
     const a = screen.getByTestId("row-a");
     setList([{ name: "c", value: 3 }, { name: "b", value: 2 }, { name: "a", value: 1 }]);
+    flush();
     expect(screen.getByTestId("row-a")).toBe(a);
     expect(a).toHaveTextContent("2:1");
     expect(Array.from(document.querySelectorAll("li")).map((li) => li.dataset.testid)).toEqual(["row-c", "row-b", "row-a"]);
@@ -46,6 +48,7 @@ describe("KeyedFor", () => {
   it("drops a key's row when it leaves, and shows the fallback for no items", () => {
     const setList = mount([{ name: "a", value: 1 }]);
     setList([]);
+    flush();
     expect(screen.queryByTestId("row-a")).toBeNull();
     expect(screen.getByText("none")).toBeInTheDocument();
   });

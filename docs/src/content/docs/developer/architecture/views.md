@@ -120,9 +120,9 @@ the server; past either, opening one is a 429.
 ## Who reads through it
 
 - **The console**: `createViewBinding` (`web/src/lib/binding.ts`) reads a binding's history through
-  the query cache and subscribes it to the tab's one hub (`web/src/lib/live.ts`), which opens as few
+  the router's read cache and subscribes it to the tab's one hub (`web/src/lib/live.ts`), which opens as few
   watches as hold the page's bindings and its topics. Platform health's sparklines are bindings, and
-  the system page's health, slots and members follow its topic through `liveQuery`
+  the system page's health, slots and members follow its topic through `liveRead`
   ([UI](/developer/architecture/ui/)).
 - **The CLI**: `omniglass view run` and `omniglass view watch`, generated from the routes.
 - **An agent**: `run-views` on the [MCP tools](/reference/mcp/) catalog, under the agent's token and

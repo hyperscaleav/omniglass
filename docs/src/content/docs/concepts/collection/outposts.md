@@ -33,7 +33,10 @@ its credential; the telemetry it collected from components is untouched.
 An outpost acts only for itself. Its bus credential is permitted only its own subjects, and the
 server's landing pool confines what it lands to the tasks placed on it: a batch group for another outpost's
 task is dropped, warned about once per outpost per minute and counted on the outpost's
-`orphaned_batches` and `last_orphaned_at`.
+`orphaned_batches` and `last_orphaned_at`. A batch for a task that was deleted in the meantime (its
+device was removed while it was being collected) is dropped and counted the same way. In the
+delivery ledger it reads `task-gone`, not `orphaned`: the operator deleted what it measured, so it is
+accounted for and not loss.
 
 ### Serving its own simulated components
 
@@ -153,9 +156,14 @@ on-demand runs, and the server accepts none of its data: it answers "paused", so
 batch in its spool folder rather than dropping it, and sends it once the two run compatible versions,
 even across the restart an upgrade makes. Both
 sides log a warning, and the outpost repeats its own every 15 minutes. Its components stay placed on it.
+An outpost that needs an upgrade also raises a high alarm, **Outpost upgrade required**, on its own
+component, so it shows in Alarms and reaches whoever is subscribed. The alarm clears once the outpost
+is upgraded.
 
 An outpost only a patch apart from the server (0.2.0 with 0.2.1) works as usual. The console marks its
-version in yellow as a reminder to put both on the same version when you can.
+version in yellow as a reminder to put both on the same version when you can. It also raises a
+warning alarm, **Outpost version differs**, which clears when the versions match, or gives way to
+**Outpost upgrade required** if the two fall out of step.
 
 The credential is a shared secret: the enrollment token is exchanged for the outpost's bus password.
 The decentralized nkey and JWT model is deferred
@@ -203,8 +211,10 @@ The outpost sends **at-least-once** and the platform lands each batch **once**
   ([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)). The connection buffers
   nothing across a reconnect and reconnects without limit. At shutdown the outpost keeps sending until the
   spool is empty or its bound ends.
-- **Kept on disk.** Each batch is written to the outpost's **spool folder** before it is queued, one
-  file a batch, and its file is removed once a server has it. So what the outpost has not sent survives
+- **Kept on disk.** Each batch is written to the outpost's **spool folder** as it is queued, one
+  file a batch, and its file is removed once a server has it. The write happens outside the spool's
+  lock, so a slow disk slows only that write: the queue, the other lanes and the shipper go on, and a
+  batch can ship from memory while its file is still being written. So what the outpost has not sent survives
   a restart, a crash or an upgrade: the next start sends it first, under the id and bytes it was
   minted with, and the receipt keeps a batch the server already had from landing twice. The folder is
   `spool/<name>` under the data folder (`OMNIGLASS_DATA_DIR`, `/var/lib/omniglass` in the image), or
@@ -273,9 +283,47 @@ A **webhook** is received by the **server**, which a cloud sender reaches over p
 outpost behind NAT cannot, so a webhook endpoint takes no outpost and its URL is the server's
 (`/api/v1/webhooks/<token>`).
 
+### Server collection
+
+The **server collects by default** ([ADR-3513](/developer/architecture/decisions/adr-3513/)). An
+endpoint with no outpost is collected by the server, and an endpoint can be pinned to the server
+(`pinned_to_server: true` on create or update; `false` clears the pin). The server is a placement, not an
+outpost, and it has no outpost row: a blank outpost already means the server, as it does for a
+webhook. It runs the same engine in its own process. Nothing about it appears in an outpost list, a
+picker or the outpost tables, and an outpost cannot take the name `_server`, which the server uses
+only as an internal routing token.
+
+- **One runner.** The server logs in to the bus with a secret it makes at start and keeps in
+  memory, so there is no credential and no enrollment token. A clock lease picks the one replica
+  that runs it, and it stops with the server.
+- **Resolved when read.** The worklist, the change nudge, command routing and on-demand runs all
+  resolve an endpoint's collector as its outpost, else the server. Nothing is copied onto the
+  endpoint, so placing it on an outpost later moves it with no other step.
+- **Read as "the server".** An endpoint read carries `collected_by` (`outpost`, `server` or `none`),
+  `pinned_to_server` and a `collection_note`. The console and CLI say "The server" where an outpost
+  would be named.
+- **Two settings.** `collection.server_enabled` (default on) turns it off: unplaced endpoints are then
+  on no worklist, and a read says `collected_by: none` and why. `collection.server_private_ranges_allowed`
+  (default allowed) is the switch for private address ranges.
+- **An address guard.** An operator types a device's address, so the server checks every address it
+  is about to dial. It never connects to loopback, link-local or cloud metadata addresses, or to the server's
+  own interface addresses (read each time the engine starts), whatever any setting says. It connects to private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and
+  fc00::/7) while `collection.server_private_ranges_allowed` is on, which suits a self-hosted install
+  that reaches its own network. A hosted install turns it off. The check runs on the address the
+  connection really uses, so a host name that resolves to a refused address is refused too. A refused
+  endpoint reads down, and its `reason` in the reachability read says which rule refused it. A change
+  to the setting applies within about 15 seconds, with no restart. The guard covers the server only:
+  an outpost dials whatever it is told to, because it sits on the network it collects.
+
+**Upgrading.** Before server collection, an endpoint with no outpost was collected by nothing. After
+you upgrade, the server dials every endpoint with no outpost (a webhook dials nothing), using the
+credentials attached to it. To review those endpoints first, turn `collection.server_enabled` off
+before you upgrade, look at which endpoints have no outpost, then turn it on.
+
 ## Load distribution across a site's outposts
 
-An endpoint runs on the outpost its `outpost_id` names, set by hand. A site with two outposts
+An endpoint runs on the outpost its placement names, set by hand. An endpoint with none set is
+collected by the server (see [Server collection](#server-collection)). A site with two outposts
 splits its components only as an operator splits them, and a lost outpost's endpoints wait for someone
 to re-point them.
 
@@ -479,6 +527,7 @@ so an outpost keeping its schedule logs nothing.
 - **Secrets travel unencrypted on the bus.** An endpoint's secrets ride the worklist over the bus, which does not use TLS, and the outpost holds them in memory. Tracked in [#1250](https://github.com/hyperscaleav/omniglass/issues/1250).
 - **Enrollment is per outpost.** Each outpost needs its own enrollment token; there is no shared token for a fleet. Tracked in [#1025](https://github.com/hyperscaleav/omniglass/issues/1025).
 - **Push listeners sit on one side.** A webhook is received only by the server; syslog, SNMP traps and shared-port tcp and udp listeners are not built. Tracked in [#1157](https://github.com/hyperscaleav/omniglass/issues/1157) and [#1158](https://github.com/hyperscaleav/omniglass/issues/1158).
+- **Command health can land on the wrong server in a cluster.** The server's engine runs on the holder of the `server-collection` lease, but command-queue figures are written by whichever server holds the separate `command-health` lease, so with more than one server they can land on a different server's component. Tracked in [#3263](https://github.com/hyperscaleav/omniglass/issues/3263).
 - **Placement is manual.** Components do not spread across a site's outposts, and a lost outpost's endpoints are not reassigned. Tracked in [#1687](https://github.com/hyperscaleav/omniglass/issues/1687), [#1688](https://github.com/hyperscaleav/omniglass/issues/1688) and [#1689](https://github.com/hyperscaleav/omniglass/issues/1689).
 - **No cascaded labels or raw bytes at the edge.** Samples are not stamped with their endpoint's cascaded labels, and a `collection-failed` event does not carry the wire bytes that failed to parse. Tracked in [#1253](https://github.com/hyperscaleav/omniglass/issues/1253) and [#1251](https://github.com/hyperscaleav/omniglass/issues/1251).
 - **Session pool knobs are fixed.** A held session cannot declare an idle timeout, a maximum lifetime or more than one connection, and mqtt, modbus/tcp, bacnet/ip and knxnet/ip have no held transport. Tracked in [#1254](https://github.com/hyperscaleav/omniglass/issues/1254), [#1036](https://github.com/hyperscaleav/omniglass/issues/1036), [#1039](https://github.com/hyperscaleav/omniglass/issues/1039), [#1040](https://github.com/hyperscaleav/omniglass/issues/1040) and [#1041](https://github.com/hyperscaleav/omniglass/issues/1041).

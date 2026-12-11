@@ -1,12 +1,13 @@
-import { For, Show, createSignal, type JSX } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
+import { revalidated } from "../lib/read";
+import type { JSX } from "@solidjs/web";
 import Popover from "./ui/Popover";
-import { useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import ActionFailure from "./ActionFailure";
 import { Moon } from "./icons";
 import { ALARM_TIMELINE_PREFIX, COMPONENT_ALARMS_PREFIX, FLEET_ALARMS_PREFIX, SNOOZE_PRESETS, snoozeAlarm, snoozedUntilWords, unsnoozeAlarm, type AlarmOwner } from "../lib/alarms";
 import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
-import { FLEET_VIEW_KEY } from "../lib/fleet";
+import { fleetViewQuery } from "../lib/fleet";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
 import Tooltip from "./ui/Tooltip";
@@ -83,7 +84,6 @@ export default function SnoozeButton(props: { componentId: string; alarm: Snooza
 // line with Retry (ActionFailure), never in the row's flow.
 // A system's alarm (#3200) passes its owner: the snooze is the system's.
 export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; alarm: Snoozable; surface: string; allowed: boolean }): JSX.Element {
-  const qc = useQueryClient();
   const owner = () => props.owner ?? props.componentId;
   const [busy, setBusy] = createSignal(false);
   const key = () => `${props.surface}:${props.alarm.id}`;
@@ -96,14 +96,13 @@ export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; 
     try {
       await write();
       retries.delete(key());
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: [...COMPONENT_ALARMS_PREFIX] }),
-        qc.invalidateQueries({ queryKey: ["system-alarms"] }),
-        qc.invalidateQueries({ queryKey: [...FLEET_VIEW_KEY] }),
-        qc.invalidateQueries({ queryKey: [...FLEET_ALARMS_PREFIX] }),
-        qc.invalidateQueries({ queryKey: [...ALARM_TIMELINE_PREFIX] }),
+      await revalidated([
+        COMPONENT_ALARMS_PREFIX,
+        fleetViewQuery.key,
+        FLEET_ALARMS_PREFIX,
+        ALARM_TIMELINE_PREFIX,
         // A system's own alarms ride its health report (#3200).
-        qc.invalidateQueries({ queryKey: [...SYSTEM_HEALTH_PREFIX] }),
+        SYSTEM_HEALTH_PREFIX,
       ]);
     } catch (e) {
       setError(key(), describeError(e));

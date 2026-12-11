@@ -60,6 +60,11 @@ A `cli: { run, shows, lines?, exits? }` step types the command into a terminal p
 the lab's server and owner token set and the repo's `bin/` on the path, and shows what it printed
 (at most `lines` lines, default 12). It proves itself: the command must exit `exits` (default 0; a refusal a story shows exits
 non-zero) and print `shows`.
+While a `cli` panel is up, the page behind it dims (a dark scrim fades in over about a quarter second;
+the caption and the progress bar stay bright). Back-to-back `cli` steps keep the dim and only swap the
+panel's text. The first step that is not a `cli` closes the panel and brightens the page before its cursor
+moves. So a `cli` step's still shows a dim page, and a console step's still shows it bright. The strength and
+timing are `DIM_ALPHA` and `DIM_MS` in `walkthrough.mjs`, not story options.
 So a story shows the console, the CLI, or both in one recording, and can end on a command's answer.
 
 Each caption stays on screen long enough to read: about 15 characters a second plus a beat to

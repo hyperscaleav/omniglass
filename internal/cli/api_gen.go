@@ -4280,6 +4280,7 @@ func generatedCommands() []*cobra.Command {
 				var fOutOfBand bool
 				var fOutpost string
 				var fParams string
+				var fPinnedToServer bool
 				var fTransport string
 				cmd := &cobra.Command{
 					Use:     "create",
@@ -4311,6 +4312,9 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("params") {
 							body["params"] = jsonOrString(fParams)
 						}
+						if cmd.Flags().Changed("pinned-to-server") {
+							body["pinned_to_server"] = fPinnedToServer
+						}
 						if cmd.Flags().Changed("transport") {
 							body["transport"] = fTransport
 						}
@@ -4322,8 +4326,9 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fInputs, "inputs", "", "The inputs the driver's spec declares (host, port, credentials as secret reference names); required ones must be supplied, defaults fill the rest")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in lists (Control processor). Settable here because the name is derived from the transport, so it says how the device is reached and never what the connection is for")
 				cmd.Flags().BoolVar(&fOutOfBand, "out-of-band", false, "Mark the endpoint a management path (a BMC, a management port) that answers through a reboot of its device, so a reboot's hold leaves its gate open")
-				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Outpost placement, by name or id")
+				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Outpost placement, by name or id. Omit it to leave the endpoint to the server, which collects any endpoint no outpost holds")
 				cmd.Flags().StringVar(&fParams, "params", "", "Address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss); an attach derives them from the inputs instead")
+				cmd.Flags().BoolVar(&fPinnedToServer, "pinned-to-server", false, "Pin the endpoint to the server: it is collected there on purpose, whatever is placed later. Not with outpost, and not on a webhook")
 				cmd.Flags().StringVar(&fTransport, "transport", "", "A transport name from the built-in transports (GET /transports); the endpoint is named by it, unique within the component. Exactly one of transport (a bare probe endpoint) or driver (an attach) is set")
 				return cmd
 			}()
@@ -4391,7 +4396,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "run <endpoint> <poll>",
 						Short:   "Run an endpoint's poll now",
-						Long:    "Runs one of an attached endpoint's polls now, on the outpost that holds the endpoint, outside its schedule (which is unchanged), and answers with what it read. The samples land as a scheduled run's do. The run waits for the endpoint's lane on the outpost, ahead of its scheduled polls and never beside another request to the endpoint; it borrows the endpoint's held session where it has one and honors its gate: a gated endpoint refuses the run with the gate's reason (409), a refusal, an unreachable reading from the endpoint's probe, or a disruptive command (a reboot) the run was queued behind, and nothing is sent. A poll the endpoint does not have is a 404 naming the polls it has; an endpoint on no outpost is a 409. An outpost that is not connected is a 503, one that does not answer in time a 504; too many runs in flight, here or on the outpost's operator lanes, is a 429. Audited on the endpoint. Gated by endpoint:run; read and run scopes (through the component) drive the 404 versus 403 split.",
+						Long:    "Runs one of an attached endpoint's polls now, on the outpost that holds the endpoint (the server, for an endpoint no outpost holds while server collection is on), outside its schedule (which is unchanged), and answers with what it read. The samples land as a scheduled run's do. The run waits for the endpoint's lane on the outpost, ahead of its scheduled polls and never beside another request to the endpoint; it borrows the endpoint's held session where it has one and honors its gate: a gated endpoint refuses the run with the gate's reason (409), a refusal, an unreachable reading from the endpoint's probe, or a disruptive command (a reboot) the run was queued behind, and nothing is sent. A poll the endpoint does not have is a 404 naming the polls it has; an endpoint nothing collects (no outpost, and server collection off) is a 409. An outpost that is not connected is a 503, one that does not answer in time a 504; too many runs in flight, here or on the outpost's operator lanes, is a 429. Audited on the endpoint. Gated by endpoint:run; read and run scopes (through the component) drive the 404 versus 403 split.",
 						Example: "  omniglass endpoint poll run 'hq.west.level-2.huddle.$comp.panel-1/telnet' status",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -4465,6 +4470,7 @@ func generatedCommands() []*cobra.Command {
 				var fOutOfBand bool
 				var fOutpost string
 				var fParams string
+				var fPinnedToServer bool
 				var fTransport string
 				cmd := &cobra.Command{
 					Use:     "update <endpoint>",
@@ -4490,6 +4496,9 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("params") {
 							body["params"] = jsonOrString(fParams)
 						}
+						if cmd.Flags().Changed("pinned-to-server") {
+							body["pinned_to_server"] = fPinnedToServer
+						}
 						if cmd.Flags().Changed("transport") {
 							body["transport"] = fTransport
 						}
@@ -4501,6 +4510,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().BoolVar(&fOutOfBand, "out-of-band", false, "Mark the endpoint a management path that answers through a reboot of its device (true), or an ordinary one (false). Omit to leave it alone")
 				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Reassign the outpost placement, by name or id")
 				cmd.Flags().StringVar(&fParams, "params", "", "Replace the address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss). On a driver-attached endpoint only the timeout is set here: its address derives from its host and port inputs")
+				cmd.Flags().BoolVar(&fPinnedToServer, "pinned-to-server", false, "true pins the endpoint to the server; false takes the pin off, leaving the endpoint with no outpost. Not true together with outpost")
 				cmd.Flags().StringVar(&fTransport, "transport", "", "The transport: a driver-attached endpoint takes only one its driver speaks")
 				return cmd
 			}()
@@ -7255,7 +7265,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List outposts",
-					Long:    "Lists the edge outposts. An outpost is fleet-wide, so listing requires an all-scope read. Gated by outpost:read.",
+					Long:    "Lists the edge outposts the operator manages; the server's own collection is not an outpost and is never listed. An outpost is fleet-wide, so listing requires an all-scope read. Gated by outpost:read.",
 					Example: "  omniglass outpost list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {

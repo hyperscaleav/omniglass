@@ -52,13 +52,18 @@ type HTTPResult struct {
 // is hooked so a refused or dropped connect classifies on the L4 rung while
 // a connect that succeeds and then draws no response classifies on the L7
 // rung.
-func NewHTTPProber() HTTPProber { return httpProber{} }
+func NewHTTPProber(opts ...DialOption) HTTPProber { return httpProber{guard: guardOf(opts)} }
 
 // NewTalliedHTTPProber is the real HTTP probe counting its connection and its
 // request on the outpost's tally (#1639).
-func NewTalliedHTTPProber(tally *RequestTally) HTTPProber { return httpProber{tally: tally} }
+func NewTalliedHTTPProber(tally *RequestTally, opts ...DialOption) HTTPProber {
+	return httpProber{tally: tally, guard: guardOf(opts)}
+}
 
-type httpProber struct{ tally *RequestTally }
+type httpProber struct {
+	tally *RequestTally
+	guard *Guard
+}
 
 // probeTransport is the probe's transport: one request per connection, so a
 // connection the outpost opens is one the component accepts for one request.
@@ -79,7 +84,8 @@ func (p httpProber) Probe(ctx context.Context, t HTTPTask) (HTTPResult, error) {
 		mu     sync.Mutex
 		dialed HTTPResult
 	)
-	dialer := &net.Dialer{Timeout: timeout}
+	nd := newDialer(p.guard, timeout, 0)
+	dialer := &nd
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		dialStart := time.Now()
 		conn, err := dialer.DialContext(ctx, network, addr)

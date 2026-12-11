@@ -1,13 +1,13 @@
-import { For, Show, createEffect, createMemo, onCleanup } from "solid-js";
-import { createStore } from "solid-js/store";
-import { useQuery } from "@tanstack/solid-query";
+import { For, Show, createMemo, createTrackedEffect, onCleanup } from "solid-js";
+import { createStore } from "solid-js";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import { Zap } from "./icons";
 import { useMe } from "../lib/auth";
-import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
-import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
-import { METRICS_KEY, listMetricTypes, type MetricRow } from "../lib/metric_types";
+import { endpointsQuery } from "../lib/endpoints";
+import { driversQuery } from "../lib/drivers";
+import { metricTypesQuery, type MetricRow } from "../lib/metric_types";
 import { awaitsProbe, classifyPollFailure, pollNames, readSample, runEndpointPoll, testPollRefusal, type PollFailure, type PollRun } from "../lib/poll_test";
 
 // PollTest (#2427): the operator's proof that collection works. One button per
@@ -41,9 +41,9 @@ export type RetryUnreachable = { within: number; every: number };
 export default function PollTest(props: { endpoint: string; autoRun?: boolean; retryUnreachable?: RetryUnreachable; onResult?: (poll: string, outcome: PollOutcome) => void }) {
   const me = useMe();
   const permitted = () => testPollRefusal(me.data) === null;
-  const endpoints = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: () => listEndpoints(), enabled: permitted() }));
-  const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: permitted() }));
-  const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes, enabled: permitted() }));
+  const endpoints = useRead(endpointsQuery, () => permitted() && ([] as const));
+  const drivers = useRead(driversQuery, () => permitted() && ([] as const));
+  const metrics = useRead(metricTypesQuery, () => permitted() && ([] as const));
   const ep = createMemo(() => endpoints.data?.find((e) => e.id === props.endpoint));
   const polls = createMemo(() => pollNames(drivers.data?.find((d) => d.name === ep()?.driver)));
   const [results, setResults] = createStore<Record<string, Result | undefined>>({});
@@ -55,19 +55,21 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
 
   async function test(poll: string) {
     if (!alive) return;
-    // An endpoint on no outpost is known from its row: nothing to send.
-    if (!ep()?.outpost) {
-      setResults(poll, { state: "no-outpost", failure: { kind: "no-outpost", title: "No outpost collects this endpoint", reason: "Place the endpoint on an outpost, and the outpost can run its polls." } });
+    // An endpoint nothing collects is known from its row: nothing to send. One the
+    // server collects is run like any other.
+    if (ep()?.collected_by === "none") {
+      const reason = ep()?.collection_note || "Server collection is off and no outpost holds this endpoint.";
+      setResults((r) => { r[poll] = { state: "no-outpost", failure: { kind: "no-outpost", title: "Nothing collects this endpoint", reason } }; });
       return;
     }
-    setResults(poll, { state: "pending" });
+    setResults((r) => { r[poll] = { state: "pending" }; });
     const patience = props.retryUnreachable;
     const until = patience ? Date.now() + patience.within : 0;
     for (;;) {
       try {
         const run = await runEndpointPoll(props.endpoint, poll);
         if (!alive) return;
-        setResults(poll, { state: "ok", run });
+        setResults((r) => { r[poll] = { state: "ok", run }; });
         props.onResult?.(poll, { ok: true, run });
         return;
       } catch (e) {
@@ -78,7 +80,7 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
           if (!alive) return;
           continue;
         }
-        setResults(poll, { state: failure.kind, failure });
+        setResults((r) => { r[poll] = { state: failure.kind, failure }; });
         props.onResult?.(poll, { ok: false, failure });
         return;
       }
@@ -95,7 +97,7 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
   }
 
   let ran = false;
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (!props.autoRun || ran || !ep() || polls().length === 0) return;
     ran = true;
     void testAll();

@@ -1,27 +1,20 @@
-import { For, Show, createMemo, type JSX } from "solid-js";
-import { useQuery } from "@tanstack/solid-query";
+import { For, Show, createMemo } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { useRead } from "../lib/read";
 import EntityLink, { FleetLink } from "./EntityLink";
 import UsedBy, { type UsedByGroup, type UsedByRow } from "./UsedBy";
 import { entityLabel, type Labelled } from "../lib/entities";
 import { can, useMe } from "../lib/auth";
 import type { DrawerKind } from "../lib/drawer_address";
-import { PRODUCTS_KEY, listProducts, type Product } from "../lib/products";
-import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
-import { METRICS_KEY, listMetricTypes } from "../lib/metric_types";
-import { PROPERTIES_KEY, listProperties } from "../lib/properties";
-import { EVENT_TYPES_KEY, listEventTypes } from "../lib/event_types";
-import { EVENT_RULES_KEY, listEventRules } from "../lib/event_rules";
-import { CALC_RULES_KEY, calcDrawerKind, listCalcRules } from "../lib/calc_rules";
-import { ACTION_RULES_KEY, listActionRules } from "../lib/action_rules";
-import {
-  componentUsage,
-  componentUsageKey,
-  declaringKey,
-  productsDeclaring,
-  systemUsage,
-  systemUsageKey,
-  type ComponentFilter,
-} from "../lib/fleet_usage";
+import { productsQuery, type Product } from "../lib/products";
+import { driversQuery } from "../lib/drivers";
+import { metricTypesQuery } from "../lib/metric_types";
+import { propertiesQuery } from "../lib/properties";
+import { eventTypesQuery } from "../lib/event_types";
+import { eventRulesQuery } from "../lib/event_rules";
+import { calcDrawerKind, calcRulesQuery } from "../lib/calc_rules";
+import { actionRulesQuery } from "../lib/action_rules";
+import { componentUsageQuery, declaringQuery, systemUsageQuery, type ComponentFilter } from "../lib/fleet_usage";
 import { driverCollects, driversCollecting, driversOffering, exploreHref, rulesReading } from "../lib/catalog_usage";
 
 // The "Used by" and "Collected by" sections of the catalog drawers (#2430), one
@@ -39,11 +32,7 @@ const link = (kind: DrawerKind, entity: Labelled & { id?: string }): UsedByRow =
 // (no group at all) for a caller who cannot read components.
 function useComponentGroup(label: string, filter: () => ComponentFilter, seeAll: () => string | undefined): () => UsedByGroup | undefined {
   const me = useMe();
-  const q = useQuery(() => ({
-    queryKey: componentUsageKey(filter()),
-    queryFn: () => componentUsage(filter()),
-    enabled: can(me.data, "component", "read"),
-  }));
+  const q = useRead(componentUsageQuery, () => can(me.data, "component", "read") && ([filter()] as const));
   return () =>
     can(me.data, "component", "read")
       ? {
@@ -58,8 +47,8 @@ function useComponentGroup(label: string, filter: () => ComponentFilter, seeAll:
 
 const present = (gs: (UsedByGroup | undefined)[]): UsedByGroup[] => gs.filter((g): g is UsedByGroup => !!g);
 
-const useProducts = () => useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
-const useDrivers = () => useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers }));
+const useProducts = () => useRead(productsQuery);
+const useDrivers = () => useRead(driversQuery);
 
 // The Explore link over a set of products' labels, for a fleet group's See all.
 const productChips = (ps: Product[]): string | undefined => (ps.length ? exploreHref("product", ps.map((p) => entityLabel(p))) : undefined);
@@ -107,11 +96,7 @@ export function ComponentTypeUsedBy(p: { name: string }): JSX.Element {
 
 export function StandardUsedBy(p: { name: string; label: string }): JSX.Element {
   const me = useMe();
-  const q = useQuery(() => ({
-    queryKey: systemUsageKey(p.name),
-    queryFn: () => systemUsage(p.name),
-    enabled: can(me.data, "system", "read"),
-  }));
+  const q = useRead(systemUsageQuery, () => can(me.data, "system", "read") && ([p.name] as const));
   const group = (): UsedByGroup | undefined =>
     can(me.data, "system", "read")
       ? {
@@ -129,11 +114,11 @@ export function StandardUsedBy(p: { name: string; label: string }): JSX.Element 
 // the API answers by filter), the drivers that collect it, and the rules that read it.
 export function KeyUsedBy(p: { lane: "metric" | "property"; name: string }): JSX.Element {
   const me = useMe();
-  const declaring = useQuery(() => ({ queryKey: declaringKey(p.lane, p.name), queryFn: () => productsDeclaring(p.lane, p.name) }));
+  const declaring = useRead(declaringQuery, () => [p.lane, p.name] as const);
   const drivers = useDrivers();
   const canRules = () => can(me.data, "rule", "read");
-  const eventRules = useQuery(() => ({ queryKey: EVENT_RULES_KEY, queryFn: listEventRules, enabled: canRules() }));
-  const calcRules = useQuery(() => ({ queryKey: CALC_RULES_KEY, queryFn: listCalcRules, enabled: canRules() }));
+  const eventRules = useRead(eventRulesQuery, () => canRules() && ([] as const));
+  const calcRules = useRead(calcRulesQuery, () => canRules() && ([] as const));
   const collectors = createMemo(() => driversCollecting(drivers.data ?? [], p.name));
   const readers = createMemo(() => rulesReading(eventRules.data ?? [], calcRules.data ?? [], p.name));
   const ruleRows = (): UsedByRow[] => [
@@ -161,7 +146,7 @@ export function CommandTypeUsedBy(p: { name: string }): JSX.Element {
 
 export function SeverityUsedBy(p: { name: string }): JSX.Element {
   const me = useMe();
-  const eventRules = useQuery(() => ({ queryKey: EVENT_RULES_KEY, queryFn: listEventRules, enabled: can(me.data, "rule", "read") }));
+  const eventRules = useRead(eventRulesQuery, () => can(me.data, "rule", "read") && ([] as const));
   const mine = createMemo(() => (eventRules.data ?? []).filter((r) => r.severity === p.name));
   return (
     <Show when={can(me.data, "rule", "read")}>
@@ -172,7 +157,7 @@ export function SeverityUsedBy(p: { name: string }): JSX.Element {
 
 export function NotificationTypeUsedBy(p: { name: string }): JSX.Element {
   const me = useMe();
-  const actionRules = useQuery(() => ({ queryKey: ACTION_RULES_KEY, queryFn: listActionRules, enabled: can(me.data, "rule", "read") }));
+  const actionRules = useRead(actionRulesQuery, () => can(me.data, "rule", "read") && ([] as const));
   const mine = createMemo(() => (actionRules.data ?? []).filter((r) => r.notification_type === p.name));
   return (
     <Show when={can(me.data, "rule", "read")}>
@@ -189,9 +174,9 @@ export function NotificationTypeUsedBy(p: { name: string }): JSX.Element {
 // text, because it is a fact the spec states and a link to nothing would be a lie.
 export function CollectedByDriver(p: { driver: string; title: string }): JSX.Element {
   const drivers = useDrivers();
-  const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes }));
-  const properties = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties }));
-  const events = useQuery(() => ({ queryKey: EVENT_TYPES_KEY, queryFn: listEventTypes }));
+  const metrics = useRead(metricTypesQuery);
+  const properties = useRead(propertiesQuery);
+  const events = useRead(eventTypesQuery);
   const row = () => (drivers.data ?? []).find((d) => d.name === p.driver);
   const collected = createMemo(() =>
     driverCollects(row()?.spec, new Set((metrics.data ?? []).map((m) => m.name)), new Set((properties.data ?? []).map((x) => x.name)), new Set((events.data ?? []).map((e) => e.name))),

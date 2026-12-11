@@ -1,10 +1,10 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import AlarmInstance from "../components/AlarmInstance";
 import Page from "../components/Page";
-import { A, useSearchParams } from "@solidjs/router";
+import { useSearchParams } from "@solidjs/router";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import AlarmDuration from "../components/AlarmDuration";
-import { keepPreviousData, useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Button from "../components/Button";
 import SeverityBadge from "../components/SeverityBadge";
@@ -12,7 +12,7 @@ import AlarmActions from "../components/AlarmActions";
 import { SnoozedBadge } from "../components/SnoozeButton";
 import AlarmTimeline from "../components/AlarmTimeline";
 import KVStacked from "../components/KVStacked";
-import { FLEET_ALARMS_PAGE, alarmDuration, alarmOwnerName, fleetAlarms, fleetAlarmsKey, isSystemAlarm, slotWords, type Alarm } from "../lib/alarms";
+import { FLEET_ALARMS_PAGE, alarmDuration, alarmOwnerName, fleetAlarmsQuery, isSystemAlarm, slotWords, type Alarm } from "../lib/alarms";
 import { drawerHref } from "../lib/drawer_address";
 import { alarmFilterKeys, chipsFromParams, paramsFromChips, queryFromChips, stateFromParams, type AlarmState } from "../lib/alarmqueue";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
@@ -23,6 +23,7 @@ import { useSeverity } from "../lib/severity";
 import type { Chip } from "../lib/predicate";
 import Tooltip from "../components/ui/Tooltip";
 import { groupByRoot, rootWords } from "../lib/consequence";
+import { withBase } from "../lib/base";
 
 // Alarms (#2333): the fleet's alarm queue, the page an operator triages from.
 // Every active alarm the caller may read, worst severity first and newest first
@@ -106,13 +107,8 @@ export default function Alarms() {
   };
   const [pages, setPages] = createSignal(1);
 
-  const queue = useQuery(() => ({
-    queryKey: fleetAlarmsKey(queryFromChips(chips(), state()), pages()),
-    queryFn: () => fleetAlarms(queryFromChips(chips(), state()), pages()),
-    refetchInterval: LEAF_POLL_MS,
-    // A new filter or page keeps the rows in view until the new ones land.
-    placeholderData: keepPreviousData,
-  }));
+  // A new filter or page keeps the rows in view until the new ones land.
+  const queue = useRead(fleetAlarmsQuery, () => [queryFromChips(chips(), state()), pages()], { refetchInterval: LEAF_POLL_MS, keepPrevious: true });
   const groups = createMemo(() => groupByRoot(queue.data?.alarms ?? []));
   const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set());
   const toggle = (id: string) => {
@@ -124,24 +120,27 @@ export default function Alarms() {
   const rows = () => groups().flatMap((g) => (g.root ? [g.root, ...(opened().has(g.root.id) ? g.children : [])] : g.children));
   const canAck = () => can(me.data, "alarm", "acknowledge");
   const canSnooze = () => can(me.data, "alarm", "snooze");
-  // Reading dataUpdatedAt ties the relative times to each poll; it is never
-  // later than the clock, so the value is the current time.
-  const now = () => Math.max(queue.dataUpdatedAt, Date.now());
+  // Reading the data ties the relative times to each poll; the value is the
+  // current time.
+  const now = () => {
+    void queue.data;
+    return Date.now();
+  };
 
   const columns: FlatColumn<Alarm>[] = [
     { key: "severity", label: "Severity", width: "80px", cell: (a) => <SeverityBadge name={a.severity} /> },
     {
       key: "component", label: "Component", cell: (a) => (
-        <span class="flex flex-col gap-0.5" classList={{ "-ml-3 border-l-2 border-base-300 pl-2.5": !!a.consequential }} data-testid={a.consequential ? "alarm-consequence" : undefined}>
+        <span class={["flex flex-col gap-0.5", { "-ml-3 border-l-2 border-base-300 pl-2.5": !!a.consequential }]} data-testid={a.consequential ? "alarm-consequence" : undefined}>
           <span class="flex flex-wrap items-baseline gap-1.5">
             <Show
               when={isSystemAlarm(a)}
-              fallback={<A href={`/components/${a.component_id}`} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.component}</A>}
+              fallback={<a href={withBase(`/components/${a.component_id}`)} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.component}</a>}
             >
               <span data-testid="alarm-system-owner" class="flex items-baseline gap-1.5">
                 <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-xs" content="This alarm is the system's own: a rule evaluated its slots together">system</Tooltip>
                 <Show when={a.system_id} fallback={<span class="font-data text-sm">{a.system}</span>}>
-                  {(sid) => <A href={`/systems/${sid()}`} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.system}</A>}
+                  {(sid) => <a href={withBase(`/systems/${sid()}`)} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.system}</a>}
                 </Show>
               </span>
             </Show>
@@ -150,7 +149,7 @@ export default function Alarms() {
                 as="button"
                 type="button"
                 data-testid="alarm-consequences"
-                aria-expanded={opened().has(a.id)}
+                aria-expanded={opened().has(a.id) ? "true" : "false"}
                 class="badge badge-soft badge-error badge-xs cursor-pointer whitespace-nowrap"
                 content={isSystemAlarm(a)
                   ? "Alarms this alarm explains, on a slot and member both name, among the alarms loaded here (Load more brings the rest under it). Their notifications are held back while it is open; this alarm pages for them."
@@ -167,7 +166,7 @@ export default function Alarms() {
               <Show when={a.root_alarm} fallback="an upstream outage">
                 {(r) => (
                   <Show when={r().component_id} fallback={<span>{r().message || "the system's alarm"}</span>}>
-                    <A href={`/components/${r().component_id}`} class="font-data hover:underline" onClick={(e) => e.stopPropagation()}>{r().component}</A>
+                    <a href={withBase(`/components/${r().component_id}`)} class="font-data hover:underline" onClick={(e) => e.stopPropagation()}>{r().component}</a>
                   </Show>
                 )}
               </Show>
@@ -180,7 +179,7 @@ export default function Alarms() {
             <Tooltip as="span" class="min-w-0 truncate" content={a.instance ? `${a.message} on ${a.instance}` : a.message}>{a.message}<AlarmInstance instance={a.instance} /></Tooltip>
             <Show when={a.raised_by_rule}>
               {(rule) => (
-                <Tooltip as={A} href={ruleHrefOf(a, rule())} class="min-w-0 shrink-[4] truncate font-data text-[11px] text-faint hover:text-base-content hover:underline" content={ruleTip(a)} onClick={(e) => e.stopPropagation()}>{rule()}</Tooltip>
+                <Tooltip as="a" href={withBase(ruleHrefOf(a, rule()))} class="min-w-0 shrink-[4] truncate font-data text-[11px] text-faint hover:text-base-content hover:underline" content={ruleTip(a)} onClick={(e) => e.stopPropagation()}>{rule()}</Tooltip>
               )}
             </Show>
           </span>
@@ -195,7 +194,7 @@ export default function Alarms() {
               <>
                 <Show when={i() > 0}>, </Show>
                 <Show when={systemOf(a).ids[i()]} fallback={name}>
-                  {(id) => <A href={`/systems/${id()}`} class="hover:underline" onClick={(e) => e.stopPropagation()}>{name}</A>}
+                  {(id) => <a href={withBase(`/systems/${id()}`)} class="hover:underline" onClick={(e) => e.stopPropagation()}>{name}</a>}
                 </Show>
               </>
             )}
@@ -209,7 +208,7 @@ export default function Alarms() {
           when={a.location_id}
           fallback={<Tooltip as="span" tabIndex={0} class="font-data text-xs text-base-content/70" content={a.location_path}>{a.location}</Tooltip>}
         >
-          {(id) => <Tooltip as={A} href={`/locations/${id()}`} class="font-data text-xs text-base-content/70 hover:underline" content={a.location_path} onClick={(e: MouseEvent) => e.stopPropagation()}>{a.location}</Tooltip>}
+          {(id) => <Tooltip as="a" href={withBase(`/locations/${id()}`)} class="font-data text-xs text-base-content/70 hover:underline" content={a.location_path} onClick={(e: MouseEvent) => e.stopPropagation()}>{a.location}</Tooltip>}
         </Show>
       ),
     },
@@ -303,14 +302,14 @@ export default function Alarms() {
                     when={isSystemAlarm(a)}
                     fallback={<KVStacked label="Systems" value={<span class="font-data text-xs">{(a.systems ?? []).join(", ") || "none"}</span>} />}
                   >
-                    <KVStacked label="System" value={<Show when={a.system_id} fallback={<span class="font-data text-xs">{a.system}</span>}>{(sid) => <A href={`/systems/${sid()}`} class="link font-data text-xs">{a.system}</A>}</Show>} />
+                    <KVStacked label="System" value={<Show when={a.system_id} fallback={<span class="font-data text-xs">{a.system}</span>}>{(sid) => <a href={withBase(`/systems/${sid()}`)} class="link font-data text-xs">{a.system}</a>}</Show>} />
                     <KVStacked label="Slots" value={<span class="font-data text-xs">{slotWords(a.slots) || "none named"}</span>} />
                   </Show>
                   <Show when={a.raised_by_rule}>
                     {(rule) => (
                       <KVStacked
                         label={a.raised_by_rule_kind === "system_event_rule" ? "Raised by system rule" : "Raised by rule"}
-                        value={<A href={ruleHrefOf(a, rule())} class="link font-data text-xs">{rule()}</A>}
+                        value={<a href={withBase(ruleHrefOf(a, rule()))} class="link font-data text-xs">{rule()}</a>}
                       />
                     )}
                   </Show>

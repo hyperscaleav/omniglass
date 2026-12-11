@@ -12,6 +12,7 @@ import {
   productOption,
   secretOptions,
   simChoice,
+  withoutSimulated,
   simOutpostFor,
   slotsFor,
   splitInputs,
@@ -20,6 +21,7 @@ import {
   type FlowDraft,
   type FlowIO,
 } from "./add_component_flow";
+import { SERVER_PIN } from "./outposts";
 import type { Driver } from "./drivers";
 import type { Product } from "./products";
 import type { ComponentType } from "./component_types";
@@ -144,6 +146,16 @@ describe("simChoice", () => {
   });
 });
 
+describe("withoutSimulated", () => {
+  const sim = { outpost: "edge-hq", address: "127.60.0.9", driver: "edge-snmp", inputs: { host: "127.60.0.9", port: "161", community: "sim-community" } };
+  it("drops the inputs the simulation filled and keeps the ones the operator typed", () => {
+    expect(withoutSimulated({ host: "127.60.0.9", port: "1161", community: "sim-community" }, sim)).toEqual({ port: "1161" });
+  });
+  it("keeps a host the operator typed", () => {
+    expect(withoutSimulated({ host: "10.0.0.5" }, sim)).toEqual({ host: "10.0.0.5" });
+  });
+});
+
 describe("stepReady", () => {
   const d = (over: Partial<FlowDraft>): FlowDraft => ({ ...emptyDraft(), ...over });
   const edge = driver("edge-snmp", snmpInputs);
@@ -192,7 +204,7 @@ function fakeIO(fail?: "component" | "slot" | "endpoint"): FlowIO & { log: strin
       if (fail === "slot") throw new Error("slot refused");
     }),
     createEndpoint: vi.fn(async (b) => {
-      log.push(`create endpoint ${b.driver} on ${b.component} via ${b.outpost} ${JSON.stringify(b.inputs)}`);
+      log.push(`create endpoint ${b.driver} on ${b.component} via ${b.outpost ?? (b.pinned_to_server ? "the server" : "no one")} ${JSON.stringify(b.inputs)}`);
       if (fail === "endpoint") throw new Error("endpoint refused");
       return { id: "e-1" };
     }),
@@ -226,6 +238,14 @@ describe("commitFlow", () => {
       'create endpoint edge-snmp on c-1 via edge-hq {"host":"127.60.0.9","community":"sim-community"}',
     ]);
     expect(io.createComponent).toHaveBeenCalledWith(expect.objectContaining({ name: undefined, expected_name: "display-3", label: "Lobby display" }));
+  });
+
+  it("pins the endpoint to the server when the server is picked, never sending the picker's placeholder as an outpost (#3513)", async () => {
+    const io = fakeIO();
+    await commitFlow({ ...full, outpost: SERVER_PIN }, io);
+    const body = vi.mocked(io.createEndpoint).mock.calls[0][0];
+    expect(body.outpost).toBeUndefined();
+    expect(body.pinned_to_server).toBe(true);
   });
 
   it("takes the component back out when the endpoint is refused, so a failed commit leaves nothing", async () => {

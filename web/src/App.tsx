@@ -1,4 +1,4 @@
-import { type ParentComponent, Show, createMemo, createSignal, createEffect, on, onCleanup } from "solid-js";
+import { type ParentComponent, Show, createMemo, createSignal, createEffect, onCleanup } from "solid-js";
 import { useLocation } from "@solidjs/router";
 import { pageHere, pageHeader, pendingTriage } from "./lib/handover";
 import Sidebar from "./components/Sidebar";
@@ -38,9 +38,15 @@ const App: ParentComponent = (props) => {
   // and a navigation closes it.
   const phone = createPhone();
   const [navOpen, setNavOpen] = createSignal(false);
-  createEffect(on(() => location.pathname, () => setNavOpen(false), { defer: true }));
-  createEffect(() => {
-    if (!phone()) setNavOpen(false);
+  createEffect(
+    () => location.pathname,
+    () => {
+      setNavOpen(false);
+    },
+    { defer: true },
+  );
+  createEffect(phone, (isPhone) => {
+    if (!isPhone) setNavOpen(false);
   });
   const [paletteOpen, setPaletteOpen] = createSignal(false);
   const [omnibotOpen, setOmnibotOpen] = createSignal(false);
@@ -54,15 +60,21 @@ const App: ParentComponent = (props) => {
 
   // An alarm's troubleshoot button (#2164) asks for a triage; the panel runs
   // it once open.
-  createEffect(() => {
-    if (pendingTriage() && mayAsk()) setOmnibotOpen(true);
-  });
+  createEffect(
+    () => Boolean(pendingTriage() && mayAsk()),
+    (asked) => {
+      if (asked) setOmnibotOpen(true);
+    },
+  );
 
-  createEffect(() => {
-    const me = settingsMe.data;
-    applyTheme(me ? themeFromMe(me) : theme());
-  });
-  createEffect(() => localStorage.setItem("og-collapsed", collapsed() ? "1" : "0"));
+  createEffect(
+    () => {
+      const me = settingsMe.data;
+      return me ? themeFromMe(me) : theme();
+    },
+    (mode) => applyTheme(mode),
+  );
+  createEffect(collapsed, (isCollapsed) => localStorage.setItem("og-collapsed", isCollapsed ? "1" : "0"));
 
   // Global ⌘K / Ctrl-K toggles the command palette.
   const onKey = (e: KeyboardEvent) => {

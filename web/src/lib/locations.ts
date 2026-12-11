@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import { nameCheckOf, type NameCheck } from "./namecheck";
+import { query } from "@solidjs/router";
 
 // The locations data layer: thin typed wrappers over the generated client, so
 // pages stay declarative and the calls are unit-testable against a mocked
@@ -31,7 +32,7 @@ export type Location = {
   effective_tags?: Record<string, string>;
 };
 
-export const LOCATIONS_KEY = ["locations"] as const;
+export const locationsQuery = query(listLocations, "locations");
 
 // The location_type catalog (the type picker's rows) lives in
 // lib/location_types.ts, its own module beside its page, so the catalog and the

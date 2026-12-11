@@ -1,5 +1,7 @@
-import { For, Show, createEffect, createMemo, createSignal, on, type JSX } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createEffect, createMemo, createSignal, flush } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { revalidate } from "@solidjs/router";
+import { revalidated, useRead } from "../lib/read";
 import Button from "./Button";
 import BladeField from "./BladeField";
 import LabelPenField, { seedLabelPen } from "./LabelPenField";
@@ -17,16 +19,17 @@ import { createPen } from "../lib/namegen";
 import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
-import { SYSTEMS_KEY, listSystems, updateSystem, renameSystem, checkSystemRename, type NameCheck } from "../lib/systems";
-import { FLEET_VIEW_KEY } from "../lib/fleet";
-import { MEMBERSHIP_KEYS, applyMembershipSteps, bindableSystemNodes, componentSystems, componentSystemsKey, planMembershipChanges } from "../lib/members";
-import { LOCATIONS_KEY, listLocations, updateLocation, moveLocation, renameLocation, checkLocationRename } from "../lib/locations";
-import { COMPONENTS_KEY, listComponents, updateComponent, renameComponent, resetComponentName, checkComponentRename } from "../lib/components";
-import { STANDARDS_KEY, listStandards } from "../lib/standards";
-import { SYSTEM_TYPES_KEY, listSystemTypes } from "../lib/system_types";
-import { LOCATION_TYPES_KEY, listLocationTypes } from "../lib/location_types";
+import { systemsQuery, updateSystem, renameSystem, checkSystemRename, type NameCheck } from "../lib/systems";
+import { fleetViewQuery } from "../lib/fleet";
+import { SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
+import { MEMBERSHIP_KEYS, applyMembershipSteps, bindableSystemNodes, componentSystemsQuery, planMembershipChanges } from "../lib/members";
+import { locationsQuery, updateLocation, moveLocation, renameLocation, checkLocationRename } from "../lib/locations";
+import { componentsQuery, updateComponent, renameComponent, resetComponentName, checkComponentRename } from "../lib/components";
+import { standardsQuery } from "../lib/standards";
+import { systemTypesQuery } from "../lib/system_types";
+import { locationTypesQuery } from "../lib/location_types";
 import { locationTreeNodes } from "../lib/location_tree";
-import { PRODUCTS_KEY, listProducts } from "../lib/products";
+import { productsQuery } from "../lib/products";
 import { createSystem } from "../lib/systems";
 import { createLocation } from "../lib/locations";
 import { createComponent } from "../lib/components";
@@ -41,7 +44,7 @@ import type { PickerOption } from "./ui/Picker";
 import { Plus } from "./icons";
 import { bucketPhrase, nameBucket, penIncomplete } from "../lib/namegen";
 import { createFieldFocus, type FormProblem } from "../lib/form_problems";
-import { nameRefused, recoverFromMovedName, useLabelDraft } from "../lib/labeldraft";
+import { labelDraftQuery, nameRefused, recoverFromMovedName, useLabelDraft } from "../lib/labeldraft";
 import { pathTo, type TreeNode } from "../lib/treeselect";
 import { createFormActions } from "../lib/formactions";
 
@@ -82,7 +85,7 @@ function NameField(props: {
   const [checking, setChecking] = createSignal(false);
   const [result, setResult] = createSignal<NameCheck | null>(null);
   const [checkError, setCheckError] = createSignal<string | null>(null);
-  createEffect(on(props.name, () => { setResult(null); setCheckError(null); }));
+  createEffect(props.name, () => { setResult(null); setCheckError(null); });
   async function runCheck() {
     setChecking(true);
     setCheckError(null);
@@ -144,19 +147,18 @@ export default function EntityForm(props: {
   destructive?: () => BladeDestructive | undefined;
 }) {
   const me = useMe();
-  const qc = useQueryClient();
   const blades = useBlades();
   const slot = props.slot;
   const [err, setErr] = createSignal<string | null>(null);
 
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems, enabled: props.kind !== "location" }));
-  const memberships = useQuery(() => ({ queryKey: componentSystemsKey(props.id), queryFn: () => componentSystems(props.id), enabled: props.kind === "component" }));
-  const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents, enabled: props.kind === "component" }));
-  const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards, enabled: props.kind === "system" }));
-  const systemTypes = useQuery(() => ({ queryKey: SYSTEM_TYPES_KEY, queryFn: listSystemTypes, enabled: props.kind === "system" }));
-  const locationTypes = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes, enabled: props.kind === "location" }));
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts, enabled: props.kind === "component" }));
+  const systems = useRead(systemsQuery, () => props.kind !== "location" && ([] as const));
+  const memberships = useRead(componentSystemsQuery, () => props.kind === "component" && ([props.id] as const));
+  const locations = useRead(locationsQuery);
+  const components = useRead(componentsQuery, () => props.kind === "component" && ([] as const));
+  const standards = useRead(standardsQuery, () => props.kind === "system" && ([] as const));
+  const systemTypes = useRead(systemTypesQuery, () => props.kind === "system" && ([] as const));
+  const locationTypes = useRead(locationTypesQuery, () => props.kind === "location" && ([] as const));
+  const products = useRead(productsQuery, () => props.kind === "component" && ([] as const));
   // A handle reads as its catalog row's label (#870): the operator's word for
   // a type, a standard or a product, never the machine identifier behind it.
   const labelIn = (list: { name: string; label?: string }[] | undefined, handle: string) => {
@@ -237,12 +239,12 @@ export default function EntityForm(props: {
   // A move can also re-mint a platform-generated name and shifts the place
   // every breadcrumb and slot list reads, so the slots refresh too.
   const refresh = async () => {
-    const key = props.kind === "system" ? SYSTEMS_KEY : props.kind === "location" ? LOCATIONS_KEY : COMPONENTS_KEY;
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: [...key] }),
-      qc.invalidateQueries({ queryKey: [...FLEET_VIEW_KEY] }),
-      ...(props.kind !== "location" ? [qc.invalidateQueries({ queryKey: ["system-slots"] }), qc.invalidateQueries({ queryKey: [...SYSTEMS_KEY] })] : []),
-      ...(props.kind === "component" ? MEMBERSHIP_KEYS.map((k) => qc.invalidateQueries({ queryKey: [...k] })) : []),
+    const key = props.kind === "system" ? systemsQuery.key : props.kind === "location" ? locationsQuery.key : componentsQuery.key;
+    await revalidated([
+      key,
+      fleetViewQuery.key,
+      ...(props.kind !== "location" ? [SYSTEM_SLOTS_PREFIX, systemsQuery.key] : []),
+      ...(props.kind === "component" ? MEMBERSHIP_KEYS : []),
     ]);
   };
 
@@ -300,6 +302,8 @@ export default function EntityForm(props: {
         setParentName(parentID);
         setInitialParent(parentID);
       }
+      // The drafts above only read back once the writes land.
+      flush();
       seeded = draftState();
     },
     save: async () => {
@@ -381,7 +385,7 @@ export default function EntityForm(props: {
     try {
       const updated = await resetComponentName(r.id);
       setName(updated.name);
-      await qc.invalidateQueries({ queryKey: [...COMPONENTS_KEY] });
+      await revalidated(componentsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -418,7 +422,7 @@ export default function EntityForm(props: {
   };
 
   return (
-    <section data-testid="entity-form" class="flex flex-col gap-5" classList={{ "p-4": props.host === "page" }}>
+    <section data-testid="entity-form" class={["flex flex-col gap-5", { "p-4": props.host === "page" }]}>
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
       </Show>
@@ -614,20 +618,19 @@ export function EntityCreateForm(props: {
   onCancel: () => void;
 }) {
   const me = useMe();
-  const qc = useQueryClient();
   const isSystem = () => props.kind === "system";
   const isLocation = () => props.kind === "location";
   const isComponent = () => props.kind === "component";
 
-  const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems, enabled: !isLocation() }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents, enabled: isComponent() }));
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts, enabled: isComponent() }));
-  const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards, enabled: isSystem() }));
-  const systemTypes = useQuery(() => ({ queryKey: SYSTEM_TYPES_KEY, queryFn: listSystemTypes, enabled: isSystem() }));
+  const locations = useRead(locationsQuery);
+  const systems = useRead(systemsQuery, () => !isLocation() && ([] as const));
+  const components = useRead(componentsQuery, () => isComponent() && ([] as const));
+  const products = useRead(productsQuery, () => isComponent() && ([] as const));
+  const standards = useRead(standardsQuery, () => isSystem() && ([] as const));
+  const systemTypes = useRead(systemTypesQuery, () => isSystem() && ([] as const));
   // Every create reads the catalog for a location's type list. The placement
   // pickers are LocationSelect, which reads it again from the same cache key.
-  const locationTypes = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
+  const locationTypes = useRead(locationTypesQuery);
 
   // The same tree LocationSelect draws, keyed and valued on uuid (#627), read
   // here only for the placement context line beside the name (pathTo).
@@ -705,17 +708,17 @@ export function EntityCreateForm(props: {
       let created: { id: string };
       if (isSystem()) {
         created = await createSystem({ name: nm || undefined, expected_name: nm ? undefined : labelDraft.data?.name, standard_id: standard() || undefined, system_type_id: systemType() || undefined, label: displayPen.value().trim() || undefined, location: location() || undefined, parent: parent() || undefined });
-        await Promise.all([qc.invalidateQueries({ queryKey: [...SYSTEMS_KEY] }), qc.invalidateQueries({ queryKey: [...FLEET_VIEW_KEY] })]);
+        await revalidated([systemsQuery.key, fleetViewQuery.key]);
       } else if (isLocation()) {
         created = await createLocation({ name: nm || undefined, expected_name: nm ? undefined : labelDraft.data?.name, location_type: locationType().trim(), label: displayPen.value().trim() || undefined, parent: parent() || undefined });
-        await Promise.all([qc.invalidateQueries({ queryKey: [...LOCATIONS_KEY] }), qc.invalidateQueries({ queryKey: [...FLEET_VIEW_KEY] })]);
+        await revalidated([locationsQuery.key, fleetViewQuery.key]);
       } else {
         created = await createComponent({ name: nm || undefined, expected_name: nm ? undefined : labelDraft.data?.name, label: displayPen.value().trim() || undefined, system: system() || undefined, location: location() || undefined, parent: parent() || undefined, product: product() });
-        await Promise.all([qc.invalidateQueries({ queryKey: [...COMPONENTS_KEY] }), qc.invalidateQueries({ queryKey: [...FLEET_VIEW_KEY] })]);
+        await revalidated([componentsQuery.key, fleetViewQuery.key]);
       }
       props.onCreated(created);
     } catch (er) {
-      setFormErr(await recoverFromMovedName(er, labelDraft.refetch));
+      setFormErr(await recoverFromMovedName(er, async () => revalidate(labelDraftQuery.key)));
       setBusy(false);
     }
   }
@@ -740,22 +743,20 @@ export function EntityCreateForm(props: {
     return out;
   });
   const shown = (key: string) => (formActions.attempted() ? problems().find((x) => x.key === key)?.message : undefined);
-  createEffect(() => {
-    formActions.bind({
-      submitLabel: `Create ${KIND_NOUN[props.kind]}`,
-      submitIcon: Plus,
-      submit: create,
-      busy,
-      // Held while the platform is still naming it: a submit now would post
-      // neither a name nor the draft's expected_name. A wait, not a gap, so
-      // nothing is listed as missing.
-      disabled: () => labelDraft.isFetching && namePen.value().trim() === "",
-      problems,
-      problemsAction: `create the ${KIND_NOUN[props.kind]}`,
-      focusField: (k) => focus.focus(k),
-      cancel: props.onCancel,
-      cancelLabel: "Cancel",
-    });
+  formActions.bind({
+    submitLabel: `Create ${KIND_NOUN[props.kind]}`,
+    submitIcon: Plus,
+    submit: create,
+    busy,
+    // Held while the platform is still naming it: a submit now would post
+    // neither a name nor the draft's expected_name. A wait, not a gap, so
+    // nothing is listed as missing.
+    disabled: () => labelDraft.isFetching && namePen.value().trim() === "",
+    problems,
+    problemsAction: `create the ${KIND_NOUN[props.kind]}`,
+    focusField: (k) => focus.focus(k),
+    cancel: props.onCancel,
+    cancelLabel: "Cancel",
   });
 
   return (
@@ -794,7 +795,7 @@ export function EntityCreateForm(props: {
           </Show>
           <Show when={isLocation()}>
             <FieldRow label="Location type" hint="What kind of location this is. It decides which parents are legal, and whether the platform can name it.">
-              <select ref={focus.register("locationType")} class="select select-bordered w-full" classList={{ "select-error": !!shown("locationType") }} aria-invalid={!!shown("locationType")} value={locationType()} onChange={(e) => setLocationType(e.currentTarget.value)}>
+              <select ref={focus.register("locationType")} class={["select select-bordered w-full", { "select-error": !!shown("locationType") }]} aria-invalid={!!shown("locationType") ? "true" : "false"} value={locationType()} onChange={(e) => setLocationType(e.currentTarget.value)}>
                 <option value="" disabled>Select a type…</option>
                 <For each={locationTypes.data}>{(t) => <option value={t.name}>{t.label}</option>}</For>
               </select>
@@ -803,7 +804,7 @@ export function EntityCreateForm(props: {
           </Show>
           <Show when={isComponent()}>
             <FieldRow label="Product" hint="What this component is an instance of. Required; use a generic until a real product is modeled.">
-              <select ref={focus.register("product")} class="select select-bordered w-full" classList={{ "select-error": !!shown("product") }} aria-invalid={!!shown("product")} value={product()} onChange={(e) => setProduct(e.currentTarget.value)}>
+              <select ref={focus.register("product")} class={["select select-bordered w-full", { "select-error": !!shown("product") }]} aria-invalid={!!shown("product") ? "true" : "false"} value={product()} onChange={(e) => setProduct(e.currentTarget.value)}>
                 <option value="" disabled>Choose a product…</option>
                 <For each={productOptions()}>{(pr) => <option value={pr.name}>{pr.label}</option>}</For>
               </select>
@@ -883,7 +884,7 @@ export function EntityCreateForm(props: {
       {/* Hidden submit button: FormActionBar's buttons are type=button, so without
           this the browser's implicit submission algorithm finds no submit target
           and Enter in a text field does nothing. */}
-      <button type="submit" class="sr-only" tabIndex={-1} />
+      <button type="submit" class="sr-only" tabindex={-1} />
       <FormActionBar actions={formActions} inline />
     </form>
   );

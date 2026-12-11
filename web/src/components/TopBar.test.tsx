@@ -1,7 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, within } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { render, screen, fireEvent, cleanup, within } from "../testing/render";
 import TopBar from "./TopBar";
 
 // The top bar opens omnibot's panel (#1167) only for a person the shell says
@@ -23,14 +21,7 @@ afterEach(() => {
 });
 
 function bar(onOpenOmnibot?: () => void) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <TopBar section="Admin" title="Overview" onOpenPalette={() => {}} onOpenOmnibot={onOpenOmnibot} />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  return render(() => <TopBar section="Admin" title="Overview" onOpenPalette={() => {}} onOpenOmnibot={onOpenOmnibot} />);
 }
 
 describe("the top bar's omnibot button", () => {
@@ -55,13 +46,7 @@ describe("TopBar two-line header (#2575)", () => {
   const kind = { key: "kind", label: "Components", href: "/components" };
   const system = { key: "sys", label: "System ABC", href: "/systems/sys" };
   const mount = (n: number, withSystem = true) =>
-    render(() => (
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <Router>
-          <Route path="*" component={() => <TopBar section="" title="Amplifier-1" kind={kind} system={withSystem ? system : undefined} trail={crumbs(n)} onOpenPalette={() => {}} />} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    render(() => <TopBar section="" title="Amplifier-1" kind={kind} system={withSystem ? system : undefined} trail={crumbs(n)} onOpenPalette={() => {}} />);
 
   it("line 1 is the kind link, the one h1, then the system as a link in parentheses", () => {
     mount(2);
@@ -117,13 +102,7 @@ describe("TopBar path on a phone (#2592)", () => {
   it("shows only the last crumb and the fold menu, the earlier crumbs in the menu", async () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("639"), media: q, addEventListener: () => {}, removeEventListener: () => {} }));
     const trail = Array.from({ length: 3 }, (_, i) => ({ key: `c${i}`, label: `Place ${i}`, href: `/locations/c${i}` }));
-    render(() => (
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <Router>
-          <Route path="*" component={() => <TopBar section="" title="Amp" trail={trail} onOpenPalette={() => {}} />} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    render(() => <TopBar section="" title="Amp" trail={trail} onOpenPalette={() => {}} />);
     const nav = screen.getByTestId("breadcrumb");
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Place 2"]);
     fireEvent.click(screen.getByRole("button", { name: "Show hidden path" }));
@@ -134,13 +113,7 @@ describe("TopBar path on a phone (#2592)", () => {
 
 describe("TopBar list page shape", () => {
   it("keeps Group / Title on line 1 and the hint on line 2", () => {
-    render(() => (
-      <QueryClientProvider client={new QueryClient()}>
-        <Router>
-          <Route path="*" component={() => <TopBar section="Admin" title="Roles" hint="Who may do what." onOpenPalette={() => {}} />} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    render(() => <TopBar section="Admin" title="Roles" hint="Who may do what." onOpenPalette={() => {}} />);
     expect(screen.getByTestId("header-line-1").textContent).toContain("Admin /");
     expect(screen.getByTestId("header-line-1").textContent).toContain("Roles");
     expect(screen.getByTestId("header-line-2").textContent).toBe("Who may do what.");

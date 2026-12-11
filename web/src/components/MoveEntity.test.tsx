@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "../testing/render";
+import { serve } from "../testing/server";
 import MoveEntity from "./MoveEntity";
 import { pickInPicker } from "./ui/Picker.testkit";
 import type { Member } from "../lib/members";
@@ -16,7 +16,6 @@ vi.mock("../lib/components", async (orig) => ({ ...(await orig<typeof import("..
 vi.mock("../lib/systems", async (orig) => ({ ...(await orig<typeof import("../lib/systems")>()), moveSystem: (...a: unknown[]) => moveSystem(...a) }));
 vi.mock("../lib/members", async (orig) => ({ ...(await orig<typeof import("../lib/members")>()), applyMembershipSteps: (...a: unknown[]) => applySteps(...a) }));
 const systemSlots = vi.fn(async (_: string) => [] as unknown[]);
-vi.mock("../lib/system_slots", async (orig) => ({ ...(await orig<typeof import("../lib/system_slots")>()), systemSlots: (s: string) => systemSlots(s) }));
 
 const places = [
   { value: "room-a", label: "Boardroom A", detail: "HQ / West" },
@@ -26,13 +25,9 @@ const member = (system_id: string, primary: boolean): Member => ({ component: "d
 
 function mount(extra: Partial<Parameters<typeof MoveEntity>[0]> = {}) {
   const onMoved = vi.fn();
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <MoveEntity kind="component" id="c1" places={places} parents={[{ value: "p1", label: "Rack 1" }]} onMoved={onMoved} {...extra} />
-    </QueryClientProvider>
-  ));
-  return { onMoved, qc };
+  serve({ "/systems/{name}/slots": async (req) => ({ slots: await systemSlots(req.params.name) }) });
+  render(() => <MoveEntity kind="component" id="c1" places={places} parents={[{ value: "p1", label: "Rack 1" }]} onMoved={onMoved} {...extra} />);
+  return { onMoved };
 }
 const openPanel = () => fireEvent.click(screen.getByRole("button", { name: "Move to..." }));
 const destination = () => screen.getByRole("combobox", { name: "Destination" });
@@ -106,8 +101,7 @@ describe("MoveEntity", () => {
       { name: "mics", label: "Mics", assigned: 1, capacity: 2, quorum: 1, assigned_to: [] },
       { name: "dsp", label: "DSP", assigned: 1, capacity: 1, quorum: 1, assigned_to: ["other"] },
     ] : []));
-    const { qc } = mount({ systems: [{ value: "sys-b", label: "Boardroom B" }], members: [member("sys-a", true)] });
-    void qc;
+    mount({ systems: [{ value: "sys-b", label: "Boardroom B" }], members: [member("sys-a", true)] });
     openPanel();
     fireEvent.click(screen.getByRole("radio", { name: "Another system" }));
     await pickInPicker(destination(), "Boardroom B");

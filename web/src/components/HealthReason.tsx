@@ -1,4 +1,5 @@
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 // HealthReason (#2459): the verdict line's reason, "degraded: slot display is
 // impaired (0 of 1 occupying)". The server words it (health.SystemReason,

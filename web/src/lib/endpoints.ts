@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import { entityLabel } from "./entities";
 import type { FilterKey } from "./predicate";
+import { query } from "@solidjs/router";
 
 // The endpoints data layer: thin typed wrappers over the generated client, so
 // the surfaces stay declarative and unit-testable against a mocked fetch.
@@ -23,6 +24,11 @@ export type Endpoint = {
   // comparison across an unrelated component list is not reliably unique).
   component_id?: string;
   outpost?: string;
+  // Who collects the endpoint (#3513): its outpost, the server (no outpost, or
+  // pinned to it), or none (no outpost and server collection is off).
+  collected_by?: "outpost" | "server" | "none";
+  pinned_to_server?: boolean;
+  collection_note?: string;
   params?: EndpointParams;
   // Set when the endpoint was authored by a driver attach (#813): the driver's
   // name and uuid, and the effective inputs supplied at attach (secret inputs
@@ -34,14 +40,14 @@ export type Endpoint = {
   out_of_band?: boolean;
 };
 
-export const ENDPOINTS_KEY = ["endpoints"] as const;
+export const endpointsQuery = query(listEndpoints, "endpoints");
 
 // The transports the platform speaks: a code registry the binary ships
 // (ADR-0073), read from GET /transports rather than restated here, so the
 // picker can never drift from what the server refuses.
 export type Transport = { name: string; description: string; held: boolean; built: boolean };
 
-export const TRANSPORTS_KEY = ["transports"] as const;
+export const transportsQuery = query(listTransports, "transports");
 
 export async function listTransports(): Promise<Transport[]> {
   const { data, error } = await api.GET("/transports");
@@ -81,6 +87,8 @@ export type CreateEndpoint = {
   label?: string;
   component?: string;
   outpost?: string;
+  // Pin the endpoint to the server (#3513); not with an outpost.
+  pinned_to_server?: boolean;
   params?: EndpointParams;
   // Attach: the driver (by name) whose spec derives the transport, params, and
   // tasks, and the inputs its spec declares.
@@ -98,7 +106,7 @@ export async function createEndpoint(body: CreateEndpoint): Promise<Endpoint> {
 // transport, and owning component are set at creation). An empty label clears it;
 // omitting it leaves it alone. Addressed by the surrogate id.
 // A driver-attached endpoint also takes its inputs in place (#1061).
-export type UpdateEndpoint = { outpost?: string; params?: EndpointParams; label?: string; inputs?: Record<string, string> };
+export type UpdateEndpoint = { outpost?: string; pinned_to_server?: boolean; params?: EndpointParams; label?: string; inputs?: Record<string, string> };
 
 export async function updateEndpoint(id: string, body: UpdateEndpoint): Promise<Endpoint> {
   const { data, error } = await api.PATCH("/endpoints/{endpoint}", { params: { path: { endpoint: id } }, body });

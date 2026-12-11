@@ -6,6 +6,7 @@ import { api } from "../api/client";
 // the cascade. Unlike a secret, the value is shown in the clear.
 
 import { isIsoDate, isLifecycleDate } from "./lifecycle";
+import { query } from "@solidjs/router";
 
 export type ValueType = "string" | "int" | "float" | "bool" | "json";
 
@@ -24,7 +25,7 @@ export type Variable = {
   value: unknown;
 };
 
-export const VARIABLES_KEY = ["variables"] as const;
+export const variablesQuery = query(listVariables, "variables");
 
 export type OwnerKind = "platform" | "location" | "system" | "component";
 

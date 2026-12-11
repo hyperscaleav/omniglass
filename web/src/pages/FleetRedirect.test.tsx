@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, cleanup } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
+import { renderRoutes, screen, cleanup } from "../testing/render";
 import FleetRedirect from "./FleetRedirect";
 
 // The old index addresses land on the outline (#798, #826, #861): the bare
@@ -11,22 +10,20 @@ afterEach(cleanup);
 
 function mountAt(path: string) {
   window.history.pushState({}, "", path);
-  return render(() => (
-    <Router base="/web">
-      <Route path="/locations" component={FleetRedirect} />
-      <Route path="/systems" component={FleetRedirect} />
-      <Route path="/components" component={FleetRedirect} />
-      <Route path="/fleet" component={FleetRedirect} />
-      <Route path="/explore" component={() => <div data-testid="explore-page" />} />
-    </Router>
-  ));
+  return renderRoutes([
+    { path: "/locations", component: FleetRedirect },
+    { path: "/systems", component: FleetRedirect },
+    { path: "/components", component: FleetRedirect },
+    { path: "/fleet", component: FleetRedirect },
+    { path: "/explore", component: () => <div data-testid="explore-page" /> },
+  ]);
 }
 
 describe("the re-homed addresses", () => {
-  it.each(["/web/locations", "/web/systems", "/web/components", "/web/fleet", "/web/fleet?view=list&kind=systems"])("%s lands on the outline", async (path) => {
+  it.each(["/locations", "/systems", "/components", "/fleet", "/fleet?view=list&kind=systems"])("%s lands on the outline", async (path) => {
     mountAt(path);
     expect(await screen.findByTestId("explore-page")).toBeTruthy();
-    expect(window.location.pathname).toBe("/web/explore");
+    expect(window.location.pathname).toBe("/explore");
     expect(window.location.search).toBe("");
   });
 });

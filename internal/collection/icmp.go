@@ -24,11 +24,16 @@ import (
 // loopback run succeeds, ICMP works here, so a subsequent per-target run error is
 // a reachability verdict (down with a reason); if loopback itself fails, the outpost
 // lacks the capability and every probe is inconclusive (no sample).
-func NewICMPPinger() ICMPPinger { return ICMPPinger{cap: &icmpCapability{}} }
+func NewICMPPinger(opts ...DialOption) ICMPPinger {
+	return ICMPPinger{cap: &icmpCapability{}, guard: guardOf(opts)}
+}
 
 // ICMPPinger is the real Pinger. Its capability self-check is cached once across
 // probes (an outpost's ICMP privilege does not change mid-run).
-type ICMPPinger struct{ cap *icmpCapability }
+type ICMPPinger struct {
+	cap   *icmpCapability
+	guard *Guard
+}
 
 type icmpCapability struct {
 	once sync.Once
@@ -69,6 +74,12 @@ func (p ICMPPinger) Ping(ctx context.Context, target string, count int, timeout 
 	pinger, err := probing.NewPinger(target)
 	if err != nil {
 		return PingResult{}, fmt.Errorf("collection: icmp new pinger %s: %w", target, err)
+	}
+	// The address the echoes go to is the one the pinger just resolved, so the
+	// guard judges that, and a name resolving to a refused address is refused.
+	if err := p.guard.CheckIP(pinger.IPAddr().IP); err != nil {
+		ge, _ := AsGuardError(err)
+		return PingResult{Reason: ge.Reachability()}, nil
 	}
 	if count <= 0 {
 		count = 1

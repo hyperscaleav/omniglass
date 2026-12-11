@@ -33,6 +33,10 @@ const MaxDeliveryWindow = 23 * time.Hour
 // which the read cannot yet tell apart (see the lab guide).
 const missingLabel = "shipped by the outpost, never landed: undecodable at ingest, or sent but never landed"
 
+// serverMissingLabel is what a missing item is on the server lane: the server's
+// own collection engine ships through a spool as an outpost does.
+const serverMissingLabel = "shipped by the server's collection, never landed: undecodable at ingest, or sent but never landed"
+
 // pushMissingLabel is what a missing item is on the push lane: the server
 // mints the ledger as it publishes, a push the server refused is taken
 // back off it (the pusher was told and still holds its items), and a batch
@@ -40,21 +44,30 @@ const missingLabel = "shipped by the outpost, never landed: undecodable at inges
 // batch that never decoded at ingest, or one sent and never landed.
 const pushMissingLabel = "published by the server, never landed: undecodable at ingest, or sent but never landed"
 
-// DeliveryLane is which way a batch came in: from an outpost, or pushed to the
-// API.
+// DeliveryLane is which way a batch came in: from an outpost, from the
+// server's own collection engine (#3513), or pushed to the API.
 type DeliveryLane string
 
 // The lanes, in the order the table reads them.
 const (
 	LaneOutpost DeliveryLane = "outpost"
+	LaneServer  DeliveryLane = "server"
 	LanePush    DeliveryLane = "push"
 )
 
+// deliveryLanes is the lanes in the order the table reads them.
+var deliveryLanes = []DeliveryLane{LaneOutpost, LaneServer, LanePush}
+
 // laneOf is the lane a receipt came in on: a receipt with no outpost is the
-// push lane's.
+// push lane's, and one carrying the server token is the server's own
+// collection, which has a spool as an outpost does but never shares a boot
+// with the push lane.
 func laneOf(outpost string) DeliveryLane {
-	if outpost == "" {
+	switch outpost {
+	case "":
 		return LanePush
+	case delivery.ServerCollector:
+		return LaneServer
 	}
 	return LaneOutpost
 }
@@ -166,12 +179,12 @@ func DeliveryOf(d DeliveryRead) ([]DeliveryRow, []UnsettledBoot, []EndedBoot) {
 		return skip[delivery.Boot{Outpost: r.Outpost, Boot: r.Boot}]
 	})
 	var rows []DeliveryRow
-	for _, lane := range []DeliveryLane{LaneOutpost, LanePush} {
+	for _, lane := range deliveryLanes {
 		mine := slices.DeleteFunc(slices.Clone(settled), func(r delivery.Receipt) bool { return laneOf(r.Outpost) != lane })
 		byHop := map[delivery.Hop]map[delivery.Kind]delivery.Total{delivery.Ingest: delivery.Reconcile(d.Window, mine)}
 		hops := []delivery.Hop{delivery.Ingest}
-		if lane == LaneOutpost {
-			// Only an outpost has a spool: the push lane publishes as it mints.
+		if lane != LanePush {
+			// An outpost and the server's collection engine have a spool: the push lane publishes as it mints.
 			byHop[delivery.Outpost] = delivery.ReconcileOutpost(d.Window, mine)
 			hops = []delivery.Hop{delivery.Outpost, delivery.Ingest}
 		}
@@ -470,7 +483,7 @@ func (r ScaleReport) deliveryTable(b *strings.Builder) {
 	for _, l := range []struct {
 		lane  DeliveryLane
 		label string
-	}{{LaneOutpost, missingLabel}, {LanePush, pushMissingLabel}} {
+	}{{LaneOutpost, missingLabel}, {LaneServer, serverMissingLabel}, {LanePush, pushMissingLabel}} {
 		if missing[l.lane] {
 			fmt.Fprintf(b, "%-12s%-9s%s\n", "missing", l.lane, l.label)
 		}
@@ -506,8 +519,11 @@ func (r ScaleReport) simGap(b *strings.Builder) {
 // bootOwner names whose boot a table line is about: its outpost, or the push
 // lane, whose boot is the server's own.
 func bootOwner(outpost string) string {
-	if laneOf(outpost) == LanePush {
+	switch laneOf(outpost) {
+	case LanePush:
 		return "push lane"
+	case LaneServer:
+		return "server collection"
 	}
 	return "outpost " + outpost
 }

@@ -1,6 +1,7 @@
-import { For, Show, createMemo, type JSX } from "solid-js";
-import { A } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { For, Show, createMemo } from "solid-js";
+import type { JSX } from "@solidjs/web";
+
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import InfoTip from "./InfoTip";
@@ -21,11 +22,12 @@ import {
   windowWords,
   type Command,
 } from "../lib/commands";
-import { COMMAND_TYPES_KEY, listCommandTypes } from "../lib/command_types";
-import { componentInstances, componentInstancesKey } from "../lib/component_instances";
+import { commandTypesQuery } from "../lib/command_types";
+import { componentInstancesQuery } from "../lib/component_instances";
 import { rowNoun } from "../lib/instance_groups";
 import { fmtClock, fmtTime, rel } from "../lib/format";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // CommandItem (#2929): a command as an item of an event list. Collapsed it is
 // one quiet line, never wrapped: when, what was asked, and its outcome with the
@@ -40,15 +42,10 @@ import Tooltip from "./ui/Tooltip";
 // as "to" the value it intends (#2915). The catalog and the component's tables
 // are the console's cached reads, so a list of items shares them.
 export default function CommandItem(props: { c: Command; now: number; open: boolean; onToggle: () => void; id?: string; href?: string }): JSX.Element {
-  const types = useQuery(() => ({ queryKey: COMMAND_TYPES_KEY, queryFn: listCommandTypes }));
+  const types = useRead(commandTypesQuery);
   const type = createMemo(() => (types.data ?? []).find((t) => t.name === props.c.command_type));
   const owner = () => props.c.component_id;
-  const tables = useQuery(() => ({
-    queryKey: componentInstancesKey(owner()),
-    queryFn: () => componentInstances(owner()),
-    enabled: !!type()?.instance_param && !!owner(),
-    retry: false,
-  }));
+  const tables = useRead(componentInstancesQuery, () => !!type()?.instance_param && !!owner() && ([owner()] as const), { retry: false });
   const noun = () => {
     const k = (tables.data ?? []).find((x) => x.key === props.c.target);
     return k ? rowNoun(k) : "";
@@ -136,7 +133,7 @@ function Detail(props: { c: Command; asked: string; id: string; href?: string })
               <Show when={i() > 0}>
                 <span class="text-faint" aria-hidden="true">›</span>
               </Show>
-              <span classList={{ "text-base-content/85": s.reached, "text-faint": !s.reached }}>{s.label}</span>
+              <span class={{ "text-base-content/85": s.reached, "text-faint": !s.reached }}>{s.label}</span>
               <Show when={s.reached && s.at}>
                 <Tooltip as="span" tabIndex={0} class="tabular-nums text-faint" content={fmtTime(s.at!)}>
                   {i() === 0 ? clockTime(s.at!) : offsetWords(props.c.issued_at, s.at!)}
@@ -165,7 +162,7 @@ function Detail(props: { c: Command; asked: string; id: string; href?: string })
           </Show>
           <KVStacked label="Issued by" value={props.c.issuer || "a purged user"} />
           <Show when={props.href}>
-            {(href) => <A href={href()} class="link link-primary text-[12px]" aria-label="Link to this command">Link to this command</A>}
+            {(href) => <a href={withBase(href())} class="link link-primary text-[12px]" aria-label="Link to this command">Link to this command</a>}
           </Show>
         </Group>
         <Group label="How it settled">

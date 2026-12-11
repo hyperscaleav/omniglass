@@ -3,6 +3,7 @@ import type { AcceptDependencyProposalOutputBody, ComponentDependencyBody, Depen
 import { entityLabel } from "./entities";
 import type { Component } from "./components";
 import type { Reachability } from "./reachability";
+import { query } from "@solidjs/router";
 
 // The component dependencies data layer (#2428, #1648): thin typed wrappers
 // over the generated client plus the pure derivations the panel renders.
@@ -39,13 +40,13 @@ export function kindLabel(k: string): string {
   return hit ? hit.label : k;
 }
 
-export const dependenciesKey = (component: string) => ["component-dependencies", component] as const;
-
 export async function listDependencies(component: string): Promise<Dependencies> {
   const { data, error } = await api.GET("/components/{name}/dependencies", { params: { path: { name: component } } });
   if (error) throw error;
   return data as Dependencies;
 }
+
+export const dependenciesQuery = query(listDependencies, "component-dependencies");
 
 export async function addDependency(component: string, upstream: string, kind: DependencyKind, outlet?: string, port?: string, role?: SignalRole): Promise<Dependency> {
   const { data, error } = await api.POST("/components/{name}/dependencies", {
@@ -166,13 +167,13 @@ export function portDown(d: { port?: string; port_state?: string }): boolean {
 export type Proposal = DependencyProposalBody;
 export type Evidence = ProposalEvidenceBody;
 
-export const proposalsKey = (component: string) => ["dependency-proposals", component] as const;
-
 export async function listProposals(component: string): Promise<Proposal[]> {
   const { data, error } = await api.GET("/dependency-proposals", { params: { query: { component, state: "open" } } });
   if (error) throw error;
   return (data?.proposals ?? []) as Proposal[];
 }
+
+export const proposalsQuery = query(listProposals, "dependency-proposals");
 
 export async function acceptProposal(id: string): Promise<AcceptDependencyProposalOutputBody> {
   const { data, error } = await api.POST("/dependency-proposals/{id}:accept", { params: { path: { id } } });

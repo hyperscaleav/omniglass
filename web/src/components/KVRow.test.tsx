@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, fireEvent } from "@solidjs/testing-library";
+import { render, fireEvent } from "../testing/render";
 import KVRow from "./KVRow";
 
 describe("KVRow", () => {

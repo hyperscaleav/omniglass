@@ -1,15 +1,12 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
+import { cleanup, fireEvent, render, screen, waitFor } from "../testing/render";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Component } from "solid-js";
 import { CATALOG_GROUPS } from "../lib/catalog";
-import { ME_KEY, type Me } from "../lib/auth";
-import { SECRET_TYPES_KEY } from "../lib/secret_types";
-import { TEMPLATES_KEY } from "../lib/templates";
+import { type Me } from "../lib/auth";
+import { serve } from "../testing/server";
 import SecretTypes from "./SecretTypes";
 import Templates from "./Templates";
 
@@ -52,16 +49,18 @@ const readOnly = consolePaths.filter((p) => !hasWriteRoute(API_COLLECTION[p] ?? 
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
-// One fixture per read-only kind: the page and the seeded cache that fills it.
-const FIXTURES: Record<string, { Page: Component; key: readonly string[]; rows: unknown[] }> = {
+// One fixture per read-only kind: the page and the route that fills it.
+const FIXTURES: Record<string, { Page: Component; route: string; wrap: string; rows: unknown[] }> = {
   "/secret-types": {
     Page: SecretTypes,
-    key: SECRET_TYPES_KEY,
+    route: "/secret-types",
+    wrap: "secret_types",
     rows: [{ id: "00000000-0000-4000-8000-000000000001", name: "api-key", label: "API Key", official: true, fields: [{ name: "key", type: "string", secret: true, origin: "operator" }] }],
   },
   "/templates": {
     Page: Templates,
-    key: TEMPLATES_KEY,
+    route: "/templates",
+    wrap: "templates",
     rows: [{ kind: "component_template", name: "kestrel", label: "Kestrel", component: { product: "kestrel", inputs: {} } }],
   },
 };
@@ -82,14 +81,9 @@ describe("no read-only kind renders a disabled button", () => {
   it.each(readOnly)("%s", async (path) => {
     const fx = FIXTURES[path];
     expect(fx, `read-only catalog ${path} has no fixture here: add one`).toBeDefined();
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...ME_KEY], admin);
-    qc.setQueryData([...fx.key], fx.rows);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router><Route path="*" component={fx.Page} /></Router>
-      </QueryClientProvider>
-    ));
+    const server = serve({ "/auth/me": admin, [fx.route]: { [fx.wrap]: fx.rows } });
+    render(() => <fx.Page />);
+    await server.settle();
     expect(document.querySelectorAll("button:disabled, [aria-disabled='true']")).toHaveLength(0);
     fireEvent.click((await screen.findAllByRole("row"))[1]);
     await waitFor(() => expect(document.querySelector("aside[data-blade]")).not.toBeNull());

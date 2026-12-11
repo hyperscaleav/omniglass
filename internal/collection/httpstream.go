@@ -62,9 +62,9 @@ var errStreamCarriesNoRequests = errors.New("collection: a server-sent events st
 
 // NewHTTPStreamDialer returns the held http stream dialer: http, and https
 // through ConnectTLS.
-func NewHTTPStreamDialer() TLSDialer { return httpStreamDialer{} }
+func NewHTTPStreamDialer(opts ...DialOption) TLSDialer { return httpStreamDialer{guard: guardOf(opts)} }
 
-type httpStreamDialer struct{}
+type httpStreamDialer struct{ guard *Guard }
 
 // Dial is refused: a stream opens only through its auth step, which sends
 // its request.
@@ -80,11 +80,11 @@ func (d httpStreamDialer) ConnectTLS(ctx context.Context, target string, timeout
 	return d.connect(ctx, target, timeout, &trust)
 }
 
-func (httpStreamDialer) connect(ctx context.Context, target string, timeout time.Duration, trust *TLSTrust) (PendingConn, error) {
+func (d httpStreamDialer) connect(ctx context.Context, target string, timeout time.Duration, trust *TLSTrust) (PendingConn, error) {
 	if timeout <= 0 {
 		timeout = defaultSessionTimeout
 	}
-	p := &pendingStream{target: target, timeout: timeout, trust: trust}
+	p := &pendingStream{target: target, timeout: timeout, trust: trust, guard: d.guard}
 	if err := p.dial(ctx); err != nil {
 		return nil, err
 	}
@@ -96,6 +96,7 @@ func (httpStreamDialer) connect(ctx context.Context, target string, timeout time
 // challenge or a fresh login), and Open hands the answer's body to the
 // reader.
 type pendingStream struct {
+	guard   *Guard
 	target  string
 	timeout time.Duration
 	trust   *TLSTrust
@@ -140,7 +141,7 @@ func (h *headLimit) Read(b []byte) (int, error) {
 
 // dial makes the connection: the TCP connect, then the handshake for https.
 func (p *pendingStream) dial(ctx context.Context) error {
-	d := net.Dialer{Timeout: p.timeout, KeepAlive: SessionKeepAlive}
+	d := newDialer(p.guard, p.timeout, SessionKeepAlive)
 	c, err := d.DialContext(ctx, "tcp", p.target)
 	if err != nil {
 		return fmt.Errorf("collection: http stream dial %s: %w", p.target, err)

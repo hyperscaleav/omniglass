@@ -1,28 +1,23 @@
 import "@testing-library/jest-dom/vitest";
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
+import { describe, it, expect } from "vitest";
+import { renderRoutes, fireEvent, screen, waitFor, within } from "../testing/render";
 import Standards from "./Standards";
-import { STANDARDS_KEY, type Standard } from "../lib/standards";
-import { classifierPropertiesKey, type ClassifierProperty } from "../lib/classifier_properties";
-import { classifierMetricsKey } from "../lib/classifier_metrics";
-import { standardSlotsKey, type DeclaredSlot } from "../lib/system_slots";
-import { effectiveKey, normalizeEffective } from "../lib/rule_bindings";
-import { SYSTEMS_KEY } from "../lib/systems";
-import { PROPERTIES_KEY, type PropertyRow } from "../lib/properties";
-import { METRICS_KEY } from "../lib/metric_types";
-import { COMPONENT_TYPES_KEY, type ComponentType } from "../lib/component_types";
-import { PRODUCTS_KEY, type Product } from "../lib/products";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Standard } from "../lib/standards";
+import { type ClassifierProperty } from "../lib/classifier_properties";
+import { type DeclaredSlot } from "../lib/system_slots";
+import { type PropertyRow } from "../lib/properties";
+import { type ComponentType } from "../lib/component_types";
+import { type Product } from "../lib/products";
+import { type Me } from "../lib/auth";
+import { SEEDED_LEVELS } from "../lib/testseverity";
 import { uuidFor } from "../lib/testids";
-import { TEMPLATES_KEY } from "../lib/templates";
+import { reply, serve, type Table, type Req } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // Standards is the catalog of contracts a system is built to, on the flat
 // FlatList surface beside Products. An official row is read-only (no
 // pencil, no Delete, and a read-only contract); a custom row carries Edit, Delete,
-// and a writable declared-property contract on its detail blade. Data is seeded
-// into the query cache so no server is needed.
+// and a writable declared-property contract on its detail blade. A fake API server answers the reads.
 const seed: Standard[] = [
   { id: uuidFor("std-meeting-room"), name: "meeting-room", label: "Meeting room", namespace: "builtin", official: true },
   { id: uuidFor("std-huddle-space"), name: "huddle-space", label: "Huddle space", namespace: "local", official: false, parent_standard: "meeting-room", parent_standard_id: uuidFor("std-meeting-room") },
@@ -44,69 +39,70 @@ const products: Product[] = [{ id: uuidFor("prod-cisco-room-bar"), name: "cisco-
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
 
+let settleLast: () => Promise<void>;
 const asides = () => document.querySelectorAll("aside[data-blade]");
 
-function mount(me: Me = admin, path = "/standards") {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...STANDARDS_KEY], seed);
-  qc.setQueryData([...PROPERTIES_KEY], catalog);
-  qc.setQueryData([...classifierPropertiesKey("standard", { namespace: "local", id: "huddle-space" })], contract);
-  qc.setQueryData([...classifierPropertiesKey("standard", { namespace: "builtin", id: "meeting-room" })], []);
-  // The metric lane mounts beside the property one; empty contracts and an
-  // empty catalog keep it inert without a server.
-  qc.setQueryData([...METRICS_KEY], []);
-  qc.setQueryData([...classifierMetricsKey("standard", { namespace: "local", id: "huddle-space" })], []);
-  qc.setQueryData([...classifierMetricsKey("standard", { namespace: "builtin", id: "meeting-room" })], []);
-  // The slot panel mounts beside the contract lanes, keyed on the uuid.
-  qc.setQueryData([...COMPONENT_TYPES_KEY], componentTypes);
-  qc.setQueryData([...PRODUCTS_KEY], products);
-  qc.setQueryData([...standardSlotsKey(uuidFor("std-huddle-space"))], slots);
-  qc.setQueryData([...standardSlotsKey(uuidFor("std-meeting-room"))], []);
-  // The rules panel (#3211, #3257): the standard's effective rules, keyed on its uuid.
-  qc.setQueryData([...effectiveKey("system-event", "standard", uuidFor("std-huddle-space"))], { actions: ["bind"], rules: [
-    normalizeEffective("system-event", { rule: "no-picture", rule_namespace: "local", official: false, label: "No picture on the display", severity: "high", enabled: true, fire_criteria: { expr: 'slot.display["power"] == "on"' }, fire_sustain: "0s", clear_sustain: "0s", fire_event_type: "rule-fired", explains: [], reads: [{ slot: "display", key: "power" }], fields: {}, bound_via: ["standard"] }),
-  ] });
-  for (const id of ["std-huddle-space", "std-meeting-room"]) {
-    qc.setQueryData([...effectiveKey("system-calc", "standard", uuidFor(id))], { rules: [], actions: [] });
-    if (id === "std-meeting-room") qc.setQueryData([...effectiveKey("system-event", "standard", uuidFor(id))], { rules: [], actions: [] });
-  }
-  qc.setQueryData([...SYSTEMS_KEY], []);
-  qc.setQueryData([...ME_KEY], me);
-  qc.setQueryData([...TEMPLATES_KEY], [
-    { kind: "standard_template", name: "huddle", label: "Huddle space template", standard: { slots: [{ name: "bar", label: "Bar", quorum: 1 }] } },
-  ]);
+// The standard's effective rules (#3211, #3257), as the view serves them.
+const noPicture = { rule: "no-picture", rule_namespace: "local", official: false, label: "No picture on the display", severity: "high", enabled: true, fire_criteria: { expr: 'slot.display["power"] == "on"' }, fire_sustain: "0s", clear_sustain: "0s", fire_event_type: "rule-fired", explains: [], reads: [{ slot: "display", key: "power" }], fields: {}, bound_via: ["standard"] };
+
+async function mount(me: Me = admin, path = "/standards", routes: Table = {}) {
   window.history.pushState({}, "", path);
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/standards" component={Standards} />
-        <Route path="/templates" component={() => <div data-testid="templates-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const server = serve({
+    "/auth/me": me,
+    "/standards": { standards: seed },
+    "/property-types": { properties: catalog },
+    "/standards/{namespace}/{id}/properties": (req: Req) => ({ properties: req.params.id === "huddle-space" ? contract : [] }),
+    // The metric lane mounts beside the property one; an empty catalog keeps it inert.
+    "/metric-types": { metric_types: [] },
+    "/standards/{namespace}/{id}/metrics": { metrics: [] },
+    // The slot panel mounts beside the contract lanes, keyed on the uuid.
+    "/component-types": { component_types: componentTypes },
+    "/products": { products },
+    "/standards/{namespace}/{id}/slots": (req: Req) => ({ slots: req.params.id === uuidFor("std-huddle-space") ? slots : [] }),
+    "/views/standards/{namespace}/{id}/system-event-rules": (req: Req) =>
+      req.params.id === uuidFor("std-huddle-space") ? { actions: ["bind"], system_event_rules: [noPicture] } : { actions: [], system_event_rules: [] },
+    "/views/standards/{namespace}/{id}/system-calc-rules": { actions: [], calc_rules: [] },
+    "/system-event-rules": { system_event_rules: [] },
+    "/system-calc-rules": { calc_rules: [] },
+    "/severity-levels": { severity_levels: SEEDED_LEVELS },
+    "/systems": { systems: [] },
+    "/templates": { templates: [
+      { kind: "standard_template", name: "huddle", label: "Huddle space template", standard: { slots: [{ name: "bar", label: "Bar", quorum: 1 }] } },
+    ] },
+    ...routes,
+  });
+  const r = renderRoutes(
+    [
+      { path: "/standards", component: () => <SignedIn><Standards /></SignedIn> },
+      { path: "/templates", component: () => <div data-testid="templates-page" /> },
+    ],
+  );
+  settleLast = () => server.settle();
+  await server.settle();
+  return r;
 }
 
 const openBlade = async (rowText: string) => {
   fireEvent.click(screen.getByText(rowText));
-  return await waitFor(() => {
+  const el = await waitFor(() => {
     const el = asides()[0];
     if (!el) throw new Error("no blade yet");
     return el as HTMLElement;
   });
+  await settleLast();
+  return el;
 };
 
 describe("Standards page", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("lists the catalog with each row's origin and variant parent", async () => {
-    mount();
+    await mount();
     expect(await screen.findByText("Meeting room")).toBeInTheDocument();
     expect(screen.getByText("Huddle space")).toBeInTheDocument();
     expect(screen.getByText("Variant of")).toBeInTheDocument();
   });
 
   it("an official row is read-only: greyed pencil and delete, and a read-only contract", async () => {
-    mount();
+    await mount();
     const blade = await openBlade("Meeting room");
     expect(within(blade).getByTestId("footer-note").textContent).toBe("Official, read-only");
     expect(within(blade).queryByLabelText("Edit")).toBeNull();
@@ -118,18 +114,18 @@ describe("Standards page", () => {
   });
 
   it("a custom row carries edit, delete, and the variant-parent picker", async () => {
-    mount();
+    await mount();
     const blade = await openBlade("Huddle space");
     fireEvent.click(within(blade).getByLabelText("Edit"));
     expect(within(blade).getByRole("button", { name: /^delete$/i })).toBeInTheDocument();
     // The picker offers the other standards, never the row itself (no self-variant).
     const picker = within(blade).getByLabelText("Variant of") as HTMLSelectElement;
-    expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "meeting-room"]);
+    await waitFor(() => expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "meeting-room"]));
     expect(picker.value).toBe("meeting-room"); // seeded from the row
   });
 
   it("carries the standard's rules on its detail, authored only in edit mode (#3211)", async () => {
-    mount();
+    await mount();
     const blade = await openBlade("Huddle space");
     const rules = within(blade).getByTestId("standard-rules");
     expect(within(rules).getByText("No picture on the display")).toBeInTheDocument();
@@ -139,7 +135,7 @@ describe("Standards page", () => {
   });
 
   it("carries the declared-property contract on a custom standard's detail", async () => {
-    mount();
+    await mount();
     const blade = await openBlade("Huddle space");
     expect(within(blade).getByText("Declared properties")).toBeInTheDocument();
     // Both catalog lanes mount: the property contract and its metric sibling.
@@ -159,7 +155,7 @@ describe("Standards page", () => {
   // the contract panels' declare/edit/withdraw and the slot panel's declare row
   // included, appears only after the pencil flips the blade into edit mode.
   it("keeps the contract and slot controls out of read mode until the pencil flips edit", async () => {
-    mount();
+    await mount();
     const blade = await openBlade("Huddle space");
     // Read mode: the declared line and slot render as fact rows...
     expect(within(blade).getByText("seat_count")).toBeInTheDocument();
@@ -186,7 +182,7 @@ describe("Standards page", () => {
   // the pencil renders greyed (naming the missing permission) and there is
   // still no route into the controls.
   it("gives a viewer a greyed pencil and no contract or slot controls on a custom row", async () => {
-    mount(viewer);
+    await mount(viewer);
     const blade = await openBlade("Huddle space");
     expect(within(blade).getByText("seat_count")).toBeInTheDocument();
     const editBtn = within(blade).getByLabelText("Edit") as HTMLButtonElement;
@@ -199,16 +195,12 @@ describe("Standards page", () => {
 
   it("patches label and variant parent on save", async () => {
     let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH") {
-        sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({ ...seed[1], label: "Huddle" }), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ standards: seed }), { status: 200, headers: { "Content-Type": "application/json" } });
+    await mount(admin, "/standards", {
+      "PATCH /standards/{namespace}/{id}": (req: Req) => {
+        sent = req.body;
+        return { ...seed[1], label: "Huddle" };
+      },
     });
-
-    mount();
     const blade = await openBlade("Huddle space");
     fireEvent.click(within(blade).getByLabelText("Edit"));
     fireEvent.input(within(blade).getByDisplayValue("Huddle space"), { target: { value: "Huddle" } });
@@ -226,33 +218,31 @@ describe("Standards page", () => {
   it("creates a standard from a template inside the New standard drawer", async () => {
     let sent: unknown;
     let url = "";
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST") {
-        url = req.url;
-        sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({ id: uuidFor("std-huddle-2"), name: "huddle-space", label: "Huddle space", namespace: "local", official: false }), { status: 201, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ standards: seed }), { status: 200, headers: { "Content-Type": "application/json" } });
+    await mount(admin, "/standards", {
+      "POST /standards:createFromTemplate": (req: Req) => {
+        url = req.path;
+        sent = req.body;
+        return reply({ id: uuidFor("std-huddle-2"), name: "huddle-space", label: "Huddle space", namespace: "local", official: false }, 201);
+      },
     });
-    mount();
     fireEvent.click(screen.getByRole("button", { name: /new standard/i }));
     expect(await screen.findByRole("radio", { name: "From scratch" })).toBeChecked();
     fireEvent.click(screen.getByRole("radio", { name: "From a template" }));
     const picker = (await screen.findByLabelText("Template")) as HTMLSelectElement;
     // Only this kind's templates.
-    expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "huddle"]);
+    await waitFor(() => expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "huddle"]));
     fireEvent.change(picker, { target: { value: "huddle" } });
     expect(await screen.findByTestId("template-create-preview")).toBeInTheDocument();
+    // The form reads who the caller is as it opens; Create is held until that answers.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Create standard" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Create standard" }));
     await waitFor(() => expect(url).toMatch(/\/standards:createFromTemplate$/));
-    // The stub records the body after it reads it, a beat after the url.
     await waitFor(() => expect(sent).toEqual({ template: "huddle" }));
     await waitFor(() => expect(window.location.search).toBe("?open=huddle-space&from=huddle"));
   });
 
   it("hides the template choice from a caller who may not read templates", async () => {
-    mount({ ...admin, permissions: ["standard:read", "standard:create"] });
+    await mount({ ...admin, permissions: ["standard:read", "standard:create"] });
     fireEvent.click(screen.getByRole("button", { name: /new standard/i }));
     expect(await screen.findByText("Create standard")).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "From a template" })).toBeNull();
@@ -261,18 +251,18 @@ describe("Standards page", () => {
   // A standard created from a template lands here (#1329): ?open= opens its blade and
   // ?from= says above the list that it is the operator's own now.
   it("opens the created standard's blade and says it is the operator's own", async () => {
-    mount(admin, "/standards?open=huddle-space&from=huddle");
+    await mount(admin, "/standards?open=huddle-space&from=huddle");
     await waitFor(() => expect(asides()).toHaveLength(1));
     expect(screen.getByTestId("template-notice")).toHaveTextContent("Started from template Huddle space template.");
   });
 
-  it("hides New standard from a caller without standard:create", () => {
-    mount(viewer);
+  it("hides New standard from a caller without standard:create", async () => {
+    await mount(viewer);
     expect(screen.queryByText(/New standard/i)).toBeNull();
   });
 
   it("offers the create form to a caller who may create", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByRole("button", { name: /new standard/i }));
     expect(await screen.findByText("Create standard")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("meeting-room")).toBeInTheDocument();
@@ -282,7 +272,7 @@ describe("Standards page", () => {
   // catalog reads the same way as every other list rather than spending a second
   // column on the fact.
   it("carries both identities in one Name column, and no retired second column", async () => {
-    mount();
+    await mount();
     await screen.findByText("Huddle space");
     const heads = Array.from(document.querySelectorAll("thead th")).map((th) => th.textContent?.trim());
     expect(heads).toEqual(["Name", "Variant of", "Origin", ""]);
@@ -294,7 +284,7 @@ describe("Standards page", () => {
   // standard gets a valid kebab address without anyone thinking about the
   // character class (lib/entities).
   it("derives the handle from the label until the operator edits it", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByRole("button", { name: /new standard/i }));
     const display = (await screen.findByPlaceholderText("Meeting room")) as HTMLInputElement;
     const handle = screen.getByPlaceholderText("meeting-room") as HTMLInputElement;
@@ -312,10 +302,8 @@ describe("Standards page", () => {
 // shows it, and the substring filter matches it. With uuid-shaped fixture ids
 // these fail when the page feeds the uuid anywhere an operator reads or types.
 describe("Standards addressing honesty (#469)", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("shows the handle in the Name column and finds the row by it in the filter", async () => {
-    mount();
+    await mount();
     expect(await screen.findByText("Huddle space")).toBeInTheDocument();
     const row = screen.getByText("Huddle space").closest("tr")!;
     expect(within(row).getByText("huddle-space")).toBeInTheDocument();

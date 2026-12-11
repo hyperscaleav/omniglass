@@ -1,7 +1,9 @@
-import { Show, useContext, type JSX } from "solid-js";
-import { A, RouterContext } from "@solidjs/router";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { useInRouter } from "@solidjs/router";
 import { drawerHref, type DrawerKind } from "../lib/drawer_address";
 import { entityLabel, type Labelled } from "../lib/entities";
+import { withBase } from "../lib/base";
 
 // EntityLink is the console's one link to an entity another page owns (#2430): a
 // reference a drawer renders (a product's vendor, a rule's severity) becomes a way
@@ -24,7 +26,7 @@ type EntityLinkProps = {
 } & ({ entity: Labelled; address?: never } | { address: string; entity?: never });
 
 export default function EntityLink(props: EntityLinkProps): JSX.Element {
-  const inRouter = !!useContext(RouterContext);
+  const inRouter = useInRouter();
   const address = () => props.entity?.name ?? props.address!;
   const href = () => drawerHref(props.kind, address(), props.extra);
   const text = () => (props.entity ? entityLabel(props.entity) : address());
@@ -34,7 +36,7 @@ export default function EntityLink(props: EntityLinkProps): JSX.Element {
       when={inRouter}
       fallback={<a href={href()} class={cls()} data-entity-link={props.kind}>{text()}</a>}
     >
-      <A href={href()} class={cls()} data-entity-link={props.kind}>{text()}</A>
+      <a href={withBase(href())} class={cls()} data-entity-link={props.kind}>{text()}</a>
     </Show>
   );
 }
@@ -44,7 +46,7 @@ export default function EntityLink(props: EntityLinkProps): JSX.Element {
 // unique only within its placement, so the id is the address that cannot be
 // ambiguous). The text is the row's label as the console reads it everywhere.
 export function FleetLink(props: { kind: "component" | "system"; row: Labelled & { id: string; location?: string }; class?: string }): JSX.Element {
-  const inRouter = !!useContext(RouterContext);
+  const inRouter = useInRouter();
   const href = () => `/${props.kind === "component" ? "components" : "systems"}/${props.row.id}`;
   const cls = () => `text-primary hover:underline underline-offset-2 truncate ${props.class ?? ""}`;
   // Generated labels repeat across rooms ("Display 1"), so the place disambiguates.
@@ -52,7 +54,7 @@ export function FleetLink(props: { kind: "component" | "system"; row: Labelled &
   return (
     <span class="flex min-w-0 items-baseline">
       <Show when={inRouter} fallback={<a href={href()} class={cls()} data-fleet-link={props.kind}>{entityLabel(props.row)}</a>}>
-        <A href={href()} class={cls()} data-fleet-link={props.kind}>{entityLabel(props.row)}</A>
+        <a href={withBase(href())} class={cls()} data-fleet-link={props.kind}>{entityLabel(props.row)}</a>
       </Show>
       {where()}
     </span>

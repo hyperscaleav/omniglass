@@ -451,6 +451,24 @@ Three rules make a benchmark here mean anything:
    it moves the total by very little. That is a real limit on what this instrument can see,
    and a path measured to sit past it should be counted rather than timed.
 
+## Console tests: data through fetch, time from the suite's limits
+
+Two rules for component tests in `web/`, so a test keeps passing on a busy machine and
+across a change of libraries.
+
+- **Seed data through the stubbed fetch.** A test says what each API route answers with
+  `serve()` from `web/src/testing/server.ts`, and the page gets it through its own fetches,
+  the way it does in the app. Never seed the query cache with `setQueryData`: that couples the
+  test to the cache library, and a move like Solid 2 breaks it. A request no route answers
+  gets a 404 and fails the test when it ends, so a test cannot pass on a read it forgot.
+  Wait for the page with `await server.settle()`, not a sleep.
+- **Take every time from the suite.** Waits and test lengths come from
+  `web/src/testing/limits.ts` (`WAIT_LIMIT_MS`, `TEST_LIMIT_MS`), which `render.tsx` and
+  `vitest.config.ts` already apply; never type a timeout at a `waitFor` or `findBy`. A test
+  that checks an age or any other time calls `freezeClock()` from `web/src/testing/clock.ts`
+  and builds its fixtures with `ago(ms)`, never `Date.now()`, so the age is exact and no
+  range has to be accepted. Only `Date` is frozen, so `waitFor`, polling and debounces still run.
+
 ## Waiting on the event, not on a window
 
 An end-to-end test that waits for something to land waits **on the event**, with a

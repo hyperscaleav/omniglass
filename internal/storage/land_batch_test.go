@@ -423,11 +423,8 @@ func TestLandBatchTakesItsRuleRowsBeforeAnyHealthLock(t *testing.T) {
 	// Wait for the batch to block on the rule row the edit holds.
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		var waiting int
-		if err := edit.QueryRow(ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and pid <> pg_backend_pid()`).Scan(&waiting); err != nil {
-			t.Fatalf("read the waits: %v", err)
-		}
-		if waiting > 0 {
+		waiting := waitsOnTx(t, edit)
+		if waiting {
 			break
 		}
 		if time.Now().After(deadline) {

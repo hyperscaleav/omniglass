@@ -1,31 +1,33 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
+import { render, fireEvent, screen, waitFor, within, cleanup } from "../testing/render";
 import Outposts from "./Outposts";
-import { OUTPOSTS_KEY, type Outpost } from "../lib/outposts";
-import { TASKS_KEY, type Task } from "../lib/tasks";
-import { ENDPOINTS_KEY, type Endpoint } from "../lib/endpoints";
-import { LOCATIONS_KEY, type Location } from "../lib/locations";
-import { LOCATION_TYPES_KEY } from "../lib/location_types";
+import { type Outpost } from "../lib/outposts";
+import { type Task } from "../lib/tasks";
+import { type Endpoint } from "../lib/endpoints";
+import { type Location } from "../lib/locations";
 import { treeValue } from "../components/TreeSelect.testkit";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { toasts } from "../lib/toast";
 import { answerConfirms } from "../lib/confirm.testkit";
+import { reply, serve, type Table, type Req } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
+import { revalidated } from "../lib/read";
+import { ago, freezeClock } from "../testing/clock";
 
 // The Outposts page is a config over the shared FlatList: a row per collection outpost,
 // each labelled by its label (the name/key is the subtitle), a row opening
 // the read-edit-save blade (facts, editable identity, the derived Tasks panel, and
-// Enroll / Re-enroll in the kebab), and a create Drawer. Data is seeded into the
-// query cache so no server is needed; the enroll / update fetches are faked where a
+// Enroll / Re-enroll in the kebab), and a create Drawer. The fake
+// server answers the reads; the enroll / update writes are answered where a
 // test drives them.
-const now = Date.now();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
 const seed: Outpost[] = [
-  { name: "edge-hq", label: "HQ Edge Outpost", location: "hq", enrolled: true, description: "HQ closet", last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.4.0", tags: { environment: "prod" } }, // up
-  { name: "edge-east", label: "East Edge", enrolled: true, last_heartbeat_at: new Date(now - 11 * 60_000).toISOString(), release_version: "v9.0.0", release_refusal: "x", server_release: "v0.4.0", tags: {} }, // down (stale), on another release
-  { name: "edge-old", enrolled: true, last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.1.0", release_refusal: "x", server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // upgrade required
-  { name: "edge-patch", enrolled: true, last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.4.1", release_mismatch: true, server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // up, a patch apart
+  { name: "edge-hq", label: "HQ Edge Outpost", location: "hq", enrolled: true, description: "HQ closet", last_heartbeat_at: ago(0), release_version: "v0.4.0", tags: { environment: "prod" } }, // up
+  { name: "edge-east", label: "East Edge", enrolled: true, last_heartbeat_at: ago(11 * 60_000), release_version: "v9.0.0", release_refusal: "x", server_release: "v0.4.0", tags: {} }, // down (stale), on another release
+  { name: "edge-old", enrolled: true, last_heartbeat_at: ago(0), release_version: "v0.1.0", release_refusal: "x", server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // upgrade required
+  { name: "edge-patch", enrolled: true, last_heartbeat_at: ago(0), release_version: "v0.4.1", release_mismatch: true, server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // up, a patch apart
   { name: "edge-new", enrolled: false, tags: {} }, // never checked in, no label -> labels by key
 ];
 const locSeed: Location[] = [
@@ -38,36 +40,39 @@ const ifaceSeed: Endpoint[] = [{ id: uuidFor("if-hq"), name: "disp-1-tcp", trans
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
 const reader: Me = { user: { id: "r", kind: "person" }, permissions: ["outpost:read"], grants: [] };
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-}
+// wire is an outpost as the API sends it: its tags are the effective tags.
+const wire = (o: Outpost) => {
+  const { tags, ...rest } = o;
+  return { ...rest, effective_tags: tags };
+};
 
 // lateLocations starts the location directory EMPTY, so a test can deliver it
 // after the blade is open and reproduce the order the placement picker actually
-// hits: the outpost is in hand well before the directory answers.
-function mount(me: Me, lateLocations = false) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...OUTPOSTS_KEY], seed);
-  qc.setQueryData([...LOCATIONS_KEY], lateLocations ? [] : locSeed);
-  qc.setQueryData([...LOCATION_TYPES_KEY], []);
-  qc.setQueryData([...TASKS_KEY], taskSeed);
-  qc.setQueryData([...ENDPOINTS_KEY], ifaceSeed);
-  qc.setQueryData([...ME_KEY], me);
-  return Object.assign(
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router>
-          <Route path="*" component={Outposts} />
-        </Router>
-      </QueryClientProvider>
-    )),
-    { qc },
-  );
+// hits: the outpost is in hand well before the directory answers. over adds or
+// replaces routes: what a write answers, or the list after it.
+async function mount(me: Me, lateLocations = false, over: Table = {}) {
+  const server = serve({
+    "/auth/me": me,
+    "/outposts": { outposts: seed.map(wire) },
+    "/locations": { locations: lateLocations ? [] : locSeed },
+    "/location-types": { location_types: [] },
+    "/tasks": { tasks: taskSeed },
+    "/endpoints": { endpoints: ifaceSeed },
+    // What an outpost's blade reads beside it.
+    "/tags": { tags: [] },
+    "/outposts/{name}:listTags": { tags: [] },
+    "/outposts/{name}/logs": (req: Req) => ({ outpost: req.params.name, logs: [] }),
+    ...over,
+  });
+  const view = render(() => (
+    <SignedIn><Outposts /></SignedIn>
+  ));
+  await server.settle();
+  return Object.assign(view, { server });
 }
 
 describe("Outposts page", () => {
   afterEach(() => {
-    vi.restoreAllMocks();
     window.history.pushState({}, "", "/");
   });
 
@@ -75,13 +80,13 @@ describe("Outposts page", () => {
   // secondary link opens (#1644).
   it("opens the blade a ?n= deep link names", async () => {
     window.history.pushState({}, "", "/outposts?n=edge-hq");
-    mount(owner);
+    await mount(owner);
     const blade = await screen.findByRole("dialog");
     expect(within(blade).getByText("HQ closet")).toBeTruthy();
   });
 
-  it("labels each row by its label (key as subtitle), falling back to the key, with the status pill", () => {
-    const { getByText, getAllByText } = mount(owner);
+  it("labels each row by its label (key as subtitle), falling back to the key, with the status pill", async () => {
+    const { getByText, getAllByText } = await mount(owner);
     expect(getByText("HQ Edge Outpost")).toBeTruthy(); // the row's label
     expect(getByText(/edge-hq/)).toBeTruthy(); // key + location in the subtitle
     expect(getByText("East Edge")).toBeTruthy();
@@ -98,14 +103,14 @@ describe("Outposts page", () => {
   });
 
   it("shows each outpost's version: red when it does not work, yellow when only a patch apart", async () => {
-    const { getByText } = mount(owner);
+    const { getByText } = await mount(owner);
     // A matching version sits in a clear badge, so every version lines up.
     expect(getByText("v0.4.0").className).toContain("bg-transparent");
     expect(getByText("v0.4.0").className).not.toContain("badge-error");
     expect(getByText("v0.1.0").className).toContain("badge-error");
     expect(getByText("v0.4.1").className).toContain("badge-warning");
     window.history.pushState({}, "", "/outposts?n=edge-old");
-    mount(owner);
+    await mount(owner);
     const blade = await screen.findByRole("dialog");
     const alert = within(blade).getByRole("alert");
     expect(alert.className).toContain("alert-error");
@@ -116,7 +121,7 @@ describe("Outposts page", () => {
 
   it("warns, in yellow, about an outpost a patch apart", async () => {
     window.history.pushState({}, "", "/outposts?n=edge-patch");
-    mount(owner);
+    await mount(owner);
     const alert = within(await screen.findByRole("dialog")).getByRole("alert");
     expect(alert.className).toContain("alert-warning");
     expect(alert.textContent).toContain("This outpost runs v0.4.1 and the server runs v0.4.0. They still work together. Put both on the same version when you can.");
@@ -125,36 +130,27 @@ describe("Outposts page", () => {
 
   it("offers no download for a server on a development build", async () => {
     window.history.pushState({}, "", "/outposts?n=edge-east");
-    mount(owner);
+    await mount(owner);
     const alert = within(await screen.findByRole("dialog")).getByRole("alert");
     expect(within(alert).queryByRole("link", { name: /Download / })).toBeNull();
     expect(within(alert).getByRole("link", { name: /How to upgrade/ })).toBeTruthy();
   });
 
-  it("hides the create affordance without outpost:create, shows it with", () => {
-    const { queryByText, unmount } = mount(reader);
+  it("hides the create affordance without outpost:create, shows it with", async () => {
+    const { queryByText } = await mount(reader);
     expect(queryByText("New outpost")).toBeNull();
-    unmount();
-    mount(owner);
+    // A different person is a fresh page: cleanup also drops the router's kept reads.
+    cleanup();
+    await mount(owner);
     expect(screen.getByText("New outpost")).toBeTruthy();
   });
 
   it("gives outpost:update an Edit action that edits label, location, and description", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      const url = typeof input === "string" ? input : req.url;
-      const method = typeof input === "string" ? "GET" : req.method;
-      if (url.includes("/outposts/edge-hq") && method === "PATCH") {
-        return json({ name: "edge-hq", label: "HQ Prod", location: "east", enrolled: true });
-      }
-      return json({ outposts: seed });
-    });
-
-    mount(owner);
+    const { server } = await mount(owner, false, { "PATCH /outposts/edge-hq": { name: "edge-hq", label: "HQ Prod", location: "east", enrolled: true } });
     fireEvent.click(screen.getByText("HQ Edge Outpost"));
     const blade = await screen.findByRole("dialog");
     // Read mode shows the identity; the name (key) is present but not an input.
-    expect(within(blade).getByText("HQ closet")).toBeTruthy();
+    expect(await within(blade).findByText("HQ closet")).toBeTruthy();
 
     fireEvent.click(within(blade).getByLabelText("Edit"));
     // The label input carries the current value; the name is not editable.
@@ -162,10 +158,7 @@ describe("Outposts page", () => {
     fireEvent.input(nameField, { target: { value: "HQ Prod" } });
     fireEvent.click(within(blade).getByText("Save"));
 
-    await waitFor(() => {
-      const patched = vi.mocked(fetch).mock.calls.find(([input]) => (input as Request)?.method === "PATCH");
-      expect(patched).toBeTruthy();
-    });
+    await waitFor(() => expect(server.callsTo("PATCH", "/outposts/edge-hq")).toHaveLength(1));
   });
 
   it("shows the outpost's own placement when the location directory answers after edit opened", async () => {
@@ -175,20 +168,23 @@ describe("Outposts page", () => {
     // "(unplaced)" on a placed outpost (#772); the location tree derives its
     // selection from value and options together. Delivered by hand, so the gap
     // is deterministic, never a sleep.
-    const { qc } = mount(owner, true);
+    const { server } = await mount(owner, true);
     fireEvent.click(screen.getByText("HQ Edge Outpost"));
     const blade = await screen.findByRole("dialog");
-    fireEvent.click(within(blade).getByLabelText("Edit"));
+    fireEvent.click(await within(blade).findByLabelText("Edit"));
+    await server.settle();
     const picker = () => within(blade).getByLabelText("Location");
     await waitFor(() => expect(treeValue(picker())).toBe("(unplaced)"));
 
-    qc.setQueryData([...LOCATIONS_KEY], locSeed);
+    server.set("/locations", { locations: locSeed });
+    await revalidated();
+    await server.settle();
 
     await waitFor(() => expect(treeValue(picker())).toBe("HQ"));
   });
 
   it("hides Edit and Re-enroll for a reader (no outpost:update / outpost:enroll)", async () => {
-    mount(reader);
+    await mount(reader);
     fireEvent.click(screen.getByText("HQ Edge Outpost"));
     const blade = await screen.findByRole("dialog");
     await within(blade).findByText("Enrolled");
@@ -199,28 +195,19 @@ describe("Outposts page", () => {
 
   it("offers a gated Delete that confirms then calls DELETE /outposts/{name}", async () => {
     const confirmSpy = answerConfirms(true);
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      const url = typeof input === "string" ? input : req.url;
-      const method = typeof input === "string" ? "GET" : req.method;
-      if (url.includes("/outposts/edge-hq") && method === "DELETE") return new Response(null, { status: 204 });
-      return json({ outposts: seed });
-    });
-
-    mount(owner);
+    const { server } = await mount(owner, false, { "DELETE /outposts/edge-hq": () => reply(null, 204) });
     fireEvent.click(screen.getByText("HQ Edge Outpost"));
     const blade = await screen.findByRole("dialog");
-    fireEvent.click(within(blade).getByText("Delete"));
+    fireEvent.click(await within(blade).findByText("Delete"));
 
     await waitFor(() => {
       expect(confirmSpy).toHaveBeenCalled();
-      const del = vi.mocked(fetch).mock.calls.find(([i]) => (i as Request)?.method === "DELETE");
-      expect(del).toBeTruthy();
+      expect(server.callsTo("DELETE", "/outposts/edge-hq")).toHaveLength(1);
     });
   });
 
   it("folds the outpost's derived tasks into a read-only panel on the detail blade", async () => {
-    mount(owner);
+    await mount(owner);
     fireEvent.click(screen.getByText("HQ Edge Outpost"));
     const blade = await screen.findByRole("dialog");
     await within(blade).findByText("Tasks");
@@ -234,19 +221,11 @@ describe("Outposts page", () => {
   it("re-enrolls from the kebab and reveals the token once, copying it and clearing on close", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      const url = typeof input === "string" ? input : req.url;
-      const method = typeof input === "string" ? "GET" : req.method;
-      if (url.includes(":enroll") && method === "POST") return json({ name: "edge-hq", token: "og_tok_SECRET" });
-      return json({ outposts: seed });
-    });
-
-    mount(owner);
+    await mount(owner, false, { "POST /outposts/{name}:enroll": { name: "edge-hq", token: "og_tok_SECRET" } });
     fireEvent.click(screen.getByText("HQ Edge Outpost"));
     const blade = await screen.findByRole("dialog");
     // Re-enroll is a secondary action in the kebab, not the primary slot.
-    fireEvent.click(within(blade).getByLabelText("More actions"));
+    fireEvent.click(await within(blade).findByLabelText("More actions"));
     fireEvent.click(within(blade).getByText("Re-enroll"));
 
     expect(await screen.findByDisplayValue("og_tok_SECRET")).toBeTruthy();
@@ -260,22 +239,15 @@ describe("Outposts page", () => {
   });
 
   it("creates an outpost without enrolling it, then opens its blade with Enroll as the primary action", async () => {
-    const calls: string[] = [];
     let created = false;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      const url = typeof input === "string" ? input : req.url;
-      const method = typeof input === "string" ? "GET" : req.method;
-      if (method !== "GET") calls.push(`${method} ${new URL(url, "http://x").pathname}`);
-      if (url.includes(":enroll") && method === "POST") return json({ name: "edge-2", token: "og_new_TOKEN" });
-      if (url.endsWith("/outposts") && method === "POST") {
+    const { server } = await mount(owner, false, {
+      "POST /outposts/{name}:enroll": { name: "edge-2", token: "og_new_TOKEN" },
+      "POST /outposts": () => {
         created = true;
-        return json({ name: "edge-2", enrolled: false, tags: {} }, 201);
-      }
-      return json({ outposts: created ? [...seed, { name: "edge-2", enrolled: false, tags: {} }] : seed });
+        return reply({ name: "edge-2", enrolled: false, tags: {} }, 201);
+      },
+      "/outposts": () => ({ outposts: (created ? [...seed, { name: "edge-2", enrolled: false, tags: {} }] : seed).map(wire) }),
     });
-
-    mount(owner);
     fireEvent.click(screen.getByText("New outpost"));
     const nameInput = (await screen.findByLabelText("Name")) as HTMLInputElement;
     fireEvent.input(nameInput, { target: { value: "edge-2" } });
@@ -291,20 +263,12 @@ describe("Outposts page", () => {
     expect((await within(blade).findByRole("button", { name: "Enroll" })).closest("ul")).toBeNull();
     expect(toasts().map((t) => t.title)).toContain("Outpost created. Enroll it when the device is ready.");
     // Exactly one write, and none to :enroll; no token is on screen.
-    expect(calls).toEqual(["POST /api/v1/outposts"]);
+    expect(server.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`)).toEqual(["POST /outposts"]);
     expect(screen.queryByLabelText("Enrollment token")).toBeNull();
   });
 
   it("enrolls an unenrolled outpost from its primary Enroll button and reveals the token", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      const url = typeof input === "string" ? input : req.url;
-      const method = typeof input === "string" ? "GET" : req.method;
-      if (url.includes(":enroll") && method === "POST") return json({ name: "edge-new", token: "og_first_TOKEN" });
-      return json({ outposts: seed });
-    });
-
-    mount(owner);
+    await mount(owner, false, { "POST /outposts/{name}:enroll": { name: "edge-new", token: "og_first_TOKEN" } });
     fireEvent.click(screen.getByText("edge-new"));
     const blade = await screen.findByRole("dialog");
     const enroll = await within(blade).findByRole("button", { name: "Enroll" });
@@ -314,7 +278,7 @@ describe("Outposts page", () => {
   });
 
   it("keeps Re-enroll in the kebab for an enrolled outpost, with no primary Enroll", async () => {
-    mount(owner);
+    await mount(owner);
     fireEvent.click(screen.getByText("HQ Edge Outpost"));
     const blade = await screen.findByRole("dialog");
     await within(blade).findByText("Enrolled");
@@ -324,18 +288,13 @@ describe("Outposts page", () => {
   it("lets outpost:create without outpost:enroll create an outpost, and hides Enroll on its blade", async () => {
     const creator: Me = { user: { id: "c", kind: "person" }, permissions: ["outpost:read", "outpost:create"], grants: [] };
     let created = false;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      const url = typeof input === "string" ? input : req.url;
-      const method = typeof input === "string" ? "GET" : req.method;
-      if (url.endsWith("/outposts") && method === "POST") {
+    await mount(creator, false, {
+      "POST /outposts": () => {
         created = true;
-        return json({ name: "edge-2", enrolled: false, tags: {} }, 201);
-      }
-      return json({ outposts: created ? [...seed, { name: "edge-2", enrolled: false, tags: {} }] : seed });
+        return reply({ name: "edge-2", enrolled: false, tags: {} }, 201);
+      },
+      "/outposts": () => ({ outposts: (created ? [...seed, { name: "edge-2", enrolled: false, tags: {} }] : seed).map(wire) }),
     });
-
-    mount(creator);
     fireEvent.click(screen.getByText("New outpost"));
     fireEvent.input(await screen.findByLabelText("Name"), { target: { value: "edge-2" } });
     fireEvent.click(screen.getByText("Create outpost"));
@@ -351,7 +310,7 @@ describe("Outposts page", () => {
   // types the label, the address follows it, and hand-editing the address claims it
   // so a later relabel cannot rewrite what they typed.
   it("derives the outpost name from the label until the name is hand-edited", async () => {
-    mount(owner);
+    await mount(owner);
     fireEvent.click(screen.getByText("New outpost"));
     const display = (await screen.findByLabelText("Label")) as HTMLInputElement;
     const name = screen.getByLabelText("Name") as HTMLInputElement;

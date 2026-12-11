@@ -1,7 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor, within } from "@solidjs/testing-library";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { render, screen, fireEvent, cleanup, waitFor, within, flush } from "../testing/render";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,14 +65,7 @@ afterEach(() => {
 
 function open(prompt?: string, page?: Subject | Accessor<Subject | undefined>) {
   const looking = typeof page === "function" ? page : () => page;
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <OmnibotPanel open onClose={() => {}} prompt={prompt} page={looking()} />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  return render(() => <OmnibotPanel open onClose={() => {}} prompt={prompt} page={looking()} />);
 }
 
 function send(text: string) {
@@ -339,6 +330,7 @@ describe("the omnibot panel", () => {
     const [page, setPage] = createSignal<Subject | undefined>({ kind: "page", ref: "/alarms" });
     open(undefined, page);
     setPage({ kind: "page", ref: "/systems/boardroom" });
+    flush();
     expect(within(screen.getByTestId("omnibot-page")).getByText("/systems/boardroom")).toBeTruthy();
     send("what is in this room?");
     await waitFor(() => expect(calls.some((c) => c.url.includes(":run"))).toBe(true));
@@ -354,6 +346,7 @@ describe("the omnibot panel", () => {
     await waitFor(() => expect(calls.some((c) => c.url.includes(":run"))).toBe(true));
     expect(calls.find((c) => c.url.includes(":run"))!.body.context).toBeUndefined();
     setPage({ kind: "page", ref: "/systems/boardroom" });
+    flush();
     expect(within(screen.getByTestId("omnibot-page")).getByText("/systems/boardroom")).toBeTruthy();
   });
 
@@ -453,6 +446,9 @@ describe("the omnibot panel", () => {
       open();
       fireEvent.click(await screen.findByRole("button", { name: prompts[0] }));
       await screen.findByTestId("omnibot-ask");
+      // The first run's stream closes just after its question shows; a person
+      // cannot confirm before it has, so wait for that.
+      await new Promise((r) => setTimeout(r, 0));
       runReply = () => sse(fixture("resume-approved.sse"));
       fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
       await waitFor(() => expect(screen.queryByTestId("omnibot-ask")).toBeNull());
@@ -463,19 +459,14 @@ describe("the omnibot panel", () => {
   it("reads the mode again each time it opens, so a model configured meanwhile ends the demo", async () => {
     facts = { conversations: [], omnibot: { mode: "replay", prompts: ["Tag it"] } };
     const [isOpen, setOpen] = createSignal(true);
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router>
-          <Route path="*" component={() => <OmnibotPanel open={isOpen()} onClose={() => {}} />} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    render(() => <OmnibotPanel open={isOpen()} onClose={() => {}} />);
     await screen.findByTestId("omnibot-replay");
     expect(factReads).toBe(1);
     setOpen(false);
+    flush();
     facts = { conversations: [], omnibot: { mode: "live", prompts: [] } };
     setOpen(true);
+    flush();
     await waitFor(() => expect(screen.queryByTestId("omnibot-replay")).toBeNull());
     expect(screen.queryByTestId("omnibot-prompts")).toBeNull();
     expect(factReads).toBe(2);

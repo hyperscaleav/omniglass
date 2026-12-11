@@ -172,9 +172,9 @@ type TLSDialer interface {
 
 // NewTLSSessionDialer returns the held tls dialer: a TCP connect, then the
 // handshake, then the line protocol's own staging (its login, its reader).
-func NewTLSSessionDialer() TLSDialer { return tlsSessionDialer{} }
+func NewTLSSessionDialer(opts ...DialOption) TLSDialer { return tlsSessionDialer{guard: guardOf(opts)} }
 
-type tlsSessionDialer struct{}
+type tlsSessionDialer struct{ guard *Guard }
 
 // Dial connects verifying (the safe default when no trust is declared) and
 // starts routing.
@@ -195,11 +195,11 @@ func (d tlsSessionDialer) Connect(ctx context.Context, target string, timeout ti
 	return d.ConnectTLS(ctx, target, timeout, TLSTrust{Mode: driver.TLSModeVerify, ServerName: host})
 }
 
-func (tlsSessionDialer) ConnectTLS(ctx context.Context, target string, timeout time.Duration, trust TLSTrust) (PendingConn, error) {
+func (d tlsSessionDialer) ConnectTLS(ctx context.Context, target string, timeout time.Duration, trust TLSTrust) (PendingConn, error) {
 	if timeout <= 0 {
 		timeout = defaultSessionTimeout
 	}
-	nd := net.Dialer{Timeout: timeout, KeepAlive: SessionKeepAlive}
+	nd := newDialer(d.guard, timeout, SessionKeepAlive)
 	c, err := nd.DialContext(ctx, "tcp", target)
 	if err != nil {
 		return nil, fmt.Errorf("collection: tls session dial %s: %w", target, err)
@@ -238,16 +238,16 @@ type TLSResult struct {
 }
 
 // NewTLSProber returns the real tls probe.
-func NewTLSProber() TLSProber { return tlsProber{} }
+func NewTLSProber(opts ...DialOption) TLSProber { return tlsProber{guard: guardOf(opts)} }
 
-type tlsProber struct{}
+type tlsProber struct{ guard *Guard }
 
-func (tlsProber) Probe(ctx context.Context, target string, trust TLSTrust, timeout time.Duration) (TLSResult, error) {
+func (p tlsProber) Probe(ctx context.Context, target string, trust TLSTrust, timeout time.Duration) (TLSResult, error) {
 	if timeout <= 0 {
 		timeout = defaultTCPTimeout
 	}
 	var res TLSResult
-	nd := net.Dialer{Timeout: timeout}
+	nd := newDialer(p.guard, timeout, 0)
 	start := time.Now()
 	c, err := nd.DialContext(ctx, "tcp", target)
 	if err != nil {

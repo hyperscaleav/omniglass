@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@solidjs/testing-library";
+import { fireEvent, screen, within } from "../testing/render";
 
 // Drivers for a TreeSelect in a test. Its trigger is a button and its list is a
 // portaled listbox, so a test opens it the way a keyboard operator does and reads

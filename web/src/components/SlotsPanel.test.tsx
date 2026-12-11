@@ -1,23 +1,20 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, waitFor, within } from "@solidjs/testing-library";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { render, fireEvent, waitFor, within } from "../testing/render";
 import SlotsPanel from "./SlotsPanel";
-import { systemSlotsKey, type EffectiveSlot } from "../lib/system_slots";
-import { COMPONENTS_KEY, type Component as Comp } from "../lib/components";
-import { SYSTEMS_KEY, type System } from "../lib/systems";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type EffectiveSlot } from "../lib/system_slots";
+import { type Component as Comp } from "../lib/components";
+import { type System } from "../lib/systems";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
-import { systemHealthKey, type FleetHealth } from "../lib/health";
-import { COMPONENT_TYPES_KEY } from "../lib/component_types";
-import { PRODUCTS_KEY } from "../lib/products";
+import { type FleetHealth } from "../lib/health";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { tipOf } from "../test-tip";
+import { reply, serve, type Server, type Table } from "../testing/server";
 
 // The panel resolves a system's slots: what its standard declares plus what the
 // system declares of its own, each with the typed-slot guard (#626) it enforces
-// at assignment, its quorum, and who fills it. Rows are seeded into the query
-// cache so no server is needed; the assign / unassign writes are faked where a
-// test drives one.
+// at assignment, its quorum, and who fills it. The fake server answers the reads
+// and the assign / unassign writes.
 const slots: EffectiveSlot[] = [
   // Inherited and short a component: the standard wants two, one is in place.
   {
@@ -109,27 +106,32 @@ const health: FleetHealth = {
   ],
 };
 
-function json(body: unknown, status = 200, type = "application/json") {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": type } });
+// A read that never answers: the health read "has not loaded yet".
+const never = () => new Promise<never>(() => {});
+
+async function mount(opts: { rows?: EffectiveSlot[]; canUpdate?: boolean; health?: FleetHealth | null; routes?: Table } = {}) {
+  const server = serve({
+    "/auth/me": owner,
+    "/systems/{name}/slots": { system: "boardroom", slots: opts.rows ?? slots },
+    "/components": { components },
+    "/systems": { systems: [system] },
+    // The declare and edit forms offer these catalogs for the typed-slot guard.
+    "/component-types": { component_types: [] },
+    "/products": { products: [] },
+    "/systems/{name}/health": opts.health === null ? never : (opts.health ?? health),
+    "PUT /systems/{name}/slots/{slot}/assignments/{component}": () => reply(null, 204),
+    "DELETE /systems/{name}/slots/{slot}/assignments/{component}": () => reply(null, 204),
+    "DELETE /systems/{name}/slots/{slot}": () => reply(null, 204),
+    "POST /systems/{name}/slots/{slot}:swapPositions": () => reply(null, 204),
+    ...opts.routes,
+  });
+  const result = render(() => <SlotsPanel system="boardroom" canUpdate={opts.canUpdate ?? true} />);
+  await server.settle();
+  return { ...result, server };
 }
 
-function mount(opts: { rows?: EffectiveSlot[]; canUpdate?: boolean; health?: FleetHealth | null } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...systemSlotsKey("boardroom")], opts.rows ?? slots);
-  qc.setQueryData([...COMPONENTS_KEY], components);
-  qc.setQueryData([...SYSTEMS_KEY], [system]);
-  qc.setQueryData([...ME_KEY], owner);
-  // The declare and edit forms offer these catalogs for the typed-slot guard.
-  qc.setQueryData([...COMPONENT_TYPES_KEY], []);
-  qc.setQueryData([...PRODUCTS_KEY], []);
-  if (opts.health !== null) qc.setQueryData([...systemHealthKey("boardroom")], opts.health ?? health);
-  const result = render(() => (
-    <QueryClientProvider client={qc}>
-      <SlotsPanel system="boardroom" canUpdate={opts.canUpdate ?? true} />
-    </QueryClientProvider>
-  ));
-  return { ...result, qc };
-}
+// How many times the panel has read the system's slots or its health.
+const readsOf = (server: Server, what: "slots" | "health") => server.callsTo("GET", `/systems/boardroom/${what}`).length;
 
 // A slot's row is the block its label sits in.
 const slotRow = (label: HTMLElement) => label.closest("div.flex-col") as HTMLElement;
@@ -137,8 +139,8 @@ const slotRow = (label: HTMLElement) => label.closest("div.flex-col") as HTMLEle
 describe("SlotsPanel", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("shows a slot's typed-slot guard, its staffing, and who fills it", () => {
-    const { getByText } = mount();
+  it("shows a slot's typed-slot guard, its staffing, and who fills it", async () => {
+    const { getByText } = await mount();
     const row = slotRow(getByText("Table microphone"));
     expect(within(row).getByText("table-mic")).toBeTruthy(); // the address, beside the label
     expect(within(row).getByText("video-bar")).toBeTruthy();
@@ -148,16 +150,16 @@ describe("SlotsPanel", () => {
     expect(within(row).getByText("mic-1")).toBeTruthy();
   });
 
-  it("marks a short slot from the health read, and leaves a satisfied one unmarked", () => {
-    const { getByText } = mount();
+  it("marks a short slot from the health read, and leaves a satisfied one unmarked", async () => {
+    const { getByText } = await mount();
     expect(within(slotRow(getByText("Table microphone"))).getByText("short 1")).toBeTruthy();
     const staffed = slotRow(getByText("Main display"));
     expect(within(staffed).queryByText(/short/)).toBeNull();
     expect(within(staffed).getByText("1 of 1 satisfying")).toBeTruthy();
   });
 
-  it("falls back to the slots read's assignment arithmetic while health has not loaded yet", () => {
-    const { getByText } = mount({ health: null });
+  it("falls back to the slots read's assignment arithmetic while health has not loaded yet", async () => {
+    const { getByText } = await mount({ health: null });
     // No health seeded: the lens must not render undefined, so it falls back
     // to the health-blind figures the slots read already carries.
     expect(within(slotRow(getByText("Table microphone"))).getByText("understaffed")).toBeTruthy();
@@ -179,7 +181,7 @@ describe("SlotsPanel", () => {
           : r,
       ),
     };
-    const { getByText } = mount({ health: degradedMainDisplay });
+    const { getByText } = await mount({ health: degradedMainDisplay });
     const row = slotRow(getByText("Main display"));
     expect(within(row).getByText("short 1")).toBeTruthy();
     expect(within(row).getByText("0 of 1 satisfying")).toBeTruthy();
@@ -195,7 +197,7 @@ describe("SlotsPanel", () => {
   // health. Rendering short/spare/impact for it anyway is the exact
   // contradiction commit 5472723 fixed on HealthPanel; task 9 review, finding
   // C5, caught it reintroduced here.
-  it("does not render short/spare/impact for a slot whose alternate lost its choice", () => {
+  it("does not render short/spare/impact for a slot whose alternate lost its choice", async () => {
     const withInactiveChoice: FleetHealth = {
       ...health,
       slots: health.slots!.map((r) =>
@@ -204,7 +206,7 @@ describe("SlotsPanel", () => {
           : r,
       ),
     };
-    const { getByText } = mount({ health: withInactiveChoice });
+    const { getByText } = await mount({ health: withInactiveChoice });
     const row = slotRow(getByText("Table microphone"));
     expect(within(row).queryByText("short 1")).toBeNull();
     expect(within(row).queryByText("degraded")).toBeNull(); // the impact badge
@@ -230,7 +232,7 @@ describe("SlotsPanel", () => {
           : r,
       ),
     };
-    const { getByText } = mount({ health: inactiveWithDownOccupant });
+    const { getByText } = await mount({ health: inactiveWithDownOccupant });
     const row = slotRow(getByText("Table microphone"));
     // Still not counted, no short/impact badge (the C5 fix stands).
     expect(within(row).queryByText("short 1")).toBeNull();
@@ -242,8 +244,8 @@ describe("SlotsPanel", () => {
     expect(downBadge.textContent).toContain("down");
   });
 
-  it("groups a slot declared on the system apart from the ones its standard declares", () => {
-    const { getByRole, getByText } = mount();
+  it("groups a slot declared on the system apart from the ones its standard declares", async () => {
+    const { getByRole, getByText } = await mount();
     const adhoc = getByRole("group", { name: /ad hoc/i });
     expect(within(adhoc).getByText("Spare panel")).toBeTruthy();
     expect(within(adhoc).queryByText("Table microphone")).toBeNull(); // inherited rows stay above
@@ -261,89 +263,67 @@ describe("SlotsPanel", () => {
     };
 
     it("offers an add row from the empty state, and the declared slot renders under Ad hoc", async () => {
-      let patch: Request | undefined;
-      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-        const req = input as Request;
-        if (req.method === "PATCH") { patch = req.clone(); return json({ ...lectern }); }
-        return json({ system: "boardroom", slots: patch ? [lectern] : [] });
+      let declared = false;
+      const { getByText, getByLabelText, getByRole, queryByRole, server } = await mount({
+        routes: {
+          "/systems/{name}/slots": () => ({ system: "boardroom", slots: declared ? [lectern] : [] }),
+          "PATCH /systems/{name}/slots/{slot}": () => {
+            declared = true;
+            return { ...lectern };
+          },
+        },
       });
-
-      const { getByText, getByLabelText, getByRole, queryByRole } = mount({ rows: [] });
       expect(getByText(/No slots yet/)).toBeTruthy();
       expect(queryByRole("group", { name: /ad hoc/i })).toBeTruthy(); // the add row's home
       fireEvent.input(getByLabelText("Slot name"), { target: { value: "lectern-mic" } });
       fireEvent.input(getByLabelText("Name for the new slot"), { target: { value: "Lectern mic" } });
       fireEvent.click(getByLabelText("Declare slot"));
 
-      await waitFor(() => expect(patch).toBeTruthy());
-      expect(new URL(patch!.url).pathname).toBe("/api/v1/systems/boardroom/slots/lectern-mic");
-      const body = await patch!.json();
+      await waitFor(() => expect(server.callsTo("PATCH", "/systems/boardroom/slots/lectern-mic")).toHaveLength(1));
+      const body = server.callsTo("PATCH", "/systems/boardroom/slots/lectern-mic")[0].body as { label: string; quorum: number };
       expect(body.label).toBe("Lectern mic");
       expect(body.quorum).toBe(1);
       const adhoc = getByRole("group", { name: /ad hoc/i });
       await waitFor(() => expect(within(adhoc).getByText("Lectern mic")).toBeTruthy());
     });
 
-    it("offers the add row beside inherited slots too, under Ad hoc", () => {
-      const { getByRole } = mount({ rows: slots.filter((r) => r.from_standard) });
+    it("offers the add row beside inherited slots too, under Ad hoc", async () => {
+      const { getByRole } = await mount({ rows: slots.filter((r) => r.from_standard) });
       expect(within(getByRole("group", { name: /ad hoc/i })).getByLabelText("Slot name")).toBeTruthy();
     });
 
     it("edits an ad hoc slot in place with a PATCH", async () => {
-      let patch: Request | undefined;
-      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-        const req = input as Request;
-        if (req.method === "PATCH") { patch = req.clone(); return json({ name: "spare-panel" }); }
-        return json({ system: "boardroom", slots });
-      });
-
-      const { getByLabelText } = mount();
+      const { getByLabelText, server } = await mount({ routes: { "PATCH /systems/{name}/slots/{slot}": { name: "spare-panel" } } });
       fireEvent.click(getByLabelText("Edit spare-panel"));
       fireEvent.input(getByLabelText("Quorum for spare-panel"), { target: { value: "3" } });
       fireEvent.click(getByLabelText("Save spare-panel"));
 
-      await waitFor(() => expect(patch).toBeTruthy());
-      expect(new URL(patch!.url).pathname).toBe("/api/v1/systems/boardroom/slots/spare-panel");
-      expect((await patch!.json()).quorum).toBe(3);
+      const patches = () => server.callsTo("PATCH", "/systems/boardroom/slots/spare-panel");
+      await waitFor(() => expect(patches()).toHaveLength(1));
+      expect((patches()[0].body as { quorum: number }).quorum).toBe(3);
     });
 
     it("withdraws an ad hoc slot after confirmation with a DELETE", async () => {
       answerConfirms(true);
-      let del: Request | undefined;
-      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-        const req = input as Request;
-        if (req.method === "DELETE") { del = req.clone(); return new Response(null, { status: 204 }); }
-        return json({ system: "boardroom", slots });
-      });
-
-      const { getByLabelText } = mount();
+      const { getByLabelText, server } = await mount();
       fireEvent.click(getByLabelText("Withdraw spare-panel"));
 
-      await waitFor(() => expect(del).toBeTruthy());
-      expect(new URL(del!.url).pathname).toBe("/api/v1/systems/boardroom/slots/spare-panel");
+      await waitFor(() => expect(server.callsTo("DELETE", "/systems/boardroom/slots/spare-panel")).toHaveLength(1));
     });
 
-    it("offers an inherited slot neither edit nor withdraw", () => {
-      const { queryByLabelText } = mount();
+    it("offers an inherited slot neither edit nor withdraw", async () => {
+      const { queryByLabelText } = await mount();
       expect(queryByLabelText("Edit table-mic")).toBeNull();
       expect(queryByLabelText("Withdraw table-mic")).toBeNull();
       expect(queryByLabelText("Edit spare-panel")).toBeTruthy(); // the ad hoc one does
     });
 
     it("shows a shadowing refusal inline on the add row and stays in edit", async () => {
-      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-        const req = input as Request;
-        if (req.method === "PATCH") {
-          return json(
-            { title: "Conflict", status: 409, detail: 'slot "table-mic" is already declared by this system\'s standard' },
-            409,
-            "application/problem+json",
-          );
-        }
-        return json({ system: "boardroom", slots });
+      const { getByLabelText, getByRole } = await mount({
+        routes: {
+          "PATCH /systems/{name}/slots/{slot}": () => reply({ title: "Conflict", status: 409, detail: 'slot "table-mic" is already declared by this system\'s standard' }, 409),
+        },
       });
-
-      const { getByLabelText, getByRole } = mount();
       const adhoc = getByRole("group", { name: /ad hoc/i });
       fireEvent.input(getByLabelText("Slot name"), { target: { value: "table-mic" } });
       fireEvent.click(getByLabelText("Declare slot"));
@@ -353,35 +333,28 @@ describe("SlotsPanel", () => {
       expect((getByLabelText("Slot name") as HTMLInputElement).value).toBe("table-mic"); // still editable
     });
 
-    it("renders no declare, edit, or withdraw control outside edit", () => {
-      const { queryByLabelText, queryByRole } = mount({ canUpdate: false });
+    it("renders no declare, edit, or withdraw control outside edit", async () => {
+      const { queryByLabelText, queryByRole } = await mount({ canUpdate: false });
       expect(queryByLabelText("Slot name")).toBeNull();
       expect(queryByLabelText("Edit spare-panel")).toBeNull();
       expect(queryByLabelText("Withdraw spare-panel")).toBeNull();
       expect(queryByRole("group", { name: /ad hoc/i })).toBeTruthy(); // the slot itself still reads
     });
 
-    it("shows no add row, and no empty Ad hoc group, to a reader on a slotless system", () => {
-      const { queryByLabelText, queryByRole } = mount({ rows: [], canUpdate: false });
+    it("shows no add row, and no empty Ad hoc group, to a reader on a slotless system", async () => {
+      const { queryByLabelText, queryByRole } = await mount({ rows: [], canUpdate: false });
       expect(queryByLabelText("Slot name")).toBeNull();
       expect(queryByRole("group", { name: /ad hoc/i })).toBeNull();
     });
   });
 
-  it("says a slot nobody fills is unfilled rather than showing an empty list", () => {
-    const { getByText } = mount();
+  it("says a slot nobody fills is unfilled rather than showing an empty list", async () => {
+    const { getByText } = await mount();
     expect(within(slotRow(getByText("Spare panel"))).getByText("nobody yet")).toBeTruthy();
   });
 
   it("assigns the picked component to the slot", async () => {
-    let put: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PUT") { put = req.clone(); return new Response(null, { status: 204 }); }
-      return json({ system: "boardroom", slots });
-    });
-
-    const { getByText, getByLabelText } = mount();
+    const { getByText, getByLabelText, server } = await mount();
     // The component already filling table-mic itself is not offered again;
     // disp-1 (main-display's occupant) still appears, just disabled (see the
     // dedicated test below), so it stays out of this equality's true values.
@@ -396,8 +369,7 @@ describe("SlotsPanel", () => {
     fireEvent.change(picker, { target: { value: uuidFor("c-2") } });
     fireEvent.click(getByLabelText("Assign to table-mic"));
 
-    await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain(`/systems/boardroom/slots/table-mic/assignments/${uuidFor("c-2")}`);
+    await waitFor(() => expect(server.callsTo("PUT", `/systems/boardroom/slots/table-mic/assignments/${uuidFor("c-2")}`)).toHaveLength(1));
     expect(getByText("Table microphone")).toBeTruthy(); // the panel stays put
   });
 
@@ -407,22 +379,17 @@ describe("SlotsPanel", () => {
   // review, finding C6): a slot reading "short 1" that just got its
   // component assigned kept showing "short 1" with two occupant chips below
   // it, since nothing ever told the health query it was stale.
-  it("invalidates the health key too, not just the slots key, on a successful write", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PUT") return new Response(null, { status: 204 });
-      return json({ system: "boardroom", slots });
-    });
-    const { qc, getByLabelText } = mount();
-    const spy = vi.spyOn(qc, "invalidateQueries");
+  it("reads the health again too, not just the slots, on a successful write", async () => {
+    const { server, getByLabelText } = await mount();
+    expect(readsOf(server, "slots")).toBe(1);
+    expect(readsOf(server, "health")).toBe(1);
 
     fireEvent.change(getByLabelText("Component to fill table-mic"), { target: { value: uuidFor("c-2") } });
     fireEvent.click(getByLabelText("Assign to table-mic"));
 
     await waitFor(() => {
-      const invalidated = spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
-      expect(invalidated).toContain(JSON.stringify(systemSlotsKey("boardroom")));
-      expect(invalidated).toContain(JSON.stringify(systemHealthKey("boardroom")));
+      expect(readsOf(server, "slots")).toBe(2);
+      expect(readsOf(server, "health")).toBe(2);
     });
   });
 
@@ -431,22 +398,17 @@ describe("SlotsPanel", () => {
   // swaps applied server-side. Invalidating only on success left the console
   // showing the pre-drag order while the server held a partly reordered one
   // (task 9 review, finding C4).
-  it("invalidates both keys even when the write fails, so a partial reorder is not hidden", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PUT") return json({ detail: "refused" }, 422);
-      return json({ system: "boardroom", slots });
-    });
-    const { qc, getByLabelText } = mount();
-    const spy = vi.spyOn(qc, "invalidateQueries");
+  it("reads both again even when the write fails, so a partial reorder is not hidden", async () => {
+    const { server, getByLabelText } = await mount({ routes: { "PUT /systems/{name}/slots/{slot}/assignments/{component}": () => reply({ detail: "refused" }, 422) } });
+    expect(readsOf(server, "slots")).toBe(1);
+    expect(readsOf(server, "health")).toBe(1);
 
     fireEvent.change(getByLabelText("Component to fill table-mic"), { target: { value: uuidFor("c-2") } });
     fireEvent.click(getByLabelText("Assign to table-mic"));
 
     await waitFor(() => {
-      const invalidated = spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
-      expect(invalidated).toContain(JSON.stringify(systemSlotsKey("boardroom")));
-      expect(invalidated).toContain(JSON.stringify(systemHealthKey("boardroom")));
+      expect(readsOf(server, "slots")).toBe(2);
+      expect(readsOf(server, "health")).toBe(2);
     });
   });
 
@@ -456,8 +418,8 @@ describe("SlotsPanel", () => {
   // which the panel's own stated principle (the refusal teaches) forbids.
   // Excluding it silently would be worse: showing it disabled, with the
   // reason, is what the panel already does for the typed-slot guard.
-  it("disables a component already staffing a different slot here, naming which one", () => {
-    const { getByLabelText } = mount();
+  it("disables a component already staffing a different slot here, naming which one", async () => {
+    const { getByLabelText } = await mount();
     const picker = getByLabelText("Component to fill table-mic") as HTMLSelectElement;
     const disp1 = Array.from(picker.options).find((o) => o.value === uuidFor("c-3"))!;
     expect(disp1.disabled).toBe(true);
@@ -473,23 +435,12 @@ describe("SlotsPanel", () => {
   // The panel must show that message, not a generic failure, or the operator
   // learns nothing about why the assignment did not take.
   it("surfaces the server's refusal, naming both parties", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PUT") {
-        return json(
-          {
-            title: "Unprocessable Entity",
-            status: 422,
-            detail: 'component "panel-1" is a touch-panel; slot "table-mic" wants a video-bar',
-          },
-          422,
-          "application/problem+json",
-        );
-      }
-      return json({ system: "boardroom", slots });
+    const { getByText, getByLabelText, queryByText } = await mount({
+      routes: {
+        "PUT /systems/{name}/slots/{slot}/assignments/{component}": () =>
+          reply({ title: "Unprocessable Entity", status: 422, detail: 'component "panel-1" is a touch-panel; slot "table-mic" wants a video-bar' }, 422),
+      },
     });
-
-    const { getByText, getByLabelText, queryByText } = mount();
     fireEvent.change(getByLabelText("Component to fill table-mic"), { target: { value: uuidFor("c-2") } });
     fireEvent.click(getByLabelText("Assign to table-mic"));
 
@@ -502,18 +453,10 @@ describe("SlotsPanel", () => {
   });
 
   it("unassigns a component from the slot", async () => {
-    let del: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "DELETE") { del = req.clone(); return new Response(null, { status: 204 }); }
-      return json({ system: "boardroom", slots });
-    });
-
-    const { getByLabelText } = mount();
+    const { getByLabelText, server } = await mount();
     fireEvent.click(getByLabelText("Unassign mic-1 from table-mic"));
 
-    await waitFor(() => expect(del).toBeTruthy());
-    expect(del!.url).toContain("/systems/boardroom/slots/table-mic/assignments/mic-1");
+    await waitFor(() => expect(server.callsTo("DELETE", "/systems/boardroom/slots/table-mic/assignments/mic-1")).toHaveLength(1));
   });
 
   // Drag-to-reorder, gated on TestAssignedToIsPositionOrdered (Go, green):
@@ -525,17 +468,8 @@ describe("SlotsPanel", () => {
       slots[1],
       slots[2],
     ];
-    const swaps: Request[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST" && req.url.includes(":swapPositions")) {
-        swaps.push(req.clone());
-        return new Response(null, { status: 204 });
-      }
-      return json({ system: "boardroom", slots: twoOccupants });
-    });
-
-    const { getByText } = mount({ rows: twoOccupants });
+    const { getByText, server } = await mount({ rows: twoOccupants });
+    const swaps = () => server.callsTo("POST", "/systems/boardroom/slots/table-mic:swapPositions");
     const from = getByText("mic-1").closest("span.badge") as HTMLElement;
     const to = getByText("panel-1").closest("span.badge") as HTMLElement;
 
@@ -543,9 +477,8 @@ describe("SlotsPanel", () => {
     fireEvent.dragOver(to);
     fireEvent.drop(to);
 
-    await waitFor(() => expect(swaps.length).toBe(1));
-    expect(swaps[0].url).toContain("/systems/boardroom/slots/table-mic:swapPositions");
-    expect(await swaps[0].json()).toEqual({ position: 1, with: 2 });
+    await waitFor(() => expect(swaps().length).toBe(1));
+    expect(swaps()[0].body).toEqual({ position: 1, with: 2 });
   });
 
   // #626: an unassign leaves a gap rather than compacting, so a slot's real
@@ -559,17 +492,8 @@ describe("SlotsPanel", () => {
       slots[1],
       slots[2],
     ];
-    const swaps: Request[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST" && req.url.includes(":swapPositions")) {
-        swaps.push(req.clone());
-        return new Response(null, { status: 204 });
-      }
-      return json({ system: "boardroom", slots: gapped });
-    });
-
-    const { getByText } = mount({ rows: gapped });
+    const { getByText, server } = await mount({ rows: gapped });
+    const swaps = () => server.callsTo("POST", "/systems/boardroom/slots/table-mic:swapPositions");
     const from = getByText("mic-1").closest("span.badge") as HTMLElement;
     const to = getByText("panel-1").closest("span.badge") as HTMLElement;
 
@@ -577,35 +501,35 @@ describe("SlotsPanel", () => {
     fireEvent.dragOver(to);
     fireEvent.drop(to);
 
-    await waitFor(() => expect(swaps.length).toBe(1));
-    expect(await swaps[0].json()).toEqual({ position: 1, with: 3 });
+    await waitFor(() => expect(swaps().length).toBe(1));
+    expect(swaps()[0].body).toEqual({ position: 1, with: 3 });
   });
 
-  it("does not wire dragging when there is only one occupant to reorder", () => {
-    const { getByText } = mount(); // default fixture: table-mic has one occupant
+  it("does not wire dragging when there is only one occupant to reorder", async () => {
+    const { getByText } = await mount(); // default fixture: table-mic has one occupant
     const badge = getByText("mic-1").closest("span.badge") as HTMLElement;
     expect(badge.draggable).toBe(false);
   });
 
-  it("does not wire dragging when the cached slot predates the positions field", () => {
+  it("does not wire dragging when the cached slot predates the positions field", async () => {
     // A stale cache entry (or a test fixture that forgot positions) must
     // disable dragging rather than guess, since the length mismatch is
     // exactly the signal that index-plus-one cannot be trusted.
     const stale: EffectiveSlot[] = [{ ...slots[0], assigned_to: ["mic-1", "panel-1"], positions: null }, slots[1], slots[2]];
-    const { getByText } = mount({ rows: stale });
+    const { getByText } = await mount({ rows: stale });
     const badge = getByText("mic-1").closest("span.badge") as HTMLElement;
     expect(badge.draggable).toBe(false);
   });
 
-  it("shows no assign or unassign control when the caller cannot update the system", () => {
-    const { getByText, queryByLabelText } = mount({ canUpdate: false });
+  it("shows no assign or unassign control when the caller cannot update the system", async () => {
+    const { getByText, queryByLabelText } = await mount({ canUpdate: false });
     expect(getByText("Table microphone")).toBeTruthy(); // the read still renders
     expect(queryByLabelText("Component to fill table-mic")).toBeNull();
     expect(queryByLabelText("Unassign mic-1 from table-mic")).toBeNull();
   });
 
-  it("explains what a slot is when the system has none", () => {
-    const { getByText } = mount({ rows: [] });
+  it("explains what a slot is when the system has none", async () => {
+    const { getByText } = await mount({ rows: [] });
     expect(getByText(/a slot this system needs filled/i)).toBeTruthy();
   });
 });

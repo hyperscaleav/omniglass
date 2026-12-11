@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "@solidjs/testing-library";
+import { render, screen, fireEvent, flush } from "../testing/render";
 import LabelPenField, { seedLabelPen } from "./LabelPenField";
 import { createPen } from "../lib/namegen";
 import { type Labelled } from "../lib/entities";
@@ -161,6 +161,7 @@ describe("seedLabelPen", () => {
   it("opens a platform-labelled row locked and holding nothing", () => {
     const pen = createPen();
     seedLabelPen(pen, platformLabelled);
+    flush();
     expect(pen.overridden()).toBe(false);
     expect(pen.value()).toBe("");
   });
@@ -168,6 +169,7 @@ describe("seedLabelPen", () => {
   it("opens an operator-labelled row overridden and holding their words", () => {
     const pen = createPen();
     seedLabelPen(pen, operatorLabelled);
+    flush();
     expect(pen.overridden()).toBe(true);
     expect(pen.value()).toBe("The East Half");
   });
@@ -178,8 +180,10 @@ describe("seedLabelPen", () => {
     // a discarded label into the next edit and post it.
     const pen = createPen();
     seedLabelPen(pen, operatorLabelled);
+    flush();
     pen.setValue("half typed");
     seedLabelPen(pen, platformLabelled);
+    flush();
     expect(pen.overridden()).toBe(false);
     expect(pen.value()).toBe("");
   });

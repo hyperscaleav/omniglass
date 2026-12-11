@@ -1,13 +1,14 @@
 import { Show, createEffect, createMemo } from "solid-js";
-import { useLocation, useNavigate, useParams } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { useLocation, useParams } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
+import { useRead } from "../lib/read";
 import Page from "../components/Page";
 import DetailGate from "../components/DetailGate";
 import BladeStack from "../components/BladeStack";
 import SystemDetail from "../components/SystemDetail";
 import { BladesContext, createBladeController } from "../lib/blades";
 import { fleetRegistry } from "../lib/fleetBlades";
-import { FLEET_VIEW_KEY, fleetView } from "../lib/fleet";
+import { fleetViewQuery } from "../lib/fleet";
 import { entityLabel } from "../lib/entities";
 import { systemAddress } from "../lib/system_name";
 import SystemName from "../components/SystemName";
@@ -31,15 +32,20 @@ export default function SystemZoom() {
   const id = () => params.id;
   const blades = createBladeController();
 
-  const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
+  const view = useRead(fleetViewQuery);
   const system = createMemo(() => (view.data?.systems ?? []).find((s) => s.id === id()));
 
   // A name-shaped address resolves to the uuid, query kept (#759's rule).
-  createEffect(() => {
-    if (!view.data || system()) return;
-    const matches = (view.data.systems ?? []).filter((s) => s.name === id());
-    if (matches.length === 1) navigate(`/systems/${matches[0].id}${route.search}`, { replace: true });
-  });
+  createEffect(
+    () => {
+      if (!view.data || system()) return undefined;
+      const matches = (view.data.systems ?? []).filter((s) => s.name === id());
+      return matches.length === 1 ? matches[0].id : undefined;
+    },
+    (uuid) => {
+      if (uuid) navigate(`/systems/${uuid}${route.search}`, { replace: true });
+    },
+  );
 
   const locationId = () => system()?.location ?? null;
   const location = createMemo(() => (locationId() ? (view.data?.locations ?? []).find((l) => l.id === locationId()) : undefined));
@@ -60,7 +66,7 @@ export default function SystemZoom() {
   const missing = () => !!view.data && !view.isFetching && !system() && !ambiguous();
 
   return (
-    <BladesContext.Provider value={blades}>
+    <BladesContext value={blades}>
     <Page title={title()} name={system()?.name} trail={crumbs()} kind={{ key: "systems", label: "Systems", href: "/systems" }}>
       <DetailGate
         noun="system"
@@ -76,6 +82,6 @@ export default function SystemZoom() {
       </DetailGate>
     </Page>
     <BladeStack controller={blades} registry={fleetRegistry} />
-    </BladesContext.Provider>
+    </BladesContext>
   );
 }

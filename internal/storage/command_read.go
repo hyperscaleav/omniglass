@@ -185,11 +185,11 @@ func SettleModeOf(b *driver.CommandBinding, settleable bool) string {
 // endpoint PendingOutpostCommands would pick (the first, by name, of the
 // component's endpoints whose driver binds the type). One row or none.
 const commandRideSQL = `left join lateral (
-		select e.id, e.name, e.outpost_id, e.driver_id from endpoint e
+		select e.id, e.name, e.outpost_id, e.transport, e.driver_id from endpoint e
 		where e.id = c.dispatched_endpoint_id
 		union all
 		select * from (
-			select e.id, e.name, e.outpost_id, e.driver_id from endpoint e join driver dr on dr.id = e.driver_id
+			select e.id, e.name, e.outpost_id, e.transport, e.driver_id from endpoint e join driver dr on dr.id = e.driver_id
 			where c.dispatched_endpoint_id is null and c.owner_kind = 'component' and e.component = c.component_id
 			  and jsonb_path_exists(dr.spec, '$.commands[*] ? (@.command_type == $ct)', jsonb_build_object('ct', ct.name))
 			order by e.name limit 1) candidate
@@ -208,7 +208,7 @@ var commandReadCols = `c.id, c.ts, c.component_id::text, comp.name, ct.name, c.i
 	(select pr.value from property pr where pr.command_id = c.id and pr.provenance = 'intended' order by pr.id desc limit 1),
 	(select m.value from metric_declared m where m.command_id = c.id order by m.id desc limit 1),
 	coalesce(ride.id::text, ''), coalesce(ride.name, ''),
-	coalesce((select n.name from outpost n where n.user_id = ride.outpost_id), ''),
+	coalesce(` + collectorNameSQL("ride.outpost_id", "ride.transport") + `, ''),
 	coalesce(drv.name, ''), drv.spec`
 
 // commandReadFrom joins what the read shape needs.
@@ -311,6 +311,9 @@ func (p *PG) GetComponentCommand(ctx context.Context, componentID string, id int
 	if err != nil {
 		return nil, fmt.Errorf("storage: read command %d: %w", id, err)
 	}
+	if rec.Outpost, err = p.queuedCollectorName(ctx, rec.Outpost, rec.DeliveredAt != nil); err != nil {
+		return nil, err
+	}
 	return rec, nil
 }
 
@@ -347,7 +350,16 @@ func (p *PG) ListComponentCommands(ctx context.Context, componentID string, f Co
 		}
 		out = append(out, *rec)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for i := range out {
+		if out[i].Outpost, err = p.queuedCollectorName(ctx, out[i].Outpost, out[i].DeliveredAt != nil); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // storedText makes a component's text storable and servable as evidence:

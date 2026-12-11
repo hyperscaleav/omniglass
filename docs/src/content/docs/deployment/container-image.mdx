@@ -126,6 +126,8 @@ nothing but Docker (BuildKit cache mounts keep a Go-only change to seconds).
 make                       # omniglass:dev-<build id>, omniglass:dev and bin/omniglass, one build id
 make image                 # omniglass:dev only, VERSION = the build id
 make image TAG=v1 IMAGE=ghcr.io/hyperscaleav/omniglass
+make lab                   # omniglass:dev-<build id> and bin/omniglass only; omniglass:dev stays as it is
+                           # (so do make story, demo, probe and the other targets that build, then run a lab)
 ```
 
 To reproduce the published multi-arch manifest, drive `buildx` directly (a

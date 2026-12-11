@@ -496,10 +496,10 @@ func deliverySubject(d DeliveryRow) string {
 
 // deliveryFigure is a delivery row's exact figure name,
 // delivery_loss/<hop>/<kind>, the sim hop's naming its protocol in place of
-// the kind. A push-lane row (#1696) names its lane first, so it is never
+// the kind. A push-lane or server-lane row (#1696, #3513) names its lane first, so it is never
 // folded into the outpost lane's row for the same hop and kind.
 func deliveryFigure(d DeliveryRow) string {
-	if d.Lane == LanePush {
+	if d.Lane == LanePush || d.Lane == LaneServer {
 		return fmt.Sprintf("delivery_loss/%s/%s/%s", d.Lane, d.Hop, deliverySubject(d))
 	}
 	return fmt.Sprintf("delivery_loss/%s/%s", d.Hop, deliverySubject(d))
@@ -512,8 +512,8 @@ func lossNote(d DeliveryRow) string {
 		return ""
 	}
 	at := string(d.Hop)
-	if d.Lane == LanePush {
-		at += " on the push lane"
+	if d.Lane == LanePush || d.Lane == LaneServer {
+		at += " on the " + string(d.Lane) + " lane"
 	}
 	return fmt.Sprintf("%s lost %d of %d at %s, cause %s", deliverySubject(d), d.Lost(), d.In, at, cmpOr(string(d.Cause()), "unknown"))
 }

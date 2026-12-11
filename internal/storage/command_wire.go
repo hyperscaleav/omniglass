@@ -162,6 +162,17 @@ func commandCandidates(lower, components string, issuedOnly bool) string {
 // is skipped with its execution error recorded, so it stops being redelivered
 // and the fault is visible on the row.
 func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]CommandDelivery, error) {
+	// With server collection off the server's own outpost takes no command:
+	// it dials nothing (#3513).
+	if outpost == ServerToken {
+		on, err := p.ServerCollectionEnabled(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !on {
+			return nil, nil
+		}
+	}
 	// Read only this outpost's components' commands (#1631): the here CTE is
 	// the components with a driver-attached endpoint placed on this outpost, and
 	// the candidate fragment searches command by those components, through
@@ -185,7 +196,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		with here as (
 			select distinct e.component as component_id
 			from endpoint e
-			where e.outpost_id = (select user_id from outpost where name = $1)
+			where `+collectedBySQL("e.outpost_id", "e.transport", "$1")+`
 			  and e.driver_id is not null
 			  and e.component is not null
 		),
@@ -193,9 +204,9 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		select k.id, k.command_type, k.params, k.endpoint_id, k.transport, k.endpoint_params, k.spec,
 			(select pr.value from property pr where pr.command_id = k.id and pr.provenance = 'intended' order by pr.id desc limit 1),
 			(select m.value from metric_declared m where m.command_id = k.id order by m.id desc limit 1),
-			k.disruptive, k.quiet_seconds, k.hold_seconds, k.target_id, k.outpost_id::text, k.power_outlet_param, k.disruptive_when
+			k.disruptive, k.quiet_seconds, k.hold_seconds, k.target_id, coalesce(k.outpost_id::text, ''), k.power_outlet_param, k.disruptive_when
 		from candidate k
-		where k.outpost_id = (select user_id from outpost where name = $1)
+		where `+collectedBySQL("k.outpost_id", "k.transport", "$1")+`
 		  and (k.dispatched_at is null or k.dispatched_at < now() - interval '`+redeliverAfter+`')`, outpost)
 	if err != nil {
 		return nil, fmt.Errorf("storage: pending commands for %q: %w", outpost, err)
@@ -215,7 +226,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		disruptive     bool
 		quiet, hold    int
 		targetID       string
-		outpostName    string
+		outpostID      string
 		outletParam    string
 		when           []byte
 	}
@@ -223,7 +234,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 	for rows.Next() {
 		var r pendingRow
 		if err := rows.Scan(&r.id, &r.commandType, &r.params, &r.endpointID, &r.transport, &r.endpointParams, &r.spec, &r.intendedProp, &r.intendedMetric,
-			&r.disruptive, &r.quiet, &r.hold, &r.targetID, &r.outpostName, &r.outletParam, &r.when); err != nil {
+			&r.disruptive, &r.quiet, &r.hold, &r.targetID, &r.outpostID, &r.outletParam, &r.when); err != nil {
 			return nil, fmt.Errorf("storage: scan pending command: %w", err)
 		}
 		pending = append(pending, r)
@@ -282,7 +293,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		// A disruptive type with a hold condition holds only for the issues
 		// whose param meets it (#2891); one with none holds on every issue.
 		if r.disruptive && disruptsWith(r.when, r.params) {
-			hold, err := p.holdSet(ctx, r.targetID, r.outpostName, r.outletParam != "", OutletParam(r.params, r.outletParam))
+			hold, err := p.holdSet(ctx, r.targetID, r.outpostID, r.outletParam != "", OutletParam(r.params, r.outletParam))
 			if err != nil {
 				return nil, err
 			}
@@ -370,8 +381,9 @@ func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int6
 				order by k.id
 				for update skip locked)
 			returning c.id, c.delivery_count, extract(epoch from c.first_dispatched_at - c.ts) * 1000, c.first_dispatched_at,
-				(select n.platform_component_id::text from endpoint i join outpost n on n.user_id = i.outpost_id where i.id = u.endpoint_id)`,
-			ids, endpoints)
+				(select coalesce(n.platform_component_id::text, case when `+serverCollectsSQL("i.outpost_id", "i.transport")+` then nullif($3, '') end)
+					from endpoint i left join outpost n on n.user_id = i.outpost_id where i.id = u.endpoint_id)`,
+			ids, endpoints, p.serverComponentID())
 		if err != nil {
 			return fmt.Errorf("storage: mark %d commands dispatched: %w", len(ids), err)
 		}
@@ -483,12 +495,12 @@ func (p *PG) RecordCommandExecution(ctx context.Context, outpost string, command
 		  and exists (
 			select 1 from endpoint i
 			where i.id = c.dispatched_endpoint_id
-			  and i.outpost_id = (select user_id from outpost where name = $2))
+			  and `+collectedBySQL("i.outpost_id", "i.transport", "$2")+`)
 		returning c.owner_kind, coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text,
 			c.instance, (select name from command_type where id = c.command_type_id), c.dispatched_endpoint_id::text,
 			extract(epoch from c.executed_at - c.first_dispatched_at) * 1000, c.executed_at,
-			(select platform_component_id::text from outpost where name = $2)`,
-		commandID, outpost).Scan(&ownerKind, &arc, &instance, &commandType, &endpointID, &latencyMS, &executedAt, &platform)
+			coalesce((select platform_component_id::text from outpost where name = $2), nullif($3, ''))`,
+		commandID, outpost, p.serverComponentIDFor(outpost)).Scan(&ownerKind, &arc, &instance, &commandType, &endpointID, &latencyMS, &executedAt, &platform)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrCommandNotDispatchedHere
 	}
@@ -866,7 +878,7 @@ func targetOf(raw []byte) string {
 // command, the power edges from the target), the power and host edges among
 // them, and their endpoints placed on the delivering outpost. The walk is a
 // union recursive CTE, so a cycle that got in anyway terminates.
-func (p *PG) holdSet(ctx context.Context, target, outpostName string, power bool, outlet string) ([]string, error) {
+func (p *PG) holdSet(ctx context.Context, target, outpostID string, power bool, outlet string) ([]string, error) {
 	rows, err := p.pool.Query(ctx, `
 		with recursive reach(id) as (
 			select $1::uuid
@@ -880,7 +892,7 @@ func (p *PG) holdSet(ctx context.Context, target, outpostName string, power bool
 	if err != nil {
 		return nil, fmt.Errorf("storage: hold-set edges for %s: %w", target, err)
 	}
-	in := HoldInput{Target: target, Outpost: outpostName, Power: power, Outlet: outlet}
+	in := HoldInput{Target: target, Outpost: outpostID, Power: power, Outlet: outlet}
 	reach := []string{target}
 	for rows.Next() {
 		var e HoldEdge
@@ -895,8 +907,8 @@ func (p *PG) holdSet(ctx context.Context, target, outpostName string, power bool
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: hold-set edges for %s: %w", target, err)
 	}
-	rows, err = p.pool.Query(ctx, `select id::text, component::text, outpost_id::text, out_of_band from endpoint
-		where component = any($1::uuid[]) and outpost_id = $2`, reach, outpostName)
+	rows, err = p.pool.Query(ctx, `select id::text, component::text, coalesce(outpost_id::text, ''), out_of_band from endpoint
+		where component = any($1::uuid[]) and `+collectedByIDSQL("outpost_id", "transport", "$2::text"), reach, outpostID)
 	if err != nil {
 		return nil, fmt.Errorf("storage: hold-set endpoints for %s: %w", target, err)
 	}
@@ -941,7 +953,7 @@ func (p *PG) settleWatches(ctx context.Context, ids []int64, outpost string) (ma
 		select c.id, (extract(epoch from (c.ts + make_interval(secs => c.window) - clock_timestamp())) * 1000)::bigint,
 			t.id::text, coalesce(t.spec->>'function', ''), coalesce(dr.spec, '{}'::jsonb)
 		from c join endpoint e on e.component = c.component_id
-			and e.outpost_id = (select user_id from outpost where name = $2)
+			and `+collectedBySQL("e.outpost_id", "e.transport", "$2")+`
 		join task t on t.endpoint_id = e.id
 		join driver dr on dr.id = e.driver_id
 		where c.target <> '' and t.enabled
