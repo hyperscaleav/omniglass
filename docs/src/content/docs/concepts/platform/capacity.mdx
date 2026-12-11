@@ -208,6 +208,14 @@ Where each queue's cost comes from:
   included. The queue weighs each kind by how many of them the fleet runs: the evaluation rate split by
   rule kind (this install's own readings, a standard's estimate, or the bench's `evaluation:<kind>`
   rates). Only a rate that does not say its kinds reads the plain mean of the four.
+- **The evaluator's CPU**: priced by the samples that land and by the transitions (an evaluation that
+  opens or clears a mark), each rule kind on its own, not by one cost for every evaluation. An
+  evaluation that changes nothing costs almost no CPU, so a fleet whose marks seldom change, like a
+  university's rooms, needs far less CPU than the synthetic corporate fleet, where about half of the
+  evaluations change a mark. The bench's capacity steps are fitted for the CPU of each sample a second,
+  each evaluation a second and each transition a second (the `evaluator_cpu` row). A figure the fit
+  puts below zero is held at zero and the rest fitted again. Where the row is not complete, or the rates
+  do not say their kinds, the price is the one cost for every evaluation above.
 - **Calculation tick**: one calc rule evaluated on the tick, the component and system calc rules' work
   together. This is the `calc_tick` row.
 - **Database pool**: the database time a landed sample holds times the samples, plus the average
@@ -225,7 +233,8 @@ fleet, along straight lines between the steps and held at the nearest step outsi
 lower than a factor measured at a larger fleet. The factors are single runs and move between steps: at
 12,000 systems the database's time came in at half what its neighbours say. Without that rule, that
 one low reading would make the model promise more than the bench showed at that size, so the model
-reads the higher factor from 18,000 there instead.
+reads the higher factor from 18,000 there instead. The evaluator's CPU, when it is priced by the
+samples and transitions, is not scaled by the factor: it is already the fit of those steps.
 
 The CPU figures are the bench's own process, which lands the samples and runs the evaluator, and the
 database's only when it ran on the same host; each figure's tooltip says which. The database queue

@@ -147,6 +147,9 @@ type ClassCosts struct {
 	// Pipeline is the evaluation pipeline's costs for its formula; nil on a
 	// class the evaluation bench did not run on.
 	Pipeline *PipelineRow `json:"pipeline,omitempty"`
+	// EvaluatorCPU is the evaluator's CPU priced by sample and by rule kind
+	// (#3454); nil on a class the evaluation bench did not run on.
+	EvaluatorCPU *EvaluatorCPURow `json:"evaluator_cpu,omitempty"`
 }
 
 // QueueRow is one queue's measured capacity (#3281, #3353): the most it
@@ -274,6 +277,18 @@ func ParseUnitCosts(b []byte) (UnitCostFile, error) {
 				for name, fig := range map[string]Figure{"evaluation_ms": k.EvaluationMs, "transition_ms": k.TransitionMs, "transition_share": k.TransitionShare} {
 					if err := fig.check(); err != nil {
 						return UnitCostFile{}, fmt.Errorf("parse unit costs: %s pipeline %s %s: %w", c.Host.Name, k.Kind, name, err)
+					}
+				}
+			}
+		}
+		if e := c.EvaluatorCPU; e != nil {
+			if err := e.PerSampleMs.check(); err != nil {
+				return UnitCostFile{}, fmt.Errorf("parse unit costs: %s evaluator_cpu per_sample_ms: %w", c.Host.Name, err)
+			}
+			for _, k := range e.Kinds {
+				for name, fig := range map[string]Figure{"evaluation_ms": k.EvaluationMs, "transition_ms": k.TransitionMs} {
+					if err := fig.check(); err != nil {
+						return UnitCostFile{}, fmt.Errorf("parse unit costs: %s evaluator_cpu %s %s: %w", c.Host.Name, k.Kind, name, err)
 					}
 				}
 			}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/capacity"
@@ -108,6 +109,17 @@ func TestReferenceEstimatesMatchTheBench(t *testing.T) {
 		t.Fatal(err)
 	}
 	costs := capacity.SizingFromFile(f)
+	// The shipped estimates carry the transitions the bench counted on each
+	// reference fleet: the evaluator's CPU is priced by them, and by the
+	// samples, not by the evaluations a fleet makes that change nothing.
+	lb, err := os.ReadFile(filepath.Join(gen, "standardloads.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shipped, err := capacity.ParseStandardLoads(lb)
+	if err != nil {
+		t.Fatal(err)
+	}
 	dep := capacity.DefaultDeployment()
 	dep.EvaluatorConcurrency = 1
 	for _, name := range References {
@@ -123,6 +135,11 @@ func TestReferenceEstimatesMatchTheBench(t *testing.T) {
 		load := capacity.EstimateStandard(s)
 		if est, m := load.Evaluations(), got.EvalsPerS/float64(got.Systems); !capacity.Within(est, m, estimateMargin) {
 			t.Errorf("%s: estimated %.4f evaluations a second a system, the bench measured %.4f; want within %.0f%%", name, est, m, estimateMargin*100)
+		}
+		if i := slices.IndexFunc(shipped.Standards, func(l capacity.StandardLoad) bool { return l.Name == s.Name }); i >= 0 {
+			load = shipped.Standards[i].Load
+		} else {
+			t.Errorf("%s: no shipped estimate in standardloads.json", s.Name)
 		}
 		mix := capacity.StandardMix{Systems: got.Systems, Load: load.Scale(float64(got.Systems))}
 		v := capacity.WithStandards(capacity.Volume{}, map[string]int{s.Name: got.Systems}, mix, costs)

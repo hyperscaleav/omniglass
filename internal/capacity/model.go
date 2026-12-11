@@ -301,6 +301,16 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 
 	evalWall, evalOK := wall(evalRows, QueueEvaluation)
 	cores[QueueEvaluation] = evaluations * cpu(evalRows, QueueEvaluation)
+	// The evaluator's CPU is priced by the samples and the transitions once
+	// the bench has fitted them and the rates say the kinds (#3454): an
+	// evaluation that changes nothing costs almost no CPU, so one price for
+	// every evaluation overstates a fleet whose marks seldom change.
+	evalFixedCores, evalByRow := ownEvals*cpu(evalRows, QueueEvaluation), true
+	if known {
+		if c, fixed, ok := costs.EvaluatorCPU.Cores(rates, costs.Pipeline.TransitionShare, samples, systems, cpu(ingest, QueueIngest), scaleFor(QueueEvaluation)); ok {
+			cores[QueueEvaluation], evalFixedCores, evalByRow = c, fixed, false
+		}
+	}
 
 	calc := rows(costs.UnitCosts, exact("calc_tick"))
 	calcWall, calcOK := wall(calc, QueueCalcTick)
@@ -400,8 +410,19 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	// The bench's steps say how the CPU per item moves with the fleet
 	// against the unit costs.
 	cpuFactor := FleetFactorAt(costs.Queues[QueueServerCPU].Factors, systems)
+	// The evaluator's CPU priced by the samples and the transitions is
+	// itself the least-squares fit of those steps, so the steps' factor, its
+	// residual at the corporate fleet, is not laid on it again.
+	evalFactor := cpuFactor
+	if !evalByRow {
+		evalFactor = 1
+	}
 	for _, qq := range []Queue{QueueIngest, QueueEvaluation, QueueCalcTick} {
-		cores[qq] *= cpuFactor
+		if qq == QueueEvaluation {
+			cores[qq] *= evalFactor
+		} else {
+			cores[qq] *= cpuFactor
+		}
 	}
 	serverOK := true
 	for _, qq := range []Queue{QueueIngest, QueueEvaluation, QueueCalcTick} {
@@ -413,7 +434,7 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	// The server's CPU is a resource: the cores the load's measured CPU
 	// takes against the cores the server has; 100 percent is every core
 	// busy. Its items are cores' worth of work a second.
-	fixedCores := ownEvals * cpu(evalRows, QueueEvaluation) * cpuFactor
+	fixedCores := evalFixedCores * evalFactor
 	add(QueueServerCPU, serverOK && dep.CoresByRole[RoleServer] > 0, f.ServerCPUCores, fixedCores, 1, dep.CoresByRole[RoleServer], 0, BasisResource)
 
 	for i := range f.Queues {

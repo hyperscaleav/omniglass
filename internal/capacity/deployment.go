@@ -125,6 +125,9 @@ type SizingCosts struct {
 	// Pipeline is the evaluation pipeline's costs by phase and rule kind,
 	// what its formula reads (see PipelineFormula).
 	Pipeline PipelineCosts
+	// EvaluatorCPU is the evaluator's CPU by sample and by rule kind, what
+	// prices the server's CPU for the evaluator once it is measured.
+	EvaluatorCPU EvaluatorCPUCosts
 }
 
 // PollsAtCadence returns the polls per second of a task run on `instances`

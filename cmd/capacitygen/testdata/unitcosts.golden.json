@@ -1292,6 +1292,67 @@
             }
           }
         ]
+      },
+      "evaluator_cpu": {
+        "per_sample_ms": {
+          "value": 0,
+          "state": "missing",
+          "note": "needs the evaluation bench to report each capacity step's evaluator_millicores, samples_per_s, wall_seconds and pipeline_phases (internal/evalbench) on the production candidate's one-replica steps that kept up, over fleets whose mix of evaluations and transitions differs"
+        },
+        "kinds": [
+          {
+            "kind": "component_event",
+            "evaluation_ms": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's evaluator_millicores, samples_per_s, wall_seconds and pipeline_phases (internal/evalbench) on the production candidate's one-replica steps that kept up, over fleets whose mix of evaluations and transitions differs"
+            },
+            "transition_ms": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's evaluator_millicores, samples_per_s, wall_seconds and pipeline_phases (internal/evalbench) on the production candidate's one-replica steps that kept up, over fleets whose mix of evaluations and transitions differs"
+            }
+          },
+          {
+            "kind": "system_event",
+            "evaluation_ms": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's evaluator_millicores, samples_per_s, wall_seconds and pipeline_phases (internal/evalbench) on the production candidate's one-replica steps that kept up, over fleets whose mix of evaluations and transitions differs"
+            },
+            "transition_ms": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's evaluator_millicores, samples_per_s, wall_seconds and pipeline_phases (internal/evalbench) on the production candidate's one-replica steps that kept up, over fleets whose mix of evaluations and transitions differs"
+            }
+          },
+          {
+            "kind": "component_calc",
+            "evaluation_ms": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's evaluator_millicores, samples_per_s, wall_seconds and pipeline_phases (internal/evalbench) on the production candidate's one-replica steps that kept up, over fleets whose mix of evaluations and transitions differs"
+            },
+            "transition_ms": {
+              "value": 0,
+              "state": "not_applicable",
+              "note": "a calc rule opens and clears no mark"
+            }
+          },
+          {
+            "kind": "system_calc",
+            "evaluation_ms": {
+              "value": 0,
+              "state": "missing",
+              "note": "needs the evaluation bench to report each capacity step's evaluator_millicores, samples_per_s, wall_seconds and pipeline_phases (internal/evalbench) on the production candidate's one-replica steps that kept up, over fleets whose mix of evaluations and transitions differs"
+            },
+            "transition_ms": {
+              "value": 0,
+              "state": "not_applicable",
+              "note": "a calc rule opens and clears no mark"
+            }
+          }
+        ]
       }
     },
     {

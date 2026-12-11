@@ -1381,28 +1381,28 @@
               "utilization": 0.0281,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 0.9366
+              "cost_factor": 0.937
             },
             {
               "systems": 18000,
               "utilization": 0.0523,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 1.1623
+              "cost_factor": 1.1628
             },
             {
               "systems": 24000,
               "utilization": 0.0588,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 0.9815
+              "cost_factor": 0.9819
             },
             {
               "systems": 36000,
               "utilization": 0.0933,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 1.0378
+              "cost_factor": 1.0382
             }
           ],
           "target": {
@@ -1581,6 +1581,78 @@
               "note": "a calc rule opens and clears no mark"
             },
             "transition_share": {
+              "value": 0,
+              "state": "not_applicable",
+              "note": "a calc rule opens and clears no mark"
+            }
+          }
+        ]
+      },
+      "evaluator_cpu": {
+        "per_sample_ms": {
+          "value": 0.06743456470306586,
+          "state": "calibrated",
+          "source": "docs/src/generated/eval-bench.json",
+          "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-10 production medium-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room"
+        },
+        "kinds": [
+          {
+            "kind": "component_event",
+            "evaluation_ms": {
+              "value": 0,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-10 production medium-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room",
+              "note": "held at zero: the least-squares fit put it below, inside the steps' noise, so the other figures carry the CPU"
+            },
+            "transition_ms": {
+              "value": 4.460018476989507,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-10 production medium-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room"
+            }
+          },
+          {
+            "kind": "system_event",
+            "evaluation_ms": {
+              "value": 0,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-10 production medium-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room",
+              "note": "held at zero: the least-squares fit put it below, inside the steps' noise, so the other figures carry the CPU"
+            },
+            "transition_ms": {
+              "value": 2.2226898239668786,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-10 production medium-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room"
+            }
+          },
+          {
+            "kind": "component_calc",
+            "evaluation_ms": {
+              "value": 0,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-10 production medium-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room",
+              "note": "held at zero: the least-squares fit put it below, inside the steps' noise, so the other figures carry the CPU"
+            },
+            "transition_ms": {
+              "value": 0,
+              "state": "not_applicable",
+              "note": "a calc rule opens and clears no mark"
+            }
+          },
+          {
+            "kind": "system_calc",
+            "evaluation_ms": {
+              "value": 0,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-10 production medium-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room",
+              "note": "held at zero: the least-squares fit put it below, inside the steps' noise, so the other figures carry the CPU"
+            },
+            "transition_ms": {
               "value": 0,
               "state": "not_applicable",
               "note": "a calc rule opens and clears no mark"

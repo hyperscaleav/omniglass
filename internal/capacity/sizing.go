@@ -47,7 +47,7 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 	landingOK := false
 	samples := 0.0
 	var byKind, transitions KindRates
-	transitionsOf, pipelineRead := map[string]bool{}, false
+	transitionsOf, pipelineRead, cpuRead := map[string]bool{}, false, false
 	queues := map[Queue]QueueCapacity{}
 	var out0 SizingCosts
 	lineDB, lineOK := 0.0, false
@@ -94,6 +94,9 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 		}
 		if c.Pipeline != nil && !pipelineRead {
 			out0.Pipeline, pipelineRead = c.Pipeline.PipelineCosts(), true
+		}
+		if c.EvaluatorCPU != nil && !cpuRead {
+			out0.EvaluatorCPU, cpuRead = c.EvaluatorCPU.EvaluatorCPUCosts(), true
 		}
 		if c.Host.SpeedLoopNanos > 0 && out0.SpeedLoopNanos == 0 {
 			out0.SpeedLoopNanos = c.Host.SpeedLoopNanos
@@ -156,7 +159,7 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 		db = DatabaseCosts{LandingDBMs: landingDB, EvaluationDBMs: evalDB / float64(evalRows), State: Calibrated,
 			EventLineDBMs: lineDB, EventLineMeasured: lineOK}
 	}
-	out := SizingCosts{UnitCosts: u, Database: db, Pipeline: out0.Pipeline}
+	out := SizingCosts{UnitCosts: u, Database: db, Pipeline: out0.Pipeline, EvaluatorCPU: out0.EvaluatorCPU}
 	// The rate by kind only where the kinds add up to it, so no evaluation
 	// is left out of the split; the transitions with it.
 	if rates.Known() && byKindKnown(byKind, rates.PerSystem) {

@@ -491,6 +491,7 @@ func addEval(cs *classes, src NamedBytes) error {
 	cc.Rates = append(cc.Rates, rates...)
 	cc.Rates = append(cc.Rates, kindRateRows(rates[0].PerSystemPerSecond, sums, outcomes, src.Path, run)...)
 	cc.Pipeline = pipelineRow(src, sums, outcomes, run)
+	cc.EvaluatorCPU = evaluatorCPURow(src)
 	cc.Operations = append(cc.Operations, sweepRow(eb, src.Path))
 
 	// The held entities' heap per entry, from the latest run that measured
