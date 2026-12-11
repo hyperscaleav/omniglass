@@ -256,7 +256,7 @@ Set a location's outpost
 omniglass location outpost-binding set <name> [flags]
 ```
 
-Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper place or a component binds another. One binding per location: this creates it or changes it. A null outpost makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.
+Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. A null outpost makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.
 
 Arguments:
   <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.

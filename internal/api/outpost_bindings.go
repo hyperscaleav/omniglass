@@ -11,7 +11,7 @@ import (
 )
 
 // The placement surface (#3514): which outpost collects the endpoints under an
-// owner, set once on the platform, a place or a component and used by every
+// owner, set once on the platform, a location or a component and used by every
 // endpoint below unless its own pin says otherwise. A binding is one per owner,
 // so each owner has one route that sets it (PUT) and one that removes it
 // (DELETE). Writing one takes the owner's own update permission, scoped to that
@@ -156,7 +156,7 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Method:      http.MethodPut,
 		Path:        "/locations/{name}/outpost-binding",
 		Summary:     "Set a location's outpost",
-		Description: "Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper place or a component binds another. One binding per location: this creates it or changes it. A null outpost makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.",
+		Description: "Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. A null outpost makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.",
 	}, "location", "update"), func(ctx context.Context, in *setLocationBindingInput) (*outpostBindingOutput, error) {
 		b, err := gw.SetOutpostBinding(ctx, actorID(ctx), "location", in.Name, in.Body.Outpost,
 			a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "update"), false)
@@ -186,7 +186,7 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Method:      http.MethodPut,
 		Path:        "/components/{name}/outpost-binding",
 		Summary:     "Set a component's outpost",
-		Description: "Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any place or platform binding. One binding per component: this creates it or changes it. A null outpost makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.",
+		Description: "Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. A null outpost makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.",
 	}, "component", "update"), func(ctx context.Context, in *setComponentBindingInput) (*outpostBindingOutput, error) {
 		b, err := gw.SetOutpostBinding(ctx, actorID(ctx), "component", in.Name, in.Body.Outpost,
 			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update"), false)
@@ -216,7 +216,7 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Method:      http.MethodPut,
 		Path:        "/platform/outpost-binding",
 		Summary:     "Set the platform's outpost",
-		Description: "Sets the outpost that collects every unpinned endpoint no place or component binds: the floor of placement. One binding for the platform: this creates it or changes it. A null outpost makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.",
+		Description: "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. A null outpost makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.",
 	}, "platform", "update"), func(ctx context.Context, in *setPlatformBindingInput) (*outpostBindingOutput, error) {
 		b, err := gw.SetOutpostBinding(ctx, actorID(ctx), "platform", "", in.Body.Outpost, scope.Set{}, scope.Set{}, a.canPlatform(ctx, "update"))
 		if err != nil {
@@ -231,7 +231,7 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Path:          "/platform/outpost-binding",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Remove the platform's outpost",
-		Description:   "Removes the platform's placement binding, so endpoints no place or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update.",
+		Description:   "Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update.",
 	}), "platform", "update"), func(ctx context.Context, _ *struct{}) (*struct{}, error) {
 		if err := gw.DeleteOutpostBinding(ctx, actorID(ctx), "platform", "", scope.Set{}, scope.Set{}, a.canPlatform(ctx, "update")); err != nil {
 			return nil, mapOutpostBindingErr(err)

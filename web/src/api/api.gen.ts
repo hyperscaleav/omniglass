@@ -5337,7 +5337,7 @@ export type EndpointBody = {
   params?: unknown;
   /** True when the endpoint is held by the server on purpose (set server on create or update). It stays the server's however placement later resolves; false for an endpoint that is merely unplaced */
   pinned_to_server: boolean;
-  /** Who collects the endpoint, and where that came from: its own pin, else the deepest binding up its component tree, else the deepest up its location tree, else the platform binding, else the server by default. Absent for a webhook, which the server receives and never places */
+  /** Who collects the endpoint, and where that came from: its own pin, else the deepest binding up its component tree, else the deepest up its location tree, else the platform binding, else the server by default. Absent for a webhook, which the server receives and no outpost collects */
   placement?: PlacementBody;
   /** The transport name (the wire this endpoint speaks over), from the built-in transports */
   transport: string;
@@ -18205,7 +18205,7 @@ export const getSetComponentOutpostBindingUrl = (name: string,) => {
 }
 
 /**
- * Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any place or platform binding. One binding per component: this creates it or changes it. A null outpost makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.
+ * Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. A null outpost makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.
  * @summary Set a component's outpost
  */
 export const setComponentOutpostBinding = async (name: string,
@@ -22105,7 +22105,7 @@ export const getSetLocationOutpostBindingUrl = (name: string,) => {
 }
 
 /**
- * Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper place or a component binds another. One binding per location: this creates it or changes it. A null outpost makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.
+ * Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. A null outpost makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.
  * @summary Set a location's outpost
  */
 export const setLocationOutpostBinding = async (name: string,
@@ -24688,7 +24688,7 @@ export const getDeletePlatformOutpostBindingUrl = () => {
 }
 
 /**
- * Removes the platform's placement binding, so endpoints no place or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. Hard delete: the row is removed.
+ * Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. Hard delete: the row is removed.
  * @summary Remove the platform's outpost
  */
 export const deletePlatformOutpostBinding = async ( options?: Parameters<typeof ogFetch>[1]): Promise<deletePlatformOutpostBindingResponse> => {
@@ -24732,7 +24732,7 @@ export const getSetPlatformOutpostBindingUrl = () => {
 }
 
 /**
- * Sets the outpost that collects every unpinned endpoint no place or component binds: the floor of placement. One binding for the platform: this creates it or changes it. A null outpost makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.
+ * Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. A null outpost makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.
  * @summary Set the platform's outpost
  */
 export const setPlatformOutpostBinding = async (setOutpostBindingBody: NonReadonly<SetOutpostBindingBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setPlatformOutpostBindingResponse> => {

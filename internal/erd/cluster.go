@@ -59,7 +59,7 @@ var Subsystems = []Cluster{
 		"reserved_key",
 	}},
 	{Name: "collection", Tables: []string{
-		"outpost", "task", "outpost_log",
+		"outpost", "outpost_binding", "task", "outpost_log",
 		// platform_server maps a server's identity to the platform component
 		// its own measures land on (#1627), as an outpost's row does an outpost's.
 		"platform_server",
