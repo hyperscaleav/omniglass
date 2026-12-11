@@ -99,7 +99,9 @@ owner, band and depth), and the ordered bindings it shadowed. Each of
 returns that list, every entry marked `winner` or shadowed, and the console draws it as the
 ResolutionPanel on the component's detail. `GET /components/{name}/effective-placement` does the same
 for the outpost that collects the component's endpoints. A secret's entries are masked like every other secret
-read. To use it, see [variables](/admin-guide/values/variables/) and [secrets](/admin-guide/values/secrets/).
+read. Where the console shows a cascaded value on its own (the outpost that collects an endpoint, for
+example), it shows only the value. Hover it, or focus it with the keyboard, to see where it was set,
+and follow the link to the owner it names. The panel above is the place to see the whole chain. To use it, see [variables](/admin-guide/values/variables/) and [secrets](/admin-guide/values/secrets/).
 
 ## A worked example
 

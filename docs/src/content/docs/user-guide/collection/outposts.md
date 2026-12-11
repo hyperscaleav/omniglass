@@ -98,8 +98,8 @@ endpoint itself beats them all ([how the order works](/concepts/collection/outpo
 In the console, open a location. **Collected by**, at the top of its **Overview**, is one line that
 names who collects what is under the location: an outpost, or "The server" when nothing is set. Hover
 it, or focus it with the keyboard, to see where that was set, for example "Set at Campus A", "Set at
-this location" or "The default". The location is named by its name, not its address. To change it, open the location's **Configure** tab and
-choose **Edit**. With `location:update`:
+this location" or "The default". The owner is named by its name, not its address, and the name is a link to it. To change it, open
+the location's **Configure** tab and choose **Edit**. With `location:update`:
 
 1. In **Collected by**, pick an outpost, or **The server**, in the list.
 2. Choose **Set outpost**. Every endpoint below the location that has no pin of its own moves to it.
