@@ -176,11 +176,12 @@ func TestFanOutTalliesUnboundAndUnidentified(t *testing.T) {
 // the batch it is asked to land.
 type outcomeStore struct {
 	fakeStore
-	owners  map[string]storage.TaskOwner
-	landed  *storage.IngestBatch
-	landErr error                 // what LandBatch returns, nil to land
-	termed  []storage.TermedBatch // every Term receipt recorded
-	termErr error                 // what RecordTermedBatch returns
+	owners    map[string]storage.TaskOwner
+	elsewhere map[string]bool // tasks that exist but sit on another outpost
+	landed    *storage.IngestBatch
+	landErr   error                 // what LandBatch returns, nil to land
+	termed    []storage.TermedBatch // every Term receipt recorded
+	termErr   error                 // what RecordTermedBatch returns
 }
 
 func (s *outcomeStore) ResolveTaskOwners(_ context.Context, _ string, ids []string) (map[string]storage.TaskOwner, error) {
@@ -188,6 +189,18 @@ func (s *outcomeStore) ResolveTaskOwners(_ context.Context, _ string, ids []stri
 	for _, id := range ids {
 		if o, ok := s.owners[id]; ok {
 			out[id] = o
+		}
+	}
+	return out, nil
+}
+
+// GoneTasks says a task is gone when it is neither resolved nor listed as
+// existing elsewhere.
+func (s *outcomeStore) GoneTasks(_ context.Context, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, id := range ids {
+		if _, held := s.owners[id]; !held && !s.elsewhere[id] {
+			out[id] = true
 		}
 	}
 	return out, nil
@@ -230,30 +243,51 @@ func TestLandOutpostTalliesEachPath(t *testing.T) {
 	ctx := context.Background()
 	owner := storage.TaskOwner{ComponentID: "disp-1", EndpointID: "ep-1", EndpointName: "disp-1-tcp", Transport: "tcp"}
 
-	t.Run("orphaned group", func(t *testing.T) {
-		store := &outcomeStore{owners: map[string]storage.TaskOwner{"t-own": owner}}
-		s := &Server{store: store, orphans: newOrphanTally(time.Minute)}
-		ev := &ogv1.TelemetryBatch{Groups: []*ogv1.TaskGroup{
-			{TaskId: "t-own", Metrics: []*ogv1.MetricSample{{Name: "participant-count", Value: 1}}},
-			{TaskId: "t-gone",
-				Metrics:    []*ogv1.MetricSample{{Name: "participant-count", Value: 1}, {Name: "participant-count", Value: 2}},
-				Properties: []*ogv1.PropertySample{{Name: "call-state", ValueJson: `"idle"`}},
-				Events:     []*ogv1.EventSample{{Name: "call-started", Message: "m"}},
-				TaskLogs:   []*ogv1.LogLine{{Message: "a"}, {Message: "b"}, {Message: "c"}}},
-		}}
-		if err := s.landOutpost(ctx, "b1", "outpost-a", ev); err != nil {
-			t.Fatal(err)
-		}
-		got := store.landed.Tally
-		for k, n := range map[delivery.Kind]uint64{delivery.Metric: 2, delivery.Property: 1, delivery.Event: 1, delivery.Log: 3} {
-			if got.Count(k, delivery.Orphaned) != n || got.Items(k) != n {
-				t.Errorf("%s: tally = %s, want %d orphaned and nothing else", k, mustJSON(t, got), n)
+	group := func(task string) *ogv1.TaskGroup {
+		return &ogv1.TaskGroup{TaskId: task,
+			Metrics:    []*ogv1.MetricSample{{Name: "participant-count", Value: 1}, {Name: "participant-count", Value: 2}},
+			Properties: []*ogv1.PropertySample{{Name: "call-state", ValueJson: `"idle"`}},
+			Events:     []*ogv1.EventSample{{Name: "call-started", Message: "m"}},
+			TaskLogs:   []*ogv1.LogLine{{Message: "a"}, {Message: "b"}, {Message: "c"}}}
+	}
+	// A group's items all take one outcome: the group's task is on another
+	// outpost (orphaned, loss) or no longer exists (task-gone, accounted for).
+	for _, tc := range []struct {
+		name, task string
+		want       delivery.Outcome
+	}{
+		{"orphaned group", "t-elsewhere", delivery.Orphaned},
+		{"task gone group", "t-gone", delivery.TaskGone},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &outcomeStore{
+				owners:    map[string]storage.TaskOwner{"t-own": owner},
+				elsewhere: map[string]bool{"t-elsewhere": true},
 			}
-		}
-		if store.landed.Outpost != "outpost-a" {
-			t.Errorf("batch outpost = %q, want outpost-a", store.landed.Outpost)
-		}
-	})
+			s := &Server{store: store, orphans: newOrphanTally(time.Minute)}
+			ev := &ogv1.TelemetryBatch{Groups: []*ogv1.TaskGroup{
+				{TaskId: "t-own", Metrics: []*ogv1.MetricSample{{Name: "participant-count", Value: 1}}},
+				group(tc.task),
+			}}
+			if err := s.landOutpost(ctx, "b1", "outpost-a", ev); err != nil {
+				t.Fatal(err)
+			}
+			got := store.landed.Tally
+			for k, n := range map[delivery.Kind]uint64{delivery.Metric: 2, delivery.Property: 1, delivery.Event: 1, delivery.Log: 3} {
+				if got.Count(k, tc.want) != n || got.Items(k) != n {
+					t.Errorf("%s: tally = %s, want %d %s and nothing else", k, mustJSON(t, got), n, tc.want)
+				}
+			}
+			if store.landed.Outpost != "outpost-a" {
+				t.Errorf("batch outpost = %q, want outpost-a", store.landed.Outpost)
+			}
+			// The fence's warning and count do not change: a task-gone batch is
+			// still tallied as an outpost's orphaned batch.
+			if n := s.orphans.size(); n != 1 {
+				t.Errorf("orphan tally holds %d outposts, want 1", n)
+			}
+		})
+	}
 
 	t.Run("outpost-self names an identity", func(t *testing.T) {
 		store := &outcomeStore{}

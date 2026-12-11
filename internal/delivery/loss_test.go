@@ -48,7 +48,7 @@ func TestEveryOutcomeIsClassedExactlyOnce(t *testing.T) {
 		delivery.Stored, delivery.Coalesced, delivery.Deduplicated,
 		delivery.RefusedUnregistered, delivery.RefusedWriter, delivery.RefusedInstance,
 		delivery.RefusedInvalid, delivery.RefusedEmpty, delivery.RefusedWrite,
-		delivery.Orphaned, delivery.Unbound, delivery.Unidentified, delivery.Missing,
+		delivery.Orphaned, delivery.Unbound, delivery.TaskGone, delivery.Unidentified, delivery.Missing,
 		delivery.Shipped, delivery.SpoolOverflow, delivery.SpoolExpired, delivery.BusRefused,
 		delivery.SelfLogOverflow, delivery.EncodeFailed,
 		delivery.RefusedOwner, delivery.RefusedTask, delivery.RefusedBatch, delivery.RefusedMetadata,
@@ -58,7 +58,7 @@ func TestEveryOutcomeIsClassedExactlyOnce(t *testing.T) {
 			t.Errorf("outcome %q missing from Outcomes", o)
 		}
 	}
-	if !delivery.Stored.Out() || !delivery.Coalesced.Out() || !delivery.Unbound.Out() || !delivery.Deduplicated.Deduplicated() || !delivery.Missing.Lost() {
+	if !delivery.Stored.Out() || !delivery.Coalesced.Out() || !delivery.Unbound.Out() || !delivery.TaskGone.Out() || delivery.TaskGone.Lost() || !delivery.Deduplicated.Deduplicated() || !delivery.Missing.Lost() {
 		t.Fatal("stored, coalesced and unbound are out, deduplicated is beside the ratio, missing is loss")
 	}
 	for _, o := range []delivery.Outcome{

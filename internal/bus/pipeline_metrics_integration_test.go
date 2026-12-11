@@ -97,9 +97,9 @@ func (r pipelineRig) enrollOutpost(t *testing.T, srv *bus.Server) *nats.Conn {
 
 // TestTelemetryBatchLandsPipelineMetricsOverNATS: a batch an outpost publishes
 // lands, and the window it landed in reports its lag, its samples and the
-// consumer's backlog on the server's platform component. A group the fence
-// drops landed nothing, so it counts toward neither, and reads as the
-// server's delivery loss.
+// consumer's backlog on the server's platform component. A group for a task
+// that no longer exists landed nothing, so it counts toward neither, and
+// reads as task-gone: accounted for, not the server's delivery loss (#3539).
 func TestTelemetryBatchLandsPipelineMetricsOverNATS(t *testing.T) {
 	r := newPipelineRig(t)
 	srv := r.start(t, r.gw)
@@ -113,7 +113,7 @@ func TestTelemetryBatchLandsPipelineMetricsOverNATS(t *testing.T) {
 	}
 
 	sampled := time.Now().UTC().Add(-3 * time.Second)
-	// t-ghost is no task of outpost-a's: the fence drops its group, so its
+	// t-ghost is no task at all (deleted): the fence drops its group, so its
 	// sample, an hour late, is no landing and moves no figure.
 	publishEvent(t, nc, "outpost-a", &ogv1.TelemetryBatch{OutpostId: "outpost-a", Groups: []*ogv1.TaskGroup{
 		{TaskId: "t-a", Ts: timestamppb.New(sampled), Metrics: []*ogv1.MetricSample{{Name: "tcp-connect-time", Value: 11}, {Name: "tcp-open", Value: 1}}},
@@ -136,16 +136,17 @@ func TestTelemetryBatchLandsPipelineMetricsOverNATS(t *testing.T) {
 	}
 	r.latest(t, writerclass.IngestLaneBusy, "")
 
-	// The server's hop (#1659): the tick's 3 metrics came in and 1 went out.
-	// The fence kept t-ghost's, and tcp-open is a property the metric lane
-	// refuses, so the landed group stored only tcp-connect-time. The kinds
+	// The server's hop (#1659): the tick's 3 metrics came in and 2 went out.
+	// t-ghost's is task-gone, which is out, and tcp-open is a property the
+	// metric lane refuses, so the landed group stored only tcp-connect-time
+	// and the one refusal is the loss (#3539). The kinds
 	// the tick did not carry read a quiet window's zeros, not nothing.
 	got := [3]float64{
 		r.latest(t, writerclass.DeliveryInCount, string(delivery.Metric)),
 		r.latest(t, writerclass.DeliveryOutCount, string(delivery.Metric)),
 		r.latest(t, writerclass.DeliveryLossRatio, string(delivery.Metric)),
 	}
-	if want := [3]float64{3, 1, 2.0 / 3}; got != want {
+	if want := [3]float64{3, 2, 1.0 / 3}; got != want {
 		t.Fatalf("metric delivery in/out/loss = %v, want %v", got, want)
 	}
 	for _, k := range []delivery.Kind{delivery.Property, delivery.Event, delivery.Log} {
@@ -475,5 +476,43 @@ func TestEvaluationLagReportsAsPlatformMetrics(t *testing.T) {
 	}
 	if got := r.latest(t, writerclass.EvalPassCount, ""); got != 1 {
 		t.Errorf("eval-pass-count = %v, want the 1 pass", got)
+	}
+}
+
+// TestTelemetryBatchForAnotherOutpostsTaskReadsAsLoss: a group for a task that
+// exists but is placed on another outpost is orphaned, and orphaned stays the
+// server's delivery loss, unlike a task that is gone (#3539).
+func TestTelemetryBatchForAnotherOutpostsTaskReadsAsLoss(t *testing.T) {
+	r := newPipelineRig(t)
+	srv := r.start(t, r.gw)
+	nc := r.enrollOutpost(t, srv)
+	all := scope.Set{All: true}
+	if _, err := r.gw.CreateOutpost(r.ctx, "", storage.OutpostSpec{Name: "outpost-b"}, all, all); err != nil {
+		t.Fatalf("create outpost-b: %v", err)
+	}
+	if _, err := r.conn.Exec(r.ctx, `insert into endpoint (name, transport, component, outpost_id, params) values
+		('bar-1-tcp', 'tcp', (select id from component where name = 'bar-1'), (select user_id from outpost where name = 'outpost-a'), '{"target":"127.0.0.1:1"}'::jsonb),
+		('bar-2-tcp', 'tcp', (select id from component where name = 'bar-1'), (select user_id from outpost where name = 'outpost-b'), '{"target":"127.0.0.1:2"}'::jsonb)`); err != nil {
+		t.Fatalf("insert endpoints: %v", err)
+	}
+	if _, err := r.conn.Exec(r.ctx, `insert into task (id, mode, endpoint_id, enabled) values
+		('t-a', 'poll', (select id from endpoint where name = 'bar-1-tcp'), true),
+		('t-b', 'poll', (select id from endpoint where name = 'bar-2-tcp'), true)`); err != nil {
+		t.Fatalf("insert tasks: %v", err)
+	}
+	sampled := time.Now().UTC().Add(-3 * time.Second)
+	publishEvent(t, nc, "outpost-a", &ogv1.TelemetryBatch{OutpostId: "outpost-a", Groups: []*ogv1.TaskGroup{
+		{TaskId: "t-a", Ts: timestamppb.New(sampled), Metrics: []*ogv1.MetricSample{{Name: "tcp-connect-time", Value: 11}}},
+		{TaskId: "t-b", Ts: timestamppb.New(sampled), Metrics: []*ogv1.MetricSample{{Name: "tcp-connect-time", Value: 12}}},
+	}})
+	waitMetric(t, r.ctx, r.gw, "bar-1", "tcp-connect-time", func(d *storage.MetricSample) bool { return d != nil && d.Value == 11 })
+	r.report(t, srv)
+	got := [3]float64{
+		r.latest(t, writerclass.DeliveryInCount, string(delivery.Metric)),
+		r.latest(t, writerclass.DeliveryOutCount, string(delivery.Metric)),
+		r.latest(t, writerclass.DeliveryLossRatio, string(delivery.Metric)),
+	}
+	if want := [3]float64{2, 1, 0.5}; got != want {
+		t.Fatalf("metric delivery in/out/loss = %v, want %v: the other outpost's task is loss", got, want)
 	}
 }

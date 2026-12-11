@@ -78,6 +78,9 @@ func (f fakeStore) CommandQueueHealth(context.Context, time.Time) (storage.Comma
 func (f fakeStore) ResolveTaskOwners(context.Context, string, []string) (map[string]storage.TaskOwner, error) {
 	return map[string]storage.TaskOwner{}, nil
 }
+func (f fakeStore) GoneTasks(context.Context, []string) (map[string]bool, error) {
+	return map[string]bool{}, nil
+}
 func (f fakeStore) ResolveIdentityBindings(context.Context, map[string][]storage.IdentityKey) (map[string]*storage.IdentityResolution, error) {
 	return nil, nil
 }

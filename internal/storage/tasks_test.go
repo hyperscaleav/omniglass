@@ -161,4 +161,17 @@ func TestResolveTaskOwners(t *testing.T) {
 	if none, err := gw.ResolveTaskOwners(ctx, "outpost-a", nil); err != nil || len(none) != 0 {
 		t.Fatalf("no tasks: got %+v, %v; want an empty map", none, err)
 	}
+
+	// GoneTasks tells a task whose row is gone from one the outpost is merely
+	// refused (another outpost's, a shared endpoint's): only the first is gone.
+	gone, err := gw.GoneTasks(ctx, asked)
+	if err != nil {
+		t.Fatalf("gone tasks: %v", err)
+	}
+	if len(gone) != 1 || !gone["nope"] {
+		t.Fatalf("gone = %+v, want only nope: t-other and t-shared exist", gone)
+	}
+	if none, err := gw.GoneTasks(ctx, nil); err != nil || len(none) != 0 {
+		t.Fatalf("no tasks: got %+v, %v; want an empty map", none, err)
+	}
 }

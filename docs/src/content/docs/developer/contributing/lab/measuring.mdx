@@ -334,13 +334,13 @@ carried one (the sample's push lane has pushed no log line).
 - **dedup** is the items a redelivery carried again, which the receipt absorbed. It sits beside the
   ratio, never in it, so a retry storm never moves the loss off 0.
 - **cause** is the largest outcome behind a loss: a `refused-<why>` (a key not registered, a writer or
-  instance refused, a value invalid or empty, a group the gateway refused), `orphaned`,
+  instance refused, a value invalid or empty, a group the gateway refused), `orphaned` (its task is on another outpost),
   `unidentified`, a cause the server Termed a whole batch for, or `missing`. A Termed batch reads
   `refused-owner` (it asserted an owner on the outpost lane), `refused-task` (task rows outside its
   groups), `refused-batch` (the gateway refused it whole), `refused-metadata` (its delivery metadata
   was unreadable) or `abandoned` (its fifth delivery failed); a later copy of it that lands replaces
   that reading with its own. An `unbound` identity is not loss: the operator has not assigned it,
-  and the inbox already shows it, so a room id nobody bound (one a demo adds through the simulated meeting platform's own route) reads 0. A refusal is loss on purpose: the sims emit
+  and the inbox already shows it, so a room id nobody bound (one a demo adds through the simulated meeting platform's own route) reads 0. A `task-gone` batch is not loss either: its task was deleted while it was on the way, so the operator removed what it measured. A refusal is loss on purpose: the sims emit
   only valid keys, so any refusal in a lab is a bug worth chasing. The JSON (`delivery`) carries every
   outcome's count on every row, with the same keys for every kind.
 - **missing** is a batch that was shipped and never landed and left no receipt: a hole in a boot's
