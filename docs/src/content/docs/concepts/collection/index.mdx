@@ -38,8 +38,11 @@ An endpoint is made one of two ways:
 - **attached**: a driver reference and its inputs, which derives the transport, the params and every
   collection task from the driver's spec ([below](#drivers-the-declarative-menu)).
 
-Placement is not declared on the endpoint: it names the outpost that runs it, and an outpost purge
-cascades its endpoints and their tasks. A component that still owns endpoints cannot be deleted; the
+Who collects an endpoint is worked out from the outpost settings above it: the platform, then its
+location and the locations above it, then its component. The endpoint's own pin beats all of them
+([where an endpoint is collected](/concepts/collection/outposts/#where-an-endpoint-is-collected)).
+Purging an outpost removes the endpoints pinned to it and their tasks; an endpoint that only inherited
+that outpost falls back to the next setting above it. A component that still owns endpoints cannot be deleted; the
 refusal (409) names how many, rather than stranding them.
 An endpoint marked **`out_of_band`** (a BMC, a management port) answers through a reboot of its own
 device, so a reboot command leaves its gate open
