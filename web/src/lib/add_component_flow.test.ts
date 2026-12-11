@@ -17,6 +17,7 @@ import {
   slotsFor,
   splitInputs,
   stepReady,
+  collectorOf,
   undoCreated,
   type FlowDraft,
   type FlowIO,
@@ -167,10 +168,11 @@ describe("stepReady", () => {
     expect(stepReady("where", d({}), undefined)).toBe(true);
     expect(stepReady("where", d({ slot: "display" }), undefined)).toBe(false);
   });
-  it("needs a driver, an outpost and every required parameter on the endpoint step", () => {
+  it("needs a driver and every required parameter on the endpoint step, and no pin (#3514)", () => {
     expect(stepReady("endpoint", d({ driver: "edge-snmp", outpost: "edge-hq" }), edge)).toBe(false);
     expect(stepReady("endpoint", d({ driver: "edge-snmp", outpost: "edge-hq", inputs: { host: "10.0.0.5" } }), edge)).toBe(true);
-    expect(stepReady("endpoint", d({ driver: "edge-snmp", inputs: { host: "10.0.0.5" } }), edge)).toBe(false);
+    expect(stepReady("endpoint", d({ driver: "edge-snmp", inputs: { host: "10.0.0.5" } }), edge)).toBe(true);
+    expect(stepReady("endpoint", d({ outpost: "edge-hq", inputs: { host: "10.0.0.5" } }), edge)).toBe(false);
   });
   it("needs every required credential on the credentials step", () => {
     expect(stepReady("credentials", d({ inputs: { host: "h" } }), edge)).toBe(false);
@@ -357,8 +359,24 @@ describe("simOutpostFor", () => {
     expect(simOutpostFor(sim, outposts, locations, uuidFor("room"))).toBe("edge-hq");
     expect(simOutpostFor(sim, outposts, locations, uuidFor("branch-room"))).toBe("edge-branch-01");
   });
+  it("prefers the outpost the device will be collected by when it is connected (#3514)", () => {
+    expect(simOutpostFor(sim, outposts, locations, uuidFor("room"), "edge-branch-01")).toBe("edge-branch-01");
+    expect(simOutpostFor(sim, outposts, locations, uuidFor("room"), "not-connected")).toBe("edge-hq");
+    expect(simOutpostFor(sim, outposts, locations, uuidFor("room"), "")).toBe("edge-hq");
+  });
   it("falls back to a connected outpost when no outpost sits above the place", () => {
     expect(simOutpostFor(sim, outposts, locations, "")).toBe("edge-branch-01");
     expect(simOutpostFor([{ outpost: "edge-hq", connected: false }, { outpost: "edge-branch-01", connected: true }], outposts, locations, uuidFor("room"))).toBe("edge-branch-01");
+  });
+});
+
+// #3514: with no pin the endpoint takes what its location gives, so the
+// collector is the pin when there is one, else the inherited outpost.
+describe("collectorOf", () => {
+  it("is the pinned outpost, the server for the server pin, else what is inherited", () => {
+    expect(collectorOf("edge-hq", { outpost: "other", source: "platform" })).toBe("edge-hq");
+    expect(collectorOf(SERVER_PIN, { outpost: "other", source: "platform" })).toBe("");
+    expect(collectorOf("", { outpost: "other", source: "platform" })).toBe("other");
+    expect(collectorOf("", { source: "default" })).toBe("");
   });
 });

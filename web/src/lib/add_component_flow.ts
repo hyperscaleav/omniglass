@@ -1,7 +1,8 @@
 import type { Driver, DriverSpecInput } from "./drivers";
 import type { Product } from "./products";
 import type { ComponentType } from "./component_types";
-import { outpostPlacement } from "./outposts";
+import { outpostPlacement, SERVER_PIN } from "./outposts";
+import type { Placement } from "./placement";
 import type { Secret } from "./secrets";
 import type { EffectiveSlot } from "./system_slots";
 import type { PollFailure } from "./poll_test";
@@ -168,6 +169,14 @@ export function withoutSimulated(inputs: Record<string, string>, sim: SimChoice)
   return Object.fromEntries(Object.entries(inputs).filter(([k, v]) => sim.inputs[k] !== v));
 }
 
+// collectorOf: the outpost that will collect the new endpoint, or "" for the
+// server (#3514). The operator's pin wins, the server pin is the server, and with
+// no pin it is what the location gives.
+export function collectorOf(pick: string, inherited: Placement): string {
+  if (pick === SERVER_PIN) return "";
+  return pick || inherited.outpost || "";
+}
+
 // simOutpostFor: the outpost a new simulated device is planned on, the
 // connected one nearest above the component's place (a lab runs one per site,
 // #2933, and only the simulator beside the site's outpost serves a device
@@ -177,8 +186,12 @@ export function simOutpostFor(
   outposts: { name: string; location?: string }[],
   locations: { id: string; name: string; parent_id?: string }[],
   location: string,
+  // The outpost the endpoint will be collected by (#3514): when the simulator is
+  // connected beside it, the device is planned there.
+  prefer = "",
 ): string {
   const connected = sim.filter((o) => o.connected).map((o) => o.outpost);
+  if (prefer && connected.includes(prefer)) return prefer;
   const byId = new Map(locations.map((l) => [l.id, l]));
   const seen = new Set<string>();
   for (let at = byId.get(location); at && !seen.has(at.id); at = at.parent_id ? byId.get(at.parent_id) : undefined) {
@@ -200,7 +213,7 @@ export function stepReady(step: StepKey, d: FlowDraft, driver: Driver | undefine
     case "where":
       return !d.slot || !!d.system;
     case "endpoint":
-      return !!d.driver && !!driver && !!d.outpost && params.every((i) => !i.required || filled(d.inputs[i.name]));
+      return !!d.driver && !!driver && params.every((i) => !i.required || filled(d.inputs[i.name]));
     case "credentials":
       return secrets.every((i) => !i.required || filled(d.inputs[i.name]));
     default:
