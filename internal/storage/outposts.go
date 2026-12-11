@@ -287,7 +287,7 @@ func (p *PG) UpdateOutpost(ctx context.Context, actorID, name string, patch Outp
 // unknown name is ErrOutpostNotFound. Audited before the row is gone; the actor is
 // the deleter (unaffected by the cascade) and audit_log.resource_id is plain
 // text, not a foreign key, so the deleted outpost's user id survives there.
-func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set) error {
+func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set, use SecretUse) error {
 	if err := RejectAddressForm("outpost", name); err != nil {
 		return err
 	}
@@ -299,6 +299,9 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 		return fmt.Errorf("storage: begin delete outpost: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockPlacementWrite(ctx, tx); err != nil {
+		return err
+	}
 
 	var pid string
 	var componentID *string
@@ -316,8 +319,36 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "outpost", pid, before, nil); err != nil {
 		return err
 	}
+	// The endpoints it holds, by pin or by a placement binding (#3514): its
+	// bindings go with it, so they fall back to what resolves above, and the
+	// collectors that take them are told below.
+	held, err := queryIDs(ctx, tx, `select e.id::text from endpoint e `+placementJoinSQL("e", "pl")+` where pl.outpost_id = $1`, pid)
+	if err != nil {
+		return err
+	}
+	reachBefore, err := placementReachOf(ctx, tx, held)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `delete from users where id = $1`, pid); err != nil {
 		return fmt.Errorf("storage: delete outpost user: %w", err)
+	}
+	// The endpoints that fell back go to a different collector, and their
+	// attached secrets go with them, so the delete takes secret:bind over each
+	// (#3514). An endpoint pinned to the outpost is deleted with it and moves
+	// nowhere.
+	reachAfter, err := placementReachOf(ctx, tx, held)
+	if err != nil {
+		return err
+	}
+	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, use); err != nil {
+		return err
+	}
+	if err := claimMovedSimAddresses(ctx, tx, reachBefore, reachAfter); err != nil {
+		return err
+	}
+	if err := notifyWorklistChanged(ctx, tx, held...); err != nil {
+		return err
 	}
 	// Its platform component goes with it (#1625), once the outpost row that
 	// names it is gone.
@@ -522,8 +553,9 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 			i.session_retry, coalesce(d.id::text, '')
 		from task t
 		join endpoint i on i.id = t.endpoint_id
+		`+placementForSQL("i", "pl", candidateEndpointsSQL("$1"))+`
 		left join driver d on d.id = i.driver_id
-		where `+collectedBySQL("i.outpost_id", "i.transport", "$1")+` and t.enabled = true
+		where `+collectedBySQL("pl.outpost_id", "i.transport", "$1")+` and t.enabled = true
 		order by t.id`, name)
 	if err != nil {
 		return Worklist{}, fmt.Errorf("storage: outpost worklist %q: %w", name, err)
@@ -753,8 +785,9 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 	// config_generation moves at operator-config pace: the max endpoint
 	// updated_at (epoch seconds) across the outpost's endpoints, 0 when none.
 	if err := p.pool.QueryRow(ctx, `
-		select coalesce(extract(epoch from max(updated_at))::bigint, 0)
-		from endpoint where `+collectedBySQL("outpost_id", "transport", "$1"), name).Scan(&wl.ConfigGeneration); err != nil {
+		select coalesce(extract(epoch from max(e.updated_at))::bigint, 0)
+		from endpoint e `+placementForSQL("e", "pl", candidateEndpointsSQL("$1"))+`
+		where `+collectedBySQL("pl.outpost_id", "e.transport", "$1"), name).Scan(&wl.ConfigGeneration); err != nil {
 		return Worklist{}, fmt.Errorf("storage: outpost config generation %q: %w", name, err)
 	}
 	wl.ReportSeconds = plat.Collection.ReportSeconds
@@ -772,8 +805,10 @@ func pathUpstreams(ctx context.Context, q querier, outpostName string) (map[stri
 		from endpoint i
 		join component_dependency d on d.component_id = i.component and d.kind = 'path'
 		join component c on c.id = d.upstream_id
-		join endpoint u on u.component = d.upstream_id and `+sameCollectorSQL("u", "i")+` and not u.out_of_band
-		where `+collectedBySQL("i.outpost_id", "i.transport", "$1")+` and not i.out_of_band
+		`+placementForSQL("i", "pi", candidateEndpointsSQL("$1"))+`
+		join endpoint u on u.component = d.upstream_id and not u.out_of_band
+		`+placementForSQL("u", "pu", `select u2.id from endpoint u2 where u2.component in (select upstream_id from component_dependency where kind = 'path')`)+` and `+sameCollectorSQL("u", "pu", "i", "pi")+`
+		where `+collectedBySQL("pi.outpost_id", "i.transport", "$1")+` and not i.out_of_band
 		group by i.id, d.upstream_id, c.name
 		order by i.id, d.upstream_id`, outpostName)
 	if err != nil {

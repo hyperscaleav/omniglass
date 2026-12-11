@@ -7,7 +7,8 @@ sidebar:
 
 The **cascade** lets an operator set a value once, high up, have it apply to everything below, shadow
 it on any one entity, and then see exactly why a given value won. It resolves
-[variables, secrets](/concepts/values/variables/) and [tags](/concepts/values/tags/) today; the same
+[variables, secrets](/concepts/values/variables/), [tags](/concepts/values/tags/) and
+[where an endpoint is collected](#placement-is-a-cascaded-value) today; the same
 primitive resolves [settings](/concepts/values/settings/) along the user axis instead of the fleet.
 
 ## The structural chain
@@ -32,6 +33,9 @@ band 3  component tree   chassis -> card                          (deepest wins,
 - **Secrets have no system band.** A credential authenticates a session with the device itself, and
   the room a shared device serves is the wrong owner for it.
 
+- **Placement has no system band either.** A system is a set of parts, and each part is collected
+  where it is, so no outpost binding is owned by a system.
+
 The precedence is a lexicographic key, `(band, depth)` today, compared field by field, so however
 deep a tree runs it never overruns into another band.
 
@@ -52,6 +56,20 @@ What is resolved decides how bindings combine:
 - **Variables and secrets: scalar shadow.** One value per name; the most specific binding wins.
 - **Tags: union on key, shadow on value.** Keys accumulate down the chain; for each key the most
   specific binding's value wins ([tags](/concepts/values/tags/)).
+
+## Placement is a cascaded value
+
+Which outpost collects an endpoint is a cascaded value. An operator binds an outpost once, at the
+platform, at a location or at a component, and every endpoint under it is collected there
+([outposts](/concepts/collection/outposts/#where-an-endpoint-is-collected)). It uses the same bands
+and the same depth rule as the rest, with two differences. It has no system band. And an endpoint's own
+pin, set on the endpoint itself, sits above every band and wins.
+
+The binding is its own table, `outpost_binding`, one per owner, and its value is a real key to an
+outpost. A binding with no outpost means the server collects there, and it still beats a binding
+above it. Nothing is stored on the endpoint: the winner is worked out on every read, so a new binding
+moves the endpoints under it with no copy step. The resolve view for it is
+`GET /components/{name}/effective-placement`.
 
 ## Bindings cascade; declarations do not
 
@@ -79,7 +97,8 @@ For a component and a key, the resolve view returns the effective value, the win
 owner, band and depth), and the ordered bindings it shadowed. Each of
 `GET /components/{name}/effective-variables`, `.../effective-secrets` and `.../effective-tags`
 returns that list, every entry marked `winner` or shadowed, and the console draws it as the
-ResolutionPanel on the component's detail. A secret's entries are masked like every other secret
+ResolutionPanel on the component's detail. `GET /components/{name}/effective-placement` does the same
+for the outpost that collects the component's endpoints. A secret's entries are masked like every other secret
 read. To use it, see [variables](/admin-guide/values/variables/) and [secrets](/admin-guide/values/secrets/).
 
 ## A worked example

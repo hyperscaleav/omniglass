@@ -686,6 +686,13 @@ collection: {
     location_id: uuid {constraint: foreign_key}
     platform_component_id: uuid {constraint: foreign_key}
   }
+  outpost_binding: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    location_id: uuid {constraint: foreign_key}
+    outpost_id: uuid {constraint: foreign_key}
+  }
   outpost_log: {
     shape: sql_table
     id: bigint {constraint: primary_key}
@@ -880,6 +887,9 @@ collection.identity_binding.system_id -> fleet.system.id
 collection.outpost.location_id -> fleet.location.id
 collection.outpost.platform_component_id -> fleet.component.id
 collection.outpost.user_id -> identity.users.id
+collection.outpost_binding.component_id -> fleet.component.id
+collection.outpost_binding.location_id -> fleet.location.id
+collection.outpost_binding.outpost_id -> collection.outpost.user_id
 collection.outpost_log.outpost_id -> collection.outpost.user_id
 collection.platform_server.platform_component_id -> fleet.component.id
 collection.property_observed.component_id -> fleet.component.id

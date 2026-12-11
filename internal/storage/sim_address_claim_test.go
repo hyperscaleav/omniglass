@@ -138,3 +138,225 @@ func TestSimAddressClaim(t *testing.T) {
 		t.Fatalf("attach outside the simulated block: %v", err)
 	}
 }
+
+// TestSimAddressClaimFollowsTheEffectivePlacement proves the claim reads the
+// outpost an endpoint really lands on (#3514), not only the one set on it: an
+// attach with no outpost that a binding puts on an outpost is checked against
+// that outpost's addresses, on create and on edit. With nothing bound the
+// server collects and no claim is made, as before.
+func TestSimAddressClaimFollowsTheEffectivePlacement(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	drv := "line-proto"
+	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge"}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: drv, Label: "Line Proto", Version: "1.0.0", Spec: []byte(lineProtoSpec)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"one", "two", "three", "four", "five"} {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	attach := func(comp, host string) (*storage.Endpoint, error) {
+		return gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Inputs: map[string]string{"host": host}}, all)
+	}
+
+	// Nothing bound: the server collects both, and the server makes no claim.
+	if _, err := attach("one", "127.60.0.5"); err != nil {
+		t.Fatalf("first attach with nothing bound: %v", err)
+	}
+	two, err := attach("two", "127.60.0.5")
+	if err != nil {
+		t.Fatalf("second attach with nothing bound is a server address and makes no claim: %v", err)
+	}
+	// Binding the platform to edge would put both on edge at one address, so
+	// the binding is refused (#3514) until the second one is gone.
+	edge := "edge"
+	if _, err := gw.SetOutpostBinding(ctx, "", "platform", "", &edge, all, all, true, allSecrets); !errors.Is(err, storage.ErrSimAddressTaken) {
+		t.Fatalf("a platform binding that puts two endpoints on one address: err = %v, want ErrSimAddressTaken", err)
+	}
+	if err := gw.DeleteEndpoint(ctx, "", "two/"+two.Name, all, all); err != nil {
+		t.Fatal(err)
+	}
+	// Bind the platform to edge. A new attach with no outpost lands on edge.
+	if _, err := gw.SetOutpostBinding(ctx, "", "platform", "", &edge, all, all, true, allSecrets); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := attach("three", "127.60.0.8"); err != nil {
+		t.Fatalf("attach on the bound outpost: %v", err)
+	}
+	if _, err := attach("four", "127.60.0.8"); !errors.Is(err, storage.ErrSimAddressTaken) {
+		t.Fatalf("a second attach inheriting edge onto 127.60.0.8: err = %v, want ErrSimAddressTaken", err)
+	}
+	// An edit onto a held address is refused the same way.
+	free, err := attach("five", "127.60.0.9")
+	if err != nil {
+		t.Fatalf("attach on a free address: %v", err)
+	}
+	_, err = gw.UpdateEndpoint(ctx, "", "five/"+free.Name, storage.EndpointPatch{Inputs: map[string]string{"host": "127.60.0.8"}}, all, all)
+	if !errors.Is(err, storage.ErrSimAddressTaken) {
+		t.Fatalf("an edit onto 127.60.0.8 on the inherited outpost: err = %v, want ErrSimAddressTaken", err)
+	}
+}
+
+// TestAPlacementWriteClaimsTheSimAddressesItMoves proves every write that
+// moves a driver endpoint onto an outpost makes the claim an endpoint edit
+// makes (#3514, lab only): setting a binding, deleting one, moving a component,
+// moving a location, and taking a pin off. Each is refused when the outpost it
+// lands on already holds that simulated address, and a refusal changes nothing.
+func TestAPlacementWriteClaimsTheSimAddressesItMoves(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	drv, edgeA, edgeB, edgeC := "line-proto", "edge-a", "edge-b", "edge-c"
+	for _, n := range []string{edgeA, edgeB, edgeC} {
+		if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: n}, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: drv, Label: "Line Proto", Version: "1.0.0", Spec: []byte(lineProtoSpec)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []struct{ name, typ, parent string }{
+		{"campus-x", "campus", ""}, {"campus-y", "campus", ""}, {"wing", "building", "campus-y"},
+	} {
+		spec := storage.LocationSpec{Name: l.name, LocationType: l.typ}
+		if l.parent != "" {
+			spec.ParentName = strptr(l.parent)
+		}
+		if _, err := gw.CreateLocation(ctx, "", spec, all, all); err != nil {
+			t.Fatalf("create location %s: %v", l.name, err)
+		}
+	}
+	const addr = "127.60.0.20"
+	comp := func(name, location string) {
+		t.Helper()
+		spec := storage.ComponentSpec{Name: name}
+		if location != "" {
+			spec.LocationName = strptr(location)
+		}
+		if _, err := gw.CreateComponent(ctx, "", spec, all, all, all, all, all); err != nil {
+			t.Fatalf("create component %s: %v", name, err)
+		}
+	}
+	attach := func(component string, pin *string) *storage.Endpoint {
+		t.Helper()
+		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: strptr(drv), Component: &component, Outpost: pin,
+			Inputs: map[string]string{"host": addr}}, all)
+		if err != nil {
+			t.Fatalf("attach on %s: %v", component, err)
+		}
+		return ep
+	}
+	bind := func(kind, owner string, outpost *string) error {
+		_, err := gw.SetOutpostBinding(ctx, "", kind, owner, outpost, all, all, true, allSecrets)
+		return err
+	}
+	taken := func(what string, err error) {
+		t.Helper()
+		if !errors.Is(err, storage.ErrSimAddressTaken) {
+			t.Fatalf("%s: err = %v, want ErrSimAddressTaken", what, err)
+		}
+	}
+	collector := func(component string) string {
+		t.Helper()
+		c, err := gw.GetComponent(ctx, component, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := gw.ResolvePlacement(ctx, c.ID, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Outpost == nil {
+			return storage.ServerToken
+		}
+		return *p.Outpost
+	}
+
+	// edge-a already holds the address, through a pin.
+	comp("holder", "")
+	attach("holder", &edgeA)
+
+	// A binding set that sends the endpoint to edge-a is refused and not made;
+	// one that sends it to edge-b, which holds nothing, stands.
+	comp("bound", "")
+	attach("bound", nil)
+	taken("a component binding onto a held address", bind("component", "bound", &edgeA))
+	if got := collector("bound"); got != storage.ServerToken {
+		t.Fatalf("after the refused binding the component is on %s, want the server", got)
+	}
+	if err := bind("component", "bound", &edgeB); err != nil {
+		t.Fatalf("a binding onto a free outpost: %v", err)
+	}
+
+	// A binding delete that reveals edge-a above is refused and the binding stays.
+	comp("anchor", "")
+	if err := bind("component", "anchor", &edgeA); err != nil {
+		t.Fatalf("bind the anchor: %v", err)
+	}
+	if _, err := gw.MoveComponent(ctx, "", "bound", storage.ComponentMove{ParentName: strptr("anchor")}, all, all, all); err != nil {
+		t.Fatalf("move under the anchor, which its own binding overrides: %v", err)
+	}
+	taken("deleting the binding that kept it off edge-a",
+		gw.DeleteOutpostBinding(ctx, "", "component", "bound", all, all, true, allSecrets))
+	if got := collector("bound"); got != edgeB {
+		t.Fatalf("after the refused delete the component is on %s, want edge-b", got)
+	}
+
+	// A component move under the bound anchor is refused and not made.
+	comp("walker", "")
+	attach("walker", nil)
+	_, err = gw.MoveComponent(ctx, "", "walker", storage.ComponentMove{ParentName: strptr("anchor")}, all, all, all)
+	taken("moving a component under a bound one", err)
+	if got := collector("walker"); got != storage.ServerToken {
+		t.Fatalf("after the refused move the component is on %s, want the server", got)
+	}
+
+	// A location move under a bound location is refused and not made.
+	if err := bind("location", "campus-x", &edgeA); err != nil {
+		t.Fatalf("bind the campus: %v", err)
+	}
+	comp("tenant", "wing")
+	attach("tenant", nil)
+	_, err = gw.MoveLocation(ctx, "", "wing", storage.LocationMove{ParentName: strptr("campus-x")}, all, all)
+	taken("moving a location under a bound one", err)
+	if got := collector("tenant"); got != storage.ServerToken {
+		t.Fatalf("after the refused move the component is on %s, want the server", got)
+	}
+
+	// Taking a pin off sends the endpoint to what its binding says, which is
+	// refused when that is edge-a, with no new outpost named in the edit.
+	comp("pinned", "")
+	pinned := attach("pinned", &edgeC)
+	if err := bind("component", "pinned", &edgeA); err != nil {
+		t.Fatalf("a binding over a pinned endpoint moves nothing: %v", err)
+	}
+	_, err = gw.UpdateEndpoint(ctx, "", "pinned/"+pinned.Name, storage.EndpointPatch{Outpost: strptr("")}, all, all)
+	taken("clearing a pin onto a held address", err)
+}

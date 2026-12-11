@@ -10,6 +10,7 @@ import SlotsPanel from "./SlotsPanel";
 import PropertiesPanel, { ownerPropertyBladeId, propertyBladeId } from "./PropertiesPanel";
 import ReconciliationPanel from "./ReconciliationPanel";
 import ResolutionPanel from "./ResolutionPanel";
+import PlacementPanel from "./PlacementPanel";
 import ReachabilityPanel from "./ReachabilityPanel";
 import AlarmsPanel from "./AlarmsPanel";
 import FormActionBar from "./FormActionBar";
@@ -537,6 +538,10 @@ export default function EntityForm(props: {
                 />
               ) : undefined}
             />
+          </Show>
+          {/* Who collects what is placed here, set once for it (#3514): after where it sits. */}
+          <Show when={props.kind === "location" || props.kind === "component"}>
+            <PlacementPanel kind={props.kind as "location" | "component"} id={props.id} canEdit={slot.editing() && canUpdate()} />
           </Show>
         </div>
 

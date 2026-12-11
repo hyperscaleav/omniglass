@@ -281,8 +281,8 @@ func (p *PG) PlanEndpointRun(ctx context.Context, actorID, ref, poll string, rea
 	// is the server's own endpoint, not a missing collector: the server runs
 	// it on its engine while server collection is on (#3513).
 	collector := ""
-	if ep.Outpost != nil {
-		collector = *ep.Outpost
+	if c := ep.Collector(); c != nil {
+		collector = *c
 	} else {
 		on, err := p.ServerCollectionEnabled(ctx)
 		if err != nil {

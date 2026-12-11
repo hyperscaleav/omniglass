@@ -317,79 +317,109 @@ func (p *PG) resolveInputs(ctx context.Context, q querier, d *Driver, sp *driver
 		if !ok {
 			continue
 		}
-		// Resolve the secret reference under the CALLER'S secret read scope and
-		// admin tier, never by bare name: an attach must not bind (and the
-		// worklist must not later deliver) a secret the operator could not
-		// themselves read. A candidate outside the read scope, or admin-sensitive
-		// without the admin tier, is filtered out here, so an out-of-scope or
-		// privileged name is indistinguishable from an absent one (no existence
-		// or type oracle). Only a reference the caller can actually see reaches
-		// the type check, where naming the wrong shape is a legitimate hint.
-		rows, err := q.Query(ctx, `
-			select s.owner_kind,
-				coalesce(s.component_id::text, s.system_id::text, s.location_id::text),
-				s.admin_sensitive, st.name
-			from secret s join secret_type st on st.id = s.secret_type
-			where s.name = $1`, ref)
-		if err != nil {
-			return nil, fmt.Errorf("storage: resolve secret reference %q: %w", ref, err)
-		}
-		var visibleTypes []string
-		bindable := false
-		for rows.Next() {
-			var ownerKind, typeName string
-			var ownerID *string
-			var adminSensitive bool
-			if err := rows.Scan(&ownerKind, &ownerID, &adminSensitive, &typeName); err != nil {
-				rows.Close()
-				return nil, fmt.Errorf("storage: scan secret reference %q: %w", ref, err)
-			}
-			if adminSensitive && !es.CanAdmin {
-				continue
-			}
-			inScope, err := p.secretOwnerInScope(ctx, q, ownerKind, ownerID, es.Read)
-			if err != nil {
-				rows.Close()
-				return nil, fmt.Errorf("storage: scope secret reference %q: %w", ref, err)
-			}
-			if !inScope {
-				continue
-			}
-			visibleTypes = append(visibleTypes, typeName)
-			if bindable, err = p.secretOwnerInScope(ctx, q, ownerKind, ownerID, es.Bind); err != nil {
-				rows.Close()
-				return nil, fmt.Errorf("storage: scope secret reference %q: %w", ref, err)
-			}
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("storage: resolve secret reference %q: %w", ref, err)
-		}
-		// An env-backed platform secret is a candidate as a stored platform
-		// one is (#2223): seen with the all read scope (and the admin tier
-		// for an admin-sensitive type), bindable with the all bind scope.
-		if e := p.envSecretNamed(ref); e != nil && envSecretVisible(e, es.Read, es.CanAdmin) {
-			visibleTypes = append(visibleTypes, e.typ.Name)
-			bindable = es.Bind.All
-		}
-		switch {
-		case len(visibleTypes) == 0:
-			return nil, fmt.Errorf("%w: input %q references a secret that does not exist or is not yours to use", ErrAttachInvalid, in.Name)
-		case len(visibleTypes) > 1:
-			// Refused rather than guessed: the reference is stored by name, so
-			// a collision would make the worklist deliver an arbitrary in-scope
-			// credential (#820 is the uuid-stable binding).
-			return nil, fmt.Errorf("%w: input %q references secret %q, which names more than one secret you can use", ErrAttachInvalid, in.Name, ref)
-		case visibleTypes[0] != in.SecretType:
-			return nil, fmt.Errorf("%w: input %q needs a %s secret, and %q is a %s", ErrAttachInvalid, in.Name, in.SecretType, ref, visibleTypes[0])
-		case !bindable:
-			// Seen but not bindable: binding hands the credential to the
-			// target the binding names, which is secret:bind's alone (#2047).
-			return nil, fmt.Errorf("%w: input %q references secret %q, and handing a secret to a target takes the right to bind it (secret:bind)", ErrSecretForbidden, in.Name, ref)
+		if err := p.checkSecretReference(ctx, q, in, ref, es.SecretUse); err != nil {
+			return nil, err
 		}
 	}
 
 	return effective, nil
+}
+
+// secretAmbiguousError is checkSecretReference's refusal of a name that more
+// than one secret the caller can use goes by. It is an ErrAttachInvalid, and
+// says whether the caller may bind every one of them, which a placement move
+// needs (#3514): the endpoint already carries the reference, so a move is not
+// the place to refuse a name that became shared after the attach.
+type secretAmbiguousError struct {
+	allBindable bool
+	msg         string
+}
+
+func (e *secretAmbiguousError) Error() string { return e.msg }
+func (e *secretAmbiguousError) Unwrap() error { return ErrAttachInvalid }
+
+// checkSecretReference resolves one secret reference of an input under the
+// caller's secret scopes, and is the one place that decides whether a secret
+// may be bound by them: the reference must be visible to the caller (their read
+// scope and admin tier), name exactly one secret of the type the input needs,
+// and be bindable (secret:bind). An attach, an edit and a move of the
+// collector that sends the secret elsewhere all ask it (#2047, #3514).
+func (p *PG) checkSecretReference(ctx context.Context, q querier, in driver.Input, ref string, es SecretUse) error {
+	// Resolve the secret reference under the CALLER'S secret read scope and
+	// admin tier, never by bare name: an attach must not bind (and the
+	// worklist must not later deliver) a secret the operator could not
+	// themselves read. A candidate outside the read scope, or admin-sensitive
+	// without the admin tier, is filtered out here, so an out-of-scope or
+	// privileged name is indistinguishable from an absent one (no existence
+	// or type oracle). Only a reference the caller can actually see reaches
+	// the type check, where naming the wrong shape is a legitimate hint.
+	rows, err := q.Query(ctx, `
+		select s.owner_kind,
+			coalesce(s.component_id::text, s.system_id::text, s.location_id::text),
+			s.admin_sensitive, st.name
+		from secret s join secret_type st on st.id = s.secret_type
+		where s.name = $1`, ref)
+	if err != nil {
+		return fmt.Errorf("storage: resolve secret reference %q: %w", ref, err)
+	}
+	var visibleTypes []string
+	bindable, allBindable := false, true
+	for rows.Next() {
+		var ownerKind, typeName string
+		var ownerID *string
+		var adminSensitive bool
+		if err := rows.Scan(&ownerKind, &ownerID, &adminSensitive, &typeName); err != nil {
+			rows.Close()
+			return fmt.Errorf("storage: scan secret reference %q: %w", ref, err)
+		}
+		if adminSensitive && !es.CanAdmin {
+			allBindable = false // a copy the caller cannot see is one they cannot bind
+			continue
+		}
+		inScope, err := p.secretOwnerInScope(ctx, q, ownerKind, ownerID, es.Read)
+		if err != nil {
+			rows.Close()
+			return fmt.Errorf("storage: scope secret reference %q: %w", ref, err)
+		}
+		if !inScope {
+			allBindable = false
+			continue
+		}
+		visibleTypes = append(visibleTypes, typeName)
+		if bindable, err = p.secretOwnerInScope(ctx, q, ownerKind, ownerID, es.Bind); err != nil {
+			rows.Close()
+			return fmt.Errorf("storage: scope secret reference %q: %w", ref, err)
+		}
+		allBindable = allBindable && bindable
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("storage: resolve secret reference %q: %w", ref, err)
+	}
+	// An env-backed platform secret is a candidate as a stored platform
+	// one is (#2223): seen with the all read scope (and the admin tier
+	// for an admin-sensitive type), bindable with the all bind scope.
+	if e := p.envSecretNamed(ref); e != nil && envSecretVisible(e, es.Read, es.CanAdmin) {
+		visibleTypes = append(visibleTypes, e.typ.Name)
+		bindable = es.Bind.All
+		allBindable = allBindable && bindable
+	}
+	switch {
+	case len(visibleTypes) == 0:
+		return fmt.Errorf("%w: input %q references a secret that does not exist or is not yours to use", ErrAttachInvalid, in.Name)
+	case len(visibleTypes) > 1:
+		// Refused rather than guessed: the reference is stored by name, so
+		// a collision would make the worklist deliver an arbitrary in-scope
+		// credential (#820 is the uuid-stable binding).
+		return &secretAmbiguousError{allBindable: allBindable, msg: fmt.Sprintf("%v: input %q references secret %q, which names more than one secret you can use", ErrAttachInvalid, in.Name, ref)}
+	case visibleTypes[0] != in.SecretType:
+		return fmt.Errorf("%w: input %q needs a %s secret, and %q is a %s", ErrAttachInvalid, in.Name, in.SecretType, ref, visibleTypes[0])
+	case !bindable:
+		// Seen but not bindable: binding hands the credential to the
+		// target the binding names, which is secret:bind's alone (#2047).
+		return fmt.Errorf("%w: input %q references secret %q, and handing a secret to a target takes the right to bind it (secret:bind)", ErrSecretForbidden, in.Name, ref)
+	}
+	return nil
 }
 
 // attachParams derives the transport params from the effective inputs by the

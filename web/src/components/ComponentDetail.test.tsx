@@ -18,6 +18,7 @@ import { serve, reply, type Req, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
 import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
+import { tipOf } from "../testing/tip";
 
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -65,6 +66,7 @@ type World = {
   propertyTypes?: unknown[];
   endpoints?: unknown[];
   glance?: unknown;
+  placement?: unknown;
   over?: Table;
 };
 
@@ -119,6 +121,7 @@ function world(w: World = {}): Table {
     "/components/{name}/effective-tags": { tags: [] },
     "/components/{name}/effective-variables": { variables: [] },
     "/components/{name}/effective-secrets": { secrets: [] },
+    "/components/{name}/effective-placement": w.placement ?? { placement: { source: "default" }, candidates: [] },
     "/components/{name}/dependencies": { upstream: [], downstream: [] },
     "/components/{name}/identity-bindings": { bindings: [] },
     "/components/{name}/unbound-identities": { identities: [] },
@@ -783,5 +786,72 @@ describe("the component's glance", () => {
     cleanup();
     await mountPage(`/web/components/${CID}?tab=timeline`, glancing([]));
     expect((await screen.findByTestId("timeline-lane-metrics")).textContent).toContain("0");
+  });
+});
+
+// #3514: Overview reads who collects in the Collection section's header, by the
+// owner's display name; the picker is on Configure.
+describe("the component's outpost", () => {
+  const inherited = {
+    placement: { outpost: "outpost-a", source: "location", source_id: uuidFor("cd-campus"), source_name: "campus-a", source_label: "Campus A" },
+    candidates: [{ id: uuidFor("cd-b1"), band: 1, depth: 1, owner_kind: "location", owner_id: uuidFor("cd-campus"), owner_name: "campus-a", outpost: "outpost-a", winner: true }],
+  };
+  const campus = { "/locations": { locations: [{ id: uuidFor("cd-campus"), name: "campus-a", label: "Campus A", location_type: "site", actions: ["update"] }] } };
+
+  it("has no Collection header line: each endpoint row says who collects, and where it was set is a tooltip", async () => {
+    await mountPage();
+    await screen.findByTestId("leaf-collection");
+    expect(screen.queryByTestId("collection-source")).toBeNull();
+    expect(screen.queryByTestId("placement-panel")).toBeNull();
+    expect(screen.queryByTestId("leaf-placement")).toBeNull();
+  });
+
+  it("says via the outpost on an endpoint row, and where it was set as a tooltip", async () => {
+    const reach = {
+      component: "videobar-1",
+      endpoints: [{
+        endpoint: "https", transport: "https", outpost: "edge-1", collected_by: "outpost", last_seen: iso(4), reachability: { value: "up", ts: iso(4) },
+        placement: { outpost: "edge-1", source: "location", source_id: uuidFor("cd-tower"), source_name: "hq-tower", source_label: "Tower" },
+        layers: [], history: [],
+      }],
+    };
+    await mountPage(undefined, { reach });
+    const via = await screen.findByTestId("via-https");
+    expect(via.textContent).toBe("via edge-1");
+    expect(await tipOf(via)).toBe("Set at Tower");
+  });
+
+  const configureWorld = { placement: inherited, over: { ...campus, "/outposts": { outposts: [{ name: "outpost-a", enrolled: true }, { name: "outpost-b", enrolled: true }] }, "PUT /components/{name}/outpost-binding": { id: uuidFor("cd-binding"), owner_kind: "component", owner_id: CID, outpost: "outpost-b" } } };
+
+  it("lets a user with component:update set one on Configure", async () => {
+    const { server } = await mountPage(`/web/components/${CID}?edit=1`, configureWorld);
+    const panel = await screen.findByTestId("placement-panel");
+    await server.settle();
+    expect(within(panel).getByTestId("placement-phrase").textContent).toBe("outpost-a");
+    // It sits in the Placement group, after where the component sits.
+    expect(panel.parentElement!.textContent).toMatch(/Placement.*Where it sits/s);
+    fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Set outpost" }));
+    await server.settle();
+    expect(server.callsTo("PUT", `/components/${CID}/outpost-binding`)[0].body).toEqual({ outpost: "outpost-b" });
+  });
+
+  it("shows the server's refusal in plain words when the move needs secret:bind", async () => {
+    const { server } = await mountPage(`/web/components/${CID}?edit=1`, configureWorld);
+    const panel = await screen.findByTestId("placement-panel");
+    await server.settle();
+    const refusal = "Moving this component's endpoints needs secret:bind: the endpoint ping holds the secret lab-key.";
+    server.set("PUT /components/{name}/outpost-binding", () => reply({ status: 403, title: "Forbidden", detail: refusal }, 403));
+    fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Set outpost" }));
+    await server.settle();
+    expect((await within(panel).findByTestId("placement-error")).textContent).toBe(refusal);
+  });
+
+  it("offers no picker on a component the caller may not update", async () => {
+    const { server } = await mountPage(`/web/components/${CID}?tab=configure`, { ...configureWorld, actions: [] });
+    await screen.findByTestId("placement-panel");
+    await server.settle();
+    expect(screen.queryByLabelText("Outpost")).toBeNull();
   });
 });

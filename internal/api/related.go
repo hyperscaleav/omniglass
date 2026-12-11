@@ -82,9 +82,12 @@ func isTreeTier(kind string) bool {
 // may open it. The band's value stays: what cascades onto a component the
 // caller reads is that component's configuration (ADR-0093); which row it
 // cascades from is that row's.
-func (r relatedReads) keepOwner(kind string, id **string, name *string) {
+func (r relatedReads) keepOwner(kind string, id **string, name *string, label ...*string) {
 	if isTreeTier(kind) && !r.admits(kind, *id) {
 		*id, *name = nil, ""
+		for _, l := range label {
+			*l = ""
+		}
 	}
 }
 

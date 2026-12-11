@@ -96,3 +96,44 @@ omniglass platform health
   omniglass platform health --every 5m --window 1m --append health.jsonl
 ```
 
+### `omniglass platform outpost-binding`
+
+Commands for the outpost-binding resource
+
+#### `omniglass platform outpost-binding delete`
+
+Remove the platform's outpost
+
+```
+omniglass platform outpost-binding delete
+```
+
+Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. Hard delete: the row is removed.
+
+Example:
+
+```sh
+omniglass platform outpost-binding delete
+```
+
+#### `omniglass platform outpost-binding set`
+
+Set the platform's outpost
+
+```
+omniglass platform outpost-binding set [flags]
+```
+
+Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--outpost` | string | (none) | The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both |
+| `--server-collects` | bool | `false` | true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both |
+
+Example:
+
+```sh
+omniglass platform outpost-binding set
+```
+

@@ -139,6 +139,7 @@ type reachEndpointBody struct {
 	Transport     string                `json:"transport" doc:"The transport (icmp, tcp, ...)"`
 	Address       string                `json:"address,omitempty" doc:"The probed address (target[:port]) from the endpoint params"`
 	Outpost       string                `json:"outpost,omitempty" doc:"The outpost that probes this endpoint; absent when the server does, or when nothing does"`
+	Placement     *placementBody        `json:"placement,omitempty" doc:"Where outpost came from: the endpoint's own pin, a binding on a component or location above it, the platform binding, or the default. A console reads it to say where the outpost was set"`
 	CollectedBy   string                `json:"collected_by,omitempty" enum:"outpost,server,none" doc:"Who probes this endpoint: its outpost, the server (an endpoint with no outpost while server collection is on, or one pinned to the server), or none (no outpost and server collection is off). Absent on a push endpoint, which nothing probes"`
 	LastSeen      *time.Time            `json:"last_seen,omitempty" doc:"When the endpoint last delivered a batch, by the server's clock and to within a few seconds, whatever it carried (any lane, any series, an unchanged value); absent until one lands"`
 	Reason        string                `json:"reason,omitempty" doc:"Why the probe reads as it does (endpoint-responsive-reason) on a transport that is not udp or snmp (those say it on the responsive reading): the probe's own word, such as refused or timeout, or the sentence the server's address guard gives when it will not dial the address (the server does not connect to loopback addresses). Absent until a probe has landed one. Cut to 500 characters"`
@@ -208,6 +209,13 @@ func registerReachabilityRoutes(api huma.API, a *authenticator, gw storage.Gatew
 			}
 			out.Body.Endpoints = append(out.Body.Endpoints, row)
 		}
+		placements := make([]*placementBody, 0, len(out.Body.Endpoints))
+		for i := range out.Body.Endpoints {
+			placements = append(placements, out.Body.Endpoints[i].Placement)
+		}
+		if err := a.scrubPlacements(ctx, gw, placements...); err != nil {
+			return nil, err
+		}
 		if err := nameUpstreams(ctx, gw, a.scopeFor(ctx, "component", "read"), out.Body.Endpoints); err != nil {
 			return nil, huma.Error500InternalServerError("read reachability")
 		}
@@ -265,6 +273,7 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 		Transport: it.Transport,
 		Address:   addressFromParams(it.Params),
 		Outpost:   it.OutpostName,
+		Placement: toPlacementBody(it.Placement),
 		Layers:    []reachLayerBody{},
 		History:   []reachHistoryBody{},
 	}
@@ -281,6 +290,7 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 		}
 	}
 	if transport.IsPush(it.Transport) {
+		row.Placement = nil // nothing places a push endpoint
 		// A push endpoint has nothing to dial: no verdict, no layers, no
 		// history, only when it was last heard and how it is authenticated.
 		w, err := gw.GetEndpointWebhook(ctx, it.ID)

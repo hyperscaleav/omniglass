@@ -257,6 +257,11 @@ type Endpoint struct {
 	OutOfBand bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// Placement is the effective collector and where it came from (the pin,
+	// else the bindings, #3514); set by the reads that carry it. Outpost and
+	// OutpostID above stay the pin.
+	// It is a read, not the endpoint's own state, so audit images leave it out.
+	Placement *Placement `json:"-"`
 }
 
 // EndpointSpec is the create input. The endpoint is transport-named: its name
@@ -360,6 +365,18 @@ const (
 		i.out_of_band, i.created_at, i.updated_at`
 )
 
+// endpointPlacementCols is the effective placement of the endpoint aliased i,
+// read from the endpoint_placement row aliased pl, so a list reads its
+// placements in the same statement (#3514). Scan order: outpost id, outpost
+// name, source kind, source id, source name, source label.
+const endpointPlacementCols = `pl.outpost_id::text,
+		(select n.name from outpost n where n.user_id = pl.outpost_id),
+		pl.source_kind, coalesce(pl.source_component_id, pl.source_location_id)::text,
+		coalesce((select sc.name from component sc where sc.id = pl.source_component_id),
+			(select sl.name from location sl where sl.id = pl.source_location_id), ''),
+		coalesce((select coalesce(nullif(btrim(sc.label), ''), sc.name) from component sc where sc.id = pl.source_component_id),
+			(select coalesce(nullif(btrim(sl.label), ''), sl.name) from location sl where sl.id = pl.source_location_id), '')`
+
 func scanEndpoint(row pgx.Row) (*Endpoint, error) {
 	var it Endpoint
 	if err := row.Scan(&it.ID, &it.Name, &it.Label, &it.Transport, &it.Component, &it.ComponentID, &it.Outpost, &it.OutpostID, &it.PinnedToServer, &it.Params, &it.Driver, &it.DriverID, &it.Inputs, &it.OutOfBand, &it.CreatedAt, &it.UpdatedAt); err != nil {
@@ -444,6 +461,9 @@ func loadEndpoint(ctx context.Context, q querier, id string) (*Endpoint, error) 
 	} else if err != nil {
 		return nil, fmt.Errorf("storage: load endpoint %q: %w", id, err)
 	}
+	if err := attachEndpointPlacements(ctx, q, it); err != nil {
+		return nil, err
+	}
 	return it, nil
 }
 
@@ -461,7 +481,9 @@ func (p *PG) ListEndpoints(ctx context.Context, read scope.Set) ([]Endpoint, err
 		err  error
 	)
 	if read.All {
-		rows, err = p.pool.Query(ctx, `select `+endpointCols+` from endpoint order by label nulls last, name`)
+		rows, err = p.pool.Query(ctx, `select `+endpointColsJoin+`, `+endpointPlacementCols+` from endpoint i
+			join endpoint_placement pl on pl.endpoint_id = i.id
+			order by i.label nulls last, i.name`)
 	} else {
 		// The component tier's read filter (read never excludes a root), so the
 		// component subtree, the self roots, and the components placed under a
@@ -473,8 +495,9 @@ func (p *PG) ListEndpoints(ctx context.Context, read scope.Set) ([]Endpoint, err
 			return nil, nil // every scope root is malformed: nothing is in scope
 		}
 		rows, err = p.pool.Query(ctx, f.With+`
-			select `+endpointColsJoin+` from endpoint i
+			select `+endpointColsJoin+`, `+endpointPlacementCols+` from endpoint i
 			join component c on c.id = i.component
+			join endpoint_placement pl on pl.endpoint_id = i.id
 			where `+f.Pred("c.id")+`
 			order by i.label nulls last, i.name`, f.Args...)
 	}
@@ -484,11 +507,14 @@ func (p *PG) ListEndpoints(ctx context.Context, read scope.Set) ([]Endpoint, err
 	defer rows.Close()
 	var out []Endpoint
 	for rows.Next() {
-		it, err := scanEndpoint(rows)
-		if err != nil {
+		var it Endpoint
+		var pl Placement
+		if err := rows.Scan(&it.ID, &it.Name, &it.Label, &it.Transport, &it.Component, &it.ComponentID, &it.Outpost, &it.OutpostID, &it.PinnedToServer, &it.Params, &it.Driver, &it.DriverID, &it.Inputs, &it.OutOfBand, &it.CreatedAt, &it.UpdatedAt,
+			&pl.OutpostID, &pl.Outpost, &pl.SourceKind, &pl.SourceID, &pl.SourceName, &pl.SourceLabel); err != nil {
 			return nil, fmt.Errorf("storage: scan endpoint: %w", err)
 		}
-		out = append(out, *it)
+		it.Placement = &pl
+		out = append(out, it)
 	}
 	return out, rows.Err()
 }
@@ -621,9 +647,20 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 			return nil, fmt.Errorf("%w: params: a %s endpoint dials nothing, so it takes no params", ErrEndpointParamsInvalid, spec.Transport)
 		}
 	}
-	if plan != nil && outpostID != nil {
-		if err := claimSimAddress(ctx, tx, *outpostID, componentID, params); err != nil {
-			return nil, err
+	if plan != nil {
+		// The claim is on the outpost the endpoint will land on: its own, or
+		// the one its bindings give it (#3514). The server makes no claim.
+		landing := outpostID
+		if landing == nil && !spec.Server {
+			var err error
+			if landing, err = bindingCollector(ctx, tx, componentID); err != nil {
+				return nil, err
+			}
+		}
+		if landing != nil {
+			if err := claimSimAddress(ctx, tx, *landing, componentID, params); err != nil {
+				return nil, err
+			}
 		}
 	}
 	it, err := scanEndpoint(tx.QueryRow(ctx, `
@@ -674,6 +711,9 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 	if err := notifyWorklistChanged(ctx, tx, it.ID); err != nil {
 		return nil, err
 	}
+	if err := attachEndpointPlacements(ctx, tx, it); err != nil {
+		return nil, err
+	}
 	return it, nil
 }
 
@@ -689,6 +729,13 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 		return nil, fmt.Errorf("storage: begin update endpoint: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// An edit that sets or clears a pin changes where the endpoint is
+	// collected, so it serializes with every other placement write (#3514).
+	if patch.Outpost != nil || patch.Server != nil {
+		if err := lockPlacementWrite(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 
 	before, err := resolveEndpointScoped(ctx, tx, ref, read, action)
 	if err != nil {
@@ -710,15 +757,50 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	// an outpost move re-resolves every attached secret under the editor's own scope,
 	// so an edit cannot send a credential its editor could not use to a new
 	// address or outpost; a raw target patch on it refuses.
-	outpostID, err := endpointOutpostID(ctx, tx, patch.Outpost)
-	if err != nil {
-		return nil, err
+	// An empty outpost clears the endpoint's own pin (the label's convention:
+	// an empty string clears), so it follows its bindings again (#3514).
+	clearPin := patch.Outpost != nil && *patch.Outpost == ""
+	var outpostID *string
+	if !clearPin {
+		var err error
+		if outpostID, err = endpointOutpostID(ctx, tx, patch.Outpost); err != nil {
+			return nil, err
+		}
 	}
 	toServer := patch.Server != nil && *patch.Server
+	// The server pin comes off with pinned_to_server false: the endpoint then
+	// follows its bindings too.
+	serverPinCleared := patch.Server != nil && !toServer && before.PinnedToServer
 	// A change of collector sends the attached credential to a new place: an
-	// outpost, or the server from an outpost (#3513). Clearing a pin leaves the
-	// endpoint where it is (it has no outpost), so it moves nothing.
-	collectorChanged := outpostID != nil || (toServer && before.OutpostID != nil)
+	// outpost, the server from an outpost (#3513), or whatever the bindings
+	// give once a pin comes off. It is judged on the collector the endpoint
+	// resolves to before and after, not on the pin alone, so an endpoint that
+	// inherits its outpost is guarded the same as one pinned to it (#3514).
+	if toServer && clearPin {
+		return nil, fmt.Errorf("%w: outpost: an endpoint cannot be pinned to the server and have its pin cleared in one edit", ErrEndpointPatchInvalid)
+	}
+	pinChanges := outpostID != nil || toServer || clearPin || serverPinCleared
+	var currentCollector *string
+	if before.Placement != nil {
+		currentCollector = before.Placement.OutpostID
+	} else {
+		currentCollector = before.OutpostID
+	}
+	landingCollector := currentCollector
+	if pinChanges {
+		switch {
+		case outpostID != nil:
+			landingCollector = outpostID
+		case toServer:
+			landingCollector = nil
+		default:
+			var err error
+			if landingCollector, err = bindingCollector(ctx, tx, before.ComponentID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	collectorChanged := pinChanges && !sameOptional(currentCollector, landingCollector)
 	params, inputs, err := p.patchedConnection(ctx, tx, before, patch, collectorChanged)
 	if err != nil {
 		return nil, err
@@ -734,23 +816,23 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	if transport.IsPush(before.Transport) && (outpostID != nil || toServer) {
 		return nil, fmt.Errorf("%w: outpost: a %s endpoint is hosted by the server, so it takes no outpost and no pin", ErrEndpointPatchInvalid, before.Transport)
 	}
-	moved := outpostID != nil || toServer
+	moved := outpostID != nil || toServer || clearPin
 	pinned := before.PinnedToServer
 	switch {
 	case patch.Server != nil:
 		pinned = toServer
-	case outpostID != nil:
+	case outpostID != nil || clearPin:
 		pinned = false
 	}
 	// An edit that moves a driver attach onto a simulated address another
 	// component's attach holds on the landing outpost is refused as a create
 	// would be (#2557): the address it lands on is the edited params' target,
-	// or the stored one when only the outpost moves.
-	if before.DriverID != nil && (params != nil || outpostID != nil) {
-		landing := outpostID
-		if landing == nil && !toServer {
-			landing = before.OutpostID
-		}
+	// or the stored one when only the collector moves. It is the collector
+	// changing that triggers the claim, however the edit changes it (a new
+	// pin, or a pin that comes off and lets the bindings decide), and an
+	// address edit on the collector it already has.
+	if before.DriverID != nil && (params != nil || collectorChanged) {
+		landing := landingCollector
 		claim := params
 		if claim == nil {
 			claim = before.Params
@@ -763,7 +845,7 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	}
 	// Both collectors hear an edit that moves the endpoint: the one it leaves
 	// (announced as placed now) and the one it lands on (after the update).
-	if moved {
+	if moved || serverPinCleared {
 		if err := notifyWorklistChanged(ctx, tx, before.ID); err != nil {
 			return nil, err
 		}
@@ -799,6 +881,9 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit update endpoint: %w", err)
+	}
+	if err := attachEndpointPlacements(ctx, p.pool, after); err != nil {
+		return nil, err
 	}
 	return after, nil
 }
@@ -1043,6 +1128,9 @@ func (p *PG) RetryEndpoint(ctx context.Context, actorID, ref string, pin RetryPi
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit retry endpoint: %w", err)
+	}
+	if err := attachEndpointPlacements(ctx, p.pool, after); err != nil {
+		return nil, err
 	}
 	return after, nil
 }

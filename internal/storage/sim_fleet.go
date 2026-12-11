@@ -16,7 +16,8 @@ import (
 // nothing simulates it.
 func (p *PG) ComponentSimOutpost(ctx context.Context, componentID string) (string, error) {
 	var outpost string
-	err := p.pool.QueryRow(ctx, `select n.name from endpoint i join outpost n on n.user_id = i.outpost_id
+	err := p.pool.QueryRow(ctx, `select n.name from endpoint i join endpoint_placement pl on pl.endpoint_id = i.id
+		join outpost n on n.user_id = pl.outpost_id
 		where i.component = $1 order by i.name limit 1`, componentID).Scan(&outpost)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -138,8 +139,9 @@ func claimSimAddress(ctx context.Context, tx pgx.Tx, outpostID string, component
 	}
 	rows, err := tx.Query(ctx, `
 		select c.name, c.id::text, i.params->>'target'
-		from endpoint i join component c on c.id = i.component
-		where i.outpost_id = $1 and i.driver_id is not null
+		from endpoint i join endpoint_placement pl on pl.endpoint_id = i.id
+		join component c on c.id = i.component
+		where pl.outpost_id = $1 and i.driver_id is not null
 		  and ($2::uuid is null or i.component <> $2::uuid)
 		  and i.params->>'target' like '127.60.%'
 		order by c.name`, outpostID, component)

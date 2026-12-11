@@ -83,7 +83,7 @@ func TestDeleteOutpostRemovesItsPlatformComponent(t *testing.T) {
 	t.Parallel()
 	gw, ctx := platformGateway(t)
 	c := platformOutpost(t, ctx, gw, "edge-gone")
-	if err := gw.DeleteOutpost(ctx, "", "edge-gone", all, all); err != nil {
+	if err := gw.DeleteOutpost(ctx, "", "edge-gone", all, all, allSecrets); err != nil {
 		t.Fatalf("delete outpost: %v", err)
 	}
 	if _, err := gw.GetComponent(ctx, c.ID, all); !errors.Is(err, storage.ErrComponentNotFound) {
