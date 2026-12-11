@@ -101,7 +101,7 @@ ResolutionPanel on the component's detail. `GET /components/{name}/effective-pla
 for the outpost that collects the component's endpoints. A secret's entries are masked like every other secret
 read. Where the console shows a cascaded value on its own (the outpost that collects an endpoint, for
 example), it shows only the value. Hover it, or focus it with the keyboard, to see where it was set,
-and follow the link to the owner it names. The panel above is the place to see the whole chain. To use it, see [variables](/admin-guide/values/variables/) and [secrets](/admin-guide/values/secrets/).
+and follow the link to the owner it names (press Enter on the focused value to go there from the keyboard). The panel above is the place to see the whole chain. To use it, see [variables](/admin-guide/values/variables/) and [secrets](/admin-guide/values/secrets/).
 
 ## A worked example
 

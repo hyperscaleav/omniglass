@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, fireEvent, screen } from "../testing/render";
+import { render, fireEvent, screen, waitFor } from "../testing/render";
 import CascadeSource from "./CascadeSource";
 import { tipOf } from "../testing/tip";
 
@@ -39,5 +39,23 @@ describe("CascadeSource", () => {
   it("is a plain value with no source", () => {
     render(() => <CascadeSource data-testid="v">outpost-a</CascadeSource>);
     expect(screen.getByTestId("v").getAttribute("tabindex")).toBeNull();
+  });
+
+  it("lets a keyboard user follow the source with Enter on the focused value", async () => {
+    window.history.pushState({}, "", "/start");
+    render(() => <CascadeSource source={{ kind: "location", label: "Campus A", id: "abc" }} data-testid="v">outpost-a</CascadeSource>);
+    const v = screen.getByTestId("v");
+    await tipOf(v);
+    fireEvent.keyDown(v, { key: "Enter" });
+    await waitFor(() => expect(window.location.pathname).toMatch(/\/locations\/abc$/));
+  });
+
+  it("does nothing on Enter when the source has no page", async () => {
+    window.history.pushState({}, "", "/start");
+    render(() => <CascadeSource source={{ kind: "platform" }} data-testid="v">outpost-a</CascadeSource>);
+    const v = screen.getByTestId("v");
+    await tipOf(v);
+    fireEvent.keyDown(v, { key: "Enter" });
+    expect(window.location.pathname).toBe("/start");
   });
 });
