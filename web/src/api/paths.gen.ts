@@ -834,6 +834,16 @@ export interface paths {
       error: og.deleteComponentDependencyResponseError["data"];
     };
   };
+  "/components/{name}/effective-placement": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.effectivePlacementResponseSuccess["data"];
+      error: og.effectivePlacementResponseError["data"];
+    };
+  };
   "/components/{name}/effective-secrets": {
     get: {
       path: { "name": string };
@@ -998,6 +1008,24 @@ export interface paths {
       bodyRequired: false;
       data: og.listComponentMetricSeriesResponseSuccess["data"];
       error: og.listComponentMetricSeriesResponseError["data"];
+    };
+  };
+  "/components/{name}/outpost-binding": {
+    put: {
+      path: { "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.setComponentOutpostBinding>[1]>;
+      bodyRequired: true;
+      data: og.setComponentOutpostBindingResponseSuccess["data"];
+      error: og.setComponentOutpostBindingResponseError["data"];
+    };
+    delete: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteComponentOutpostBindingResponseSuccess["data"];
+      error: og.deleteComponentOutpostBindingResponseError["data"];
     };
   };
   "/components/{name}/properties": {
@@ -1782,6 +1810,24 @@ export interface paths {
       error: og.listLocationMetricsResponseError["data"];
     };
   };
+  "/locations/{name}/outpost-binding": {
+    put: {
+      path: { "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.setLocationOutpostBinding>[1]>;
+      bodyRequired: true;
+      data: og.setLocationOutpostBindingResponseSuccess["data"];
+      error: og.setLocationOutpostBindingResponseError["data"];
+    };
+    delete: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteLocationOutpostBindingResponseSuccess["data"];
+      error: og.deleteLocationOutpostBindingResponseError["data"];
+    };
+  };
   "/locations/{name}/properties": {
     get: {
       path: { "name": string };
@@ -2132,6 +2178,16 @@ export interface paths {
       error: og.retryNotificationResponseError["data"];
     };
   };
+  "/outpost-bindings": {
+    get: {
+      path: never;
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listOutpostBindingsResponseSuccess["data"];
+      error: og.listOutpostBindingsResponseError["data"];
+    };
+  };
   "/outposts": {
     get: {
       path: never;
@@ -2304,6 +2360,24 @@ export interface paths {
       bodyRequired: true;
       data: og.sizePlatformCapacityResponseSuccess["data"];
       error: og.sizePlatformCapacityResponseError["data"];
+    };
+  };
+  "/platform/outpost-binding": {
+    put: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.setPlatformOutpostBinding>[0]>;
+      bodyRequired: true;
+      data: og.setPlatformOutpostBindingResponseSuccess["data"];
+      error: og.setPlatformOutpostBindingResponseError["data"];
+    };
+    delete: {
+      path: never;
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deletePlatformOutpostBindingResponseSuccess["data"];
+      error: og.deletePlatformOutpostBindingResponseError["data"];
     };
   };
   "/products": {

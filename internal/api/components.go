@@ -34,6 +34,7 @@ type componentBody struct {
 	PathSegments   []string          `json:"path_segments,omitempty" doc:"path split on '.', accessors included, so the round trip through the resolver stays lossless."`
 	Renders        *renderBody       `json:"renders,omitempty" doc:"Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy."`
 	Actions        []string          `json:"actions,omitempty" doc:"The scope-aware actions the caller may perform on this row (create a child, update, delete); a UI hint, the server still enforces."`
+	Placement      *placementBody    `json:"placement,omitempty" doc:"Who collects this component's unpinned endpoints, and where that came from (a binding on a component, a location or the platform, else the server by default). Set on a GET; an endpoint's own pin beats it and shows on the endpoint. Empty on a list and on a write response (refetch the row to see it)."`
 	EffectiveTags  map[string]string `json:"effective_tags,omitempty" doc:"The resolved effective tags (key -> winning value) that cascade onto this component; for the Tags column. Provenance is in the effective-tags detail view."`
 }
 
@@ -317,7 +318,19 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return a.componentOut(ctx, gw, c)
+		out, err := a.componentOut(ctx, gw, c)
+		if err != nil {
+			return nil, err
+		}
+		rp, err := gw.ResolvePlacement(ctx, c.ID, a.scopeFor(ctx, "component", "read"))
+		if err != nil {
+			return nil, mapOutpostBindingErr(err)
+		}
+		out.Body.Placement = toPlacementBody(&rp.Placement)
+		if err := a.scrubPlacements(ctx, gw, out.Body.Placement); err != nil {
+			return nil, err
+		}
+		return out, nil
 	})
 
 	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{

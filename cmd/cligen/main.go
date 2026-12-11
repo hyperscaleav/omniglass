@@ -357,6 +357,14 @@ var nameOverride = map[string]([]string){
 	"get-component-glance-view": {"component", "glance"},
 	"get-system-glance-view":    {"system", "glance"},
 	"set-component-impairment":  {"component", "impairment", "set"},
+	// An owner has one placement binding (#3514): set it and delete it, not
+	// update and delete a list.
+	"set-component-outpost-binding":    {"component", "outpost-binding", "set"},
+	"delete-component-outpost-binding": {"component", "outpost-binding", "delete"},
+	"set-location-outpost-binding":     {"location", "outpost-binding", "set"},
+	"delete-location-outpost-binding":  {"location", "outpost-binding", "delete"},
+	"set-platform-outpost-binding":     {"platform", "outpost-binding", "set"},
+	"delete-platform-outpost-binding":  {"platform", "outpost-binding", "delete"},
 	// The simulated fleet: one group for the fleet, its catalog and adding a
 	// device; a component's own simulation beside its impairment.
 	"get-simulation":                    {"simulation", "get"},

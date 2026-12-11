@@ -594,6 +594,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerOutpostRoutes(api, a, gw, o.natsURL, o.version, o.simHub)
 	registerSecretRoutes(api, a, gw)
 	registerVariableRoutes(api, a, gw)
+	registerOutpostBindingRoutes(api, a, gw)
 	registerPropertyRoutes(api, a, gw)
 	registerMetricTypeRoutes(api, a, gw)
 	registerTagRoutes(api, a, gw)

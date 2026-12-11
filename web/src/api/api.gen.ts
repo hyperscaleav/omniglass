@@ -1151,6 +1151,33 @@ export type BatchCreateComponentsInputBody = {
   validate_only?: boolean;
 };
 
+/**
+ * Where the answer came from: pin (the endpoint's own pin), component or location (a binding on that owner), platform (the platform binding), or default (nothing is bound, so the server collects)
+ */
+export type PlacementBodySource = typeof PlacementBodySource[keyof typeof PlacementBodySource];
+
+
+export const PlacementBodySource = {
+  pin: 'pin',
+  component: 'component',
+  location: 'location',
+  platform: 'platform',
+  default: 'default',
+} as const;
+
+export type PlacementBody = {
+  /** The outpost that collects, by name. Absent when the server collects */
+  outpost?: string;
+  /** The collecting outpost's id; the stable form of outpost */
+  outpost_id?: string;
+  /** Where the answer came from: pin (the endpoint's own pin), component or location (a binding on that owner), platform (the platform binding), or default (nothing is bound, so the server collects) */
+  source: PlacementBodySource;
+  /** The id of the component or location the binding sits on; absent for a pin, the platform and the default, and where the caller may not read that owner (the placement still applies) */
+  source_id?: string;
+  /** The name of the component or location the binding sits on; absent where source_id is */
+  source_name?: string;
+};
+
 export type RenderBody = {
   /** The dash render's segments concatenated with no separator, with the final stem-ordinal segment compacted to <abbrev><ordinal> when the owning type registers one (e.g. boi17c216bdsp1). On a LIST row the substitution is skipped (segments concatenated as-is) to avoid a per-row abbrev resolution; a GET always compacts it. Display only either way; not accepted by the resolver. */
   bare: string;
@@ -1200,6 +1227,8 @@ export type ComponentBody = {
      * @nullable
      */
   path_segments?: string[] | null;
+  /** Who collects this component's unpinned endpoints, and where that came from (a binding on a component, a location or the platform, else the server by default). Set on a GET; an endpoint's own pin beats it and shows on the endpoint. Empty on a list and on a write response (refetch the row to see it). */
+  placement?: PlacementBody;
   /** The product's name, for display; the form a body round-trips. */
   product?: string;
   /** The product (catalog SKU) this component is an instance of, if any; the stable handle that survives a rename. */
@@ -4979,6 +5008,45 @@ export type EffectiveEventRulesViewOutputBody = {
   event_rules: EffectiveEventRuleBody[] | null;
 };
 
+export type PlacementCandidateBodyOwnerKind = typeof PlacementCandidateBodyOwnerKind[keyof typeof PlacementCandidateBodyOwnerKind];
+
+
+export const PlacementCandidateBodyOwnerKind = {
+  platform: 'platform',
+  location: 'location',
+  component: 'component',
+} as const;
+
+export type PlacementCandidateBody = {
+  /** Cascade tier: 0 platform, 1 location, 3 component. There is no system band (2) */
+  band: number;
+  /** Distance up the tier's tree from the component (0 nearest) */
+  depth: number;
+  id: string;
+  /** The outpost this binding names; absent when it says the server collects */
+  outpost?: string;
+  outpost_id?: string;
+  /** The owner's id; absent for the platform, and for an owner the caller may not read (the placement still cascades) */
+  owner_id?: string;
+  owner_kind: PlacementCandidateBodyOwnerKind;
+  /** The owner's name; absent where owner_id is */
+  owner_name?: string;
+  /** True for the binding that wins; false for a shadowed one */
+  winner: boolean;
+};
+
+export type EffectivePlacementOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * Every binding that reaches the component, the winner first and the ones it shadows after
+     * @nullable
+     */
+  candidates: PlacementCandidateBody[] | null;
+  /** Who collects the component's unpinned endpoints, and where that came from. An endpoint's own pin beats it, and shows on the endpoint */
+  placement: PlacementBody;
+};
+
 export type SecretFieldBody = {
   name: string;
   /** Whether the field is encrypted at rest and masked here */
@@ -5191,7 +5259,7 @@ export type EffectiveVariablesOutputBody = {
 };
 
 /**
- * Who collects the endpoint: its outpost, the server (an endpoint with no outpost while server collection is on, one pinned to the server, or a webhook the server receives), or none (no outpost and server collection is off, with the reason in collection_note)
+ * Who collects the endpoint: an outpost (its pin, or the one placement resolves to), the server (an endpoint no outpost holds while server collection is on, one pinned to the server, or a webhook the server receives), or none (no outpost and server collection is off, with the reason in collection_note)
  */
 export type EndpointBodyCollectedBy = typeof EndpointBodyCollectedBy[keyof typeof EndpointBodyCollectedBy];
 
@@ -5239,7 +5307,7 @@ export type EndpointBody = {
      * @nullable
      */
   capacity_warnings?: CapacityWarningBody[] | null;
-  /** Who collects the endpoint: its outpost, the server (an endpoint with no outpost while server collection is on, one pinned to the server, or a webhook the server receives), or none (no outpost and server collection is off, with the reason in collection_note) */
+  /** Who collects the endpoint: an outpost (its pin, or the one placement resolves to), the server (an endpoint no outpost holds while server collection is on, one pinned to the server, or a webhook the server receives), or none (no outpost and server collection is off, with the reason in collection_note) */
   collected_by: EndpointBodyCollectedBy;
   /** Why nothing collects the endpoint, when collected_by is none */
   collection_note?: string;
@@ -5261,14 +5329,16 @@ export type EndpointBody = {
   name: string;
   /** A management path to the device (a BMC, a management port) that answers through a reboot of it: a reboot's hold leaves this endpoint's gate open. A power command on the outlet feeding the device still holds it */
   out_of_band: boolean;
-  /** The outpost placement name, if assigned. Absent for an endpoint with no outpost and for one pinned to the server */
+  /** The outpost the endpoint is pinned to, by name. Absent for an endpoint with no pin of its own and for one pinned to the server; placement says who collects it */
   outpost?: string;
-  /** The placed outpost's id; the stable form of outpost */
+  /** The pinned outpost's id; the stable form of outpost */
   outpost_id?: string;
   /** The address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss) */
   params?: unknown;
   /** True when the endpoint is held by the server on purpose (set server on create or update). It stays the server's however placement later resolves; false for an endpoint that is merely unplaced */
   pinned_to_server: boolean;
+  /** Who collects the endpoint, and where that came from: its own pin, else the deepest binding up its component tree, else the deepest up its location tree, else the platform binding, else the server by default. Absent for a webhook, which the server receives and never places */
+  placement?: PlacementBody;
   /** The transport name (the wire this endpoint speaks over), from the built-in transports */
   transport: string;
   /** A webhook endpoint's own block (#1024): where a sender posts, the scheme that checks it, and what the scheme has refused; absent on every other transport, and on a list */
@@ -7108,6 +7178,41 @@ export type ListNotificationsOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   notifications: NotificationBody[] | null;
+};
+
+/**
+ * Which tier owns the binding. There is no system tier
+ */
+export type OutpostBindingBodyOwnerKind = typeof OutpostBindingBodyOwnerKind[keyof typeof OutpostBindingBodyOwnerKind];
+
+
+export const OutpostBindingBodyOwnerKind = {
+  platform: 'platform',
+  location: 'location',
+  component: 'component',
+} as const;
+
+export type OutpostBindingBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  id: string;
+  /** The outpost that collects under this owner, by name. Absent when the binding says the server collects */
+  outpost?: string;
+  /** The outpost's id; the stable form of outpost */
+  outpost_id?: string;
+  /** The owning location's or component's id, the canonical handle; absent for the platform */
+  owner_id?: string;
+  /** Which tier owns the binding. There is no system tier */
+  owner_kind: OutpostBindingBodyOwnerKind;
+  /** The owning location's or component's name; absent for the platform */
+  owner_name?: string;
+};
+
+export type ListOutpostBindingsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  bindings: OutpostBindingBody[] | null;
 };
 
 /**
@@ -10625,6 +10730,16 @@ export type SetMetricTypeRetentionBody = {
      * @nullable
      */
   days: number | null;
+};
+
+export type SetOutpostBindingBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The outpost that collects every unpinned endpoint under this owner, by name. Null makes the server collect there, whatever is bound above
+     * @nullable
+     */
+  outpost: string | null;
 };
 
 export type SetProductMetricInputBody = {
@@ -17149,6 +17264,50 @@ export const deleteComponentDependency = async (name: string,
 
 
 
+export type effectivePlacementResponse200 = {
+  data: EffectivePlacementOutputBody
+  status: 200
+}
+
+export type effectivePlacementResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type effectivePlacementResponseSuccess = (effectivePlacementResponse200) & {
+  headers: Headers;
+};
+export type effectivePlacementResponseError = (effectivePlacementResponseDefault) & {
+  headers: Headers;
+};
+
+export type effectivePlacementResponse = (effectivePlacementResponseSuccess | effectivePlacementResponseError)
+
+export const getEffectivePlacementUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/effective-placement`
+}
+
+/**
+ * Resolves which outpost collects the unpinned endpoints of a component down the cascade (platform, then the location tree, then the component tree; deepest wins, and there is no system band): the winner, and every binding it shadows, so the surface can teach the override. With none, the server collects, by default. An endpoint's own pin beats this and shows on the endpoint. An owner the caller may not read is left unnamed; its placement still applies. Gated by component:read; the component must be in the caller's component read scope.
+ * @summary Effective placement for a component
+ */
+export const effectivePlacement = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<effectivePlacementResponse> => {
+
+  return ogFetch<effectivePlacementResponse>(getEffectivePlacementUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type effectiveSecretsResponse200 = {
   data: EffectiveSecretsOutputBody
   status: 200
@@ -17969,6 +18128,95 @@ export const listComponentMetricSeries = async (name: string,
     method: 'GET'
 
 
+  }
+);}
+
+
+
+export type deleteComponentOutpostBindingResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteComponentOutpostBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteComponentOutpostBindingResponseSuccess = (deleteComponentOutpostBindingResponse204) & {
+  headers: Headers;
+};
+export type deleteComponentOutpostBindingResponseError = (deleteComponentOutpostBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteComponentOutpostBindingResponse = (deleteComponentOutpostBindingResponseSuccess | deleteComponentOutpostBindingResponseError)
+
+export const getDeleteComponentOutpostBindingUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/outpost-binding`
+}
+
+/**
+ * Removes the component's placement binding, so its endpoints use what resolves above. A component with no binding is a 404. Gated by component:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+ * @summary Remove a component's outpost
+ */
+export const deleteComponentOutpostBinding = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentOutpostBindingResponse> => {
+
+  return ogFetch<deleteComponentOutpostBindingResponse>(getDeleteComponentOutpostBindingUrl(name),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type setComponentOutpostBindingResponse200 = {
+  data: OutpostBindingBody
+  status: 200
+}
+
+export type setComponentOutpostBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type setComponentOutpostBindingResponseSuccess = (setComponentOutpostBindingResponse200) & {
+  headers: Headers;
+};
+export type setComponentOutpostBindingResponseError = (setComponentOutpostBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type setComponentOutpostBindingResponse = (setComponentOutpostBindingResponseSuccess | setComponentOutpostBindingResponseError)
+
+export const getSetComponentOutpostBindingUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/outpost-binding`
+}
+
+/**
+ * Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any place or platform binding. One binding per component: this creates it or changes it. A null outpost makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.
+ * @summary Set a component's outpost
+ */
+export const setComponentOutpostBinding = async (name: string,
+    setOutpostBindingBody: NonReadonly<SetOutpostBindingBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setComponentOutpostBindingResponse> => {
+
+  return ogFetch<setComponentOutpostBindingResponse>(getSetComponentOutpostBindingUrl(name),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(setOutpostBindingBody)
   }
 );}
 
@@ -21785,6 +22033,95 @@ export const listLocationMetrics = async (name: string, options?: Parameters<typ
 
 
 
+export type deleteLocationOutpostBindingResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteLocationOutpostBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteLocationOutpostBindingResponseSuccess = (deleteLocationOutpostBindingResponse204) & {
+  headers: Headers;
+};
+export type deleteLocationOutpostBindingResponseError = (deleteLocationOutpostBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteLocationOutpostBindingResponse = (deleteLocationOutpostBindingResponseSuccess | deleteLocationOutpostBindingResponseError)
+
+export const getDeleteLocationOutpostBindingUrl = (name: string,) => {
+
+
+
+
+  return `/locations/${name}/outpost-binding`
+}
+
+/**
+ * Removes the location's placement binding, so the endpoints below it use what resolves above. A location with no binding is a 404. Gated by location:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+ * @summary Remove a location's outpost
+ */
+export const deleteLocationOutpostBinding = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteLocationOutpostBindingResponse> => {
+
+  return ogFetch<deleteLocationOutpostBindingResponse>(getDeleteLocationOutpostBindingUrl(name),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type setLocationOutpostBindingResponse200 = {
+  data: OutpostBindingBody
+  status: 200
+}
+
+export type setLocationOutpostBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type setLocationOutpostBindingResponseSuccess = (setLocationOutpostBindingResponse200) & {
+  headers: Headers;
+};
+export type setLocationOutpostBindingResponseError = (setLocationOutpostBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type setLocationOutpostBindingResponse = (setLocationOutpostBindingResponseSuccess | setLocationOutpostBindingResponseError)
+
+export const getSetLocationOutpostBindingUrl = (name: string,) => {
+
+
+
+
+  return `/locations/${name}/outpost-binding`
+}
+
+/**
+ * Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper place or a component binds another. One binding per location: this creates it or changes it. A null outpost makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.
+ * @summary Set a location's outpost
+ */
+export const setLocationOutpostBinding = async (name: string,
+    setOutpostBindingBody: NonReadonly<SetOutpostBindingBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setLocationOutpostBindingResponse> => {
+
+  return ogFetch<setLocationOutpostBindingResponse>(getSetLocationOutpostBindingUrl(name),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(setOutpostBindingBody)
+  }
+);}
+
+
+
 export type listLocationPropertiesResponse200 = {
   data: LocationPropertiesOutputBody
   status: 200
@@ -23458,6 +23795,50 @@ export const retryNotification = async (id: string, options?: Parameters<typeof 
 
 
 
+export type listOutpostBindingsResponse200 = {
+  data: ListOutpostBindingsOutputBody
+  status: 200
+}
+
+export type listOutpostBindingsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listOutpostBindingsResponseSuccess = (listOutpostBindingsResponse200) & {
+  headers: Headers;
+};
+export type listOutpostBindingsResponseError = (listOutpostBindingsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listOutpostBindingsResponse = (listOutpostBindingsResponseSuccess | listOutpostBindingsResponseError)
+
+export const getListOutpostBindingsUrl = () => {
+
+
+
+
+  return `/outpost-bindings`
+}
+
+/**
+ * Lists the placement bindings the caller may read: a location's inside the caller's location read scope, a component's inside its component read scope, and the platform's with platform:read. Each says which outpost collects the unpinned endpoints under its owner (none: the server). Gated by location:read or component:read.
+ * @summary List placement bindings
+ */
+export const listOutpostBindings = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listOutpostBindingsResponse> => {
+
+  return ogFetch<listOutpostBindingsResponse>(getListOutpostBindingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type listOutpostsResponse200 = {
   data: ListOutpostsOutputBody
   status: 200
@@ -24274,6 +24655,94 @@ export const sizePlatformCapacity = async (capacitySizeInputBody: NonReadonly<Ca
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(capacitySizeInputBody)
+  }
+);}
+
+
+
+export type deletePlatformOutpostBindingResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deletePlatformOutpostBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deletePlatformOutpostBindingResponseSuccess = (deletePlatformOutpostBindingResponse204) & {
+  headers: Headers;
+};
+export type deletePlatformOutpostBindingResponseError = (deletePlatformOutpostBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type deletePlatformOutpostBindingResponse = (deletePlatformOutpostBindingResponseSuccess | deletePlatformOutpostBindingResponseError)
+
+export const getDeletePlatformOutpostBindingUrl = () => {
+
+
+
+
+  return `/platform/outpost-binding`
+}
+
+/**
+ * Removes the platform's placement binding, so endpoints no place or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. Hard delete: the row is removed.
+ * @summary Remove the platform's outpost
+ */
+export const deletePlatformOutpostBinding = async ( options?: Parameters<typeof ogFetch>[1]): Promise<deletePlatformOutpostBindingResponse> => {
+
+  return ogFetch<deletePlatformOutpostBindingResponse>(getDeletePlatformOutpostBindingUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type setPlatformOutpostBindingResponse200 = {
+  data: OutpostBindingBody
+  status: 200
+}
+
+export type setPlatformOutpostBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type setPlatformOutpostBindingResponseSuccess = (setPlatformOutpostBindingResponse200) & {
+  headers: Headers;
+};
+export type setPlatformOutpostBindingResponseError = (setPlatformOutpostBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type setPlatformOutpostBindingResponse = (setPlatformOutpostBindingResponseSuccess | setPlatformOutpostBindingResponseError)
+
+export const getSetPlatformOutpostBindingUrl = () => {
+
+
+
+
+  return `/platform/outpost-binding`
+}
+
+/**
+ * Sets the outpost that collects every unpinned endpoint no place or component binds: the floor of placement. One binding for the platform: this creates it or changes it. A null outpost makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.
+ * @summary Set the platform's outpost
+ */
+export const setPlatformOutpostBinding = async (setOutpostBindingBody: NonReadonly<SetOutpostBindingBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setPlatformOutpostBindingResponse> => {
+
+  return ogFetch<setPlatformOutpostBindingResponse>(getSetPlatformOutpostBindingUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(setOutpostBindingBody)
   }
 );}
 

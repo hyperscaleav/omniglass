@@ -32,10 +32,11 @@ type endpointBody struct {
 	Transport        string                `json:"transport" doc:"The transport name (the wire this endpoint speaks over), from the built-in transports"`
 	Component        *string               `json:"component,omitempty" doc:"The owning component name; absent for a server-hosted endpoint"`
 	ComponentID      *string               `json:"component_id,omitempty" doc:"The owning component's id; the stable form of component"`
-	Outpost          *string               `json:"outpost,omitempty" doc:"The outpost placement name, if assigned. Absent for an endpoint with no outpost and for one pinned to the server"`
-	OutpostID        *string               `json:"outpost_id,omitempty" doc:"The placed outpost's id; the stable form of outpost"`
+	Outpost          *string               `json:"outpost,omitempty" doc:"The outpost the endpoint is pinned to, by name. Absent for an endpoint with no pin of its own and for one pinned to the server; placement says who collects it"`
+	OutpostID        *string               `json:"outpost_id,omitempty" doc:"The pinned outpost's id; the stable form of outpost"`
+	Placement        *placementBody        `json:"placement,omitempty" doc:"Who collects the endpoint, and where that came from: its own pin, else the deepest binding up its component tree, else the deepest up its location tree, else the platform binding, else the server by default. Absent for a webhook, which the server receives and never places"`
 	PinnedToServer   bool                  `json:"pinned_to_server" doc:"True when the endpoint is held by the server on purpose (set server on create or update). It stays the server's however placement later resolves; false for an endpoint that is merely unplaced"`
-	CollectedBy      string                `json:"collected_by" enum:"outpost,server,none" doc:"Who collects the endpoint: its outpost, the server (an endpoint with no outpost while server collection is on, one pinned to the server, or a webhook the server receives), or none (no outpost and server collection is off, with the reason in collection_note)"`
+	CollectedBy      string                `json:"collected_by" enum:"outpost,server,none" doc:"Who collects the endpoint: an outpost (its pin, or the one placement resolves to), the server (an endpoint no outpost holds while server collection is on, one pinned to the server, or a webhook the server receives), or none (no outpost and server collection is off, with the reason in collection_note)"`
 	CollectionNote   string                `json:"collection_note,omitempty" doc:"Why nothing collects the endpoint, when collected_by is none"`
 	Params           json.RawMessage       `json:"params,omitempty" doc:"The address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss)"`
 	Driver           *string               `json:"driver,omitempty" doc:"The driver this endpoint was attached through (#813); absent for a bare probe endpoint"`
@@ -90,12 +91,15 @@ func webhookBody(w *storage.EndpointWebhook) *endpointWebhookBody {
 
 // endpointWithWebhook is an endpoint's single read: its body, and a webhook
 // endpoint's block.
-func endpointWithWebhook(ctx context.Context, gw storage.Gateway, it *storage.Endpoint) (*endpointOutput, error) {
+func (a *authenticator) endpointWithWebhook(ctx context.Context, gw storage.Gateway, it *storage.Endpoint) (*endpointOutput, error) {
 	on, err := gw.ServerCollectionEnabled(ctx)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("read the collection settings")
 	}
 	out := &endpointOutput{Body: toEndpointBody(it, on)}
+	if err := a.scrubPlacements(ctx, gw, out.Body.Placement); err != nil {
+		return nil, err
+	}
 	w, err := webhookBodyOf(ctx, gw, it)
 	if err != nil {
 		return nil, mapEndpointErr(err)
@@ -114,6 +118,9 @@ func toEndpointBody(it *storage.Endpoint, serverOn bool) endpointBody {
 		PinnedToServer: it.PinnedToServer,
 	}
 	b.CollectedBy, b.CollectionNote = storage.CollectorOf(it, serverOn)
+	if !transport.IsPush(it.Transport) {
+		b.Placement = toPlacementBody(it.Placement)
+	}
 	if len(it.Params) > 0 {
 		b.Params = json.RawMessage(it.Params)
 	}
@@ -221,8 +228,13 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		}
 		out := &listEndpointsOutput{}
 		out.Body.Endpoints = make([]endpointBody, 0, len(eps))
+		placements := make([]*placementBody, 0, len(eps))
 		for i := range eps {
 			out.Body.Endpoints = append(out.Body.Endpoints, toEndpointBody(&eps[i], on))
+			placements = append(placements, out.Body.Endpoints[i].Placement)
+		}
+		if err := a.scrubPlacements(ctx, gw, placements...); err != nil {
+			return nil, err
 		}
 		return out, nil
 	})
@@ -239,7 +251,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if err != nil {
 			return nil, mapEndpointErr(err)
 		}
-		return endpointWithWebhook(ctx, gw, it)
+		return a.endpointWithWebhook(ctx, gw, it)
 	})
 
 	huma.Register(api, a.conditionalGated(a.gated(withPlanLimitRefusal(api, huma.Operation{
@@ -288,7 +300,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if err != nil {
 			return nil, a.mapEndpointWriteErr(ctx, gw, err)
 		}
-		out, err := endpointWithWebhook(ctx, gw, it)
+		out, err := a.endpointWithWebhook(ctx, gw, it)
 		if err != nil {
 			return nil, err
 		}
@@ -327,7 +339,11 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read the collection settings")
 		}
-		return &endpointOutput{Body: toEndpointBody(it, on)}, nil
+		out := &endpointOutput{Body: toEndpointBody(it, on)}
+		if err := a.scrubPlacements(ctx, gw, out.Body.Placement); err != nil {
+			return nil, err
+		}
+		return out, nil
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -351,7 +367,11 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read the collection settings")
 		}
-		return &endpointOutput{Body: toEndpointBody(it, on)}, nil
+		out := &endpointOutput{Body: toEndpointBody(it, on)}
+		if err := a.scrubPlacements(ctx, gw, out.Body.Placement); err != nil {
+			return nil, err
+		}
+		return out, nil
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -366,7 +386,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if err != nil {
 			return nil, mapEndpointErr(err)
 		}
-		return endpointWithWebhook(ctx, gw, it)
+		return a.endpointWithWebhook(ctx, gw, it)
 	})
 
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{

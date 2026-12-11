@@ -855,6 +855,16 @@ audit: {
   }
 }
 
+unclustered: {
+  outpost_binding: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    location_id: uuid {constraint: foreign_key}
+    outpost_id: uuid {constraint: foreign_key}
+  }
+}
+
 audit.audit_log.actor_user_id -> identity.users.id
 audit.audit_log.real_actor_user_id -> identity.users.id
 catalog.component_type.parent_id -> catalog.component_type.id
@@ -1114,6 +1124,9 @@ telemetry.system_event_rule_state.rule_id -> telemetry.system_event_rule.id
 telemetry.system_event_rule_state.system_id -> fleet.system.id
 telemetry.system_event_rule_variable_read.binding_id -> telemetry.system_event_rule_binding.id
 telemetry.system_event_rule_variable_read.rule_id -> telemetry.system_event_rule.id
+unclustered.outpost_binding.component_id -> fleet.component.id
+unclustered.outpost_binding.location_id -> fleet.location.id
+unclustered.outpost_binding.outpost_id -> collection.outpost.user_id
 ```
 
 <!-- erd:end -->
