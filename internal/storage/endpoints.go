@@ -653,7 +653,7 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 		landing := outpostID
 		if landing == nil && !spec.Server {
 			var err error
-			if landing, err = bindingCollector(ctx, tx, componentID); err != nil {
+			if landing, err = bindingCollector(ctx, tx, componentID, driverID); err != nil {
 				return nil, err
 			}
 		}
@@ -795,7 +795,7 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 			landingCollector = nil
 		default:
 			var err error
-			if landingCollector, err = bindingCollector(ctx, tx, before.ComponentID); err != nil {
+			if landingCollector, err = bindingCollector(ctx, tx, before.ComponentID, before.DriverID); err != nil {
 				return nil, err
 			}
 		}

@@ -333,6 +333,11 @@
       "type": "text",
       "nullable": false,
       "default": "'local'::text"
+     },
+     {
+      "name": "collector",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [

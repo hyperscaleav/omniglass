@@ -33,4 +33,9 @@ describe("cascade source words", () => {
     expect(sourceHref({ kind: "location", id: "abc", here: true })).toBeUndefined();
     expect(sourceHref({ kind: "platform" })).toBeUndefined();
   });
+  it("names the driver when a driver set it", () => {
+    expect(sourceParts({ kind: "driver", id: "d1", name: "kestrel-api", label: "Kestrel API" })).toEqual({ before: "Set by the driver ", name: "Kestrel API" });
+    expect(sourceWords({ kind: "driver" })).toBe("Set by the driver");
+    expect(sourceHref({ kind: "driver", id: "d1", name: "kestrel-api" })).toContain("kestrel-api");
+  });
 });

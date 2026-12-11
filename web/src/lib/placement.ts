@@ -71,7 +71,7 @@ export function collectorPhrase(p: Pick<Placement, "outpost">): string {
 // placementSource is where the answer was set, as a resolved source for the
 // cascade tooltip. `here` is the owner being read: the binding is on it.
 export function placementSource(p: Placement, here?: BindingOwner): ResolvedSource {
-  const kind: CascadeKind = p.source === "pin" || p.source === "component" || p.source === "location" || p.source === "platform" ? p.source : "default";
+  const kind: CascadeKind = p.source === "pin" || p.source === "driver" || p.source === "component" || p.source === "location" || p.source === "platform" ? p.source : "default";
   return { kind, id: p.source_id, name: p.source_name, label: p.source_label, here: here !== undefined && here === kind };
 }
 

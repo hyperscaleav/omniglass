@@ -326,11 +326,13 @@ An endpoint is collected by the first of these that names a collector
 ([ADR-3514](/developer/architecture/decisions/adr-3514/)):
 
 1. **The endpoint's own pin.** An outpost set on the endpoint, or `pinned_to_server`.
-2. **A component binding.** The nearest one up the component tree, from the endpoint's component
+2. **The driver's declaration.** A driver whose spec says `collector: server` has its endpoints collected
+   by the server ([ADR-3555](/developer/architecture/decisions/adr-3555/)). Most drivers say nothing, and this step names no collector.
+3. **A component binding.** The nearest one up the component tree, from the endpoint's component
    to its root.
-3. **A location binding.** The nearest one up the location tree, from the location the component sits in.
-4. **The platform binding.**
-5. **The server.** With nothing bound anywhere, the server collects, as in
+4. **A location binding.** The nearest one up the location tree, from the location the component sits in.
+5. **The platform binding.**
+6. **The server.** With nothing bound anywhere, the server collects, as in
    [Server collection](#server-collection).
 
 This is the [cascade](/concepts/values/cascade/#placement-is-a-cascaded-value) with no system band. A
@@ -342,10 +344,19 @@ endpoints. Removing the binding moves them back to what resolves above. The outp
 changed are told at once, so the move shows on their worklists within a second.
 
 An endpoint and a component read both say where the endpoint is collected and why. The read has a
-`placement` with the outpost and its source: `pin`, `component`, `location`, `platform` or `default`
-(the server), and the name of the component or location the winning binding sits on.
+`placement` with the outpost and its source: `pin`, `driver`, `component`, `location`, `platform` or `default`
+(the server), and the name of the component, location or driver the answer sits on.
 `GET /components/{name}/effective-placement` lists every binding that reaches the component, the
 winner and the ones it shadowed. A source you may not read is left out of the read.
+
+The driver step is for the rare driver with one endpoint that only the server can reach, such as a
+display driver whose endpoint talks to a service on the server's side of the network. The driver says it
+once and no site has to pin that endpoint by hand. It is not how a cloud API is collected: a cloud API
+gets its own standalone driver on one cloud component, and how its data fans out to devices is a separate
+question ([#3556](https://github.com/hyperscaleav/omniglass/issues/3556)). The declaration covers every endpoint attached through the
+driver and no other, so a component's other endpoints, on other drivers, still follow the bindings. A
+pin on the endpoint still wins. Editing the driver's `collector` moves its endpoints, and the edit takes
+`secret:bind` over each secret they carry, as any other move of an endpoint's collector does.
 
 Deleting an outpost deletes its bindings. The endpoints under them fall back to what resolves above,
 as if the binding had never been made; they never turn into the server's by accident of the delete.

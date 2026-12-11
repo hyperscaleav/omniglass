@@ -39,6 +39,7 @@ var (
 // Placement sources: where a collector answer came from.
 const (
 	PlacementPin       = "pin"
+	PlacementDriver    = "driver"
 	PlacementComponent = "component"
 	PlacementLocation  = "location"
 	PlacementPlatform  = "platform"
@@ -675,12 +676,14 @@ func attachEndpointPlacements(ctx context.Context, q querier, its ...*Endpoint) 
 	}
 	rows, err := q.Query(ctx, `
 		select p.endpoint_id::text, p.outpost_id::text, n.name, p.source_kind,
-			coalesce(p.source_component_id, p.source_location_id)::text, coalesce(c.name, l.name, ''),
-			coalesce(nullif(btrim(c.label), ''), nullif(btrim(l.label), ''), c.name, l.name, '')
+			coalesce(p.source_component_id, p.source_location_id, dr.id)::text, coalesce(c.name, l.name, dr.name, ''),
+			coalesce(nullif(btrim(c.label), ''), nullif(btrim(l.label), ''), nullif(btrim(dr.label), ''), c.name, l.name, dr.name, '')
 		from endpoint_placement_for($1::uuid[]) p
 		left join outpost n on n.user_id = p.outpost_id
 		left join component c on c.id = p.source_component_id
 		left join location l on l.id = p.source_location_id
+		left join endpoint pe on pe.id = p.endpoint_id and p.source_kind = 'driver'
+		left join driver dr on dr.id = pe.driver_id
 		`, ids)
 	if err != nil {
 		return fmt.Errorf("storage: read endpoint placement: %w", err)
@@ -709,14 +712,25 @@ func (e *Endpoint) Collector() *string {
 	return e.Outpost
 }
 
-// bindingCollector is the outpost the bindings give an endpoint that has no
-// pin of its own, on the component it will sit on (nil: no component, so only
-// the platform binding applies). Nil is the server. The sim address claim
-// reads it so an endpoint that inherits an outpost is checked against that
-// outpost's addresses.
-func bindingCollector(ctx context.Context, q querier, component *string) (*string, error) {
+// bindingCollector is the outpost the driver and the bindings give an endpoint
+// that has no pin of its own, on the component it will sit on (nil: no
+// component, so only the platform binding applies). driverID is the driver it
+// is attached through, if any: one that declares the server makes it the
+// server's whatever the bindings say (#3555). Nil is the server. The sim
+// address claim reads it so an endpoint that inherits an outpost is checked
+// against that outpost's addresses.
+func bindingCollector(ctx context.Context, q querier, component, driverID *string) (*string, error) {
 	var out *string
 	var err error
+	if driverID != nil {
+		var server bool
+		if err := q.QueryRow(ctx, `select exists (select 1 from driver where id = $1 and collector = 'server')`, *driverID).Scan(&server); err != nil {
+			return nil, fmt.Errorf("storage: read a driver's collector: %w", err)
+		}
+		if server {
+			return nil, nil
+		}
+	}
 	if component == nil {
 		err = q.QueryRow(ctx, `select outpost_id::text from outpost_binding where owner_kind = 'platform'`).Scan(&out)
 	} else {

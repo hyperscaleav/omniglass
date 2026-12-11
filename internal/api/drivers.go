@@ -159,10 +159,11 @@ func registerDriverRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodPatch,
 		Path:        "/drivers/{namespace}/{id}",
 		Summary:     "Update a driver",
-		Description: "Patches a custom driver's label or version. Official drivers are read-only (422). Gated by driver:update.",
+		Description: "Patches a custom driver's label, version or spec. Official drivers are read-only (422). A spec edit that changes the driver's collector moves its endpoints, and takes secret:bind on the secrets they carry (403 without it). Gated by driver:update.",
 	}, "driver", "update"), func(ctx context.Context, in *updateDriverInput) (*driverOutput, error) {
 		d, err := gw.UpdateDriver(ctx, actorID(ctx), in.ID, storage.DriverPatch{
 			Label: in.Body.Label, Version: in.Body.Version, Spec: []byte(in.Body.Spec),
+			Use: a.secretBind(ctx),
 		})
 		if err != nil {
 			return nil, mapDriverErr(err)
@@ -191,6 +192,12 @@ func registerDriverRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 func mapDriverErr(err error) error {
 	if errors.Is(err, storage.ErrSpecInvalid) {
 		return huma.Error422UnprocessableEntity(strings.TrimPrefix(err.Error(), "storage: "))
+	}
+	if errors.Is(err, storage.ErrSecretForbidden) {
+		return huma.Error403Forbidden(strings.TrimPrefix(err.Error(), "storage: "))
+	}
+	if errors.Is(err, storage.ErrSimAddressTaken) {
+		return simAddressTakenByMove(err)
 	}
 	return mapTypeErr(err, "driver")
 }
