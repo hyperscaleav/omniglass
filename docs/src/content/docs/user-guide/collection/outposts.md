@@ -112,8 +112,12 @@ omniglass outpost-binding list
 omniglass component effective-placement list <component>
 ```
 
-To make the server collect under a location that an outpost covers, send the binding with a null
-outpost in the API (`PUT /locations/{name}/outpost-binding` with `{"outpost": null}`).
+To make the server collect under a location that an outpost covers, set the binding with
+`--server-collects` instead of `--outpost` (give one, not both):
+
+```sh
+omniglass location outpost-binding set <location> --server-collects
+```
 
 Setting a binding on a location needs `location:update` on that location, on a component needs
 `component:update` on it, and on the platform needs `platform:update`. The outposts whose work moved

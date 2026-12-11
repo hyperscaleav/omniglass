@@ -18,7 +18,10 @@ refs: [3514, 3513]
     endpoints the resolver costs about 5 ms to read in full.
   - **Its own typed table.** A binding is a row of `outpost_binding`, owned on the cascade's exclusive
     arc (platform, location or component), at most one per owner. Its value is a real key to an
-    outpost, and an empty value means the server collects there. Deleting an outpost deletes its
+    outpost, and an empty value means the server collects there. The API and CLI say it with a
+    field of its own (`server_collects`, flag `--server-collects`), not a null outpost, the way an
+    endpoint pins to the server with `pinned_to_server`; exactly one of `outpost` and `server_collects`
+    is required. It is not called `server`, because the CLI's global `--server` is the server's address. Deleting an outpost deletes its
     bindings, so a name can never dangle, and the endpoints fall back to what resolves above.
 - **Context:** An operator with a site of hundreds of endpoints had to set the outpost on each one, and
   a new endpoint under a bound location started on the server. A stored effective column would have been fast to

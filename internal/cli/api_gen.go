@@ -3348,11 +3348,12 @@ func generatedCommands() []*cobra.Command {
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
 					var fOutpost string
+					var fServerCollects bool
 					cmd := &cobra.Command{
 						Use:     "set <name>",
 						Short:   "Set a component's outpost",
-						Long:    "Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. A null outpost makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
-						Example: "  omniglass component outpost-binding set <name> --outpost outpost",
+						Long:    "Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component outpost-binding set <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
 							path := fmt.Sprintf("/api/v1/components/%s/outpost-binding", pathSegment(args[0]))
@@ -3360,11 +3361,14 @@ func generatedCommands() []*cobra.Command {
 							if cmd.Flags().Changed("outpost") {
 								body["outpost"] = fOutpost
 							}
+							if cmd.Flags().Changed("server-collects") {
+								body["server_collects"] = fServerCollects
+							}
 							return runAPICommand(cmd, "PUT", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Null makes the server collect there, whatever is bound above")
-					_ = cmd.MarkFlagRequired("outpost")
+					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both")
+					cmd.Flags().BoolVar(&fServerCollects, "server-collects", false, "true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both")
 					return cmd
 				}()
 				return cmd
@@ -5841,11 +5845,12 @@ func generatedCommands() []*cobra.Command {
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
 					var fOutpost string
+					var fServerCollects bool
 					cmd := &cobra.Command{
 						Use:     "set <name>",
 						Short:   "Set a location's outpost",
-						Long:    "Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. A null outpost makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
-						Example: "  omniglass location outpost-binding set <name> --outpost outpost",
+						Long:    "Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass location outpost-binding set <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
 							path := fmt.Sprintf("/api/v1/locations/%s/outpost-binding", pathSegment(args[0]))
@@ -5853,11 +5858,14 @@ func generatedCommands() []*cobra.Command {
 							if cmd.Flags().Changed("outpost") {
 								body["outpost"] = fOutpost
 							}
+							if cmd.Flags().Changed("server-collects") {
+								body["server_collects"] = fServerCollects
+							}
 							return runAPICommand(cmd, "PUT", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Null makes the server collect there, whatever is bound above")
-					_ = cmd.MarkFlagRequired("outpost")
+					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both")
+					cmd.Flags().BoolVar(&fServerCollects, "server-collects", false, "true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both")
 					return cmd
 				}()
 				return cmd
@@ -7694,11 +7702,12 @@ func generatedCommands() []*cobra.Command {
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
 					var fOutpost string
+					var fServerCollects bool
 					cmd := &cobra.Command{
 						Use:     "set",
 						Short:   "Set the platform's outpost",
-						Long:    "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. A null outpost makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.",
-						Example: "  omniglass platform outpost-binding set --outpost outpost",
+						Long:    "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.",
+						Example: "  omniglass platform outpost-binding set",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {
 							path := fmt.Sprintf("/api/v1/platform/outpost-binding")
@@ -7706,11 +7715,14 @@ func generatedCommands() []*cobra.Command {
 							if cmd.Flags().Changed("outpost") {
 								body["outpost"] = fOutpost
 							}
+							if cmd.Flags().Changed("server-collects") {
+								body["server_collects"] = fServerCollects
+							}
 							return runAPICommand(cmd, "PUT", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Null makes the server collect there, whatever is bound above")
-					_ = cmd.MarkFlagRequired("outpost")
+					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both")
+					cmd.Flags().BoolVar(&fServerCollects, "server-collects", false, "true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both")
 					return cmd
 				}()
 				return cmd

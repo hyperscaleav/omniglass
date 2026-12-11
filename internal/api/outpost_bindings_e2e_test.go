@@ -146,8 +146,21 @@ func TestPlacementBindingsOverHTTP(t *testing.T) {
 	// token is no outpost.
 	c.do(ownerTok, http.MethodPut, "/locations/hq/outpost-binding", map[string]any{"outpost": "nope"}, http.StatusUnprocessableEntity)
 	c.do(ownerTok, http.MethodPut, "/locations/hq/outpost-binding", map[string]any{"outpost": "_server"}, http.StatusUnprocessableEntity)
-	// null is the server, and an explicit answer.
-	c.do(ownerTok, http.MethodPut, "/locations/wing-b/outpost-binding", map[string]any{"outpost": nil}, http.StatusOK)
+	// server_collects is the server, and an explicit answer. Exactly one of
+	// outpost and server_collects is required: none, both, a null outpost and
+	// a false server_collects are each a 422.
+	c.do(ownerTok, http.MethodPut, "/locations/wing-b/outpost-binding", map[string]any{"server_collects": true}, http.StatusOK)
+	for _, bad := range []map[string]any{
+		{},
+		{"outpost": "edge-a", "server_collects": true},
+		{"outpost": nil},
+		{"server_collects": false},
+	} {
+		c.do(ownerTok, http.MethodPut, "/locations/wing-a/outpost-binding", bad, http.StatusUnprocessableEntity)
+	}
+	// An outpost with server_collects false is just an outpost.
+	c.do(ownerTok, http.MethodPut, "/locations/wing-a/outpost-binding", map[string]any{"outpost": "edge-a", "server_collects": false}, http.StatusOK)
+	c.do(ownerTok, http.MethodPut, "/locations/wing-a/outpost-binding", map[string]any{"outpost": "edge-b"}, http.StatusOK)
 	want(read(ownerTok, "codec-b"), "server", "", "location", "wing-b")
 
 	// Authorization. A viewer cannot bind; a deploy grant scoped to wing-a binds
