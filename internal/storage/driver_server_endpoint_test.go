@@ -209,3 +209,48 @@ func TestADriverDeclarationWorksWithNothingBound(t *testing.T) {
 	// The plain endpoint beside them still follows the platform binding.
 	wantCollectors(t, r.collectors(t), map[string]string{"comp-a1": "edge-b"})
 }
+
+// A boot write of a driver whose collector flips moves its endpoints and
+// writes exactly one audit row naming the driver, the count and the legs.
+func TestABootWriteThatMovesEndpointsIsAudited(t *testing.T) {
+	t.Parallel()
+	r := newServerDriverRig(t)
+	ctx := context.Background()
+	count := func() int {
+		var n int
+		if err := r.conn.QueryRow(ctx, `select count(*) from audit_log where verb = 'move' and resource = 'driver' and resource_id = $1`, r.drv.ID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	up := func(spec []byte) {
+		t.Helper()
+		if err := r.gw.UpsertDriver(ctx, storage.Driver{Name: "snmp-scalar", Label: "SNMP Scalar", Version: "1.0.0", Spec: spec}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	up([]byte(snmpSpec))
+	if count() != 0 {
+		t.Fatal("a write that moves nothing wrote a move row")
+	}
+	up(serverDriverSpec())
+	if !r.heldBy(t, storage.ServerToken) {
+		t.Fatal("the boot write did not move the endpoint to the server")
+	}
+	if count() != 1 {
+		t.Fatalf("move rows = %d, want exactly 1", count())
+	}
+	var detail string
+	if err := r.conn.QueryRow(ctx, `select new::text from audit_log where verb = 'move' and resource = 'driver' and resource_id = $1`, r.drv.ID).Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"snmp-scalar"`, `"endpoints_moved": 1`, `"edge-a"`, `"the server"`} {
+		if !strings.Contains(detail, want) {
+			t.Fatalf("audit detail %s lacks %s", detail, want)
+		}
+	}
+	up(serverDriverSpec())
+	if count() != 1 {
+		t.Fatal("an unchanged write added a row")
+	}
+}

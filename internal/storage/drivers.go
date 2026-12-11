@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
@@ -131,6 +132,9 @@ func (p *PG) UpsertDriver(ctx context.Context, d Driver) error {
 			return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
 		}
 		if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {
+			return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+		}
+		if err := auditDriverMoves(ctx, tx, id, d.Name, reachBefore, reachAfter); err != nil {
 			return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
 		}
 	}
@@ -412,4 +416,48 @@ func driverReach(ctx context.Context, tx pgx.Tx, driverID string) (*placementRea
 		return nil, err
 	}
 	return placementReachOf(ctx, tx, ids)
+}
+
+// auditDriverMoves writes the one audit row a boot write of a driver owes when
+// its new spec moved endpoints to another collector (#3555). There is no caller
+// at boot, so the row is the system's (no actor). It names the driver, how many
+// endpoints moved, and from which collector to which. A write that moved
+// nothing writes nothing.
+func auditDriverMoves(ctx context.Context, tx pgx.Tx, driverID, name string, before, after *placementReachSet) error {
+	moved := before.movedTo(after)
+	if len(moved) == 0 {
+		return nil
+	}
+	collectorName := func(id *string) (string, error) {
+		if id == nil {
+			return "the server", nil
+		}
+		var n string
+		if err := tx.QueryRow(ctx, `select name from outpost where user_id = $1`, *id).Scan(&n); err != nil {
+			return "", fmt.Errorf("storage: name a collector: %w", err)
+		}
+		return n, nil
+	}
+	type leg struct{ from, to string }
+	counts := map[leg]int{}
+	for _, id := range moved {
+		from, err := collectorName(before.collector[id])
+		if err != nil {
+			return err
+		}
+		to, err := collectorName(after.collector[id])
+		if err != nil {
+			return err
+		}
+		counts[leg{from, to}]++
+	}
+	var moves []map[string]any
+	for l, n := range counts {
+		moves = append(moves, map[string]any{"from": l.from, "to": l.to, "endpoints": n})
+	}
+	sort.Slice(moves, func(i, j int) bool {
+		return fmt.Sprint(moves[i]["from"], moves[i]["to"]) < fmt.Sprint(moves[j]["from"], moves[j]["to"])
+	})
+	return writeAuditRes(ctx, tx, "", "move", "driver", driverID, nil,
+		map[string]any{"driver": name, "endpoints_moved": len(moved), "moves": moves})
 }

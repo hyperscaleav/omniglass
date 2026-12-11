@@ -29,8 +29,11 @@ refs: [3555, 3514, 3553, 3511]
     `placement/write` lock before any row lock, reads the collectors of the driver's endpoints before
     and after, and runs the same secret guard, sim address claim and worklist announcement as a binding
     write. Without `secret:bind` on a moved secret, the whole edit is refused (403) and nothing
-    changes. The boot seed's write of a shipped driver announces what moved but asks no guard, since
-    no caller exists to hold the right.
+    changes. The boot seed's write of a shipped driver still moves the endpoints, since
+    no caller exists to hold the right, and writes one audit row (verb `move`, resource `driver`, no
+    actor) in the same transaction. The row names the driver, how many endpoints moved, and from which
+    collector to which. The server already holds every secret, and taking a release is the operator's
+    choice, so the move is logged and not refused.
 - **Context:** A device driver sometimes has one endpoint that talks to a service only the server can
   reach. The only tool was a pin on each such endpoint, set by hand on every site. The driver knows
   this once, for every site. It is not the cloud API pattern: a cloud API gets its own standalone driver
