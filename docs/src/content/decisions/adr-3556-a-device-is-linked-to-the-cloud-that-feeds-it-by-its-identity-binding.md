@@ -2,7 +2,7 @@
 title: "A device is linked to the cloud that feeds it by its identity binding"
 date: 2026-12-11
 status: Accepted
-summary: "The identity binding is the one link between a cloud component and each device or room it feeds. A product says which clouds feed it, adding a device can make its link, an overdue value reads missing for any source, and a cloud outage explains the alarms of the devices it feeds"
+summary: "The identity binding is the one link between a cloud component and each device or room it feeds. A product names the clouds that feed it one to many, and creating a device links it, with its cloud ID allowed to wait, an overdue value reads missing for any source, and a cloud outage explains the alarms of the devices it feeds"
 refs: [3556, 1282, 1396, 1395, 2608, 3562, 3563, 3564, 3565]
 ---
 
@@ -28,11 +28,15 @@ refs: [3556, 1282, 1396, 1395, 2608, 3562, 3563, 3564, 3565]
   - **The binding is the link.** No second link row and no stored dependency edge. Devices and rooms
     are linked the same way.
   - **A product says where its data comes from** ([#3562](https://github.com/hyperscaleav/omniglass/issues/3562)).
-    A product lists its own driver and any cloud drivers that also feed it, with the match key each
-    names it by. Adding a component of that product offers to link it to a cloud component of that
-    driver, and saving makes the binding. The product and device pages show both sources. A device that
-    could be linked and is not gets a soft note, never an alarm, because whether a device is enrolled
-    in a cloud is a site's choice.
+    Explicit beats implicit. A product (or, for rooms, the system's standard) lists its own driver,
+    which collects from the device one to one, and any cloud drivers that also feed it one to many,
+    with the match key each cloud names it by. Creating a device of that product always asks which
+    cloud component feeds it, and fills it in when the instance has only one cloud component of that
+    driver. The link is made at create even when the device's ID in that cloud is not known yet: the
+    binding's value may stay empty and reads "waiting for its ID" until discovery matches it or a person
+    types it. "Not in this cloud" is a valid answer, because whether a device is enrolled is a site's
+    choice; such a device shows "Not linked to" that cloud on its page, never an alarm. The product and
+    device pages show both sources.
   - **Each link records when it was last named** ([#3563](https://github.com/hyperscaleav/omniglass/issues/3563)),
     and that counts as the device being observed. The device page lists what feeds it and when
     ([#1396](https://github.com/hyperscaleav/omniglass/issues/1396)).
