@@ -284,3 +284,33 @@ func (p *PG) ResolveTaskOwners(ctx context.Context, outpostName string, taskIDs 
 	}
 	return out, nil
 }
+
+// GoneTasks reports which of the task ids have no task row: deleted with their
+// endpoint, so nothing is left to own what they collected. A task that exists
+// but is refused to an outpost (another outpost's endpoint, a shared endpoint)
+// is not gone. The ingest consumer asks only about the ids ResolveTaskOwners
+// left out, so the extra read happens only when something was dropped.
+func (p *PG) GoneTasks(ctx context.Context, taskIDs []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(taskIDs) == 0 {
+		return out, nil
+	}
+	rows, err := p.pool.Query(ctx, `
+		select q.id from unnest($1::text[]) as q(id)
+		where not exists (select 1 from task t where t.id = q.id)`, taskIDs)
+	if err != nil {
+		return nil, fmt.Errorf("storage: find gone tasks: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("storage: find gone tasks: %w", err)
+		}
+		out[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: find gone tasks: %w", err)
+	}
+	return out, nil
+}

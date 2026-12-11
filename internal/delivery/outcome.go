@@ -31,6 +31,11 @@ const (
 	RefusedWrite Outcome = "refused-write"
 	// Orphaned is a group whose task's owner is gone.
 	Orphaned Outcome = "orphaned"
+	// TaskGone is a group whose task row no longer exists: the operator
+	// deleted what it measured while the batch was on its way. It is not
+	// stored, but it is accounted for, not lost: nothing is left to hold it.
+	// A group for a task that still exists on another outpost stays Orphaned.
+	TaskGone Outcome = "task-gone"
 	// Unbound is an identified sample whose identity has no binding. It is
 	// not stored, but it is accounted for, not lost: the operator has not
 	// assigned the identity, and the conduit's unbound inbox surfaces it
@@ -122,7 +127,7 @@ var SimOutcomes = []Outcome{Returned, Withheld, Dropped, NotReturned}
 // IngestOutcomes is every outcome of the ingest hop, out first, then the
 // dedup count, then loss.
 var IngestOutcomes = []Outcome{
-	Stored, Coalesced, Unbound, Deduplicated,
+	Stored, Coalesced, Unbound, TaskGone, Deduplicated,
 	RefusedUnregistered, RefusedWriter, RefusedInstance, RefusedInvalid,
 	RefusedEmpty, RefusedWrite, Orphaned, Unidentified,
 	RefusedOwner, RefusedTask, RefusedBatch, RefusedMetadata, Abandoned, Missing,
@@ -153,11 +158,12 @@ func OutcomesOf(h Hop) []Outcome {
 }
 
 // Out reports whether the outcome counts as out: accounted for, in the store
-// or, for an unbound sample, in its conduit's unbound inbox, or at the outpost
+// or, for an unbound sample, in its conduit's unbound inbox, or, for a task
+// the operator deleted, gone with it, or at the outpost
 // hop handed to the stream, or, on the sim hop, back at the outpost, or, on the
 // publish hop, through the turn.
 func (o Outcome) Out() bool {
-	return o == Stored || o == Coalesced || o == Unbound || o == Shipped || o == Returned || o == TurnTaken
+	return o == Stored || o == Coalesced || o == Unbound || o == TaskGone || o == Shipped || o == Returned || o == TurnTaken
 }
 
 // Deduplicated reports whether the outcome is the redelivery count, reported

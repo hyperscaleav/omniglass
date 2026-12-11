@@ -33,7 +33,10 @@ its credential; the telemetry it collected from components is untouched.
 An outpost acts only for itself. Its bus credential is permitted only its own subjects, and the
 server's landing pool confines what it lands to the tasks placed on it: a batch group for another outpost's
 task is dropped, warned about once per outpost per minute and counted on the outpost's
-`orphaned_batches` and `last_orphaned_at`.
+`orphaned_batches` and `last_orphaned_at`. A batch for a task that was deleted in the meantime (its
+device was removed while it was being collected) is dropped and counted the same way. In the
+delivery ledger it reads `task-gone`, not `orphaned`: the operator deleted what it measured, so it is
+accounted for and not loss.
 
 ### Serving its own simulated components
 

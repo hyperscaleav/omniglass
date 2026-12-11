@@ -85,6 +85,10 @@ type Store interface {
 	// (#1582), each confined to the outpost; a task that is not the outpost's is
 	// absent from the map, an orphan.
 	ResolveTaskOwners(ctx context.Context, outpostName string, taskIDs []string) (map[string]storage.TaskOwner, error)
+	// GoneTasks reports which task ids have no task row, so an orphaned group
+	// for a deleted task counts as task-gone, not loss. It is asked only about
+	// the ids ResolveTaskOwners left out.
+	GoneTasks(ctx context.Context, taskIDs []string) (map[string]bool, error)
 	// ResolveIdentityBindings resolves the identities one batch names on each
 	// conduit against that conduit's bindings, every conduit in one read
 	// (#1282, #1582), in system mode.
