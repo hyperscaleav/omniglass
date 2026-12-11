@@ -2,6 +2,8 @@ package devseed_test
 
 import (
 	"context"
+	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -462,5 +464,41 @@ func TestTrainingScenePresenterMicBatteryRunsLow(t *testing.T) {
 	}
 	if len(as) != 1 || as[0].RaisedByRule == nil || *as[0].RaisedByRule != "battery-low" {
 		t.Fatalf("the presenter mic's alarms: %+v, want battery-low's", as)
+	}
+}
+
+// The docs capture (#3501) waits for the lab's standing alarms before any shot,
+// on a lab with no outpost. It may only wait on a rule that lab can raise: a
+// rule on a probe key binds only where an endpoint probes that key (#3334), and
+// a lab with no outpost plants no endpoints, so a rule the capture names that
+// binds nowhere would never open and the wait would run out. Each rule the
+// capture's wait names must hold a binding on the no-outpost training seed.
+func TestCaptureWaitsOnlyForAlarmsANoOutpostLabCanRaise(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	script, err := os.ReadFile("../../docs/screenshots/capture.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^faults='([^']*)'`).FindSubmatch(script)
+	if m == nil {
+		t.Fatal("capture.sh has no faults filter")
+	}
+	names := regexp.MustCompile(`\.name == "([a-z-]+)"`).FindAllSubmatch(m[1], -1)
+	if len(names) == 0 {
+		t.Fatal("the faults filter names no rule")
+	}
+	ctx, gw, _ := seedTrainingScene(t, false)
+	for _, n := range names {
+		rule := string(n[1])
+		bs, err := gw.ListEventRuleBindings(ctx, rule, scope.Set{All: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(bs) == 0 {
+			t.Errorf("the capture waits for %s to open an alarm, but the no-outpost lab binds it nowhere", rule)
+		}
 	}
 }
