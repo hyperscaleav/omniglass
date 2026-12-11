@@ -43,7 +43,7 @@ export default function PlacementPanel(props: { kind: BindingOwner; id: string; 
   const noun = () => (props.kind === "location" ? "this location and beneath it" : "this component and the components beneath it");
 
   return (
-    <section data-testid="placement-panel" class="flex flex-col gap-2">
+    <section data-testid="placement-panel" class="flex flex-col gap-2 pb-3">
       <Eyebrow
         label="Collected by"
         hint={`Which outpost collects the endpoints on ${noun()}. A binding on a nearer location or on a component, and an endpoint's own pin, beat this one. Nothing set means the server collects.`}

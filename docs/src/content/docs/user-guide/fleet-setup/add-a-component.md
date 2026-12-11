@@ -39,7 +39,7 @@ form (advanced)**.
 3. **Endpoint.** The **driver** is the product's own, chosen for you, with the drivers other
    products of its type use listed after it (**Show every driver** lists the rest). **Collected by**
    starts on **Use what it inherits**, which names the outpost the chosen location gives it and where
-   that was set (for example "Use what it inherits: edge-hq, set at the location lobby"), or the
+   that was set (for example "Use what it inherits: edge-hq, set at Lobby"), or the
    server when nothing is set. Pick an outpost or the server there to pin this endpoint instead
    ([setting an outpost once for a location](/user-guide/collection/outposts/#setting-an-outpost-once-for-a-location)).
    Then the driver's parameters, such as the device's address.

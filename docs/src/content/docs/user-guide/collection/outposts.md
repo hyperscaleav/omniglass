@@ -92,21 +92,27 @@ components under that location is collected there. You can also set it on one co
 components below it), or on the whole platform. The nearest one wins, and an outpost set on an
 endpoint itself beats them all ([how the order works](/concepts/collection/outposts/#where-an-endpoint-is-collected)).
 
-In the console, open a location and look at **Collected by** at the top of its **Overview**. It says
-who collects what is under the location and where that was set, for example "Collected by outpost-a,
-set at the location Campus A", or "Collected by the server (the default)" when nothing is set. With
-`location:update`:
+In the console, open a location. **Collected by**, at the top of its **Overview**, is one line that
+says who collects what is under the location and where that was set, for example "outpost-a, set at
+Campus A", "outpost-a, set at this location", or "The server (the default)" when nothing is set. It
+names the place by its name, not its address. To change it, open the location's **Configure** tab and
+choose **Edit**. With `location:update`:
 
-1. Pick an outpost, or **The server**, in the list under it.
+1. In **Collected by**, pick an outpost, or **The server**, in the list.
 2. Choose **Set outpost**. Every endpoint below the location that has no pin of its own moves to it.
 3. To take the binding away, choose **Remove**. The location goes back to what it inherits from the
    location above it, or from the platform.
 
-A component's **Overview** has the same **Collected by** section, with `component:update` to set or
-remove an outpost on that one component. Its **Configure** tab lists the outpost among the effective
-values, with the binding that won and the ones it beat, the same way it lists tags and variables. An
-endpoint's own read says the same thing in its **Collected by** field, for example "outpost-a, set at
-the location Campus A" or "the server (the default)".
+A component works the same way. Its **Overview** says who collects it in the header of the
+**Collection** section, for example "Collected by outpost-a, set at Campus A". Its **Configure** tab
+has the same **Collected by** list, with `component:update` to set or remove an outpost on that one
+component, and it lists the outpost among the effective values, with the binding that won and the ones
+it beat, the same way it lists tags and variables. An endpoint's own read says the same thing in its
+**Collected by** field, for example "outpost-a, set at Campus A" or "the server (the default)".
+
+Moving endpoints that hold a secret to a different collector needs `secret:bind` as well. If you do
+not have it, the console shows the refusal, which names the secret, right where you made the change,
+and nothing moves.
 
 The same setting from the command line:
 
@@ -230,9 +236,9 @@ sections fold under a one-line summary.
 - With `endpoint:update`, editing an endpoint changes its **outpost placement** and where it
   connects. Its **Collected by** list starts with **Use what it inherits**, which names the outpost
   its component and locations give it and where that was set (for example "Use what it inherits:
-  outpost-a, set at the location Campus A"). Pick an outpost, or **The server (pinned)**, to give it
-  a pin of its own instead. An endpoint pinned to the server can go back to inheriting; one pinned to
-  an outpost can only be moved to another. It also changes where it
+  outpost-a, set at Campus A"). Pick an outpost, or **The server (pinned)**, to give it a pin of its
+  own instead. An endpoint pinned to the server or to an outpost can go back to inheriting by picking
+  **Use what it inherits** again. It also changes where it
   connects: a bare probe's **target**, or an attached driver's **inputs** (its host, its port, the
   name of the secret it authenticates with), edited in place and checked against the driver, with
   no re-attach. The transport (and so the name) is fixed at creation.
