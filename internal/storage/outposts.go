@@ -550,7 +550,7 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 			i.session_retry, coalesce(d.id::text, '')
 		from task t
 		join endpoint i on i.id = t.endpoint_id
-		join endpoint_placement pl on pl.endpoint_id = i.id
+		`+placementForSQL("i", "pl", candidateEndpointsSQL("$1"))+`
 		left join driver d on d.id = i.driver_id
 		where `+collectedBySQL("pl.outpost_id", "i.transport", "$1")+` and t.enabled = true
 		order by t.id`, name)
@@ -783,7 +783,7 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 	// updated_at (epoch seconds) across the outpost's endpoints, 0 when none.
 	if err := p.pool.QueryRow(ctx, `
 		select coalesce(extract(epoch from max(e.updated_at))::bigint, 0)
-		from endpoint e join endpoint_placement pl on pl.endpoint_id = e.id
+		from endpoint e `+placementForSQL("e", "pl", candidateEndpointsSQL("$1"))+`
 		where `+collectedBySQL("pl.outpost_id", "e.transport", "$1"), name).Scan(&wl.ConfigGeneration); err != nil {
 		return Worklist{}, fmt.Errorf("storage: outpost config generation %q: %w", name, err)
 	}
@@ -802,9 +802,9 @@ func pathUpstreams(ctx context.Context, q querier, outpostName string) (map[stri
 		from endpoint i
 		join component_dependency d on d.component_id = i.component and d.kind = 'path'
 		join component c on c.id = d.upstream_id
-		join endpoint_placement pi on pi.endpoint_id = i.id
+		`+placementForSQL("i", "pi", candidateEndpointsSQL("$1"))+`
 		join endpoint u on u.component = d.upstream_id and not u.out_of_band
-		join endpoint_placement pu on pu.endpoint_id = u.id and `+sameCollectorSQL("u", "pu", "i", "pi")+`
+		`+placementForSQL("u", "pu", `select u2.id from endpoint u2 where u2.component in (select upstream_id from component_dependency where kind = 'path')`)+` and `+sameCollectorSQL("u", "pu", "i", "pi")+`
 		where `+collectedBySQL("pi.outpost_id", "i.transport", "$1")+` and not i.out_of_band
 		group by i.id, d.upstream_id, c.name
 		order by i.id, d.upstream_id`, outpostName)

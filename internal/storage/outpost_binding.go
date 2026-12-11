@@ -156,13 +156,13 @@ func reachedEndpointsSQL(kind string) string {
 		return `with recursive sub(id) as (
 				select $1::uuid union all select l.id from location l join sub on l.parent_id = sub.id
 			) cycle id set cyc using path
-			` + sel + placementJoinSQL("e", "pl") + ` join component c on c.id = e.component
+			` + sel + placementForSQL("e", "pl", `select e2.id from endpoint e2 join component c2 on c2.id = e2.component where c2.location_id in (select id from sub)`) + ` join component c on c.id = e.component
 			where c.location_id in (select id from sub)`
 	case "component":
 		return `with recursive sub(id) as (
 				select $1::uuid union all select c.id from component c join sub on c.parent_id = sub.id
 			) cycle id set cyc using path
-			` + sel + placementJoinSQL("e", "pl") + ` where e.component in (select id from sub)`
+			` + sel + placementForSQL("e", "pl", `select id from endpoint where component in (select id from sub)`) + ` where e.component in (select id from sub)`
 	}
 	return sel + placementJoinSQL("e", "pl")
 }
@@ -474,9 +474,12 @@ func (p *PG) listBindingsOfKind(ctx context.Context, kind string, read scope.Set
 // resolvePlacementSQL walks the two trees up from a component ($1): its
 // component chain and the location chain from its own location (a child does
 // not inherit its parent's place), tags each owner with its cascade band and
-// depth, and joins the bindings there. The winner is the highest band, then
-// the nearest. Platform is band 0, location 1, component 3: the cascade's
-// numbering with the system band left out.
+// depth, and joins the bindings there. It only explains: it lists every
+// binding that reaches the component, highest band then nearest first. The
+// winner is not picked here but by component_placement_for, the resolver
+// routing uses, which ResolvePlacement reads, so the two cannot disagree.
+// Platform is band 0, location 1, component 3: the cascade's numbering with
+// the system band left out.
 const resolvePlacementSQL = `
 with recursive
 target as (
@@ -503,8 +506,7 @@ owners(owner_kind, owner_id, band, depth) as (
 )
 select b.id::text, o.owner_kind, o.owner_id::text, coalesce(c.name, l.name, ''),
        coalesce(nullif(btrim(c.label), ''), nullif(btrim(l.label), ''), c.name, l.name, ''), o.band, o.depth,
-       n.name, b.outpost_id::text,
-       row_number() over (order by o.band desc, o.depth asc) as rnk
+       n.name, b.outpost_id::text
 from outpost_binding b
 join owners o on o.owner_kind = b.owner_kind
  and o.owner_id is not distinct from coalesce(b.component_id, b.location_id)
@@ -527,28 +529,61 @@ func (p *PG) ResolvePlacement(ctx context.Context, componentID string, read scop
 	if !in {
 		return nil, ErrComponentNotFound
 	}
+	out := &ResolvedPlacement{}
+	var sourceComp, sourceLoc *string
+	if err := p.pool.QueryRow(ctx, `
+		select cp.outpost_id::text, (select n.name from outpost n where n.user_id = cp.outpost_id), cp.source_kind,
+			cp.source_component_id::text, cp.source_location_id::text,
+			coalesce(sc.name, sl.name, ''), coalesce(nullif(btrim(sc.label), ''), nullif(btrim(sl.label), ''), sc.name, sl.name, '')
+		from component_placement_for(array[$1::uuid]) cp
+		left join component sc on sc.id = cp.source_component_id
+		left join location sl on sl.id = cp.source_location_id`, componentID).Scan(
+		&out.OutpostID, &out.Outpost, &out.SourceKind, &sourceComp, &sourceLoc, &out.SourceName, &out.SourceLabel); err != nil {
+		return nil, fmt.Errorf("storage: read component placement: %w", err)
+	}
+	out.SourceID = firstString(sourceComp, sourceLoc)
 	rows, err := p.pool.Query(ctx, resolvePlacementSQL, componentID)
 	if err != nil {
 		return nil, fmt.Errorf("storage: resolve placement: %w", err)
 	}
 	defer rows.Close()
-	out := &ResolvedPlacement{Placement: Placement{SourceKind: PlacementDefault}}
 	for rows.Next() {
 		var c PlacementCandidate
-		var rnk int
-		if err := rows.Scan(&c.BindingID, &c.OwnerKind, &c.OwnerID, &c.OwnerName, &c.OwnerLabel, &c.Band, &c.Depth, &c.Outpost, &c.OutpostID, &rnk); err != nil {
+		if err := rows.Scan(&c.BindingID, &c.OwnerKind, &c.OwnerID, &c.OwnerName, &c.OwnerLabel, &c.Band, &c.Depth, &c.Outpost, &c.OutpostID); err != nil {
 			return nil, fmt.Errorf("storage: scan placement candidate: %w", err)
-		}
-		c.Winner = rnk == 1
-		if c.Winner {
-			out.Outpost, out.OutpostID, out.SourceKind = c.Outpost, c.OutpostID, c.OwnerKind
-			if c.OwnerKind != PlacementPlatform {
-				out.SourceID, out.SourceName, out.SourceLabel = c.OwnerID, c.OwnerName, c.OwnerLabel
-			}
 		}
 		out.Candidates = append(out.Candidates, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	markWinner(out)
+	return out, nil
+}
+
+// firstString is the first non-nil of a and b.
+func firstString(a, b *string) *string {
+	if a != nil {
+		return a
+	}
+	return b
+}
+
+// markWinner flags the candidate the resolver's answer names: the one whose
+// owner is the source the resolver reported (the platform has no source id).
+// The resolver decides, and the walk only explains, so a candidate the
+// resolver did not pick is never marked, whatever order the walk lists.
+func markWinner(r *ResolvedPlacement) {
+	for i := range r.Candidates {
+		c := &r.Candidates[i]
+		if c.OwnerKind != r.SourceKind {
+			continue
+		}
+		if c.OwnerKind == PlacementPlatform || (c.OwnerID != nil && r.SourceID != nil && *c.OwnerID == *r.SourceID) {
+			c.Winner = true
+			return
+		}
+	}
 }
 
 // resolveLocationPlacementSQL walks the location tree up from a location ($1)
@@ -600,8 +635,7 @@ func (p *PG) ResolveLocationPlacement(ctx context.Context, locationID string, re
 	if err := p.pool.QueryRow(ctx, `
 		select lp.outpost_id::text, (select n.name from outpost n where n.user_id = lp.outpost_id),
 			lp.source_kind, lp.source_location_id::text, coalesce(sl.name, ''), coalesce(nullif(btrim(sl.label), ''), sl.name, '')
-		from location_placement lp left join location sl on sl.id = lp.source_location_id
-		where lp.location_id = $1`, locationID).Scan(&out.OutpostID, &out.Outpost, &out.SourceKind, &sourceID, &out.SourceName, &out.SourceLabel); err != nil {
+		from location_placement_for(array[$1::uuid]) lp left join location sl on sl.id = lp.source_location_id`, locationID).Scan(&out.OutpostID, &out.Outpost, &out.SourceKind, &sourceID, &out.SourceName, &out.SourceLabel); err != nil {
 		return nil, fmt.Errorf("storage: read location placement: %w", err)
 	}
 	out.SourceID = sourceID
@@ -620,10 +654,7 @@ func (p *PG) ResolveLocationPlacement(ctx context.Context, locationID string, re
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	// The first candidate is the winner (highest band, then nearest).
-	if len(out.Candidates) > 0 {
-		out.Candidates[0].Winner = true
-	}
+	markWinner(out)
 	return out, nil
 }
 
@@ -644,11 +675,11 @@ func attachEndpointPlacements(ctx context.Context, q querier, its ...*Endpoint) 
 		select p.endpoint_id::text, p.outpost_id::text, n.name, p.source_kind,
 			coalesce(p.source_component_id, p.source_location_id)::text, coalesce(c.name, l.name, ''),
 			coalesce(nullif(btrim(c.label), ''), nullif(btrim(l.label), ''), c.name, l.name, '')
-		from endpoint_placement p
+		from endpoint_placement_for($1::uuid[]) p
 		left join outpost n on n.user_id = p.outpost_id
 		left join component c on c.id = p.source_component_id
 		left join location l on l.id = p.source_location_id
-		where p.endpoint_id = any($1::uuid[])`, ids)
+		`, ids)
 	if err != nil {
 		return fmt.Errorf("storage: read endpoint placement: %w", err)
 	}
@@ -794,7 +825,7 @@ func placementReachOf(ctx context.Context, tx pgx.Tx, ids []string) (*placementR
 		return r, nil
 	}
 	rows, err := tx.Query(ctx, `select e.id::text, pl.outpost_id::text, e.transport from endpoint e `+
-		placementJoinSQL("e", "pl")+` where e.id = any($1::uuid[])`, ids)
+		placementForSQL("e", "pl", `select unnest($1::uuid[])`)+` where e.id = any($1::uuid[])`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the placement of endpoints: %w", err)
 	}

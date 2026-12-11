@@ -106,7 +106,7 @@ func loadTask(ctx context.Context, q querier, id string) (*Task, *string, error)
 	err := q.QueryRow(ctx, `
 		select `+taskSelectJoin+`, i.component
 		from task t join endpoint i on i.id = t.endpoint_id
-		join endpoint_placement pl on pl.endpoint_id = i.id
+		`+placementForSQL("i", "pl", `select endpoint_id from task where id = $1`)+`
 		where t.id = $1`, id).Scan(
 		&t.ID, &t.Label, &t.Mode, &t.EndpointID, &t.Outpost, &t.OutpostID, &t.Spec, &t.Enabled, &t.CreatedAt, &t.UpdatedAt, &component)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -272,7 +272,7 @@ func (p *PG) ResolveTaskOwners(ctx context.Context, outpostName string, taskIDs 
 		select t.id, i.component::text, i.id, i.name, i.transport, coalesce(pl.outpost_id::text, '')
 		from task t
 		join endpoint i on i.id = t.endpoint_id
-		join endpoint_placement pl on pl.endpoint_id = i.id
+		`+placementForSQL("i", "pl", `select endpoint_id from task where id = any($1::text[])`)+`
 		where t.id = any($1::text[]) and `+collectedBySQL("pl.outpost_id", "i.transport", "$2")+` and i.component is not null`, taskIDs, outpostName)
 	if err != nil {
 		return nil, fmt.Errorf("storage: resolve task owners for %s: %w", outpostName, err)

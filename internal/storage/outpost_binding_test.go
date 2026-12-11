@@ -673,6 +673,7 @@ func TestALocationReadsItsEffectivePlacement(t *testing.T) {
 // The list is scoped in its own query: an owner outside the read scope never
 // comes back, and the platform row rides only with the platform grant (#3514).
 func TestTheBindingListIsScopedInSQL(t *testing.T) {
+	t.Parallel()
 	r := newBindingRig(t)
 	ctx := context.Background()
 	a := "edge-a"
@@ -733,4 +734,61 @@ func TestTheBindingListIsScopedInSQL(t *testing.T) {
 	if got := list(none, compScope, false); len(got) != 1 || got[0] != "component:comp-a1" {
 		t.Fatalf("component scope = %v, want only comp-a1", got)
 	}
+}
+
+// A component's read and the routing queries are one resolver: over a fleet
+// with bindings at every level, the outpost a component's read names is the
+// collector whose worklist holds its endpoint, for every component, and the one
+// candidate the read marks as the winner is the binding that decided it.
+func TestAComponentReadAgreesWithRouting(t *testing.T) {
+	t.Parallel()
+	r := newBindingRig(t)
+	steps := []struct{ kind, owner, outpost string }{
+		{"platform", "", "edge-b"},
+		{"location", "campus-a", "edge-a"},
+		{"location", "bldg-b", "edge-b"},
+		{"location", "room-a1", "edge-b"},
+		{"component", "comp-a1", "edge-a"},
+		{"component", "comp-b1", "edge-a"},
+	}
+	check := func(label string) {
+		t.Helper()
+		routed := r.collectors(t)
+		for comp := range r.ep {
+			p := r.placementOf(t, comp)
+			read := storage.ServerToken
+			if p.Outpost != nil {
+				read = *p.Outpost
+			}
+			if read != routed[comp] {
+				t.Fatalf("%s: %s reads %q but routing collects it on %q", label, comp, read, routed[comp])
+			}
+			var winners []storage.PlacementCandidate
+			for _, c := range p.Candidates {
+				if c.Winner {
+					winners = append(winners, c)
+				}
+			}
+			if p.SourceKind == storage.PlacementDefault {
+				if len(winners) != 0 {
+					t.Fatalf("%s: %s has no binding, yet a winner is marked: %+v", label, comp, winners)
+				}
+				continue
+			}
+			if len(winners) != 1 || winners[0].OwnerKind != p.SourceKind {
+				t.Fatalf("%s: %s source %q, winners %+v, want exactly the deciding binding", label, comp, p.SourceKind, winners)
+			}
+		}
+	}
+	check("nothing bound")
+	for _, s := range steps {
+		o := s.outpost
+		r.bind(t, s.kind, s.owner, &o)
+		check("after " + s.kind + " " + s.owner)
+	}
+	// An explicit server binding below an outpost's, and a removal, move it too.
+	r.bind(t, "location", "bldg-a", nil)
+	check("a server binding on bldg-a")
+	r.unbind(t, "location", "campus-a")
+	check("campus-a unbound")
 }

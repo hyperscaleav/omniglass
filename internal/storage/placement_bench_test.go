@@ -85,6 +85,37 @@ func BenchmarkPlacement(b *testing.B) {
 		}
 		b.Logf("%s: worklist statement plan:\n%s", state, plan)
 	}
+	// The same three hot statements as they read before bindings existed
+	// (collector straight off endpoint.outpost_id), on this fleet with every
+	// resolved outpost written onto its pin, so each returns what the resolver
+	// does. This is the comparison the placement cost is judged against.
+	if err := f.gw.PlacementMaterializePins(ctx); err != nil {
+		b.Fatal(err)
+	}
+	b.Run("before-bindings/worklist-pull", func(b *testing.B) {
+		n := 0
+		for b.Loop() {
+			var err error
+			if n, err = f.gw.PlacementRun(ctx, storage.PlacementPinWorklistSQL(), "edge-2"); err != nil {
+				b.Fatal(err)
+			}
+		}
+		b.ReportMetric(float64(n), "tasks/op")
+	})
+	b.Run("before-bindings/resolve-task-owners-200", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := f.gw.PlacementRun(ctx, storage.PlacementPinOwnersSQL(), f.taskIDs[:200], "edge-2"); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("before-bindings/get-one-endpoint", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := f.gw.PlacementGetEndpointBefore(ctx, f.endpointIDs[1234], all); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }
 
 type placementBenchFleet struct {

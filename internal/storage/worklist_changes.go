@@ -35,7 +35,7 @@ const (
 // this point in tx. A write that moves an endpoint off an outpost, or deletes it,
 // calls it before the change as well as after, so both outposts hear.
 func notifyWorklistChanged(ctx context.Context, tx pgx.Tx, endpointIDs ...string) error {
-	return announceOutpostsOf(ctx, tx, `select pl.outpost_id, e.transport from endpoint e `+placementJoinSQL("e", "pl")+` where e.id = any($2)`, endpointIDs)
+	return announceOutpostsOf(ctx, tx, `select pl.outpost_id, e.transport from endpoint e `+placementForSQL("e", "pl", `select unnest($2::uuid[])`)+` where e.id = any($2)`, endpointIDs)
 }
 
 // announceOutpostsOf announces each collector the endpoints endpointsSQL selects
@@ -89,9 +89,9 @@ var secretUserOutpostsSQL = `
 // the join OutpostWorklist's path upstreams make.
 var pathEdgeOutpostsSQL = `
 	select pi.outpost_id, i.transport from endpoint i
-	` + placementJoinSQL("i", "pi") + `
+	` + placementForSQL("i", "pi", `select id from endpoint where component = $2`) + `
 	join endpoint u on u.component = $3 and not u.out_of_band
-	` + placementJoinSQL("u", "pu") + ` and ` + sameCollectorSQL("u", "pu", "i", "pi") + `
+	` + placementForSQL("u", "pu", `select id from endpoint where component = $3`) + ` and ` + sameCollectorSQL("u", "pu", "i", "pi") + `
 	where i.component = $2 and not i.out_of_band`
 
 // pathDependentOutpostsSQL selects the outposts whose worklist carries component $2
@@ -99,14 +99,14 @@ var pathEdgeOutpostsSQL = `
 var pathDependentOutpostsSQL = `
 	select pi.outpost_id, i.transport from component_dependency d
 	join endpoint i on i.component = d.component_id and not i.out_of_band
-	` + placementJoinSQL("i", "pi") + `
+	` + placementForSQL("i", "pi", `select i2.id from endpoint i2 join component_dependency d2 on d2.component_id = i2.component where d2.upstream_id = $2 and d2.kind = 'path'`) + `
 	join endpoint u on u.component = d.upstream_id and not u.out_of_band
-	` + placementJoinSQL("u", "pu") + ` and ` + sameCollectorSQL("u", "pu", "i", "pi") + `
+	` + placementForSQL("u", "pu", `select id from endpoint where component = $2`) + ` and ` + sameCollectorSQL("u", "pu", "i", "pi") + `
 	where d.upstream_id = $2 and d.kind = 'path'`
 
 // componentOutpostsSQL selects the outposts of component $2's own endpoints: a
 // relocation changes the location secrets only they resolve.
-var componentOutpostsSQL = `select pl.outpost_id, e.transport from endpoint e ` + placementJoinSQL("e", "pl") + ` where e.component = $2`
+var componentOutpostsSQL = `select pl.outpost_id, e.transport from endpoint e ` + placementForSQL("e", "pl", `select id from endpoint where component = $2`) + ` where e.component = $2`
 
 // subtreeComponentOutpostsSQL selects the outposts of every endpoint on component
 // $2 or a descendant: a reparent changes which component secrets their
@@ -115,7 +115,7 @@ var subtreeComponentOutpostsSQL = `
 	with recursive sub(id) as (
 		select $2::uuid union select c.id from component c join sub on c.parent_id = sub.id
 	)
-	select pl.outpost_id, e.transport from endpoint e ` + placementJoinSQL("e", "pl") + ` where e.component in (select id from sub)`
+	select pl.outpost_id, e.transport from endpoint e ` + placementForSQL("e", "pl", `select id from endpoint where component in (select id from sub)`) + ` where e.component in (select id from sub)`
 
 // subtreeLocationOutpostsSQL selects the outposts of every endpoint on a component
 // placed in location $2 or below it: a location move changes the chain their
@@ -124,7 +124,7 @@ var subtreeLocationOutpostsSQL = `
 	with recursive sub(id) as (
 		select $2::uuid union select l.id from location l join sub on l.parent_id = sub.id
 	)
-	select pl.outpost_id, e.transport from endpoint e ` + placementJoinSQL("e", "pl") + ` join component c on c.id = e.component
+	select pl.outpost_id, e.transport from endpoint e ` + placementForSQL("e", "pl", `select e2.id from endpoint e2 join component c2 on c2.id = e2.component where c2.location_id in (select id from sub)`) + ` join component c on c.id = e.component
 	where c.location_id in (select id from sub)`
 
 // driverSpecOutpostsSQL selects the outposts of every endpoint attached through
@@ -134,7 +134,7 @@ var subtreeLocationOutpostsSQL = `
 // changes the worklist; a label edit, or a spec rewritten unchanged, selects
 // none.
 var driverSpecOutpostsSQL = `
-	select pl.outpost_id, e.transport from endpoint e ` + placementJoinSQL("e", "pl") + ` join driver d on d.id = e.driver_id
+	select pl.outpost_id, e.transport from endpoint e ` + placementForSQL("e", "pl", `select e2.id from endpoint e2 join driver d2 on d2.id = e2.driver_id where d2.id = $2 and d2.spec is distinct from $3::jsonb`) + ` join driver d on d.id = e.driver_id
 	where d.id = $2 and d.spec is distinct from $3::jsonb`
 
 // priorDriverSpec reads the spec of the driver driverRowSQL selects ($1 and
