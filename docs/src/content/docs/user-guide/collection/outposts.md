@@ -54,8 +54,11 @@ gated by `outpost:read`): the outpost's own recent operational log lines, newest
 
 ### Getting a first reachability from the command line
 
-An empty install ships no outpost, so an endpoint added to a component reads a null reachability until a
-outpost probes it. The console path above and this CLI path do the same things, in this order:
+An endpoint with no outpost is collected by **the server**, so on a new install an endpoint reads a
+reachability with no outpost at all ([server collection](/concepts/collection/outposts/#server-collection)).
+Its read says `"collected_by": "server"`, and the console says "The server" where an outpost would be named.
+Use an outpost when the device sits where the server cannot reach, such as a remote site. The
+console path above and this CLI path do the same things, in this order:
 
 ```sh
 # 1. Register the outpost, then mint its enrollment token (shown once).
@@ -73,9 +76,11 @@ omniglass endpoint update <endpoint> --outpost edge-1
 omniglass component reachability list <component>
 ```
 
-Until step 3, the endpoint's row carries `"reachability": null` and `"pending": "no-outpost"`: nothing is
-assigned to probe it. After step 3 and before the first probe lands, it reads `"pending":
-"awaiting-probe"`, and the field is gone once a reachability exists. The console's Endpoints panel says
+Until step 3, the server probes the endpoint. To pin it there on purpose, run
+`omniglass endpoint update <endpoint> --pinned-to-server`; `--pinned-to-server=false` clears the pin. If you turn
+`collection.server_enabled` off, an endpoint with no outpost reads `"reachability": null` and
+`"pending": "no-outpost"`: nothing is assigned to probe it. Before the first probe lands, an endpoint
+reads `"pending": "awaiting-probe"`, and the field is gone once a reachability exists. The console's Endpoints panel says
 the same beneath the row, with a link to the Outposts page (or, once an outpost is assigned, to that outpost's
 blade). If it stays at `awaiting-probe`, the outpost is not running or not enrolled: check its liveness
 pill on **Outposts**.
@@ -201,8 +206,8 @@ A test runs the poll once, now, through the outpost that holds the endpoint, out
   unreachable probe, or a reboot in flight) refuses the run and nothing is sent. The card carries
   the gate's own reason, the same one the endpoint's notice shows. The notice beside the card
   offers the way to lift it (**Retry** or **Open endpoint**) where it shows one.
-- **No outpost:** the endpoint is placed on no outpost, or its outpost is not connected, so nothing
-  can run the poll.
+- **No outpost:** no outpost holds the endpoint and server collection is off, or its outpost is not
+  connected, so nothing can run the poll. An endpoint the server collects runs like any other.
 - **Failed or timed out:** the outpost ran the poll and could not complete it (it names why), or
   did not answer within the run's budget; too many runs in flight at once is told apart too.
 
@@ -231,8 +236,7 @@ Every component's detail carries an **Endpoints** panel showing composed reachab
 of its endpoints reachable, and why. One row per endpoint shows the endpoint (its label, or its
 transport name where it has none) and its address, a **reachability
 pill** (responding, down, stale, or unknown, the last for an endpoint with no reachability yet,
-whose row says why beneath it: no outpost is assigned to probe it, or its outpost has not landed a first
-probe; a reachability is stored only when it changes, so the
+whose row says why beneath it: "Waiting for the server's first probe" (or the outpost's) when its collector has not landed a first probe, or, when there is no outpost and server collection is off, that nothing collects it; a reachability is stored only when it changes, so the
 pill ages an endpoint by when the server last received anything its task delivered, its **last
 seen**, and an endpoint answering every probe stays responding however long ago it last changed
 state), an **availability strip** drawn from the

@@ -39,9 +39,15 @@ export type ReachEndpoint = {
   transport: string;
   address?: string;
   outpost?: string;
+  // Who probes the endpoint (#3513); absent on a push endpoint.
+  collected_by?: "outpost" | "server" | "none";
   // Why reachability is null (#981), present only while it is: no outpost is assigned
   // to probe the endpoint, or its outpost has not landed a first probe.
   pending?: "no-outpost" | "awaiting-probe";
+  // Why the probe reads as it does, on a transport that is not udp or snmp:
+  // the probe's bare word (refused, timeout) or the sentence the server's
+  // address guard gives when it will not dial the address (#3513).
+  reason?: string;
   // When ingest last landed a batch this endpoint's task delivered, by the
   // server's clock, whatever the batch carried (#933). The one freshness
   // every endpoint has, a driver endpoint's included.
@@ -104,11 +110,14 @@ export function pendingNotice(iface: ReachEndpoint): PendingNotice | null {
   switch (iface.pending) {
     case "no-outpost":
       return {
-        text: "No outpost is assigned, so nothing probes this endpoint. Create and enroll an outpost, run it, then assign this endpoint to it.",
+        text: "No outpost is assigned and server collection is off, so nothing probes this endpoint. Assign it to an outpost, or turn server collection on.",
         href: "/outposts",
         linkLabel: "Open Outposts",
       };
     case "awaiting-probe":
+      if (iface.collected_by === "server") {
+        return { text: "Waiting for the server's first probe of this endpoint.", href: "/settings", linkLabel: "Open settings" };
+      }
       return {
         text: `Waiting for outpost ${iface.outpost}'s first probe of this endpoint.`,
         href: drawerHref("outpost", iface.outpost ?? ""),
@@ -161,6 +170,9 @@ export function uptime(history: ReachHistory[], state: ReachState | null, now: n
 // empty string when the interface is not down or the layers do not explain it.
 export function reason(iface: ReachEndpoint, now: number = Date.now()): string {
   if (endpointWord(iface, now) !== "down") return "";
+  // The server's address guard says why it will not dial, in a sentence. A
+  // probe's own word is a single token and keeps the layer reading below.
+  if (iface.reason && /\s/.test(iface.reason)) return iface.reason;
   const ping = iface.layers.find((l) => l.check === "icmp-reachable");
   const port = iface.layers.find((l) => l.check === "tcp-open");
   if (ping && layerUp(ping) && port && !layerUp(port)) {

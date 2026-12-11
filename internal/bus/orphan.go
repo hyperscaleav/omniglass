@@ -149,6 +149,9 @@ func (s *Server) flushOrphans(ctx context.Context) {
 	counts := s.orphans.drain()
 	failed := map[string]orphanCount{}
 	for name, c := range counts {
+		if storage.IsServerToken(name) {
+			continue // the server's collection has no outpost row to count on
+		}
 		if err := s.store.RecordOrphanedBatches(ctx, name, c.Batches, c.Last); err != nil {
 			// An outpost deleted since its batches arrived has no row to count
 			// on, and never will: drop the count rather than retry it every

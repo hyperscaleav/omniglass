@@ -21,7 +21,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 
 List outposts
 
-Lists the edge outposts. An outpost is fleet-wide, so listing requires an all-scope read. Gated by outpost:read.
+Lists the edge outposts the operator manages; the server's own collection is not an outpost and is never listed. An outpost is fleet-wide, so listing requires an all-scope read. Gated by outpost:read.
 
 - Route: `GET /api/v1/outposts`
 - Gate: `outpost:read`

@@ -66,7 +66,8 @@ func (s *Server) RunTaskNow(ctx context.Context, outpost, taskID string, timeout
 // checkRunRelease refuses a run to an outpost on another release. A pull is
 // refused as the outpost asks; a run is pushed, so the server checks first.
 func (s *Server) checkRunRelease(ctx context.Context, outpost string) error {
-	if s.release == "" {
+	// The server's own collection runs this release by being this process.
+	if s.release == "" || storage.IsServerToken(outpost) {
 		return nil
 	}
 	o, err := s.store.GetOutpost(ctx, outpost, scope.Set{All: true})

@@ -343,3 +343,20 @@ func (f *tallyRecordingHTTPFake) Probe(_ context.Context, t collection.HTTPTask)
 	f.tallies = append(f.tallies, t.Tally)
 	return collection.HTTPResult{Dialed: true, Responded: true, Handshaken: true, Accepted: true, Reason: collection.Responded}, nil
 }
+
+// A probe that is down for a plain reason (a refused dial, the server's
+// address guard) stores that reason beside the verdict, so the reachability
+// read can say why. Without it only a udp or snmp endpoint would (#3513).
+func TestAProbeResultsReasonIsStoredBesideTheVerdict(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	reason := "the server does not connect to loopback addresses (127.0.0.1)"
+	in := []collection.Sample{collection.ProbeResult(collection.SignalTCPOpen, false, now, collection.Reachability(reason))}
+	out := withResponsiveReason(in)
+	if len(out) != 2 || out[1].Name != collection.SignalEndpointResponsiveReason || out[1].Text != reason {
+		t.Fatalf("samples = %+v, want the reason stored after the probe result", out)
+	}
+	if got := withResponsiveReason([]collection.Sample{{Name: "tcp-connect-time", Value: 1}}); len(got) != 1 {
+		t.Fatalf("a sample with no reason gained one: %+v", got)
+	}
+}

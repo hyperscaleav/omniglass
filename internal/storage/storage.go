@@ -885,6 +885,8 @@ type Gateway interface {
 	// reserved platform system if absent and gives every outpost without one its
 	// platform component. Idempotent.
 	EnsurePlatform(ctx context.Context) error
+	// ServerCollectionEnabled reads collection.server_enabled (#3513).
+	ServerCollectionEnabled(ctx context.Context) (bool, error)
 	// EnsureServerComponent is a server's boot step (#1627): the platform
 	// component of the server booting under identity, created the first time
 	// that identity boots.
@@ -1587,6 +1589,12 @@ type PG struct {
 
 	// held is the gateway pool's connection hold time (#3281).
 	held heldTally
+
+	// serverComponent is the platform component of the server this gateway
+	// belongs to, set when it boots (EnsureServerComponent). The server's own
+	// collection (#3513) reports its figures there, since it is no outpost
+	// with a component of its own.
+	serverComponent atomic.Pointer[string]
 
 	pool   *pgxpool.Pool
 	secret secret.Provider

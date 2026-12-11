@@ -104,7 +104,7 @@ export default function EndpointDetail(props: {
               <KVStacked label="Type" value={<span class="badge badge-ghost badge-sm">{e().transport}</span>} />
               <KVStacked label="Component" value={e().component ? <span class="font-data">{e().component}</span> : <span class="text-faint">server-hosted</span>} />
               <KVStacked
-                label="Outpost"
+                label="Collected by"
                 value={
                   e().outpost ? (
                     <span>
@@ -113,6 +113,8 @@ export default function EndpointDetail(props: {
                         {(ts) => <span class="text-[11px] text-faint"> · last checked {rel(ts(), now())}</span>}
                       </Show>
                     </span>
+                  ) : e().collected_by === "server" ? (
+                    <span class="font-data">The server</span>
                   ) : (
                     <span class="text-faint">unassigned</span>
                   )

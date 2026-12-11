@@ -150,7 +150,9 @@ func (t *telnetConn) Write(p []byte) (int, error) {
 
 // NewTelnetSessionDialer returns the held telnet dialer: the line session's
 // staged dialer with the telnet filter on every connection.
-func NewTelnetSessionDialer() StagedDialer { return lineSessionDialer{telnet: true} }
+func NewTelnetSessionDialer(opts ...DialOption) StagedDialer {
+	return lineSessionDialer{telnet: true, guard: guardOf(opts)}
+}
 
 // TelnetProbe is the telnet reachability probe (#1033): connect, then wait
 // for the first bytes the component sends (a negotiation or a banner). A
@@ -169,17 +171,17 @@ type TelnetResult struct {
 }
 
 // NewTelnetProber returns the real telnet probe.
-func NewTelnetProber() TelnetProbe { return telnetProber{} }
+func NewTelnetProber(opts ...DialOption) TelnetProbe { return telnetProber{guard: guardOf(opts)} }
 
-type telnetProber struct{}
+type telnetProber struct{ guard *Guard }
 
-func (telnetProber) Probe(ctx context.Context, target string, timeout time.Duration) (TelnetResult, error) {
+func (p telnetProber) Probe(ctx context.Context, target string, timeout time.Duration) (TelnetResult, error) {
 	if timeout <= 0 {
 		timeout = defaultTCPTimeout
 	}
 	var res TelnetResult
 	start := time.Now()
-	d := net.Dialer{Timeout: timeout}
+	d := newDialer(p.guard, timeout, 0)
 	c, err := d.DialContext(ctx, "tcp", target)
 	if err != nil {
 		if reason, ok := Classify(err); ok {

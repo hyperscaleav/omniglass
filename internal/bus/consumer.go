@@ -1079,7 +1079,9 @@ func taskLogWrites(ev *ogv1.TelemetryBatch, owner storage.TaskOwner) []storage.L
 // logLineWrites, so the two lanes cannot drift on the fallbacks.
 func outpostLogWrites(ev *ogv1.TelemetryBatch, outpost string) []storage.OutpostLogWrite {
 	logs := ev.GetLogs()
-	if len(logs) == 0 {
+	// The server's own collection has no outpost row to own a self-log, and
+	// writes its lines to the server's log instead (#3513).
+	if len(logs) == 0 || storage.IsServerToken(outpost) {
 		return nil
 	}
 	out := make([]storage.OutpostLogWrite, 0, len(logs))

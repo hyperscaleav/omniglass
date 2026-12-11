@@ -54,7 +54,7 @@ export function classifyPollFailure(e: unknown): PollFailure {
     case 503:
       return { kind: "no-outpost", title: "The outpost is not connected", reason };
     case 409:
-      if (/placed on no outpost/.test(reason)) return { kind: "no-outpost", title: "No outpost collects this endpoint", reason };
+      if (/placed on no outpost/.test(reason)) return { kind: "no-outpost", title: "Nothing collects this endpoint", reason };
       // The title says nothing was sent; the reason keeps the gate's own words.
       if (/^the endpoint is (held|gated), so the poll was not sent: /.test(reason))
         return { kind: "gated", title: "The endpoint is gated, so nothing was sent", reason: reason.replace(/^the endpoint is (held|gated), so the poll was not sent: /, "") };

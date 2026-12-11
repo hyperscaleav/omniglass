@@ -170,7 +170,7 @@ export function GateBreakdown(p: { iface: ReachEndpoint }) {
         <span class="text-muted">endpoint {reachable() ? "up" : "down"}</span>
       </div>
       <Show when={why()}>
-        <p class="mt-0.5 rounded-md bg-warning/10 px-2 py-1.5 text-[11.5px] text-base-content/70">{why()}</p>
+        <p class="mt-0.5 rounded-md bg-warning/10 px-2 py-1.5 text-[11.5px] text-base-content/70 break-words">{why()}</p>
       </Show>
     </div>
   );

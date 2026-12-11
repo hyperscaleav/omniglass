@@ -277,6 +277,76 @@ describe("AddComponentFlow", () => {
     expect([...calls]).toEqual([]);
   });
 
+  it("sends the server pick as a pin to the server, not as an outpost named @server (#3513)", async () => {
+    const calls = stub();
+    await mount();
+    await pickInPicker(screen.getByLabelText("Product"), "Boreal Edge 55");
+    await next();
+    await waitFor(() => expect(current()).toBe("Where"));
+    await next();
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+    const host = (await screen.findByLabelText(/host/)) as HTMLInputElement;
+    fireEvent.input(host, { target: { value: "10.0.0.5" } });
+    fireEvent.change(screen.getByLabelText("Collected by"), { target: { value: "@server" } });
+    await next();
+    await waitFor(() => expect(current()).toBe("Credentials"));
+    await pickInPicker(screen.getByLabelText("community"), "Sim community");
+    await next("Create and test");
+    await waitFor(() => expect(current()).toBe("Test"));
+    const body = JSON.parse(calls.find((c) => c.startsWith("POST /endpoints"))!.slice("POST /endpoints ".length));
+    expect(body.outpost).toBeUndefined();
+    expect(body.pinned_to_server).toBe(true);
+    expect(screen.getByText(/collected by/).textContent).toMatch(/the server/);
+  });
+
+  it("with the server chosen, says it cannot reach simulated devices and offers none (#3513)", async () => {
+    stub({ presentation: "lab" });
+    await mount("/components/add");
+    await pickInPicker(screen.getByLabelText("Product"), "Boreal Edge 55");
+    await next();
+    await waitFor(() => expect(current()).toBe("Where"));
+    await pickTree(screen.getByLabelText("System"), "Lobby AV");
+    await waitFor(() => expect(screen.getByText(/Taken from Lobby AV/)).toBeTruthy());
+    const slot = (await screen.findByLabelText("Slot")) as HTMLSelectElement;
+    await waitFor(() => expect([...slot.options].map((o) => o.textContent)).toEqual(["No slot", "Display"]));
+    fireEvent.change(slot, { target: { value: "display" } });
+    await next();
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+    expect(await screen.findByTestId("simulated-device")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Collected by"), { target: { value: "@server" } });
+    await waitFor(() => expect(screen.queryByTestId("simulated-device")).toBeNull());
+    expect(screen.getByText(/cannot reach this lab's simulated devices/)).toBeTruthy();
+    expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe("");
+  });
+
+  async function toEndpointInLab() {
+    stub({ presentation: "lab" });
+    await mount("/components/add");
+    await pickInPicker(screen.getByLabelText("Product"), "Boreal Edge 55");
+    await next();
+    await waitFor(() => expect(current()).toBe("Where"));
+    await next();
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+  }
+
+  it("switching to the server after taking the simulated device clears its host and offers none (#3513)", async () => {
+    await toEndpointInLab();
+    fireEvent.click(await screen.findByRole("button", { name: "Use a simulated device" }));
+    await waitFor(() => expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe("127.60.0.9"));
+    fireEvent.change(screen.getByLabelText("Collected by"), { target: { value: "@server" } });
+    await waitFor(() => expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe(""));
+    expect(screen.queryByTestId("simulated-device")).toBeNull();
+  });
+
+  it("switching to the server keeps a host the operator typed (#3513)", async () => {
+    await toEndpointInLab();
+    await screen.findByTestId("simulated-device");
+    fireEvent.input(screen.getByLabelText(/host/), { target: { value: "10.0.0.5" } });
+    fireEvent.change(screen.getByLabelText("Collected by"), { target: { value: "@server" } });
+    await waitFor(() => expect(screen.queryByTestId("simulated-device")).toBeNull());
+    expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe("10.0.0.5");
+  });
+
   it("names a refused login and goes back to the credentials, taking the pair back out", async () => {
     const calls = stub({ pollFails: { status: 409, detail: "the endpoint is gated, so the poll was not sent: auth: the agent answered authorizationError for the community" } });
     await mount();

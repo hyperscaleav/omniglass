@@ -59,6 +59,12 @@ type Config struct {
 	Name           string
 	Token          string
 	HeartbeatEvery time.Duration
+
+	// SkipProcessFigures leaves the process figures out of the engine's report
+	// (#3513). The server's embedded engine sets it: it shares the server's
+	// process, which the server already reports on its platform component.
+	SkipProcessFigures bool
+
 	// ProbeEvery is how often each reachability probe runs (#1273), on the
 	// dispatcher's timer, never the heartbeat (#1634). Zero is
 	// DefaultProbeEvery.
@@ -95,6 +101,17 @@ type Config struct {
 	// Once runs a single claim + pull + heartbeat cycle and returns, for tests
 	// and one-shot invocations.
 	Once bool
+	// Credentials, when set, is the bus credential the engine runs with, so it
+	// makes no claim: the server's own in-process engine (#3513) is handed the
+	// one it minted itself. Nil claims it from ServerURL with Name and Token,
+	// as an outpost process does.
+	Credentials *Credentials
+	// KeepDefaultLogger leaves the process's default logger as it is. An
+	// outpost process owns its process, so by default Run makes its own logger
+	// the default, which is what ships any slog call as a self-log (ADR-0066).
+	// An embedder with a log of its own (the server) sets this, so the
+	// engine's lines go to that log and none is shipped as a self-log.
+	KeepDefaultLogger bool
 	// Dialer is the tcp probe primitive the outpost runs its tcp tasks with. Nil
 	// defaults to the real collection.NewTalliedTCPDialer(Tally); tests inject a fake.
 	Dialer collection.TCPDialer
@@ -148,6 +165,12 @@ type Config struct {
 	// outpost builds itself count into it, and an injected transport counts
 	// only if it was built with the same tally.
 	Tally *collection.RequestTally
+	// DialGuard refuses the addresses this engine may not connect to: every
+	// dial the real transports make, probes and held sessions alike, goes
+	// through the collection dial seam under it. Nil is no guard, which is how
+	// an outpost runs; the server's in-process collection sets one. A transport
+	// injected above (a fake) dials as it was built.
+	DialGuard *collection.Guard
 }
 
 // Run claims the outpost's NATS credential, connects outbound-only to the bus,
@@ -167,18 +190,33 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// (many Runs in one process) does not leak a dead sink. Emitting a new
 	// self-log is one slog call, conventionally carrying a `facility` attr (and
 	// optionally `source`), which the mapping lifts into the outpost_log columns.
-	sink := newLogSink(slog.NewTextHandler(os.Stderr, nil))
+	var sink *logSink
+	if cfg.KeepDefaultLogger {
+		// An embedder's engine logs into the embedder's own log and ships
+		// nothing as self-logs (#3513).
+		sink = newLogSink(slog.Default().Handler())
+		sink.passThrough = true
+	} else {
+		sink = newLogSink(slog.NewTextHandler(os.Stderr, nil))
+	}
 	logger := slog.New(sink).With("outpost", cfg.Name)
-	defer installDefaultLogger(logger)()
+	if !cfg.KeepDefaultLogger {
+		defer installDefaultLogger(logger)()
+	}
 
 	// The lane pool is sized first, from the outpost's own limits, so the boot
 	// log states it even when the server is not there to claim from.
 	lanes, lanesFrom := resolveLaneWorkers(cfg.LaneWorkers, AutoLaneWorkers)
 	logger.Info("lane workers", "facility", "collection", "workers", lanes, "source", lanesFrom)
 
-	creds, err := Claim(ctx, cfg.ServerURL, cfg.Name, cfg.Token)
-	if err != nil {
-		return collection.WorklistReply{}, err
+	var creds Credentials
+	if cfg.Credentials != nil {
+		creds = *cfg.Credentials
+	} else {
+		var err error
+		if creds, err = Claim(ctx, cfg.ServerURL, cfg.Name, cfg.Token); err != nil {
+			return collection.WorklistReply{}, err
+		}
 	}
 	nc, err := connectBus(creds.NatsURL, creds.Username, creds.Password, cfg.Name)
 	if err != nil {
@@ -205,25 +243,28 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	spool.flushBytes = flushBytesFor(nc.MaxPayload())
 	defer attachDisk(spool, cfg, logger)()
 
+	// Every dial this engine makes goes through the collection dial seam under
+	// cfg.DialGuard; nil is no guard, an outpost's own behavior.
+	dialOpt := collection.WithGuard(cfg.DialGuard)
 	dialer := cfg.Dialer
 	if dialer == nil {
-		dialer = collection.NewTalliedTCPDialer(tally)
+		dialer = collection.NewTalliedTCPDialer(tally, dialOpt)
 	}
 	pinger := cfg.Pinger
 	if pinger == nil {
-		pinger = collection.NewICMPPinger()
+		pinger = collection.NewICMPPinger(dialOpt)
 	}
 	httpProber := cfg.HTTP
 	if httpProber == nil {
-		httpProber = collection.NewTalliedHTTPProber(tally)
+		httpProber = collection.NewTalliedHTTPProber(tally, dialOpt)
 	}
 	sshProber := cfg.SSH
 	if sshProber == nil {
-		sshProber = collection.NewSSHProber()
+		sshProber = collection.NewSSHProber(dialOpt)
 	}
 	snmpGetter, snmpWalker := cfg.SNMP, cfg.SNMPWalk
 	if snmpGetter == nil {
-		real := collection.NewTalliedSNMPGetter(tally)
+		real := collection.NewTalliedSNMPGetter(tally, dialOpt)
 		snmpGetter = real
 		if snmpWalker == nil {
 			snmpWalker = real
@@ -233,19 +274,19 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	}
 	lineExchanger := cfg.Line
 	if lineExchanger == nil {
-		lineExchanger = collection.NewLineExchanger()
+		lineExchanger = collection.NewLineExchanger(dialOpt)
 	}
 	telnetProber := cfg.Telnet
 	if telnetProber == nil {
-		telnetProber = collection.NewTelnetProber()
+		telnetProber = collection.NewTelnetProber(dialOpt)
 	}
 	tlsProber := cfg.TLS
 	if tlsProber == nil {
-		tlsProber = collection.NewTLSProber()
+		tlsProber = collection.NewTLSProber(dialOpt)
 	}
 	httpFetcher := cfg.HTTPFetch
 	if httpFetcher == nil {
-		httpFetcher = collection.NewTalliedHTTPFetcher(tally)
+		httpFetcher = collection.NewTalliedHTTPFetcher(tally, dialOpt)
 	}
 	runner := &collection.Runner{TCP: dialer, Ping: pinger, HTTP: httpProber, SSH: sshProber, SNMP: snmpGetter, SNMPWalk: snmpWalker, Line: lineExchanger, Telnet: telnetProber, TLS: tlsProber, HTTPFetch: httpFetcher}
 
@@ -259,34 +300,34 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// connection closes.
 	lineSession := cfg.LineSession
 	if lineSession == nil {
-		lineSession = collection.NewLineSessionDialer()
+		lineSession = collection.NewLineSessionDialer(dialOpt)
 	}
 	// A listener's claimed push lands the same way, at once and under its
 	// listen task (#817); the arm conversation is plumbing, so it is a
 	// self-log and never a command row.
 	telnetSession := cfg.TelnetSession
 	if telnetSession == nil {
-		telnetSession = collection.NewTelnetSessionDialer()
+		telnetSession = collection.NewTelnetSessionDialer(dialOpt)
 	}
 	var hostKeyMu sync.Mutex
 	hostKeyLogged := map[string]string{}
 	sshSession := cfg.SSHSession
 	if sshSession == nil {
-		sshSession = collection.NewSSHSessionDialer()
+		sshSession = collection.NewSSHSessionDialer(dialOpt)
 	}
 	tlsSession := cfg.TLSSession
 	if tlsSession == nil {
-		tlsSession = collection.NewTLSSessionDialer()
+		tlsSession = collection.NewTLSSessionDialer(dialOpt)
 	}
 	certLogged := map[string]string{}
 	// An http endpoint's server-sent events stream is held as a session
 	// (#1038), over plain http or the https handshake.
-	streamSession := collection.NewHTTPStreamDialer()
+	streamSession := collection.NewHTTPStreamDialer(dialOpt)
 	// A websocket is held as a session (#1034), over plain websocket or the
 	// wss handshake.
 	wsSession := cfg.WebSocketSession
 	if wsSession == nil {
-		wsSession = collection.NewWebSocketDialer()
+		wsSession = collection.NewWebSocketDialer(dialOpt)
 	}
 	// d is the dispatcher (#1634), made once the first worklist is in; a
 	// session transition may open or close a gate, so it asks for a pass.
@@ -388,6 +429,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 		},
 	})
 	sessions.httpFetch = httpFetcher
+	sessions.guard = cfg.DialGuard
 	sessions.dials = collection.NewDialSlots(sessionDials(cfg.SessionDials))
 	defer sessions.closeAll()
 
@@ -422,6 +464,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// before the first pull, so an outpost the server keeps refusing still
 	// reports that loss (#1882).
 	self := newOutpostReport(cfg.ReportEvery, reportSeed, reportStart)
+	self.skipProcess = cfg.SkipProcessFigures
 	self.lanes(lanes)
 	self.worklist(0, reportStart)
 

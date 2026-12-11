@@ -1,6 +1,7 @@
 package outpost
 
 import (
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -298,6 +299,24 @@ func TestOutpostReportReadsCPUThroughTheSharedRuntime(t *testing.T) {
 	r.process(platformmetric.Process{CPU: 5500 * time.Millisecond, FDs: 12}, t0.Add(30*time.Second))
 	if got := readings(r.take(t0.Add(30 * time.Second)))[writerclass.ProcessCPUSeconds]; got != 1.5 {
 		t.Errorf("cpu = %v, want the 1.5 s spent since the last tick", got)
+	}
+}
+
+// TestOutpostReportSkipsTheProcessFiguresWhenTheServerReportsThem (#3513): the
+// server's embedded engine shares the server's process, which RuntimeSampler
+// already reports on the server's platform component, so the engine writes no
+// process figure of its own there.
+func TestOutpostReportSkipsTheProcessFiguresWhenTheServerReportsThem(t *testing.T) {
+	t.Parallel()
+	t0 := time.Unix(1_800_000_000, 0)
+	r := newOutpostReport(time.Minute, 0, t0)
+	r.skipProcess = true
+	r.process(platformmetric.Process{CPU: 4 * time.Second, FDs: 12}, t0)
+	r.process(platformmetric.Process{CPU: 5 * time.Second, FDs: 12}, t0.Add(30*time.Second))
+	for k := range readings(r.take(t0.Add(30 * time.Second))) {
+		if strings.HasPrefix(k, "process-") {
+			t.Errorf("the embedded engine reported %s", k)
+		}
 	}
 }
 

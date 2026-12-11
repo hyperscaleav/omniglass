@@ -2200,6 +2200,7 @@
    "probe_keys": [
     "icmp-reachable",
     "icmp-rtt-avg",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2216,6 +2217,7 @@
    "probe_keys": [
     "tcp-open",
     "tcp-connect-time",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2237,6 +2239,7 @@
     "endpoint-responsive",
     "tls-certificate-expiry",
     "tls-certificate-days-left",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2273,6 +2276,7 @@
     "tcp-connect-time",
     "telnet-response-time",
     "endpoint-responsive",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2294,6 +2298,7 @@
     "ssh-handshake-time",
     "endpoint-responsive",
     "endpoint-authenticated",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2312,6 +2317,7 @@
     "tcp-connect-time",
     "http-response-time",
     "endpoint-responsive",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2334,6 +2340,7 @@
     "endpoint-responsive",
     "tls-certificate-expiry",
     "tls-certificate-days-left",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2352,6 +2359,7 @@
     "tcp-connect-time",
     "http-response-time",
     "endpoint-responsive",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },
@@ -2374,6 +2382,7 @@
     "endpoint-responsive",
     "tls-certificate-expiry",
     "tls-certificate-days-left",
+    "endpoint-responsive-reason",
     "endpoint-reachable"
    ]
   },

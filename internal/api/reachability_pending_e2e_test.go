@@ -17,9 +17,11 @@ import (
 )
 
 // TestReachabilityNamesWhyAVerdictIsPending drives the read an operator meets
-// on an empty install (#981): a probed endpoint no outpost is assigned to serves a
-// null verdict with pending no-outpost, one assigned to an outpost that has not yet
-// probed it awaiting-probe, and one with a verdict carries no pending field.
+// on an empty install (#981): a probed endpoint no outpost is assigned to is the
+// server's to probe (#3513), so it serves a null verdict with pending awaiting-probe
+// and collected_by server; one assigned to an outpost that has not yet probed it is
+// awaiting-probe with collected_by outpost; and one with a verdict carries no pending
+// field. The no-outpost reason (server collection off) is covered by TestPendingReason.
 // Skipped under -short.
 func TestReachabilityNamesWhyAVerdictIsPending(t *testing.T) {
 	t.Parallel()
@@ -83,14 +85,17 @@ func TestReachabilityNamesWhyAVerdictIsPending(t *testing.T) {
 	if len(r.Endpoints) != 3 {
 		t.Fatalf("want 3 endpoints, got %d: %s", len(r.Endpoints), out)
 	}
-	for i, want := range []struct{ name, pending string }{
-		{"a-unassigned", "no-outpost"},
-		{"b-assigned", "awaiting-probe"},
-		{"c-verdict", ""},
+	for i, want := range []struct{ name, pending, by string }{
+		{"a-unassigned", "awaiting-probe", "server"},
+		{"b-assigned", "awaiting-probe", "outpost"},
+		{"c-verdict", "", "outpost"},
 	} {
 		row := r.Endpoints[i]
 		if row["endpoint"] != want.name {
 			t.Fatalf("row %d: want %s, got %v", i, want.name, row["endpoint"])
+		}
+		if row["collected_by"] != want.by {
+			t.Errorf("%s: collected_by = %v, want %s", want.name, row["collected_by"], want.by)
 		}
 		got, present := row["pending"]
 		switch {

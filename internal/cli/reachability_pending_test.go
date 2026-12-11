@@ -69,7 +69,8 @@ func TestReachabilityListSaysWhyTheVerdictIsNull(t *testing.T) {
 	if v, present := row["reachability"]; !present || v != nil {
 		t.Errorf("verdict = %v (present %v), want an explicit null", v, present)
 	}
-	if row["pending"] != "no-outpost" {
-		t.Errorf("pending = %v, want no-outpost", row["pending"])
+	// No outpost holds it, so the server probes it (#3513).
+	if row["pending"] != "awaiting-probe" || row["collected_by"] != "server" {
+		t.Errorf("pending = %v, collected_by = %v, want awaiting-probe by the server", row["pending"], row["collected_by"])
 	}
 }

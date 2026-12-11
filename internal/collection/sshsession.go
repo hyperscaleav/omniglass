@@ -25,9 +25,11 @@ import (
 // draws every ask's boundary with.
 
 // NewSSHSessionDialer returns the held ssh dialer.
-func NewSSHSessionDialer() StagedDialer { return sshSessionDialer{} }
+func NewSSHSessionDialer(opts ...DialOption) StagedDialer {
+	return sshSessionDialer{guard: guardOf(opts)}
+}
 
-type sshSessionDialer struct{}
+type sshSessionDialer struct{ guard *Guard }
 
 // Dial refuses: an ssh session always runs its auth step (Connect, then
 // Authenticate), so a session with no credential declared cannot open one.
@@ -35,11 +37,11 @@ func (sshSessionDialer) Dial(context.Context, string, time.Duration, Inbound) (H
 	return nil, &TerminalError{Class: driver.ClassProtocol, Reason: "an ssh session needs its credential, and none is declared"}
 }
 
-func (sshSessionDialer) Connect(ctx context.Context, target string, timeout time.Duration) (PendingConn, error) {
+func (sd sshSessionDialer) Connect(ctx context.Context, target string, timeout time.Duration) (PendingConn, error) {
 	if timeout <= 0 {
 		timeout = defaultSessionTimeout
 	}
-	d := net.Dialer{Timeout: timeout, KeepAlive: SessionKeepAlive}
+	d := newDialer(sd.guard, timeout, SessionKeepAlive)
 	c, err := d.DialContext(ctx, "tcp", target)
 	if err != nil {
 		return nil, fmt.Errorf("collection: ssh session dial %s: %w", target, err)

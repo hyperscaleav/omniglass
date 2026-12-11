@@ -507,13 +507,23 @@ var pinKeyOf = func() map[string]string {
 // the config generation. Keyed by the outpost name the server extracts from the
 // worklist subject. An unknown outpost returns an empty worklist, not an error.
 func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error) {
+	// The server token's worklist is the server's own collection (#3513):
+	// the endpoints no outpost holds, and the ones pinned to the server. With
+	// server collection off it holds nothing, so the engine dials nothing.
+	plat, err := p.platformSettings(ctx, p.pool)
+	if err != nil {
+		return Worklist{}, fmt.Errorf("storage: outpost worklist %q: %w", name, err)
+	}
+	if name == ServerToken && !plat.Collection.ServerEnabled {
+		return Worklist{ReportSeconds: plat.Collection.ReportSeconds}, nil
+	}
 	rows, err := p.pool.Query(ctx, `
 		select t.id, t.mode, i.id::text, i.name, i.transport, i.params, t.spec, i.inputs, i.component, d.spec,
 			i.session_retry, coalesce(d.id::text, '')
 		from task t
 		join endpoint i on i.id = t.endpoint_id
 		left join driver d on d.id = i.driver_id
-		where i.outpost_id = (select user_id from outpost where name = $1) and t.enabled = true
+		where `+collectedBySQL("i.outpost_id", "i.transport", "$1")+` and t.enabled = true
 		order by t.id`, name)
 	if err != nil {
 		return Worklist{}, fmt.Errorf("storage: outpost worklist %q: %w", name, err)
@@ -744,14 +754,10 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 	// updated_at (epoch seconds) across the outpost's endpoints, 0 when none.
 	if err := p.pool.QueryRow(ctx, `
 		select coalesce(extract(epoch from max(updated_at))::bigint, 0)
-		from endpoint where outpost_id = (select user_id from outpost where name = $1)`, name).Scan(&wl.ConfigGeneration); err != nil {
+		from endpoint where `+collectedBySQL("outpost_id", "transport", "$1"), name).Scan(&wl.ConfigGeneration); err != nil {
 		return Worklist{}, fmt.Errorf("storage: outpost config generation %q: %w", name, err)
 	}
-	s, err := p.platformSettings(ctx, p.pool)
-	if err != nil {
-		return Worklist{}, fmt.Errorf("storage: outpost worklist %q: %w", name, err)
-	}
-	wl.ReportSeconds = s.Collection.ReportSeconds
+	wl.ReportSeconds = plat.Collection.ReportSeconds
 	return wl, nil
 }
 
@@ -766,8 +772,8 @@ func pathUpstreams(ctx context.Context, q querier, outpostName string) (map[stri
 		from endpoint i
 		join component_dependency d on d.component_id = i.component and d.kind = 'path'
 		join component c on c.id = d.upstream_id
-		join endpoint u on u.component = d.upstream_id and u.outpost_id = i.outpost_id and not u.out_of_band
-		where i.outpost_id = (select user_id from outpost where name = $1) and not i.out_of_band
+		join endpoint u on u.component = d.upstream_id and `+sameCollectorSQL("u", "i")+` and not u.out_of_band
+		where `+collectedBySQL("i.outpost_id", "i.transport", "$1")+` and not i.out_of_band
 		group by i.id, d.upstream_id, c.name
 		order by i.id, d.upstream_id`, outpostName)
 	if err != nil {

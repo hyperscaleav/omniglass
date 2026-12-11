@@ -278,6 +278,7 @@ func (p *PG) EnsureServerComponent(ctx context.Context, identity string) (string
 	var id string
 	err = tx.QueryRow(ctx, `select platform_component_id::text from platform_server where name = $1`, identity).Scan(&id)
 	if err == nil {
+		p.serverComponent.Store(&id)
 		return id, nil
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return "", fmt.Errorf("storage: read server %q: %w", identity, err)
@@ -302,6 +303,7 @@ func (p *PG) EnsureServerComponent(ctx context.Context, identity string) (string
 	if err := tx.Commit(ctx); err != nil {
 		return "", fmt.Errorf("storage: commit ensure server component: %w", err)
 	}
+	p.serverComponent.Store(&id)
 	return id, nil
 }
 

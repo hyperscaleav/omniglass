@@ -56,11 +56,11 @@ type SSHResult struct {
 // NewSSHProber returns the real SSH probe. Host keys are deliberately not
 // verified: the probe measures whether the daemon answers and whether a
 // credential is accepted, and pinning arrives with the driver spec's inputs.
-func NewSSHProber() SSHProber { return sshProber{} }
+func NewSSHProber(opts ...DialOption) SSHProber { return sshProber{guard: guardOf(opts)} }
 
-type sshProber struct{}
+type sshProber struct{ guard *Guard }
 
-func (sshProber) Probe(ctx context.Context, target string, cred SSHCredential, timeout time.Duration) (SSHResult, error) {
+func (p sshProber) Probe(ctx context.Context, target string, cred SSHCredential, timeout time.Duration) (SSHResult, error) {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
@@ -91,7 +91,7 @@ func (sshProber) Probe(ctx context.Context, target string, cred SSHCredential, t
 		Timeout: timeout,
 	}
 
-	dialer := net.Dialer{Timeout: timeout}
+	dialer := newDialer(p.guard, timeout, 0)
 	start := time.Now()
 	conn, err := dialer.DialContext(ctx, "tcp", target)
 	if err != nil {

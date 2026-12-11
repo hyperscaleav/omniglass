@@ -357,7 +357,9 @@ func (p *PG) reportWindowBefore(ctx context.Context, tx pgx.Tx, namespace string
 	return p.reportWindowOf(ctx, tx)
 }
 
-// reportWindowOf is the platform report window as of this point in tx. Settings
+// reportWindowOf is what the collection settings put on every worklist as of
+// this point in tx: the platform report window, and whether the server
+// collects. Only a change is compared, never the value. Settings
 // that do not resolve read unresolvedReportWindow rather than failing: a
 // settings write must not fail on that, since the restore that repairs them is
 // one of the writes that reads it. A read that fails is the write's error.
@@ -370,7 +372,14 @@ func (p *PG) reportWindowOf(ctx context.Context, tx pgx.Tx) (int, error) {
 	if err != nil {
 		return unresolvedReportWindow, nil
 	}
-	return s.Collection.ReportSeconds, nil
+	// The server-collection switch rides in the same number (#3513): turning
+	// it moves every worklist the way a new window does, since the built-in
+	// outpost's empties or fills. The window is at least 10, so the doubled
+	// value never meets the sentinels above.
+	if s.Collection.ServerEnabled {
+		return s.Collection.ReportSeconds*2 + 1, nil
+	}
+	return s.Collection.ReportSeconds * 2, nil
 }
 
 // announceReportWindowChange announces every outpost when this write moved the
