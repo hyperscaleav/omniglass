@@ -48,12 +48,12 @@
           "system_calc": 0
         },
         "transitions_by_kind": {
-          "component_event": 0.036917,
-          "system_event": 0.016726,
+          "component_event": 0.008432,
+          "system_event": 0.001788,
           "component_calc": 0,
           "system_calc": 0
         },
-        "transitions_from": "bench_share"
+        "transitions_from": "bench"
       }
     },
     {
@@ -231,12 +231,12 @@
           "system_calc": 0
         },
         "transitions_by_kind": {
-          "component_event": 0.002084,
+          "component_event": 0.001778,
           "system_event": 0,
           "component_calc": 0,
           "system_calc": 0
         },
-        "transitions_from": "bench_share"
+        "transitions_from": "bench"
       }
     }
   ]

@@ -53,36 +53,37 @@
     {
       "name": "small-classroom",
       "variant": "classroom/small",
-      "bench_systems": 0,
+      "bench_systems": 4000,
+      "bench_date": "2026-12-11",
       "figures": [
         {
           "figure": "samples_per_s",
           "estimate": 0.653333,
-          "bench": null,
+          "bench": 0.680722,
           "real": null,
-          "bench_to_estimate": null,
+          "bench_to_estimate": 1.04,
           "bench_to_real": null
         },
         {
           "figure": "changes_per_s",
           "estimate": 0.54,
-          "bench": null,
+          "bench": 0.489046,
           "real": null,
-          "bench_to_estimate": null,
+          "bench_to_estimate": 0.91,
           "bench_to_real": null
         },
         {
           "figure": "evaluations_per_s",
           "estimate": 0.092381,
-          "bench": null,
+          "bench": 0.083559,
           "real": null,
-          "bench_to_estimate": null,
+          "bench_to_estimate": 0.9,
           "bench_to_real": null
         },
         {
           "figure": "event_lines_per_s",
           "estimate": 0,
-          "bench": null,
+          "bench": 0,
           "real": null,
           "bench_to_estimate": null,
           "bench_to_real": null
@@ -140,36 +141,37 @@
     {
       "name": "large-classroom",
       "variant": "classroom/large",
-      "bench_systems": 0,
+      "bench_systems": 500,
+      "bench_date": "2026-12-11",
       "figures": [
         {
           "figure": "samples_per_s",
           "estimate": 1.696667,
-          "bench": null,
+          "bench": 1.775637,
           "real": null,
-          "bench_to_estimate": null,
+          "bench_to_estimate": 1.05,
           "bench_to_real": null
         },
         {
           "figure": "changes_per_s",
           "estimate": 1.49,
-          "bench": null,
+          "bench": 1.389353,
           "real": null,
-          "bench_to_estimate": null,
+          "bench_to_estimate": 0.93,
           "bench_to_real": null
         },
         {
           "figure": "evaluations_per_s",
           "estimate": 0.522801,
-          "bench": null,
+          "bench": 0.52653,
           "real": null,
-          "bench_to_estimate": null,
+          "bench_to_estimate": 1.01,
           "bench_to_real": null
         },
         {
           "figure": "event_lines_per_s",
           "estimate": 0,
-          "bench": null,
+          "bench": 0,
           "real": null,
           "bench_to_estimate": null,
           "bench_to_real": null
@@ -218,36 +220,37 @@
     {
       "name": "ds55",
       "variant": "digital-sign/ds55",
-      "bench_systems": 0,
+      "bench_systems": 24000,
+      "bench_date": "2026-12-11",
       "figures": [
         {
           "figure": "samples_per_s",
           "estimate": 0.223333,
-          "bench": null,
+          "bench": 0.231674,
           "real": null,
-          "bench_to_estimate": null,
+          "bench_to_estimate": 1.04,
           "bench_to_real": null
         },
         {
           "figure": "changes_per_s",
           "estimate": 0.223333,
-          "bench": null,
+          "bench": 0.218642,
           "real": null,
-          "bench_to_estimate": null,
+          "bench_to_estimate": 0.98,
           "bench_to_real": null
         },
         {
           "figure": "evaluations_per_s",
           "estimate": 0.003333,
-          "bench": null,
+          "bench": 0.003493,
           "real": null,
-          "bench_to_estimate": null,
+          "bench_to_estimate": 1.05,
           "bench_to_real": null
         },
         {
           "figure": "event_lines_per_s",
           "estimate": 0,
-          "bench": null,
+          "bench": 0,
           "real": null,
           "bench_to_estimate": null,
           "bench_to_real": null

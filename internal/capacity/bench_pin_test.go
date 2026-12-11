@@ -25,10 +25,12 @@ const maxFactor = 1.25
 // below saturation; driven flat out, the worker merges passes and spreads
 // their fixed cost, so it does more than the formula says before it falls
 // behind. The standards' curves kept up 1.08x to 1.16x past the formula's
-// 100 percent, and the flat-out run at 12,000 systems measured 1.32x it
-// (#3454). Above a maximum the model stays within maxFactor: it never
-// promises more than the bench drove.
-const mergeFactor = 1.35
+// 100 percent, and the flat-out run at 12,000 systems measured 1.32x it,
+// then 1.36x once the digital sign's and small classroom's curves (many
+// passes, few evaluations) fitted the fixed cost a pass lower (#3454).
+// Above a maximum the model stays within maxFactor: it never promises more
+// than the bench drove.
+const mergeFactor = 1.4
 
 // foldFactor is how far under a standard's largest step that kept up the
 // formula's full worker may stand. The formula prices each system at the
