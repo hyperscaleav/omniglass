@@ -64,12 +64,32 @@ func TestSeedDevSeedsTheCorporateWorldWithTheTrainingScene(t *testing.T) {
 			t.Errorf("seed-dev's site outpost %s: %v", o, err)
 		}
 	}
+	// Each site's top location names its outpost (#3514), so the console shows
+	// the binding set and every device under the site takes it.
+	bindings, err := gw.ListOutpostBindings(ctx, all, all, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := map[string]string{}
+	for _, b := range bindings {
+		if b.OwnerKind == "location" && b.Outpost != nil {
+			bound[b.OwnerName] = *b.Outpost
+		}
+	}
+	for site, outpost := range map[string]string{"hq": "edge-hq", "regional-01": "edge-regional-01", "branch-01": "edge-branch-01"} {
+		if bound[site] != outpost {
+			t.Errorf("the site location %s is bound to %q, want %q (bindings %v)", site, bound[site], outpost, bound)
+		}
+	}
 	for _, u := range []string{"operator", "viewer-hq", "tech-regional"} {
 		if _, err := gw.ResolveUsername(ctx, u); err != nil {
 			t.Errorf("the training scene's %s: %v", u, err)
 		}
 	}
 	run()
+	if again, err := gw.ListOutpostBindings(ctx, all, all, true); err != nil || len(again) != len(bindings) {
+		t.Fatalf("a second seed-dev changed the bindings: %d then %d (%v)", len(bindings), len(again), err)
+	}
 	if s2, c2, e2 := count(); s2 != s1 || c2 != c1 || e2 != e1 {
 		t.Fatalf("a second seed-dev changed the fleet: %d/%d/%d then %d/%d/%d", s1, c1, e1, s2, c2, e2)
 	}

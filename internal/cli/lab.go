@@ -1459,13 +1459,35 @@ func ensureSiteOutposts(ctx context.Context, gw storage.Gateway, plan *labscenar
 }
 
 // placeSiteOutposts places each site's outpost at its site, once the plan has
-// seeded the site.
+// seeded the site, and binds the site's location to it (#3514), so every device
+// under the site takes that outpost and the console shows the binding set. A
+// site that already holds a binding is left as it is: a kept lab keeps what a
+// learner changed.
 func placeSiteOutposts(ctx context.Context, gw storage.Gateway, plan *labscenario.Plan) error {
 	all := scope.Set{All: true}
 	for _, site := range plan.Sites {
 		outpost, at := labscenario.SiteOutpost(site.Name), site.Name
 		if _, err := gw.UpdateOutpost(ctx, "", outpost, storage.OutpostPatch{LocationName: &at}, all, all, all); err != nil {
 			return fmt.Errorf("place %s at %s: %w", outpost, site.Name, err)
+		}
+	}
+	bound, err := gw.ListOutpostBindings(ctx, all, all, true)
+	if err != nil {
+		return fmt.Errorf("read the placement bindings: %w", err)
+	}
+	have := map[string]bool{}
+	for _, b := range bound {
+		if b.OwnerKind == "location" {
+			have[b.OwnerName] = true
+		}
+	}
+	for _, site := range plan.Sites {
+		if have[site.Name] {
+			continue
+		}
+		outpost := labscenario.SiteOutpost(site.Name)
+		if _, err := gw.SetOutpostBinding(ctx, "", "location", site.Name, &outpost, all, all, false); err != nil {
+			return fmt.Errorf("bind %s to %s: %w", site.Name, outpost, err)
 		}
 	}
 	return nil
