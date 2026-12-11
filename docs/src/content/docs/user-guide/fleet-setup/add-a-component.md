@@ -37,8 +37,12 @@ form (advanced)**.
    its system ([#878](https://github.com/hyperscaleav/omniglass/issues/878)); you can still pick
    another.
 3. **Endpoint.** The **driver** is the product's own, chosen for you, with the drivers other
-   products of its type use listed after it (**Show every driver** lists the rest). The **outpost**
-   is chosen when there is only one. Then the driver's parameters, such as the device's address.
+   products of its type use listed after it (**Show every driver** lists the rest). **Collected by**
+   starts on **Use what it inherits**, which names the outpost the chosen location gives it and where
+   that was set (for example "Use what it inherits: edge-hq, set at the location lobby"), or the
+   server when nothing is set. Pick an outpost or the server there to pin this endpoint instead
+   ([setting an outpost once for a location](/user-guide/collection/outposts/#setting-an-outpost-once-for-a-location)).
+   Then the driver's parameters, such as the device's address.
 4. **Credentials.** Each secret the driver needs is **picked** from the secrets of that kind you can
    read, never typed by name. A missing one is created in place: type its label and choose
    **Create a secret**, or **New secret**, and the secret form opens with the kind already set. The
@@ -60,10 +64,13 @@ leaves nothing behind.
 
 In a lab (or beside any outpost running the simulator) the **Endpoint** step offers **Use a
 simulated component**: the server plans a new simulated component of the chosen product, at the next free
-address in the simulated block, and the flow fills in the outpost beside the simulator, that address
-and the driver's inputs, including the platform secret the simulator answers to. Nothing has to be
+address in the simulated block, and the flow fills in that address and the driver's inputs, including
+the platform secret the simulator answers to. When the endpoint takes no pin and the location's outpost
+is not the one beside the simulator, the flow pins it to that outpost. Nothing has to be
 read off the Simulation page. The simulator starts answering at that address once the endpoint
-exists. The same step lists the simulated components of that product that already answer, each a
+exists. The server cannot reach simulated components, which answer only on an outpost's network, so the
+block is not offered while the server is the collector (nothing is set on the location, or the
+server is chosen under **Collected by**). The same step lists the simulated components of that product that already answer, each a
 component of its own, with its address.
 
 The plan reserves nothing: another add in between can take the same address. The server settles it

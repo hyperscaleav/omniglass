@@ -92,6 +92,24 @@ components under that location is collected there. You can also set it on one co
 components below it), or on the whole platform. The nearest one wins, and an outpost set on an
 endpoint itself beats them all ([how the order works](/concepts/collection/outposts/#where-an-endpoint-is-collected)).
 
+In the console, open a location and look at **Collected by** at the top of its **Overview**. It says
+who collects what is under the location and where that was set, for example "Collected by outpost-a,
+set at the location Campus A", or "Collected by the server (the default)" when nothing is set. With
+`location:update`:
+
+1. Pick an outpost, or **The server**, in the list under it.
+2. Choose **Set outpost**. Every endpoint below the location that has no pin of its own moves to it.
+3. To take the binding away, choose **Remove**. The location goes back to what it inherits from the
+   location above it, or from the platform.
+
+A component's **Overview** has the same **Collected by** section, with `component:update` to set or
+remove an outpost on that one component. Its **Configure** tab lists the outpost among the effective
+values, with the binding that won and the ones it beat, the same way it lists tags and variables. An
+endpoint's own read says the same thing in its **Collected by** field, for example "outpost-a, set at
+the location Campus A" or "the server (the default)".
+
+The same setting from the command line:
+
 ```sh
 # Collect everything under a location on edge-1
 omniglass location outpost-binding set <location> --outpost edge-1
@@ -200,6 +218,11 @@ sections fold under a one-line summary.
   The owning component is the one you are on. Either face **derives the endpoint's tasks**
   for you, so a fresh endpoint is working collection with no second step.
 - With `endpoint:update`, editing an endpoint changes its **outpost placement** and where it
+  connects. Its **Collected by** list starts with **Use what it inherits**, which names the outpost
+  its component and locations give it and where that was set (for example "Use what it inherits:
+  outpost-a, set at the location Campus A"). Pick an outpost, or **The server (pinned)**, to give it
+  a pin of its own instead. An endpoint pinned to the server can go back to inheriting; one pinned to
+  an outpost can only be moved to another. It also changes where it
   connects: a bare probe's **target**, or an attached driver's **inputs** (its host, its port, the
   name of the secret it authenticates with), edited in place and checked against the driver, with
   no re-attach. The transport (and so the name) is fixed at creation.
