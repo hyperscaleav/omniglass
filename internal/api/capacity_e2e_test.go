@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -53,6 +54,7 @@ type capacityWire struct {
 		Target   float64  `json:"target"`
 		Complete bool     `json:"complete"`
 		Missing  []string `json:"missing"`
+		FixedMs  *float64 `json:"fixed_ms"`
 	} `json:"pipeline"`
 	NotMeasured               []string `json:"not_measured"`
 	NotYetCalibrated          []string `json:"not_yet_calibrated"`
@@ -361,7 +363,8 @@ func evaluationForecast(t *testing.T, w capacityWire) float64 {
 // TestCapacitySizeLeftEmptyUsesTheFleetMix: a what-if that names only systems
 // sizes them at the live fleet's load per system, so "Same as now" is true:
 // the polls the fleet runs now, scaled to the systems asked for. Sizing 500
-// systems is not zero, and 1,000 is twice 500.
+// systems is not zero, and the part of the pipeline's work that grows with
+// the systems is twice as much for 1,000.
 func TestCapacitySizeLeftEmptyUsesTheFleetMix(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -384,13 +387,20 @@ func TestCapacitySizeLeftEmptyUsesTheFleetMix(t *testing.T) {
 	if f5 <= 0 {
 		t.Fatalf("evaluation forecast for 500 systems = %v, want above 0", f5)
 	}
+	// Priced by the pipeline's formula (#3391), the worker's second is a
+	// fixed part F its passes take whatever the fleet, and a part that grows
+	// straight with the systems: that part doubles (#3454).
+	if five.Pipeline.Complete && thousand.Pipeline.Complete && five.Pipeline.FixedMs != nil {
+		fixed := *five.Pipeline.FixedMs / 1000
+		if g5, g10 := f5-fixed, f10-fixed; g5 <= 0 || math.Abs(g10-2*g5) > 0.01*g10 {
+			t.Errorf("evaluation forecast 1,000 systems = %v, 500 = %v, fixed part %v: want the rest twice as much", f10, f5, fixed)
+		}
+		return
+	}
 	// About twice: the pipeline's utilization is its evaluations over the
-	// most its worker completes, and the sweep's share of that worker grows
-	// with the systems too, so it rises a little faster than straight. With
-	// the sweep at a share s of the worker for 500 systems, the ratio is about
-	// 2(1-s)/(1-2s). That share is measured, so it moves with the machine: CI
-	// saw 2.11 (#3452). 2.5 allows a share up to about 0.17 and still fails a
-	// forecast that does not scale with the systems.
+	// most its worker completes. The share that does not grow with the
+	// systems is measured, so it moves with the machine: CI saw 2.11 (#3452).
+	// 2.5 still fails a forecast that does not scale with the systems.
 	if f10 < 1.99*f5 || f10 > 2.5*f5 {
 		t.Errorf("evaluation forecast 1,000 systems = %v, 500 = %v; want about twice", f10, f5)
 	}
