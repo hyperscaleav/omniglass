@@ -458,7 +458,8 @@ event instead. The server's landing pool lands each batch once, in one transacti
 
 **The owner is bound on the server.** The outpost stamps no component identity: ingest binds each sample
 to the component of its task's endpoint, confines an outpost to its own tasks (another outpost's task id
-is an orphan, dropped), and rejects a sample name its lane's catalog does not hold. An orphan drop is
+is an orphan, dropped; a task that was deleted mid-collection is dropped too, but counted as `task-gone`,
+which is accounted for and not loss), and rejects a sample name its lane's catalog does not hold. An orphan drop is
 never silent and never a flood: the first in a minute is logged naming the outpost, the task and the
 samples, the rest counted onto the outpost's `orphaned_batches` (#1200). A property series is
 transition-only, guarded at the outpost and at ingest, so a steady fleet writes each state once.
