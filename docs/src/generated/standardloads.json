@@ -117,19 +117,19 @@
       "load": {
         "samples_per_s": 2.213333,
         "changes_per_s": 2.06,
-        "event_rule_evaluations_per_s": 0.386869,
+        "event_rule_evaluations_per_s": 0.853535,
         "calc_evaluations_per_s": 0.033333,
         "window_evaluations_per_s": 0,
         "event_lines_per_s": 0,
         "evaluations_by_kind": {
           "component_event": 0.053535,
-          "system_event": 0.333333,
+          "system_event": 0.8,
           "component_calc": 0,
           "system_calc": 0.033333
         },
         "transitions_by_kind": {
           "component_event": 0.013983,
-          "system_event": 0.002513,
+          "system_event": 0.006032,
           "component_calc": 0,
           "system_calc": 0
         },
@@ -193,19 +193,19 @@
       "load": {
         "samples_per_s": 3.646667,
         "changes_per_s": 3.476667,
-        "event_rule_evaluations_per_s": 0.889065,
+        "event_rule_evaluations_per_s": 1.470942,
         "calc_evaluations_per_s": 0.066667,
         "window_evaluations_per_s": 0,
         "event_lines_per_s": 0.051111,
         "evaluations_by_kind": {
           "component_event": 0.125311,
-          "system_event": 0.763754,
+          "system_event": 1.345631,
           "component_calc": 0,
           "system_calc": 0.066667
         },
         "transitions_by_kind": {
           "component_event": 0.078345,
-          "system_event": 0.383248,
+          "system_event": 0.675231,
           "component_calc": 0,
           "system_calc": 0
         },

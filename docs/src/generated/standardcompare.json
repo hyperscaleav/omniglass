@@ -199,10 +199,10 @@
         },
         {
           "figure": "evaluations_per_s",
-          "estimate": 0.420202,
+          "estimate": 0.886868,
           "bench": 0.890506,
           "real": null,
-          "bench_to_estimate": 2.12,
+          "bench_to_estimate": 1,
           "bench_to_real": null
         },
         {

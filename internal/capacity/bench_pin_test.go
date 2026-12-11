@@ -30,6 +30,15 @@ const maxFactor = 1.25
 // promises more than the bench drove.
 const mergeFactor = 1.35
 
+// foldFactor is how far under a standard's largest step that kept up the
+// formula's full worker may stand. The formula prices each system at the
+// evaluations its standard makes when every change is evaluated on its own;
+// a busy worker takes several changes of a key in one evaluation, so the
+// bench's evaluations a system fall as the fleet grows. The training room's
+// fell from 0.89 a second at 500 systems to 0.50 at 3,000, which put the
+// full worker 2.2x under the 3,000 that kept up (#3454).
+const foldFactor = 2.5
+
 // pinMeasured holds a queue's 100 percent to the bench: at each fleet size
 // the bench drove it flat out, the model's maximum (the arrival at 100
 // percent, from its units) must be within maxFactor of what the bench
@@ -320,8 +329,8 @@ func TestModelHoldsToTheBench(t *testing.T) {
 // at the committed unit costs and each standard's estimated load, to that
 // standard's own bench curve (#3454): where one worker is full lies short of
 // the first step that could not keep up (it never promises a fleet the
-// bench could not run), and within benchFactor of the largest step that
-// did. The formula stands under the curve, by 1.1x to 1.6x on the
+// bench could not run), and within foldFactor of the largest step that
+// did. The formula stands under the curve, by 1.1x to 2.2x on the
 // university standards, for two reasons the bench measured: a busy worker
 // takes several changes of a key in one evaluation, so at its largest step
 // that kept up a medium classroom ran 0.35 evaluations a second a system
@@ -356,8 +365,8 @@ func TestFormulaHoldsToEachStandardsCurve(t *testing.T) {
 		}
 		full := PipelineSystems(f.CostPerSystemMs, f.FixedNotSplitMs, f.FixedSplitMs, 1, 1)
 		switch {
-		case full < float64(c.kept)/benchFactor:
-			t.Errorf("%s: one worker full at %.0f systems, under the %d that kept up (within %.0fx)", sl.Name, full, c.kept, benchFactor)
+		case full < float64(c.kept)/foldFactor:
+			t.Errorf("%s: one worker full at %.0f systems, under the %d that kept up (within %.1fx)", sl.Name, full, c.kept, foldFactor)
 		case c.fell > 0 && full >= float64(c.fell):
 			t.Errorf("%s: one worker full at %.0f systems, at or past the %d that could not keep up", sl.Name, full, c.fell)
 		default:

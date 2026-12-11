@@ -29,8 +29,10 @@ func TestEstimateStandardCountsEachKindOfWork(t *testing.T) {
 	want := SystemLoad{
 		SamplesPerS: 1.0/30 + 1.0/30 + 0.1,
 		ChangesPerS: 1.0/60 + 0.05,
-		// the power rule and the system rule's power read, each on a change
-		EventRuleEvalsPerS: 2.0 / 60,
+		// the power rule on a change; the system rule reads a slot the
+		// standard leaves empty, so it has no fill and the engine evaluates
+		// nothing (#3454)
+		EventRuleEvalsPerS: 1.0 / 60,
 		CalcEvalsPerS:      0.05,
 		// the windowed rule on every temperature sample
 		WindowEvalsPerS: 1.0 / 30,
@@ -42,8 +44,8 @@ func TestEstimateStandardCountsEachKindOfWork(t *testing.T) {
 		}
 	}
 	// The same evaluations by kind: the power rule and the windowed one are
-	// a component's event rules, the system rule's read a system event.
-	wantKind := KindRates{ComponentEvent: 1.0/60 + 1.0/30, SystemEvent: 1.0 / 60, ComponentCalc: 0.05}
+	// a component's event rules; the system rule, with no fill, adds none.
+	wantKind := KindRates{ComponentEvent: 1.0/60 + 1.0/30, ComponentCalc: 0.05}
 	for _, k := range RuleKinds() {
 		if !near(got.EvaluationsByKind.Of(k), wantKind.Of(k)) {
 			t.Errorf("%s evaluations: %v, want %v", k, got.EvaluationsByKind.Of(k), wantKind.Of(k))
@@ -53,13 +55,13 @@ func TestEstimateStandardCountsEachKindOfWork(t *testing.T) {
 		t.Errorf("by kind %v, all %v", got.EvaluationsByKind.Total(), got.Evaluations())
 	}
 	// The engine marks a system once for a change of any key its event rules
-	// read, then evaluates every one of them (#3454): two rules reading the
-	// display's power and count cost two evaluations on each mark, and a slot's
-	// keys polled together mark it at the rate of its fastest-changing key.
+	// read, then evaluates every one of them (#3454), and a slot's keys
+	// polled together mark it at the rate of its fastest-changing key. Only
+	// too-hot has a fill, so a mark costs one evaluation.
 	two := twoSlotStandard()
 	two.Slots[0].Product.Keys[1].ChangesPerS = 1.0 / 120
 	two.Rules = append(two.Rules, SystemRule{Name: "too-hot", Reads: []SlotRead{{"display", "temperature"}, {"bar", "count"}}})
-	if g, w := EstimateStandard(two).EventRuleEvalsPerS, 1.0/60+2*(1.0/60+0.05); !near(g, w) {
+	if g, w := EstimateStandard(two).EventRuleEvalsPerS, 1.0/60+(1.0/60+0.05); !near(g, w) {
 		t.Errorf("two system rules: %v event rule evaluations a second, want %v", g, w)
 	}
 	// A rule on a key no product reports, or a slot left empty, costs nothing.
@@ -67,6 +69,28 @@ func TestEstimateStandardCountsEachKindOfWork(t *testing.T) {
 	s.Slots[0].Rules = append(s.Slots[0].Rules, KeyRule{Key: "absent"})
 	if g := EstimateStandard(s); g != got {
 		t.Errorf("a rule on an unreported key changed the estimate: %+v", g)
+	}
+}
+
+// A slot filled twice (a quorum of two) marks its system on a change of
+// either member, and the engine evaluates a rule once per fill, one for each
+// pick of a member from every slot it reads (#3454): two displays and a
+// controller, one rule on the displays and one on both, is four evaluations
+// a mark.
+func TestEstimateStandardCountsEachCopyAndEachFill(t *testing.T) {
+	t.Parallel()
+	display := ProductLoad{Product: "panel", Keys: []KeyRate{{Key: "power", SamplesPerS: 1.0 / 30, ChangesPerS: 1.0 / 60}}}
+	s := StandardShape{Name: "two-displays", Slots: []SlotFill{
+		{Slot: "display", Product: display},
+		{Slot: "display#2", Product: display},
+		{Slot: "ctl", Product: ProductLoad{Product: "ctl", Keys: []KeyRate{{Key: "source", SamplesPerS: 0.1, ChangesPerS: 0.1}}}},
+	}, Rules: []SystemRule{
+		{Name: "no-picture", Reads: []SlotRead{{"display", "power"}}},
+		{Name: "routing", Reads: []SlotRead{{"ctl", "source"}, {"display", "power"}}},
+	}}
+	marks, fills := 2.0/60+0.1, 2.0+2.0
+	if g, w := EstimateStandard(s).EvaluationsByKind.SystemEvent, fills*marks; !near(g, w) {
+		t.Errorf("%v system event evaluations a second, want %v", g, w)
 	}
 }
 
@@ -227,7 +251,10 @@ func TestPricedByStandardsYieldsToTheMeasuredRate(t *testing.T) {
 
 func TestTransitionsReadAtTheBenchsShare(t *testing.T) {
 	t.Parallel()
-	l := EstimateStandard(twoSlotStandard())
+	// The system rule reads the display alone, so it has a fill to evaluate.
+	two := twoSlotStandard()
+	two.Rules[0].Reads = []SlotRead{{"display", "power"}}
+	l := EstimateStandard(two)
 	if l.TransitionsFrom != "" || l.TransitionsByKind.Total() != 0 {
 		t.Fatalf("a standard's facts say no transitions: %+v", l.TransitionsByKind)
 	}

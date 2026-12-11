@@ -1,6 +1,9 @@
 package capacity
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 // Load from rates (#3391): what one system of a standard makes each second,
 // estimated from the products in its slots and the rules it binds. The model
@@ -222,10 +225,12 @@ type StandardShape struct {
 // EstimateStandard is the load one system of s makes each second. A
 // component rule costs an evaluation on each change of its key (on each
 // sample when it reads a window). The engine marks a system once for a
-// change of any key its event rules read and then evaluates every one of
-// them (#3454), and a slot's keys are polled together, so a system's event
-// rules cost, each, an evaluation per mark, a slot marking the system at the
-// rate of its fastest-changing read key. A system calc rule costs one on
+// change of any key its event rules read, on any member of a slot, and then
+// evaluates every one of them once per fill (#3454): a fill picks one member
+// from each slot the rule reads, so a rule reading a slot of two members has
+// two, and one reading a slot left empty has none. A slot's keys are polled
+// together, so each member marks the system at the rate of its
+// fastest-changing read key. A system calc rule costs one on
 // each change of any key it reads on any of its slots; a system rule that
 // reads a window, one on each sample. A read of a slot s does not fill adds
 // nothing.
@@ -245,8 +250,12 @@ func EstimateStandard(s StandardShape) SystemLoad {
 			out = out.Add(ruleLoad(r.Calc, r.Window, false, keys[r.Key]))
 		}
 	}
-	events := 0
-	marks := map[string]float64{}
+	members := map[string]int{}
+	for _, f := range s.Slots {
+		members[slotOf(f.Slot)]++
+	}
+	fills := 0
+	read := map[string][]string{}
 	for _, r := range s.Rules {
 		if r.Calc || r.Window {
 			for _, rd := range r.Reads {
@@ -254,16 +263,34 @@ func EstimateStandard(s StandardShape) SystemLoad {
 			}
 			continue
 		}
-		events++
+		n, seen := 1, map[string]bool{}
 		for _, rd := range r.Reads {
-			marks[rd.Slot] = max(marks[rd.Slot], bySlot[rd.Slot][rd.Key].ChangesPerS)
+			read[rd.Slot] = append(read[rd.Slot], rd.Key)
+			if !seen[rd.Slot] {
+				seen[rd.Slot] = true
+				n *= members[rd.Slot]
+			}
 		}
+		fills += n
 	}
-	for _, m := range marks {
-		out.EventRuleEvalsPerS += float64(events) * m
-		out.EvaluationsByKind.SystemEvent += float64(events) * m
+	marks := 0.0
+	for _, f := range s.Slots {
+		m := 0.0
+		for _, k := range read[slotOf(f.Slot)] {
+			m = max(m, bySlot[f.Slot][k].ChangesPerS)
+		}
+		marks += m
 	}
+	out.EventRuleEvalsPerS += float64(fills) * marks
+	out.EvaluationsByKind.SystemEvent += float64(fills) * marks
 	return out
+}
+
+// slotOf is the standard's slot a fill belongs to: ShapeOf names a slot's
+// second and later members slot#2, slot#3.
+func slotOf(fill string) string {
+	slot, _, _ := strings.Cut(fill, "#")
+	return slot
 }
 
 // ruleLoad is the evaluations one rule costs on one key's rate, counted
