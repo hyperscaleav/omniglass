@@ -5253,7 +5253,7 @@
             "type": "boolean"
           },
           "outpost": {
-            "description": "Outpost placement, by name or id. Omit it to leave the endpoint to the server, which collects any endpoint no outpost holds",
+            "description": "Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there",
             "type": "string"
           },
           "params": {

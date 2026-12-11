@@ -418,7 +418,7 @@ func bindingAt(ctx context.Context, q querier, kind string, ownerID *string, loc
 func (p *PG) ListOutpostBindings(ctx context.Context, locationRead, componentRead scope.Set, canPlatform bool) ([]OutpostBinding, error) {
 	var out []OutpostBinding
 	if canPlatform {
-		rows, err := p.listBindingsOfKind(ctx, "platform", scope.Set{All: true})
+		rows, err := p.listBindingsOfKind(ctx, "platform", scope.Set{})
 		if err != nil {
 			return nil, err
 		}
@@ -439,29 +439,24 @@ func (p *PG) ListOutpostBindings(ctx context.Context, locationRead, componentRea
 }
 
 // listBindingsOfKind reads one owner kind's bindings with the read scope
-// injected in the same statement (the exclusive-arc scope CTEs and predicate
-// ListSecrets uses), so an out-of-scope owner never leaves the database. The
-// binding table has no system arm, so the scope predicate sees a null one.
+// injected in the same statement (the tier's read filter, the one every scoped
+// read uses: subtree roots, self roots and, for a component, the ones placed
+// under a location root), so an out-of-scope owner never leaves the database.
+// The platform's row has no owner to scope and is read only on its grant.
 func (p *PG) listBindingsOfKind(ctx context.Context, kind string, read scope.Set) ([]OutpostBinding, error) {
-	sel := `
-		select ` + outpostBindingCols + `
-		from (select ob.*, null::uuid as system_id from outpost_binding ob where ob.owner_kind = $1) b
-		left join component c on c.id = b.component_id
-		left join location l on l.id = b.location_id
-		left join outpost n on n.user_id = b.outpost_id`
+	sel := `select ` + outpostBindingCols + ` ` + outpostBindingFrom + ` where b.owner_kind = $1`
 	order := ` order by coalesce(c.name, l.name, ''), b.id`
-	var (
-		rows pgx.Rows
-		err  error
-	)
-	if read.All {
-		rows, err = p.pool.Query(ctx, sel+order, kind)
-	} else {
-		inclusive, excluded, selfIDs := arcScopeArgs(read)
-		rows, err = p.pool.Query(ctx,
-			arcScopeCTEs(2, 3)+sel+` where `+arcScopePredicate("b", 4)+order,
-			kind, inclusive, excluded, selfIDs)
+	args := []any{kind}
+	with := ""
+	switch kind {
+	case "location":
+		f := newReadFilter(locationTable, read, 2)
+		with, args, sel = f.With, append(args, f.Args...), sel+` and `+f.Pred("b.location_id")
+	case "component":
+		f := newReadFilter(componentTable, read, 2)
+		with, args, sel = f.With, append(args, f.Args...), sel+` and `+f.Pred("b.component_id")
 	}
+	rows, err := p.pool.Query(ctx, with+sel+order, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list outpost bindings: %w", err)
 	}

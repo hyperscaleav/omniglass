@@ -28,7 +28,7 @@ Creates an endpoint owned by a component (or a server-hosted one, which needs an
 | `--inputs` | string | (none) | The inputs the driver's spec declares (host, port, credentials as secret reference names); required ones must be supplied, defaults fill the rest |
 | `--label` | string | (none) | What an operator reads in lists (Control processor). Settable here because the name is derived from the transport, so it says how the device is reached and never what the connection is for |
 | `--out-of-band` | bool | `false` | Mark the endpoint a management path (a BMC, a management port) that answers through a reboot of its device, so a reboot's hold leaves its gate open |
-| `--outpost` | string | (none) | Outpost placement, by name or id. Omit it to leave the endpoint to the server, which collects any endpoint no outpost holds |
+| `--outpost` | string | (none) | Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there |
 | `--params` | string | (none) | Address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss); an attach derives them from the inputs instead |
 | `--pinned-to-server` | bool | `false` | Pin the endpoint to the server: it is collected there on purpose, whatever is placed later. Not with outpost, and not on a webhook |
 | `--transport` | string | (none) | A transport name from the built-in transports (GET /transports); the endpoint is named by it, unique within the component. Exactly one of transport (a bare probe endpoint) or driver (an attach) is set |

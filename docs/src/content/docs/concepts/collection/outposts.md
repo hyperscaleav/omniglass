@@ -316,9 +316,9 @@ only as an internal routing token.
   an outpost dials whatever it is told to, because it sits on the network it collects.
 
 **Upgrading.** Before server collection, an endpoint with no outpost was collected by nothing. After
-you upgrade, the server dials every endpoint with no outpost (a webhook dials nothing), using the
-credentials attached to it. To review those endpoints first, turn `collection.server_enabled` off
-before you upgrade, look at which endpoints have no outpost, then turn it on.
+you upgrade, the server dials every endpoint with no outpost pin and no outpost bound above it (a webhook
+dials nothing), using the credentials attached to it. To review those endpoints first, turn
+`collection.server_enabled` off before you upgrade, look at which endpoints have no outpost, then turn it on.
 
 ## Where an endpoint is collected
 

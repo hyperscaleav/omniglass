@@ -723,11 +723,12 @@ func TestTheBindingListIsScopedInSQL(t *testing.T) {
 	if got := list(campusA, none, false); len(got) != 1 || got[0] != "location:bldg-a" {
 		t.Fatalf("campus-a scope = %v, want only bldg-a", got)
 	}
-	// An excluded root is itself out, but what hangs below it stays in.
-	r.bind(t, "location", "room-a1", &a)
-	cut := scope.Set{IDs: []string{idOf("location", "bldg-a")}, ExcludeRootIDs: []string{idOf("location", "bldg-a")}}
-	if got := list(cut, none, false); len(got) != 1 || got[0] != "location:room-a1" {
-		t.Fatalf("excluded root = %v, want only room-a1", got)
+	// A component scope placed under a location root (the cross-tier grant a
+	// location holder gets over the components there) reads the bindings on those
+	// components, and a location scope alone never reads a component's.
+	placed := scope.Set{LocationIDs: []string{idOf("location", "room-a1")}}
+	if got := list(none, placed, false); len(got) != 1 || got[0] != "component:comp-a1" {
+		t.Fatalf("components placed under room-a1 = %v, want only comp-a1", got)
 	}
 	// The component scope reads components by their own tree, not locations.
 	compScope := scope.Set{IDs: []string{idOf("component", "comp-a1")}}

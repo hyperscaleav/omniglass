@@ -3672,7 +3672,7 @@ export type CreateEndpointInputBody = {
   label?: string;
   /** Mark the endpoint a management path (a BMC, a management port) that answers through a reboot of its device, so a reboot's hold leaves its gate open */
   out_of_band?: boolean;
-  /** Outpost placement, by name or id. Omit it to leave the endpoint to the server, which collects any endpoint no outpost holds */
+  /** Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there */
   outpost?: string;
   /** Address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss); an attach derives them from the inputs instead */
   params?: unknown;
