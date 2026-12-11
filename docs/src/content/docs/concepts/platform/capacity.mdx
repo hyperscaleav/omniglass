@@ -174,12 +174,6 @@ the parts for the fleet asked for (`pipeline`), and the page shows them under *E
 Until then the pipeline is priced by the most the bench saw it complete, and the answer names the parts
 not measured yet (`missing`).
 
-Limits today:
-
-- The bench reports each step's time and counts by phase (`pipeline_phases`), but no committed run
-  carries them yet, so every fitted part is *not yet calibrated* and the formula is not complete
-  ([#3391](https://github.com/hyperscaleav/omniglass/issues/3391)).
-
 Each queue's forecast is its rate times its **service time**, the time one item holds a worker (the
 cost's wall time: its CPU and its waits on the database), over its workers. That is the unit the live
 utilization is in, so the two bars compare. The server's cores are sized from the CPU instead.
