@@ -58,11 +58,13 @@ func taskID(endpointID, mode string, spec []byte) string {
 
 // taskSelectJoin is the task columns aliased to `t`, with Outpost PROJECTED from the
 // joined endpoint: a task carries no outpost column, so every read joins endpoint
-// to resolve placement. The endpoint arc stores outpost.user_id, so the
-// projection resolves it to the outpost's name, which is what Task.Outpost carries.
-// Callers always join `endpoint i on i.id = t.endpoint_id`.
+// to resolve placement. The placement is the endpoint's effective collector
+// (its pin, else what the bindings set, #3514), read from endpoint_placement, and
+// the projection resolves it to the outpost's name, which is what Task.Outpost
+// carries. Callers always join `endpoint i on i.id = t.endpoint_id` and
+// `endpoint_placement pl on pl.endpoint_id = i.id`.
 const taskSelectJoin = `t.id, coalesce(t.label, ''), t.mode, t.endpoint_id,
-	(select n.name from outpost n where n.user_id = i.outpost_id) as outpost_id, i.outpost_id,
+	(select n.name from outpost n where n.user_id = pl.outpost_id) as outpost_id, pl.outpost_id,
 	t.spec, t.enabled, t.created_at, t.updated_at`
 
 func scanTask(row pgx.Row) (*Task, error) {
@@ -104,6 +106,7 @@ func loadTask(ctx context.Context, q querier, id string) (*Task, *string, error)
 	err := q.QueryRow(ctx, `
 		select `+taskSelectJoin+`, i.component
 		from task t join endpoint i on i.id = t.endpoint_id
+		join endpoint_placement pl on pl.endpoint_id = i.id
 		where t.id = $1`, id).Scan(
 		&t.ID, &t.Label, &t.Mode, &t.EndpointID, &t.Outpost, &t.OutpostID, &t.Spec, &t.Enabled, &t.CreatedAt, &t.UpdatedAt, &component)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -127,7 +130,8 @@ func (p *PG) ListTasks(ctx context.Context, read scope.Set) ([]Task, error) {
 		err  error
 	)
 	if read.All {
-		rows, err = p.pool.Query(ctx, `select `+taskSelectJoin+` from task t join endpoint i on i.id = t.endpoint_id order by t.id`)
+		rows, err = p.pool.Query(ctx, `select `+taskSelectJoin+` from task t join endpoint i on i.id = t.endpoint_id
+			join endpoint_placement pl on pl.endpoint_id = i.id order by t.id`)
 	} else {
 		roots := uuidRoots(read.IDs)
 		selfIDs := uuidRoots(read.SelfIDs)
@@ -142,6 +146,7 @@ func (p *PG) ListTasks(ctx context.Context, read scope.Set) ([]Task, error) {
 			) cycle id set is_cycle using path
 			select `+taskSelectJoin+` from task t
 			join endpoint i on i.id = t.endpoint_id
+			join endpoint_placement pl on pl.endpoint_id = i.id
 			join component c on c.id = i.component
 			where c.id in (select id from sub) or c.id = any($2::uuid[])
 			order by t.id`, roots, selfIDs)
@@ -226,10 +231,11 @@ func (p *PG) ResolveTaskOwner(ctx context.Context, taskID, outpostName string) (
 	// have the write side resolve it a second time is exactly the shape #627
 	// makes ambiguous.
 	err := p.pool.QueryRow(ctx, `
-		select i.component, `+collectorTokenSQL("i.outpost_id", "i.transport")+`, i.id, i.name, i.transport,
-			coalesce(i.outpost_id::text, '')
+		select i.component, `+collectorTokenSQL("pl.outpost_id", "i.transport")+`, i.id, i.name, i.transport,
+			coalesce(pl.outpost_id::text, '')
 		from task t
 		join endpoint i on i.id = t.endpoint_id
+		join endpoint_placement pl on pl.endpoint_id = i.id
 		where t.id = $1`, taskID).Scan(&componentID, &ifaceOutpost, &owner.EndpointID, &owner.EndpointName, &owner.Transport, &owner.OutpostID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TaskOwner{}, false, nil
@@ -263,10 +269,11 @@ func (p *PG) ResolveTaskOwners(ctx context.Context, outpostName string, taskIDs 
 	// statement's own condition: a row it returns is one ResolveTaskOwner
 	// would have bound.
 	rows, err := p.pool.Query(ctx, `
-		select t.id, i.component::text, i.id, i.name, i.transport, coalesce(i.outpost_id::text, '')
+		select t.id, i.component::text, i.id, i.name, i.transport, coalesce(pl.outpost_id::text, '')
 		from task t
 		join endpoint i on i.id = t.endpoint_id
-		where t.id = any($1::text[]) and `+collectedBySQL("i.outpost_id", "i.transport", "$2")+` and i.component is not null`, taskIDs, outpostName)
+		join endpoint_placement pl on pl.endpoint_id = i.id
+		where t.id = any($1::text[]) and `+collectedBySQL("pl.outpost_id", "i.transport", "$2")+` and i.component is not null`, taskIDs, outpostName)
 	if err != nil {
 		return nil, fmt.Errorf("storage: resolve task owners for %s: %w", outpostName, err)
 	}

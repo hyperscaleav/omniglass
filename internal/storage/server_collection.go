@@ -12,9 +12,16 @@ import (
 // holds. It does it by running the outpost engine in its own process. The
 // server is not an outpost row: a blank outpost already means "the server
 // received this" for webhook data (a NULL collector on the sample series), and
-// server collection means the same. An endpoint with outpost_id null (and not
-// a push transport) is the server's while collection.server_enabled is on, and
-// an endpoint can be pinned to it (endpoint.pinned_to_server).
+// server collection means the same. An endpoint whose effective collector is
+// null (and not a push transport) is the server's while
+// collection.server_enabled is on, and an endpoint can be pinned to it
+// (endpoint.pinned_to_server).
+//
+// The effective collector is the endpoint's pin, else what the placement
+// bindings set (#3514). The view endpoint_placement is the one resolver. A
+// routing query joins it (placementJoinSQL) and hands its outpost_id column to
+// the helpers below as outpostCol; nothing routes by the raw endpoint.outpost_id
+// column, which is only the pin.
 //
 // The engine still needs a name for its bus subjects. ServerToken is that
 // name, a constant and no row. Every place that turns an outpost name into an
@@ -47,6 +54,14 @@ var pushTransportsSQL = func() string {
 	return strings.Join(names, ", ")
 }()
 
+// placementJoinSQL joins endpoint_placement, the one resolver of who collects
+// an endpoint (#3514), onto the endpoint aliased ep, as the alias pl. A
+// routing query adds it and passes "pl.outpost_id" as the outpostCol of the
+// helpers below.
+func placementJoinSQL(ep, pl string) string {
+	return "join endpoint_placement " + pl + " on " + pl + ".endpoint_id = " + ep + ".id"
+}
+
 // serverCollectsSQL is the condition that the server's engine would collect
 // the endpoint: no outpost, and not a push endpoint. Whether server
 // collection is on is the setting, checked where the worklist is built.
@@ -63,10 +78,11 @@ func collectedBySQL(outpostCol, transportCol, nameExpr string) string {
 		nameExpr + " = '" + ServerToken + "' and " + serverCollectsSQL(outpostCol, transportCol) + "))"
 }
 
-// sameCollectorSQL is the condition that endpoints a and b (table aliases) are
-// collected by the same collector: the same outpost, or both by the server.
-func sameCollectorSQL(a, b string) string {
-	return "(" + a + ".outpost_id = " + b + ".outpost_id or (" + serverCollectsSQL(a+".outpost_id", a+".transport") + " and " + serverCollectsSQL(b+".outpost_id", b+".transport") + "))"
+// sameCollectorSQL is the condition that endpoints a and b (endpoint aliases,
+// with pa and pb their endpoint_placement aliases) are collected by the same
+// collector: the same outpost, or both by the server.
+func sameCollectorSQL(a, pa, b, pb string) string {
+	return "(" + pa + ".outpost_id = " + pb + ".outpost_id or (" + serverCollectsSQL(pa+".outpost_id", a+".transport") + " and " + serverCollectsSQL(pb+".outpost_id", b+".transport") + "))"
 }
 
 // collectedByIDSQL is collectedBySQL for a collector named by its outpost id as
@@ -90,9 +106,10 @@ func collectorNameSQL(outpostCol, transportCol string) string {
 	return "coalesce((select n.name from outpost n where n.user_id = " + outpostCol + "), case when " + serverCollectsSQL(outpostCol, transportCol) + " then '" + ServerCollectorName + "' end)"
 }
 
-// announceTargetsSQL wraps a query that selects (outpost_id, transport) pairs
-// as the names a worklist change announces: each pair's outpost, and the
-// server token for a pair the server collects.
+// announceTargetsSQL wraps a query that selects (outpost_id, transport) pairs,
+// the effective collector of each endpoint it names (read from
+// endpoint_placement), as the names a worklist change announces: each pair's
+// outpost, and the server token for a pair the server collects.
 func announceTargetsSQL(pairs string) string {
 	return `with e(outpost_id, transport) as (` + pairs + `)
 		select pg_notify($1, n.name) from outpost n where n.user_id in (select outpost_id from e)
@@ -162,16 +179,17 @@ const (
 const ServerCollectionOffNote = "Server collection is off (the collection setting server_enabled), so nothing collects this endpoint. Place it on an outpost, or turn server collection on."
 
 // CollectorOf says who collects an endpoint and, when no one does, why. An
-// endpoint on an outpost is that outpost's. One with no outpost, or pinned to
-// the server, is the server's while server collection is on, and no one's
-// while it is off. A push endpoint (a webhook) is received by the server
+// endpoint whose effective collector is an outpost (its pin, else what the
+// bindings set, #3514; Collector reads it) is that outpost's. One with none, or
+// pinned to the server, is the server's while server collection is on, and no
+// one's while it is off. A push endpoint (a webhook) is received by the server
 // whatever the setting, since it dials nothing. Pure: serverOn is the
 // setting, read once by the caller.
 func CollectorOf(e *Endpoint, serverOn bool) (kind, note string) {
 	switch {
 	case transport.IsPush(e.Transport):
 		return CollectedByServer, ""
-	case e.Outpost != nil:
+	case e.Collector() != nil:
 		return CollectedByOutpost, ""
 	case !serverOn:
 		return CollectedByNone, ServerCollectionOffNote

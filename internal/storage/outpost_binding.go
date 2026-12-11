@@ -1,0 +1,557 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+)
+
+// Placement is a cascaded value (#3514): an operator sets the outpost once for
+// the platform, a place or a component, and every endpoint under it uses that
+// outpost unless it says otherwise. An outpost binding is the stored fact. It
+// sits on the cascade's exclusive owner arc, with no system band (a system is a
+// set of parts, and each part is collected where it is). The one resolver is
+// the SQL view endpoint_placement (and component_placement under it): the
+// endpoint's own pin, else the deepest binding up its component tree, else the
+// deepest binding up the location tree, else the platform binding, else the
+// server. It is worked out on every read; nothing is stored on the endpoint.
+//
+// Deleting an outpost deletes its bindings (the foreign key cascades), so the
+// endpoints below fall back to what resolves above, never to a dangling name.
+
+var (
+	// ErrOutpostBindingNotFound is a removal of a binding the owner does not
+	// have.
+	ErrOutpostBindingNotFound = errors.New("storage: outpost binding not found")
+	// ErrOutpostBindingForbidden is a write at the platform tier without
+	// platform:update.
+	ErrOutpostBindingForbidden = errors.New("storage: action not permitted on this outpost binding")
+)
+
+// Placement sources: where a collector answer came from.
+const (
+	PlacementPin       = "pin"
+	PlacementComponent = "component"
+	PlacementLocation  = "location"
+	PlacementPlatform  = "platform"
+	PlacementDefault   = "default"
+)
+
+// OutpostBinding is the stored binding: one per owner. Outpost is nil when the
+// binding says the server collects.
+type OutpostBinding struct {
+	ID        string
+	OwnerKind string
+	OwnerID   *string
+	OwnerName string
+	Outpost   *string
+	OutpostID *string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// Placement is a resolved collector and where the answer came from. Outpost is
+// nil when the server collects. SourceKind is one of the Placement constants;
+// SourceID and SourceName name the component or place a binding sits on, and
+// are empty for a pin, the platform and the default.
+type Placement struct {
+	Outpost    *string
+	OutpostID  *string
+	SourceKind string
+	SourceID   *string
+	SourceName string
+}
+
+// PlacementCandidate is one binding that reaches a component: the winner or a
+// shadowed one. Band orders the tiers as the cascade does (0 platform, 1
+// location, 3 component; there is no system band) and Depth is the distance up
+// that tier's tree.
+type PlacementCandidate struct {
+	BindingID string
+	OwnerKind string
+	OwnerID   *string
+	OwnerName string
+	Band      int
+	Depth     int
+	Outpost   *string
+	OutpostID *string
+	Winner    bool
+}
+
+// ResolvedPlacement is a component's effective placement with every binding
+// that reaches it, winner first, so the surface can teach the override.
+type ResolvedPlacement struct {
+	Placement
+	Candidates []PlacementCandidate
+}
+
+const outpostBindingCols = `b.id, b.owner_kind, coalesce(b.component_id, b.location_id)::text,
+	coalesce(c.name, l.name, ''), n.name, b.outpost_id::text, b.created_at, b.updated_at`
+
+const outpostBindingFrom = `from outpost_binding b
+	left join component c on c.id = b.component_id
+	left join location l on l.id = b.location_id
+	left join outpost n on n.user_id = b.outpost_id`
+
+func scanOutpostBinding(row pgx.Row) (*OutpostBinding, error) {
+	var b OutpostBinding
+	if err := row.Scan(&b.ID, &b.OwnerKind, &b.OwnerID, &b.OwnerName, &b.Outpost, &b.OutpostID, &b.CreatedAt, &b.UpdatedAt); err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
+func auditOutpostBinding(b *OutpostBinding) map[string]any {
+	return map[string]any{
+		"owner_kind": b.OwnerKind,
+		"owner_id":   b.OwnerID,
+		"owner_name": b.OwnerName,
+		"outpost":    b.Outpost,
+		"outpost_id": b.OutpostID,
+	}
+}
+
+// bindingOwnerID resolves the owner a binding names, with the read-then-action
+// split the owner's own tier gives every write: out of read scope is the
+// tier's not-found, readable but outside the write scope is its forbidden. The
+// platform names no row and needs platform:update (canPlatform). Returns the
+// owner's id, nil for the platform.
+func (p *PG) bindingOwnerID(ctx context.Context, q querier, kind, owner string, read, action scope.Set, canPlatform bool) (*string, error) {
+	switch kind {
+	case "platform":
+		if !canPlatform {
+			return nil, ErrOutpostBindingForbidden
+		}
+		return nil, nil
+	case "location", "component":
+		id, err := p.resolveTargetID(ctx, q, kind, owner, read, action)
+		if err != nil {
+			return nil, err
+		}
+		return &id, nil
+	}
+	return nil, ErrUnknownOwnerKind
+}
+
+// reachedEndpointsSQL selects the id, effective collector and transport of the
+// endpoints a binding at an owner reaches. $1 is the owner's id; the platform
+// reaches every endpoint and takes none. Pinned endpoints are in it, and do not
+// change collector, so the diff leaves them out.
+func reachedEndpointsSQL(kind string) string {
+	const sel = `select e.id::text, pl.outpost_id::text, e.transport from endpoint e `
+	switch kind {
+	case "location":
+		return `with recursive sub(id) as (
+				select $1::uuid union all select l.id from location l join sub on l.parent_id = sub.id
+			) cycle id set cyc using path
+			` + sel + placementJoinSQL("e", "pl") + ` join component c on c.id = e.component
+			where c.location_id in (select id from sub)`
+	case "component":
+		return `with recursive sub(id) as (
+				select $1::uuid union all select c.id from component c join sub on c.parent_id = sub.id
+			) cycle id set cyc using path
+			` + sel + placementJoinSQL("e", "pl") + ` where e.component in (select id from sub)`
+	}
+	return sel + placementJoinSQL("e", "pl")
+}
+
+// placementReachSet is the collectors of the endpoints a binding reaches, as of one moment
+// in a transaction.
+type placementReachSet struct {
+	ids        []string
+	collector  map[string]*string // endpoint id -> its outpost id, nil for the server
+	transports map[string]string
+}
+
+// placementReach reads the endpoints a binding at the owner reaches.
+func placementReach(ctx context.Context, tx pgx.Tx, kind string, ownerID *string) (*placementReachSet, error) {
+	var args []any
+	if ownerID != nil {
+		args = append(args, *ownerID)
+	}
+	rows, err := tx.Query(ctx, reachedEndpointsSQL(kind), args...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the endpoints a binding reaches: %w", err)
+	}
+	defer rows.Close()
+	r := &placementReachSet{collector: map[string]*string{}, transports: map[string]string{}}
+	for rows.Next() {
+		var id, tr string
+		var outpost *string
+		if err := rows.Scan(&id, &outpost, &tr); err != nil {
+			return nil, fmt.Errorf("storage: scan a reached endpoint: %w", err)
+		}
+		r.ids = append(r.ids, id)
+		r.collector[id], r.transports[id] = outpost, tr
+	}
+	return r, rows.Err()
+}
+
+// announceMoved announces the collectors of the endpoints whose collector
+// changed between two reads of the same reach: the one each left and the one
+// each landed on, so their worklists change at once.
+func announceMoved(ctx context.Context, tx pgx.Tx, before, after *placementReachSet) error {
+	var outposts []*string
+	var transports []string
+	for _, id := range after.ids {
+		was, now := before.collector[id], after.collector[id]
+		if _, held := before.collector[id]; held && sameOptional(was, now) {
+			continue
+		}
+		outposts = append(outposts, was, now)
+		transports = append(transports, before.transports[id], after.transports[id])
+	}
+	for _, id := range before.ids {
+		if _, still := after.collector[id]; !still {
+			outposts = append(outposts, before.collector[id])
+			transports = append(transports, before.transports[id])
+		}
+	}
+	if len(outposts) == 0 {
+		return nil
+	}
+	return announceOutpostsOf(ctx, tx, `select * from unnest($2::uuid[], $3::text[])`, outposts, transports)
+}
+
+// SetOutpostBinding sets the outpost an owner's placement binding names: the
+// platform (owner empty), a location or a component (owner by name or uuid).
+// outpost is an outpost's name, or nil for the server. One binding per owner,
+// so it creates the binding or changes the one there, and the audit row says
+// which. The owner resolves with the read-then-action split of its own tier,
+// the platform needs canPlatform (platform:update), and the write announces
+// every collector whose endpoints moved. The outpost must exist; the server's
+// own token is no outpost (ErrOutpostNotFound).
+func (p *PG) SetOutpostBinding(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool) (*OutpostBinding, error) {
+	return retryDeadlock(ctx, func() (*OutpostBinding, error) {
+		return p.setOutpostBindingOnce(ctx, actorID, kind, owner, outpost, read, action, canPlatform)
+	})
+}
+
+func (p *PG) setOutpostBindingOnce(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool) (*OutpostBinding, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("storage: begin set outpost binding: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	ownerID, err := p.bindingOwnerID(ctx, tx, kind, owner, read, action, canPlatform)
+	if err != nil {
+		return nil, err
+	}
+	outpostID, err := endpointOutpostID(ctx, tx, outpost)
+	if err != nil {
+		return nil, err
+	}
+	reachBefore, err := placementReach(ctx, tx, kind, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	before, err := bindingAt(ctx, tx, kind, ownerID, true)
+	if err != nil && !errors.Is(err, ErrOutpostBindingNotFound) {
+		return nil, err
+	}
+	comp, loc := bindingArc(kind, ownerID)
+	var id string
+	var inserted bool
+	switch kind {
+	case "platform":
+		err = tx.QueryRow(ctx, `
+			insert into outpost_binding (owner_kind, outpost_id) values ('platform', $1)
+			on conflict (owner_kind) where owner_kind = 'platform' do update set outpost_id = excluded.outpost_id, updated_at = now()
+			returning id::text, xmax = 0`, outpostID).Scan(&id, &inserted)
+	case "location":
+		err = tx.QueryRow(ctx, `
+			insert into outpost_binding (owner_kind, location_id, outpost_id) values ('location', $1, $2)
+			on conflict (location_id) where owner_kind = 'location' do update set outpost_id = excluded.outpost_id, updated_at = now()
+			returning id::text, xmax = 0`, loc, outpostID).Scan(&id, &inserted)
+	default:
+		err = tx.QueryRow(ctx, `
+			insert into outpost_binding (owner_kind, component_id, outpost_id) values ('component', $1, $2)
+			on conflict (component_id) where owner_kind = 'component' do update set outpost_id = excluded.outpost_id, updated_at = now()
+			returning id::text, xmax = 0`, comp, outpostID).Scan(&id, &inserted)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: set outpost binding: %w", err)
+	}
+	after, err := scanOutpostBinding(tx.QueryRow(ctx, `select `+outpostBindingCols+` `+outpostBindingFrom+` where b.id = $1`, id))
+	if err != nil {
+		return nil, fmt.Errorf("storage: read outpost binding: %w", err)
+	}
+	verb := "update"
+	var old any
+	if inserted {
+		verb = "create"
+	} else if before != nil {
+		old = auditOutpostBinding(before)
+	}
+	if err := writeAuditRes(ctx, tx, actorID, verb, "outpost_binding", after.ID, old, auditOutpostBinding(after)); err != nil {
+		return nil, err
+	}
+	reachAfter, err := placementReach(ctx, tx, kind, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("storage: commit set outpost binding: %w", err)
+	}
+	return after, nil
+}
+
+// DeleteOutpostBinding removes an owner's placement binding, so the endpoints
+// below it use what resolves above. The scope split and the platform gate are
+// SetOutpostBinding's. A binding the owner does not have is
+// ErrOutpostBindingNotFound.
+func (p *PG) DeleteOutpostBinding(ctx context.Context, actorID, kind, owner string, read, action scope.Set, canPlatform bool) error {
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.deleteOutpostBindingOnce(ctx, actorID, kind, owner, read, action, canPlatform)
+	})
+	return err
+}
+
+func (p *PG) deleteOutpostBindingOnce(ctx context.Context, actorID, kind, owner string, read, action scope.Set, canPlatform bool) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("storage: begin delete outpost binding: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	ownerID, err := p.bindingOwnerID(ctx, tx, kind, owner, read, action, canPlatform)
+	if err != nil {
+		return err
+	}
+	before, err := bindingAt(ctx, tx, kind, ownerID, true)
+	if err != nil {
+		return err
+	}
+	reachBefore, err := placementReach(ctx, tx, kind, ownerID)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `delete from outpost_binding where id = $1`, before.ID); err != nil {
+		return fmt.Errorf("storage: delete outpost binding: %w", err)
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "delete", "outpost_binding", before.ID, auditOutpostBinding(before), nil); err != nil {
+		return err
+	}
+	reachAfter, err := placementReach(ctx, tx, kind, ownerID)
+	if err != nil {
+		return err
+	}
+	if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("storage: commit delete outpost binding: %w", err)
+	}
+	return nil
+}
+
+// bindingArc is the arc columns for an owner: the component and location ids,
+// one of them set for its kind.
+func bindingArc(kind string, id *string) (comp, loc *string) {
+	switch kind {
+	case "component":
+		return id, nil
+	case "location":
+		return nil, id
+	}
+	return nil, nil
+}
+
+// bindingAt reads the binding at an owner, locking it when lock is set.
+// ErrOutpostBindingNotFound when there is none.
+func bindingAt(ctx context.Context, q querier, kind string, ownerID *string, lock bool) (*OutpostBinding, error) {
+	comp, loc := bindingArc(kind, ownerID)
+	sql := `select ` + outpostBindingCols + ` ` + outpostBindingFrom + `
+		where b.owner_kind = $1 and b.component_id is not distinct from $2::uuid and b.location_id is not distinct from $3::uuid`
+	if lock {
+		sql += ` for update of b`
+	}
+	b, err := scanOutpostBinding(q.QueryRow(ctx, sql, kind, comp, loc))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrOutpostBindingNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: read outpost binding: %w", err)
+	}
+	return b, nil
+}
+
+// ListOutpostBindings lists the bindings the caller may read: the platform's
+// when canPlatform (platform:read), a location's inside locationRead, a
+// component's inside componentRead. Ordered platform, then places, then
+// components, by owner name.
+func (p *PG) ListOutpostBindings(ctx context.Context, locationRead, componentRead scope.Set, canPlatform bool) ([]OutpostBinding, error) {
+	rows, err := p.pool.Query(ctx, `select `+outpostBindingCols+` `+outpostBindingFrom+`
+		order by case b.owner_kind when 'platform' then 0 when 'location' then 1 else 2 end, coalesce(c.name, l.name, ''), b.id`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: list outpost bindings: %w", err)
+	}
+	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (OutpostBinding, error) {
+		b, err := scanOutpostBinding(r)
+		if err != nil {
+			return OutpostBinding{}, err
+		}
+		return *b, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("storage: list outpost bindings: %w", err)
+	}
+	ids := map[string][]string{}
+	for _, b := range all {
+		if b.OwnerID != nil {
+			ids[b.OwnerKind] = append(ids[b.OwnerKind], *b.OwnerID)
+		}
+	}
+	visible := map[string]map[string]bool{}
+	for kind, read := range map[string]scope.Set{"location": locationRead, "component": componentRead} {
+		if visible[kind], err = p.InScopeIDs(ctx, kind, ids[kind], read); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]OutpostBinding, 0, len(all))
+	for _, b := range all {
+		switch {
+		case b.OwnerKind == "platform" && canPlatform:
+			out = append(out, b)
+		case b.OwnerID != nil && visible[b.OwnerKind][*b.OwnerID]:
+			out = append(out, b)
+		}
+	}
+	return out, nil
+}
+
+// resolvePlacementSQL walks the two trees up from a component ($1): its
+// component chain and the location chain from its own location (a child does
+// not inherit its parent's place), tags each owner with its cascade band and
+// depth, and joins the bindings there. The winner is the highest band, then
+// the nearest. Platform is band 0, location 1, component 3: the cascade's
+// numbering with the system band left out.
+const resolvePlacementSQL = `
+with recursive
+target as (
+    select id, location_id from component where id = $1::uuid
+),
+comp_chain(id, depth) as (
+    select id, 0 from target
+    union all
+    select c.parent_id, cc.depth + 1
+    from component c join comp_chain cc on c.id = cc.id
+    where c.parent_id is not null
+) cycle id set comp_cyc using comp_path,
+loc_chain(id, depth) as (
+    select location_id, 0 from target where location_id is not null
+    union all
+    select l.parent_id, lc.depth + 1
+    from location l join loc_chain lc on l.id = lc.id
+    where l.parent_id is not null
+) cycle id set loc_cyc using loc_path,
+owners(owner_kind, owner_id, band, depth) as (
+                select 'platform',  null::uuid, 0, 0
+    union all   select 'location',  id,         1, depth from loc_chain
+    union all   select 'component', id,         3, depth from comp_chain
+)
+select b.id::text, o.owner_kind, o.owner_id::text, coalesce(c.name, l.name, ''), o.band, o.depth,
+       n.name, b.outpost_id::text,
+       row_number() over (order by o.band desc, o.depth asc) as rnk
+from outpost_binding b
+join owners o on o.owner_kind = b.owner_kind
+ and o.owner_id is not distinct from coalesce(b.component_id, b.location_id)
+left join component c on o.owner_kind = 'component' and c.id = o.owner_id
+left join location  l on o.owner_kind = 'location'  and l.id = o.owner_id
+left join outpost   n on n.user_id = b.outpost_id
+order by o.band desc, o.depth asc`
+
+// ResolvePlacement resolves a component's effective placement down the cascade
+// (platform, then the place tree, then the component tree, the system band
+// skipped) and lists every binding that reaches it, the winner and the ones it
+// shadows. With none, the server collects by default. The component must be
+// within the read scope; one outside is the non-disclosing ErrComponentNotFound.
+// An endpoint's own pin is not here: it is the endpoint's, and it beats these.
+func (p *PG) ResolvePlacement(ctx context.Context, componentID string, read scope.Set) (*ResolvedPlacement, error) {
+	in, err := inScopeTree(ctx, p.pool, componentTable, componentID, read)
+	if err != nil {
+		return nil, err
+	}
+	if !in {
+		return nil, ErrComponentNotFound
+	}
+	rows, err := p.pool.Query(ctx, resolvePlacementSQL, componentID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: resolve placement: %w", err)
+	}
+	defer rows.Close()
+	out := &ResolvedPlacement{Placement: Placement{SourceKind: PlacementDefault}}
+	for rows.Next() {
+		var c PlacementCandidate
+		var rnk int
+		if err := rows.Scan(&c.BindingID, &c.OwnerKind, &c.OwnerID, &c.OwnerName, &c.Band, &c.Depth, &c.Outpost, &c.OutpostID, &rnk); err != nil {
+			return nil, fmt.Errorf("storage: scan placement candidate: %w", err)
+		}
+		c.Winner = rnk == 1
+		if c.Winner {
+			out.Outpost, out.OutpostID, out.SourceKind = c.Outpost, c.OutpostID, c.OwnerKind
+			if c.OwnerKind != PlacementPlatform {
+				out.SourceID, out.SourceName = c.OwnerID, c.OwnerName
+			}
+		}
+		out.Candidates = append(out.Candidates, c)
+	}
+	return out, rows.Err()
+}
+
+// attachEndpointPlacements reads each endpoint's effective placement (its pin,
+// else its bindings) from endpoint_placement and sets Placement on it. One
+// query for the whole set.
+func attachEndpointPlacements(ctx context.Context, q querier, its ...*Endpoint) error {
+	if len(its) == 0 {
+		return nil
+	}
+	ids := make([]string, len(its))
+	byID := make(map[string]*Endpoint, len(its))
+	for i, it := range its {
+		ids[i] = it.ID
+		byID[it.ID] = it
+	}
+	rows, err := q.Query(ctx, `
+		select p.endpoint_id::text, p.outpost_id::text, n.name, p.source_kind,
+			coalesce(p.source_component_id, p.source_location_id)::text, coalesce(c.name, l.name, '')
+		from endpoint_placement p
+		left join outpost n on n.user_id = p.outpost_id
+		left join component c on c.id = p.source_component_id
+		left join location l on l.id = p.source_location_id
+		where p.endpoint_id = any($1::uuid[])`, ids)
+	if err != nil {
+		return fmt.Errorf("storage: read endpoint placement: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var pl Placement
+		if err := rows.Scan(&id, &pl.OutpostID, &pl.Outpost, &pl.SourceKind, &pl.SourceID, &pl.SourceName); err != nil {
+			return fmt.Errorf("storage: scan endpoint placement: %w", err)
+		}
+		if it := byID[id]; it != nil {
+			it.Placement = &pl
+		}
+	}
+	return rows.Err()
+}
+
+// Collector is the outpost that collects the endpoint: its effective
+// placement's outpost when the placement is read, else its pin. Nil is the
+// server's (or no outpost at all for a push endpoint).
+func (e *Endpoint) Collector() *string {
+	if e.Placement != nil {
+		return e.Placement.Outpost
+	}
+	return e.Outpost
+}

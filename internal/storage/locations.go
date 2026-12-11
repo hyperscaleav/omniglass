@@ -1391,6 +1391,12 @@ func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move Lo
 		}
 		namePatch, ordinalPatch = &newName, &newOrdinal
 	}
+	// A move changes which placement bindings reach the places below
+	// (#3514), so the collectors their endpoints leave and land on both hear.
+	reachBefore, err := placementReach(ctx, tx, "location", &before.ID)
+	if err != nil {
+		return nil, err
+	}
 	after, err := scanLocation(tx.QueryRow(ctx, `
 		update location set
 			parent_id = $2,
@@ -1420,6 +1426,13 @@ func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move Lo
 				return nil, err
 			}
 		}
+	}
+	reachAfter, err := placementReach(ctx, tx, "location", &after.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {
+		return nil, err
 	}
 	// A reparent changes the location chain every component below resolves its
 	// secrets along, so each outpost collecting one of them hears.

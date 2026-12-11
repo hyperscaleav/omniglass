@@ -768,6 +768,18 @@ func (UnimplementedGateway) DeleteVariable(context.Context, string, string, scop
 func (UnimplementedGateway) ResolveVariables(context.Context, string, scope.Set) ([]ResolvedVariable, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) SetOutpostBinding(context.Context, string, string, string, *string, scope.Set, scope.Set, bool) (*OutpostBinding, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) DeleteOutpostBinding(context.Context, string, string, string, scope.Set, scope.Set, bool) error {
+	return nil
+}
+func (UnimplementedGateway) ListOutpostBindings(context.Context, scope.Set, scope.Set, bool) ([]OutpostBinding, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ResolvePlacement(context.Context, string, scope.Set) (*ResolvedPlacement, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) ListProductProperties(context.Context, string) ([]ProductProperty, error) {
 	return nil, nil
 }

@@ -1001,6 +1001,16 @@ type Gateway interface {
 	DeleteVariable(ctx context.Context, actorID, ref string, read, action scope.Set, canPlatform bool) error
 	ResolveVariables(ctx context.Context, componentID string, read scope.Set) ([]ResolvedVariable, error)
 
+	// Placement (#3514): which outpost collects the endpoints under an owner,
+	// set once as a cascaded value on the platform, a place or a component (no
+	// system band). One binding per owner; a nil outpost means the server.
+	// ResolvePlacement is the per-component view down the cascade, the winner
+	// and the bindings it shadows.
+	SetOutpostBinding(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool) (*OutpostBinding, error)
+	DeleteOutpostBinding(ctx context.Context, actorID, kind, owner string, read, action scope.Set, canPlatform bool) error
+	ListOutpostBindings(ctx context.Context, locationRead, componentRead scope.Set, canPlatform bool) ([]OutpostBinding, error)
+	ResolvePlacement(ctx context.Context, componentID string, read scope.Set) (*ResolvedPlacement, error)
+
 	// The declared-property tier, the fold of the fields feature onto the fleet
 	// model. product_property is the product's contract (which properties it declares
 	// and their defaults); property_value is the value store on the shared owner arc.

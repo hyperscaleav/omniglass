@@ -316,8 +316,18 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "outpost", pid, before, nil); err != nil {
 		return err
 	}
+	// The endpoints it holds, by pin or by a placement binding (#3514): its
+	// bindings go with it, so they fall back to what resolves above, and the
+	// collectors that take them are told below.
+	held, err := queryIDs(ctx, tx, `select e.id::text from endpoint e `+placementJoinSQL("e", "pl")+` where pl.outpost_id = $1`, pid)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `delete from users where id = $1`, pid); err != nil {
 		return fmt.Errorf("storage: delete outpost user: %w", err)
+	}
+	if err := notifyWorklistChanged(ctx, tx, held...); err != nil {
+		return err
 	}
 	// Its platform component goes with it (#1625), once the outpost row that
 	// names it is gone.
@@ -522,8 +532,9 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 			i.session_retry, coalesce(d.id::text, '')
 		from task t
 		join endpoint i on i.id = t.endpoint_id
+		join endpoint_placement pl on pl.endpoint_id = i.id
 		left join driver d on d.id = i.driver_id
-		where `+collectedBySQL("i.outpost_id", "i.transport", "$1")+` and t.enabled = true
+		where `+collectedBySQL("pl.outpost_id", "i.transport", "$1")+` and t.enabled = true
 		order by t.id`, name)
 	if err != nil {
 		return Worklist{}, fmt.Errorf("storage: outpost worklist %q: %w", name, err)
@@ -753,8 +764,9 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 	// config_generation moves at operator-config pace: the max endpoint
 	// updated_at (epoch seconds) across the outpost's endpoints, 0 when none.
 	if err := p.pool.QueryRow(ctx, `
-		select coalesce(extract(epoch from max(updated_at))::bigint, 0)
-		from endpoint where `+collectedBySQL("outpost_id", "transport", "$1"), name).Scan(&wl.ConfigGeneration); err != nil {
+		select coalesce(extract(epoch from max(e.updated_at))::bigint, 0)
+		from endpoint e join endpoint_placement pl on pl.endpoint_id = e.id
+		where `+collectedBySQL("pl.outpost_id", "e.transport", "$1"), name).Scan(&wl.ConfigGeneration); err != nil {
 		return Worklist{}, fmt.Errorf("storage: outpost config generation %q: %w", name, err)
 	}
 	wl.ReportSeconds = plat.Collection.ReportSeconds
@@ -772,8 +784,10 @@ func pathUpstreams(ctx context.Context, q querier, outpostName string) (map[stri
 		from endpoint i
 		join component_dependency d on d.component_id = i.component and d.kind = 'path'
 		join component c on c.id = d.upstream_id
-		join endpoint u on u.component = d.upstream_id and `+sameCollectorSQL("u", "i")+` and not u.out_of_band
-		where `+collectedBySQL("i.outpost_id", "i.transport", "$1")+` and not i.out_of_band
+		join endpoint_placement pi on pi.endpoint_id = i.id
+		join endpoint u on u.component = d.upstream_id and not u.out_of_band
+		join endpoint_placement pu on pu.endpoint_id = u.id and `+sameCollectorSQL("u", "pu", "i", "pi")+`
+		where `+collectedBySQL("pi.outpost_id", "i.transport", "$1")+` and not i.out_of_band
 		group by i.id, d.upstream_id, c.name
 		order by i.id, d.upstream_id`, outpostName)
 	if err != nil {

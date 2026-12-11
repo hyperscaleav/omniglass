@@ -257,6 +257,11 @@ type Endpoint struct {
 	OutOfBand bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// Placement is the effective collector and where it came from (the pin,
+	// else the bindings, #3514); set by the reads that carry it. Outpost and
+	// OutpostID above stay the pin.
+	// It is a read, not the endpoint's own state, so audit images leave it out.
+	Placement *Placement `json:"-"`
 }
 
 // EndpointSpec is the create input. The endpoint is transport-named: its name
@@ -444,6 +449,9 @@ func loadEndpoint(ctx context.Context, q querier, id string) (*Endpoint, error) 
 	} else if err != nil {
 		return nil, fmt.Errorf("storage: load endpoint %q: %w", id, err)
 	}
+	if err := attachEndpointPlacements(ctx, q, it); err != nil {
+		return nil, err
+	}
 	return it, nil
 }
 
@@ -490,7 +498,18 @@ func (p *PG) ListEndpoints(ctx context.Context, read scope.Set) ([]Endpoint, err
 		}
 		out = append(out, *it)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	ptrs := make([]*Endpoint, len(out))
+	for i := range out {
+		ptrs[i] = &out[i]
+	}
+	if err := attachEndpointPlacements(ctx, p.pool, ptrs...); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // GetEndpoint resolves an endpoint by reference (its uuid, or
@@ -674,6 +693,9 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 	if err := notifyWorklistChanged(ctx, tx, it.ID); err != nil {
 		return nil, err
 	}
+	if err := attachEndpointPlacements(ctx, tx, it); err != nil {
+		return nil, err
+	}
 	return it, nil
 }
 
@@ -799,6 +821,9 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit update endpoint: %w", err)
+	}
+	if err := attachEndpointPlacements(ctx, p.pool, after); err != nil {
+		return nil, err
 	}
 	return after, nil
 }
@@ -1043,6 +1068,9 @@ func (p *PG) RetryEndpoint(ctx context.Context, actorID, ref string, pin RetryPi
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit retry endpoint: %w", err)
+	}
+	if err := attachEndpointPlacements(ctx, p.pool, after); err != nil {
+		return nil, err
 	}
 	return after, nil
 }

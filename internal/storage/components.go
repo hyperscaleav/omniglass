@@ -1036,6 +1036,13 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 			namePatch, ordinalPatch = &newName, &newOrdinal
 		}
 	}
+	// A move changes which placement bindings reach the component and its
+	// subtree (#3514), so the collectors its endpoints leave and land on both
+	// hear, as of before the write and after it.
+	reachBefore, err := placementReach(ctx, tx, "component", &before.ID)
+	if err != nil {
+		return nil, err
+	}
 	after, err := scanComponent(tx.QueryRow(ctx, `
 		update component set
 			name        = coalesce($4, name),
@@ -1063,6 +1070,13 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 	// A move re-mints the ordinal, which a rule reads, so a platform-owned
 	// label follows it (#682).
 	if after, err = p.stampComponentLabel(ctx, tx, after); err != nil {
+		return nil, err
+	}
+	reachAfter, err := placementReach(ctx, tx, "component", &after.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {
 		return nil, err
 	}
 	// A reparent changes the ancestor chain the whole subtree resolves its
@@ -1303,10 +1317,11 @@ func (p *PG) ListComponentEndpoints(ctx context.Context, componentRef string) ([
 		return nil, err
 	}
 	rows, err := p.pool.Query(ctx, `
-		select i.id::text, i.name, coalesce(i.label, ''), i.transport, coalesce((select n.name from outpost n where n.user_id = i.outpost_id), ''), i.params, l.last_seen_at,
+		select i.id::text, i.name, coalesce(i.label, ''), i.transport, coalesce((select n.name from outpost n where n.user_id = pl.outpost_id), ''), i.params, l.last_seen_at,
 			i.transport <> all($2::text[]) and (exists (select 1 from task t where t.endpoint_id = i.id and t.mode = 'listen' and t.enabled)
 				or exists (select 1 from driver d where d.id = i.driver_id and d.spec ? 'session'))
 		from endpoint i
+		join endpoint_placement pl on pl.endpoint_id = i.id
 		left join endpoint_live l on l.endpoint_id = i.id
 		where i.component = $1::uuid
 		order by i.label nulls last, i.name asc`, c.ID, pushTransports())
