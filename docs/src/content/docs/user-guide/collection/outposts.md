@@ -142,6 +142,16 @@ Setting a binding on a location needs `location:update` on that location, on a c
 pull their new worklists at once. Each endpoint and component read shows its `placement`: the outpost
 and what set it. Deleting an outpost deletes the bindings that named it.
 
+Moving where an endpoint is collected sends its attached secrets to the new collector, so any write that
+does it also needs `secret:bind` over each secret: setting or removing a binding, moving a component or a
+location, clearing an endpoint's pin, and deleting an outpost that endpoints inherited. If you lack it, the
+write is refused with a 403 that names the secret, and nothing changes. A write that moves no endpoint with
+a secret needs only the permissions above.
+
+To take an endpoint's own outpost off, so it follows the bindings again, run
+`omniglass endpoint update <endpoint> --outpost ""` (use `--pinned-to-server=false` for the server pin).
+`omniglass location effective-placement list <location>` shows which outpost a location gives and why.
+
 ## Endpoints
 
 An endpoint is an **API on a component** that an outpost reaches for, and it lives **on the

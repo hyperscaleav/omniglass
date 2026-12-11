@@ -35,3 +35,17 @@ refs: [3514, 3513]
   cascades the binding rather than turning it into "the server", so a delete never moves endpoints
   onto the server by accident. The older ADR-3513 rule that a blank outpost means the server stands:
   a pin or binding with no outpost is the server, and an endpoint nothing locations is the server's too.
+- **Credentials follow the collector (decided in review):** a write that changes the collector an
+  endpoint resolves to hands that endpoint's attached secrets to a new place, so it takes `secret:bind`
+  over each, as an endpoint edit already does. The moved set is the endpoints whose effective collector
+  differs before and after the write, read inside its transaction, so a write that moves nothing carrying a
+  secret asks nothing more, and a refusal changes nothing. This covers binding set and delete at every
+  tier, moving a component or a location, clearing a pin, and deleting an outpost (decided to gate: its
+  delete is admin-only, so the check costs the operator who holds `secret:bind` nothing, and it keeps a
+  role with only `outpost:delete` from handing an inherited credential to the server). An endpoint edit
+  now judges a change on the collector before and after, not on its own pin.
+- **A pin can be cleared:** an empty `outpost` in an endpoint edit clears the outpost pin, as an empty
+  label clears a label, and `pinned_to_server: false` clears the server pin.
+- **One resolver per level:** `location_placement` gives a location its collector, `component_placement`
+  builds on it, and `endpoint_placement` on that. The location read, the component read and every routing
+  query read the same views.

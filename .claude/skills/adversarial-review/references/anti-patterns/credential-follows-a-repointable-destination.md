@@ -39,3 +39,25 @@ counts as a move only when the patch names an outpost.
   (`collectorChanged` in `patchedConnection`, internal/storage/endpoints.go), so every change of
   collector re-resolves the secrets under the editor's scope
   (`TestHandingASecretToAOutpostTakesSecretBind`, the pin PATCH).
+
+A fourth form (#3514, fixed in review): the destination is the collector, and a write that is not an
+endpoint edit changes it. An outpost placed once for a location, a component or the platform moves every
+endpoint under it, and so does moving a component or a location, clearing an endpoint's pin, or deleting
+the outpost an endpoint inherited.
+
+- **Cue:** the collector an endpoint resolves to is worked out from more than the endpoint's own row (a
+  cascade of bindings, a tree position), while the secret check sits only on the endpoint's own edit.
+- **Failure:** a role with `location:update` but no `secret:bind` binds a location to an outpost it
+  controls, or a `component:move` holder moves a component under a bound location. The endpoints under
+  it change collector and their attached credentials ride the new collector's worklist, where the same
+  move by an endpoint edit is a 403.
+- **Fix:** every such write compares the effective collector of the affected endpoints before and after,
+  inside its transaction, and re-checks each attached secret of an endpoint that moved under the actor's
+  secret scopes (`guardMovedSecrets`, internal/storage/outpost_binding.go; one check shared with the
+  attach, `checkSecretReference`). A refusal is a 403 naming the secret and the write is rolled back. The
+  covered writes are the binding set and delete at the platform, a location and a component, a component
+  move, a location move, an outpost delete, and an endpoint edit that sets or clears a pin or the server
+  pin (judged on the collector before and after, not on the pin alone). Tests:
+  `TestMovingACollectorTakesSecretBindOverTheSecretsItHands`,
+  `TestDeletingAnOutpostTakesSecretBindOverTheSecretsItHandsBack`,
+  `TestClearingAPinTakesSecretBindWhenItMovesTheCollector`.

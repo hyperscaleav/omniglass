@@ -352,6 +352,19 @@ as if the binding had never been made; they never turn into the server's by acci
 
 Moving a component or a location to a new parent changes what binds it, and moves its endpoints with it.
 
+An endpoint's own pin comes off with an empty `outpost` in an endpoint edit (`omniglass endpoint update
+<endpoint> --outpost ""`), and the server pin with `pinned_to_server: false`. The endpoint then follows
+its bindings again. A location read carries its own `placement` too, and
+`GET /locations/{name}/effective-placement` lists the bindings that reach it. Both come from the same
+queries that route the work, so what the console shows is what the outposts get.
+
+A change of collector sends an endpoint's attached secrets to the new collector. Every write that changes
+which collector an endpoint resolves to therefore takes `secret:bind` over each of those secrets, in the
+caller's scope, as an endpoint edit does: setting or removing a binding, moving a component or a
+location, clearing a pin, and deleting an outpost whose bindings its endpoints inherited. Without it the
+whole write is refused with a 403 naming the secret, and nothing changes. A write that moves no endpoint
+carrying a secret needs nothing more.
+
 A site with two outposts splits its components by binding a location to each. A lost outpost's endpoints
 wait until someone binds another outpost to the location or removes the binding.
 
