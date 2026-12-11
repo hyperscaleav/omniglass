@@ -7,8 +7,10 @@ import (
 
 // The evaluation pipeline's formula (#3391). Each second the pipeline's
 // worker runs its passes: the event pass (component event rules), the calc
-// drain (calc rules), the system pass (system event rules) and, every 5 s,
-// the sweep. Each pass costs a fixed time however many systems there are
+// drain (calc rules) and the system pass (system event rules). The sweep is
+// not among them: the server runs it on its own loop beside the tick
+// (internal/bus), so it is a queue of its own, not the worker's time
+// (#3454). Each pass costs a fixed time however many systems there are
 // (reading its set, its statements' round trips), plus a time for each
 // evaluation it runs and more for each one that opens or clears a mark (a
 // transition). So one worker's busy time a second is a fixed part F and a
@@ -19,9 +21,9 @@ import (
 // with W the pipeline's workers and u the share of each worker's second it
 // is sized to (its target). The systems' work divides between the workers;
 // the fixed cost of a pass does only where the pass divides its work (the
-// calc drain). The event pass, the system pass and the sweep each read their
-// whole set on every worker, so every worker pays their fixed cost, and F
-// counts it once per worker.
+// calc drain). The event pass and the system pass each read their whole
+// set on every worker, so every worker pays their fixed cost, and F counts
+// it once per worker.
 
 // The pipeline's phases, by the names the bench reports them under.
 const (
@@ -32,24 +34,28 @@ const (
 )
 
 // PipelinePhase is one part of the pipeline's work: the rule kinds it
-// evaluates, and whether its fixed cost divides between the workers.
+// evaluates, whether its fixed cost divides between the workers, and
+// whether it runs on a loop of its own beside the worker (OwnLoop: the
+// bench times it, and the formula leaves it out).
 type PipelinePhase struct {
 	Phase       string
 	Kinds       []string
 	FixedSplits bool
+	OwnLoop     bool
 }
 
-// PipelinePhases are the pipeline's phases, in the order a tick runs them.
-// Only the calc drain divides its fixed cost between workers: its claims are
-// shared out. The event pass, the system pass and the sweep read their whole
-// set on each worker (internal/storage/pipeline.go), so each worker pays
-// theirs in full.
+// PipelinePhases are the pipeline's phases, in the order a tick runs them,
+// and the sweep, which the bench times beside them on its own loop. Only
+// the calc drain divides its fixed cost between workers: its claims are
+// shared out. The event pass and the system pass read their whole set on
+// each worker (internal/storage/pipeline.go), so each worker pays theirs in
+// full.
 func PipelinePhases() []PipelinePhase {
 	return []PipelinePhase{
 		{Phase: PhaseEventPass, Kinds: []string{KindComponentEvent}},
 		{Phase: PhaseCalcDrain, Kinds: []string{KindComponentCalc, KindSystemCalc}, FixedSplits: true},
 		{Phase: PhaseSystemPass, Kinds: []string{KindSystemEvent}},
-		{Phase: PhaseSweep},
+		{Phase: PhaseSweep, OwnLoop: true},
 	}
 }
 
@@ -205,6 +211,9 @@ func BuildPipelineFormula(pc PipelineCosts, rates EvaluationRates, systems, work
 
 	evalMs := 0.0 // the evaluations' cost a second per system, the sweep's walk left out
 	for _, ph := range PipelinePhases() {
+		if ph.OwnLoop {
+			continue
+		}
 		term := PipelinePhaseTerm{Phase: ph.Phase, FixedSplits: ph.FixedSplits}
 		if c, ok := pc.phase(ph.Phase); ok {
 			term.FixedMs = c.FixedMsPerPass * c.PassesPerSecond * scale

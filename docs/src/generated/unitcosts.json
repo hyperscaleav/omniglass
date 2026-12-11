@@ -878,10 +878,10 @@
             "note": "a sweep pass's CPU and database time are the evaluations it runs, priced on their own rows"
           },
           "wall_ms": {
-            "value": 0.15844166666666668,
+            "value": 0.1417775,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-09 production 12000 systems, p99 sweep lag",
+            "run": "capacity 2026-12-11 production 12000 systems, p99 sweep lag",
             "note": "per system per sweep pass: the slowest pass (p99 lag) among the steps that held, over its systems"
           }
         },
@@ -1049,82 +1049,82 @@
         {
           "kind": "evaluation",
           "per_system_per_second": {
-            "value": 0.008185833333333333,
+            "value": 0.008123333333333333,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-09 production 12000 systems"
+            "run": "capacity 2026-12-11 production 12000 systems"
           }
         },
         {
           "kind": "calc_evaluation",
           "per_system_per_second": {
-            "value": 0.0034543408565228793,
+            "value": 0.0034279664735198034,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-09 production 12000 systems, the calc share of the cost run's evaluations"
+            "run": "capacity 2026-12-11 production 12000 systems, the calc share of the cost run's evaluations"
           }
         },
         {
           "kind": "sample",
           "per_system_per_second": {
-            "value": 0.1823975,
+            "value": 0.18239916666666667,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-09 production 12000 systems, the samples it landed a second over its systems"
+            "run": "capacity 2026-12-11 production 12000 systems, the samples it landed a second over its systems"
           }
         },
         {
           "kind": "evaluation:component_event",
           "per_system_per_second": {
-            "value": 0.0014686365262178982,
+            "value": 0.0014574232777738035,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-09 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
+            "run": "capacity 2026-12-11 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
           }
         },
         {
           "kind": "transition:component_event",
           "per_system_per_second": {
-            "value": 0.0009181906192622266,
+            "value": 0.0009111801034885661,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-09 production 12000 systems, the cost run's fires and clears of the kind over its evaluations (single_replica 2026-12-09 production)"
+            "run": "capacity 2026-12-11 production 12000 systems, the cost run's fires and clears of the kind over its evaluations (single_replica 2026-12-09 production)"
           }
         },
         {
           "kind": "evaluation:system_event",
           "per_system_per_second": {
-            "value": 0.0032628559505925555,
+            "value": 0.0032379435820397264,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-09 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
+            "run": "capacity 2026-12-11 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
           }
         },
         {
           "kind": "transition:system_event",
           "per_system_per_second": {
-            "value": 0.0016372837828170827,
+            "value": 0.0016247828886186422,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-09 production 12000 systems, the cost run's fires and clears of the kind over its evaluations (single_replica 2026-12-09 production)"
+            "run": "capacity 2026-12-11 production 12000 systems, the cost run's fires and clears of the kind over its evaluations (single_replica 2026-12-09 production)"
           }
         },
         {
           "kind": "evaluation:component_calc",
           "per_system_per_second": {
-            "value": 0.0008859836778977991,
+            "value": 0.000879219066695281,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-09 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
+            "run": "capacity 2026-12-11 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
           }
         },
         {
           "kind": "evaluation:system_calc",
           "per_system_per_second": {
-            "value": 0.0025683571786250803,
+            "value": 0.0025487474068245225,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-09 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
+            "run": "capacity 2026-12-11 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
           }
         }
       ],
@@ -1176,40 +1176,36 @@
           ],
           "steps": [
             {
-              "systems": 3000,
-              "utilization": 0.2264,
-              "delay_ratio": 0.3131,
-              "met": true,
-              "phase": "calc_tick"
-            },
-            {
-              "systems": 6000,
-              "utilization": 0.2151,
-              "delay_ratio": 0.48,
-              "met": true,
-              "phase": "calc_tick"
-            },
-            {
               "systems": 12000,
-              "utilization": 0.3107,
-              "delay_ratio": 0.7668,
-              "met": true,
-              "phase": "calc_tick"
+              "utilization": 0.4662,
+              "delay_ratio": 0.7604,
+              "met": true
             },
             {
               "systems": 18000,
-              "utilization": 0.4892,
-              "delay_ratio": 1.6708,
-              "met": false,
-              "phase": "calc_tick"
+              "utilization": 0.6494,
+              "delay_ratio": 1.9291,
+              "met": false
+            },
+            {
+              "systems": 24000,
+              "utilization": 0.8327,
+              "delay_ratio": 6.9247,
+              "met": false
+            },
+            {
+              "systems": 36000,
+              "utilization": 1.1992,
+              "delay_ratio": 18.2677,
+              "met": false
             }
           ],
           "target": {
-            "value": 0.3107,
+            "value": 0.4662,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-09 production steps",
-            "note": "the busiest step whose p99 delay met its deadline, under every step that did not"
+            "run": "capacity 2026-12-11 production steps",
+            "note": "the busiest step at which the queue kept up (its backlog held and, for the pipeline, its outcomes came in time), under every step at which it did not"
           },
           "fallback_target": 0.5
         },
@@ -1260,38 +1256,36 @@
           ],
           "steps": [
             {
-              "systems": 3000,
-              "utilization": 0.1283,
-              "delay_ratio": 0.0014,
-              "met": true,
-              "phase": "ingest"
-            },
-            {
-              "systems": 6000,
-              "utilization": 0.1252,
-              "delay_ratio": 0.0013,
-              "met": true,
-              "phase": "ingest"
-            },
-            {
               "systems": 12000,
               "utilization": 0.1695,
-              "delay_ratio": 0.0013,
-              "met": true,
-              "phase": "ingest"
+              "delay_ratio": 0.0023,
+              "met": true
             },
             {
               "systems": 18000,
               "utilization": 0.2637,
+              "delay_ratio": 0.0024,
+              "met": true
+            },
+            {
+              "systems": 24000,
+              "utilization": 0.3651,
               "delay_ratio": 0.0014,
-              "met": true,
-              "phase": "ingest"
+              "met": true
+            },
+            {
+              "systems": 36000,
+              "utilization": 0.228,
+              "delay_ratio": 28.022,
+              "met": false
             }
           ],
           "target": {
-            "value": 0,
-            "state": "missing",
-            "note": "no capacity step fell late with one that met its deadline under it, so the bench has not found where this queue falls late: the hand-picked fallback of 70 percent stands"
+            "value": 0.3651,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-11 production steps",
+            "note": "the busiest step at which the queue kept up (its backlog held and, for the pipeline, its outcomes came in time), under every step at which it did not"
           },
           "fallback_target": 0.7
         },
@@ -1342,32 +1336,32 @@
           ],
           "steps": [
             {
-              "systems": 3000,
-              "utilization": 0.0589,
-              "delay_ratio": 0,
-              "met": true,
-              "cost_factor": 1.0734
-            },
-            {
-              "systems": 6000,
-              "utilization": 0.1058,
-              "delay_ratio": 0,
-              "met": true,
-              "cost_factor": 0.9635
-            },
-            {
               "systems": 12000,
-              "utilization": 0.1078,
+              "utilization": 0.1666,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 0.491
+              "cost_factor": 0.7628
             },
             {
               "systems": 18000,
-              "utilization": 0.3156,
+              "utilization": 0.3234,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 0.9582
+              "cost_factor": 0.9871
+            },
+            {
+              "systems": 24000,
+              "utilization": 0.3384,
+              "delay_ratio": 0,
+              "met": true,
+              "cost_factor": 0.7746
+            },
+            {
+              "systems": 36000,
+              "utilization": 0.5159,
+              "delay_ratio": 0,
+              "met": true,
+              "cost_factor": 0.7872
             }
           ],
           "target": {
@@ -1383,32 +1377,32 @@
           "max_per_second": [],
           "steps": [
             {
-              "systems": 3000,
-              "utilization": 0.0096,
-              "delay_ratio": 0,
-              "met": true,
-              "cost_factor": 1.2715
-            },
-            {
-              "systems": 6000,
-              "utilization": 0.0173,
-              "delay_ratio": 0,
-              "met": true,
-              "cost_factor": 1.1481
-            },
-            {
               "systems": 12000,
-              "utilization": 0.0173,
+              "utilization": 0.0281,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 0.5717
+              "cost_factor": 0.9366
             },
             {
               "systems": 18000,
-              "utilization": 0.0477,
+              "utilization": 0.0523,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 1.0537
+              "cost_factor": 1.1623
+            },
+            {
+              "systems": 24000,
+              "utilization": 0.0588,
+              "delay_ratio": 0,
+              "met": true,
+              "cost_factor": 0.9815
+            },
+            {
+              "systems": 36000,
+              "utilization": 0.0933,
+              "delay_ratio": 0,
+              "met": true,
+              "cost_factor": 1.0378
             }
           ],
           "target": {
@@ -1425,14 +1419,17 @@
           {
             "phase": "event_pass",
             "passes_per_second": {
-              "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "value": 1,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "capacity 2026-12-11 production settings",
+              "note": "one pass each 1 s, the bench's cadence, the server's own"
             },
             "fixed_ms_per_pass": {
-              "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "value": 11.104254538416006,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "per_system_ms_per_pass": {
               "value": 0,
@@ -1443,14 +1440,17 @@
           {
             "phase": "calc_drain",
             "passes_per_second": {
-              "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "value": 1,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "capacity 2026-12-11 production settings",
+              "note": "one pass each 1 s, the bench's cadence, the server's own"
             },
             "fixed_ms_per_pass": {
-              "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "value": 13.659812624577611,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "per_system_ms_per_pass": {
               "value": 0,
@@ -1461,14 +1461,17 @@
           {
             "phase": "system_pass",
             "passes_per_second": {
-              "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "value": 1,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "capacity 2026-12-11 production settings",
+              "note": "one pass each 1 s, the bench's cadence, the server's own"
             },
             "fixed_ms_per_pass": {
-              "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "value": 74.8782734145055,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "per_system_ms_per_pass": {
               "value": 0,
@@ -1479,19 +1482,23 @@
           {
             "phase": "sweep",
             "passes_per_second": {
-              "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "value": 0.2,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "capacity 2026-12-11 production settings",
+              "note": "one pass each 5 s, the bench's cadence, the server's own"
             },
             "fixed_ms_per_pass": {
-              "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "value": 543.0210274714912,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "per_system_ms_per_pass": {
-              "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "value": 0.041178191004555456,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             }
           }
         ],
@@ -1500,13 +1507,16 @@
             "kind": "component_event",
             "evaluation_ms": {
               "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production",
+              "note": "held at zero: the least-squares fit put it below, inside the steps' noise, so the phase's other figures carry its time"
             },
             "transition_ms": {
-              "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "value": 12.240341329969759,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "transition_share": {
               "value": 0.6251993620414673,
@@ -1519,14 +1529,16 @@
           {
             "kind": "system_event",
             "evaluation_ms": {
-              "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "value": 0.5319096496242566,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "transition_ms": {
-              "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "value": 7.786143036037096,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "transition_share": {
               "value": 0.501794687724336,
@@ -1539,9 +1551,10 @@
           {
             "kind": "component_calc",
             "evaluation_ms": {
-              "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "value": 4.5997389017449555,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "transition_ms": {
               "value": 0,
@@ -1557,9 +1570,10 @@
           {
             "kind": "system_calc",
             "evaluation_ms": {
-              "value": 0,
-              "state": "missing",
-              "note": "needs the evaluation bench to report each capacity step's pipeline_phases (internal/evalbench): for each phase (event_pass, calc_drain, system_pass, sweep) its passes in the step, their wall_ms together, and its evaluations and transitions by rule kind (an evaluation that opened or cleared a mark is a transition), on the production candidate's one-replica steps over two or more fleet sizes and the change_every dial"
+              "value": 0.3815566950685801,
+              "state": "calibrated",
+              "source": "docs/src/generated/eval-bench.json",
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "transition_ms": {
               "value": 0,

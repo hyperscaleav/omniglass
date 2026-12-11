@@ -1932,7 +1932,7 @@ export type CapacityHostFactsBody = {
 };
 
 /**
- * The part of the pipeline's work: event_pass (component event rules), calc_drain (calc rules), system_pass (system event rules) or sweep (held streaks, every 5 seconds)
+ * The part of the pipeline's work: event_pass (component event rules), calc_drain (calc rules), system_pass (system event rules) or sweep (held streaks, every 5 seconds, on its own loop beside the worker, so not a term of the formula)
  */
 export type CapacityPipelinePhaseBodyPhase = typeof CapacityPipelinePhaseBodyPhase[keyof typeof CapacityPipelinePhaseBodyPhase];
 
@@ -1951,7 +1951,7 @@ export type CapacityPipelinePhaseBody = {
   fixed_splits: boolean;
   /** Worker milliseconds a second it costs for each system */
   per_system_ms: number;
-  /** The part of the pipeline's work: event_pass (component event rules), calc_drain (calc rules), system_pass (system event rules) or sweep (held streaks, every 5 seconds) */
+  /** The part of the pipeline's work: event_pass (component event rules), calc_drain (calc rules), system_pass (system event rules) or sweep (held streaks, every 5 seconds, on its own loop beside the worker, so not a term of the formula) */
   phase: CapacityPipelinePhaseBodyPhase;
 };
 
@@ -1969,7 +1969,7 @@ export const CapacityPipelineBodyTransitionsFrom = {
 export type CapacityPipelineBody = {
   /** True when the bench has measured every part of the formula, and the evaluation queue is priced by it; false while it is priced by its measured maximum, missing naming what is not measured */
   complete: boolean;
-  /** c: worker milliseconds a second one system costs (its evaluations by rule kind, more for each that opens or clears a mark, and its share of the sweep), divided between the workers. Absent while the formula is not complete */
+  /** c: worker milliseconds a second one system costs (its evaluations by rule kind, and more for each that opens or clears a mark), divided between the workers. Absent while the formula is not complete */
   cost_per_system_ms?: number;
   /** F: worker milliseconds a second the passes cost whatever the fleet, at these workers: the part that does not divide counted once per worker, plus the part that does. Absent while the formula is not complete */
   fixed_ms?: number;
@@ -2040,7 +2040,7 @@ export type CapacityPlanBody = {
 };
 
 /**
- * What 100 percent is: serial (one worker that more cores do not help, the rule evaluation pipeline with its calc tick and sweep: 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast
+ * What 100 percent is: serial (one worker that more cores do not help: the rule evaluation pipeline with its calc tick, and the sweep's own loop; 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast
  */
 export type CapacityQueueBodyBasis = typeof CapacityQueueBodyBasis[keyof typeof CapacityQueueBodyBasis];
 
@@ -2082,7 +2082,7 @@ export type CapacityQueueBody = {
   backlog_growing: boolean;
   /** How fast the backlog grew, items a second; present while backlog_growing */
   backlog_per_second?: number;
-  /** What 100 percent is: serial (one worker that more cores do not help, the rule evaluation pipeline with its calc tick and sweep: 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast */
+  /** What 100 percent is: serial (one worker that more cores do not help: the rule evaluation pipeline with its calc tick, and the sweep's own loop; 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast */
   basis?: CapacityQueueBodyBasis;
   /** True on the queue nearest its target, the one that falls late first */
   bottleneck: boolean;
@@ -2090,7 +2090,7 @@ export type CapacityQueueBody = {
   calibrated: boolean;
   /** The live service time over the calibrated one, computed on this read and never stored; absent while the queue is under the 10 percent utilization floor or has no calibrated cost */
   calibration_factor?: number;
-  /** The queue whose measured maximum already holds this one's work (the calc tick and the sweep, on the evaluation pipeline's one worker): this row is shown for its own figures and is read through that queue */
+  /** The queue whose measured maximum already holds this one's work (the calc tick, on the evaluation pipeline's one worker): this row is shown for its own figures and is read through that queue */
   counted_in?: string;
   /** The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue */
   forecast_utilization?: number;
@@ -2110,7 +2110,7 @@ export type CapacityQueueBody = {
   max_measured: boolean;
   /** The arrival a second at 100 percent, in the queue's own unit (samples, evaluations, passes, database seconds or cores of work): the most it can keep up with. Absent with the forecast */
   max_per_second?: number;
-  /** The queue: ingest, evaluation (the rule evaluation pipeline's one worker as a whole, with one evaluation:<rule kind> row per kind after it), calc_tick and sweep (parts of that worker, forecast only), outbox, database_pool or server_cpu (forecast only) */
+  /** The queue: ingest, evaluation (the rule evaluation pipeline's one worker as a whole, with one evaluation:<rule kind> row per kind after it), calc_tick (part of that worker, forecast only), sweep (its own loop beside that worker, forecast only), outbox, database_pool or server_cpu (forecast only) */
   queue: string;
   /** What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches scale_at */
   scale_action: CapacityQueueBodyScaleAction;

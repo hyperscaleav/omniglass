@@ -21,12 +21,12 @@
           "system_calc": 0.033333
         },
         "transitions_by_kind": {
-          "component_event": 0.131942,
-          "system_event": 0.383248,
+          "component_event": 0.034571,
+          "system_event": 0.003868,
           "component_calc": 0,
           "system_calc": 0
         },
-        "transitions_from": "bench_share"
+        "transitions_from": "bench"
       }
     },
     {
@@ -75,12 +75,12 @@
           "system_calc": 0.033333
         },
         "transitions_by_kind": {
-          "component_event": 0.088106,
-          "system_event": 0.158171,
+          "component_event": 0.02257,
+          "system_event": 0.002281,
           "component_calc": 0,
           "system_calc": 0
         },
-        "transitions_from": "bench_share"
+        "transitions_from": "bench"
       }
     },
     {
@@ -102,12 +102,12 @@
           "system_calc": 0.033333
         },
         "transitions_by_kind": {
-          "component_event": 0.108946,
-          "system_event": 0.158171,
+          "component_event": 0.026298,
+          "system_event": 0.00158,
           "component_calc": 0,
           "system_calc": 0
         },
-        "transitions_from": "bench_share"
+        "transitions_from": "bench"
       }
     },
     {
@@ -128,12 +128,12 @@
           "system_calc": 0.033333
         },
         "transitions_by_kind": {
-          "component_event": 0.03347,
-          "system_event": 0.167265,
+          "component_event": 0.013983,
+          "system_event": 0.002513,
           "component_calc": 0,
           "system_calc": 0
         },
-        "transitions_from": "bench_share"
+        "transitions_from": "bench"
       }
     },
     {

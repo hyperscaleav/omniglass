@@ -128,25 +128,28 @@ type StepPoint struct {
 }
 
 // TargetFromSteps is the busiest a queue ran while its delay met its
-// deadline: the highest utilization among the steps that met it, kept under
-// the lowest utilization of any step that did not, so a step that fell late
-// is never hidden by a busier one that held. False when no step meets the
-// rule, and when no step fell late: the bench has then not found where the
-// queue does, and the busiest step it held is only a floor under that.
+// deadline: the highest utilization among the steps that met it on a
+// smaller fleet than any step that did not, so a step that fell late is
+// never hidden by a busier one that held. The bound is the fleet, not the
+// utilization a failing step read: a step cut short when it could not keep
+// up landed less than its fleet put on it, and reads low (#3454). False when
+// no step meets the rule, and when no step fell late: the bench has then not
+// found where the queue does, and the busiest step it held is only a floor
+// under that.
 func TargetFromSteps(steps []StepPoint) (float64, bool) {
-	late := math.Inf(1)
+	late := math.MaxInt
 	for _, s := range steps {
 		if !s.Met {
-			late = math.Min(late, s.Utilization)
+			late = min(late, s.Systems)
 		}
 	}
-	if math.IsInf(late, 1) {
+	if late == math.MaxInt {
 		return 0, false
 	}
 	best, ok := 0.0, false
 	for _, s := range steps {
 		u := s.Utilization
-		if s.Met && positive(u) && u < late && u > best && !math.IsInf(u, 1) {
+		if s.Met && positive(u) && s.Systems < late && u > best && !math.IsInf(u, 1) {
 			best, ok = u, true
 		}
 	}

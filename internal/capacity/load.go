@@ -102,9 +102,11 @@ func (k KindRates) Times(o KindRates) KindRates {
 	return KindRates{k.ComponentEvent * o.ComponentEvent, k.SystemEvent * o.SystemEvent, k.ComponentCalc * o.ComponentCalc, k.SystemCalc * o.SystemCalc}
 }
 
-// Add is a plus b. Where they know their transitions from different
-// places (one not at all), the sum's are not known; a load with no event
-// rule evaluations has no transitions to know, and takes the other's.
+// Add is a plus b. Where one does not know its transitions, the sum's are
+// not known; where both know them from different places (one counted on
+// the bench, one at its share), the sum adds them, marked as the share, the
+// weaker of the two (#3454). A load with no event rule evaluations has no
+// transitions to know, and takes the other's.
 func (a SystemLoad) Add(b SystemLoad) SystemLoad {
 	out := SystemLoad{SamplesPerS: a.SamplesPerS + b.SamplesPerS, ChangesPerS: a.ChangesPerS + b.ChangesPerS,
 		EventRuleEvalsPerS: a.EventRuleEvalsPerS + b.EventRuleEvalsPerS, CalcEvalsPerS: a.CalcEvalsPerS + b.CalcEvalsPerS,
@@ -117,6 +119,8 @@ func (a SystemLoad) Add(b SystemLoad) SystemLoad {
 		out.TransitionsFrom = b.TransitionsFrom
 	case b.noEvents():
 		out.TransitionsFrom = a.TransitionsFrom
+	case a.TransitionsFrom != "" && b.TransitionsFrom != "":
+		out.TransitionsFrom = TransitionsBenchShare
 	default:
 		return out
 	}

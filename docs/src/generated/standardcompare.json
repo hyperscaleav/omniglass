@@ -5,42 +5,43 @@
     {
       "name": "lecture-hall",
       "variant": "auditorium/lecture-hall",
-      "bench_systems": 0,
+      "bench_systems": 500,
+      "bench_date": "2026-12-11",
       "figures": [
         {
           "figure": "samples_per_s",
           "estimate": 2.873333,
-          "bench": null,
+          "bench": 3.012243,
           "real": 2.873333,
           "real_basis": "lab",
           "real_source": "16 of the lecture hall's 21 slots are networked devices (the speakers and the podium microphone are passive); each is polled by its driver as the lab polls it, so the samples are the estimate's.",
-          "bench_to_estimate": null,
-          "bench_to_real": null
+          "bench_to_estimate": 1.05,
+          "bench_to_real": 1.05
         },
         {
           "figure": "changes_per_s",
           "estimate": 2.61,
-          "bench": null,
+          "bench": 2.488233,
           "real": 0.27,
           "real_basis": "estimate",
           "real_source": "About 23,500 changed values a day: about 15 state values (power, input, signal, mute, selected source, camera preset, recording state) change at the start and end of each of 9 periods (about 270); about 11 drifting readings (temperatures, audio levels, light-source and filter hours) change on most 30 s polls while the hall is in use, about 12 hours (about 13,000); each device's uptime changes on every poll (about 10,000). Identity values (model, serial, firmware) do not change.",
-          "bench_to_estimate": null,
-          "bench_to_real": null
+          "bench_to_estimate": 0.95,
+          "bench_to_real": 9.22
         },
         {
           "figure": "evaluations_per_s",
           "estimate": 1.008127,
-          "bench": null,
+          "bench": 1.034856,
           "real": 0.063,
           "real_basis": "estimate",
           "real_source": "About 5,400 a day, a rule evaluating only when a key it reads changes: the lectern agent's heartbeat age on every 30 s poll (about 2,900); the capture appliance's storage and recording state and the microphones' battery on most polls in use (about 1,000); the projector's light-source life and filter state about hourly (about 30); the two projection rules on each change of the projector's power, input or signal or the selected source, at the period boundaries (about 80); the room temperature calc on most polls in use (about 1,400).",
-          "bench_to_estimate": null,
-          "bench_to_real": null
+          "bench_to_estimate": 1.03,
+          "bench_to_real": 16.43
         },
         {
           "figure": "event_lines_per_s",
           "estimate": 0,
-          "bench": null,
+          "bench": 0,
           "real": null,
           "real_basis": "unknown",
           "real_source": "No published figure: a real device's log lines depend on how it is set up, and the lab's simulators send none.",
@@ -91,42 +92,43 @@
     {
       "name": "medium-classroom",
       "variant": "classroom/medium",
-      "bench_systems": 0,
+      "bench_systems": 1000,
+      "bench_date": "2026-12-10",
       "figures": [
         {
           "figure": "samples_per_s",
           "estimate": 1.553333,
-          "bench": null,
+          "bench": 1.60822,
           "real": 1.553333,
           "real_basis": "lab",
           "real_source": "8 of the classroom's 11 slots are networked devices (the speakers and the podium microphone are passive); each is polled by its driver as the lab polls it, so the samples are the estimate's.",
-          "bench_to_estimate": null,
-          "bench_to_real": null
+          "bench_to_estimate": 1.04,
+          "bench_to_real": 1.04
         },
         {
           "figure": "changes_per_s",
           "estimate": 1.346667,
-          "bench": null,
+          "bench": 1.256587,
           "real": 0.19,
           "real_basis": "estimate",
           "real_source": "About 16,700 changed values a day: about 10 state values change at the start and end of each of 9 periods (about 180); about 8 drifting readings change on most 30 s polls while the classroom is in use, about 12 hours (about 11,500); each device's uptime changes on every poll (about 5,000). Identity values do not change.",
-          "bench_to_estimate": null,
-          "bench_to_real": null
+          "bench_to_estimate": 0.93,
+          "bench_to_real": 6.61
         },
         {
           "figure": "evaluations_per_s",
           "estimate": 0.489468,
-          "bench": null,
+          "bench": 0.514103,
           "real": 0.061,
           "real_basis": "estimate",
           "real_source": "About 5,200 a day: the lectern agent's heartbeat age on every 30 s poll (about 2,900); the microphone's battery on most polls in use (about 700); the lectern PC's storage, slowly (about 100); the projector's light-source life and filter state about hourly (about 30); the two projection rules at the period boundaries (about 60); the room temperature calc on most polls in use (about 1,400).",
-          "bench_to_estimate": null,
-          "bench_to_real": null
+          "bench_to_estimate": 1.05,
+          "bench_to_real": 8.43
         },
         {
           "figure": "event_lines_per_s",
           "estimate": 0,
-          "bench": null,
+          "bench": 0,
           "real": null,
           "real_basis": "unknown",
           "real_source": "No published figure: a real device's log lines depend on how it is set up, and the lab's simulators send none.",
@@ -176,36 +178,37 @@
     },
     {
       "name": "training-room",
-      "bench_systems": 0,
+      "bench_systems": 500,
+      "bench_date": "2026-12-11",
       "figures": [
         {
           "figure": "samples_per_s",
           "estimate": 2.213333,
-          "bench": null,
+          "bench": 2.333103,
           "real": null,
-          "bench_to_estimate": null,
+          "bench_to_estimate": 1.05,
           "bench_to_real": null
         },
         {
           "figure": "changes_per_s",
           "estimate": 2.06,
-          "bench": null,
+          "bench": 1.95882,
           "real": null,
-          "bench_to_estimate": null,
+          "bench_to_estimate": 0.95,
           "bench_to_real": null
         },
         {
           "figure": "evaluations_per_s",
           "estimate": 0.420202,
-          "bench": null,
+          "bench": 0.890506,
           "real": null,
-          "bench_to_estimate": null,
+          "bench_to_estimate": 2.12,
           "bench_to_real": null
         },
         {
           "figure": "event_lines_per_s",
           "estimate": 0,
-          "bench": null,
+          "bench": 0,
           "real": null,
           "bench_to_estimate": null,
           "bench_to_real": null

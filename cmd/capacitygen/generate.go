@@ -1071,13 +1071,19 @@ func addDials(cs *classes, src NamedBytes) error {
 // standard's facts do not say how often its rules open or clear a mark, so
 // its transitions are share (each event kind's transitions per evaluation,
 // measured on the bench) times its evaluations, marked so (#3391); a zero
-// share leaves them unknown. The same shapes give the same bytes.
-func GenerateStandardLoads(scenario string, shapes []capacity.StandardShape, variants map[string]string, references []string, share capacity.KindRates) ([]byte, error) {
+// share leaves them unknown. A standard own names (the bench ran a fleet of
+// it) takes its own share instead, marked as counted on the bench (#3454):
+// how often a rule changes a mark is the standard's, not the synthetic
+// fleet's. The same shapes give the same bytes.
+func GenerateStandardLoads(scenario string, shapes []capacity.StandardShape, variants map[string]string, references []string, share capacity.KindRates, own map[string]capacity.KindRates) ([]byte, error) {
 	f := capacity.StandardLoadFile{GeneratedBy: capacity.StandardLoadsGeneratedBy, Scenario: scenario, Standards: []capacity.StandardLoad{}}
 	names := func(s capacity.StandardLoad) []string { return []string{s.Name, s.Variant} }
 	for _, s := range shapes {
 		load := capacity.EstimateStandard(s)
-		if share.Total() > 0 {
+		if o, ok := own[s.Name]; ok && o.Total() > 0 {
+			load = load.WithTransitionShare(o)
+			load.TransitionsFrom = capacity.TransitionsBench
+		} else if share.Total() > 0 {
 			load = load.WithTransitionShare(share)
 		}
 		l := capacity.StandardLoad{Name: s.Name, Slots: len(s.Slots), Load: roundLoad(load)}

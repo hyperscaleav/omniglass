@@ -30,7 +30,8 @@ most the queue can keep up with on this machine. There are two kinds of limit, a
 from units the bench measured, carried over to this host:
 
 - **A serial limit** is one worker that more cores do not help. The rule evaluation pipeline is one:
-  one worker runs the evaluations, the calculation tick and the 5 second sweep's passes. Its unit is
+  one worker runs the evaluations and the calculation tick. The 5 second sweep is another: it runs on
+  a loop of its own beside that worker. Its unit is
   the wall time one item holds that worker, measured on the bench. 100 percent is the worker busy for
   the whole of every second. On another host the times are scaled by how fast one core is there
   against the bench's (a short timing loop the server runs when it starts and again every few minutes;
@@ -110,18 +111,20 @@ Only when no rate is known at all (no reading and no bench rate) is every sample
 evaluation. That is an upper bound, far above what the server runs, and the page labels the figure
 *upper bound, every sample counted*.
 
-The **sweep** runs on the pipeline's one worker. Every 5 seconds one pass walks the component event
+The **sweep** runs on a loop of its own, beside the pipeline's worker. Every 5 seconds one pass walks the component event
 rules' streaks held for their sustain and promotes the ones that came due. A pass takes longer the more
 systems it covers: the systems times a pass's wall time per system, over the 5 seconds. That wall time
 is the slowest pass (p99) the bench saw while it kept up, on one replica, over its systems. The sweep
-and the calculation tick are shown as rows of their own, marked as part of rule evaluation, and their
-time is counted in the pipeline's. The server does not report the sweep's live utilization yet, so it
-has a forecast and no actual.
+is a limit of its own: 100 percent is a pass taking the whole 5 seconds. Its time is not the
+pipeline's. The calculation tick is shown as a row of its own, marked as part of rule evaluation, and
+its time is counted in the pipeline's. The server does not report the sweep's live utilization yet, so
+it has a forecast and no actual.
 
 ### How many systems the pipeline holds
 
 The pipeline's worker runs its passes each second: the **event pass** (component event rules), the
-**calc rules**, the **system pass** (system event rules) and, every 5 seconds, the **sweep**. Each pass
+**calc rules** and the **system pass** (system event rules). The sweep is not among them: it runs on
+its own loop. Each pass
 costs two kinds of time:
 
 - a **fixed** time each pass, however many systems there are: reading what it must look at, and the
@@ -140,22 +143,32 @@ systems = (W x 1000 ms x u - F) / c
 - **1000 ms** is the second each worker has.
 - **u** is the target: the share of that second each worker is sized to use (see [Targets](#targets)).
 - **F** is the fixed cost a second of all the passes. The calc rules share their work out between
-  workers, so their fixed cost divides. The event pass, the system pass and the sweep each read their
-  whole set on every worker, so every worker pays their fixed cost, and F counts it once per worker.
+  workers, so their fixed cost divides. The event pass and the system pass each read their whole set
+  on every worker, so every worker pays their fixed cost, and F counts it once per worker.
   The platform's own rules are in F too: they run whatever the fleet.
-- **c** is what one system costs a second: its evaluations by rule kind, its transitions and its share
-  of the sweep's walk. It divides between the workers.
+- **c** is what one system costs a second: its evaluations by rule kind and its transitions. It
+  divides between the workers.
 
-On the bench's host a trace of the pipeline found c of about 0.133 ms and F of about 114 ms, 75 of it
-the passes every worker pays. At a 50 percent target that is about 2,900 systems on one worker and
-about 6,000 on two: the second worker does not double it, because it pays the 75 ms again.
+A second worker does not double the systems: it pays the fixed cost of the event pass and the system
+pass again.
 
 A standard's facts say how many evaluations of each kind its systems run, but not how often a rule
-flips. Its transitions are its event evaluations times the share of them that flipped on the bench
-(`transition_share`), and the answer says so (`transitions_from`: `bench_share`).
+flips. For a standard the bench has run, its transitions are its event evaluations times the share of
+them that flipped on the bench's fleet of that standard, and the answer says so (`transitions_from`:
+`bench`). For any other standard the share is the bench's synthetic fleet's (`bench_share`), which
+flips far more often: a lecture hall's system rules change a mark on under one evaluation in a hundred,
+the synthetic fleet's on about one in two.
 
 The bench fits each part from its capacity steps: a step's time in a phase is its passes times the
-fixed time, plus its evaluations and transitions times theirs. Once every part is measured, the
+fixed time, plus its evaluations and transitions times theirs. It fits only the steps that kept up: a
+step that fell behind measures its overrun, not its work. No time is below zero: a part the fit puts
+there (inside the steps' noise) is held at zero and the rest fitted again.
+
+The formula is safe, not exact. On each standard's own curve, the fleet it says fills one worker lies
+short of the first step that could not keep up, and 1.1 to 1.6 times under the largest step that did.
+Two things the bench measured make up the gap: a busy worker takes several changes of a key in one
+evaluation, so it runs fewer evaluations than the standard's estimate; and a full worker merges its
+passes, spreading their fixed cost. Once every part is measured, the
 pipeline's utilization and the systems it holds are read from the formula. The capacity answer carries
 the parts for the fleet asked for (`pipeline`), and the page shows them under *Evaluation pipeline*.
 Until then the pipeline is priced by the most the bench saw it complete, and the answer names the parts

@@ -20,6 +20,16 @@ const benchFactor = 2.0
 // the queue flat out at a fleet size, either way.
 const maxFactor = 1.25
 
+// mergeFactor is how far under a flat-out maximum the model's 100 percent
+// may stand. The formula prices a worker's passes at the costs it measured
+// below saturation; driven flat out, the worker merges passes and spreads
+// their fixed cost, so it does more than the formula says before it falls
+// behind. The standards' curves kept up 1.08x to 1.16x past the formula's
+// 100 percent, and the flat-out run at 12,000 systems measured 1.32x it
+// (#3454). Above a maximum the model stays within maxFactor: it never
+// promises more than the bench drove.
+const mergeFactor = 1.35
+
 // pinMeasured holds a queue's 100 percent to the bench: at each fleet size
 // the bench drove it flat out, the model's maximum (the arrival at 100
 // percent, from its units) must be within maxFactor of what the bench
@@ -32,8 +42,16 @@ func pinMeasured(q Queue, points []MaxPoint, model func(systems int) Forecast) [
 			errs = append(errs, fmt.Sprintf("%s at %d systems is not priced", q, p.Systems))
 			continue
 		}
-		if r.MaxPerSecond > p.PerSecond*maxFactor || r.MaxPerSecond < p.PerSecond/maxFactor {
-			errs = append(errs, fmt.Sprintf("%s at %d systems: the model's 100%% is %.4g a second, the bench measured %.4g: not within %.2fx", q, p.Systems, r.MaxPerSecond, p.PerSecond, maxFactor))
+		// A run that never reached saturation measured a floor: the model's
+		// 100 percent may stand anywhere above it.
+		if !p.Reached {
+			if r.MaxPerSecond < p.PerSecond/maxFactor {
+				errs = append(errs, fmt.Sprintf("%s at %d systems: the model's 100%% is %.4g a second, under the %.4g the bench drove without saturating it (within %.2fx)", q, p.Systems, r.MaxPerSecond, p.PerSecond, maxFactor))
+			}
+			continue
+		}
+		if r.MaxPerSecond > p.PerSecond*maxFactor || r.MaxPerSecond < p.PerSecond/mergeFactor {
+			errs = append(errs, fmt.Sprintf("%s at %d systems: the model's 100%% is %.4g a second, the bench measured %.4g: not within %.2fx over or %.2fx under", q, p.Systems, r.MaxPerSecond, p.PerSecond, maxFactor, mergeFactor))
 		}
 	}
 	return errs
@@ -71,9 +89,23 @@ func TestThePinCatchesAModelOffTheBench(t *testing.T) {
 	if errs := pinMeasured(QueueEvaluation, pts, at); len(errs) != 0 {
 		t.Fatalf("a model within 1.2x of the bench: %v", errs)
 	}
-	off := []MaxPoint{{Systems: 3000, PerSecond: q(at(3000), QueueEvaluation).MaxPerSecond / 2.25}}
+	off := []MaxPoint{{Systems: 3000, PerSecond: q(at(3000), QueueEvaluation).MaxPerSecond / 2.25, Reached: true}}
 	if errs := pinMeasured(QueueEvaluation, off, at); len(errs) != 1 {
 		t.Fatalf("a model 2.25x off the bench passed: %v", errs)
+	}
+	// Under a reached maximum by more than mergeFactor fails; under a floor
+	// (a run that never saturated) does not, and over one does.
+	under := []MaxPoint{{Systems: 3000, PerSecond: q(at(3000), QueueEvaluation).MaxPerSecond * 1.5, Reached: true}}
+	if errs := pinMeasured(QueueEvaluation, under, at); len(errs) != 1 {
+		t.Fatalf("a model 1.5x under a reached maximum passed: %v", errs)
+	}
+	floor := []MaxPoint{{Systems: 3000, PerSecond: q(at(3000), QueueEvaluation).MaxPerSecond / 3}}
+	if errs := pinMeasured(QueueEvaluation, floor, at); len(errs) != 0 {
+		t.Fatalf("a model above a floor failed: %v", errs)
+	}
+	floor[0].PerSecond = q(at(3000), QueueEvaluation).MaxPerSecond * 1.5
+	if errs := pinMeasured(QueueEvaluation, floor, at); len(errs) != 1 {
+		t.Fatalf("a model 1.5x under a floor passed: %v", errs)
 	}
 	if pinSystems(7000, 6000, 12000) != "" || pinSystems(12000, 6000, 12000) == "" || pinSystems(4000, 6000, 12000) == "" {
 		t.Error("systems per server is held between the largest held step and the first that did not")
@@ -108,7 +140,10 @@ func latestCapacitySteps(t *testing.T) ([]benchStep, int) {
 			Runs        []struct {
 				Date        string `json:"date"`
 				Measurement bool   `json:"measurement"`
-				Capacity    []struct {
+				Settings    struct {
+					Standard string `json:"standard"`
+				} `json:"settings"`
+				Capacity []struct {
 					Candidate string      `json:"candidate"`
 					Replicas  int         `json:"replicas"`
 					Steps     []benchStep `json:"steps"`
@@ -126,7 +161,10 @@ func latestCapacitySteps(t *testing.T) ([]benchStep, int) {
 			continue
 		}
 		for _, r := range s.Runs {
-			if !r.Measurement || r.Date < best {
+			// The model's volume is the synthetic fleet's (benchVolume): a
+			// run of one standard's fleet is that standard's curve, priced
+			// by the pipeline's formula, not this pin (#3454).
+			if !r.Measurement || r.Date < best || r.Settings.Standard != "" {
 				continue
 			}
 			for _, c := range r.Capacity {
@@ -276,4 +314,115 @@ func TestModelHoldsToTheBench(t *testing.T) {
 	if !measured {
 		within(t, "evaluations a second at saturation, one server", f.EvaluationsPerSecondCeiling, broke.EvaluationsPerS/float64(replicas))
 	}
+}
+
+// TestFormulaHoldsToEachStandardsCurve holds the pipeline's formula, priced
+// at the committed unit costs and each standard's estimated load, to that
+// standard's own bench curve (#3454): where one worker is full lies short of
+// the first step that could not keep up (it never promises a fleet the
+// bench could not run), and within benchFactor of the largest step that
+// did. The formula stands under the curve, by 1.1x to 1.6x on the
+// university standards, for two reasons the bench measured: a busy worker
+// takes several changes of a key in one evaluation, so at its largest step
+// that kept up a medium classroom ran 0.35 evaluations a second a system
+// against the estimate's 0.49; and a full worker merges its passes,
+// spreading their fixed cost.
+func TestFormulaHoldsToEachStandardsCurve(t *testing.T) {
+	file, err := ParseUnitCosts(generated.UnitCostsJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	costs := SizingFromFile(file)
+	loads, err := ParseStandardLoads(generated.StandardLoadsJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	curves := standardCurves(t)
+	if len(curves) == 0 {
+		t.Fatal("the bench report has no curve of a standard's fleet")
+	}
+	for _, sl := range loads.Standards {
+		c, ok := curves[sl.Name]
+		if !ok {
+			continue
+		}
+		l := sl.Load
+		r := EvaluationRates{PerSystem: l.Evaluations(), CalcPerSystem: l.CalcEvalsPerS, ByKind: l.EvaluationsByKind,
+			TransitionsByKind: l.TransitionsByKind, TransitionsFrom: l.TransitionsFrom, From: EvaluationsStandard}
+		f := BuildPipelineFormula(costs.Pipeline, r, c.kept, 1, 1, true, 1)
+		if !f.Complete {
+			t.Errorf("%s: the formula is missing %v", sl.Name, f.Missing)
+			continue
+		}
+		full := PipelineSystems(f.CostPerSystemMs, f.FixedNotSplitMs, f.FixedSplitMs, 1, 1)
+		switch {
+		case full < float64(c.kept)/benchFactor:
+			t.Errorf("%s: one worker full at %.0f systems, under the %d that kept up (within %.0fx)", sl.Name, full, c.kept, benchFactor)
+		case c.fell > 0 && full >= float64(c.fell):
+			t.Errorf("%s: one worker full at %.0f systems, at or past the %d that could not keep up", sl.Name, full, c.fell)
+		default:
+			t.Logf("%s: c %.3f ms a system, F %.0f ms: one worker full at %.0f systems; the bench kept up at %d and %s", sl.Name, f.CostPerSystemMs, f.FixedMs, full, c.kept, fellAt(c.fell))
+		}
+	}
+}
+
+// standardCurve is one standard's bench curve: the largest step that kept
+// up and the smallest that did not (0 for none).
+type standardCurve struct{ kept, fell int }
+
+// standardCurves are the newest one-replica production curves of each
+// standard's fleet in the committed bench report.
+func standardCurves(t *testing.T) map[string]standardCurve {
+	t.Helper()
+	b, err := os.ReadFile("../../docs/src/generated/eval-bench.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep struct {
+		Sections []struct {
+			Measurement bool `json:"measurement"`
+			Runs        []struct {
+				Date        string `json:"date"`
+				Measurement bool   `json:"measurement"`
+				Settings    struct {
+					Standard string `json:"standard"`
+				} `json:"settings"`
+				Capacity []struct {
+					Candidate string `json:"candidate"`
+					Replicas  int    `json:"replicas"`
+					Steps     []struct {
+						Systems int  `json:"systems"`
+						KeptUp  bool `json:"kept_up"`
+					} `json:"steps"`
+				} `json:"capacity"`
+			} `json:"runs"`
+		} `json:"sections"`
+	}
+	if err := json.Unmarshal(b, &rep); err != nil {
+		t.Fatal(err)
+	}
+	out, dates := map[string]standardCurve{}, map[string]string{}
+	for _, s := range rep.Sections {
+		for _, r := range s.Runs {
+			if !s.Measurement || !r.Measurement || r.Settings.Standard == "" || r.Date < dates[r.Settings.Standard] {
+				continue
+			}
+			for _, c := range r.Capacity {
+				if c.Candidate != "production" || c.Replicas > 1 || len(c.Steps) == 0 {
+					continue
+				}
+				var sc standardCurve
+				for _, st := range c.Steps {
+					if st.KeptUp && st.Systems > sc.kept {
+						sc.kept = st.Systems
+					}
+					if !st.KeptUp && (sc.fell == 0 || st.Systems < sc.fell) {
+						sc.fell = st.Systems
+					}
+				}
+				out[r.Settings.Standard], dates[r.Settings.Standard] = sc, r.Date
+			}
+		}
+	}
+	return out
 }

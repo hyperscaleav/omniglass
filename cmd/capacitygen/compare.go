@@ -72,6 +72,7 @@ type benchStandardRuns struct {
 				Steps     []struct {
 					Systems   int                  `json:"systems"`
 					Held      bool                 `json:"held"`
+					KeptUp    bool                 `json:"kept_up"`
 					PerSystem *capacity.SystemLoad `json:"per_system"`
 				} `json:"steps"`
 			} `json:"capacity"`
@@ -90,6 +91,12 @@ type measuredStep struct {
 // one-replica step that held and carries per-system figures, of the newest
 // measured run of a fleet of that standard of scenario.
 func benchPerSystem(src NamedBytes, scenario string) map[string]measuredStep {
+	return benchStepsBy(src, scenario, func(held, _ bool) bool { return held })
+}
+
+// benchStepsBy is benchPerSystem with the steps it may read chosen by take,
+// from whether a step held (came in time) and kept up.
+func benchStepsBy(src NamedBytes, scenario string, take func(held, keptUp bool) bool) map[string]measuredStep {
 	var eb benchStandardRuns
 	_ = json.Unmarshal(src.Data, &eb)
 	out := map[string]measuredStep{}
@@ -104,7 +111,7 @@ func benchPerSystem(src NamedBytes, scenario string) map[string]measuredStep {
 				}
 				var best *measuredStep
 				for _, st := range c.Steps {
-					if st.Held && st.PerSystem != nil && (best == nil || st.Systems > best.systems) {
+					if take(st.Held, st.KeptUp) && st.PerSystem != nil && (best == nil || st.Systems > best.systems) {
 						best = &measuredStep{systems: st.Systems, date: r.Date, load: *st.PerSystem}
 					}
 				}
@@ -112,6 +119,28 @@ func benchPerSystem(src NamedBytes, scenario string) map[string]measuredStep {
 					out[r.Settings.Standard] = *best
 				}
 			}
+		}
+	}
+	return out
+}
+
+// benchTransitionShares is, per standard the bench ran, each event kind's
+// transitions over its evaluations at its largest step that kept up (on
+// time or late): how often that standard's rules open or clear a mark
+// (#3454).
+func benchTransitionShares(src NamedBytes, scenario string) map[string]capacity.KindRates {
+	out := map[string]capacity.KindRates{}
+	for name, st := range benchStepsBy(src, scenario, func(_, keptUp bool) bool { return keptUp }) {
+		ev, tr := st.load.EvaluationsByKind, st.load.TransitionsByKind
+		var r capacity.KindRates
+		if ev.ComponentEvent > 0 {
+			r.ComponentEvent = tr.ComponentEvent / ev.ComponentEvent
+		}
+		if ev.SystemEvent > 0 {
+			r.SystemEvent = tr.SystemEvent / ev.SystemEvent
+		}
+		if r.Total() > 0 {
+			out[name] = r
 		}
 	}
 	return out

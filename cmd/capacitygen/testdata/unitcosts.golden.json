@@ -1041,33 +1041,33 @@
           "steps": [
             {
               "systems": 1000,
-              "utilization": 0.103,
+              "utilization": 0.063,
               "delay_ratio": 0.04,
               "met": true,
               "phase": "sweep"
             },
             {
               "systems": 2000,
-              "utilization": 0.206,
+              "utilization": 0.126,
               "delay_ratio": 0,
               "met": false
             },
             {
               "systems": 2500,
-              "utilization": 0.2575,
+              "utilization": 0.1575,
               "delay_ratio": 0.05,
               "met": true,
               "phase": "sweep"
             },
             {
               "systems": 4000,
-              "utilization": 0.412,
+              "utilization": 0.252,
               "delay_ratio": 0,
               "met": true
             }
           ],
           "target": {
-            "value": 0.103,
+            "value": 0.063,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-07 production steps",

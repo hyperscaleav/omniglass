@@ -28,8 +28,8 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
 - **Evaluation pipeline**: how many systems the rule evaluation pipeline holds, as
   `systems = (W x 1000 ms x u - F) / c`, with each part for this fleet: its **Workers (W)**, its
   **Target (u)**, the **Cost per system (c)** a second, the **Fixed cost (F)** a second its passes take
-  whatever the fleet, the part of it that **Does not split** between workers (the event pass, the
-  system pass and the sweep, which every worker pays), and the systems it **Holds**. Until the bench
+  whatever the fleet, the part of it that **Does not split** between workers (the event pass and the
+  system pass, which every worker pays), and the systems it **Holds**. Until the bench
   has measured every part, it names the parts not measured yet, and the pipeline is sized by the most
   the bench saw it complete. See
   [How many systems the pipeline holds](/concepts/platform/capacity/#how-many-systems-the-pipeline-holds).
@@ -41,8 +41,8 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
   measured or is a fallback, and whether 100 percent was measured flat out on the bench. Then the headroom
   left before the target,
   and a scale action once the forecast reaches it: add workers or replicas, or for the database a
-  bigger host. The calc tick and the sweep run on rule evaluation's one worker, so their rows say *Part
-  of evaluation* and are read through it. A row marked *Estimated* is not yet priced from a clean unit.
+  bigger host. The calc tick runs on rule evaluation's one worker, so its row says *Part of
+  evaluation* and is read through it. The sweep runs on a loop of its own, so it is a limit of its own. A row marked *Estimated* is not yet priced from a clean unit.
   The **Bottleneck** badge marks the queue nearest its target.
 - **Sizing**: the deployment that brings every queue under its target, in one line (how many servers,
   the cores each needs, and the database's cores and pool), then the cores, memory and disk each role

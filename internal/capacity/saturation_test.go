@@ -94,6 +94,19 @@ func TestTargetIsTheBusiestStepThatMetItsDeadline(t *testing.T) {
 	if got, _ := TargetFromSteps(steps); !approx(got, 0.25) {
 		t.Errorf("target %v with a late step at 0.40, want the busiest held step under it (0.25)", got)
 	}
+	// A step cut short when it could not keep up reads a lower utilization
+	// than the fleet put on it (it landed less): it bounds the target by
+	// its fleet, not by that reading (#3454). The corporate curve held its
+	// ingest to 24,000 and fell behind at 36,000, which read 0.23.
+	cut := []StepPoint{
+		{Systems: 12000, Utilization: 0.17, Met: true},
+		{Systems: 18000, Utilization: 0.26, Met: true},
+		{Systems: 24000, Utilization: 0.37, Met: true},
+		{Systems: 36000, Utilization: 0.23, Met: false},
+	}
+	if got, ok := TargetFromSteps(cut); !ok || !approx(got, 0.37) {
+		t.Errorf("target %v with a cut-short step, want the busiest step under its fleet (0.37)", got)
+	}
 	if _, ok := TargetFromSteps([]StepPoint{{Systems: 3000, Utilization: 0.9}}); ok {
 		t.Error("no step met its deadline, yet a target was measured")
 	}

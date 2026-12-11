@@ -842,7 +842,7 @@ func TestStandardLoadsMarkTheReferences(t *testing.T) {
 		{Name: "b"},
 	}
 	variants := map[string]string{"a": "p/a", "b": "b"}
-	b, err := GenerateStandardLoads("s", shapes, variants, []string{"p/a"}, capacity.KindRates{})
+	b, err := GenerateStandardLoads("s", shapes, variants, []string{"p/a"}, capacity.KindRates{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -858,10 +858,10 @@ func TestStandardLoadsMarkTheReferences(t *testing.T) {
 	if f.Standards[0].Name != "a" || f.Standards[0].Variant != "p/a" || f.Standards[1].Variant != "" {
 		t.Errorf("variants %q and %q, want p/a and none", f.Standards[0].Variant, f.Standards[1].Variant)
 	}
-	if again, _ := GenerateStandardLoads("s", shapes, variants, []string{"p/a"}, capacity.KindRates{}); string(again) != string(b) {
+	if again, _ := GenerateStandardLoads("s", shapes, variants, []string{"p/a"}, capacity.KindRates{}, nil); string(again) != string(b) {
 		t.Error("the same shapes gave other bytes")
 	}
-	if _, err := GenerateStandardLoads("s", shapes, variants, []string{"missing"}, capacity.KindRates{}); err == nil {
+	if _, err := GenerateStandardLoads("s", shapes, variants, []string{"missing"}, capacity.KindRates{}, nil); err == nil {
 		t.Error("a reference with no shape was taken")
 	}
 }
@@ -873,7 +873,7 @@ func TestStandardLoadsCarryKindsAndTheBenchsTransitionShare(t *testing.T) {
 	shapes := []capacity.StandardShape{{Name: "a", Slots: []capacity.SlotFill{{Slot: "x",
 		Product: capacity.ProductLoad{Keys: []capacity.KeyRate{{Key: "k", SamplesPerS: 0.1, ChangesPerS: 0.02}}},
 		Rules:   []capacity.KeyRule{{Key: "k"}, {Key: "k", Calc: true}}}}}}
-	b, err := GenerateStandardLoads("s", shapes, map[string]string{"a": "a"}, nil, capacity.KindRates{ComponentEvent: 0.5})
+	b, err := GenerateStandardLoads("s", shapes, map[string]string{"a": "a"}, nil, capacity.KindRates{ComponentEvent: 0.5}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -887,6 +887,64 @@ func TestStandardLoadsCarryKindsAndTheBenchsTransitionShare(t *testing.T) {
 	}
 	if l.TransitionsByKind != (capacity.KindRates{ComponentEvent: 0.01}) || l.TransitionsFrom != capacity.TransitionsBenchShare {
 		t.Errorf("transitions %+v from %q", l.TransitionsByKind, l.TransitionsFrom)
+	}
+}
+
+// A standard the bench ran takes the transition share measured on its own
+// fleet, marked as counted on the bench; a standard it did not run keeps the
+// bench's shared share (#3454). How often a rule opens or clears a mark is
+// the standard's own: a lecture hall's system rules change a mark on under
+// one evaluation in a hundred, the synthetic fleet's on one in two.
+func TestStandardLoadsTakeTheirOwnBenchShare(t *testing.T) {
+	t.Parallel()
+	shape := func(name string) capacity.StandardShape {
+		return capacity.StandardShape{Name: name, Slots: []capacity.SlotFill{{Slot: "x",
+			Product: capacity.ProductLoad{Keys: []capacity.KeyRate{{Key: "k", SamplesPerS: 0.1, ChangesPerS: 0.02}}},
+			Rules:   []capacity.KeyRule{{Key: "k"}}}}}
+	}
+	own := map[string]capacity.KindRates{"a": {ComponentEvent: 0.1}}
+	b, err := GenerateStandardLoads("s", []capacity.StandardShape{shape("a"), shape("b")}, map[string]string{"a": "a", "b": "b"}, nil, capacity.KindRates{ComponentEvent: 0.5}, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := capacity.ParseStandardLoads(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, o := f.Standards[0].Load, f.Standards[1].Load
+	if a.TransitionsByKind != (capacity.KindRates{ComponentEvent: 0.002}) || a.TransitionsFrom != capacity.TransitionsBench {
+		t.Errorf("a: transitions %+v from %q, want its own share, from the bench", a.TransitionsByKind, a.TransitionsFrom)
+	}
+	if o.TransitionsByKind != (capacity.KindRates{ComponentEvent: 0.01}) || o.TransitionsFrom != capacity.TransitionsBenchShare {
+		t.Errorf("b: transitions %+v from %q, want the shared share", o.TransitionsByKind, o.TransitionsFrom)
+	}
+}
+
+// The share a standard takes is its newest run's largest step that kept
+// up, on time or late: its transitions over its evaluations, each event
+// kind apart. How often a rule changes a mark is the rules' and the
+// stream's, whether or not the outcomes came in time.
+func TestBenchTransitionSharesReadTheStandardsStep(t *testing.T) {
+	t.Parallel()
+	eb := map[string]any{"sections": []any{map[string]any{"id": "capacity", "measurement": true, "runs": []any{
+		map[string]any{"date": "2026-12-11", "measurement": true, "settings": map[string]any{"scenario": "s", "standard": "a"},
+			"capacity": []any{map[string]any{"candidate": "production", "replicas": 1, "steps": []any{
+				map[string]any{"systems": 500, "held": true, "kept_up": true, "per_system": map[string]any{
+					"evaluations_by_kind": map[string]any{"component_event": 0.2, "system_event": 0.5},
+					"transitions_by_kind": map[string]any{"component_event": 0.01, "system_event": 0.001}}},
+				map[string]any{"systems": 1000, "held": false, "kept_up": true, "per_system": map[string]any{
+					"evaluations_by_kind": map[string]any{"component_event": 0.2, "system_event": 0.5},
+					"transitions_by_kind": map[string]any{"component_event": 0.02, "system_event": 0.005, "system_calc": 0.03}}},
+				map[string]any{"systems": 2000, "held": false, "kept_up": false, "per_system": map[string]any{
+					"evaluations_by_kind": map[string]any{"component_event": 0.2, "system_event": 0.5},
+					"transitions_by_kind": map[string]any{"component_event": 0.2, "system_event": 0.5}}},
+			}}}},
+	}}}}
+	data, _ := json.Marshal(eb)
+	got := benchTransitionShares(NamedBytes{Path: "eval-bench.json", Data: data}, "s")
+	w := capacity.KindRates{ComponentEvent: 0.1, SystemEvent: 0.01}
+	if g := got["a"]; !near(g.ComponentEvent, w.ComponentEvent) || !near(g.SystemEvent, w.SystemEvent) || g.SystemCalc != 0 {
+		t.Errorf("share %+v, want %+v", g, w)
 	}
 }
 

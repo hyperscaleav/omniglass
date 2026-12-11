@@ -170,7 +170,8 @@ func TestModelDiskIsByLane(t *testing.T) {
 
 // The sweep is one pass every 5 s whose length grows with the systems: at
 // 6,000 systems and 0.16 ms a system a pass, a pass takes 0.97 s of its 5 s,
-// and at 30,000 it is over the target, a gap more servers do not close.
+// and at 30,000 it is over the target. It runs on its own loop beside the
+// pipeline's worker (#3454), so it is a gap of its own, not the pipeline's.
 func TestModelSweepIsAPassAgainstItsTick(t *testing.T) {
 	costs := fullCosts()
 	costs.Operations = append(costs.Operations, OperationCost{Kind: SweepPassKind, WallMs: 0.162, State: Calibrated, Host: host})
@@ -182,22 +183,20 @@ func TestModelSweepIsAPassAgainstItsTick(t *testing.T) {
 		t.Fatalf("sweep forecast %.4f, want %.4f", got, want)
 	}
 	f := at(30000)
-	if !q(f, QueueSweep).Calibrated || q(f, QueueSweep).Forecast <= FallbackPipelineTarget || q(f, QueueSweep).CountedIn != QueueEvaluation {
-		t.Fatalf("sweep at 30,000 = %+v, want over the target, read through the pipeline", q(f, QueueSweep))
+	if !q(f, QueueSweep).Calibrated || q(f, QueueSweep).Forecast <= FallbackPipelineTarget || q(f, QueueSweep).CountedIn != "" {
+		t.Fatalf("sweep at 30,000 = %+v, want over the target, a queue of its own", q(f, QueueSweep))
 	}
-	// The sweep's passes take the pipeline's one worker: the pipeline is
-	// the gap, not the sweep on its own.
 	found := false
 	for _, g := range f.Plan.Gaps {
-		if g.Queue == QueueSweep {
-			t.Fatalf("the sweep is a gap of its own: %+v", g)
-		}
 		if g.Queue == QueueEvaluation {
-			found = g.Why == PipelineOneServerWhy(FallbackPipelineTarget) && g.WorkersNeeded >= 2
+			t.Fatalf("the pipeline's worker is a gap the sweep made: %+v", g)
+		}
+		if g.Queue == QueueSweep {
+			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("gaps %+v, want the pipeline", f.Plan.Gaps)
+		t.Fatalf("gaps %+v, want the sweep", f.Plan.Gaps)
 	}
 	// One server holds the systems at which a pass takes 70% of its tick.
 	if n := at(6000).SystemsPerServer; float64(n) > FallbackPipelineTarget*SweepTickSeconds*1000/0.162 {

@@ -3189,7 +3189,7 @@
             "type": "boolean"
           },
           "cost_per_system_ms": {
-            "description": "c: worker milliseconds a second one system costs (its evaluations by rule kind, more for each that opens or clears a mark, and its share of the sweep), divided between the workers. Absent while the formula is not complete",
+            "description": "c: worker milliseconds a second one system costs (its evaluations by rule kind, and more for each that opens or clears a mark), divided between the workers. Absent while the formula is not complete",
             "format": "double",
             "type": "number"
           },
@@ -3305,7 +3305,7 @@
             "type": "number"
           },
           "phase": {
-            "description": "The part of the pipeline's work: event_pass (component event rules), calc_drain (calc rules), system_pass (system event rules) or sweep (held streaks, every 5 seconds)",
+            "description": "The part of the pipeline's work: event_pass (component event rules), calc_drain (calc rules), system_pass (system event rules) or sweep (held streaks, every 5 seconds, on its own loop beside the worker, so not a term of the formula)",
             "enum": [
               "event_pass",
               "calc_drain",
@@ -3427,7 +3427,7 @@
             "type": "number"
           },
           "basis": {
-            "description": "What 100 percent is: serial (one worker that more cores do not help, the rule evaluation pipeline with its calc tick and sweep: 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast",
+            "description": "What 100 percent is: serial (one worker that more cores do not help: the rule evaluation pipeline with its calc tick, and the sweep's own loop; 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast",
             "enum": [
               "serial",
               "resource",
@@ -3449,7 +3449,7 @@
             "type": "number"
           },
           "counted_in": {
-            "description": "The queue whose measured maximum already holds this one's work (the calc tick and the sweep, on the evaluation pipeline's one worker): this row is shown for its own figures and is read through that queue",
+            "description": "The queue whose measured maximum already holds this one's work (the calc tick, on the evaluation pipeline's one worker): this row is shown for its own figures and is read through that queue",
             "type": "string"
           },
           "forecast_utilization": {
@@ -3499,7 +3499,7 @@
             "type": "number"
           },
           "queue": {
-            "description": "The queue: ingest, evaluation (the rule evaluation pipeline's one worker as a whole, with one evaluation:<rule kind> row per kind after it), calc_tick and sweep (parts of that worker, forecast only), outbox, database_pool or server_cpu (forecast only)",
+            "description": "The queue: ingest, evaluation (the rule evaluation pipeline's one worker as a whole, with one evaluation:<rule kind> row per kind after it), calc_tick (part of that worker, forecast only), sweep (its own loop beside that worker, forecast only), outbox, database_pool or server_cpu (forecast only)",
             "examples": [
               "ingest"
             ],

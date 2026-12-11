@@ -216,3 +216,64 @@ func TestKindRatesAndTransitionShare(t *testing.T) {
 		t.Errorf("rates %+v", costs.Rates)
 	}
 }
+
+// A step that could not keep up measures its overrun, not its work: the
+// worker's passes run long while the backlog grows. The fit reads only the
+// steps that kept up, so such a step moves no figure (#3454).
+func TestPipelineRowFitsOnlyStepsThatKeptUp(t *testing.T) {
+	in := withPipelineSteps(t, []float64{3000, 6000, 12000}, []float64{0.5, 2, 4})
+	var eb map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
+		t.Fatal(err)
+	}
+	secs := eb["sections"].([]any)
+	run := secs[len(secs)-1].(map[string]any)["runs"].([]any)[0].(map[string]any)
+	curve := run["capacity"].([]any)[0].(map[string]any)
+	var phases []any
+	for _, p := range []string{capacity.PhaseEventPass, capacity.PhaseCalcDrain, capacity.PhaseSystemPass, capacity.PhaseSweep} {
+		ph := tracePhase(p, 24000, 300, 1)
+		ph["wall_ms"] = ph["wall_ms"].(float64) * 3
+		phases = append(phases, ph)
+	}
+	curve["steps"] = append(curve["steps"].([]any), map[string]any{"systems": 24000, "held": false, "kept_up": false,
+		"evaluations_per_s": 1, "wall_seconds": 300, "pipeline_phases": phases})
+	in.EvalBench.Data, _ = json.Marshal(eb)
+	p := pipelineOf(t, in)
+	for _, ph := range p.Phases {
+		if ph.Phase == capacity.PhaseEventPass && (ph.FixedMsPerPass.State != capacity.Calibrated || !near(ph.FixedMsPerPass.Value, 50)) {
+			t.Errorf("event pass fixed %+v, want 50 from the steps that kept up", ph.FixedMsPerPass)
+		}
+	}
+	for _, k := range p.Kinds {
+		if k.Kind == capacity.KindSystemEvent && (!near(k.EvaluationMs.Value, 1) || !near(k.TransitionMs.Value, 2)) {
+			t.Errorf("system event %+v %+v, want 1 and 2 from the steps that kept up", k.EvaluationMs, k.TransitionMs)
+		}
+	}
+}
+
+// A time cannot be below zero. Where the least-squares answer puts a figure
+// there (the steps' noise is larger than that part of the work), the fit
+// holds it at zero and fits the rest again without it, saying so.
+func TestFitPhaseHoldsAFigureAtZeroRatherThanBelow(t *testing.T) {
+	var pts []phasePoint
+	for i, e := range []float64{1000, 2000, 4000, 8000} {
+		x := e * (0.1 + 0.02*float64(i))
+		pts = append(pts, phasePoint{systems: e, benchPhase: benchPhase{Phase: capacity.PhaseEventPass, Passes: 300,
+			WallMs:      50*300 - 0.2*e + 10*x,
+			Evaluations: map[string]float64{capacity.KindComponentEvent: e},
+			Transitions: map[string]float64{capacity.KindComponentEvent: x}}})
+	}
+	fit := fitPhase(pts, []string{capacity.KindComponentEvent}, false)
+	if !fit.ok {
+		t.Fatalf("fit not ok: %s", fit.why)
+	}
+	if e, ok := fit.eval[capacity.KindComponentEvent]; !ok || e != 0 {
+		t.Errorf("evaluation %v (%v), want held at 0", e, ok)
+	}
+	if !fit.zero["eval:"+capacity.KindComponentEvent] {
+		t.Errorf("the evaluation is not marked as held at zero")
+	}
+	if x := fit.trans[capacity.KindComponentEvent]; x <= 0 {
+		t.Errorf("transition %v, want above zero", x)
+	}
+}

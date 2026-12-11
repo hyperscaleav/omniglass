@@ -49,13 +49,14 @@ func ratesWithStandards(mix StandardMix, others EvaluationRates, otherSystems in
 	return r, true
 }
 
-// byKindKnown is whether k splits all of evaluations by kind (within a
-// rounding).
+// byKindKnown is whether k splits all of evaluations by kind, within the
+// rounding of the standards' file: each rate there is rounded to a
+// millionth, so four kinds and their total can differ by a few (#3454).
 func byKindKnown(k KindRates, evaluations float64) bool {
 	if evaluations <= 0 {
 		return k.Total() == 0
 	}
-	return math.Abs(k.Total()-evaluations) <= 1e-6*math.Max(1, evaluations)
+	return math.Abs(k.Total()-evaluations) <= 5e-6*math.Max(1, evaluations)
 }
 
 // StandardSystemsPrefix names, in a what-if's SystemsByType, the systems

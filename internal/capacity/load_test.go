@@ -281,3 +281,35 @@ func TestStandardRatesCarryTheKindsAndTransitions(t *testing.T) {
 		t.Errorf("a blend with a part not split: %+v", r.ByKind)
 	}
 }
+
+// A load counted on the bench and one read at the bench's share both know
+// their transitions: the sum adds them, marked as the share, the weaker of
+// the two (#3454). One that does not know its own still leaves the sum
+// not knowing.
+func TestAddKeepsTransitionsKnownBothWays(t *testing.T) {
+	ev := KindRates{ComponentEvent: 1}
+	a := SystemLoad{EventRuleEvalsPerS: 1, EvaluationsByKind: ev, TransitionsByKind: KindRates{ComponentEvent: 0.1}, TransitionsFrom: TransitionsBench}
+	b := SystemLoad{EventRuleEvalsPerS: 1, EvaluationsByKind: ev, TransitionsByKind: KindRates{ComponentEvent: 0.5}, TransitionsFrom: TransitionsBenchShare}
+	s := a.Add(b)
+	if s.TransitionsByKind != (KindRates{ComponentEvent: 0.6}) || s.TransitionsFrom != TransitionsBenchShare {
+		t.Errorf("sum %+v from %q, want 0.6 from the share", s.TransitionsByKind, s.TransitionsFrom)
+	}
+	u := SystemLoad{EventRuleEvalsPerS: 1, EvaluationsByKind: ev}
+	if s := a.Add(u); s.TransitionsFrom != "" || s.TransitionsByKind != (KindRates{}) {
+		t.Errorf("with an unknown part %+v from %q, want unknown", s.TransitionsByKind, s.TransitionsFrom)
+	}
+}
+
+// A load's rates are rounded to a millionth each (the standards' file), so
+// its kinds can miss its total by a millionth a part: still the whole of it
+// (#3454). The training room's 0.053535 + 0.333333 + 0.033333 is 0.420201
+// against 0.420202.
+func TestByKindKnownAllowsTheFilesRounding(t *testing.T) {
+	k := KindRates{ComponentEvent: 0.053535, SystemEvent: 0.333333, SystemCalc: 0.033333}
+	if !byKindKnown(k, 0.420202) {
+		t.Error("the kinds, rounded a millionth each, did not split the rate")
+	}
+	if byKindKnown(k, 0.4203) {
+		t.Error("kinds a ten-thousandth short split the rate")
+	}
+}

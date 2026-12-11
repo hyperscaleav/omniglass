@@ -318,17 +318,15 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	// database time are the evaluations it runs, already priced above.
 	sweep := rows(costs.UnitCosts, exact(SweepPassKind))
 	sweepWall, sweepOK := wall(sweep, QueueSweep)
-	sweepBusy := float64(systems) * sweepWall / SweepTickSeconds
 
 	// The evaluation pipeline is one worker (dep.EvaluatorConcurrency): its
-	// evaluations, the calc tick's and the sweep's passes all take its time,
-	// so its utilization is the whole of it, a serial limit more cores do not
-	// raise. With a measured rate the calc tick's evaluations are among the
-	// evaluations; counted every sample, the calc tick is its own load.
+	// evaluations and the calc tick's passes take its time, so its
+	// utilization is the whole of it, a serial limit more cores do not raise.
+	// With a measured rate the calc tick's evaluations are among the
+	// evaluations; counted every sample, the calc tick is its own load. The
+	// sweep runs on its own loop beside the worker (internal/bus), so it is
+	// a serial queue of its own, not the worker's time (#3454).
 	pipelineExtra := 0.0
-	if sweepOK {
-		pipelineExtra += sweepBusy
-	}
 	if calcOK && !known {
 		pipelineExtra += calcArrival * calcWall
 	}
@@ -366,11 +364,11 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	}
 	add(QueueCalcTick, calcOK && dep.EvaluatorConcurrency > 0 && (known || dep.CalcRulesPerSystem > 0), calcArrival, ownCalc, calcWall, dep.EvaluatorConcurrency, 0, BasisSerial)
 	add(QueueSweep, sweepOK, 1/SweepTickSeconds, 0, float64(systems)*sweepWall, 1, 0, BasisSerial)
-	// The calc tick and the sweep are parts of the pipeline's one worker:
-	// shown for their own share, read through it.
+	// The calc tick is part of the pipeline's one worker: shown for its own
+	// share, read through it. The sweep is a limit of its own.
 	if q0(f.Queues, QueueEvaluation).Calibrated {
 		for i := range f.Queues {
-			if f.Queues[i].Queue == QueueCalcTick || f.Queues[i].Queue == QueueSweep {
+			if f.Queues[i].Queue == QueueCalcTick {
 				f.Queues[i].CountedIn = QueueEvaluation
 			}
 		}

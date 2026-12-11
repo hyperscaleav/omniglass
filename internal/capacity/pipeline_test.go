@@ -84,25 +84,33 @@ func TestBuildPipelineFormulaSumsThePhases(t *testing.T) {
 	if want := 0.002*2.5 + 0.004*2 + 0.04 + 0.079; math.Abs(f.CostPerSystemMs-want) > 1e-9 || math.Abs(f.CostPerSystemMs-0.132) > 1e-9 {
 		t.Errorf("cost per system %.4f ms, want %.4f", f.CostPerSystemMs, want)
 	}
-	if f.FixedNotSplitMs != 75 || f.FixedSplitMs != 39 || f.FixedMs != 114 {
-		t.Errorf("fixed: %.1f not split, %.1f split, F %.1f; want 75, 39, 114", f.FixedNotSplitMs, f.FixedSplitMs, f.FixedMs)
+	// The sweep runs on its own loop beside the worker (#3454): its 15 ms a
+	// second is not the worker's, so F is the event pass's 50, the system
+	// pass's 10 and the calc drain's 39.
+	if f.FixedNotSplitMs != 60 || f.FixedSplitMs != 39 || f.FixedMs != 99 {
+		t.Errorf("fixed: %.1f not split, %.1f split, F %.1f; want 60, 39, 99", f.FixedNotSplitMs, f.FixedSplitMs, f.FixedMs)
 	}
-	if !slices.Equal(f.NotSplit, []string{PhaseEventPass, PhaseSystemPass, PhaseSweep}) {
+	if !slices.Equal(f.NotSplit, []string{PhaseEventPass, PhaseSystemPass}) {
 		t.Errorf("not split: %v", f.NotSplit)
+	}
+	for _, ph := range f.Phases {
+		if ph.Phase == PhaseSweep {
+			t.Errorf("the sweep is a term of the worker's formula: %+v", ph)
+		}
 	}
 	if f.TransitionsFrom != TransitionsBenchShare {
 		t.Errorf("transitions from %q, want the bench's share", f.TransitionsFrom)
 	}
-	if want := int(PipelineSystems(f.CostPerSystemMs, 75, 39, 1, 0.5)); f.Systems != want {
+	if want := int(PipelineSystems(f.CostPerSystemMs, 60, 39, 1, 0.5)); f.Systems != want {
 		t.Errorf("systems %d, want %d", f.Systems, want)
 	}
-	if want := PipelineUtilization(1000, f.CostPerSystemMs, 75, 39, 1); math.Abs(f.Utilization-want) > 1e-12 {
+	if want := PipelineUtilization(1000, f.CostPerSystemMs, 60, 39, 1); math.Abs(f.Utilization-want) > 1e-12 {
 		t.Errorf("utilization %.4f, want %.4f", f.Utilization, want)
 	}
 	// Two workers: the fixed cost of the phases that do not split is paid
 	// by each, so F counts it twice.
 	two := BuildPipelineFormula(traceCosts(), traceRates(), 1000, 2, 0.5, true, 1)
-	if two.FixedMs != 2*75+39 || two.Systems <= 2*f.Systems || two.Systems >= 3*f.Systems {
+	if two.FixedMs != 2*60+39 || two.Systems <= 2*f.Systems || two.Systems >= 3*f.Systems {
 		t.Errorf("two workers: F %.1f, %d systems (one worker %d)", two.FixedMs, two.Systems, f.Systems)
 	}
 	// A host twice as slow takes twice as long on every part.

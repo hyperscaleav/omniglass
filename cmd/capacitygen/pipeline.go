@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/hyperscaleav/omniglass/internal/capacity"
@@ -42,6 +43,7 @@ type pipelineBench struct {
 				Dial      string `json:"dial"`
 				Steps     []struct {
 					Systems        int          `json:"systems"`
+					KeptUp         *bool        `json:"kept_up"`
 					PipelinePhases []benchPhase `json:"pipeline_phases"`
 				} `json:"steps"`
 			} `json:"capacity"`
@@ -91,6 +93,12 @@ func pipelineRow(src NamedBytes, sums map[string]*cost, outcomes map[string]floa
 				}
 				found := false
 				for _, st := range c.Steps {
+					// A step that could not keep up measures its overrun,
+					// not its work: its passes run long as the backlog
+					// grows (#3454).
+					if st.KeptUp != nil && !*st.KeptUp {
+						continue
+					}
 					for _, p := range st.PipelinePhases {
 						if p.Passes > 0 {
 							points[p.Phase] = append(points[p.Phase], phasePoint{systems: float64(st.Systems), benchPhase: p})
@@ -132,20 +140,24 @@ func pipelineRow(src NamedBytes, sums map[string]*cost, outcomes map[string]floa
 		pts := points[ph.Phase]
 		if len(pts) > 0 {
 			fit := fitPhase(pts, ph.Kinds, sweep)
-			fig := func(v float64, ok bool, why string) capacity.Figure {
+			fig := func(name string, v float64, ok bool, why string) capacity.Figure {
 				if !ok {
 					return missing(why)
 				}
-				return calibrated(v, src.Path, runs)
+				f := calibrated(v, src.Path, runs)
+				if fit.zero[name] {
+					f = withNote(f, "held at zero: the least-squares fit put it below, inside the steps' noise, so the phase's other figures carry its time")
+				}
+				return f
 			}
-			row.FixedMsPerPass = fig(fit.fixed, fit.ok, fit.why)
+			row.FixedMsPerPass = fig("fixed", fit.fixed, fit.ok, fit.why)
 			if sweep {
-				row.PerSystemMsPerPass = fig(fit.perSystem, fit.ok, fit.why)
+				row.PerSystemMsPerPass = fig("per_system", fit.perSystem, fit.ok, fit.why)
 			}
 			for _, k := range ph.Kinds {
 				e, eok := fit.eval[k]
 				x, xok := fit.trans[k]
-				kindFigs[k] = [2]capacity.Figure{fig(e, fit.ok && eok, fit.whyKind(k)), fig(x, fit.ok && xok, fit.whyKind(k))}
+				kindFigs[k] = [2]capacity.Figure{fig("eval:"+k, e, fit.ok && eok, fit.whyKind(k)), fig("trans:"+k, x, fit.ok && xok, fit.whyKind(k))}
 			}
 		}
 		out.Phases = append(out.Phases, row)
@@ -253,13 +265,15 @@ func kindRateRows(all capacity.Figure, sums map[string]*cost, outcomes map[strin
 // system (the sweep's), and each kind's time an evaluation and more a
 // transition. ok is false when the steps cannot say (why); a kind absent
 // from eval had no evaluation in any step (absent from trans, no
-// transition).
+// transition). zero names each figure the fit held at zero because the
+// least-squares answer put it below.
 type phaseFit struct {
 	fixed, perSystem float64
 	eval, trans      map[string]float64
 	ok               bool
 	why              string
 	absent           map[string]bool
+	zero             map[string]bool
 }
 
 func (f phaseFit) whyKind(k string) string {
@@ -272,6 +286,9 @@ func (f phaseFit) whyKind(k string) string {
 // fitPhase fits wall_ms = fixed x passes [+ perSystem x passes x systems] +
 // the sum over kinds of eval x evaluations + trans x transitions, by least
 // squares over the points. A column every point holds at zero is left out.
+// No time is below zero: a figure the fit puts there is held at zero and
+// the rest fitted again without it, the most negative first, until none is
+// (non-negative least squares by dropping columns).
 func fitPhase(pts []phasePoint, kinds []string, sweep bool) phaseFit {
 	type col struct {
 		name string
@@ -281,7 +298,7 @@ func fitPhase(pts []phasePoint, kinds []string, sweep bool) phaseFit {
 	if sweep {
 		cols = append(cols, col{"per_system", func(p phasePoint) float64 { return p.Passes * p.systems }})
 	}
-	out := phaseFit{eval: map[string]float64{}, trans: map[string]float64{}, absent: map[string]bool{}}
+	out := phaseFit{eval: map[string]float64{}, trans: map[string]float64{}, absent: map[string]bool{}, zero: map[string]bool{}}
 	any := func(f func(p phasePoint) float64) bool {
 		for _, p := range pts {
 			if f(p) != 0 {
@@ -306,26 +323,48 @@ func fitPhase(pts []phasePoint, kinds []string, sweep bool) phaseFit {
 		out.why = fmt.Sprintf("%d steps report the phase, and the fit of its %d figures needs more", len(pts), len(cols))
 		return out
 	}
-	x := make([][]float64, len(pts))
 	y := make([]float64, len(pts))
 	for i, p := range pts {
-		x[i] = make([]float64, len(cols))
-		for j, c := range cols {
-			x[i][j] = c.at(p)
-		}
 		y[i] = p.WallMs
 	}
-	beta, ok := leastSquares(x, y)
-	if !ok {
-		out.why = pipelineDialNeed
-		return out
-	}
-	for j, c := range cols {
-		if beta[j] < -1e-9 {
-			out.why = "the fit gives the " + c.name + " figure below zero: the steps' noise is larger than the work, and more or longer steps are needed"
+	active := cols
+	var beta []float64
+	for {
+		x := make([][]float64, len(pts))
+		for i, p := range pts {
+			x[i] = make([]float64, len(active))
+			for j, c := range active {
+				x[i][j] = c.at(p)
+			}
+		}
+		b, ok := leastSquares(x, y)
+		if !ok {
+			out.why = pipelineDialNeed
 			return out
 		}
-		v := math.Max(0, beta[j])
+		worst := -1
+		for j := range b {
+			if b[j] < -1e-9 && (worst < 0 || b[j] < b[worst]) {
+				worst = j
+			}
+		}
+		if worst < 0 {
+			beta = b
+			break
+		}
+		if len(active) == 1 {
+			out.why = "the fit gives the " + active[worst].name + " figure below zero: the steps' noise is larger than the work, and more or longer steps are needed"
+			return out
+		}
+		out.zero[active[worst].name] = true
+		active = slices.Delete(slices.Clone(active), worst, worst+1)
+	}
+	at := map[string]float64{}
+	for j, c := range active {
+		at[c.name] = beta[j]
+	}
+	for _, c := range cols {
+		v := math.Max(0, at[c.name])
 		switch {
 		case c.name == "fixed":
 			out.fixed = v

@@ -28,27 +28,30 @@ func benchVolume(systems int) Volume {
 		Polls: []PollVolume{{Driver: "d", Task: "t", SamplesPerPoll: 1, PollsPerSecond: 0.2 * float64(systems), State: PollObserved}}}
 }
 
-// The pipeline is one worker: its evaluations and the sweep's passes take
-// its time, and 100 percent is that worker busy the whole of every second.
+// The pipeline is one worker: its evaluations take its time, and 100
+// percent is that worker busy the whole of every second. The sweep runs on
+// a loop of its own beside it (#3454): a serial queue of its own, not the
+// worker's time.
 func TestThePipelineIsOneWorkersWholeTime(t *testing.T) {
 	f := Model(benchVolume(6000), unitCosts(), planDep(), nil)
 	e := q(f, QueueEvaluation)
-	// 60 evaluations x 5 ms = 0.3 s, plus a 0.3 s pass every 5 s = 0.06.
-	if e.Basis != BasisSerial || !approx(e.Forecast, 0.36) {
-		t.Fatalf("pipeline %+v, want serial at 0.36 of its one worker", e)
+	// 60 evaluations x 5 ms = 0.3 s of the worker's second.
+	if e.Basis != BasisSerial || !approx(e.Forecast, 0.3) {
+		t.Fatalf("pipeline %+v, want serial at 0.3 of its one worker", e)
 	}
-	// The evaluations a second at 100 percent: the worker's second less the
-	// sweep's share, over 5 ms.
-	if !approx(e.MaxPerSecond, (1-0.06)/0.005) {
-		t.Errorf("max %.2f a second, want %.2f", e.MaxPerSecond, (1-0.06)/0.005)
+	// The evaluations a second at 100 percent: the worker's second over 5 ms.
+	if !approx(e.MaxPerSecond, 1/0.005) {
+		t.Errorf("max %.2f a second, want %.2f", e.MaxPerSecond, 1/0.005)
 	}
-	if e.Target != 0.6 || !e.TargetMeasured || e.ScaleAt != 0.6 || !approx(e.Headroom, 0.24) {
+	if e.Target != 0.6 || !e.TargetMeasured || e.ScaleAt != 0.6 || !approx(e.Headroom, 0.3) {
 		t.Fatalf("pipeline %+v, want its measured 60%% target for headroom and the scale point", e)
 	}
-	for _, name := range []Queue{QueueCalcTick, QueueSweep} {
-		if r := q(f, name); r.CountedIn != QueueEvaluation || r.Bottleneck || r.Action != ScaleNone || r.Basis != BasisSerial {
-			t.Errorf("%s %+v, want a serial part of the pipeline, read through it", name, r)
-		}
+	if r := q(f, QueueCalcTick); r.CountedIn != QueueEvaluation || r.Bottleneck || r.Action != ScaleNone || r.Basis != BasisSerial {
+		t.Errorf("calc tick %+v, want a serial part of the pipeline, read through it", r)
+	}
+	// A 0.3 s pass every 5 s: 0.06 of the sweep's own loop.
+	if r := q(f, QueueSweep); r.CountedIn != "" || r.Basis != BasisSerial || !approx(r.Forecast, 0.06) {
+		t.Errorf("sweep %+v, want a serial queue of its own at 0.06", r)
 	}
 }
 
@@ -116,13 +119,13 @@ func TestAnUnmeasuredTargetIsTheFallback(t *testing.T) {
 func TestEachQueueSaysWhereItCannotKeepUpAndFallsLate(t *testing.T) {
 	f := Model(benchVolume(3000), unitCosts(), planDep(), nil)
 	e := q(f, QueueEvaluation)
-	// 0.01 x 5 ms + 0.05 ms / 5 = 0.00006 of the worker a system: 1 at
-	// 16,666, 0.6 at 10,000.
-	if e.FullAtSystems != 16666 {
-		t.Errorf("cannot keep up at %d systems, want 16,666", e.FullAtSystems)
+	// 0.01 x 5 ms = 0.00005 of the worker a system: 1 at 20,000, 0.6 at
+	// 12,000.
+	if e.FullAtSystems != 20000 && e.FullAtSystems != 19999 {
+		t.Errorf("cannot keep up at %d systems, want 20,000", e.FullAtSystems)
 	}
-	if e.LateAtSystems != 9999 && e.LateAtSystems != 10000 {
-		t.Errorf("falls late at %d systems, want 10,000", e.LateAtSystems)
+	if e.LateAtSystems != 11999 && e.LateAtSystems != 12000 {
+		t.Errorf("falls late at %d systems, want 12,000", e.LateAtSystems)
 	}
 	if f.SystemsPerServer > e.LateAtSystems || f.SystemsPerServer <= 0 {
 		t.Errorf("one server holds %d, past where the pipeline falls late (%d)", f.SystemsPerServer, e.LateAtSystems)
@@ -131,13 +134,13 @@ func TestEachQueueSaysWhereItCannotKeepUpAndFallsLate(t *testing.T) {
 
 // A write warns at a queue's own scale point: its measured target.
 func TestAdmissionWarnsAtTheMeasuredTarget(t *testing.T) {
-	a := Admit(benchVolume(3000), benchVolume(8000), unitCosts(), planDep(), nil, PlanLimit{})
+	a := Admit(benchVolume(3000), benchVolume(13000), unitCosts(), planDep(), nil, PlanLimit{})
 	found := false
 	for _, w := range a.Warnings {
 		if w.Queue == QueueEvaluation {
 			found = w.After >= 0.6
 		}
-		if w.Queue == QueueCalcTick || w.Queue == QueueSweep {
+		if w.Queue == QueueCalcTick {
 			t.Errorf("a part of the pipeline warned on its own: %+v", w)
 		}
 	}
@@ -148,7 +151,7 @@ func TestAdmissionWarnsAtTheMeasuredTarget(t *testing.T) {
 
 // The plan's gap for the pipeline names its target, not a fixed 50%.
 func TestThePlansGapNamesTheTarget(t *testing.T) {
-	f := Model(benchVolume(12000), unitCosts(), planDep(), nil)
+	f := Model(benchVolume(14000), unitCosts(), planDep(), nil)
 	var why string
 	for _, g := range f.Plan.Gaps {
 		if g.Queue == QueueEvaluation {
