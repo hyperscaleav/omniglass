@@ -881,7 +881,7 @@ type Gateway interface {
 	// create says who may write an outpost, this says which locations it may name.
 	CreateOutpost(ctx context.Context, actorID string, spec OutpostSpec, create, locationRead scope.Set) (*Outpost, error)
 	UpdateOutpost(ctx context.Context, actorID, name string, patch OutpostPatch, read, action, locationRead scope.Set) (*Outpost, error)
-	DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set) error
+	DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set, use SecretUse) error
 	// EnsurePlatform is the boot seed's platform step (#1625): it creates the
 	// reserved platform system if absent and gives every outpost without one its
 	// platform component. Idempotent.
@@ -1001,6 +1001,19 @@ type Gateway interface {
 	UpdateVariable(ctx context.Context, actorID, ref string, patch VariablePatch, read, action scope.Set, canPlatform bool) (*Variable, error)
 	DeleteVariable(ctx context.Context, actorID, ref string, read, action scope.Set, canPlatform bool) error
 	ResolveVariables(ctx context.Context, componentID string, read scope.Set) ([]ResolvedVariable, error)
+
+	// Placement (#3514): which outpost collects the endpoints under an owner,
+	// set once as a cascaded value on the platform, a place or a component (no
+	// system band). One binding per owner; a nil outpost means the server.
+	// ResolvePlacement is the per-component view down the cascade, the winner
+	// and the bindings it shadows.
+	SetOutpostBinding(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool, use SecretUse) (*OutpostBinding, error)
+	DeleteOutpostBinding(ctx context.Context, actorID, kind, owner string, read, action scope.Set, canPlatform bool, use SecretUse) error
+	// ResolveLocationPlacement is a location's effective placement from the
+	// same views routing uses (#3514).
+	ResolveLocationPlacement(ctx context.Context, locationID string, read scope.Set) (*ResolvedPlacement, error)
+	ListOutpostBindings(ctx context.Context, locationRead, componentRead scope.Set, canPlatform bool) ([]OutpostBinding, error)
+	ResolvePlacement(ctx context.Context, componentID string, read scope.Set) (*ResolvedPlacement, error)
 
 	// The declared-property tier, the fold of the fields feature onto the fleet
 	// model. product_property is the product's contract (which properties it declares
@@ -1572,6 +1585,10 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
+	// placementHook, when set, is called by a placement write's secret guard
+	// after its snapshots are read and before it commits. Only tests set it.
+	placementHook func()
+
 	// pipeline is the evaluation pipeline the server's tick runs (CalcTick,
 	// EventTick), built on first use; a pipeline built for the gateway
 	// (NewPipeline) takes its place, so the wakes reach the one that evaluates.

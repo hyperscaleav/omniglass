@@ -48,11 +48,6 @@ export function outpostPlacement(value: string): { outpost?: string; pinned_to_s
   return value ? { outpost: value } : {};
 }
 
-// outpostPhrase says where an outpost select's value collects, in plain words.
-export function outpostPhrase(value: string): string {
-  return value === SERVER_PIN ? "the server" : value;
-}
-
 // outpostLabel is the outpost's human label: its label, falling back to the
 // name (the key/fleet address) when unset. Used as the blade title and the list
 // row label, mirroring how component/system/location present name vs label.

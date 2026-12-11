@@ -1,5 +1,5 @@
 import { api } from "../api/client";
-import type { ResolvedSecretBody, ResolvedTagBody, ResolvedVariableBody } from "../api/api.gen";
+import type { PlacementCandidateBody, ResolvedSecretBody, ResolvedTagBody, ResolvedVariableBody } from "../api/api.gen";
 import { query } from "@solidjs/router";
 
 // The effective-values data layer: a component's tags as the cascade resolves
@@ -66,7 +66,9 @@ export type ResolvedSecret = ResolvedSecretBody;
 // platform, location, system, and component; a variable seeds its system band
 // from the PRIMARY membership only; a secret has no system band at all, since a
 // credential's owner is never the room a device happens to serve (ADR-0052).
-export type ValueKind = "tag" | "variable" | "secret";
+// Placement (#3514) is a fourth: which outpost collects the component's endpoints.
+// Like a secret it has no system band; its value is the outpost, or the server.
+export type ValueKind = "tag" | "variable" | "secret" | "placement";
 
 export interface ResolvedValue {
   kind: ValueKind;
@@ -109,6 +111,7 @@ export function mergeResolved(
   tags: ResolvedTag[],
   variables: ResolvedVariable[],
   secrets: ResolvedSecret[],
+  placement: PlacementCandidateBody[] = [],
 ): ResolvedValue[] {
   const out: ResolvedValue[] = [
     ...tags.map((t) => ({
@@ -122,6 +125,10 @@ export function mergeResolved(
     ...secrets.map((s) => ({
       kind: "secret" as const, name: s.name, value: "",
       owner_kind: s.owner_kind, owner_name: s.owner_name, winner: Boolean(s.winner),
+    })),
+    ...placement.map((c) => ({
+      kind: "placement" as const, name: "outpost", value: c.outpost ?? "the server",
+      owner_kind: c.owner_kind, owner_name: c.owner_name, winner: c.winner,
     })),
   ];
   return out.sort((a, b) => a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind));

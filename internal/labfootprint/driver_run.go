@@ -153,7 +153,8 @@ func sweepWindow(window time.Duration, polls []time.Duration) time.Duration {
 // driver's polls and the components' probes: the worklist it sends.
 func heldTasksQuery(outpost string) string {
 	return "select count(*) from task t join endpoint i on i.id = t.endpoint_id " +
-		"join outpost n on n.user_id = i.outpost_id " +
+		"join endpoint_placement pl on pl.endpoint_id = i.id " +
+		"join outpost n on n.user_id = pl.outpost_id " +
 		"where t.enabled and n.name = " + sqlLiteral(outpost)
 }
 
@@ -172,7 +173,8 @@ func installedWorklistQuery(outpost string) string {
 // driverTasksQuery counts the enabled driver polls an outpost runs.
 func driverTasksQuery(outpost string) string {
 	return "select count(*) from task t join endpoint i on i.id = t.endpoint_id " +
-		"join outpost n on n.user_id = i.outpost_id " +
+		"join endpoint_placement pl on pl.endpoint_id = i.id " +
+		"join outpost n on n.user_id = pl.outpost_id " +
 		"where t.enabled and t.mode = 'poll' and coalesce(t.spec->>'driver','') <> '' " +
 		"and n.name = " + sqlLiteral(outpost)
 }

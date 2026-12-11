@@ -106,8 +106,9 @@ type Config struct {
 	SaturateSeconds int
 	// pace is the stream's seconds a wall second (0 or 1: the real cadence),
 	// ingestWorkers the landing slots each replica lands on at once (0 or 1:
-	// one), and probe whether the run reads its queues every second: the
-	// saturation mode's knobs.
+	// one; the capacity mode and the saturation mode land on the server's
+	// count, #3560), and probe whether the run reads its queues every second:
+	// the saturation mode's knobs.
 	pace          float64
 	ingestWorkers int
 	probe         bool

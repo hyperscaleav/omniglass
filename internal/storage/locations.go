@@ -227,6 +227,8 @@ type LocationPatch struct {
 // DO gain a guarded clear-to-root under :move) is deliberate rather than closed.
 type LocationMove struct {
 	ParentName *string
+	// Secrets is as ComponentMove.Secrets (#3514).
+	Secrets SecretUse
 }
 
 // LocationType is a catalog row classifying a location: a stable id, the
@@ -1333,6 +1335,9 @@ func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move Lo
 		return nil, fmt.Errorf("storage: begin move location: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockPlacementWrite(ctx, tx); err != nil {
+		return nil, err
+	}
 
 	before, err := p.resolveForAction(ctx, tx, name, read, action)
 	if err != nil {
@@ -1391,6 +1396,12 @@ func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move Lo
 		}
 		namePatch, ordinalPatch = &newName, &newOrdinal
 	}
+	// A move changes which placement bindings reach the places below
+	// (#3514), so the collectors their endpoints leave and land on both hear.
+	reachBefore, err := placementReach(ctx, tx, "location", &before.ID)
+	if err != nil {
+		return nil, err
+	}
 	after, err := scanLocation(tx.QueryRow(ctx, `
 		update location set
 			parent_id = $2,
@@ -1420,6 +1431,19 @@ func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move Lo
 				return nil, err
 			}
 		}
+	}
+	reachAfter, err := placementReach(ctx, tx, "location", &after.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, move.Secrets); err != nil {
+		return nil, err
+	}
+	if err := claimMovedSimAddresses(ctx, tx, reachBefore, reachAfter); err != nil {
+		return nil, err
+	}
+	if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {
+		return nil, err
 	}
 	// A reparent changes the location chain every component below resolves its
 	// secrets along, so each outpost collecting one of them hears.

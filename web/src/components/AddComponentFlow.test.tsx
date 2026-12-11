@@ -71,7 +71,7 @@ let fake!: Server;
 // What the API answers the flow: the catalogs its pickers read, the system's slots,
 // the simulator's plan, and the writes it makes. `calls` lists the writes, each as
 // its method, path and body, in the order the flow made them.
-function stub(opts: { pollFails?: { status: number; detail: string }; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string } = {}) {
+function stub(opts: { pollFails?: { status: number; detail: string }; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string; bindings?: unknown[] } = {}) {
   const log: string[] = [];
   let endpoints: unknown[] = [];
   let created = false;
@@ -94,6 +94,17 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
     "/locations": { locations: [room] },
     "/location-types": { location_types: [] },
     "/outposts": { outposts: [{ name: "edge-hq", enrolled: true }] },
+    // The platform names edge-hq, so what a device takes with no pin is the outpost (#3514).
+    "/outpost-bindings": { bindings: (opts.bindings ?? [{ id: uuidFor("b-platform"), owner_kind: "platform", outpost: "edge-hq" }]).filter((b) => (b as { owner_kind: string }).owner_kind === "platform") },
+    // The server says what the chosen location gives: its own binding, else the platform's, else the server.
+    "/locations/{name}/effective-placement": () => {
+      const bs = (opts.bindings ?? [{ id: uuidFor("b-platform"), owner_kind: "platform", outpost: "edge-hq" }]) as { owner_kind: string; outpost?: string }[];
+      const loc = bs.find((b) => b.owner_kind === "location");
+      const plat = bs.find((b) => b.owner_kind === "platform");
+      if (loc) return { placement: { outpost: loc.outpost, source: "location", source_id: room.id, source_name: room.name, source_label: room.label }, candidates: [] };
+      if (plat) return { placement: { outpost: plat.outpost, source: "platform" }, candidates: [] };
+      return { placement: { source: "default" }, candidates: [] };
+    },
     "/secrets": { secrets },
     "/metric-types": { metric_types: [] },
     "POST /components:renderLabel": renderLabel,
@@ -232,7 +243,7 @@ describe("AddComponentFlow", () => {
     expect(calls[0]).toMatch(/^POST \/components .*"product":"boreal-edge-55".*/);
     expect(JSON.parse(calls[0].slice("POST /components ".length))).toMatchObject({ product: "boreal-edge-55", expected_name: "display-3", system: systems[0].id, location: room.id });
     expect(calls[1]).toBe(`PUT /systems/${systems[0].id}/slots/display/assignments/${C_NEW} `);
-    expect(JSON.parse(calls[2].slice("POST /endpoints ".length))).toEqual({ driver: "boreal-edge-snmp", inputs: { host: "127.60.0.9", port: "161", community: "sim-community" }, component: C_NEW, outpost: "edge-hq" });
+    expect(JSON.parse(calls[2].slice("POST /endpoints ".length))).toEqual({ driver: "boreal-edge-snmp", inputs: { host: "127.60.0.9", port: "161", community: "sim-community" }, component: C_NEW });
     // A new simulated device: the test waits for the simulator to serve it,
     // then runs on its own and shows what it read.
     expect((await screen.findByTestId("sim-wait")).textContent).toMatch(/127\.60\.0\.9/);
@@ -243,6 +254,79 @@ describe("AddComponentFlow", () => {
     // #3093: it lands on Telemetry, where the values the test read are listed.
     expect(screen.getByTestId("landed").dataset.search).toBe("?tab=telemetry");
     expect(calls.some((c) => c.startsWith("DELETE"))).toBe(false);
+  });
+
+  // #3514: the endpoint takes what its location gives unless the operator pins it.
+  async function toEndpoint(opts: { lab?: boolean; system?: boolean } = {}) {
+    await pickInPicker(screen.getByLabelText("Product"), "Boreal Edge 55");
+    await next();
+    await waitFor(() => expect(current()).toBe("Where"));
+    if (opts.system) {
+      await pickTree(screen.getByLabelText("System"), "Lobby AV");
+      await waitFor(() => expect(screen.getByText(/Taken from Lobby AV/)).toBeTruthy());
+    }
+    await next();
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+  }
+  const lobbyBinding = { id: uuidFor("b-lobby"), owner_kind: "location", owner_id: room.id, owner_name: "lobby", outpost: "edge-hq" };
+
+  it("defaults to no pin and names what the chosen location gives (#3514)", async () => {
+    stub({ bindings: [lobbyBinding] });
+    await mount();
+    await toEndpoint({ system: true });
+    const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
+    await waitFor(() => expect(select.options[0].textContent).toBe("Use what it inherits: edge-hq"));
+    expect(select.value).toBe("");
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Use what it inherits: edge-hq", "The server (pinned)", "edge-hq"]);
+    // It is ready to go on with no pin chosen.
+    fireEvent.input(await screen.findByLabelText(/host/), { target: { value: "10.0.0.5" } });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("with nothing bound, the default is the server and no pin is sent (#3514)", async () => {
+    const calls = stub({ bindings: [] });
+    await mount();
+    await toEndpoint();
+    const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
+    await waitFor(() => expect(select.options[0].textContent).toBe("Use what it inherits: the server"));
+    fireEvent.input(await screen.findByLabelText(/host/), { target: { value: "10.0.0.5" } });
+    await next();
+    await pickInPicker(screen.getByLabelText("community"), "Sim community");
+    await next("Create and test");
+    await waitFor(() => expect(current()).toBe("Test"));
+    const body = JSON.parse(calls.find((c) => c.startsWith("POST /endpoints"))!.slice("POST /endpoints ".length));
+    expect(body.outpost).toBeUndefined();
+    expect(body.pinned_to_server).toBeUndefined();
+  });
+
+  it("still pins to a chosen outpost (#3514)", async () => {
+    const calls = stub({ bindings: [] });
+    await mount();
+    await toEndpoint();
+    fireEvent.input(await screen.findByLabelText(/host/), { target: { value: "10.0.0.5" } });
+    fireEvent.change(screen.getByLabelText("Collected by"), { target: { value: "edge-hq" } });
+    await next();
+    await pickInPicker(screen.getByLabelText("community"), "Sim community");
+    await next("Create and test");
+    await waitFor(() => expect(current()).toBe("Test"));
+    const body = JSON.parse(calls.find((c) => c.startsWith("POST /endpoints"))!.slice("POST /endpoints ".length));
+    expect(body.outpost).toBe("edge-hq");
+  });
+
+  it("in a lab with no binding the server is the default, so no simulated device is offered (#3514)", async () => {
+    stub({ presentation: "lab", bindings: [] });
+    await mount();
+    await toEndpoint();
+    await screen.findByLabelText(/host/);
+    expect(screen.queryByTestId("simulated-device")).toBeNull();
+    expect(screen.getByText(/cannot reach this lab's simulated devices/)).toBeTruthy();
+  });
+
+  it("in a lab where the location gives the simulator's outpost, the simulated device is offered and needs no pin (#3514)", async () => {
+    stub({ presentation: "lab", bindings: [lobbyBinding] });
+    await mount();
+    await toEndpoint({ system: true });
+    expect(await screen.findByTestId("simulated-device")).toBeTruthy();
   });
 
   it("preselects the product's own driver and lists its kin before the rest", async () => {

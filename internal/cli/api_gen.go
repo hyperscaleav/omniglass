@@ -2609,6 +2609,30 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			parent := &cobra.Command{
+				Use:   "effective-placement",
+				Short: "Commands for the effective-placement resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "Effective placement for a component",
+						Long:    "Resolves which outpost collects the unpinned endpoints of a component down the cascade (platform, then the location tree, then the component tree; deepest wins, and there is no system band): the winner, and every binding it shadows, so the surface can teach the override. With none, the server collects, by default. An endpoint's own pin beats this and shows on the endpoint. An owner the caller may not read is left unnamed; its placement still applies. Gated by component:read; the component must be in the caller's component read scope.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component effective-placement list <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/effective-placement", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
 				Use:   "effective-secret",
 				Short: "Commands for the effective-secret resource",
 			}
@@ -3298,6 +3322,58 @@ func generatedCommands() []*cobra.Command {
 				return cmd
 			}()
 			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "outpost-binding",
+				Short: "Commands for the outpost-binding resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "delete <name>",
+						Short:   "Remove a component's outpost",
+						Long:    "Removes the component's placement binding, so its endpoints use what resolves above. A component with no binding is a 404. Gated by component:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component outpost-binding delete <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/outpost-binding", pathSegment(args[0]))
+							return runAPICommand(cmd, "DELETE", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fOutpost string
+					var fServerCollects bool
+					cmd := &cobra.Command{
+						Use:     "set <name>",
+						Short:   "Set a component's outpost",
+						Long:    "Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component outpost-binding set <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/outpost-binding", pathSegment(args[0]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("outpost") {
+								body["outpost"] = fOutpost
+							}
+							if cmd.Flags().Changed("server-collects") {
+								body["server_collects"] = fServerCollects
+							}
+							return runAPICommand(cmd, "PUT", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both")
+					cmd.Flags().BoolVar(&fServerCollects, "server-collects", false, "true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
@@ -4326,7 +4402,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fInputs, "inputs", "", "The inputs the driver's spec declares (host, port, credentials as secret reference names); required ones must be supplied, defaults fill the rest")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in lists (Control processor). Settable here because the name is derived from the transport, so it says how the device is reached and never what the connection is for")
 				cmd.Flags().BoolVar(&fOutOfBand, "out-of-band", false, "Mark the endpoint a management path (a BMC, a management port) that answers through a reboot of its device, so a reboot's hold leaves its gate open")
-				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Outpost placement, by name or id. Omit it to leave the endpoint to the server, which collects any endpoint no outpost holds")
+				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there")
 				cmd.Flags().StringVar(&fParams, "params", "", "Address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss); an attach derives them from the inputs instead")
 				cmd.Flags().BoolVar(&fPinnedToServer, "pinned-to-server", false, "Pin the endpoint to the server: it is collected there on purpose, whatever is placed later. Not with outpost, and not on a webhook")
 				cmd.Flags().StringVar(&fTransport, "transport", "", "A transport name from the built-in transports (GET /transports); the endpoint is named by it, unique within the component. Exactly one of transport (a bare probe endpoint) or driver (an attach) is set")
@@ -4475,7 +4551,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <endpoint>",
 					Short:   "Update an endpoint",
-					Long:    "Patches an endpoint's outpost placement, params, label, out-of-band mark, or (driver-attached) its connection inputs in place: the host, port and attached secret references (a secret taking secret:bind, as on create), validated against the driver's declared inputs, the endpoint's tasks re-derived in the same transaction. A value the driver refuses is a 400 naming the field. An edit that moves a driver attach onto a simulated address another component's attach on the same outpost holds is a 409, as on create. An empty label clears it and the surface falls back to the derived name. Gated by endpoint:update; read and update scopes (through the component) drive the 404 versus 403 split.\n\nArguments:\n  <endpoint>  The endpoint, as <component>/<endpoint name> (the component by name, dotted address or uuid) or by its uuid. The slash is percent-encoded in a URL, as the CLI does; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+					Long:    "Patches an endpoint's outpost placement, params, label, out-of-band mark, or (driver-attached) its connection inputs in place: the host, port and attached secret references (a secret taking secret:bind, as on create), validated against the driver's declared inputs, the endpoint's tasks re-derived in the same transaction. A value the driver refuses is a 400 naming the field. An edit that moves a driver attach onto a simulated address another component's attach on the same outpost holds is a 409, as on create. An empty label clears it and the surface falls back to the derived name. An empty outpost clears the endpoint's outpost pin, and pinned_to_server false clears the server pin, so the endpoint follows its bindings again. Any edit that changes the collector an endpoint resolves to takes secret:bind over its attached secrets. Gated by endpoint:update; read and update scopes (through the component) drive the 404 versus 403 split.\n\nArguments:\n  <endpoint>  The endpoint, as <component>/<endpoint name> (the component by name, dotted address or uuid) or by its uuid. The slash is percent-encoded in a URL, as the CLI does; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 					Example: "  omniglass endpoint update 'boi.17c.415a.$comp.display-1/https'",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4508,9 +4584,9 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fInputs, "inputs", "", "A driver-attached endpoint's inputs, edited in place (#1061): the host, the port, an attached secret's reference name, any input the driver declares. Merged over the stored inputs and validated against the driver; a value it refuses is a 400 naming the input. Changing where a credential is sent needs the caller to hold secret:bind on it, a 403 naming secret:bind without it")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new label; an empty string clears it, and the surface falls back to the derived name. Omit to leave it alone")
 				cmd.Flags().BoolVar(&fOutOfBand, "out-of-band", false, "Mark the endpoint a management path that answers through a reboot of its device (true), or an ordinary one (false). Omit to leave it alone")
-				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Reassign the outpost placement, by name or id")
+				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true")
 				cmd.Flags().StringVar(&fParams, "params", "", "Replace the address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss). On a driver-attached endpoint only the timeout is set here: its address derives from its host and port inputs")
-				cmd.Flags().BoolVar(&fPinnedToServer, "pinned-to-server", false, "true pins the endpoint to the server; false takes the pin off, leaving the endpoint with no outpost. Not true together with outpost")
+				cmd.Flags().BoolVar(&fPinnedToServer, "pinned-to-server", false, "true pins the endpoint to the server; false takes the server pin off, so the endpoint follows its bindings again. Not true together with outpost")
 				cmd.Flags().StringVar(&fTransport, "transport", "", "The transport: a driver-attached endpoint takes only one its driver speaks")
 				return cmd
 			}()
@@ -5609,6 +5685,30 @@ func generatedCommands() []*cobra.Command {
 			return cmd
 		}())
 		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "effective-placement",
+				Short: "Commands for the effective-placement resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "Effective placement for a location",
+						Long:    "Resolves which outpost collects the unpinned endpoints of the components placed at a location, down the same cascade routing uses: the nearest location binding at or above it, else the platform binding, else the server by default. The winner, and every binding it shadows. A component binding on a component there is the component's own and shows on its read; an endpoint's own pin beats all of it. An owner the caller may not read is left unnamed; its placement still applies. Gated by location:read; the location must be in the caller's location read scope.\n\nArguments:\n  <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass location effective-placement list <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/locations/%s/effective-placement", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "get <name>",
@@ -5743,6 +5843,58 @@ func generatedCommands() []*cobra.Command {
 				return cmd
 			}()
 			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "outpost-binding",
+				Short: "Commands for the outpost-binding resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "delete <name>",
+						Short:   "Remove a location's outpost",
+						Long:    "Removes the location's placement binding, so the endpoints below it use what resolves above. A location with no binding is a 404. Gated by location:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.\n\nArguments:\n  <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass location outpost-binding delete <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/locations/%s/outpost-binding", pathSegment(args[0]))
+							return runAPICommand(cmd, "DELETE", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fOutpost string
+					var fServerCollects bool
+					cmd := &cobra.Command{
+						Use:     "set <name>",
+						Short:   "Set a location's outpost",
+						Long:    "Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass location outpost-binding set <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/locations/%s/outpost-binding", pathSegment(args[0]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("outpost") {
+								body["outpost"] = fOutpost
+							}
+							if cmd.Flags().Changed("server-collects") {
+								body["server_collects"] = fServerCollects
+							}
+							return runAPICommand(cmd, "PUT", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both")
+					cmd.Flags().BoolVar(&fServerCollects, "server-collects", false, "true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
@@ -7450,6 +7602,30 @@ func generatedCommands() []*cobra.Command {
 	}())
 	roots = append(roots, func() *cobra.Command {
 		parent := &cobra.Command{
+			Use:   "outpost-binding",
+			Short: "Commands for the outpost-binding resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "list",
+					Short:   "List placement bindings",
+					Long:    "Lists the placement bindings the caller may read: a location's inside the caller's location read scope, a component's inside its component read scope, and the platform's with platform:read. Each says which outpost collects the unpinned endpoints under its owner (none: the server). Gated by location:read or component:read.",
+					Example: "  omniglass outpost-binding list",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/outpost-bindings")
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
 			Use:   "platform",
 			Short: "Commands for the platform resource",
 		}
@@ -7529,6 +7705,58 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().IntVar(&fStandards, "standards", 0, "Standards bound to each system; left out, the fleet's")
 					cmd.Flags().StringVar(&fSystemsByStandard, "systems-by-standard", "", "Systems to size for, by standard: each standard's estimate per system (its evaluations, samples and event lines a second, from the products in its slots and the rules it binds) times its count, priced at the measured unit costs as any fleet is. A standard needs an estimate: one in the database, the lab's shipped ones, or one in standard_loads")
 					cmd.Flags().StringVar(&fSystemsByType, "systems-by-type", "", "Systems to size for, by system type name")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "outpost-binding",
+				Short: "Commands for the outpost-binding resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "delete",
+						Short:   "Remove the platform's outpost",
+						Long:    "Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. Hard delete: the row is removed.",
+						Example: "  omniglass platform outpost-binding delete",
+						Args:    pathArgs(0),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/platform/outpost-binding")
+							return runAPICommand(cmd, "DELETE", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fOutpost string
+					var fServerCollects bool
+					cmd := &cobra.Command{
+						Use:     "set",
+						Short:   "Set the platform's outpost",
+						Long:    "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.",
+						Example: "  omniglass platform outpost-binding set",
+						Args:    pathArgs(0),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/platform/outpost-binding")
+							body := map[string]any{}
+							if cmd.Flags().Changed("outpost") {
+								body["outpost"] = fOutpost
+							}
+							if cmd.Flags().Changed("server-collects") {
+								body["server_collects"] = fServerCollects
+							}
+							return runAPICommand(cmd, "PUT", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both")
+					cmd.Flags().BoolVar(&fServerCollects, "server-collects", false, "true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both")
 					return cmd
 				}()
 				return cmd

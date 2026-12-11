@@ -12,6 +12,7 @@ import { ENDPOINT_FIELDS } from "../lib/endpoint_detail";
 import { uuidFor } from "../lib/testids";
 import { serve } from "../testing/server";
 import { ago, freezeClock } from "../testing/clock";
+import { tipOf } from "../testing/tip";
 
 // EndpointDetail (#2436): the drawer never shows less than the page, because
 // the page's expanded row and the drawer render this one body.
@@ -69,6 +70,8 @@ function api(over: Record<string, unknown> = {}) {
     "/components/{name}/reachability": reach,
     "/components/{name}/metrics": { metrics },
     "/components/{name}/properties": { properties: [] },
+    "/components/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
+    "/outposts": { outposts: [] },
     ...over,
   });
 }
@@ -102,6 +105,46 @@ async function mountRow() {
 const fields = (root: ParentNode) => [...root.querySelectorAll("[data-field]")].map((n) => (n as HTMLElement).dataset.field!);
 
 afterEach(cleanup);
+
+// #3514: an endpoint with no pin is collected by what its component and
+// locations bind, and the row says where that was set.
+describe("EndpointDetail collector", () => {
+  const collectedBy = () => within(document.querySelector('[data-field="identity"]') as HTMLElement).getByText("Collected by").parentElement!.textContent;
+  const inheriting = { ...ep, outpost: undefined, collected_by: "outpost", placement: { outpost: "outpost-a", source: "location", source_name: "campus-a", source_label: "Campus A" } };
+
+  it("names the inherited collector and where it was set", async () => {
+    const server = api({ "/endpoints": { endpoints: [inheriting] } });
+    render(() => <EndpointDetail id={eid} host="blade" />);
+    await server.settle();
+    expect(collectedBy()).toContain("outpost-a");
+    expect(collectedBy()).not.toContain("set at");
+    expect(await tipOf(screen.getByText("outpost-a"))).toBe("Set at Campus A");
+  });
+
+  it("names where it was set by the owner's display name, not its address", async () => {
+    const at = { ...inheriting, placement: { outpost: "outpost-a", source: "location", source_id: uuidFor("ed-hq"), source_name: "hq", source_label: "Headquarters" } };
+    const server = api({ "/endpoints": { endpoints: [at] } });
+    render(() => <EndpointDetail id={eid} host="blade" />);
+    await server.settle();
+    expect(await tipOf(screen.getByText("outpost-a"))).toBe("Set at Headquarters");
+  });
+
+  it("says the server is the default when nothing is bound", async () => {
+    const server = api({ "/endpoints": { endpoints: [{ ...inheriting, collected_by: "server", placement: { source: "default" } }] } });
+    render(() => <EndpointDetail id={eid} host="blade" />);
+    await server.settle();
+    expect(collectedBy()).toContain("the server");
+    expect(await tipOf(screen.getByText("the server"))).toBe("The default");
+  });
+
+  it("says a pin is the endpoint's own", async () => {
+    const server = api({ "/endpoints": { endpoints: [{ ...ep, placement: { outpost: "edge-hq", source: "pin" } }] } });
+    render(() => <EndpointDetail id={eid} host="blade" />);
+    await server.settle();
+    expect(collectedBy()).toContain("edge-hq");
+    expect(await tipOf(screen.getByText("edge-hq"))).toBe("Pinned on this endpoint");
+  });
+});
 
 describe("EndpointDetail", () => {
   it("renders every field id in the drawer and in the expanded row, the same ones", async () => {

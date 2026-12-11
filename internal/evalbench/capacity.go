@@ -382,6 +382,18 @@ func fleetDBFor(systems int, fleet fleetOf) string {
 	return name + "_" + strings.ReplaceAll(fleet.Standard, "-", "_")
 }
 
+// capacityLandingSlots is how many batches a capacity step lands at once on
+// each replica (#3560): the count the run names, else the server's
+// (capacity.DefaultDeployment().IngestSlots), so a step that falls behind on
+// ingest fell behind where the server would, not on a slot the server does
+// not have.
+func capacityLandingSlots(cfg Config) int {
+	if cfg.ingestWorkers > 0 {
+		return cfg.ingestWorkers
+	}
+	return capacity.DefaultDeployment().IngestSlots
+}
+
 // capStep is one step of a capacity run: the fleet size and the profile it
 // runs at, and the dial's value when the run steps a dial.
 type capStep struct {
@@ -443,6 +455,8 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 	}
 	rep.Settings.CapacitySteps = cfg.CapacitySteps
 	rep.Settings.CapacityDial, rep.Settings.CapacityDialSteps = cfg.CapacityDial, cfg.CapacityDialSteps
+	cfg.ingestWorkers = capacityLandingSlots(cfg)
+	rep.Settings.LandingSlots = cfg.ingestWorkers
 	results := make([]*CapacityResult, len(names))
 	active := make([]bool, len(names))
 	for i, n := range names {

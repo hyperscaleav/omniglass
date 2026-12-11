@@ -537,7 +537,7 @@ func (UnimplementedGateway) CreateOutpost(context.Context, string, OutpostSpec, 
 func (UnimplementedGateway) UpdateOutpost(context.Context, string, string, OutpostPatch, scope.Set, scope.Set, scope.Set) (*Outpost, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) DeleteOutpost(context.Context, string, string, scope.Set, scope.Set) error {
+func (UnimplementedGateway) DeleteOutpost(context.Context, string, string, scope.Set, scope.Set, SecretUse) error {
 	return nil
 }
 func (UnimplementedGateway) EnsurePlatform(context.Context) error {
@@ -767,6 +767,18 @@ func (UnimplementedGateway) DeleteVariable(context.Context, string, string, scop
 	return nil
 }
 func (UnimplementedGateway) ResolveVariables(context.Context, string, scope.Set) ([]ResolvedVariable, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) SetOutpostBinding(context.Context, string, string, string, *string, scope.Set, scope.Set, bool, SecretUse) (*OutpostBinding, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) DeleteOutpostBinding(context.Context, string, string, string, scope.Set, scope.Set, bool, SecretUse) error {
+	return nil
+}
+func (UnimplementedGateway) ListOutpostBindings(context.Context, scope.Set, scope.Set, bool) ([]OutpostBinding, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ResolvePlacement(context.Context, string, scope.Set) (*ResolvedPlacement, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) ListProductProperties(context.Context, string) ([]ProductProperty, error) {
@@ -1705,4 +1717,8 @@ func (UnimplementedGateway) SnoozeSystemAlarm(context.Context, string, string, s
 
 func (UnimplementedGateway) UnsnoozeSystemAlarm(context.Context, string, string, string) (*Alarm, error) {
 	return nil, ErrAlarmNotFound
+}
+
+func (UnimplementedGateway) ResolveLocationPlacement(context.Context, string, scope.Set) (*ResolvedPlacement, error) {
+	return nil, nil
 }

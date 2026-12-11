@@ -64,12 +64,71 @@ func TestSeedDevSeedsTheCorporateWorldWithTheTrainingScene(t *testing.T) {
 			t.Errorf("seed-dev's site outpost %s: %v", o, err)
 		}
 	}
+	// Each site's top location names its outpost (#3514), so the console shows
+	// the binding set and every device under the site takes it.
+	bindings, err := gw.ListOutpostBindings(ctx, all, all, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := map[string]string{}
+	for _, b := range bindings {
+		if b.OwnerKind == "location" && b.Outpost != nil {
+			bound[b.OwnerName] = *b.Outpost
+		}
+	}
+	for site, outpost := range map[string]string{"hq": "edge-hq", "regional-01": "edge-regional-01", "branch-01": "edge-branch-01"} {
+		if bound[site] != outpost {
+			t.Errorf("the site location %s is bound to %q, want %q (bindings %v)", site, bound[site], outpost, bound)
+		}
+	}
+	// No seeded endpoint is pinned: the site binding alone places it, so
+	// re-binding a place below the site moves its endpoints (#3514).
+	eps, err := gw.ListEndpoints(ctx, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var probe *storage.Endpoint
+	for i := range eps {
+		e := eps[i]
+		if e.Component == nil || e.Placement == nil {
+			continue
+		}
+		if e.OutpostID != nil || e.PinnedToServer {
+			t.Errorf("endpoint %s/%s is pinned (outpost %v, server %v), want the site binding to place it", *e.Component, e.Name, e.Outpost, e.PinnedToServer)
+		}
+		if *e.Component == "hq-divisible-conference-1-main-display-1" {
+			probe = &eps[i]
+		}
+	}
+	if probe == nil {
+		t.Fatal("the lab holds no endpoint on hq-divisible-conference-1-main-display-1")
+	}
+	if p := probe.Placement; p.Outpost == nil || *p.Outpost != "edge-hq" || p.SourceKind != "location" {
+		t.Errorf("the display's endpoint is placed %+v, want edge-hq from a location binding", p)
+	}
+	regional := "edge-regional-01"
+	if _, err := gw.SetOutpostBinding(ctx, "", "location", "hq-tower", &regional, all, all, false, storage.SecretUse{Read: all, Bind: all, CanAdmin: true}); err != nil {
+		t.Fatal(err)
+	}
+	moved, err := gw.GetEndpoint(ctx, probe.ID, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := moved.Placement; p == nil || p.Outpost == nil || *p.Outpost != regional || p.SourceKind != "location" || p.SourceName != "hq-tower" {
+		t.Errorf("after binding hq-tower the endpoint is placed %+v, want %s from location hq-tower", p, regional)
+	}
+	if err := gw.DeleteOutpostBinding(ctx, "", "location", "hq-tower", all, all, false, storage.SecretUse{Read: all, Bind: all, CanAdmin: true}); err != nil {
+		t.Fatal(err)
+	}
 	for _, u := range []string{"operator", "viewer-hq", "tech-regional"} {
 		if _, err := gw.ResolveUsername(ctx, u); err != nil {
 			t.Errorf("the training scene's %s: %v", u, err)
 		}
 	}
 	run()
+	if again, err := gw.ListOutpostBindings(ctx, all, all, true); err != nil || len(again) != len(bindings) {
+		t.Fatalf("a second seed-dev changed the bindings: %d then %d (%v)", len(bindings), len(again), err)
+	}
 	if s2, c2, e2 := count(); s2 != s1 || c2 != c1 || e2 != e1 {
 		t.Fatalf("a second seed-dev changed the fleet: %d/%d/%d then %d/%d/%d", s1, c1, e1, s2, c2, e2)
 	}

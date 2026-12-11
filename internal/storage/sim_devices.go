@@ -71,10 +71,11 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read scope.Set)
 		select c.id, c.name, pr.name, coalesce(i.params->>'target', ''),
 			si.unplugged, si.latency_ms, si.jitter_ms, si.loss_pct::float8, si.rate_kbit, si.faults, si.updated_at
 		from endpoint i
+		`+placementForSQL("i", "pl", candidateEndpointsSQL("$1"))+`
 		join component c on c.id = i.component
 		join product pr on pr.id = c.product_id
 		left join sim_impairment si on si.component_id = c.id
-		where i.outpost_id = (select user_id from outpost where name = $1)
+		where pl.outpost_id = (select user_id from outpost where name = $1)
 		order by c.id, i.name`, name)
 	if err != nil {
 		return nil, fmt.Errorf("storage: outpost sim devices %q: %w", name, err)

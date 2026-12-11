@@ -54,8 +54,8 @@ gated by `outpost:read`): the outpost's own recent operational log lines, newest
 
 ### Getting a first reachability from the command line
 
-An endpoint with no outpost is collected by **the server**, so on a new install an endpoint reads a
-reachability with no outpost at all ([server collection](/concepts/collection/outposts/#server-collection)).
+An endpoint with no outpost pin, and no outpost bound above it, is collected by **the server**, so on a
+new install an endpoint reads a reachability with no outpost at all ([server collection](/concepts/collection/outposts/#server-collection)).
 Its read says `"collected_by": "server"`, and the console says "The server" where an outpost would be named.
 Use an outpost when the device sits where the server cannot reach, such as a remote site. The
 console path above and this CLI path do the same things, in this order:
@@ -76,14 +76,92 @@ omniglass endpoint update <endpoint> --outpost edge-1
 omniglass component reachability list <component>
 ```
 
-Until step 3, the server probes the endpoint. To pin it there on purpose, run
+Until step 3, the server probes the endpoint, unless an outpost is already bound to its component, its
+location or the platform: then that outpost does (see [Setting an outpost once](#setting-an-outpost-once-for-a-location)).
+Step 3 pins this one endpoint, and a pin beats every binding. To set the outpost for a whole location
+instead, bind it there. To pin the endpoint to the server on purpose, run
 `omniglass endpoint update <endpoint> --pinned-to-server`; `--pinned-to-server=false` clears the pin. If you turn
-`collection.server_enabled` off, an endpoint with no outpost reads `"reachability": null` and
+`collection.server_enabled` off, an endpoint the server would collect (no pin, nothing bound above it) reads `"reachability": null` and
 `"pending": "no-outpost"`: nothing is assigned to probe it. Before the first probe lands, an endpoint
 reads `"pending": "awaiting-probe"`, and the field is gone once a reachability exists. The console's Endpoints panel says
 the same beneath the row, with a link to the Outposts page (or, once an outpost is assigned, to that outpost's
 blade). If it stays at `awaiting-probe`, the outpost is not running or not enrolled: check its liveness
 pill on **Outposts**.
+
+### Setting an outpost once for a location
+
+Instead of setting an outpost on each endpoint, set it once on a location, and every endpoint on the
+components under that location is collected there. You can also set it on one component (and the
+components below it), or on the whole platform. The nearest one wins, and an outpost set on an
+endpoint itself beats them all ([how the order works](/concepts/collection/outposts/#where-an-endpoint-is-collected)).
+
+In the console, open a location. **Collected by**, at the top of its **Overview**, is one line that
+names who collects what is under the location: an outpost, or "The server" when nothing is set. Hover
+it, or focus it with the keyboard, to see where that was set, for example "Set at Campus A", "Set at
+this location" or "The default". The location is named by its name, not its address. To change it, open the location's **Configure** tab and
+choose **Edit**. With `location:update`:
+
+1. In **Collected by**, pick an outpost, or **The server**, in the list.
+2. Choose **Set outpost**. Every endpoint below the location that has no pin of its own moves to it.
+3. To take the binding away, choose **Remove**. The location goes back to what it inherits from the
+   location above it, or from the platform.
+
+A component works the same way. Its **Overview** says who collects each endpoint in the
+**Collection** section, as "via outpost-a" on the endpoint's row, and hovering it says where that was
+set. Its **Configure** tab
+has the same **Collected by** list, with `component:update` to set or remove an outpost on that one
+component, and it lists the outpost among the effective values, with the binding that won and the ones
+it beat, the same way it lists tags and variables. An endpoint's own read says the same thing in its
+**Collected by** field, as the outpost's name or "the server", with where it was set as a tooltip
+("Pinned on this endpoint" for a pin).
+
+Moving endpoints that hold a secret to a different collector needs `secret:bind` as well. If you do
+not have it, the console shows the refusal, which names the secret, right where you made the change,
+and nothing moves.
+
+The same setting from the command line:
+
+```sh
+# Collect everything under a location on edge-1
+omniglass location outpost-binding set <location> --outpost edge-1
+
+# Collect one component, and the components below it, on edge-2
+omniglass component outpost-binding set <component> --outpost edge-2
+
+# The platform-wide default (needs platform:update)
+omniglass platform outpost-binding set --outpost edge-1
+
+# Take a binding away; the endpoints go back to what is above it
+omniglass location outpost-binding delete <location>
+
+# See every binding you can read
+omniglass outpost-binding list
+
+# Ask where a component's endpoints are collected, and why
+omniglass component effective-placement list <component>
+```
+
+To make the server collect under a location that an outpost covers, set the binding with
+`--server-collects` instead of `--outpost` (give one, not both):
+
+```sh
+omniglass location outpost-binding set <location> --server-collects
+```
+
+Setting a binding on a location needs `location:update` on that location, on a component needs
+`component:update` on it, and on the platform needs `platform:update`. The outposts whose work moved
+pull their new worklists at once. Each endpoint and component read shows its `placement`: the outpost
+and what set it. Deleting an outpost deletes the bindings that named it.
+
+Moving where an endpoint is collected sends its attached secrets to the new collector, so any write that
+does it also needs `secret:bind` over each secret: setting or removing a binding, moving a component or a
+location, clearing an endpoint's pin, and deleting an outpost that endpoints inherited. If you lack it, the
+write is refused with a 403 that names the secret, and nothing changes. A write that moves no endpoint with
+a secret needs only the permissions above.
+
+To take an endpoint's own outpost off, so it follows the bindings again, run
+`omniglass endpoint update <endpoint> --outpost ""` (use `--pinned-to-server=false` for the server pin).
+`omniglass location effective-placement list <location>` shows which outpost a location gives and why.
 
 ## Endpoints
 
@@ -161,6 +239,10 @@ sections fold under a one-line summary.
   The owning component is the one you are on. Either face **derives the endpoint's tasks**
   for you, so a fresh endpoint is working collection with no second step.
 - With `endpoint:update`, editing an endpoint changes its **outpost placement** and where it
+  connects. Its **Collected by** list starts with **Use what it inherits**, which names the outpost
+  its component and locations give it (for example "Use what it inherits: outpost-a"). Pick an outpost, or **The server (pinned)**, to give it a pin of its
+  own instead. An endpoint pinned to the server or to an outpost can go back to inheriting by picking
+  **Use what it inherits** again. It also changes where it
   connects: a bare probe's **target**, or an attached driver's **inputs** (its host, its port, the
   name of the secret it authenticates with), edited in place and checked against the driver, with
   no re-attach. The transport (and so the name) is fixed at creation.
@@ -206,7 +288,7 @@ A test runs the poll once, now, through the outpost that holds the endpoint, out
   unreachable probe, or a reboot in flight) refuses the run and nothing is sent. The card carries
   the gate's own reason, the same one the endpoint's notice shows. The notice beside the card
   offers the way to lift it (**Retry** or **Open endpoint**) where it shows one.
-- **No outpost:** no outpost holds the endpoint and server collection is off, or its outpost is not
+- **No outpost:** no outpost holds the endpoint (no pin, nothing bound above it) and server collection is off, or its outpost is not
   connected, so nothing can run the poll. An endpoint the server collects runs like any other.
 - **Failed or timed out:** the outpost ran the poll and could not complete it (it names why), or
   did not answer within the run's budget; too many runs in flight at once is told apart too.
@@ -236,7 +318,7 @@ Every component's detail carries an **Endpoints** panel showing composed reachab
 of its endpoints reachable, and why. One row per endpoint shows the endpoint (its label, or its
 transport name where it has none) and its address, a **reachability
 pill** (responding, down, stale, or unknown, the last for an endpoint with no reachability yet,
-whose row says why beneath it: "Waiting for the server's first probe" (or the outpost's) when its collector has not landed a first probe, or, when there is no outpost and server collection is off, that nothing collects it; a reachability is stored only when it changes, so the
+whose row says why beneath it: "Waiting for the server's first probe" (or the outpost's) when its collector has not landed a first probe, or, when no outpost holds it and server collection is off, that nothing collects it; a reachability is stored only when it changes, so the
 pill ages an endpoint by when the server last received anything its task delivered, its **last
 seen**, and an endpoint answering every probe stays responding however long ago it last changed
 state), an **availability strip** drawn from the

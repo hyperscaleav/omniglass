@@ -138,7 +138,7 @@ func seedDevPlan(ctx context.Context, out io.Writer, gw storage.Gateway, m *labs
 			return fmt.Errorf("seed-dev: %w", err)
 		}
 	}
-	res, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{Endpoints: f.simFleet, OutpostFor: labscenario.SiteOutpost,
+	res, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{Endpoints: f.simFleet, OutpostFor: labscenario.SiteOutpost, Unpinned: true,
 		PortOffset: f.simPortOffset, Scene: f.scene})
 	if err != nil {
 		return err

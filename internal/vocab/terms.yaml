@@ -673,6 +673,8 @@ terms:
     nav_label: Capacity
 
 not_terms:
+  - collection: outpost-bindings
+    reason: the outpost set on a location, a component or the platform, read in one list; each is addressed through its owner and has no name of its own
   - collection: auth
     reason: sign-in and tokens, a mechanism rather than a thing an operator manages
   - collection: healthz

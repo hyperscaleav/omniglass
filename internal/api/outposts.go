@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -208,7 +209,7 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		Summary:       "Delete an outpost",
 		Description:   "Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete.",
 	}), "outpost", "delete"), func(ctx context.Context, in *outpostPathInput) (*struct{}, error) {
-		if err := gw.DeleteOutpost(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "outpost", "read"), a.scopeFor(ctx, "outpost", "delete")); err != nil {
+		if err := gw.DeleteOutpost(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "outpost", "read"), a.scopeFor(ctx, "outpost", "delete"), a.secretBind(ctx)); err != nil {
 			return nil, mapOutpostErr(err)
 		}
 		// The deleted outpost's simulator status goes with it; a nil hub (no bus) has none.
@@ -261,6 +262,12 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 }
 
 func mapOutpostErr(err error) error {
+	if errors.Is(err, storage.ErrSimAddressTaken) {
+		return simAddressTakenByMove(err)
+	}
+	if errors.Is(err, storage.ErrSecretForbidden) {
+		return huma.Error403Forbidden(strings.TrimPrefix(err.Error(), "storage: "))
+	}
 	if platErr, ok := mapPlatformErr(err); ok {
 		return platErr
 	}

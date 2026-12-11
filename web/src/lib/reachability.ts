@@ -1,6 +1,6 @@
 import { drawerHref } from "./drawer_address";
 import { api } from "../api/client";
-import type { EndpointWebhookBody, ReachGateReasonBody, ReachRejectionBody, ReachSessionBody, ReachTLSBody } from "../api/api.gen";
+import type { PlacementBody, EndpointWebhookBody, ReachGateReasonBody, ReachRejectionBody, ReachSessionBody, ReachTLSBody } from "../api/api.gen";
 import { share, spans } from "./timeline";
 import { query } from "@solidjs/router";
 
@@ -39,6 +39,9 @@ export type ReachEndpoint = {
   transport: string;
   address?: string;
   outpost?: string;
+  // Where the outpost came from (the pin, a binding, the default, #3514): the
+  // tip on the "via" words says it.
+  placement?: PlacementBody;
   // Who probes the endpoint (#3513); absent on a push endpoint.
   collected_by?: "outpost" | "server" | "none";
   // Why reachability is null (#981), present only while it is: no outpost is assigned

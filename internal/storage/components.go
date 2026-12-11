@@ -189,6 +189,11 @@ type ComponentPatch struct {
 type ComponentMove struct {
 	LocationName *string
 	ParentName   *string
+	// Secrets is the caller's secret scopes: a move that changes which
+	// collector an endpoint resolves to sends the secrets attached to it
+	// there, so it takes secret:bind over each (#3514). The zero value binds
+	// nothing.
+	Secrets SecretUse
 }
 
 // --- component CRUD (read/delete via the generic helpers) --------------------
@@ -900,6 +905,9 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 		return nil, fmt.Errorf("storage: begin move component: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockPlacementWrite(ctx, tx); err != nil {
+		return nil, err
+	}
 
 	before, err := resolveScoped(ctx, tx, componentConfig, name, read, action)
 	if err != nil {
@@ -1036,6 +1044,13 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 			namePatch, ordinalPatch = &newName, &newOrdinal
 		}
 	}
+	// A move changes which placement bindings reach the component and its
+	// subtree (#3514), so the collectors its endpoints leave and land on both
+	// hear, as of before the write and after it.
+	reachBefore, err := placementReach(ctx, tx, "component", &before.ID)
+	if err != nil {
+		return nil, err
+	}
 	after, err := scanComponent(tx.QueryRow(ctx, `
 		update component set
 			name        = coalesce($4, name),
@@ -1063,6 +1078,19 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 	// A move re-mints the ordinal, which a rule reads, so a platform-owned
 	// label follows it (#682).
 	if after, err = p.stampComponentLabel(ctx, tx, after); err != nil {
+		return nil, err
+	}
+	reachAfter, err := placementReach(ctx, tx, "component", &after.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, move.Secrets); err != nil {
+		return nil, err
+	}
+	if err := claimMovedSimAddresses(ctx, tx, reachBefore, reachAfter); err != nil {
+		return nil, err
+	}
+	if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {
 		return nil, err
 	}
 	// A reparent changes the ancestor chain the whole subtree resolves its
@@ -1250,7 +1278,10 @@ type ComponentEndpoint struct {
 	Label       string
 	Transport   string
 	OutpostName string
-	Params      []byte
+	// Placement is where OutpostName came from (the pin, else a binding), so a
+	// console can say where it was set (#3514).
+	Placement *Placement
+	Params    []byte
 	// LastSeenAt is when an ingest batch the endpoint's task delivered last
 	// landed, by the server's clock, to within liveStampEvery; nil when
 	// none has (#933).
@@ -1303,10 +1334,12 @@ func (p *PG) ListComponentEndpoints(ctx context.Context, componentRef string) ([
 		return nil, err
 	}
 	rows, err := p.pool.Query(ctx, `
-		select i.id::text, i.name, coalesce(i.label, ''), i.transport, coalesce((select n.name from outpost n where n.user_id = i.outpost_id), ''), i.params, l.last_seen_at,
+		select i.id::text, i.name, coalesce(i.label, ''), i.transport, coalesce((select n.name from outpost n where n.user_id = pl.outpost_id), ''), i.params, l.last_seen_at,
 			i.transport <> all($2::text[]) and (exists (select 1 from task t where t.endpoint_id = i.id and t.mode = 'listen' and t.enabled)
-				or exists (select 1 from driver d where d.id = i.driver_id and d.spec ? 'session'))
+				or exists (select 1 from driver d where d.id = i.driver_id and d.spec ? 'session')),
+			`+endpointPlacementCols+`
 		from endpoint i
+		`+placementForSQL("i", "pl", `select id from endpoint where component = $1::uuid`)+`
 		left join endpoint_live l on l.endpoint_id = i.id
 		where i.component = $1::uuid
 		order by i.label nulls last, i.name asc`, c.ID, pushTransports())
@@ -1317,9 +1350,12 @@ func (p *PG) ListComponentEndpoints(ctx context.Context, componentRef string) ([
 	var out []ComponentEndpoint
 	for rows.Next() {
 		var it ComponentEndpoint
-		if err := rows.Scan(&it.ID, &it.Name, &it.Label, &it.Transport, &it.OutpostName, &it.Params, &it.LastSeenAt, &it.HoldsSession); err != nil {
+		var pl Placement
+		if err := rows.Scan(&it.ID, &it.Name, &it.Label, &it.Transport, &it.OutpostName, &it.Params, &it.LastSeenAt, &it.HoldsSession,
+			&pl.OutpostID, &pl.Outpost, &pl.SourceKind, &pl.SourceID, &pl.SourceName, &pl.SourceLabel); err != nil {
 			return nil, fmt.Errorf("storage: scan endpoint for %s: %w", componentRef, err)
 		}
+		it.Placement = &pl
 		out = append(out, it)
 	}
 	if err := rows.Err(); err != nil {

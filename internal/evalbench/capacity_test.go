@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -541,5 +542,19 @@ func TestCapacityVerdictLeavesTheBurstOut(t *testing.T) {
 	}
 	if bn := bottleneckOf(st); bn.Phase != PhaseDrain.String() {
 		t.Errorf("bottleneck of an undrained burst = %+v, want the outbox drain", bn)
+	}
+}
+
+// A capacity step lands on as many slots as the server does, not one
+// (#3560): on one slot a large fleet's landings fell behind the stream and
+// aborted the step on the bench, where the server lands four batches at
+// once. A run that names its own count keeps it.
+func TestCapacityLandsOnTheServersSlots(t *testing.T) {
+	t.Parallel()
+	if got, want := capacityLandingSlots(Config{}), capacity.DefaultDeployment().IngestSlots; got != want || want < 2 {
+		t.Errorf("capacity lands on %d slots, want the server's %d", got, want)
+	}
+	if got := capacityLandingSlots(Config{ingestWorkers: 2}); got != 2 {
+		t.Errorf("a run naming 2 slots lands on %d", got)
 	}
 }

@@ -30,6 +30,7 @@ import {
   simChoice,
   withoutSimulated,
   simOutpostFor,
+  collectorOf,
   slotsFor,
   splitInputs,
   stepReady,
@@ -45,7 +46,8 @@ import { driversQuery } from "../lib/drivers";
 import { systemsQuery } from "../lib/systems";
 import { locationsQuery } from "../lib/locations";
 import { locationTypesQuery } from "../lib/location_types";
-import { outpostsQuery, SERVER_PIN, outpostPhrase } from "../lib/outposts";
+import { outpostsQuery } from "../lib/outposts";
+import { locationEffectivePlacementQuery, outpostBindingsQuery, type Placement } from "../lib/placement";
 import { componentsQuery, createComponent, deleteComponent } from "../lib/components";
 import { endpointsQuery, createEndpoint, deleteEndpoint } from "../lib/endpoints";
 import { assignSlot, systemSlotsQuery } from "../lib/system_slots";
@@ -164,13 +166,18 @@ export default function AddComponentFlow(): JSX.Element {
       if (first) setD((s) => { s.driver = first.driver.name; s.inputs = {}; });
     },
   );
-  // One outpost is the outpost. With none, the server collects (#3513).
-  createEffect(
-    () => (d.outpost || !outposts.data ? undefined : outposts.data.length === 1 ? outposts.data[0].name : outposts.data.length === 0 ? SERVER_PIN : undefined),
-    (pick) => {
-      if (pick) setD((s) => { s.outpost = pick; });
-    },
-  );
+  // With no pin, an endpoint takes what its location gives (#3514): the nearest
+  // location binding, else the platform's, else the server. The operator may pin
+  // it to an outpost or to the server instead.
+  const given = useRead(locationEffectivePlacementQuery, () => !!d.location && ([d.location] as const));
+  // A device with no location yet can only take the platform's binding.
+  const platformBinding = useRead(outpostBindingsQuery, () => !d.location && ([] as const));
+  const givenPlacement = createMemo<Placement>(() => {
+    if (d.location) return given.data?.placement ?? { source: "default" };
+    const platform = (platformBinding.data ?? []).find((b) => b.owner_kind === "platform");
+    return platform ? { outpost: platform.outpost, source: "platform" } : { source: "default" };
+  });
+  const collector = () => collectorOf(d.outpost, givenPlacement());
 
   // Where: the system's slots this product may fill, and the system's location.
   const bindable = createMemo(() => bindableSystemNodes(systems.data ?? []));
@@ -196,7 +203,7 @@ export default function AddComponentFlow(): JSX.Element {
 
   // In a lab: a new simulated device of this product, planned by the server
   // (its free address, and the driver attach the simulator answers to).
-  const simOutpost = () => simOutpostFor(sim.data?.outposts ?? [], outposts.data ?? [], locations.data ?? [], d.location);
+  const simOutpost = () => simOutpostFor(sim.data?.outposts ?? [], outposts.data ?? [], locations.data ?? [], d.location, collector());
   const simulatedKin = createMemo(() => (sim.data?.outposts ?? []).flatMap((o) => (o.components ?? []).filter((c) => c.product === d.product)));
   // The plan is read on the Endpoint step. Once read it stays for the steps
   // after (the commit reads it to know a simulated device is in use) for as
@@ -214,28 +221,30 @@ export default function AddComponentFlow(): JSX.Element {
   const plan = useRead(simComponentPlanQuery, planArgs, { retry: false });
   // The server cannot reach the simulated devices, which answer only on an
   // outpost's network, so a server choice offers none and prefills none (#3513).
-  const onServer = () => d.outpost === SERVER_PIN;
+  const onServer = () => !collector();
   const simPlanned = createMemo(() => (plan.data ? simChoice(plan.data) : null));
   const simulated = createMemo(() => (onServer() ? null : simPlanned()));
-  const usingSim = () => !!simulated() && d.inputs.host === simulated()!.address && d.outpost === simulated()!.outpost;
+  const usingSim = () => !!simulated() && d.inputs.host === simulated()!.address && collector() === simulated()!.outpost;
   const collectorHint = () =>
     onServer()
       ? "The server collects it. It cannot reach this lab's simulated devices, which answer only on an outpost's network."
-      : outposts.data?.length === 1
-        ? "The only outpost, so it collects this."
-        : "The outpost on the device's network collects it.";
+      : d.outpost
+        ? "Pinned to this outpost, whatever its location says."
+        : "Set an outpost on a location once, and every device there uses it. Pin one here to override it.";
   // Choosing the server starts the endpoint over: what the simulated device
   // filled in goes, what the operator typed stays.
   function collectBy(v: string) {
     const s = simPlanned();
     setD((draft) => {
-      if (v === SERVER_PIN && s) draft.inputs = withoutSimulated({ ...d.inputs }, s);
+      if (!collectorOf(v, givenPlacement()) && s) draft.inputs = withoutSimulated({ ...d.inputs }, s);
       draft.outpost = v;
     });
   }
+  // The simulated device answers on its outpost's network. When that is already
+  // the outpost the location gives, no pin is needed.
   function useSimulated() {
     const s = simulated();
-    if (s) setD((draft) => { draft.outpost = s.outpost; draft.driver = s.driver; draft.inputs = { ...s.inputs }; });
+    if (s) setD((draft) => { draft.outpost = collector() === s.outpost ? draft.outpost : s.outpost; draft.driver = s.driver; draft.inputs = { ...s.inputs }; });
   }
   createEffect(simulated, (s) => { if (s && param("simulated") === "1" && !d.inputs.host) useSimulated(); });
 
@@ -273,8 +282,9 @@ export default function AddComponentFlow(): JSX.Element {
       const replan = async (from: FlowDraft): Promise<FlowDraft> => {
         const fresh = simChoice(await planSimComponent(simOutpost(), d.product));
         if (!fresh) return from;
-        const next = { ...from, outpost: fresh.outpost, driver: fresh.driver, inputs: { ...from.inputs, ...fresh.inputs } };
-        setD((s) => { s.outpost = fresh.outpost; s.driver = fresh.driver; s.inputs = next.inputs; });
+        const outpost = collectorOf(from.outpost, givenPlacement()) === fresh.outpost ? from.outpost : fresh.outpost;
+        const next = { ...from, outpost, driver: fresh.driver, inputs: { ...from.inputs, ...fresh.inputs } };
+        setD((s) => { s.outpost = outpost; s.driver = fresh.driver; s.inputs = next.inputs; });
         return next;
       };
       let draft: FlowDraft = { ...d, inputs: { ...d.inputs } };
@@ -524,7 +534,7 @@ export default function AddComponentFlow(): JSX.Element {
                 Show every driver
               </label>
               <FieldRow label="Collected by" hint={collectorHint()}>
-                <OutpostSelect value={d.outpost} onChange={collectBy} allowNone={false} />
+                <OutpostSelect value={d.outpost} onChange={collectBy} inherits={d.location ? (given.data ? givenPlacement() : undefined) : platformBinding.data ? givenPlacement() : undefined} />
               </FieldRow>
               <DriverInputFields
                 inputs={split().params}
@@ -557,7 +567,7 @@ export default function AddComponentFlow(): JSX.Element {
             {(made) => (
               <div class="flex flex-col gap-4" data-step="test">
                 <p class="text-sm text-base-content/70">
-                  Created, with its endpoint collected by <span class="font-data">{outpostPhrase(d.outpost)}</span>. The collector runs each of the driver's polls now and shows what it read.
+                  Created, with its endpoint collected by <span class="font-data">{collector() || "the server"}</span>. The collector runs each of the driver's polls now and shows what it read.
                 </p>
                 <Show when={simWait()}>
                   <p class="flex items-center gap-2 text-sm text-muted" data-testid="sim-wait">

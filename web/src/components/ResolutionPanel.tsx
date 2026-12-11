@@ -2,6 +2,7 @@ import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useRead } from "../lib/read";
 import { componentSystemsQuery, type Member } from "../lib/members";
+import { effectivePlacementQuery } from "../lib/placement";
 import {
   bandLabel, byName, effectiveSecretsQuery, effectiveTagsQuery,
   effectiveVariablesQuery, mergeResolved, type ValueKind,
@@ -25,7 +26,8 @@ import {
 function KindChip(props: { kind: ValueKind }): JSX.Element {
   const tone = () =>
     props.kind === "secret" ? "border-warning/40 text-warning" :
-    props.kind === "variable" ? "border-info/40 text-info" : "border-base-300 text-faint";
+    props.kind === "variable" ? "border-info/40 text-info" :
+    props.kind === "placement" ? "border-success/40 text-success" : "border-base-300 text-faint";
   return (
     <span class={`shrink-0 rounded border px-1 text-[9.5px] uppercase tracking-wide ${tone()}`}>
       {props.kind}
@@ -43,12 +45,15 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
   // band at all, so neither reads again when the selector moves.
   const variables = useRead(effectiveVariablesQuery, () => [props.component] as const, { refetchOnFocus: false });
   const secrets = useRead(effectiveSecretsQuery, () => [props.component] as const, { refetchOnFocus: false });
+  // Which outpost collects it (#3514): a location or a component names one, the
+  // nearest wins, and there is no system band.
+  const placement = useRead(effectivePlacementQuery, () => [props.component] as const, { refetchOnFocus: false });
 
   const systems = createMemo<Member[]>(() => memberships.data ?? []);
   const shared = createMemo(() => systems().length > 1);
   const primary = createMemo(() => systems().find((m) => m.primary)?.system ?? "");
   const all = createMemo(() =>
-    byName(mergeResolved(tags.data ?? [], variables.data ?? [], secrets.data ?? [])),
+    byName(mergeResolved(tags.data ?? [], variables.data ?? [], secrets.data ?? [], placement.data?.candidates ?? [])),
   );
   // A secret that wins from the platform band reaches every component whether
   // or not it binds one, so listing them buries what applies. They sit behind a
@@ -72,9 +77,10 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
       </div>
       <p class="text-[11px] text-faint">
         A value here is not set on the component, it is the survivor of a cascade: platform, then location,
-        then system, then the component itself, nearest wins. The three kinds do not share the same rungs:
-        a variable takes its system band from the primary membership, and a secret has no system band at
-        all, since a credential's owner is never the place a component happens to serve.
+        then system, then the component itself, nearest wins. The kinds do not share the same rungs:
+        a variable takes its system band from the primary membership, and a secret or the outpost that
+        collects it has no system band at all, since a credential's owner, and where a device is read
+        from, are never the system a component happens to serve.
       </p>
 
       <Show when={shared() && hasTags()}>

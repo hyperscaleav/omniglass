@@ -12,6 +12,7 @@ import { SEEDED_LEVELS } from "../lib/testseverity";
 import { reply, serve, type Req } from "../testing/server";
 import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
+import { tipOf } from "../testing/tip";
 
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -41,6 +42,8 @@ const view: FleetView = {
 const health = (h: string) => ({ health: h, slots: [], systems: [], transitions: [{ ts: "2026-08-15T14:20:00Z", health: h }] }) as unknown as FleetHealth;
 
 let server!: ReturnType<typeof serve>;
+// The placement bindings the fake API holds (#3514).
+let bindings: { id: string; owner_kind: string; owner_id?: string; owner_name?: string; outpost?: string }[] = [];
 
 // What the API answers for these locations.
 function api(as: Me = me) {
@@ -75,6 +78,28 @@ function api(as: Me = me) {
     "/systems/{name}/members": { members: [] },
     "/views/systems/{name}/glance": { members: [] },
     "DELETE /locations/{name}": () => reply(null, 204),
+    "/outposts": { outposts: [{ name: "outpost-a", enrolled: true }, { name: "outpost-b", enrolled: true }] },
+    // The server walks the tree: the nearest binding up from the location, else the default.
+    "/locations/{name}/effective-placement": (req: Req) => {
+      const up: Record<string, string | undefined> = { [ROOM]: FLOOR, [HALL]: FLOOR, [FLOOR]: undefined };
+      const names: Record<string, string> = { [FLOOR]: "level-2", [ROOM]: "boardroom-a", [HALL]: "hall" };
+      const labels: Record<string, string> = { [FLOOR]: "Level 2", [ROOM]: "Boardroom A", [HALL]: "Hall" };
+      const chain: string[] = [];
+      for (let at: string | undefined = req.params.name; at; at = up[at]) chain.push(at);
+      const hits = chain.flatMap((id) => bindings.filter((b) => b.owner_kind === "location" && b.owner_id === id));
+      const candidates = hits.map((b, i) => ({ id: b.id, band: 1, depth: i, owner_kind: "location", owner_id: b.owner_id, owner_name: b.owner_name, outpost: b.outpost, winner: i === 0 }));
+      const w = hits[0];
+      return { placement: w ? { outpost: w.outpost, source: "location", source_id: w.owner_id, source_name: names[w.owner_id!], source_label: labels[w.owner_id!] } : { source: "default" }, candidates };
+    },
+    "PUT /locations/{name}/outpost-binding": (req: Req) => {
+      const body = req.body as { outpost?: string };
+      bindings = [...bindings.filter((b) => b.owner_id !== req.params.name), { id: "nb", owner_kind: "location", owner_id: req.params.name, owner_name: "level-2", outpost: body.outpost }];
+      return bindings[bindings.length - 1];
+    },
+    "DELETE /locations/{name}/outpost-binding": (req: Req) => {
+      bindings = bindings.filter((b) => b.owner_id !== req.params.name);
+      return reply(null, 204);
+    },
   });
   return server;
 }
@@ -134,6 +159,79 @@ async function sectionsPerTab(root: () => HTMLElement) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  bindings = [];
+});
+
+// #3514: a location names the outpost that collects what is under it. Overview
+// reads it as one line, from the server; Configure holds the picker.
+describe("the location's outpost", () => {
+  const floorBinding = { id: "b1", owner_kind: "location", owner_id: FLOOR, owner_name: "level-2", outpost: "outpost-a" };
+
+  async function configure(id: string, as: Me = me) {
+    window.history.pushState({}, "", `/web/locations/${id}?edit=1`);
+    const srv = api(as);
+    renderRoutes([{ path: "/locations/:id", component: LocationZoom }], { base: "/web" });
+    await srv.settle();
+    return await screen.findByTestId("placement-panel");
+  }
+
+  it("reads, on Overview, what an unbound location inherits and names where it was set by its label", async () => {
+    bindings = [floorBinding];
+    await mountPage(ROOM);
+    const line = await screen.findByTestId("placement-line");
+    await server.settle();
+    expect(within(line).getByText("Collected by")).toBeTruthy();
+    expect(within(line).getByTestId("placement-phrase").textContent).toBe("outpost-a");
+    expect(await tipOf(within(line).getByTestId("placement-phrase"))).toBe("Set at Level 2");
+    expect(screen.queryByTestId("placement-panel")).toBeNull();
+    expect(screen.queryByLabelText("Outpost")).toBeNull();
+  });
+
+  it("says the server is the default with nothing bound", async () => {
+    await mountPage(ROOM);
+    const line = await screen.findByTestId("placement-line");
+    await server.settle();
+    expect(within(line).getByTestId("placement-phrase").textContent).toBe("The server");
+  });
+
+  it("asks the server for the answer and never works it out in the browser", async () => {
+    await mountPage(ROOM);
+    await screen.findByTestId("placement-line");
+    await server.settle();
+    expect(server.callsTo("GET", `/locations/${ROOM}/effective-placement`).length).toBeGreaterThan(0);
+    expect(server.callsTo("GET", "/outpost-bindings")).toHaveLength(0);
+  });
+
+  it("lets a user with location:update set it and then remove it, on Configure", async () => {
+    const panel = await configure(ROOM);
+    await server.settle();
+    expect(within(panel).getByTestId("placement-phrase").textContent).toBe("The server");
+    fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Set outpost" }));
+    await server.settle();
+    expect(server.callsTo("PUT", `/locations/${ROOM}/outpost-binding`)[0].body).toEqual({ outpost: "outpost-b" });
+    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("outpost-b"));
+    fireEvent.click(within(panel).getByRole("button", { name: "Remove" }));
+    await server.settle();
+    expect(server.callsTo("DELETE", `/locations/${ROOM}/outpost-binding`)).toHaveLength(1);
+    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("The server"));
+  });
+
+  it("shows the server's refusal in plain words when the write needs secret:bind", async () => {
+    const panel = await configure(ROOM);
+    const refusal = "Moving this location's endpoints to outpost-b needs secret:bind: the endpoint ping holds the secret lab-key.";
+    server.set("PUT /locations/{name}/outpost-binding", () => reply({ status: 403, title: "Forbidden", detail: refusal }, 403));
+    fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Set outpost" }));
+    await server.settle();
+    expect((await within(panel).findByTestId("placement-error")).textContent).toBe(refusal);
+  });
+
+  it("offers no picker for a location the caller may not update", async () => {
+    await mountPage(HALL);
+    await screen.findByTestId("placement-line");
+    expect(screen.queryByLabelText("Outpost")).toBeNull();
+  });
 });
 
 describe("one body in two hosts", () => {

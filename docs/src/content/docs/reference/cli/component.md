@@ -423,6 +423,29 @@ Example:
 omniglass component dependency list codec-1
 ```
 
+### `omniglass component effective-placement`
+
+Commands for the effective-placement resource
+
+#### `omniglass component effective-placement list`
+
+Effective placement for a component
+
+```
+omniglass component effective-placement list <name>
+```
+
+Resolves which outpost collects the unpinned endpoints of a component down the cascade (platform, then the location tree, then the component tree; deepest wins, and there is no system band): the winner, and every binding it shadows, so the surface can teach the override. With none, the server collects, by default. An endpoint's own pin beats this and shows on the endpoint. An owner the caller may not read is left unnamed; its placement still applies. Gated by component:read; the component must be in the caller's component read scope.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component effective-placement list <name>
+```
+
 ### `omniglass component effective-secret`
 
 Commands for the effective-secret resource
@@ -956,6 +979,53 @@ Example:
 
 ```sh
 omniglass component move <name>
+```
+
+### `omniglass component outpost-binding`
+
+Commands for the outpost-binding resource
+
+#### `omniglass component outpost-binding delete`
+
+Remove a component's outpost
+
+```
+omniglass component outpost-binding delete <name>
+```
+
+Removes the component's placement binding, so its endpoints use what resolves above. A component with no binding is a 404. Gated by component:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component outpost-binding delete <name>
+```
+
+#### `omniglass component outpost-binding set`
+
+Set a component's outpost
+
+```
+omniglass component outpost-binding set <name> [flags]
+```
+
+Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--outpost` | string | (none) | The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both |
+| `--server-collects` | bool | `false` | true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both |
+
+Example:
+
+```sh
+omniglass component outpost-binding set <name>
 ```
 
 ### `omniglass component previewLabels`

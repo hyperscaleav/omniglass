@@ -9,6 +9,8 @@ import IdentitiesPanel from "./IdentitiesPanel";
 import SystemName from "./SystemName";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
+import PlacedName from "./PlacedName";
+import { sourceTip } from "../lib/placement";
 import { rootSuffix } from "../lib/consequence";
 import Eyebrow from "./Eyebrow";
 import AtAGlance from "./AtAGlance";
@@ -534,11 +536,12 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                 >
                                   <span class="text-muted">hosted by the server</span>
                                 </Show>
+                                {/* Where it was set is the tip (#3514); changed on Configure. */}
                                 <Show when={iface().outpost}>
-                                  <span class="text-muted">via {iface().outpost}</span>
+                                  <PlacedName class="text-muted" tip={iface().placement ? sourceTip(iface().placement!) : undefined} data-testid={`via-${iface().endpoint}`}>via {iface().outpost}</PlacedName>
                                 </Show>
                                 <Show when={iface().collected_by === "server"}>
-                                  <span class="text-muted">via the server</span>
+                                  <PlacedName class="text-muted" tip={iface().placement ? sourceTip(iface().placement!) : undefined} data-testid={`via-${iface().endpoint}`}>via the server</PlacedName>
                                 </Show>
                                 <Show when={lastSeenAt(iface())}>
                                   {(ts) => <span class="text-faint">{iface().webhook ? "last heard" : "last seen"} {ageWords(ts(), pageNow())}</span>}

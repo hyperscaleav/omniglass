@@ -442,13 +442,13 @@ func TestDeleteOutpost(t *testing.T) {
 	}
 
 	// The all-scope gate and unknown-outpost, then the delete.
-	if err := gw.DeleteOutpost(ctx, "", outpostName, scope.Set{}, scope.Set{}); !errors.Is(err, storage.ErrOutpostForbidden) {
+	if err := gw.DeleteOutpost(ctx, "", outpostName, scope.Set{}, scope.Set{}, allSecrets); !errors.Is(err, storage.ErrOutpostForbidden) {
 		t.Fatalf("delete without all-scope: want ErrOutpostForbidden, got %v", err)
 	}
-	if err := gw.DeleteOutpost(ctx, "", "ghost", all, all); !errors.Is(err, storage.ErrOutpostNotFound) {
+	if err := gw.DeleteOutpost(ctx, "", "ghost", all, all, allSecrets); !errors.Is(err, storage.ErrOutpostNotFound) {
 		t.Fatalf("delete unknown outpost: want ErrOutpostNotFound, got %v", err)
 	}
-	if err := gw.DeleteOutpost(ctx, "", outpostName, all, all); err != nil {
+	if err := gw.DeleteOutpost(ctx, "", outpostName, all, all, allSecrets); err != nil {
 		t.Fatalf("delete outpost: %v", err)
 	}
 

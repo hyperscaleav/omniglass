@@ -4399,6 +4399,10 @@
               "null"
             ]
           },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementBody",
+            "description": "Who collects this component's unpinned endpoints, and where that came from (a binding on a component, a location or the platform, else the server by default). Set on a GET; an endpoint's own pin beats it and shows on the endpoint. Empty on a list and on a write response (refetch the row to see it)."
+          },
           "product": {
             "description": "The product's name, for display; the form a body round-trips.",
             "type": "string"
@@ -5524,7 +5528,7 @@
             "type": "boolean"
           },
           "outpost": {
-            "description": "Outpost placement, by name or id. Omit it to leave the endpoint to the server, which collects any endpoint no outpost holds",
+            "description": "Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there",
             "type": "string"
           },
           "params": {
@@ -8203,6 +8207,39 @@
         ],
         "type": "object"
       },
+      "EffectivePlacementOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/EffectivePlacementOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "candidates": {
+            "description": "Every binding that reaches the component, the winner first and the ones it shadows after",
+            "items": {
+              "$ref": "#/components/schemas/PlacementCandidateBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementBody",
+            "description": "Who collects the component's unpinned endpoints, and where that came from. An endpoint's own pin beats it, and shows on the endpoint"
+          }
+        },
+        "required": [
+          "placement",
+          "candidates"
+        ],
+        "type": "object"
+      },
       "EffectivePropertyBody": {
         "additionalProperties": false,
         "properties": {
@@ -8670,7 +8707,7 @@
             ]
           },
           "collected_by": {
-            "description": "Who collects the endpoint: its outpost, the server (an endpoint with no outpost while server collection is on, one pinned to the server, or a webhook the server receives), or none (no outpost and server collection is off, with the reason in collection_note)",
+            "description": "Who collects the endpoint: an outpost (its pin, or the one placement resolves to), the server (an endpoint no outpost holds while server collection is on, one pinned to the server, or a webhook the server receives), or none (no outpost and server collection is off, with the reason in collection_note)",
             "enum": [
               "outpost",
               "server",
@@ -8718,11 +8755,11 @@
             "type": "boolean"
           },
           "outpost": {
-            "description": "The outpost placement name, if assigned. Absent for an endpoint with no outpost and for one pinned to the server",
+            "description": "The outpost the endpoint is pinned to, by name. Absent for an endpoint with no pin of its own and for one pinned to the server; placement says who collects it",
             "type": "string"
           },
           "outpost_id": {
-            "description": "The placed outpost's id; the stable form of outpost",
+            "description": "The pinned outpost's id; the stable form of outpost",
             "type": "string"
           },
           "params": {
@@ -8731,6 +8768,10 @@
           "pinned_to_server": {
             "description": "True when the endpoint is held by the server on purpose (set server on create or update). It stays the server's however placement later resolves; false for an endpoint that is merely unplaced",
             "type": "boolean"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementBody",
+            "description": "Who collects the endpoint, and where that came from: its own pin, else the deepest binding up its component tree, else the deepest up its location tree, else the platform binding, else the server by default. Absent for a webhook, which the server receives and no outpost collects"
           },
           "transport": {
             "description": "The transport name (the wire this endpoint speaks over), from the built-in transports",
@@ -12590,6 +12631,33 @@
         ],
         "type": "object"
       },
+      "ListOutpostBindingsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ListOutpostBindingsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/OutpostBindingBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "bindings"
+        ],
+        "type": "object"
+      },
       "ListOutpostsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -13437,6 +13505,10 @@
               "array",
               "null"
             ]
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementBody",
+            "description": "Who collects the unpinned endpoints of the components placed at this location, and where that came from (a binding on this location or one above it, the platform, else the server by default). Set on a GET; an endpoint's own pin and a component's own binding beat it. Empty on a list and on a write response (refetch the row to see it)."
           },
           "renders": {
             "$ref": "#/components/schemas/RenderBody",
@@ -14843,6 +14915,53 @@
         ],
         "type": "object"
       },
+      "OutpostBindingBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/OutpostBindingBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "outpost": {
+            "description": "The outpost that collects under this owner, by name. Absent when the binding says the server collects",
+            "type": "string"
+          },
+          "outpost_id": {
+            "description": "The outpost's id; the stable form of outpost",
+            "type": "string"
+          },
+          "owner_id": {
+            "description": "The owning location's or component's id, the canonical handle; absent for the platform",
+            "type": "string"
+          },
+          "owner_kind": {
+            "description": "Which tier owns the binding. There is no system tier",
+            "enum": [
+              "platform",
+              "location",
+              "component"
+            ],
+            "type": "string"
+          },
+          "owner_name": {
+            "description": "The owning location's or component's name; absent for the platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "owner_kind"
+        ],
+        "type": "object"
+      },
       "OutpostBody": {
         "additionalProperties": false,
         "description": "A collection process placed near the fleet that runs tasks and commands over endpoints and reports back.",
@@ -15127,6 +15246,103 @@
           "enabled",
           "created_at",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "PlacementBody": {
+        "additionalProperties": false,
+        "properties": {
+          "outpost": {
+            "description": "The outpost that collects, by name. Absent when the server collects",
+            "type": "string"
+          },
+          "outpost_id": {
+            "description": "The collecting outpost's id; the stable form of outpost",
+            "type": "string"
+          },
+          "source": {
+            "description": "Where the answer came from: pin (the endpoint's own pin), component or location (a binding on that owner), platform (the platform binding), or default (nothing is bound, so the server collects)",
+            "enum": [
+              "pin",
+              "component",
+              "location",
+              "platform",
+              "default"
+            ],
+            "type": "string"
+          },
+          "source_id": {
+            "description": "The id of the component or location the binding sits on; absent for a pin, the platform and the default, and where the caller may not read that owner (the placement still applies)",
+            "type": "string"
+          },
+          "source_label": {
+            "description": "The label of that component or location, falling back to its name, for a console to show; absent where source_id is",
+            "type": "string"
+          },
+          "source_name": {
+            "description": "The name of the component or location the binding sits on; absent where source_id is",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "type": "object"
+      },
+      "PlacementCandidateBody": {
+        "additionalProperties": false,
+        "properties": {
+          "band": {
+            "description": "Cascade tier: 0 platform, 1 location, 3 component. There is no system band (2)",
+            "format": "int64",
+            "type": "integer"
+          },
+          "depth": {
+            "description": "Distance up the tier's tree from the component (0 nearest)",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "outpost": {
+            "description": "The outpost this binding names; absent when it says the server collects",
+            "type": "string"
+          },
+          "outpost_id": {
+            "type": "string"
+          },
+          "owner_id": {
+            "description": "The owner's id; absent for the platform, and for an owner the caller may not read (the placement still cascades)",
+            "type": "string"
+          },
+          "owner_kind": {
+            "enum": [
+              "platform",
+              "location",
+              "component"
+            ],
+            "type": "string"
+          },
+          "owner_label": {
+            "description": "The owner's label, falling back to its name; absent where owner_id is",
+            "type": "string"
+          },
+          "owner_name": {
+            "description": "The owner's name; absent where owner_id is",
+            "type": "string"
+          },
+          "winner": {
+            "description": "True for the binding that wins; false for a shadowed one",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "owner_kind",
+          "band",
+          "depth",
+          "winner"
         ],
         "type": "object"
       },
@@ -17767,6 +17983,10 @@
             ],
             "type": "string"
           },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementBody",
+            "description": "Where outpost came from: the endpoint's own pin, a binding on a component or location above it, the platform binding, or the default. A console reads it to say where the outpost was set"
+          },
           "reachability": {
             "$ref": "#/components/schemas/ReachReadingBody",
             "description": "The latest reachability reading (up or down), or null if none yet (pending says why)"
@@ -20107,6 +20327,29 @@
         "required": [
           "days"
         ],
+        "type": "object"
+      },
+      "SetOutpostBindingBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/SetOutpostBindingBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "outpost": {
+            "description": "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both",
+            "type": "string"
+          },
+          "server_collects": {
+            "description": "true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "SetProductMetricInputBody": {
@@ -24479,14 +24722,14 @@
             "type": "boolean"
           },
           "outpost": {
-            "description": "Reassign the outpost placement, by name or id",
+            "description": "Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true",
             "type": "string"
           },
           "params": {
             "description": "Replace the address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss). On a driver-attached endpoint only the timeout is set here: its address derives from its host and port inputs"
           },
           "pinned_to_server": {
-            "description": "true pins the endpoint to the server; false takes the pin off, leaving the endpoint with no outpost. Not true together with outpost",
+            "description": "true pins the endpoint to the server; false takes the server pin off, so the endpoint follows its bindings again. Not true together with outpost",
             "type": "boolean"
           },
           "transport": {
@@ -31317,6 +31560,48 @@
         "x-removal": "hard"
       }
     },
+    "/components/{name}/effective-placement": {
+      "get": {
+        "description": "Resolves which outpost collects the unpinned endpoints of a component down the cascade (platform, then the location tree, then the component tree; deepest wins, and there is no system band): the winner, and every binding it shadows, so the surface can teach the override. With none, the server collects, by default. An endpoint's own pin beats this and shows on the endpoint. An owner the caller may not read is left unnamed; its placement still applies. Gated by component:read; the component must be in the caller's component read scope.",
+        "operationId": "effective-placement",
+        "parameters": [
+          {
+            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectivePlacementOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Effective placement for a component",
+        "x-omniglass-permission": "component:read"
+      }
+    },
     "/components/{name}/effective-secrets": {
       "get": {
         "description": "Resolves the secrets that cascade onto a component (platform -> location -> component), with the winner and the shadowed candidates it overrode. There is NO system band: a secret is device-facing, and the room a component happens to serve is the wrong owner for a credential the device itself answers with. Fields are masked, as in the directory; plaintext is only ever the audited reveal. Gated by secret:read, which the viewer floor does not carry, and admin-sensitive secrets appear only to the admin tier.",
@@ -32431,6 +32716,92 @@
         "summary": "Read one metric series' samples",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "component:read"
+      }
+    },
+    "/components/{name}/outpost-binding": {
+      "delete": {
+        "description": "Removes the component's placement binding, so its endpoints use what resolves above. A component with no binding is a 404. Gated by component:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.",
+        "operationId": "delete-component-outpost-binding",
+        "parameters": [
+          {
+            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a component's outpost",
+        "x-omniglass-permission": "component:update",
+        "x-removal": "hard"
+      },
+      "put": {
+        "description": "Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.",
+        "operationId": "set-component-outpost-binding",
+        "parameters": [
+          {
+            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOutpostBindingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutpostBindingBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set a component's outpost",
+        "x-omniglass-permission": "component:update"
       }
     },
     "/components/{name}/properties": {
@@ -34058,7 +34429,7 @@
         "x-omniglass-permission": "endpoint:read"
       },
       "patch": {
-        "description": "Patches an endpoint's outpost placement, params, label, out-of-band mark, or (driver-attached) its connection inputs in place: the host, port and attached secret references (a secret taking secret:bind, as on create), validated against the driver's declared inputs, the endpoint's tasks re-derived in the same transaction. A value the driver refuses is a 400 naming the field. An edit that moves a driver attach onto a simulated address another component's attach on the same outpost holds is a 409, as on create. An empty label clears it and the surface falls back to the derived name. Gated by endpoint:update; read and update scopes (through the component) drive the 404 versus 403 split.",
+        "description": "Patches an endpoint's outpost placement, params, label, out-of-band mark, or (driver-attached) its connection inputs in place: the host, port and attached secret references (a secret taking secret:bind, as on create), validated against the driver's declared inputs, the endpoint's tasks re-derived in the same transaction. A value the driver refuses is a 400 naming the field. An edit that moves a driver attach onto a simulated address another component's attach on the same outpost holds is a 409, as on create. An empty label clears it and the surface falls back to the derived name. An empty outpost clears the endpoint's outpost pin, and pinned_to_server false clears the server pin, so the endpoint follows its bindings again. Any edit that changes the collector an endpoint resolves to takes secret:bind over its attached secrets. Gated by endpoint:update; read and update scopes (through the component) drive the 404 versus 403 split.",
         "operationId": "update-endpoint",
         "parameters": [
           {
@@ -36490,6 +36861,48 @@
         "x-omniglass-permission": "location:update"
       }
     },
+    "/locations/{name}/effective-placement": {
+      "get": {
+        "description": "Resolves which outpost collects the unpinned endpoints of the components placed at a location, down the same cascade routing uses: the nearest location binding at or above it, else the platform binding, else the server by default. The winner, and every binding it shadows. A component binding on a component there is the component's own and shows on its read; an endpoint's own pin beats all of it. An owner the caller may not read is left unnamed; its placement still applies. Gated by location:read; the location must be in the caller's location read scope.",
+        "operationId": "effective-location-placement",
+        "parameters": [
+          {
+            "description": "The location's name, or a dotted address (e.g. boi.17c.415a)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The location's name, or a dotted address (e.g. boi.17c.415a)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectivePlacementOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Effective placement for a location",
+        "x-omniglass-permission": "location:read"
+      }
+    },
     "/locations/{name}/health": {
       "get": {
         "description": "The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.",
@@ -36602,6 +37015,92 @@
         "summary": "List a location's effective metrics",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "location:read"
+      }
+    },
+    "/locations/{name}/outpost-binding": {
+      "delete": {
+        "description": "Removes the location's placement binding, so the endpoints below it use what resolves above. A location with no binding is a 404. Gated by location:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.",
+        "operationId": "delete-location-outpost-binding",
+        "parameters": [
+          {
+            "description": "The location's name, or a dotted address (e.g. boi.17c.415a)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The location's name, or a dotted address (e.g. boi.17c.415a)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a location's outpost",
+        "x-omniglass-permission": "location:update",
+        "x-removal": "hard"
+      },
+      "put": {
+        "description": "Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.",
+        "operationId": "set-location-outpost-binding",
+        "parameters": [
+          {
+            "description": "The location's name, or a dotted address (e.g. boi.17c.415a)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The location's name, or a dotted address (e.g. boi.17c.415a)",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOutpostBindingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutpostBindingBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set a location's outpost",
+        "x-omniglass-permission": "location:update"
       }
     },
     "/locations/{name}/properties": {
@@ -38315,6 +38814,38 @@
         "x-omniglass-permission": "notification:retry"
       }
     },
+    "/outpost-bindings": {
+      "get": {
+        "description": "Lists the placement bindings the caller may read: a location's inside the caller's location read scope, a component's inside its component read scope, and the platform's with platform:read. Each says which outpost collects the unpinned endpoints under its owner (none: the server). Gated by location:read or component:read.",
+        "operationId": "list-outpost-bindings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListOutpostBindingsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List placement bindings",
+        "x-omniglass-alternate-permission": "component:read",
+        "x-omniglass-conditional-permission": "platform:read",
+        "x-omniglass-permission": "location:read"
+      }
+    },
     "/outposts": {
       "get": {
         "description": "Lists the edge outposts the operator manages; the server's own collection is not an outpost and is never listed. An outpost is fleet-wide, so listing requires an all-scope read. Gated by outpost:read.",
@@ -39116,6 +39647,68 @@
         },
         "summary": "Size a deployment for volumes you name",
         "x-omniglass-permission": "platform:read"
+      }
+    },
+    "/platform/outpost-binding": {
+      "delete": {
+        "description": "Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. Hard delete: the row is removed.",
+        "operationId": "delete-platform-outpost-binding",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove the platform's outpost",
+        "x-omniglass-permission": "platform:update",
+        "x-removal": "hard"
+      },
+      "put": {
+        "description": "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.",
+        "operationId": "set-platform-outpost-binding",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOutpostBindingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutpostBindingBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set the platform's outpost",
+        "x-omniglass-permission": "platform:update"
       }
     },
     "/products": {

@@ -2,6 +2,7 @@ import { api } from "../api/client";
 import { entityLabel } from "./entities";
 import type { FilterKey } from "./predicate";
 import { query } from "@solidjs/router";
+import type { Placement } from "./placement";
 
 // The endpoints data layer: thin typed wrappers over the generated client, so
 // the surfaces stay declarative and unit-testable against a mocked fetch.
@@ -23,7 +24,12 @@ export type Endpoint = {
   // (component names are scoped to placement, #627 Task 10, so a name
   // comparison across an unrelated component list is not reliably unique).
   component_id?: string;
+  // The outpost it is pinned to; placement says who collects it (#3514).
   outpost?: string;
+  // Who collects the endpoint, and where that came from: its own pin, a binding
+  // on its component or a location above it, the platform's, or the default.
+  // Absent for a webhook, which the server receives.
+  placement?: Placement;
   // Who collects the endpoint (#3513): its outpost, the server (no outpost, or
   // pinned to it), or none (no outpost and server collection is off).
   collected_by?: "outpost" | "server" | "none";

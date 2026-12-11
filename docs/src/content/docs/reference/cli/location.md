@@ -97,6 +97,29 @@ Example:
 omniglass location delete <name>
 ```
 
+### `omniglass location effective-placement`
+
+Commands for the effective-placement resource
+
+#### `omniglass location effective-placement list`
+
+Effective placement for a location
+
+```
+omniglass location effective-placement list <name>
+```
+
+Resolves which outpost collects the unpinned endpoints of the components placed at a location, down the same cascade routing uses: the nearest location binding at or above it, else the platform binding, else the server by default. The winner, and every binding it shadows. A component binding on a component there is the component's own and shows on its read; an endpoint's own pin beats all of it. An owner the caller may not read is left unnamed; its placement still applies. Gated by location:read; the location must be in the caller's location read scope.
+
+Arguments:
+  <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass location effective-placement list <name>
+```
+
 ### `omniglass location get`
 
 Get a location
@@ -223,6 +246,53 @@ Example:
 
 ```sh
 omniglass location move <name>
+```
+
+### `omniglass location outpost-binding`
+
+Commands for the outpost-binding resource
+
+#### `omniglass location outpost-binding delete`
+
+Remove a location's outpost
+
+```
+omniglass location outpost-binding delete <name>
+```
+
+Removes the location's placement binding, so the endpoints below it use what resolves above. A location with no binding is a 404. Gated by location:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+
+Arguments:
+  <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass location outpost-binding delete <name>
+```
+
+#### `omniglass location outpost-binding set`
+
+Set a location's outpost
+
+```
+omniglass location outpost-binding set <name> [flags]
+```
+
+Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.
+
+Arguments:
+  <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--outpost` | string | (none) | The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both |
+| `--server-collects` | bool | `false` | true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both |
+
+Example:
+
+```sh
+omniglass location outpost-binding set <name>
 ```
 
 ### `omniglass location previewLabels`

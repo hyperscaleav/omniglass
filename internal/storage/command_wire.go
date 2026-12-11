@@ -129,17 +129,31 @@ type CommandWatch struct {
 // its settlement then stamped.
 func commandCandidates(lower, components string, issuedOnly bool) string {
 	from := "command c"
-	if components != "" {
-		from = components + " h\n\t\tjoin command c on c.component_id = h.component_id"
-	}
 	status := ""
 	if issuedOnly {
 		status = "\n\t\t  and c.status = 'issued'"
 	}
+	if components != "" {
+		// A lateral subquery with an offset is never flattened into the join,
+		// so command is always searched by the component the outpost holds, and
+		// not scanned whole and joined, whatever the planner guesses about the
+		// size of the held set.
+		from = components + ` h
+		cross join lateral (select c0.* from command c0
+			where c0.component_id = h.component_id and c0.owner_kind = 'component'
+			  and c0.executed_at is null` + strings.ReplaceAll(status, "c.status", "c0.status") + `
+			  and c0.ts > ` + lower + ` offset 0) c`
+	}
+	// The actuating endpoint is chosen first, on the same tables as before
+	// placement existed, so command is still searched by its own indexes. The
+	// effective outpost of the chosen endpoint is joined after, once per chosen
+	// row, so the placement view never takes part in choosing the plan for
+	// the command scan.
 	return `
+		with k as materialized (
 		select distinct on (c.id)
 			c.id, c.ts, c.status, c.dispatched_at, c.first_dispatched_at, c.delivery_count, ct.name as command_type, c.params,
-			i.id as endpoint_id, i.transport, i.params as endpoint_params, i.outpost_id, d.spec,
+			i.id as endpoint_id, i.transport, i.params as endpoint_params, d.spec,
 			ct.disruptive, ct.quiet_seconds, ct.hold_seconds, ct.disruptive_when,
 			c.component_id::text as target_id, coalesce(ct.power_outlet_param, '') as power_outlet_param
 		from ` + from + `
@@ -150,7 +164,10 @@ func commandCandidates(lower, components string, issuedOnly bool) string {
 		  and c.executed_at is null` + status + `
 		  and c.ts > ` + lower + `
 		  and jsonb_path_exists(d.spec, '$.commands[*] ? (@.command_type == $ct)', jsonb_build_object('ct', ct.name))
-		order by c.id, i.name`
+		order by c.id, i.name)
+		select k.*, pl.outpost_id
+		from k
+		join endpoint_placement_for(array(select endpoint_id from k)) pl on pl.endpoint_id = k.endpoint_id`
 }
 
 // PendingOutpostCommands resolves and marks dispatched the commands an outpost
@@ -193,10 +210,11 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 	// fragment, so the health read resolves the same endpoint for every
 	// command whether it is due now or not.
 	rows, err := p.pool.Query(ctx, `
-		with here as (
+		with here as materialized (
 			select distinct e.component as component_id
 			from endpoint e
-			where `+collectedBySQL("e.outpost_id", "e.transport", "$1")+`
+			`+placementForSQL("e", "pl", candidateEndpointsSQL("$1"))+`
+			where `+collectedBySQL("pl.outpost_id", "e.transport", "$1")+`
 			  and e.driver_id is not null
 			  and e.component is not null
 		),
@@ -381,8 +399,9 @@ func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int6
 				order by k.id
 				for update skip locked)
 			returning c.id, c.delivery_count, extract(epoch from c.first_dispatched_at - c.ts) * 1000, c.first_dispatched_at,
-				(select coalesce(n.platform_component_id::text, case when `+serverCollectsSQL("i.outpost_id", "i.transport")+` then nullif($3, '') end)
-					from endpoint i left join outpost n on n.user_id = i.outpost_id where i.id = u.endpoint_id)`,
+				(select coalesce(n.platform_component_id::text, case when `+serverCollectsSQL("pl.outpost_id", "i.transport")+` then nullif($3, '') end)
+					from endpoint i join endpoint_placement_for(array[u.endpoint_id]) pl on pl.endpoint_id = i.id
+					left join outpost n on n.user_id = pl.outpost_id where i.id = u.endpoint_id)`,
 			ids, endpoints, p.serverComponentID())
 		if err != nil {
 			return fmt.Errorf("storage: mark %d commands dispatched: %w", len(ids), err)
@@ -494,8 +513,9 @@ func (p *PG) RecordCommandExecution(ctx context.Context, outpost string, command
 		  and c.dispatched_endpoint_id is not null
 		  and exists (
 			select 1 from endpoint i
+			join endpoint_placement_for(array[c.dispatched_endpoint_id]) pl on pl.endpoint_id = i.id
 			where i.id = c.dispatched_endpoint_id
-			  and `+collectedBySQL("i.outpost_id", "i.transport", "$2")+`)
+			  and `+collectedBySQL("pl.outpost_id", "i.transport", "$2")+`)
 		returning c.owner_kind, coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text,
 			c.instance, (select name from command_type where id = c.command_type_id), c.dispatched_endpoint_id::text,
 			extract(epoch from c.executed_at - c.first_dispatched_at) * 1000, c.executed_at,
@@ -907,8 +927,9 @@ func (p *PG) holdSet(ctx context.Context, target, outpostID string, power bool, 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: hold-set edges for %s: %w", target, err)
 	}
-	rows, err = p.pool.Query(ctx, `select id::text, component::text, coalesce(outpost_id::text, ''), out_of_band from endpoint
-		where component = any($1::uuid[]) and `+collectedByIDSQL("outpost_id", "transport", "$2::text"), reach, outpostID)
+	rows, err = p.pool.Query(ctx, `select e.id::text, e.component::text, coalesce(pl.outpost_id::text, ''), e.out_of_band from endpoint e
+		`+placementForSQL("e", "pl", `select e2.id from endpoint e2 where e2.component = any($1::uuid[])`)+`
+		where e.component = any($1::uuid[]) and `+collectedByIDSQL("pl.outpost_id", "e.transport", "$2::text"), reach, outpostID)
 	if err != nil {
 		return nil, fmt.Errorf("storage: hold-set endpoints for %s: %w", target, err)
 	}
@@ -953,7 +974,8 @@ func (p *PG) settleWatches(ctx context.Context, ids []int64, outpost string) (ma
 		select c.id, (extract(epoch from (c.ts + make_interval(secs => c.window) - clock_timestamp())) * 1000)::bigint,
 			t.id::text, coalesce(t.spec->>'function', ''), coalesce(dr.spec, '{}'::jsonb)
 		from c join endpoint e on e.component = c.component_id
-			and `+collectedBySQL("e.outpost_id", "e.transport", "$2")+`
+		`+placementForSQL("e", "pl", `select e2.id from endpoint e2 where e2.component in (select component_id from c)`)+`
+			and `+collectedBySQL("pl.outpost_id", "e.transport", "$2")+`
 		join task t on t.endpoint_id = e.id
 		join driver dr on dr.id = e.driver_id
 		where c.target <> '' and t.enabled

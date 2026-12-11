@@ -37,6 +37,7 @@ var referenceFields = map[string]string{
 	"served_by_id":       "served_by",
 	"raised_by_rule_id":  "raised_by_rule",
 	"outpost_id":         "outpost",
+	"source_id":          "source_name",
 	"product_id":         "product",
 	"parent_product_id":  "parent_product",
 	"component_type_id":  "component_type",

@@ -24,7 +24,9 @@ const solo: Member[] = [
   { system: "boardroom-a", component: "solo-bar", primary: true, system_count: 1 },
 ] as Member[];
 
-async function mount(opts: { members?: Member[]; rows?: ResolvedTag[]; name?: string; secrets?: ResolvedSecret[]; tagsFor?: (system: string | null) => ResolvedTag[] } = {}) {
+const noPlacement = { placement: { source: "default" }, candidates: [] };
+
+async function mount(opts: { members?: Member[]; rows?: ResolvedTag[]; name?: string; secrets?: ResolvedSecret[]; tagsFor?: (system: string | null) => ResolvedTag[]; placement?: unknown } = {}) {
   const name = opts.name ?? "shared-bar";
   const rows = opts.rows ?? tags;
   const server = serve({
@@ -32,6 +34,7 @@ async function mount(opts: { members?: Member[]; rows?: ResolvedTag[]; name?: st
     "/components/{name}/effective-tags": (req: Req) => ({ tags: opts.tagsFor ? opts.tagsFor(req.query.get("system")) : rows }),
     "/components/{name}/effective-variables": { variables: [] },
     "/components/{name}/effective-secrets": { secrets: opts.secrets ?? [] },
+    "/components/{name}/effective-placement": opts.placement ?? noPlacement,
   });
   const r = render(() => <ResolutionPanel component={name} />);
   await server.settle();
@@ -121,5 +124,23 @@ describe("ResolutionPanel", () => {
     const { getByText, queryByText } = await mount({ members: solo, name: "solo-bar", rows: [], secrets });
     expect(getByText("Only platform values apply.")).toBeTruthy();
     expect(queryByText("No values reach this component.")).toBeNull();
+  });
+
+  // #3514: which outpost collects it is a cascaded value too, so it is listed
+  // here beside the others, with the binding that won and the one it shadowed.
+  it("lists the outpost that collects it, where it came from, and what it beat", async () => {
+    const placement = {
+      placement: { outpost: "outpost-b", source: "location", source_name: "Building 1" },
+      candidates: [
+        { id: "b2", band: 1, depth: 0, owner_kind: "location", owner_name: "Building 1", outpost: "outpost-b", winner: true },
+        { id: "b1", band: 1, depth: 1, owner_kind: "location", owner_name: "Campus A", outpost: "outpost-a", winner: false },
+        { id: "b0", band: 0, depth: 0, owner_kind: "platform", winner: false },
+      ],
+    };
+    const { getByText, getAllByText } = await mount({ members: solo, name: "solo-bar", rows: [], placement });
+    expect(getByText("outpost-b")).toBeTruthy();
+    expect(getByText(/from location Building 1/)).toBeTruthy();
+    expect(getByText(/outpost-a from location Campus A/)).toBeTruthy();
+    expect(getAllByText(/the server from platform/).length).toBe(1);
   });
 });
