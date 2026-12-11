@@ -645,9 +645,20 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 			return nil, fmt.Errorf("%w: params: a %s endpoint dials nothing, so it takes no params", ErrEndpointParamsInvalid, spec.Transport)
 		}
 	}
-	if plan != nil && outpostID != nil {
-		if err := claimSimAddress(ctx, tx, *outpostID, componentID, params); err != nil {
-			return nil, err
+	if plan != nil {
+		// The claim is on the outpost the endpoint will land on: its own, or
+		// the one its bindings give it (#3514). The server makes no claim.
+		landing := outpostID
+		if landing == nil && !spec.Server {
+			var err error
+			if landing, err = bindingCollector(ctx, tx, componentID); err != nil {
+				return nil, err
+			}
+		}
+		if landing != nil {
+			if err := claimSimAddress(ctx, tx, *landing, componentID, params); err != nil {
+				return nil, err
+			}
 		}
 	}
 	it, err := scanEndpoint(tx.QueryRow(ctx, `
@@ -777,6 +788,12 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 		landing := outpostID
 		if landing == nil && !toServer {
 			landing = before.OutpostID
+			if landing == nil {
+				var err error
+				if landing, err = bindingCollector(ctx, tx, before.ComponentID); err != nil {
+					return nil, err
+				}
+			}
 		}
 		claim := params
 		if claim == nil {

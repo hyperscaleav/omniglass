@@ -555,3 +555,25 @@ func (e *Endpoint) Collector() *string {
 	}
 	return e.Outpost
 }
+
+// bindingCollector is the outpost the bindings give an endpoint that has no
+// pin of its own, on the component it will sit on (nil: no component, so only
+// the platform binding applies). Nil is the server. The sim address claim
+// reads it so an endpoint that inherits an outpost is checked against that
+// outpost's addresses.
+func bindingCollector(ctx context.Context, q querier, component *string) (*string, error) {
+	var out *string
+	var err error
+	if component == nil {
+		err = q.QueryRow(ctx, `select outpost_id::text from outpost_binding where owner_kind = 'platform'`).Scan(&out)
+	} else {
+		err = q.QueryRow(ctx, `select outpost_id::text from component_placement where component_id = $1`, *component).Scan(&out)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the placement a binding gives: %w", err)
+	}
+	return out, nil
+}
