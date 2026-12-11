@@ -243,12 +243,12 @@ func (f *placementBenchFleet) setBindings(b *testing.B, on bool) {
 	all := scope.Set{All: true}
 	for _, bd := range f.bindings {
 		if on {
-			if _, err := f.gw.SetOutpostBinding(ctx, "", bd.kind, bd.owner, strptr(bd.outpost), all, all, true); err != nil {
+			if _, err := f.gw.SetOutpostBinding(ctx, "", bd.kind, bd.owner, strptr(bd.outpost), all, all, true, allSecrets); err != nil {
 				b.Fatalf("bind %s %s: %v", bd.kind, bd.owner, err)
 			}
 			continue
 		}
-		if err := f.gw.DeleteOutpostBinding(ctx, "", bd.kind, bd.owner, all, all, true); err != nil && err != storage.ErrOutpostBindingNotFound {
+		if err := f.gw.DeleteOutpostBinding(ctx, "", bd.kind, bd.owner, all, all, true, allSecrets); err != nil && err != storage.ErrOutpostBindingNotFound {
 			b.Fatalf("unbind %s %s: %v", bd.kind, bd.owner, err)
 		}
 	}

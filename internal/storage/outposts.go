@@ -287,7 +287,7 @@ func (p *PG) UpdateOutpost(ctx context.Context, actorID, name string, patch Outp
 // unknown name is ErrOutpostNotFound. Audited before the row is gone; the actor is
 // the deleter (unaffected by the cascade) and audit_log.resource_id is plain
 // text, not a foreign key, so the deleted outpost's user id survives there.
-func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set) error {
+func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set, use SecretUse) error {
 	if err := RejectAddressForm("outpost", name); err != nil {
 		return err
 	}
@@ -323,8 +323,23 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 	if err != nil {
 		return err
 	}
+	reachBefore, err := placementReachOf(ctx, tx, held)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `delete from users where id = $1`, pid); err != nil {
 		return fmt.Errorf("storage: delete outpost user: %w", err)
+	}
+	// The endpoints that fell back go to a different collector, and their
+	// attached secrets go with them, so the delete takes secret:bind over each
+	// (#3514). An endpoint pinned to the outpost is deleted with it and moves
+	// nowhere.
+	reachAfter, err := placementReachOf(ctx, tx, held)
+	if err != nil {
+		return err
+	}
+	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, use); err != nil {
+		return err
 	}
 	if err := notifyWorklistChanged(ctx, tx, held...); err != nil {
 		return err

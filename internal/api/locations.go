@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -462,6 +463,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		}
 		l, err := gw.MoveLocation(ctx, actorID(ctx), in.Name, storage.LocationMove{
 			ParentName: in.Body.Parent,
+			Secrets:    a.secretBind(ctx),
 		}, a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "move"))
 		if err != nil {
 			switch {
@@ -578,6 +580,11 @@ func locationMoverName(ctx context.Context, gw storage.Gateway, a *authenticator
 // name-clash 409, and the request faults 422. A placement violation carries
 // the offending child and parent type names in its message.
 func mapLocationErr(err error) error {
+	// A move that would hand an attached secret to another collector takes
+	// secret:bind over it (#3514).
+	if errors.Is(err, storage.ErrSecretForbidden) {
+		return huma.Error403Forbidden(strings.TrimPrefix(err.Error(), "storage: "))
+	}
 	if refErr, ok := mapRefErr(err); ok {
 		return refErr
 	}

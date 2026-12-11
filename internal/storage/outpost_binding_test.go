@@ -101,7 +101,7 @@ func newBindingRig(t *testing.T) *bindingRig {
 func (r *bindingRig) bind(t *testing.T, kind, owner string, outpost *string) {
 	t.Helper()
 	all := scope.Set{All: true}
-	if _, err := r.gw.SetOutpostBinding(context.Background(), "", kind, owner, outpost, all, all, true); err != nil {
+	if _, err := r.gw.SetOutpostBinding(context.Background(), "", kind, owner, outpost, all, all, true, allSecrets); err != nil {
 		t.Fatalf("bind %s %s: %v", kind, owner, err)
 	}
 }
@@ -109,7 +109,7 @@ func (r *bindingRig) bind(t *testing.T, kind, owner string, outpost *string) {
 func (r *bindingRig) unbind(t *testing.T, kind, owner string) {
 	t.Helper()
 	all := scope.Set{All: true}
-	if err := r.gw.DeleteOutpostBinding(context.Background(), "", kind, owner, all, all, true); err != nil {
+	if err := r.gw.DeleteOutpostBinding(context.Background(), "", kind, owner, all, all, true, allSecrets); err != nil {
 		t.Fatalf("unbind %s %s: %v", kind, owner, err)
 	}
 }
@@ -298,7 +298,7 @@ func TestThereIsNoSystemBinding(t *testing.T) {
 	r := newBindingRig(t)
 	ctx := context.Background()
 	all := scope.Set{All: true}
-	if _, err := r.gw.SetOutpostBinding(ctx, "", "system", "anything", strptr("edge-a"), all, all, true); !errors.Is(err, storage.ErrUnknownOwnerKind) {
+	if _, err := r.gw.SetOutpostBinding(ctx, "", "system", "anything", strptr("edge-a"), all, all, true, allSecrets); !errors.Is(err, storage.ErrUnknownOwnerKind) {
 		t.Fatalf("a system binding = %v, want ErrUnknownOwnerKind", err)
 	}
 	if _, err := r.conn.Exec(ctx, `insert into outpost_binding (owner_kind) values ('system')`); err == nil {
@@ -331,7 +331,7 @@ func TestChangingAndRemovingABinding(t *testing.T) {
 			t.Fatalf("after every binding is removed %s is on %s, want the server", comp, who)
 		}
 	}
-	if err := r.gw.DeleteOutpostBinding(ctx, "", "location", "campus-a", all, all, true); !errors.Is(err, storage.ErrOutpostBindingNotFound) {
+	if err := r.gw.DeleteOutpostBinding(ctx, "", "location", "campus-a", all, all, true, allSecrets); !errors.Is(err, storage.ErrOutpostBindingNotFound) {
 		t.Fatalf("removing a binding that is not there = %v, want ErrOutpostBindingNotFound", err)
 	}
 }
@@ -383,7 +383,7 @@ func TestDeletingAnOutpostFallsItsBindingsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.gw.DeleteOutpost(ctx, "", "edge-a", all, all); err != nil {
+	if err := r.gw.DeleteOutpost(ctx, "", "edge-a", all, all, allSecrets); err != nil {
 		t.Fatalf("delete the outpost: %v", err)
 	}
 	// Everything edge-a held through a binding falls to the platform's edge-b.
@@ -421,7 +421,7 @@ func TestABindingNamesARealOutpost(t *testing.T) {
 	ctx := context.Background()
 	all := scope.Set{All: true}
 	for _, name := range []string{"nope", storage.ServerToken} {
-		if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "campus-a", strptr(name), all, all, true); !errors.Is(err, storage.ErrOutpostNotFound) {
+		if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "campus-a", strptr(name), all, all, true, allSecrets); !errors.Is(err, storage.ErrOutpostNotFound) {
 			t.Fatalf("binding to %q = %v, want ErrOutpostNotFound", name, err)
 		}
 	}
@@ -441,23 +441,23 @@ func TestBindingWritesAreScoped(t *testing.T) {
 	}
 	inA := scope.Set{IDs: []string{loc.ID}}
 	// Inside the scope: fine, at campus-a and below it.
-	if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "bldg-a", strptr("edge-a"), inA, inA, false); err != nil {
+	if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "bldg-a", strptr("edge-a"), inA, inA, false, allSecrets); err != nil {
 		t.Fatalf("a binding inside the scope: %v", err)
 	}
 	// campus-b is out of read scope: not found. Readable but not writable: forbidden.
-	if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "campus-b", strptr("edge-a"), inA, inA, false); !errors.Is(err, storage.ErrLocationNotFound) {
+	if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "campus-b", strptr("edge-a"), inA, inA, false, allSecrets); !errors.Is(err, storage.ErrLocationNotFound) {
 		t.Fatalf("a binding outside read scope = %v, want ErrLocationNotFound", err)
 	}
-	if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "campus-b", strptr("edge-a"), all, inA, false); !errors.Is(err, storage.ErrLocationForbidden) {
+	if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "campus-b", strptr("edge-a"), all, inA, false, allSecrets); !errors.Is(err, storage.ErrLocationForbidden) {
 		t.Fatalf("a binding readable but outside the write scope = %v, want ErrLocationForbidden", err)
 	}
-	if _, err := r.gw.SetOutpostBinding(ctx, "", "component", "comp-x", strptr("edge-a"), all, inA, false); !errors.Is(err, storage.ErrComponentForbidden) {
+	if _, err := r.gw.SetOutpostBinding(ctx, "", "component", "comp-x", strptr("edge-a"), all, inA, false, allSecrets); !errors.Is(err, storage.ErrComponentForbidden) {
 		t.Fatalf("a component binding outside the write scope = %v, want ErrComponentForbidden", err)
 	}
-	if _, err := r.gw.SetOutpostBinding(ctx, "", "platform", "", strptr("edge-a"), all, all, false); !errors.Is(err, storage.ErrOutpostBindingForbidden) {
+	if _, err := r.gw.SetOutpostBinding(ctx, "", "platform", "", strptr("edge-a"), all, all, false, allSecrets); !errors.Is(err, storage.ErrOutpostBindingForbidden) {
 		t.Fatalf("the platform binding without platform:update = %v, want ErrOutpostBindingForbidden", err)
 	}
-	if err := r.gw.DeleteOutpostBinding(ctx, "", "location", "bldg-a", inA, inA, false); err != nil {
+	if err := r.gw.DeleteOutpostBinding(ctx, "", "location", "bldg-a", inA, inA, false, allSecrets); err != nil {
 		t.Fatalf("remove a binding inside the scope: %v", err)
 	}
 }
@@ -554,3 +554,6 @@ func TestMovingAComponentOrAPlaceMovesItsEndpoints(t *testing.T) {
 	wantCollectors(t, r.collectors(t), map[string]string{"comp-x": "edge-b"})
 	expectChanges(t, changes, "a component reparented under a bound one", storage.ServerToken, "edge-b")
 }
+
+// allSecrets is the secret scope of an actor who may bind every secret.
+var allSecrets = storage.SecretUse{Read: scope.Set{All: true}, Bind: scope.Set{All: true}, CanAdmin: true}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hyperscaleav/omniglass/internal/scope"
@@ -180,7 +181,7 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 			return nil, err
 		}
 		b, err := gw.SetOutpostBinding(ctx, actorID(ctx), "location", in.Name, outpost,
-			a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "update"), false)
+			a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "update"), false, a.secretBind(ctx))
 		if err != nil {
 			return nil, mapOutpostBindingErr(err)
 		}
@@ -196,7 +197,7 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Description:   "Removes the location's placement binding, so the endpoints below it use what resolves above. A location with no binding is a 404. Gated by location:update; the read and update scopes drive the 404 versus 403 split.",
 	}), "location", "update"), func(ctx context.Context, in *locationPathInput) (*struct{}, error) {
 		if err := gw.DeleteOutpostBinding(ctx, actorID(ctx), "location", in.Name,
-			a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "update"), false); err != nil {
+			a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "update"), false, a.secretBind(ctx)); err != nil {
 			return nil, mapOutpostBindingErr(err)
 		}
 		return nil, nil
@@ -214,7 +215,7 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 			return nil, err
 		}
 		b, err := gw.SetOutpostBinding(ctx, actorID(ctx), "component", in.Name, outpost,
-			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update"), false)
+			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update"), false, a.secretBind(ctx))
 		if err != nil {
 			return nil, mapOutpostBindingErr(err)
 		}
@@ -230,7 +231,7 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Description:   "Removes the component's placement binding, so its endpoints use what resolves above. A component with no binding is a 404. Gated by component:update; the read and update scopes drive the 404 versus 403 split.",
 	}), "component", "update"), func(ctx context.Context, in *componentPathInput) (*struct{}, error) {
 		if err := gw.DeleteOutpostBinding(ctx, actorID(ctx), "component", in.Name,
-			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update"), false); err != nil {
+			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update"), false, a.secretBind(ctx)); err != nil {
 			return nil, mapOutpostBindingErr(err)
 		}
 		return nil, nil
@@ -247,7 +248,7 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 		if err != nil {
 			return nil, err
 		}
-		b, err := gw.SetOutpostBinding(ctx, actorID(ctx), "platform", "", outpost, scope.Set{}, scope.Set{}, a.canPlatform(ctx, "update"))
+		b, err := gw.SetOutpostBinding(ctx, actorID(ctx), "platform", "", outpost, scope.Set{}, scope.Set{}, a.canPlatform(ctx, "update"), a.secretBind(ctx))
 		if err != nil {
 			return nil, mapOutpostBindingErr(err)
 		}
@@ -262,7 +263,7 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Summary:       "Remove the platform's outpost",
 		Description:   "Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update.",
 	}), "platform", "update"), func(ctx context.Context, _ *struct{}) (*struct{}, error) {
-		if err := gw.DeleteOutpostBinding(ctx, actorID(ctx), "platform", "", scope.Set{}, scope.Set{}, a.canPlatform(ctx, "update")); err != nil {
+		if err := gw.DeleteOutpostBinding(ctx, actorID(ctx), "platform", "", scope.Set{}, scope.Set{}, a.canPlatform(ctx, "update"), a.secretBind(ctx)); err != nil {
 			return nil, mapOutpostBindingErr(err)
 		}
 		return nil, nil
@@ -312,6 +313,8 @@ func mapOutpostBindingErr(err error) error {
 	switch {
 	case errors.Is(err, storage.ErrOutpostBindingNotFound):
 		return huma.Error404NotFound("no placement binding here")
+	case errors.Is(err, storage.ErrSecretForbidden):
+		return huma.Error403Forbidden(strings.TrimPrefix(err.Error(), "storage: "))
 	case errors.Is(err, storage.ErrOutpostBindingForbidden):
 		return huma.Error403Forbidden("writing at the platform tier requires platform:update")
 	case errors.Is(err, storage.ErrOutpostNotFound):

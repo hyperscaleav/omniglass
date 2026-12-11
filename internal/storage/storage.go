@@ -880,7 +880,7 @@ type Gateway interface {
 	// create says who may write an outpost, this says which locations it may name.
 	CreateOutpost(ctx context.Context, actorID string, spec OutpostSpec, create, locationRead scope.Set) (*Outpost, error)
 	UpdateOutpost(ctx context.Context, actorID, name string, patch OutpostPatch, read, action, locationRead scope.Set) (*Outpost, error)
-	DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set) error
+	DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set, use SecretUse) error
 	// EnsurePlatform is the boot seed's platform step (#1625): it creates the
 	// reserved platform system if absent and gives every outpost without one its
 	// platform component. Idempotent.
@@ -1006,8 +1006,8 @@ type Gateway interface {
 	// system band). One binding per owner; a nil outpost means the server.
 	// ResolvePlacement is the per-component view down the cascade, the winner
 	// and the bindings it shadows.
-	SetOutpostBinding(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool) (*OutpostBinding, error)
-	DeleteOutpostBinding(ctx context.Context, actorID, kind, owner string, read, action scope.Set, canPlatform bool) error
+	SetOutpostBinding(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool, use SecretUse) (*OutpostBinding, error)
+	DeleteOutpostBinding(ctx context.Context, actorID, kind, owner string, read, action scope.Set, canPlatform bool, use SecretUse) error
 	ListOutpostBindings(ctx context.Context, locationRead, componentRead scope.Set, canPlatform bool) ([]OutpostBinding, error)
 	ResolvePlacement(ctx context.Context, componentID string, read scope.Set) (*ResolvedPlacement, error)
 

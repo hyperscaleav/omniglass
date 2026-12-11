@@ -227,6 +227,8 @@ type LocationPatch struct {
 // DO gain a guarded clear-to-root under :move) is deliberate rather than closed.
 type LocationMove struct {
 	ParentName *string
+	// Secrets is as ComponentMove.Secrets (#3514).
+	Secrets SecretUse
 }
 
 // LocationType is a catalog row classifying a location: a stable id, the
@@ -1429,6 +1431,9 @@ func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move Lo
 	}
 	reachAfter, err := placementReach(ctx, tx, "location", &after.ID)
 	if err != nil {
+		return nil, err
+	}
+	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, move.Secrets); err != nil {
 		return nil, err
 	}
 	if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {

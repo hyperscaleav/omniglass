@@ -2,12 +2,14 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
@@ -226,13 +228,13 @@ func announceMoved(ctx context.Context, tx pgx.Tx, before, after *placementReach
 // the platform needs canPlatform (platform:update), and the write announces
 // every collector whose endpoints moved. The outpost must exist; the server's
 // own token is no outpost (ErrOutpostNotFound).
-func (p *PG) SetOutpostBinding(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool) (*OutpostBinding, error) {
+func (p *PG) SetOutpostBinding(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool, use SecretUse) (*OutpostBinding, error) {
 	return retryDeadlock(ctx, func() (*OutpostBinding, error) {
-		return p.setOutpostBindingOnce(ctx, actorID, kind, owner, outpost, read, action, canPlatform)
+		return p.setOutpostBindingOnce(ctx, actorID, kind, owner, outpost, read, action, canPlatform, use)
 	})
 }
 
-func (p *PG) setOutpostBindingOnce(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool) (*OutpostBinding, error) {
+func (p *PG) setOutpostBindingOnce(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool, use SecretUse) (*OutpostBinding, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin set outpost binding: %w", err)
@@ -296,6 +298,9 @@ func (p *PG) setOutpostBindingOnce(ctx context.Context, actorID, kind, owner str
 	if err != nil {
 		return nil, err
 	}
+	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, use); err != nil {
+		return nil, err
+	}
 	if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {
 		return nil, err
 	}
@@ -309,14 +314,14 @@ func (p *PG) setOutpostBindingOnce(ctx context.Context, actorID, kind, owner str
 // below it use what resolves above. The scope split and the platform gate are
 // SetOutpostBinding's. A binding the owner does not have is
 // ErrOutpostBindingNotFound.
-func (p *PG) DeleteOutpostBinding(ctx context.Context, actorID, kind, owner string, read, action scope.Set, canPlatform bool) error {
+func (p *PG) DeleteOutpostBinding(ctx context.Context, actorID, kind, owner string, read, action scope.Set, canPlatform bool, use SecretUse) error {
 	_, err := retryDeadlock(ctx, func() (struct{}, error) {
-		return struct{}{}, p.deleteOutpostBindingOnce(ctx, actorID, kind, owner, read, action, canPlatform)
+		return struct{}{}, p.deleteOutpostBindingOnce(ctx, actorID, kind, owner, read, action, canPlatform, use)
 	})
 	return err
 }
 
-func (p *PG) deleteOutpostBindingOnce(ctx context.Context, actorID, kind, owner string, read, action scope.Set, canPlatform bool) error {
+func (p *PG) deleteOutpostBindingOnce(ctx context.Context, actorID, kind, owner string, read, action scope.Set, canPlatform bool, use SecretUse) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin delete outpost binding: %w", err)
@@ -343,6 +348,9 @@ func (p *PG) deleteOutpostBindingOnce(ctx context.Context, actorID, kind, owner 
 	}
 	reachAfter, err := placementReach(ctx, tx, kind, ownerID)
 	if err != nil {
+		return err
+	}
+	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, use); err != nil {
 		return err
 	}
 	if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {
@@ -576,4 +584,114 @@ func bindingCollector(ctx context.Context, q querier, component *string) (*strin
 		return nil, fmt.Errorf("storage: read the placement a binding gives: %w", err)
 	}
 	return out, nil
+}
+
+// guardMovedSecrets is the credential half of a placement write (#3514). A
+// write that changes which collector an endpoint resolves to sends the secrets
+// attached to that endpoint to the new collector, so it takes the right to bind
+// each of them (secret:bind, in scope), the same check an endpoint edit makes
+// when it moves the endpoint. The moved set is read, not guessed: the endpoints
+// whose effective collector differs between the snapshot taken before the
+// write and the one after, inside the same transaction. A write that moves
+// nothing carrying a secret asks nothing more. A refusal returns an error and
+// the caller's transaction rolls the write back, so nothing changes.
+func (p *PG) guardMovedSecrets(ctx context.Context, tx pgx.Tx, before, after *placementReachSet, use SecretUse) error {
+	var moved []string
+	for _, id := range after.ids {
+		if was, held := before.collector[id]; held && sameOptional(was, after.collector[id]) {
+			continue
+		}
+		moved = append(moved, id)
+	}
+	if len(moved) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+		select e.id::text, coalesce(c.name || '/', '') || e.name, e.driver_id::text, e.inputs
+		from endpoint e left join component c on c.id = e.component
+		where e.id = any($1::uuid[]) and e.driver_id is not null
+		order by 2`, moved)
+	if err != nil {
+		return fmt.Errorf("storage: read the attached endpoints a placement write moves: %w", err)
+	}
+	type attached struct {
+		name, driverID string
+		inputs         map[string]string
+	}
+	var found []attached
+	for rows.Next() {
+		var id, name, driverID string
+		var raw []byte
+		if err := rows.Scan(&id, &name, &driverID, &raw); err != nil {
+			rows.Close()
+			return fmt.Errorf("storage: scan an attached endpoint: %w", err)
+		}
+		a := attached{name: name, driverID: driverID, inputs: map[string]string{}}
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &a.inputs); err != nil {
+				rows.Close()
+				return fmt.Errorf("storage: stored inputs of endpoint %q: %w", name, err)
+			}
+		}
+		found = append(found, a)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	specs := map[string]*driver.Spec{}
+	for _, a := range found {
+		sp := specs[a.driverID]
+		if sp == nil {
+			d, err := loadDriverRef(ctx, tx, a.driverID)
+			if err != nil {
+				return err
+			}
+			if sp, err = driver.Parse(d.Spec); err != nil {
+				return fmt.Errorf("storage: stored spec for driver %q does not parse: %w", d.Name, err)
+			}
+			specs[a.driverID] = sp
+		}
+		for _, in := range sp.Inputs {
+			ref := a.inputs[in.Name]
+			if in.Kind != "secret" || ref == "" {
+				continue
+			}
+			err := p.checkSecretReference(ctx, tx, in, ref, use)
+			if errors.Is(err, ErrAttachInvalid) || errors.Is(err, ErrSecretForbidden) {
+				return fmt.Errorf("%w: this write moves endpoint %q to a different collector, which sends it secret %q (input %q), and that takes the right to bind the secret (secret:bind)",
+					ErrSecretForbidden, a.name, ref, in.Name)
+			}
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// placementReachOf reads the effective collector of the named endpoints, in
+// the shape placementReach returns, for a write that moves a known set (an
+// outpost's delete). An endpoint that no longer exists is simply absent.
+func placementReachOf(ctx context.Context, tx pgx.Tx, ids []string) (*placementReachSet, error) {
+	r := &placementReachSet{collector: map[string]*string{}, transports: map[string]string{}}
+	if len(ids) == 0 {
+		return r, nil
+	}
+	rows, err := tx.Query(ctx, `select e.id::text, pl.outpost_id::text, e.transport from endpoint e `+
+		placementJoinSQL("e", "pl")+` where e.id = any($1::uuid[])`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the placement of endpoints: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, tr string
+		var outpost *string
+		if err := rows.Scan(&id, &outpost, &tr); err != nil {
+			return nil, fmt.Errorf("storage: scan an endpoint placement: %w", err)
+		}
+		r.ids = append(r.ids, id)
+		r.collector[id], r.transports[id] = outpost, tr
+	}
+	return r, rows.Err()
 }

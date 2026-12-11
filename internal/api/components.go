@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -401,6 +402,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		c, err := gw.MoveComponent(ctx, actorID(ctx), in.Name, storage.ComponentMove{
 			LocationName: in.Body.Location,
 			ParentName:   in.Body.Parent,
+			Secrets:      a.secretBind(ctx),
 		}, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "move"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			switch {
@@ -529,6 +531,11 @@ func componentEndpointsMessage(err error) string {
 }
 
 func mapComponentErr(err error) error {
+	// A move that would hand an attached secret to another collector takes
+	// secret:bind over it (#3514).
+	if errors.Is(err, storage.ErrSecretForbidden) {
+		return huma.Error403Forbidden(strings.TrimPrefix(err.Error(), "storage: "))
+	}
 	if platErr, ok := mapPlatformErr(err); ok {
 		return platErr
 	}

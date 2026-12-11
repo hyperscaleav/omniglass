@@ -189,6 +189,11 @@ type ComponentPatch struct {
 type ComponentMove struct {
 	LocationName *string
 	ParentName   *string
+	// Secrets is the caller's secret scopes: a move that changes which
+	// collector an endpoint resolves to sends the secrets attached to it
+	// there, so it takes secret:bind over each (#3514). The zero value binds
+	// nothing.
+	Secrets SecretUse
 }
 
 // --- component CRUD (read/delete via the generic helpers) --------------------
@@ -1074,6 +1079,9 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 	}
 	reachAfter, err := placementReach(ctx, tx, "component", &after.ID)
 	if err != nil {
+		return nil, err
+	}
+	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, move.Secrets); err != nil {
 		return nil, err
 	}
 	if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {

@@ -184,7 +184,7 @@ func TestSimAddressClaimFollowsTheEffectivePlacement(t *testing.T) {
 	}
 	// Bind the platform to edge. A new attach with no outpost lands on edge.
 	edge := "edge"
-	if _, err := gw.SetOutpostBinding(ctx, "", "platform", "", &edge, all, all, true); err != nil {
+	if _, err := gw.SetOutpostBinding(ctx, "", "platform", "", &edge, all, all, true, allSecrets); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := attach("three", "127.60.0.8"); err != nil {
