@@ -194,3 +194,84 @@ func TestDeletingAnOutpostTakesSecretBindOverTheSecretsItHandsBack(t *testing.T)
 	s.c.do(binder, http.MethodDelete, "/outposts/edge-gone", nil, http.StatusNoContent)
 	s.c.do(s.owner, http.MethodGet, "/outposts/edge-gone", nil, http.StatusNotFound)
 }
+
+// A pin comes off with {"outpost": ""} (or pinned_to_server false for the
+// server pin), and the endpoint follows its bindings again (#3514). That moves
+// the collector, so it takes secret:bind over the endpoint's secrets, whether
+// the endpoint was pinned to an outpost or to the server.
+func TestClearingAPinTakesSecretBindWhenItMovesTheCollector(t *testing.T) {
+	t.Parallel()
+	s := newOutpostRunStack(t)
+	conn, err := pgx.Connect(s.ctx, s.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(s.ctx, `insert into role (name, permissions, inherits) values
+		('pin-less', '{"endpoint:update","secret:read"}', '{viewer}'),
+		('pin-bind', '{"endpoint:update","secret:read,bind"}', '{viewer}')`); err != nil {
+		t.Fatal(err)
+	}
+	conn.Close(s.ctx)
+	less := userWithGrants(t, s.ctx, s.dsn, "pin-less", []grant{{role: "pin-less", scopeKind: "all"}})
+	binder := userWithGrants(t, s.ctx, s.dsn, "pin-bind", []grant{{role: "pin-bind", scopeKind: "all"}})
+
+	s.c.do(s.owner, http.MethodPost, "/outposts", map[string]any{"name": "edge-other"}, http.StatusCreated)
+	s.c.do(s.owner, http.MethodPost, "/locations", map[string]any{"name": "site-pin", "location_type": "campus"}, http.StatusCreated)
+	s.c.do(s.owner, http.MethodPut, "/locations/site-pin/outpost-binding", map[string]any{"outpost": "edge-other"}, http.StatusOK)
+	var ids [2]string
+	for i, comp := range []string{"pin-out", "pin-srv"} {
+		s.c.do(s.owner, http.MethodPost, "/components", map[string]any{"name": comp, "product": "generic-device", "location": "site-pin"}, http.StatusCreated)
+		body := map[string]any{"component": comp, "driver": "boreal-edge-web",
+			"inputs": map[string]string{"host": "10.20.4.6" + string(rune('1'+i)), "login": "display-login"}}
+		if i == 0 {
+			body["outpost"] = "edge-api"
+		} else {
+			body["pinned_to_server"] = true
+		}
+		var ep struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(s.c.do(s.owner, http.MethodPost, "/endpoints", body, http.StatusCreated), &ep); err != nil {
+			t.Fatal(err)
+		}
+		ids[i] = ep.ID
+	}
+	collector := func(id string) string {
+		t.Helper()
+		var ep struct {
+			Placement struct {
+				Outpost string `json:"outpost"`
+				Source  string `json:"source"`
+			} `json:"placement"`
+		}
+		if err := json.Unmarshal(s.c.do(s.owner, http.MethodGet, "/endpoints/"+id, nil, http.StatusOK), &ep); err != nil {
+			t.Fatal(err)
+		}
+		return ep.Placement.Source + ":" + ep.Placement.Outpost
+	}
+	if got := collector(ids[0]); got != "pin:edge-api" {
+		t.Fatalf("pinned endpoint = %s", got)
+	}
+	for _, c := range []struct {
+		id   string
+		body map[string]any
+		want string
+	}{
+		{ids[0], map[string]any{"outpost": ""}, "location:edge-other"},
+		{ids[1], map[string]any{"pinned_to_server": false}, "location:edge-other"},
+	} {
+		code, raw := s.c.send(less, http.MethodPatch, "/endpoints/"+c.id, c.body)
+		if code != http.StatusForbidden || !strings.Contains(string(raw), "secret:bind") {
+			t.Fatalf("clearing %v without secret:bind = %d %s, want 403 naming secret:bind", c.body, code, raw)
+		}
+		if got := collector(c.id); got == c.want {
+			t.Fatalf("the refused clear moved the endpoint to %s", got)
+		}
+		s.c.do(binder, http.MethodPatch, "/endpoints/"+c.id, c.body, http.StatusOK)
+		if got := collector(c.id); got != c.want {
+			t.Fatalf("after clearing %v the endpoint is %s, want %s", c.body, got, c.want)
+		}
+	}
+	// A clear that moves nothing needs no secret:bind.
+	s.c.do(less, http.MethodPatch, "/endpoints/"+ids[0], map[string]any{"outpost": ""}, http.StatusOK)
+}

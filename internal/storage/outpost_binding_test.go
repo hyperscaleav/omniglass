@@ -557,3 +557,49 @@ func TestMovingAComponentOrAPlaceMovesItsEndpoints(t *testing.T) {
 
 // allSecrets is the secret scope of an actor who may bind every secret.
 var allSecrets = storage.SecretUse{Read: scope.Set{All: true}, Bind: scope.Set{All: true}, CanAdmin: true}
+
+// A pin can be cleared back to inheriting (#3514): an empty outpost on the
+// patch takes the outpost pin off, and pinned_to_server false takes the server
+// pin off. The endpoint then follows its bindings, and its read names the
+// binding that places it.
+func TestClearingAPinReturnsAnEndpointToItsBindings(t *testing.T) {
+	t.Parallel()
+	r := newBindingRig(t)
+	ctx := context.Background()
+	all := scope.Set{All: true}
+	r.bind(t, "location", "campus-a", strptr("edge-a"))
+	b, on, off, none := "edge-b", true, false, ""
+
+	// An outpost pin beats the binding, and clearing it falls back to the binding.
+	if _, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-a1"].ID, storage.EndpointPatch{Outpost: &b}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	wantCollectors(t, r.collectors(t), map[string]string{"comp-a1": "edge-b"})
+	got, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-a1"].ID, storage.EndpointPatch{Outpost: &none}, all, all)
+	if err != nil {
+		t.Fatalf("clear the outpost pin: %v", err)
+	}
+	if got.Outpost != nil || got.PinnedToServer || got.Placement == nil || got.Placement.SourceKind != "location" || got.Placement.Outpost == nil || *got.Placement.Outpost != "edge-a" {
+		t.Fatalf("after clearing: outpost %v, pinned %v, placement %+v; want no pin and edge-a from the location", got.Outpost, got.PinnedToServer, got.Placement)
+	}
+	wantCollectors(t, r.collectors(t), map[string]string{"comp-a1": "edge-a"})
+
+	// The same for the server pin.
+	if _, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-b1"].ID, storage.EndpointPatch{Server: &on}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	wantCollectors(t, r.collectors(t), map[string]string{"comp-b1": storage.ServerToken})
+	if _, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-b1"].ID, storage.EndpointPatch{Server: &off}, all, all); err != nil {
+		t.Fatalf("clear the server pin: %v", err)
+	}
+	wantCollectors(t, r.collectors(t), map[string]string{"comp-b1": "edge-a"})
+
+	// An empty outpost with the server pin in one patch is a contradiction.
+	if _, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-a1"].ID, storage.EndpointPatch{Outpost: &none, Server: &on}, all, all); !errors.Is(err, storage.ErrEndpointPatchInvalid) {
+		t.Fatalf("clear and pin together: err = %v, want ErrEndpointPatchInvalid", err)
+	}
+	// Clearing an endpoint that has no pin changes nothing and is not an error.
+	if _, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-x"].ID, storage.EndpointPatch{Outpost: &none}, all, all); err != nil {
+		t.Fatalf("clear a pin that is not there: %v", err)
+	}
+}

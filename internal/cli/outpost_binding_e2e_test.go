@@ -87,3 +87,65 @@ func TestOutpostBindingCanNameTheServerFromTheCLI(t *testing.T) {
 		t.Fatalf("a refused set changed the binding: %q, err %v", list, err)
 	}
 }
+
+// `omniglass endpoint update --outpost ""` clears an endpoint's own outpost
+// pin, so it follows its bindings again (#3514).
+func TestEndpointOutpostPinCanBeClearedFromTheCLI(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatalf("gw: %v", err)
+	}
+	t.Cleanup(gw.Close)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	tok, hash, prefix, err := auth.NewBearerToken()
+	if err != nil {
+		t.Fatalf("token: %v", err)
+	}
+	if _, err := gw.BootstrapOwner(ctx, storage.OwnerSpec{Username: "root", SecretHash: hash, Prefix: prefix}); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	all := scope.Set{All: true}
+	for _, n := range []string{"edge-a", "edge-b"} {
+		if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: n}, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "dev-1"}, all, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	edgeB, dev := "edge-b", "dev-1"
+	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &dev, Outpost: &edgeB, Params: []byte(`{"target":"203.0.113.7:22"}`)}, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.NewHandler(gw))
+	t.Cleanup(srv.Close)
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := runCLI(t, append(args, "--server", srv.URL, "--token", tok)...)
+		if err != nil {
+			t.Fatalf("omniglass %v: %v\n%s", args, err, out)
+		}
+		return out
+	}
+	run("component", "outpost-binding", "set", "dev-1", "--outpost", "edge-a")
+	var got struct {
+		Outpost   string `json:"outpost"`
+		Placement struct {
+			Outpost string `json:"outpost"`
+			Source  string `json:"source"`
+		} `json:"placement"`
+	}
+	if err := json.Unmarshal([]byte(run("endpoint", "update", ep.ID, "--outpost", "")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Outpost != "" || got.Placement.Source != "component" || got.Placement.Outpost != "edge-a" {
+		t.Fatalf("after --outpost \"\": %+v, want no pin and edge-a from the component binding", got)
+	}
+}

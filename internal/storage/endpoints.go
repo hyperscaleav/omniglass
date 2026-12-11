@@ -748,15 +748,50 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	// an outpost move re-resolves every attached secret under the editor's own scope,
 	// so an edit cannot send a credential its editor could not use to a new
 	// address or outpost; a raw target patch on it refuses.
-	outpostID, err := endpointOutpostID(ctx, tx, patch.Outpost)
-	if err != nil {
-		return nil, err
+	// An empty outpost clears the endpoint's own pin (the label's convention:
+	// an empty string clears), so it follows its bindings again (#3514).
+	clearPin := patch.Outpost != nil && *patch.Outpost == ""
+	var outpostID *string
+	if !clearPin {
+		var err error
+		if outpostID, err = endpointOutpostID(ctx, tx, patch.Outpost); err != nil {
+			return nil, err
+		}
 	}
 	toServer := patch.Server != nil && *patch.Server
+	// The server pin comes off with pinned_to_server false: the endpoint then
+	// follows its bindings too.
+	serverPinCleared := patch.Server != nil && !toServer && before.PinnedToServer
 	// A change of collector sends the attached credential to a new place: an
-	// outpost, or the server from an outpost (#3513). Clearing a pin leaves the
-	// endpoint where it is (it has no outpost), so it moves nothing.
-	collectorChanged := outpostID != nil || (toServer && before.OutpostID != nil)
+	// outpost, the server from an outpost (#3513), or whatever the bindings
+	// give once a pin comes off. It is judged on the collector the endpoint
+	// resolves to before and after, not on the pin alone, so an endpoint that
+	// inherits its outpost is guarded the same as one pinned to it (#3514).
+	if toServer && clearPin {
+		return nil, fmt.Errorf("%w: outpost: an endpoint cannot be pinned to the server and have its pin cleared in one edit", ErrEndpointPatchInvalid)
+	}
+	pinChanges := outpostID != nil || toServer || clearPin || serverPinCleared
+	var currentCollector *string
+	if before.Placement != nil {
+		currentCollector = before.Placement.OutpostID
+	} else {
+		currentCollector = before.OutpostID
+	}
+	landingCollector := currentCollector
+	if pinChanges {
+		switch {
+		case outpostID != nil:
+			landingCollector = outpostID
+		case toServer:
+			landingCollector = nil
+		default:
+			var err error
+			if landingCollector, err = bindingCollector(ctx, tx, before.ComponentID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	collectorChanged := pinChanges && !sameOptional(currentCollector, landingCollector)
 	params, inputs, err := p.patchedConnection(ctx, tx, before, patch, collectorChanged)
 	if err != nil {
 		return nil, err
@@ -772,12 +807,12 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	if transport.IsPush(before.Transport) && (outpostID != nil || toServer) {
 		return nil, fmt.Errorf("%w: outpost: a %s endpoint is hosted by the server, so it takes no outpost and no pin", ErrEndpointPatchInvalid, before.Transport)
 	}
-	moved := outpostID != nil || toServer
+	moved := outpostID != nil || toServer || clearPin
 	pinned := before.PinnedToServer
 	switch {
 	case patch.Server != nil:
 		pinned = toServer
-	case outpostID != nil:
+	case outpostID != nil || clearPin:
 		pinned = false
 	}
 	// An edit that moves a driver attach onto a simulated address another
@@ -785,16 +820,7 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	// would be (#2557): the address it lands on is the edited params' target,
 	// or the stored one when only the outpost moves.
 	if before.DriverID != nil && (params != nil || outpostID != nil) {
-		landing := outpostID
-		if landing == nil && !toServer {
-			landing = before.OutpostID
-			if landing == nil {
-				var err error
-				if landing, err = bindingCollector(ctx, tx, before.ComponentID); err != nil {
-					return nil, err
-				}
-			}
-		}
+		landing := landingCollector
 		claim := params
 		if claim == nil {
 			claim = before.Params
@@ -807,7 +833,7 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	}
 	// Both collectors hear an edit that moves the endpoint: the one it leaves
 	// (announced as placed now) and the one it lands on (after the update).
-	if moved {
+	if moved || serverPinCleared {
 		if err := notifyWorklistChanged(ctx, tx, before.ID); err != nil {
 			return nil, err
 		}
