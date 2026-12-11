@@ -299,6 +299,9 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 		return fmt.Errorf("storage: begin delete outpost: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockPlacementWrite(ctx, tx); err != nil {
+		return err
+	}
 
 	var pid string
 	var componentID *string

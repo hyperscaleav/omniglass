@@ -44,3 +44,8 @@ func (p *PG) PlacementCount(ctx context.Context) (int, error) {
 	err := p.pool.QueryRow(ctx, `select count(*) from endpoint_placement where outpost_id is not null or source_kind <> 'default'`).Scan(&n)
 	return n, err
 }
+
+// SetPlacementHook installs a function the secret guard of a placement write
+// calls once its snapshots are read and before it commits, so a test can hold
+// one write open while another runs.
+func (p *PG) SetPlacementHook(f func()) { p.placementHook = f }

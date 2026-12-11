@@ -245,6 +245,9 @@ func (p *PG) setOutpostBindingOnce(ctx context.Context, actorID, kind, owner str
 		return nil, fmt.Errorf("storage: begin set outpost binding: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockPlacementWrite(ctx, tx); err != nil {
+		return nil, err
+	}
 
 	ownerID, err := p.bindingOwnerID(ctx, tx, kind, owner, read, action, canPlatform)
 	if err != nil {
@@ -332,6 +335,9 @@ func (p *PG) deleteOutpostBindingOnce(ctx context.Context, actorID, kind, owner 
 		return fmt.Errorf("storage: begin delete outpost binding: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockPlacementWrite(ctx, tx); err != nil {
+		return err
+	}
 
 	ownerID, err := p.bindingOwnerID(ctx, tx, kind, owner, read, action, canPlatform)
 	if err != nil {
@@ -679,6 +685,9 @@ func bindingCollector(ctx context.Context, q querier, component *string) (*strin
 // nothing carrying a secret asks nothing more. A refusal returns an error and
 // the caller's transaction rolls the write back, so nothing changes.
 func (p *PG) guardMovedSecrets(ctx context.Context, tx pgx.Tx, before, after *placementReachSet, use SecretUse) error {
+	if p.placementHook != nil {
+		p.placementHook()
+	}
 	var moved []string
 	for _, id := range after.ids {
 		if was, held := before.collector[id]; held && sameOptional(was, after.collector[id]) {
@@ -777,4 +786,30 @@ func placementReachOf(ctx context.Context, tx pgx.Tx, ids []string) (*placementR
 		r.collector[id], r.transports[id] = outpost, tr
 	}
 	return r, rows.Err()
+}
+
+// placementLockKey is the one advisory-lock key every write that can change
+// where an endpoint is collected serializes on (#3514).
+const placementLockKey = "placement/write"
+
+// lockPlacementWrite takes, for the rest of the transaction, the lock a
+// placement-changing write holds from before its first placement read to its
+// commit. Such a write judges the move from snapshots (the collectors before
+// and after) and reads other writers' work at READ COMMITTED, so two of them
+// together can each see the other's side as it was and both pass the secret
+// guard; one lock makes the second read what the first committed. The writes
+// are a binding set or delete at any owner, a component or location move, an
+// outpost delete, and an endpoint edit that sets or clears a pin.
+//
+// Order: the label lock first, then this key, both before any row lock. A
+// component move already takes the label lock before it writes (#2552), and a
+// label cascade holds it and then waits on rows, so taking the two always in
+// that order, ahead of every row, keeps the lock graph acyclic (see Locking in
+// label_recompute.go and the row-lock-before-advisory-lock catalog entry). It
+// is reentrant, so a later label lock in the same transaction costs nothing.
+func lockPlacementWrite(ctx context.Context, q txQuerier) error {
+	if err := lockLabelRecompute(ctx, q); err != nil {
+		return err
+	}
+	return lockAdvisory(ctx, q, placementLockKey)
 }

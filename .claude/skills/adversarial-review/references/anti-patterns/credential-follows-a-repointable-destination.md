@@ -61,3 +61,6 @@ the outpost an endpoint inherited.
   `TestMovingACollectorTakesSecretBindOverTheSecretsItHands`,
   `TestDeletingAnOutpostTakesSecretBindOverTheSecretsItHandsBack`,
   `TestClearingAPinTakesSecretBindWhenItMovesTheCollector`.
+  The guard compares snapshots, so every one of those writes also takes the one placement lock before
+  its first read (`lockPlacementWrite`); without it two writes that each pass alone can both commit
+  (see `cascade-guard-on-a-snapshot-a-sibling-write-changes`).

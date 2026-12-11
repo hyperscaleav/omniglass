@@ -729,6 +729,13 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 		return nil, fmt.Errorf("storage: begin update endpoint: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// An edit that sets or clears a pin changes where the endpoint is
+	// collected, so it serializes with every other placement write (#3514).
+	if patch.Outpost != nil || patch.Server != nil {
+		if err := lockPlacementWrite(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 
 	before, err := resolveEndpointScoped(ctx, tx, ref, read, action)
 	if err != nil {

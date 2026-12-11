@@ -1335,6 +1335,9 @@ func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move Lo
 		return nil, fmt.Errorf("storage: begin move location: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockPlacementWrite(ctx, tx); err != nil {
+		return nil, err
+	}
 
 	before, err := p.resolveForAction(ctx, tx, name, read, action)
 	if err != nil {

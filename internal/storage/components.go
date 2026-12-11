@@ -905,6 +905,9 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 		return nil, fmt.Errorf("storage: begin move component: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockPlacementWrite(ctx, tx); err != nil {
+		return nil, err
+	}
 
 	before, err := resolveScoped(ctx, tx, componentConfig, name, read, action)
 	if err != nil {

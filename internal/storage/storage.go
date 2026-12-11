@@ -1580,6 +1580,10 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
+	// placementHook, when set, is called by a placement write's secret guard
+	// after its snapshots are read and before it commits. Only tests set it.
+	placementHook func()
+
 	// pipeline is the evaluation pipeline the server's tick runs (CalcTick,
 	// EventTick), built on first use; a pipeline built for the gateway
 	// (NewPipeline) takes its place, so the wakes reach the one that evaluates.
