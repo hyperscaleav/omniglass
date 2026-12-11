@@ -373,6 +373,7 @@ func (p *PG) checkSecretReference(ctx context.Context, q querier, in driver.Inpu
 			return fmt.Errorf("storage: scan secret reference %q: %w", ref, err)
 		}
 		if adminSensitive && !es.CanAdmin {
+			allBindable = false // a copy the caller cannot see is one they cannot bind
 			continue
 		}
 		inScope, err := p.secretOwnerInScope(ctx, q, ownerKind, ownerID, es.Read)
@@ -381,6 +382,7 @@ func (p *PG) checkSecretReference(ctx context.Context, q querier, in driver.Inpu
 			return fmt.Errorf("storage: scope secret reference %q: %w", ref, err)
 		}
 		if !inScope {
+			allBindable = false
 			continue
 		}
 		visibleTypes = append(visibleTypes, typeName)
