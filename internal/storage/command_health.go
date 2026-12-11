@@ -81,7 +81,7 @@ var commandHealthSQL = `
 	redelivered as (
 		select pl.outpost_id, count(*) as n
 		from command c join endpoint i on i.id = c.dispatched_endpoint_id
-		join endpoint_placement pl on pl.endpoint_id = i.id
+		` + placementForSQL("i", "pl", `select c2.dispatched_endpoint_id from command c2 where c2.delivery_count > 1 and c2.dispatched_at > coalesce($1::timestamptz, now()) - interval '`+redeliveryCountLag+`'`) + `
 		where c.delivery_count > 1
 		  and (pl.outpost_id is not null or i.transport not in (` + pushTransportsSQL + `))
 		  and c.dispatched_at > coalesce($1::timestamptz, now()) - interval '` + redeliveryCountLag + `'

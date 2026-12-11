@@ -1339,7 +1339,7 @@ func (p *PG) ListComponentEndpoints(ctx context.Context, componentRef string) ([
 				or exists (select 1 from driver d where d.id = i.driver_id and d.spec ? 'session')),
 			`+endpointPlacementCols+`
 		from endpoint i
-		join endpoint_placement pl on pl.endpoint_id = i.id
+		`+placementForSQL("i", "pl", `select id from endpoint where component = $1::uuid`)+`
 		left join endpoint_live l on l.endpoint_id = i.id
 		where i.component = $1::uuid
 		order by i.label nulls last, i.name asc`, c.ID, pushTransports())

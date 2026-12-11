@@ -77,12 +77,15 @@ var secretUserOutpostsSQL = `
 	), locs(id) as (
 		select location_id from s where owner_kind = 'location'
 		union select l.id from location l join locs on l.parent_id = locs.id
+	), hit as (
+		select e.id from endpoint e, s
+		where exists (select 1 from jsonb_each_text(e.inputs) i where i.value = s.name)
+		  and (s.owner_kind = 'platform'
+		       or e.component in (select id from comps)
+		       or e.component in (select c.id from component c where c.location_id in (select id from locs)))
 	)
-	select pl.outpost_id, e.transport from endpoint e ` + placementJoinSQL("e", "pl") + `, s
-	where exists (select 1 from jsonb_each_text(e.inputs) i where i.value = s.name)
-	  and (s.owner_kind = 'platform'
-	       or e.component in (select id from comps)
-	       or e.component in (select c.id from component c where c.location_id in (select id from locs)))`
+	select pl.outpost_id, e.transport from endpoint e ` + placementForSQL("e", "pl", `select id from hit`) + `
+	where e.id in (select id from hit)`
 
 // pathEdgeOutpostsSQL selects the outposts whose worklist carries the path edge
 // from component $2 to upstream $3: those where both have an in-band endpoint,
