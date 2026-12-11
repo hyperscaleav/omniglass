@@ -585,7 +585,7 @@ the list is on [transports](/concepts/collection/transports/). The physical layo
     transport: 'The transport it speaks, from the transport registry; its name is derived from it',
     session_retry: 'The operator retry counter, moved by :retry and hashed into the connection fingerprint',
     out_of_band: 'True for an endpoint that answers through a reboot of its own device',
-    outpost_id: 'Placement: the outpost that runs it; ON DELETE CASCADE so a purged outpost takes its endpoints',
+    outpost_id: 'The endpoint\'s own pin to an outpost, which beats every outpost setting above it (see /concepts/collection/outposts/#where-an-endpoint-is-collected); NULL inherits; ON DELETE CASCADE so a purged outpost takes the endpoints pinned to it',
     params: 'The transport parameters, validated against the transport; derived from the inputs on an attached endpoint',
     driver_id: 'Set when a driver attach authored this endpoint; NULL for a bare probe endpoint',
     inputs: 'The effective inputs supplied at attach, defaults baked; secret inputs are reference names, never values',
