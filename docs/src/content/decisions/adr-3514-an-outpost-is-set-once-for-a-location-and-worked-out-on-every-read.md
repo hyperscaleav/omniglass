@@ -34,8 +34,8 @@ refs: [3514, 3513]
     pins and everything under its bindings), so it grows with what the outpost's bindings reach, not
     with the fleet; the bound pull above is one whose bindings reach about 900 endpoints. The server's
     pull still reads every endpoint, as it did before.
-    Measuring ingest at fleet scale and trimming the fixed cost is
-    [#3553](https://github.com/hyperscaleav/omniglass/issues/3553).
+    These are the numbers as first built. The fixed cost was then cut back; see
+    [ADR-3553](/architecture/decisions/adr-3553/) for the numbers after.
   - **Its own typed table.** A binding is a row of `outpost_binding`, owned on the cascade's exclusive
     arc (platform, location or component), at most one per owner. Its value is a real key to an
     outpost, and an empty value means the server collects there. The API and CLI say it with a

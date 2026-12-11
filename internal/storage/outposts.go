@@ -548,15 +548,21 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 	if name == ServerToken && !plat.Collection.ServerEnabled {
 		return Worklist{ReportSeconds: plat.Collection.ReportSeconds}, nil
 	}
+	// The collector's endpoints are worked out once (#3553) and the three reads
+	// below take them by id, so the resolver runs once per pull and not once per
+	// statement.
+	held, err := collectedEndpointIDs(ctx, p.pool, name)
+	if err != nil {
+		return Worklist{}, fmt.Errorf("storage: outpost worklist %q: %w", name, err)
+	}
 	rows, err := p.pool.Query(ctx, `
 		select t.id, t.mode, i.id::text, i.name, i.transport, i.params, t.spec, i.inputs, i.component, d.spec,
 			i.session_retry, coalesce(d.id::text, '')
 		from task t
 		join endpoint i on i.id = t.endpoint_id
-		`+placementForSQL("i", "pl", candidateEndpointsSQL("$1"))+`
 		left join driver d on d.id = i.driver_id
-		where `+collectedBySQL("pl.outpost_id", "i.transport", "$1")+` and t.enabled = true
-		order by t.id`, name)
+		where i.id = any($1::uuid[]) and t.enabled = true
+		order by t.id`, held)
 	if err != nil {
 		return Worklist{}, fmt.Errorf("storage: outpost worklist %q: %w", name, err)
 	}
@@ -775,7 +781,7 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 			Retry:          t.SessionRetry,
 		}
 	}, fingerprint.Of)
-	upstreams, err := pathUpstreams(ctx, p.pool, name)
+	upstreams, err := pathUpstreams(ctx, p.pool, held, name)
 	if err != nil {
 		return Worklist{}, fmt.Errorf("storage: outpost worklist %q: %w", name, err)
 	}
@@ -786,31 +792,54 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 	// updated_at (epoch seconds) across the outpost's endpoints, 0 when none.
 	if err := p.pool.QueryRow(ctx, `
 		select coalesce(extract(epoch from max(e.updated_at))::bigint, 0)
-		from endpoint e `+placementForSQL("e", "pl", candidateEndpointsSQL("$1"))+`
-		where `+collectedBySQL("pl.outpost_id", "e.transport", "$1"), name).Scan(&wl.ConfigGeneration); err != nil {
+		from endpoint e where e.id = any($1::uuid[])`, held).Scan(&wl.ConfigGeneration); err != nil {
 		return Worklist{}, fmt.Errorf("storage: outpost config generation %q: %w", name, err)
 	}
 	wl.ReportSeconds = plat.Collection.ReportSeconds
 	return wl, nil
 }
 
-// pathUpstreams is every in-band endpoint's path upstreams on the named outpost
+// collectedEndpointIDs is the ids of the endpoints the collector the name
+// names (an outpost, or the server token) collects, as the one resolver gives
+// them: the candidates a binding or pin could point at, then the resolver's
+// answer for just those (#3553).
+func collectedEndpointIDs(ctx context.Context, q querier, name string) ([]string, error) {
+	rows, err := q.Query(ctx, `
+		select e.id::text
+		from endpoint e `+placementForSQL("e", "pl", candidateEndpointsSQL("$1"))+`
+		where `+collectedBySQL("pl.outpost_id", "e.transport", "$1"), name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// pathUpstreams is every in-band endpoint's path upstreams on the collector
 // (#1652), in one statement whatever the outpost carries: for each path edge
 // from the endpoint's component, the upstream and its in-band endpoints
 // placed on the same outpost. An out-of-band endpoint carries none, and an
 // upstream with no in-band endpoint on the outpost is left out.
-func pathUpstreams(ctx context.Context, q querier, outpostName string) (map[string][]PathUpstream, error) {
+func pathUpstreams(ctx context.Context, q querier, held []string, name string) (map[string][]PathUpstream, error) {
 	rows, err := q.Query(ctx, `
 		select i.id::text, d.upstream_id::text, c.name, array_agg(u.id::text order by u.id)
 		from endpoint i
 		join component_dependency d on d.component_id = i.component and d.kind = 'path'
 		join component c on c.id = d.upstream_id
-		`+placementForSQL("i", "pi", candidateEndpointsSQL("$1"))+`
 		join endpoint u on u.component = d.upstream_id and not u.out_of_band
-		`+placementForSQL("u", "pu", `select u2.id from endpoint u2 where u2.component in (select upstream_id from component_dependency where kind = 'path')`)+` and `+sameCollectorSQL("u", "pu", "i", "pi")+`
-		where `+collectedBySQL("pi.outpost_id", "i.transport", "$1")+` and not i.out_of_band
+		`+placementForSQL("u", "pu", `select u2.id from endpoint u2 where u2.component in (select upstream_id from component_dependency where kind = 'path')`)+`
+		where i.id = any($1::uuid[]) and not i.out_of_band
+			and `+collectedBySQL("pu.outpost_id", "u.transport", "$2")+`
 		group by i.id, d.upstream_id, c.name
-		order by i.id, d.upstream_id`, outpostName)
+		order by i.id, d.upstream_id`, held, name)
 	if err != nil {
 		return nil, fmt.Errorf("path upstreams: %w", err)
 	}
