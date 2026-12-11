@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 )
 
 // The capacity mode (#3353): step the fleet size on the wall clock, run the
@@ -270,6 +272,18 @@ func fleetDBFor(systems int) string { return fmt.Sprintf("evalbench_fleet_%d", s
 // reseeded from zero, and a size already seeded by an earlier run is reused.
 // Every candidate that held the size before runs the next; a candidate that
 // did not hold a size stops there (unless Config.pastLag).
+// capacityLandingSlots is how many batches a capacity step lands at once on
+// each replica (#3560): the count the run names, else the server's
+// (capacity.DefaultDeployment().IngestSlots), so a step that falls behind on
+// ingest fell behind where the server would, not on a slot the server does
+// not have.
+func capacityLandingSlots(cfg Config) int {
+	if cfg.ingestWorkers > 0 {
+		return cfg.ingestWorkers
+	}
+	return capacity.DefaultDeployment().IngestSlots
+}
+
 func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admin *pgx.Conn, names []string) (Report, error) {
 	steps := cfg.CapacitySteps
 	if err := validSteps(steps); err != nil {
@@ -279,6 +293,8 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 		cfg.AbortLate = defaultAbortLate
 	}
 	rep.Settings.CapacitySteps = steps
+	cfg.ingestWorkers = capacityLandingSlots(cfg)
+	rep.Settings.LandingSlots = cfg.ingestWorkers
 	results := make([]*CapacityResult, len(names))
 	runs := make([]map[int]Candidate, len(names))
 	active := make([]bool, len(names))
