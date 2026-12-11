@@ -20,8 +20,8 @@ const locations = [
 const outposts = { outposts: [{ name: "outpost-a", enrolled: true }, { name: "outpost-b", enrolled: true }] };
 
 const inheritedFromCampus = {
-  placement: { outpost: "outpost-a", source: "location", source_id: CAMPUS, source_name: "campus-a" },
-  candidates: [{ id: "b1", band: 1, depth: 1, owner_kind: "location", owner_id: CAMPUS, owner_name: "campus-a", outpost: "outpost-a", winner: true }],
+  placement: { outpost: "outpost-a", source: "location", source_id: CAMPUS, source_name: "campus-a", source_label: "Campus A" },
+  candidates: [{ id: "b1", band: 1, depth: 1, owner_kind: "location", owner_id: CAMPUS, owner_name: "campus-a", owner_label: "Campus A", outpost: "outpost-a", winner: true }],
 };
 const ownBinding = {
   placement: { outpost: "outpost-b", source: "location", source_id: ROOM, source_name: "room-1" },

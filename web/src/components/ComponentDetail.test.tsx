@@ -792,7 +792,7 @@ describe("the component's glance", () => {
 // owner's display name; the picker is on Configure.
 describe("the component's outpost", () => {
   const inherited = {
-    placement: { outpost: "outpost-a", source: "location", source_id: uuidFor("cd-campus"), source_name: "campus-a" },
+    placement: { outpost: "outpost-a", source: "location", source_id: uuidFor("cd-campus"), source_name: "campus-a", source_label: "Campus A" },
     candidates: [{ id: uuidFor("cd-b1"), band: 1, depth: 1, owner_kind: "location", owner_id: uuidFor("cd-campus"), owner_name: "campus-a", outpost: "outpost-a", winner: true }],
   };
   const campus = { "/locations": { locations: [{ id: uuidFor("cd-campus"), name: "campus-a", label: "Campus A", location_type: "site", actions: ["update"] }] } };
@@ -818,6 +818,8 @@ describe("the component's outpost", () => {
     const panel = await screen.findByTestId("placement-panel");
     await server.settle();
     expect(within(panel).getByTestId("placement-phrase").textContent).toBe("outpost-a, set at Campus A");
+    // It sits in the Placement group, after where the component sits.
+    expect(panel.parentElement!.textContent).toMatch(/Placement.*Where it sits/s);
     fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });
     fireEvent.click(within(panel).getByRole("button", { name: "Set outpost" }));
     await server.settle();

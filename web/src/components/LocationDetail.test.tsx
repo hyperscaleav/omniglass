@@ -82,12 +82,13 @@ function api(as: Me = me) {
     "/locations/{name}/effective-placement": (req: Req) => {
       const up: Record<string, string | undefined> = { [ROOM]: FLOOR, [HALL]: FLOOR, [FLOOR]: undefined };
       const names: Record<string, string> = { [FLOOR]: "level-2", [ROOM]: "boardroom-a", [HALL]: "hall" };
+      const labels: Record<string, string> = { [FLOOR]: "Level 2", [ROOM]: "Boardroom A", [HALL]: "Hall" };
       const chain: string[] = [];
       for (let at: string | undefined = req.params.name; at; at = up[at]) chain.push(at);
       const hits = chain.flatMap((id) => bindings.filter((b) => b.owner_kind === "location" && b.owner_id === id));
       const candidates = hits.map((b, i) => ({ id: b.id, band: 1, depth: i, owner_kind: "location", owner_id: b.owner_id, owner_name: b.owner_name, outpost: b.outpost, winner: i === 0 }));
       const w = hits[0];
-      return { placement: w ? { outpost: w.outpost, source: "location", source_id: w.owner_id, source_name: names[w.owner_id!] } : { source: "default" }, candidates };
+      return { placement: w ? { outpost: w.outpost, source: "location", source_id: w.owner_id, source_name: names[w.owner_id!], source_label: labels[w.owner_id!] } : { source: "default" }, candidates };
     },
     "PUT /locations/{name}/outpost-binding": (req: Req) => {
       const body = req.body as { outpost?: string };

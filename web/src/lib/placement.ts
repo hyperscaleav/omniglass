@@ -2,10 +2,6 @@ import { query } from "@solidjs/router";
 import { api } from "../api/client";
 import type { EffectivePlacementOutputBody, OutpostBindingBody, PlacementBody, SetOutpostBindingBody } from "../api/api.gen";
 import { SERVER_PIN } from "./outposts";
-import { useRead } from "./read";
-import { locationsQuery } from "./locations";
-import { componentsQuery } from "./components";
-import { entityLabel } from "./entities";
 
 // Placement (#3514): which outpost collects the endpoints under a location or a
 // component. A binding is set once on an owner and everything under it uses it,
@@ -71,12 +67,10 @@ export function collectorPhrase(p: Pick<Placement, "outpost">): string {
   return p.outpost ?? "the server";
 }
 
-// sourcePhrase says where the answer was set. `label` is the owner's display
-// name; the placement itself carries only its address, so a caller looks the
-// label up (useSourceLabel) and the address stands in when it cannot.
-function sourcePhrase(p: Placement, label?: string): string {
-  // The address stands in when no display name could be looked up.
-  const name = label ? label : p.source_name;
+// sourcePhrase says where the answer was set, naming the owner by its label (the
+// server gives it, falling back to the owner's name).
+function sourcePhrase(p: Placement): string {
+  const name = p.source_label ? p.source_label : p.source_name;
   switch (p.source) {
     case "pin":
       return "pinned on the endpoint";
@@ -93,36 +87,21 @@ function sourcePhrase(p: Placement, label?: string): string {
 
 // placementPhrase: "outpost-a, set at Campus A", or "the server (the default)"
 // when nothing is bound.
-export function placementPhrase(p: Placement, label?: string): string {
+export function placementPhrase(p: Placement): string {
   if (p.source === "default") return `${collectorPhrase(p)} (the default)`;
-  return `${collectorPhrase(p)}, ${sourcePhrase(p, label)}`;
+  return `${collectorPhrase(p)}, ${sourcePhrase(p)}`;
 }
 
 // placementLine is the phrase as a line of its own under a "Collected by"
 // heading: "edge-hq, set at Headquarters", or "edge-hq, set at this location"
 // when the binding is on the owner being read.
-export function placementLine(p: Placement, label?: string, here?: BindingOwner): string {
-  const text = here ? `${collectorPhrase(p)}, set ${here === "location" ? "at this location" : "on this component"}` : placementPhrase(p, label);
+export function placementLine(p: Placement, here?: BindingOwner): string {
+  const text = here ? `${collectorPhrase(p)}, set ${here === "location" ? "at this location" : "on this component"}` : placementPhrase(p);
   return text.replace(/^the server/, "The server");
 }
 
 // inheritedLabel is the no-pin choice in an endpoint's outpost select: it names
 // what the endpoint takes when it has no pin of its own.
-export function inheritedLabel(p: Placement | undefined, label?: string): string {
-  return p ? `Use what it inherits: ${placementPhrase(p, label)}` : "Use what it inherits";
-}
-
-// useSourceLabel is the display name of the location or component a placement
-// was set on. Only the list the placement names is read, and only when it names
-// one.
-export function useSourceLabel(p: () => Placement | undefined): () => string | undefined {
-  const locations = useRead(locationsQuery, () => p()?.source === "location" && !!p()?.source_id && ([] as const));
-  const components = useRead(componentsQuery, () => p()?.source === "component" && !!p()?.source_id && ([] as const));
-  return () => {
-    const x = p();
-    if (!x?.source_id) return undefined;
-    const rows = x.source === "location" ? locations.data : x.source === "component" ? components.data : undefined;
-    const row = (rows as { id: string; name: string; label?: string }[] | undefined)?.find((r) => r.id === x.source_id);
-    return row ? entityLabel(row) : undefined;
-  };
+export function inheritedLabel(p: Placement | undefined): string {
+  return p ? `Use what it inherits: ${placementPhrase(p)}` : "Use what it inherits";
 }

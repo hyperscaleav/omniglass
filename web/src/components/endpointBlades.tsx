@@ -22,7 +22,7 @@ import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { driversQuery, type Driver } from "../lib/drivers";
 import { componentsQuery } from "../lib/components";
 import { outpostsQuery, SERVER_PIN, outpostPlacement } from "../lib/outposts";
-import { effectivePlacementQuery, inheritedLabel, useSourceLabel, type Placement } from "../lib/placement";
+import { effectivePlacementQuery, inheritedLabel, type Placement } from "../lib/placement";
 import { bindSelectValue } from "../lib/selectvalue";
 import { entityLabel } from "../lib/entities";
 import { useMe, can } from "../lib/auth";
@@ -65,13 +65,12 @@ export function useInherited(component: () => string | undefined): () => Placeme
 
 export function OutpostSelect(props: { value: string; onChange: (v: string) => void; disabled?: boolean; id?: string; allowNone?: boolean; inherits?: Placement }) {
   const outposts = useRead(outpostsQuery);
-  const source = useSourceLabel(() => props.inherits);
   // The enrolled-outpost list answers on its own schedule, and the edit face is
   // routinely on screen first, so the control takes its value through the shared
   // binder rather than a value= prop (lib/selectvalue.ts, #772).
   return (
     <select id={props.id} ref={bindSelectValue(() => props.value, () => outposts.data)} class="select select-bordered w-full" disabled={props.disabled} onChange={(e) => props.onChange(e.currentTarget.value)}>
-      <Show when={props.allowNone ?? true}><option value="">{inheritedLabel(props.inherits, source())}</option></Show>
+      <Show when={props.allowNone ?? true}><option value="">{inheritedLabel(props.inherits)}</option></Show>
       <option value={SERVER_PIN}>{props.allowNone ?? true ? "The server (pinned)" : "The server"}</option>
       <For each={outposts.data}>{(n) => <option value={n.name}>{n.name}</option>}</For>
     </select>

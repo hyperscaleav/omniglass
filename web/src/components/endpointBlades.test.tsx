@@ -226,8 +226,7 @@ describe("endpoint edit blade, driver-attached", () => {
     const slot = await mountEdit({
       "/endpoints": { endpoints: [{ ...row, outpost: "edge-1" }] },
       "/outposts": { outposts: [{ name: "edge-1" }] },
-      "/components/{name}/effective-placement": { placement: { outpost: "edge-hq", source: "location", source_id: uuidFor("hq-loc"), source_name: "hq" }, candidates: [] },
-      "/locations": { locations: [{ id: uuidFor("hq-loc"), name: "hq", label: "Headquarters", location_type: "site" }] },
+      "/components/{name}/effective-placement": { placement: { outpost: "edge-hq", source: "location", source_id: uuidFor("hq-loc"), source_name: "hq", source_label: "Headquarters" }, candidates: [] },
       "PATCH /endpoints/{endpoint}": (req: Req) => {
         bodies.push(req.body);
         return row;
@@ -257,7 +256,7 @@ describe("endpoint edit blade, driver-attached", () => {
   });
 
   it("an unpinned endpoint's no-pin choice names the collector it inherits and where that was set (#3514)", async () => {
-    const inherited = { placement: { outpost: "outpost-a", source: "location", source_name: "Campus A" }, candidates: [] };
+    const inherited = { placement: { outpost: "outpost-a", source: "location", source_name: "campus-a", source_label: "Campus A" }, candidates: [] };
     await mountEdit({ "/components/{name}/effective-placement": inherited, "/outposts": { outposts: [{ name: "outpost-a" }] } });
     const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
     await waitFor(() => expect([...select.options].map((o) => o.textContent)).toContain("outpost-a"));

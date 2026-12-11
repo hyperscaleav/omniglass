@@ -101,7 +101,7 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
       const bs = (opts.bindings ?? [{ id: uuidFor("b-platform"), owner_kind: "platform", outpost: "edge-hq" }]) as { owner_kind: string; outpost?: string }[];
       const loc = bs.find((b) => b.owner_kind === "location");
       const plat = bs.find((b) => b.owner_kind === "platform");
-      if (loc) return { placement: { outpost: loc.outpost, source: "location", source_id: room.id, source_name: room.name }, candidates: [] };
+      if (loc) return { placement: { outpost: loc.outpost, source: "location", source_id: room.id, source_name: room.name, source_label: room.label }, candidates: [] };
       if (plat) return { placement: { outpost: plat.outpost, source: "platform" }, candidates: [] };
       return { placement: { source: "default" }, candidates: [] };
     },

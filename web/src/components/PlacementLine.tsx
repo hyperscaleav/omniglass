@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { useRead } from "../lib/read";
 import Eyebrow from "./Eyebrow";
 import {
-  effectivePlacementQuery, locationEffectivePlacementQuery, placementLine, useSourceLabel, type BindingOwner, type Placement,
+  effectivePlacementQuery, locationEffectivePlacementQuery, placementLine, type BindingOwner, type Placement,
 } from "../lib/placement";
 
 // useOwnerPlacement (#3514): who collects what is under a location or a
@@ -16,12 +16,11 @@ export function useOwnerPlacement(kind: () => BindingOwner, id: () => string) {
   const read = () => (kind() === "location" ? location : component);
   const placement = (): Placement | undefined => read().data?.placement;
   const own = createMemo(() => (read().data?.candidates ?? []).find((c) => c.owner_kind === kind() && c.owner_id === id()));
-  const label = useSourceLabel(placement);
   const line = () => {
     const p = placement();
     if (!p) return undefined;
     const here = !!own() && p.source === kind() && (!p.source_id || p.source_id === id());
-    return placementLine(p, label(), here ? kind() : undefined);
+    return placementLine(p, here ? kind() : undefined);
   };
   // Mid-sentence, the server is lower case: "Collected by the server (the default)".
   const phrase = () => line()?.replace(/^The server/, "the server");

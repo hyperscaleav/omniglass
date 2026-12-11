@@ -405,17 +405,11 @@ export default function EntityForm(props: {
       );
     }
     if (props.kind === "location") {
-      return (
-        <>
-          <PlacementPanel kind="location" id={id} canEdit={slot.editing() && canUpdate()} />
-          <PropertiesPanel location={id} edit={slot} onOpen={(property) => blades.push({ kind: "property-resolution", id: ownerPropertyBladeId({ kind: "location", name: id }, property) })} />
-        </>
-      );
+      return <PropertiesPanel location={id} edit={slot} onOpen={(property) => blades.push({ kind: "property-resolution", id: ownerPropertyBladeId({ kind: "location", name: id }, property) })} />;
     }
     return (
       <>
         <ReconciliationPanel component={id} />
-        <PlacementPanel kind="component" id={id} canEdit={slot.editing() && canUpdate()} />
         <ResolutionPanel component={id} />
         <PropertiesPanel component={id} edit={slot} onOpen={(property) => blades.push({ kind: "property-resolution", id: propertyBladeId(id, property) })} />
         <ReachabilityPanel
@@ -544,6 +538,10 @@ export default function EntityForm(props: {
                 />
               ) : undefined}
             />
+          </Show>
+          {/* Who collects what is placed here, set once for it (#3514): after where it sits. */}
+          <Show when={props.kind === "location" || props.kind === "component"}>
+            <PlacementPanel kind={props.kind as "location" | "component"} id={props.id} canEdit={slot.editing() && canUpdate()} />
           </Show>
         </div>
 

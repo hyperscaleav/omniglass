@@ -11,7 +11,7 @@ import SessionNotice from "./SessionNotice";
 import PollTest from "./PollTest";
 import { AvailabilityStrip, GateBreakdown, PILL } from "./EndpointGate";
 import { endpointsQuery, endpointTarget } from "../lib/endpoints";
-import { placementPhrase, useSourceLabel } from "../lib/placement";
+import { placementPhrase } from "../lib/placement";
 import { reachabilityQuery, endpointWord, lastSeenAt } from "../lib/reachability";
 import { driversQuery } from "../lib/drivers";
 import { effectiveMetricsQuery } from "../lib/component_metrics";
@@ -78,7 +78,6 @@ export default function EndpointDetail(props: {
   const ep = createMemo(() => endpoints.data?.find((x) => x.id === props.id));
   const drivers = useRead(driversQuery);
   const driver = createMemo(() => drivers.data?.find((d) => d.name === ep()?.driver));
-  const source = useSourceLabel(() => ep()?.placement);
   const cid = () => ep()?.component_id ?? "";
   const reach = useRead(reachabilityQuery, () => !!cid() && ([cid()] as const), { refetchInterval: LEAF_POLL_MS });
   const held = createMemo(() => (reach.data?.endpoints ?? []).find((e) => e.id === props.id) ?? (reach.data?.endpoints ?? []).find((e) => !e.id && e.endpoint === ep()?.name));
@@ -110,7 +109,7 @@ export default function EndpointDetail(props: {
                 value={
                   e().placement ? (
                     <span>
-                      <span class="font-data">{placementPhrase(e().placement!, source())}</span>
+                      <span class="font-data">{placementPhrase(e().placement!)}</span>
                       <Show when={held() && lastSeenAt(held()!)}>
                         {(ts) => <span class="text-[11px] text-faint"> · last checked {rel(ts(), now())}</span>}
                       </Show>

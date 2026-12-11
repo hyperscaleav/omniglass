@@ -109,7 +109,7 @@ afterEach(cleanup);
 // locations bind, and the row says where that was set.
 describe("EndpointDetail collector", () => {
   const collectedBy = () => within(document.querySelector('[data-field="identity"]') as HTMLElement).getByText("Collected by").parentElement!.textContent;
-  const inheriting = { ...ep, outpost: undefined, collected_by: "outpost", placement: { outpost: "outpost-a", source: "location", source_name: "Campus A" } };
+  const inheriting = { ...ep, outpost: undefined, collected_by: "outpost", placement: { outpost: "outpost-a", source: "location", source_name: "campus-a", source_label: "Campus A" } };
 
   it("names the inherited collector and where it was set", async () => {
     const server = api({ "/endpoints": { endpoints: [inheriting] } });
@@ -119,8 +119,8 @@ describe("EndpointDetail collector", () => {
   });
 
   it("names where it was set by the owner's display name, not its address", async () => {
-    const at = { ...inheriting, placement: { outpost: "outpost-a", source: "location", source_id: uuidFor("ed-hq"), source_name: "hq" } };
-    const server = api({ "/endpoints": { endpoints: [at] }, "/locations": { locations: [{ id: uuidFor("ed-hq"), name: "hq", label: "Headquarters", location_type: "site" }] } });
+    const at = { ...inheriting, placement: { outpost: "outpost-a", source: "location", source_id: uuidFor("ed-hq"), source_name: "hq", source_label: "Headquarters" } };
+    const server = api({ "/endpoints": { endpoints: [at] } });
     render(() => <EndpointDetail id={eid} host="blade" />);
     await server.settle();
     expect(collectedBy()).toContain("outpost-a, set at Headquarters");
