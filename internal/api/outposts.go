@@ -262,6 +262,9 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 }
 
 func mapOutpostErr(err error) error {
+	if errors.Is(err, storage.ErrSimAddressTaken) {
+		return simAddressTakenByMove(err)
+	}
 	if errors.Is(err, storage.ErrSecretForbidden) {
 		return huma.Error403Forbidden(strings.TrimPrefix(err.Error(), "storage: "))
 	}

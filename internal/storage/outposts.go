@@ -344,6 +344,9 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, use); err != nil {
 		return err
 	}
+	if err := claimMovedSimAddresses(ctx, tx, reachBefore, reachAfter); err != nil {
+		return err
+	}
 	if err := notifyWorklistChanged(ctx, tx, held...); err != nil {
 		return err
 	}

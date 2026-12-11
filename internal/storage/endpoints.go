@@ -827,8 +827,11 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	// An edit that moves a driver attach onto a simulated address another
 	// component's attach holds on the landing outpost is refused as a create
 	// would be (#2557): the address it lands on is the edited params' target,
-	// or the stored one when only the outpost moves.
-	if before.DriverID != nil && (params != nil || outpostID != nil) {
+	// or the stored one when only the collector moves. It is the collector
+	// changing that triggers the claim, however the edit changes it (a new
+	// pin, or a pin that comes off and lets the bindings decide), and an
+	// address edit on the collector it already has.
+	if before.DriverID != nil && (params != nil || collectorChanged) {
 		landing := landingCollector
 		claim := params
 		if claim == nil {

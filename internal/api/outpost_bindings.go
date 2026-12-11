@@ -316,6 +316,8 @@ func mapOutpostBindingErr(err error) error {
 		return huma.Error404NotFound("no placement binding here")
 	case errors.Is(err, storage.ErrSecretForbidden):
 		return huma.Error403Forbidden(strings.TrimPrefix(err.Error(), "storage: "))
+	case errors.Is(err, storage.ErrSimAddressTaken):
+		return simAddressTakenByMove(err)
 	case errors.Is(err, storage.ErrOutpostBindingForbidden):
 		return huma.Error403Forbidden("writing at the platform tier requires platform:update")
 	case errors.Is(err, storage.ErrOutpostNotFound):
@@ -355,4 +357,16 @@ func (a *authenticator) effectivePlacementReply(ctx context.Context, gw storage.
 		out.Body.Candidates = append(out.Body.Candidates, b)
 	}
 	return out, nil
+}
+
+// simAddressTakenByMove is the 409 a placement write gets when it would put a
+// driver endpoint on an outpost that already holds its simulated address. It
+// names the address and not the holder: the holder is another component the
+// caller may not read.
+func simAddressTakenByMove(err error) error {
+	var taken *storage.SimAddressTakenError
+	if errors.As(err, &taken) {
+		return huma.Error409Conflict(simAddressTakenDetail(taken.Address, ""))
+	}
+	return huma.Error409Conflict("simulated address already taken")
 }

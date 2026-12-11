@@ -1087,6 +1087,9 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, move.Secrets); err != nil {
 		return nil, err
 	}
+	if err := claimMovedSimAddresses(ctx, tx, reachBefore, reachAfter); err != nil {
+		return nil, err
+	}
 	if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {
 		return nil, err
 	}

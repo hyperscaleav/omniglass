@@ -18,8 +18,9 @@ import (
 // outpost unless it says otherwise. An outpost binding is the stored fact. It
 // sits on the cascade's exclusive owner arc, with no system band (a system is a
 // set of parts, and each part is collected where it is). The one resolver is
-// the SQL view endpoint_placement (and component_placement under it): the
-// endpoint's own pin, else the deepest binding up its component tree, else the
+// the SQL function endpoint_placement_for (and component_placement_for and
+// location_placement_for under it; the views of the same names are their
+// every-row calls): the endpoint's own pin, else the deepest binding up its component tree, else the
 // deepest binding up the location tree, else the platform binding, else the
 // server. It is worked out on every read; nothing is stored on the endpoint.
 //
@@ -309,6 +310,9 @@ func (p *PG) setOutpostBindingOnce(ctx context.Context, actorID, kind, owner str
 	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, use); err != nil {
 		return nil, err
 	}
+	if err := claimMovedSimAddresses(ctx, tx, reachBefore, reachAfter); err != nil {
+		return nil, err
+	}
 	if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {
 		return nil, err
 	}
@@ -362,6 +366,9 @@ func (p *PG) deleteOutpostBindingOnce(ctx context.Context, actorID, kind, owner 
 		return err
 	}
 	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, use); err != nil {
+		return err
+	}
+	if err := claimMovedSimAddresses(ctx, tx, reachBefore, reachAfter); err != nil {
 		return err
 	}
 	if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {
@@ -617,8 +624,8 @@ order by o.band desc, o.depth asc`
 // ResolveLocationPlacement is a location's effective placement: which outpost
 // collects the unpinned endpoints of the components placed at it, from the
 // nearest location binding at or above it, else the platform binding, else the
-// server. The answer is read from location_placement, the view component_placement
-// and every routing query build on, and the candidates list every binding that
+// server. The answer is read from location_placement_for, the function
+// component_placement_for and every routing query build on, and the candidates list every binding that
 // reaches the location, the winner first. The location must be within the read
 // scope; one outside is the non-disclosing ErrLocationNotFound. A component
 // binding on a component there is the component's own, and shows on its read.
@@ -718,7 +725,7 @@ func bindingCollector(ctx context.Context, q querier, component *string) (*strin
 	if component == nil {
 		err = q.QueryRow(ctx, `select outpost_id::text from outpost_binding where owner_kind = 'platform'`).Scan(&out)
 	} else {
-		err = q.QueryRow(ctx, `select outpost_id::text from component_placement where component_id = $1`, *component).Scan(&out)
+		err = q.QueryRow(ctx, `select outpost_id::text from component_placement_for(array[$1::uuid])`, *component).Scan(&out)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -738,10 +745,7 @@ func bindingCollector(ctx context.Context, q querier, component *string) (*strin
 // write and the one after, inside the same transaction. A write that moves
 // nothing carrying a secret asks nothing more. A refusal returns an error and
 // the caller's transaction rolls the write back, so nothing changes.
-func (p *PG) guardMovedSecrets(ctx context.Context, tx pgx.Tx, before, after *placementReachSet, use SecretUse) error {
-	if p.placementHook != nil {
-		p.placementHook()
-	}
+func (before *placementReachSet) movedTo(after *placementReachSet) []string {
 	var moved []string
 	for _, id := range after.ids {
 		if was, held := before.collector[id]; held && sameOptional(was, after.collector[id]) {
@@ -749,6 +753,60 @@ func (p *PG) guardMovedSecrets(ctx context.Context, tx pgx.Tx, before, after *pl
 		}
 		moved = append(moved, id)
 	}
+	return moved
+}
+
+// claimMovedSimAddresses is the simulated-address half of a placement write
+// (lab only, #2557). A driver endpoint whose collector changed lands on a new
+// outpost, and a simulated address another component's endpoint already holds
+// there is refused, as an endpoint edit that moves it would be. It runs after
+// the secret guard, inside the write's transaction, so a refusal rolls the
+// whole write back. Only a landing on an outpost can collide: the server holds
+// no simulated address.
+func claimMovedSimAddresses(ctx context.Context, tx pgx.Tx, before, after *placementReachSet) error {
+	moved := before.movedTo(after)
+	if len(moved) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+		select e.component::text, e.params, pl.outpost_id::text
+		from endpoint e `+placementForSQL("e", "pl", `select unnest($1::uuid[])`)+`
+		where e.id = any($1::uuid[]) and e.driver_id is not null and pl.outpost_id is not null
+		order by e.id`, moved)
+	if err != nil {
+		return fmt.Errorf("storage: read the driver endpoints a placement write moves: %w", err)
+	}
+	type landing struct {
+		component *string
+		params    []byte
+		outpost   string
+	}
+	var lands []landing
+	for rows.Next() {
+		var l landing
+		if err := rows.Scan(&l.component, &l.params, &l.outpost); err != nil {
+			rows.Close()
+			return fmt.Errorf("storage: scan a moved driver endpoint: %w", err)
+		}
+		lands = append(lands, l)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, l := range lands {
+		if err := claimSimAddress(ctx, tx, l.outpost, l.component, l.params); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *PG) guardMovedSecrets(ctx context.Context, tx pgx.Tx, before, after *placementReachSet, use SecretUse) error {
+	if p.placementHook != nil {
+		p.placementHook()
+	}
+	moved := before.movedTo(after)
 	if len(moved) == 0 {
 		return nil
 	}

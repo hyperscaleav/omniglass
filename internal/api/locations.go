@@ -595,6 +595,9 @@ func locationMoverName(ctx context.Context, gw storage.Gateway, a *authenticator
 func mapLocationErr(err error) error {
 	// A move that would hand an attached secret to another collector takes
 	// secret:bind over it (#3514).
+	if errors.Is(err, storage.ErrSimAddressTaken) {
+		return simAddressTakenByMove(err)
+	}
 	if errors.Is(err, storage.ErrSecretForbidden) {
 		return huma.Error403Forbidden(strings.TrimPrefix(err.Error(), "storage: "))
 	}
