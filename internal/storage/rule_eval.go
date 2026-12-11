@@ -1260,14 +1260,23 @@ func (p *PG) sweepStreakBatch(ctx context.Context, dues []dueStreak) error {
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(k, 0)) from (select k from unnest($1::text[]) as t(k) order by k) s`, locks); err != nil {
 		return fmt.Errorf("storage: rule sweep lock %d series: %w", len(locks), err)
 	}
-	jctx, tb := withTransitions(ctx)
+	// Every transition's recompute waits for the one below, so the batch
+	// takes its health locks once, last, in their order, as the event batch
+	// does (#3489): a component whose dependency edge committed after the
+	// sweep read it replays its round, and each transition there would
+	// otherwise recompute at once.
+	hctx, deferred := deferHealth(ctx)
+	jctx, tb := withTransitions(hctx)
 	for _, d := range dues {
 		evalRuleCountedOn(ctx, d.rule.ID, d.rule.SampleKey)
 		if err := p.sweepStreakIn(jctx, tx, d); err != nil {
 			return err
 		}
 	}
-	if err := p.flushComponentEdges(ctx, tx, tb.comp); err != nil {
+	if err := p.flushComponentEdges(hctx, tx, tb.comp); err != nil {
+		return err
+	}
+	if err := deferred.flush(ctx, p, tx); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
