@@ -286,7 +286,7 @@ outpost behind NAT cannot, so a webhook endpoint takes no outpost and its URL is
 ### Server collection
 
 The **server collects by default** ([ADR-3513](/developer/architecture/decisions/adr-3513/)). An
-endpoint with no outpost is collected by the server, and an endpoint can be pinned to the server
+endpoint with no outpost, and no [binding](#where-an-endpoint-is-collected) above it, is collected by the server, and an endpoint can be pinned to the server
 (`pinned_to_server: true` on create or update; `false` clears the pin). The server is a placement, not an
 outpost, and it has no outpost row: a blank outpost already means the server, as it does for a
 webhook. It runs the same engine in its own process. Nothing about it appears in an outpost list, a
@@ -297,7 +297,7 @@ only as an internal routing token.
   memory, so there is no credential and no enrollment token. A clock lease picks the one replica
   that runs it, and it stops with the server.
 - **Resolved when read.** The worklist, the change nudge, command routing and on-demand runs all
-  resolve an endpoint's collector as its outpost, else the server. Nothing is copied onto the
+  resolve an endpoint's collector as its pin, else its bindings, else the server. Nothing is copied onto the
   endpoint, so placing it on an outpost later moves it with no other step.
 - **Read as "the server".** An endpoint read carries `collected_by` (`outpost`, `server` or `none`),
   `pinned_to_server` and a `collection_note`. The console and CLI say "The server" where an outpost
@@ -320,12 +320,40 @@ you upgrade, the server dials every endpoint with no outpost (a webhook dials no
 credentials attached to it. To review those endpoints first, turn `collection.server_enabled` off
 before you upgrade, look at which endpoints have no outpost, then turn it on.
 
-## Load distribution across a site's outposts
+## Where an endpoint is collected
 
-An endpoint runs on the outpost its placement names, set by hand. An endpoint with none set is
-collected by the server (see [Server collection](#server-collection)). A site with two outposts
-splits its components only as an operator splits them, and a lost outpost's endpoints wait for someone
-to re-point them.
+An endpoint is collected by the first of these that names a collector
+([ADR-3514](/developer/architecture/decisions/adr-3514/)):
+
+1. **The endpoint's own pin.** An outpost set on the endpoint, or `pinned_to_server`.
+2. **A component binding.** The nearest one up the component tree, from the endpoint's component
+   to its root.
+3. **A location binding.** The nearest one up the location tree, from the location the component sits in.
+4. **The platform binding.**
+5. **The server.** With nothing bound anywhere, the server collects, as in
+   [Server collection](#server-collection).
+
+This is the [cascade](/concepts/values/cascade/#placement-is-a-cascaded-value) with no system band. A
+binding names an outpost, or names the server. A binding that names the server still beats one above
+it, so a location can be carved out of a platform-wide outpost. A webhook is never placed.
+
+Binding an outpost to a location makes every endpoint under it collect there, with no edit to the
+endpoints. Removing the binding moves them back to what resolves above. The outposts whose work
+changed are told at once, so the move shows on their worklists within a second.
+
+An endpoint and a component read both say where the endpoint is collected and why. The read has a
+`placement` with the outpost and its source: `pin`, `component`, `location`, `platform` or `default`
+(the server), and the name of the component or location the winning binding sits on.
+`GET /components/{name}/effective-placement` lists every binding that reaches the component, the
+winner and the ones it shadowed. A source you may not read is left out of the read.
+
+Deleting an outpost deletes its bindings. The endpoints under them fall back to what resolves above,
+as if the binding had never been made; they never turn into the server's by accident of the delete.
+
+Moving a component or a location to a new parent changes what binds it, and moves its endpoints with it.
+
+A site with two outposts splits its components by binding a location to each. A lost outpost's endpoints
+wait until someone binds another outpost to the location or removes the binding.
 
 ## Running tasks
 

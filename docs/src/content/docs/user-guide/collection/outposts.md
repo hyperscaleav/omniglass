@@ -85,6 +85,41 @@ the same beneath the row, with a link to the Outposts page (or, once an outpost 
 blade). If it stays at `awaiting-probe`, the outpost is not running or not enrolled: check its liveness
 pill on **Outposts**.
 
+### Setting an outpost once for a location
+
+Instead of setting an outpost on each endpoint, set it once on a location, and every endpoint on the
+components under that location is collected there. You can also set it on one component (and the
+components below it), or on the whole platform. The nearest one wins, and an outpost set on an
+endpoint itself beats them all ([how the order works](/concepts/collection/outposts/#where-an-endpoint-is-collected)).
+
+```sh
+# Collect everything under a location on edge-1
+omniglass location outpost-binding set <location> --outpost edge-1
+
+# Collect one component, and the components below it, on edge-2
+omniglass component outpost-binding set <component> --outpost edge-2
+
+# The platform-wide default (needs platform:update)
+omniglass platform outpost-binding set --outpost edge-1
+
+# Take a binding away; the endpoints go back to what is above it
+omniglass location outpost-binding delete <location>
+
+# See every binding you can read
+omniglass outpost-binding list
+
+# Ask where a component's endpoints are collected, and why
+omniglass component effective-placement list <component>
+```
+
+To make the server collect under a location that an outpost covers, send the binding with a null
+outpost in the API (`PUT /locations/{name}/outpost-binding` with `{"outpost": null}`).
+
+Setting a binding on a location needs `location:update` on that location, on a component needs
+`component:update` on it, and on the platform needs `platform:update`. The outposts whose work moved
+pull their new worklists at once. Each endpoint and component read shows its `placement`: the outpost
+and what set it. Deleting an outpost deletes the bindings that named it.
+
 ## Endpoints
 
 An endpoint is an **API on a component** that an outpost reaches for, and it lives **on the
