@@ -1,0 +1,31 @@
+title: Set an outpost once for a location
+description: Set the outpost for a building once, and every device in it uses that outpost, with each page saying where the choice came from.
+steps:
+  - goto: /components/hq-divisible-conference-1-main-display-1
+    caption: A display at headquarters. Each endpoint in its Collection section says which outpost reads it.
+  - wait: { text: 'via edge-hq' }
+    caption: The headquarters outpost reads it, set once for all of Headquarters.
+  - goto: /locations/hq-tower?edit=1
+    caption: Open the Tower building's settings.
+  - wait: { selector: '[data-testid=placement-panel] [data-testid=placement-phrase]:has-text("edge-hq")' }
+    caption: The building has no outpost of its own yet. It uses the one set at Headquarters.
+  - select: { target: 'select[aria-label=Outpost]', value: edge-regional-01 }
+    caption: Choose a different outpost for this one building.
+  - click: { role: button, name: 'Set outpost' }
+    caption: Set it. Every device in the building that is not pinned moves to it at once.
+  - wait: { selector: '[data-testid=placement-panel] [data-testid=placement-phrase]:has-text("edge-regional-01")' }
+    caption: The building now has its own outpost.
+  - goto: /components/hq-divisible-conference-1-main-display-1
+    caption: Back to the display.
+  - wait: { text: 'via edge-regional-01', timeout: 60000 }
+    caption: Within a minute, edge-regional-01 is the one reading it. Nothing on the device itself changed.
+  - hover: '[data-testid=via-http]'
+    caption: Hover it to see where that was set, at Tower.
+  - wait: { selector: '[role=tooltip]:has-text("Set at Tower")' }
+    caption: Set at Tower.
+  - cli:
+      run: omniglass component effective-placement list hq-divisible-conference-1-main-display-1
+      shows: edge-regional-01
+      lines: 24
+    caption: The command line says the same, and lists what this setting overrides.
+    poster: true
