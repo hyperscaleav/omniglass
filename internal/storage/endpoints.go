@@ -365,6 +365,16 @@ const (
 		i.out_of_band, i.created_at, i.updated_at`
 )
 
+// endpointPlacementCols is the effective placement of the endpoint aliased i,
+// read from the endpoint_placement row aliased pl, so a list reads its
+// placements in the same statement (#3514). Scan order: outpost id, outpost
+// name, source kind, source id, source name.
+const endpointPlacementCols = `pl.outpost_id::text,
+		(select n.name from outpost n where n.user_id = pl.outpost_id),
+		pl.source_kind, coalesce(pl.source_component_id, pl.source_location_id)::text,
+		coalesce((select sc.name from component sc where sc.id = pl.source_component_id),
+			(select sl.name from location sl where sl.id = pl.source_location_id), '')`
+
 func scanEndpoint(row pgx.Row) (*Endpoint, error) {
 	var it Endpoint
 	if err := row.Scan(&it.ID, &it.Name, &it.Label, &it.Transport, &it.Component, &it.ComponentID, &it.Outpost, &it.OutpostID, &it.PinnedToServer, &it.Params, &it.Driver, &it.DriverID, &it.Inputs, &it.OutOfBand, &it.CreatedAt, &it.UpdatedAt); err != nil {
@@ -469,7 +479,9 @@ func (p *PG) ListEndpoints(ctx context.Context, read scope.Set) ([]Endpoint, err
 		err  error
 	)
 	if read.All {
-		rows, err = p.pool.Query(ctx, `select `+endpointCols+` from endpoint order by label nulls last, name`)
+		rows, err = p.pool.Query(ctx, `select `+endpointColsJoin+`, `+endpointPlacementCols+` from endpoint i
+			join endpoint_placement pl on pl.endpoint_id = i.id
+			order by i.label nulls last, i.name`)
 	} else {
 		// The component tier's read filter (read never excludes a root), so the
 		// component subtree, the self roots, and the components placed under a
@@ -481,8 +493,9 @@ func (p *PG) ListEndpoints(ctx context.Context, read scope.Set) ([]Endpoint, err
 			return nil, nil // every scope root is malformed: nothing is in scope
 		}
 		rows, err = p.pool.Query(ctx, f.With+`
-			select `+endpointColsJoin+` from endpoint i
+			select `+endpointColsJoin+`, `+endpointPlacementCols+` from endpoint i
 			join component c on c.id = i.component
+			join endpoint_placement pl on pl.endpoint_id = i.id
 			where `+f.Pred("c.id")+`
 			order by i.label nulls last, i.name`, f.Args...)
 	}
@@ -492,24 +505,16 @@ func (p *PG) ListEndpoints(ctx context.Context, read scope.Set) ([]Endpoint, err
 	defer rows.Close()
 	var out []Endpoint
 	for rows.Next() {
-		it, err := scanEndpoint(rows)
-		if err != nil {
+		var it Endpoint
+		var pl Placement
+		if err := rows.Scan(&it.ID, &it.Name, &it.Label, &it.Transport, &it.Component, &it.ComponentID, &it.Outpost, &it.OutpostID, &it.PinnedToServer, &it.Params, &it.Driver, &it.DriverID, &it.Inputs, &it.OutOfBand, &it.CreatedAt, &it.UpdatedAt,
+			&pl.OutpostID, &pl.Outpost, &pl.SourceKind, &pl.SourceID, &pl.SourceName); err != nil {
 			return nil, fmt.Errorf("storage: scan endpoint: %w", err)
 		}
-		out = append(out, *it)
+		it.Placement = &pl
+		out = append(out, it)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
-	ptrs := make([]*Endpoint, len(out))
-	for i := range out {
-		ptrs[i] = &out[i]
-	}
-	if err := attachEndpointPlacements(ctx, p.pool, ptrs...); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return out, rows.Err()
 }
 
 // GetEndpoint resolves an endpoint by reference (its uuid, or

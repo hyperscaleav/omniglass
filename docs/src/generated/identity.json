@@ -417,6 +417,12 @@
       "labelled": true
     },
     {
+      "table": "outpost_binding",
+      "shape": "id only",
+      "reason": "an outpost binding is set on a location, a component or the platform and is addressed through its owner, never named",
+      "labelled": false
+    },
+    {
       "table": "outpost_log",
       "shape": "id only",
       "labelled": false

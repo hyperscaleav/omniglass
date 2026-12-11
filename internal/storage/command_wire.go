@@ -129,29 +129,44 @@ type CommandWatch struct {
 // its settlement then stamped.
 func commandCandidates(lower, components string, issuedOnly bool) string {
 	from := "command c"
-	if components != "" {
-		from = components + " h\n\t\tjoin command c on c.component_id = h.component_id"
-	}
 	status := ""
 	if issuedOnly {
 		status = "\n\t\t  and c.status = 'issued'"
 	}
+	if components != "" {
+		// A lateral subquery with an offset is never flattened into the join,
+		// so command is always searched by the component the outpost holds, and
+		// not scanned whole and joined, whatever the planner guesses about the
+		// size of the held set.
+		from = components + ` h
+		cross join lateral (select c0.* from command c0
+			where c0.component_id = h.component_id and c0.owner_kind = 'component'
+			  and c0.executed_at is null` + strings.ReplaceAll(status, "c.status", "c0.status") + `
+			  and c0.ts > ` + lower + ` offset 0) c`
+	}
+	// The actuating endpoint is chosen first, on the same tables as before
+	// placement existed, so command is still searched by its own indexes. The
+	// effective outpost of the chosen endpoint is joined after, once per chosen
+	// row, so the placement view never takes part in choosing the plan for
+	// the command scan.
 	return `
+		select k.*, pl.outpost_id
+		from (
 		select distinct on (c.id)
 			c.id, c.ts, c.status, c.dispatched_at, c.first_dispatched_at, c.delivery_count, ct.name as command_type, c.params,
-			i.id as endpoint_id, i.transport, i.params as endpoint_params, pl.outpost_id, d.spec,
+			i.id as endpoint_id, i.transport, i.params as endpoint_params, d.spec,
 			ct.disruptive, ct.quiet_seconds, ct.hold_seconds, ct.disruptive_when,
 			c.component_id::text as target_id, coalesce(ct.power_outlet_param, '') as power_outlet_param
 		from ` + from + `
 		join command_type ct on ct.id = c.command_type_id
 		join endpoint i on i.component = c.component_id and i.driver_id is not null
-		join endpoint_placement pl on pl.endpoint_id = i.id
 		join driver d on d.id = i.driver_id
 		where c.owner_kind = 'component'
 		  and c.executed_at is null` + status + `
 		  and c.ts > ` + lower + `
 		  and jsonb_path_exists(d.spec, '$.commands[*] ? (@.command_type == $ct)', jsonb_build_object('ct', ct.name))
-		order by c.id, i.name`
+		order by c.id, i.name) k
+		join endpoint_placement pl on pl.endpoint_id = k.endpoint_id`
 }
 
 // PendingOutpostCommands resolves and marks dispatched the commands an outpost
@@ -194,7 +209,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 	// fragment, so the health read resolves the same endpoint for every
 	// command whether it is due now or not.
 	rows, err := p.pool.Query(ctx, `
-		with here as (
+		with here as materialized (
 			select distinct e.component as component_id
 			from endpoint e
 			join endpoint_placement pl on pl.endpoint_id = e.id

@@ -78,7 +78,7 @@ var secretUserOutpostsSQL = `
 		select location_id from s where owner_kind = 'location'
 		union select l.id from location l join locs on l.parent_id = locs.id
 	)
-	select pl.outpost_id, e.transport from endpoint e `+placementJoinSQL("e", "pl")+`, s
+	select pl.outpost_id, e.transport from endpoint e ` + placementJoinSQL("e", "pl") + `, s
 	where exists (select 1 from jsonb_each_text(e.inputs) i where i.value = s.name)
 	  and (s.owner_kind = 'platform'
 	       or e.component in (select id from comps)

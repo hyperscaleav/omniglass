@@ -46,54 +46,56 @@ create index if not exists outpost_binding_outpost_idx on outpost_binding (outpo
 -- default; the source ids name the component or location the winning binding
 -- sits on. Each band walks down from the bindings, so the cost follows the
 -- bound subtrees, and with nothing bound it is nothing.
+-- The views use their own alias names (px_...), so a caller's own aliases
+-- (c, e, i, d) never clash with theirs in a query plan.
 create or replace view component_placement as
 with recursive
 loc_cover(location_id, binding_id, depth) as (
-    select b.location_id, b.id, 0 from outpost_binding b where b.owner_kind = 'location'
+    select px_b.location_id, px_b.id, 0 from outpost_binding px_b where px_b.owner_kind = 'location'
     union all
-    select l.id, lc.binding_id, lc.depth + 1 from loc_cover lc join location l on l.parent_id = lc.location_id
+    select px_l.id, px_lc.binding_id, px_lc.depth + 1 from loc_cover px_lc join location px_l on px_l.parent_id = px_lc.location_id
 ) cycle location_id set loc_cyc using loc_path,
 comp_cover(component_id, binding_id, depth) as (
-    select b.component_id, b.id, 0 from outpost_binding b where b.owner_kind = 'component'
+    select px_b.component_id, px_b.id, 0 from outpost_binding px_b where px_b.owner_kind = 'component'
     union all
-    select c.id, cc.binding_id, cc.depth + 1 from comp_cover cc join component c on c.parent_id = cc.component_id
+    select px_c.id, px_cc.binding_id, px_cc.depth + 1 from comp_cover px_cc join component px_c on px_c.parent_id = px_cc.component_id
 ) cycle component_id set comp_cyc using comp_path,
 by_component as (
     select distinct on (component_id) component_id, binding_id from comp_cover order by component_id, depth
 ),
 by_location as (
-    select distinct on (c.id) c.id as component_id, lc.binding_id
-    from loc_cover lc join component c on c.location_id = lc.location_id
-    order by c.id, lc.depth
+    select distinct on (px_c.id) px_c.id as component_id, px_lc.binding_id
+    from loc_cover px_lc join component px_c on px_c.location_id = px_lc.location_id
+    order by px_c.id, px_lc.depth
 ),
 platform_binding as (
     select id as binding_id from outpost_binding where owner_kind = 'platform'
 )
-select c.id as component_id,
-       w.outpost_id,
-       case when bc.binding_id is not null then 'component'
-            when bl.binding_id is not null then 'location'
-            when pb.binding_id is not null then 'platform'
+select px_c.id as component_id,
+       px_w.outpost_id,
+       case when px_bc.binding_id is not null then 'component'
+            when px_bl.binding_id is not null then 'location'
+            when px_pb.binding_id is not null then 'platform'
             else 'default' end as source_kind,
-       w.component_id as source_component_id,
-       w.location_id as source_location_id
-from component c
-left join by_component bc on bc.component_id = c.id
-left join by_location bl on bl.component_id = c.id and bc.binding_id is null
-left join platform_binding pb on bc.binding_id is null and bl.binding_id is null
-left join outpost_binding w on w.id = coalesce(bc.binding_id, bl.binding_id, pb.binding_id);
+       px_w.component_id as source_component_id,
+       px_w.location_id as source_location_id
+from component px_c
+left join by_component px_bc on px_bc.component_id = px_c.id
+left join by_location px_bl on px_bl.component_id = px_c.id and px_bc.binding_id is null
+left join platform_binding px_pb on px_bc.binding_id is null and px_bl.binding_id is null
+left join outpost_binding px_w on px_w.id = coalesce(px_bc.binding_id, px_bl.binding_id, px_pb.binding_id);
 
 create or replace view endpoint_placement as
-select e.id as endpoint_id,
-       case when e.pinned_to_server or e.outpost_id is not null then e.outpost_id
-            when cp.component_id is not null then cp.outpost_id else pb.outpost_id end as outpost_id,
-       case when e.pinned_to_server or e.outpost_id is not null then 'pin'
-            else coalesce(cp.source_kind, case when pb.id is not null then 'platform' else 'default' end) end as source_kind,
-       case when e.pinned_to_server or e.outpost_id is not null then null else cp.source_component_id end as source_component_id,
-       case when e.pinned_to_server or e.outpost_id is not null then null else cp.source_location_id end as source_location_id
-from endpoint e
-left join component_placement cp on cp.component_id = e.component
-left join outpost_binding pb on pb.owner_kind = 'platform' and cp.component_id is null;
+select px_e.id as endpoint_id,
+       case when px_e.pinned_to_server or px_e.outpost_id is not null then px_e.outpost_id
+            when px_cp.component_id is not null then px_cp.outpost_id else px_pb.outpost_id end as outpost_id,
+       case when px_e.pinned_to_server or px_e.outpost_id is not null then 'pin'
+            else coalesce(px_cp.source_kind, case when px_pb.id is not null then 'platform' else 'default' end) end as source_kind,
+       case when px_e.pinned_to_server or px_e.outpost_id is not null then null else px_cp.source_component_id end as source_component_id,
+       case when px_e.pinned_to_server or px_e.outpost_id is not null then null else px_cp.source_location_id end as source_location_id
+from endpoint px_e
+left join component_placement px_cp on px_cp.component_id = px_e.component
+left join outpost_binding px_pb on px_pb.owner_kind = 'platform' and px_cp.component_id is null;
 
 -- migrate:down
 drop view if exists endpoint_placement;
