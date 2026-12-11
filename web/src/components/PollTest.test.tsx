@@ -12,7 +12,7 @@ import { reply, serve, type Answer, type Req } from "../testing/server";
 // server answers the reads and the run itself.
 
 const epId = uuidFor("ep-pdu");
-const endpoint = (over: Partial<Endpoint> = {}): Endpoint => ({ id: epId, name: "http", transport: "http", component: "power-1", outpost: "edge-hq", driver: "ferrite-pdu-api", ...over });
+const endpoint = (over: Partial<Endpoint> = {}): Endpoint => ({ id: epId, name: "http", transport: "http", component: "power-1", outpost: "edge-hq", collected_by: "outpost", driver: "ferrite-pdu-api", ...over });
 const driver = (polls: string[]): Driver =>
   ({ id: uuidFor("driver-pdu"), name: "ferrite-pdu-api", label: "Ferrite PDU", namespace: "builtin", official: true, spec: { version: 1, transport: "http", polls: polls.map((name) => ({ name, schedule: { every: "30s" }, request: {}, emits: [] })) } }) as Driver;
 
@@ -209,12 +209,30 @@ describe("PollTest", () => {
     expect(card.textContent).toMatch(/not connected/);
   });
 
-  it("says no outpost, up front, for an endpoint placed on none", async () => {
-    const { server } = await mount({ ep: endpoint({ outpost: undefined }) });
+  it("refuses up front, with the server's reason, for an endpoint nothing collects", async () => {
+    const { server } = await mount({ ep: endpoint({ outpost: undefined, collected_by: "none", collection_note: "Server collection is off and no outpost holds this endpoint." }) });
     fireEvent.click(screen.getByRole("button", { name: "Test identity" }));
     const card = await screen.findByTestId("poll-result");
     expect(card.getAttribute("data-state")).toBe("no-outpost");
+    expect(card.textContent).toMatch(/Server collection is off and no outpost holds this endpoint/);
     expect(runs(server)).toEqual([]);
+  });
+
+  it("refuses in plain words when nothing collects it and no note came", async () => {
+    const { server } = await mount({ ep: endpoint({ outpost: undefined, collected_by: "none", collection_note: undefined }) });
+    fireEvent.click(screen.getByRole("button", { name: "Test identity" }));
+    const card = await screen.findByTestId("poll-result");
+    expect(card.getAttribute("data-state")).toBe("no-outpost");
+    expect(card.textContent).toMatch(/Server collection is off and no outpost holds this endpoint/);
+    expect(runs(server)).toEqual([]);
+  });
+
+  it("sends the run for an endpoint the server collects", async () => {
+    const { server } = await mount({ ep: endpoint({ outpost: undefined, collected_by: "server" }) });
+    fireEvent.click(screen.getByRole("button", { name: "Test identity" }));
+    const card = await screen.findByTestId("poll-result");
+    await waitFor(() => expect(card.getAttribute("data-state")).toBe("ok"));
+    expect(runs(server)).toHaveLength(1);
   });
 
   it("Test all runs each poll in turn and shows each result", async () => {

@@ -242,6 +242,29 @@ func TestTheUDPRequestRungIsTheTransportRung(t *testing.T) {
 	}
 }
 
+// A udp endpoint whose address the guard refuses has no socket, and its
+// request rung reads it down with the guard's sentence, never an error every
+// tick that leaves it awaiting a probe (#3513).
+func TestTheUDPRequestRungReadsAGuardRefusedTargetDownWithTheGuardsSentence(t *testing.T) {
+	t.Parallel()
+	m := newDatagramManager(t, newCapture())
+	m.guard = &collection.Guard{}
+	task := udpProbeTask("r1", "ep-1", udpParams("127.0.0.1:51327"))
+	m.reconcile([]collection.TaskSpec{task})
+	dps, err := collectProbe(t.Context(), &collection.Runner{}, task, m)
+	if err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	const sentence = "the server does not connect to loopback addresses (127.0.0.1)"
+	got := samplesByName(dps)
+	if r := got[collection.SignalEndpointResponsive]; r.Text != "down" || r.Labels[collection.ReasonLabel] != sentence {
+		t.Fatalf("guarded responsive = %+v, want down with the guard's sentence", r)
+	}
+	if up, ok := collection.EndpointReachability(dps); !ok || up {
+		t.Fatalf("guarded verdict = %v, %v, want down", up, ok)
+	}
+}
+
 func TestTheUDPRequestRungReadsAClosedPortRefused(t *testing.T) {
 	t.Parallel()
 	// A privileged port: no test process can bind it, so it stays closed.

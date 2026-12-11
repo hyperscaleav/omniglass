@@ -64,7 +64,8 @@ produced it to the store, one hop at a time, in the order an item crosses them:
   acks its batch, after the commit, and lost when the spool drops it at a cap, the bus refuses it, it never encodes,
   or (one of the outpost's own log lines) its bounded log buffer drops it.
 - **Ingest**: the server's ingest, from the request to the store. An item is out when it is stored,
-  coalesced or had already landed (a replay is not a loss), and lost when it is refused, orphaned,
+  coalesced or had already landed (a replay is not a loss), or its device was deleted while it was
+  collected (`task-gone`: the operator removed what it measured), and lost when it is refused, orphaned,
   or its batch is terminated whole.
 
 Every hop is read from the same three keys, written by the component that runs the hop:

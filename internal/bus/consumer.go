@@ -431,10 +431,22 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		tables = append(tables, table)
 	}
 	var owners map[string]storage.TaskOwner
+	var gone map[string]bool // tasks with no row at all, among those not resolved
 	if len(tasks) > 0 {
 		var err error
 		if owners, err = s.store.ResolveTaskOwners(ctx, outpost, tasks); err != nil {
 			return err
+		}
+		var unresolved []string
+		for _, id := range tasks {
+			if _, ok := owners[id]; !ok {
+				unresolved = append(unresolved, id)
+			}
+		}
+		if len(unresolved) > 0 {
+			if gone, err = s.store.GoneTasks(ctx, unresolved); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -455,8 +467,14 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 			// The fence drops an orphan group by design, but never silently
 			// (#1200), and only that group: its siblings are the outpost's own.
 			s.recordOrphan(outpost, v.GetTaskId(), sampleCount(v), len(v.GetTaskLogs()))
-			tallySamples(t, v, delivery.Orphaned)
-			t.Add(delivery.Log, delivery.Orphaned, len(v.GetTaskLogs()))
+			// A task whose row is gone was deleted by the operator: accounted
+			// for. A task that exists but is not this outpost's is loss.
+			outcome := delivery.Orphaned
+			if gone[v.GetTaskId()] {
+				outcome = delivery.TaskGone
+			}
+			tallySamples(t, v, outcome)
+			t.Add(delivery.Log, outcome, len(v.GetTaskLogs()))
 			continue
 		}
 		bind := outpostBinding(outpost, owner)
@@ -1061,7 +1079,9 @@ func taskLogWrites(ev *ogv1.TelemetryBatch, owner storage.TaskOwner) []storage.L
 // logLineWrites, so the two lanes cannot drift on the fallbacks.
 func outpostLogWrites(ev *ogv1.TelemetryBatch, outpost string) []storage.OutpostLogWrite {
 	logs := ev.GetLogs()
-	if len(logs) == 0 {
+	// The server's own collection has no outpost row to own a self-log, and
+	// writes its lines to the server's log instead (#3513).
+	if len(logs) == 0 || storage.IsServerToken(outpost) {
 		return nil
 	}
 	out := make([]storage.OutpostLogWrite, 0, len(logs))

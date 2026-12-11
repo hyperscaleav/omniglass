@@ -76,6 +76,25 @@ describe("CreateEndpointForm", () => {
     expect(body.params).toEqual({ target: "10.0.0.9:22" });
   });
 
+  it("names the server's two states apart: the default and the pin (#3513)", async () => {
+    const bodies: unknown[] = [];
+    const { submit } = await mount({
+      "POST /endpoints": (req: Req) => {
+        bodies.push(req.body);
+        return { id: uuidFor("e1"), name: "tcp", transport: "tcp" };
+      },
+    });
+    const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(["The server (default)", "The server (pinned)"]);
+    fireEvent.input(screen.getByPlaceholderText("10.0.0.1:22"), { target: { value: "10.0.0.9:22" } });
+    fireEvent.change(select, { target: { value: "@server" } });
+    submit();
+    await waitFor(() => expect(bodies.length).toBe(1));
+    const body = bodies[0] as Record<string, unknown>;
+    expect(body.outpost).toBeUndefined();
+    expect(body.pinned_to_server).toBe(true);
+  });
+
   it("attach mode posts a driver and its inputs, no transport/params", async () => {
     const bodies: unknown[] = [];
     const { submit } = await mount({
@@ -197,6 +216,19 @@ describe("endpoint edit blade, driver-attached", () => {
     await slot.save();
     await waitFor(() => expect(bodies.length).toBe(1));
     expect(bodies[0]).toEqual({ inputs: { port: "" } });
+  });
+
+  it("an endpoint on an outpost cannot be sent back to the unplaced default, which would move nothing", async () => {
+    await mountEdit({ "/endpoints": { endpoints: [{ ...row, outpost: "edge-1" }] }, "/outposts": { outposts: [{ name: "edge-1" }] } });
+    const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
+    await waitFor(() => expect([...select.options].map((o) => o.textContent)).toContain("edge-1"));
+    expect([...select.options].map((o) => o.textContent)).toEqual(["The server", "edge-1"]);
+  });
+
+  it("an unplaced endpoint still offers the server's default", async () => {
+    await mountEdit();
+    const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(["The server (default)", "The server (pinned)"]);
   });
 
   it("a label-only edit sends no inputs", async () => {

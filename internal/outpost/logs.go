@@ -53,6 +53,10 @@ type logSink struct {
 	// the run loop answers by publishing the lines now. Shared by pointer with
 	// every derived logger.
 	flush chan struct{}
+	// passThrough sends every record to the inner handler and captures none,
+	// for an engine embedded in the server (#3513): its lines belong in the
+	// server's own log, and there is no outpost_log row to ship them to.
+	passThrough bool
 }
 
 // newLogSink wraps an inner handler with the self-log capture buffer.
@@ -68,6 +72,9 @@ func (h *logSink) Enabled(ctx context.Context, l slog.Level) bool { return h.inn
 // Handle captures the record (its bound and inline attrs merged) into the buffer,
 // then forwards to the inner handler so the record still reaches the console.
 func (h *logSink) Handle(ctx context.Context, r slog.Record) error {
+	if h.passThrough {
+		return h.inner.Handle(ctx, r)
+	}
 	attrs := map[string]any{}
 	for _, a := range h.base {
 		attrs[a.Key] = a.Value.Any()
@@ -99,11 +106,11 @@ func (h *logSink) Handle(ctx context.Context, r slog.Record) error {
 // base (self-logs). WithGroup shares the buffer but does not prefix captured keys:
 // the outpost does not group its self-logs, so the simple path is the correct one.
 func (h *logSink) WithAttrs(as []slog.Attr) slog.Handler {
-	return &logSink{inner: h.inner.WithAttrs(as), base: append(append([]slog.Attr{}, h.base...), as...), mu: h.mu, buf: h.buf, dropped: h.dropped, flush: h.flush}
+	return &logSink{inner: h.inner.WithAttrs(as), base: append(append([]slog.Attr{}, h.base...), as...), mu: h.mu, buf: h.buf, dropped: h.dropped, flush: h.flush, passThrough: h.passThrough}
 }
 
 func (h *logSink) WithGroup(name string) slog.Handler {
-	return &logSink{inner: h.inner.WithGroup(name), base: h.base, mu: h.mu, buf: h.buf, dropped: h.dropped, flush: h.flush}
+	return &logSink{inner: h.inner.WithGroup(name), base: h.base, mu: h.mu, buf: h.buf, dropped: h.dropped, flush: h.flush, passThrough: h.passThrough}
 }
 
 // drain returns the buffered records and clears the buffer. When records were

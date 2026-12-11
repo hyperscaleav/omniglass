@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"strings"
 	"time"
 
@@ -28,15 +27,15 @@ type LineExchanger interface {
 const maxLineAnswer = 64 * 1024
 
 // NewLineExchanger returns the real dialer-backed exchanger.
-func NewLineExchanger() LineExchanger { return &lineExchanger{} }
+func NewLineExchanger(opts ...DialOption) LineExchanger { return &lineExchanger{guard: guardOf(opts)} }
 
-type lineExchanger struct{}
+type lineExchanger struct{ guard *Guard }
 
 func (e *lineExchanger) Exchange(ctx context.Context, target, line string, timeout time.Duration) (string, error) {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
-	d := net.Dialer{Timeout: timeout}
+	d := newDialer(e.guard, timeout, 0)
 	conn, err := d.DialContext(ctx, "tcp", target)
 	if err != nil {
 		return "", fmt.Errorf("collection: line dial %s: %w", target, err)

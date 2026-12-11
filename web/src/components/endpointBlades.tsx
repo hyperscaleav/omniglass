@@ -21,7 +21,7 @@ import { reachabilityQuery } from "../lib/reachability";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { driversQuery, type Driver } from "../lib/drivers";
 import { componentsQuery } from "../lib/components";
-import { outpostsQuery } from "../lib/outposts";
+import { outpostsQuery, SERVER_PIN, outpostPlacement } from "../lib/outposts";
 import { bindSelectValue } from "../lib/selectvalue";
 import { entityLabel } from "../lib/entities";
 import { useMe, can } from "../lib/auth";
@@ -50,6 +50,10 @@ function useEndpointById(id: string): () => Endpoint | null {
 
 // An outpost-placement select shared by the create and edit forms: the enrolled outposts
 // plus an unassigned option. The value is the outpost's name (its address).
+// SERVER_PIN is the select value for "pin this endpoint to the server" (#3513).
+// Every consumer turns it into the request fields with outpostPlacement.
+export { SERVER_PIN };
+
 export function OutpostSelect(props: { value: string; onChange: (v: string) => void; disabled?: boolean; id?: string; allowNone?: boolean }) {
   const outposts = useRead(outpostsQuery);
   // The enrolled-outpost list answers on its own schedule, and the edit face is
@@ -57,7 +61,8 @@ export function OutpostSelect(props: { value: string; onChange: (v: string) => v
   // binder rather than a value= prop (lib/selectvalue.ts, #772).
   return (
     <select id={props.id} ref={bindSelectValue(() => props.value, () => outposts.data)} class="select select-bordered w-full" disabled={props.disabled} onChange={(e) => props.onChange(e.currentTarget.value)}>
-      <Show when={props.allowNone ?? true}><option value="">Unassigned</option></Show>
+      <Show when={props.allowNone ?? true}><option value="">The server (default)</option></Show>
+      <option value={SERVER_PIN}>{props.allowNone ?? true ? "The server (pinned)" : "The server"}</option>
       <For each={outposts.data}>{(n) => <option value={n.name}>{n.name}</option>}</For>
     </select>
   );
@@ -135,7 +140,7 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   // on entering edit and again on reseed (#748).
   const seedDrafts = () => {
     const iface = i();
-    setOutpost(iface?.outpost ?? "");
+    setOutpost(iface?.pinned_to_server ? SERVER_PIN : iface?.outpost ?? "");
     setTarget(iface ? endpointTarget(iface) : "");
     // The RAW column, never entityLabel: seeding the editor with the fallback
     // would turn "no label" into a label the operator never typed.
@@ -166,7 +171,10 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
     // Patch only the changed mutable fields. A blank outpost or target selection is left
     // unchanged: the API has no clear-placement, so an empty outpost would FK-fault (422).
     const patch: UpdateEndpoint = {};
-    if (outpost() && outpost() !== (iface.outpost ?? "")) patch.outpost = outpost();
+    if (outpost() === SERVER_PIN) {
+      if (!iface.pinned_to_server) patch.pinned_to_server = true;
+    } else if (outpost() && outpost() !== (iface.outpost ?? "")) patch.outpost = outpost();
+    else if (!outpost() && iface.pinned_to_server) patch.pinned_to_server = false;
     // A driver-attached endpoint's target derives from its host and port
     // inputs (edited below, #1061), so a raw target patch is a bare probe
     // endpoint's alone.
@@ -227,14 +235,16 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
             }
           >
             <div class="flex flex-col gap-3">
-              <p class="text-xs text-faint">Set the label an operator reads, reassign the outpost placement, or change where the endpoint connects. The name, type, and component are fixed after creation.</p>
+              <p class="text-xs text-faint">Set the label an operator reads, change who collects it, or change where the endpoint connects. The name, type, and component are fixed after creation.</p>
               <div>
                 <label class="eyebrow mb-1.5 block" for="edit-iface-label">Label</label>
                 <input id="edit-iface-label" autocomplete="off" class="input input-bordered w-full" value={label()} placeholder="Control processor" onInput={(e) => setLabel(e.currentTarget.value)} />
               </div>
               <div>
-                <label class="eyebrow mb-1.5 block" for="edit-iface-outpost">Outpost</label>
-                <OutpostSelect id="edit-iface-outpost" value={outpost()} onChange={setOutpost} />
+                <label class="eyebrow mb-1.5 block" for="edit-iface-outpost">Collected by</label>
+                {/* An endpoint on an outpost has no "unplaced" choice: saving that would
+                    send no placement and move nothing, so it offers the pin instead. */}
+                <OutpostSelect id="edit-iface-outpost" value={outpost()} onChange={setOutpost} allowNone={!iface().outpost} />
               </div>
               {/* A driver-attached endpoint's target is DERIVED from its inputs
                   (its host and port), so it edits through them, in place
@@ -377,13 +387,13 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
               inputs: supplied,
               label: label().trim() || undefined,
               component: component() || undefined,
-              outpost: outpost() || undefined,
+              ...outpostPlacement(outpost()),
             }
           : {
               transport: type(),
               label: label().trim() || undefined,
               component: component() || undefined,
-              outpost: outpost() || undefined,
+              ...outpostPlacement(outpost()),
               params: target().trim() ? { target: target().trim() } : undefined,
             },
       );
@@ -464,7 +474,7 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
         </div>
       </Show>
       <div>
-        <label class="eyebrow mb-1.5 block" for="new-iface-outpost">Outpost</label>
+        <label class="eyebrow mb-1.5 block" for="new-iface-outpost">Collected by</label>
         <OutpostSelect id="new-iface-outpost" value={outpost()} onChange={setOutpost} disabled={busy()} />
       </div>
       <Show when={mode() === "probe"}>

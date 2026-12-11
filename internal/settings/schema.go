@@ -187,8 +187,17 @@ type RetentionSettings struct {
 // claimed and unclaimed pushes over it, and the server its webhook posts, so
 // the telemetry costs a few rows per endpoint per window however fast a
 // driver polls. The outpost reads it off its worklist, at heartbeat granularity.
+//
+// ServerEnabled turns server collection on or off (#3513): on, the server
+// collects every endpoint no outpost holds; off, it collects nothing and an
+// endpoint with no outpost reads as unplaced. ServerPrivateRangesAllowed is
+// whether the server may dial private addresses (10.0.0.0/8 and the like): a
+// self-hosted install reaches its own network and leaves it on, a hosted one
+// turns it off.
 type CollectionSettings struct {
-	ReportSeconds int `json:"report_seconds" minimum:"10" maximum:"3600" default:"60" doc:"Seconds each endpoint's collection telemetry covers: its polls' mean duration and failures, and the pushes its listeners claimed or did not, reported once a window"`
+	ReportSeconds              int  `json:"report_seconds" minimum:"10" maximum:"3600" default:"60" doc:"Seconds each endpoint's collection telemetry covers: its polls' mean duration and failures, and the pushes its listeners claimed or did not, reported once a window"`
+	ServerEnabled              bool `json:"server_enabled" default:"true" doc:"Whether the server collects the endpoints no outpost holds. Off, the server dials nothing and an endpoint with no outpost reads as unplaced, with this setting as the reason. An endpoint on an outpost is not affected"`
+	ServerPrivateRangesAllowed bool `json:"server_private_ranges_allowed" default:"true" doc:"Whether the server may dial private addresses (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7) when it collects. On by default, so a self-hosted install reaches its own network; a hosted install turns it off. Loopback, link-local and cloud metadata addresses are never dialed, whatever this says"`
 }
 
 // DatabaseSettings is the database namespace (#1627): how the server watches

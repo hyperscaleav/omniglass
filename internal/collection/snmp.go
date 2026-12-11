@@ -50,13 +50,18 @@ type SNMPClient interface {
 }
 
 // NewSNMPGetter returns the real gosnmp-backed client.
-func NewSNMPGetter() SNMPClient { return &snmpGetter{} }
+func NewSNMPGetter(opts ...DialOption) SNMPClient { return &snmpGetter{guard: guardOf(opts)} }
 
 // NewTalliedSNMPGetter is the real client counting each datagram it sends on
 // the outpost's tally (#1639).
-func NewTalliedSNMPGetter(tally *RequestTally) SNMPClient { return &snmpGetter{tally: tally} }
+func NewTalliedSNMPGetter(tally *RequestTally, opts ...DialOption) SNMPClient {
+	return &snmpGetter{tally: tally, guard: guardOf(opts)}
+}
 
-type snmpGetter struct{ tally *RequestTally }
+type snmpGetter struct {
+	tally *RequestTally
+	guard *Guard
+}
 
 // snmpCount counts one client's datagrams on the tally: each send is a
 // request, and a send that follows an open one (a library retry) means the
@@ -116,6 +121,7 @@ func (g *snmpGetter) dial(ctx context.Context, target, community string, timeout
 		Timeout:   timeout,
 		Retries:   0,
 		Context:   ctx,
+		Control:   g.guard.Control(),
 	}
 	count := &snmpCount{tally: g.tally}
 	count.hook(client)

@@ -35,12 +35,18 @@ type OutpostSelfSample struct {
 const OutpostSelfIndex = -2
 
 // outpostSelfArc is the arc key preloadArcs resolves an outpost's platform component
-// under: the outpost's name, in a kind no row carries.
+// under: the outpost's name, in a kind no row carries. The server's own
+// collection (ServerToken) resolves to the server's platform component.
 func outpostSelfArc(outpost string) string { return "platform\x00" + outpost }
 
 // outpostSelfSource is the source an outpost-self row records: the outpost that
-// reported it.
-func outpostSelfSource(outpost string) string { return "outpost/" + outpost }
+// reported it, or the server's own collection.
+func outpostSelfSource(outpost string) string {
+	if IsServerToken(outpost) {
+		return "server/collection"
+	}
+	return "outpost/" + outpost
+}
 
 // outpostSelfWriter is the writer an outpost's self-report lands under: the
 // process (the platform class admits it alone), held to the outpost-self keys
@@ -64,6 +70,12 @@ func (b IngestBatch) outpostSelfGroup(bt *batchTx) (g landGroup, refused error, 
 		return landGroup{}, nil, false
 	}
 	component := bt.arcs[outpostSelfArc(r.Outpost)]
+	if component == "" && IsServerToken(r.Outpost) {
+		// The server's own collection reports on the server's platform
+		// component, which a gateway that has not booted a server has none of
+		// (#3513). That is no refusal to count on every window.
+		return landGroup{}, nil, false
+	}
 	if component == "" {
 		return landGroup{}, &KeyWriterError{Key: r.Metrics[0].Key, Class: writerclass.Platform, Writer: writerclass.Process, self: true}, true
 	}

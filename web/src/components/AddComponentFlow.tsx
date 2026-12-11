@@ -28,6 +28,7 @@ import {
   inheritedLocation,
   productOption,
   simChoice,
+  withoutSimulated,
   simOutpostFor,
   slotsFor,
   splitInputs,
@@ -44,7 +45,7 @@ import { driversQuery } from "../lib/drivers";
 import { systemsQuery } from "../lib/systems";
 import { locationsQuery } from "../lib/locations";
 import { locationTypesQuery } from "../lib/location_types";
-import { outpostsQuery } from "../lib/outposts";
+import { outpostsQuery, SERVER_PIN, outpostPhrase } from "../lib/outposts";
 import { componentsQuery, createComponent, deleteComponent } from "../lib/components";
 import { endpointsQuery, createEndpoint, deleteEndpoint } from "../lib/endpoints";
 import { assignSlot, systemSlotsQuery } from "../lib/system_slots";
@@ -163,11 +164,11 @@ export default function AddComponentFlow(): JSX.Element {
       if (first) setD((s) => { s.driver = first.driver.name; s.inputs = {}; });
     },
   );
-  // One outpost is the outpost.
+  // One outpost is the outpost. With none, the server collects (#3513).
   createEffect(
-    () => (!d.outpost && outposts.data?.length === 1 ? outposts.data[0].name : undefined),
-    (only) => {
-      if (only) setD((s) => { s.outpost = only; });
+    () => (d.outpost || !outposts.data ? undefined : outposts.data.length === 1 ? outposts.data[0].name : outposts.data.length === 0 ? SERVER_PIN : undefined),
+    (pick) => {
+      if (pick) setD((s) => { s.outpost = pick; });
     },
   );
 
@@ -211,8 +212,27 @@ export default function AddComponentFlow(): JSX.Element {
     return planHeld && planHeld[0] === want[0] && planHeld[1] === want[1] ? want : false;
   };
   const plan = useRead(simComponentPlanQuery, planArgs, { retry: false });
-  const simulated = createMemo(() => (plan.data ? simChoice(plan.data) : null));
+  // The server cannot reach the simulated devices, which answer only on an
+  // outpost's network, so a server choice offers none and prefills none (#3513).
+  const onServer = () => d.outpost === SERVER_PIN;
+  const simPlanned = createMemo(() => (plan.data ? simChoice(plan.data) : null));
+  const simulated = createMemo(() => (onServer() ? null : simPlanned()));
   const usingSim = () => !!simulated() && d.inputs.host === simulated()!.address && d.outpost === simulated()!.outpost;
+  const collectorHint = () =>
+    onServer()
+      ? "The server collects it. It cannot reach this lab's simulated devices, which answer only on an outpost's network."
+      : outposts.data?.length === 1
+        ? "The only outpost, so it collects this."
+        : "The outpost on the device's network collects it.";
+  // Choosing the server starts the endpoint over: what the simulated device
+  // filled in goes, what the operator typed stays.
+  function collectBy(v: string) {
+    const s = simPlanned();
+    setD((draft) => {
+      if (v === SERVER_PIN && s) draft.inputs = withoutSimulated({ ...d.inputs }, s);
+      draft.outpost = v;
+    });
+  }
   function useSimulated() {
     const s = simulated();
     if (s) setD((draft) => { draft.outpost = s.outpost; draft.driver = s.driver; draft.inputs = { ...s.inputs }; });
@@ -503,8 +523,8 @@ export default function AddComponentFlow(): JSX.Element {
                 <input type="checkbox" class="checkbox checkbox-xs" checked={allDrivers()} onChange={(e) => setAllDrivers(e.currentTarget.checked)} />
                 Show every driver
               </label>
-              <FieldRow label="Outpost" hint={outposts.data?.length === 1 ? "The only outpost, so it collects this." : "The outpost on the device's network collects it."}>
-                <OutpostSelect value={d.outpost} onChange={(v) => setD((s) => { s.outpost = v; })} allowNone={false} />
+              <FieldRow label="Collected by" hint={collectorHint()}>
+                <OutpostSelect value={d.outpost} onChange={collectBy} allowNone={false} />
               </FieldRow>
               <DriverInputFields
                 inputs={split().params}
@@ -537,7 +557,7 @@ export default function AddComponentFlow(): JSX.Element {
             {(made) => (
               <div class="flex flex-col gap-4" data-step="test">
                 <p class="text-sm text-base-content/70">
-                  Created, with its endpoint on <span class="font-data">{d.outpost}</span>. The outpost runs each of the driver's polls now and shows what it read.
+                  Created, with its endpoint collected by <span class="font-data">{outpostPhrase(d.outpost)}</span>. The collector runs each of the driver's polls now and shows what it read.
                 </p>
                 <Show when={simWait()}>
                   <p class="flex items-center gap-2 text-sm text-muted" data-testid="sim-wait">

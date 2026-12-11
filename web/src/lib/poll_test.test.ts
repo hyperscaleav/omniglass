@@ -38,8 +38,9 @@ describe("classifyPollFailure", () => {
     const f = classifyPollFailure(problem(409, "the endpoint is held, so the poll was not sent: unreachable"));
     expect(f).toMatchObject({ kind: "gated", reason: "unreachable" });
   });
-  it("reads an endpoint on no outpost, and an outpost not connected, as no outpost", () => {
-    expect(classifyPollFailure(problem(409, 'endpoint "http" is placed on no outpost, so no outpost can run its poll')).kind).toBe("no-outpost");
+  it("reads an endpoint nothing collects, and an outpost not connected, as no outpost", () => {
+    const f = classifyPollFailure(problem(409, 'endpoint "http" is placed on no outpost and the server is not collecting it, so nothing can run its poll'));
+    expect(f).toMatchObject({ kind: "no-outpost", title: "Nothing collects this endpoint" });
     expect(classifyPollFailure(problem(503, "the outpost is not connected, so it cannot run this now")).kind).toBe("no-outpost");
   });
   it("reads the budget, the limiter and a bare failure", () => {

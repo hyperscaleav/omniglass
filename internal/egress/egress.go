@@ -209,6 +209,36 @@ func IsMetadata(a netip.Addr) bool {
 	return false
 }
 
+var (
+	loopbackRanges = []netip.Prefix{
+		netip.MustParsePrefix("127.0.0.0/8"),
+		netip.MustParsePrefix("0.0.0.0/8"), // "this host": a connect to it reaches the machine itself
+		netip.MustParsePrefix("::1/128"),
+		netip.MustParsePrefix("::/128"),
+	}
+	linkLocalRanges = []netip.Prefix{
+		netip.MustParsePrefix("169.254.0.0/16"),
+		netip.MustParsePrefix("fe80::/10"),
+	}
+)
+
+func inAny(ranges []netip.Prefix, a netip.Addr) bool {
+	a = normalize(a)
+	for _, pfx := range ranges {
+		if pfx.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsLoopback reports whether a reaches the machine itself: loopback, or the
+// unspecified address, which a connect treats as this host.
+func IsLoopback(a netip.Addr) bool { return inAny(loopbackRanges, a) }
+
+// IsLinkLocal reports whether a is a link-local address.
+func IsLinkLocal(a netip.Addr) bool { return inAny(linkLocalRanges, a) }
+
 // IsInternal reports whether a is outside the public internet.
 func IsInternal(a netip.Addr) bool {
 	a = normalize(a)

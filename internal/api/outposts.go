@@ -122,7 +122,7 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		Method:      http.MethodGet,
 		Path:        "/outposts",
 		Summary:     "List outposts",
-		Description: "Lists the edge outposts. An outpost is fleet-wide, so listing requires an all-scope read. Gated by outpost:read.",
+		Description: "Lists the edge outposts the operator manages; the server's own collection is not an outpost and is never listed. An outpost is fleet-wide, so listing requires an all-scope read. Gated by outpost:read.",
 	}, "outpost", "read"), func(ctx context.Context, _ *struct{}) (*listOutpostsOutput, error) {
 		outposts, err := gw.ListOutposts(ctx, a.scopeFor(ctx, "outpost", "read"))
 		if err != nil {

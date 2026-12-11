@@ -55,9 +55,11 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
 
   async function test(poll: string) {
     if (!alive) return;
-    // An endpoint on no outpost is known from its row: nothing to send.
-    if (!ep()?.outpost) {
-      setResults((r) => { r[poll] = { state: "no-outpost", failure: { kind: "no-outpost", title: "No outpost collects this endpoint", reason: "Place the endpoint on an outpost, and the outpost can run its polls." } }; });
+    // An endpoint nothing collects is known from its row: nothing to send. One the
+    // server collects is run like any other.
+    if (ep()?.collected_by === "none") {
+      const reason = ep()?.collection_note || "Server collection is off and no outpost holds this endpoint.";
+      setResults((r) => { r[poll] = { state: "no-outpost", failure: { kind: "no-outpost", title: "Nothing collects this endpoint", reason } }; });
       return;
     }
     setResults((r) => { r[poll] = { state: "pending" }; });

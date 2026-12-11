@@ -2,7 +2,6 @@ package collection
 
 import (
 	"context"
-	"net"
 	"time"
 )
 
@@ -21,19 +20,24 @@ type TCPDialer interface {
 // Prohibited, and a silent drop reads Timedout. A resolve/setup failure (no usable
 // address) returns a non-nil err: the caller treats it as inconclusive, since it
 // says nothing about the target.
-func NewTCPDialer() TCPDialer { return tcpDialer{} }
+func NewTCPDialer(opts ...DialOption) TCPDialer { return tcpDialer{guard: guardOf(opts)} }
 
 // NewTalliedTCPDialer is the real TCP-connect probe counting each connection
 // it opens on the outpost's tally (#1639): a connection, never a request.
-func NewTalliedTCPDialer(tally *RequestTally) TCPDialer { return tcpDialer{tally: tally} }
+func NewTalliedTCPDialer(tally *RequestTally, opts ...DialOption) TCPDialer {
+	return tcpDialer{tally: tally, guard: guardOf(opts)}
+}
 
-type tcpDialer struct{ tally *RequestTally }
+type tcpDialer struct {
+	tally *RequestTally
+	guard *Guard
+}
 
 func (p tcpDialer) Dial(ctx context.Context, addr string, timeout time.Duration) (float64, Reachability, error) {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
-	d := net.Dialer{Timeout: timeout}
+	d := newDialer(p.guard, timeout, 0)
 	start := time.Now()
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {

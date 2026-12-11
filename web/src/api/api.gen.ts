@@ -2545,6 +2545,10 @@ export type CollectionSettings = {
      * @maximum 3600
      */
   report_seconds: number;
+  /** Whether the server collects the endpoints no outpost holds. Off, the server dials nothing and an endpoint with no outpost reads as unplaced, with this setting as the reason. An endpoint on an outpost is not affected */
+  server_enabled: boolean;
+  /** Whether the server may dial private addresses (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7) when it collects. On by default, so a self-hosted install reaches its own network; a hosted install turns it off. Loopback, link-local and cloud metadata addresses are never dialed, whatever this says */
+  server_private_ranges_allowed: boolean;
 };
 
 /**
@@ -3790,10 +3794,12 @@ export type CreateEndpointInputBody = {
   label?: string;
   /** Mark the endpoint a management path (a BMC, a management port) that answers through a reboot of its device, so a reboot's hold leaves its gate open */
   out_of_band?: boolean;
-  /** Outpost placement, by name or id */
+  /** Outpost placement, by name or id. Omit it to leave the endpoint to the server, which collects any endpoint no outpost holds */
   outpost?: string;
   /** Address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss); an attach derives them from the inputs instead */
   params?: unknown;
+  /** Pin the endpoint to the server: it is collected there on purpose, whatever is placed later. Not with outpost, and not on a webhook */
+  pinned_to_server?: boolean;
   /** A transport name from the built-in transports (GET /transports); the endpoint is named by it, unique within the component. Exactly one of transport (a bare probe endpoint) or driver (an attach) is set */
   transport?: string;
 };
@@ -5339,6 +5345,18 @@ export type EffectiveVariablesOutputBody = {
   variables: ResolvedVariableBody[] | null;
 };
 
+/**
+ * Who collects the endpoint: its outpost, the server (an endpoint with no outpost while server collection is on, one pinned to the server, or a webhook the server receives), or none (no outpost and server collection is off, with the reason in collection_note)
+ */
+export type EndpointBodyCollectedBy = typeof EndpointBodyCollectedBy[keyof typeof EndpointBodyCollectedBy];
+
+
+export const EndpointBodyCollectedBy = {
+  outpost: 'outpost',
+  server: 'server',
+  none: 'none',
+} as const;
+
 export type WebhookRefusedBody = {
   /** When the latest was refused, flushed once per tick */
   at: string;
@@ -5376,6 +5394,10 @@ export type EndpointBody = {
      * @nullable
      */
   capacity_warnings?: CapacityWarningBody[] | null;
+  /** Who collects the endpoint: its outpost, the server (an endpoint with no outpost while server collection is on, one pinned to the server, or a webhook the server receives), or none (no outpost and server collection is off, with the reason in collection_note) */
+  collected_by: EndpointBodyCollectedBy;
+  /** Why nothing collects the endpoint, when collected_by is none */
+  collection_note?: string;
   /** The owning component name; absent for a server-hosted endpoint */
   component?: string;
   /** The owning component's id; the stable form of component */
@@ -5394,12 +5416,14 @@ export type EndpointBody = {
   name: string;
   /** A management path to the device (a BMC, a management port) that answers through a reboot of it: a reboot's hold leaves this endpoint's gate open. A power command on the outlet feeding the device still holds it */
   out_of_band: boolean;
-  /** The outpost placement name, if assigned */
+  /** The outpost placement name, if assigned. Absent for an endpoint with no outpost and for one pinned to the server */
   outpost?: string;
   /** The placed outpost's id; the stable form of outpost */
   outpost_id?: string;
   /** The address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss) */
   params?: unknown;
+  /** True when the endpoint is held by the server on purpose (set server on create or update). It stays the server's however placement later resolves; false for an endpoint that is merely unplaced */
+  pinned_to_server: boolean;
   /** The transport name (the wire this endpoint speaks over), from the built-in transports */
   transport: string;
   /** A webhook endpoint's own block (#1024): where a sender posts, the scheme that checks it, and what the scheme has refused; absent on every other transport, and on a list */
@@ -9720,7 +9744,19 @@ export type RaiseAlarmInputBody = {
 };
 
 /**
- * Why reachability is null, present only while it is: no-outpost, the endpoint has no outpost assigned so nothing probes it (create and enroll an outpost, run it, then assign the endpoint to it); awaiting-probe, an outpost is assigned and its first probe has not landed. Absent once a reachability exists, and on a push endpoint, which has no reachability to wait for. Derived at read time, not stored
+ * Who probes this endpoint: its outpost, the server (an endpoint with no outpost while server collection is on, or one pinned to the server), or none (no outpost and server collection is off). Absent on a push endpoint, which nothing probes
+ */
+export type ReachEndpointBodyCollectedBy = typeof ReachEndpointBodyCollectedBy[keyof typeof ReachEndpointBodyCollectedBy];
+
+
+export const ReachEndpointBodyCollectedBy = {
+  outpost: 'outpost',
+  server: 'server',
+  none: 'none',
+} as const;
+
+/**
+ * Why reachability is null, present only while it is: no-outpost, the endpoint has no outpost assigned and server collection is off, so nothing probes it (assign it to an outpost, or turn server collection on); awaiting-probe, an outpost or the server collects it and its first probe has not landed. Absent once a reachability exists, and on a push endpoint, which has no reachability to wait for. Derived at read time, not stored
  */
 export type ReachEndpointBodyPending = typeof ReachEndpointBodyPending[keyof typeof ReachEndpointBodyPending];
 
@@ -9840,6 +9876,8 @@ export type ReachEndpointBody = {
   address?: string;
   /** The auth rung (the probe's credential was accepted, or a held session's login passed), present only when a credential was tried */
   authenticated?: ReachReadingBody;
+  /** Who probes this endpoint: its outpost, the server (an endpoint with no outpost while server collection is on, or one pinned to the server), or none (no outpost and server collection is off). Absent on a push endpoint, which nothing probes */
+  collected_by?: ReachEndpointBodyCollectedBy;
   /** The endpoint's derived name (its transport) */
   endpoint: string;
   /**
@@ -9863,12 +9901,14 @@ export type ReachEndpointBody = {
      * @nullable
      */
   layers: ReachLayerBody[] | null;
-  /** The outpost that probes this endpoint */
+  /** The outpost that probes this endpoint; absent when the server does, or when nothing does */
   outpost?: string;
-  /** Why reachability is null, present only while it is: no-outpost, the endpoint has no outpost assigned so nothing probes it (create and enroll an outpost, run it, then assign the endpoint to it); awaiting-probe, an outpost is assigned and its first probe has not landed. Absent once a reachability exists, and on a push endpoint, which has no reachability to wait for. Derived at read time, not stored */
+  /** Why reachability is null, present only while it is: no-outpost, the endpoint has no outpost assigned and server collection is off, so nothing probes it (assign it to an outpost, or turn server collection on); awaiting-probe, an outpost or the server collects it and its first probe has not landed. Absent once a reachability exists, and on a push endpoint, which has no reachability to wait for. Derived at read time, not stored */
   pending?: ReachEndpointBodyPending;
   /** The latest reachability reading (up or down), or null if none yet (pending says why) */
   reachability: ReachReadingBody;
+  /** Why the probe reads as it does (endpoint-responsive-reason) on a transport that is not udp or snmp (those say it on the responsive reading): the probe's own word, such as refused or timeout, or the sentence the server's address guard gives when it will not dial the address (the server does not connect to loopback addresses). Absent until a probe has landed one. Cut to 500 characters */
+  reason?: string;
   /** The gate a terminal refusal holds on the endpoint, its rung, class and reason, whether or not the endpoint holds a session (a reachability probe's refusal gates it too); absent when none holds */
   rejection?: ReachRejectionBody;
   /** The layer-7 responds rung (the protocol itself answered), when a probe has climbed it */
@@ -11641,6 +11681,8 @@ export type UpdateEndpointInputBody = {
   outpost?: string;
   /** Replace the address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss). On a driver-attached endpoint only the timeout is set here: its address derives from its host and port inputs */
   params?: unknown;
+  /** true pins the endpoint to the server; false takes the pin off, leaving the endpoint with no outpost. Not true together with outpost */
+  pinned_to_server?: boolean;
   /** The transport: a driver-attached endpoint takes only one its driver speaks */
   transport?: string;
 };
@@ -19713,7 +19755,7 @@ export const getRunEndpointPollUrl = (endpoint: string,
 }
 
 /**
- * Runs one of an attached endpoint's polls now, on the outpost that holds the endpoint, outside its schedule (which is unchanged), and answers with what it read. The samples land as a scheduled run's do. The run waits for the endpoint's lane on the outpost, ahead of its scheduled polls and never beside another request to the endpoint; it borrows the endpoint's held session where it has one and honors its gate: a gated endpoint refuses the run with the gate's reason (409), a refusal, an unreachable reading from the endpoint's probe, or a disruptive command (a reboot) the run was queued behind, and nothing is sent. A poll the endpoint does not have is a 404 naming the polls it has; an endpoint on no outpost is a 409. An outpost that is not connected is a 503, one that does not answer in time a 504; too many runs in flight, here or on the outpost's operator lanes, is a 429. Audited on the endpoint. Gated by endpoint:run; read and run scopes (through the component) drive the 404 versus 403 split.
+ * Runs one of an attached endpoint's polls now, on the outpost that holds the endpoint (the server, for an endpoint no outpost holds while server collection is on), outside its schedule (which is unchanged), and answers with what it read. The samples land as a scheduled run's do. The run waits for the endpoint's lane on the outpost, ahead of its scheduled polls and never beside another request to the endpoint; it borrows the endpoint's held session where it has one and honors its gate: a gated endpoint refuses the run with the gate's reason (409), a refusal, an unreachable reading from the endpoint's probe, or a disruptive command (a reboot) the run was queued behind, and nothing is sent. A poll the endpoint does not have is a 404 naming the polls it has; an endpoint nothing collects (no outpost, and server collection off) is a 409. An outpost that is not connected is a 503, one that does not answer in time a 504; too many runs in flight, here or on the outpost's operator lanes, is a 429. Audited on the endpoint. Gated by endpoint:run; read and run scopes (through the component) drive the 404 versus 403 split.
  * @summary Run an endpoint's poll now
  */
 export const runEndpointPoll = async (endpoint: string,
@@ -23599,7 +23641,7 @@ export const getListOutpostsUrl = () => {
 }
 
 /**
- * Lists the edge outposts. An outpost is fleet-wide, so listing requires an all-scope read. Gated by outpost:read.
+ * Lists the edge outposts the operator manages; the server's own collection is not an outpost and is never listed. An outpost is fleet-wide, so listing requires an all-scope read. Gated by outpost:read.
  * @summary List outposts
  */
 export const listOutposts = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listOutpostsResponse> => {

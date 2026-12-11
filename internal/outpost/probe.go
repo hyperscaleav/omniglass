@@ -413,29 +413,40 @@ func appendVerdict(dps []collection.Sample) []collection.Sample {
 // one telnet client, reading not responsive beside an up session.
 func collectProbe(ctx context.Context, runner *collection.Runner, task collection.TaskSpec, sessions *sessionManager) ([]collection.Sample, error) {
 	dps, err := collectProbeRung(ctx, runner, task, sessions)
-	if err != nil || (task.Transport != "udp" && task.Transport != "snmp") {
+	if err != nil {
 		return dps, err
 	}
 	return withResponsiveReason(dps), nil
 }
 
-// withResponsiveReason stores why a datagram endpoint's transport rung read as
-// it did (#2567). The verdict carries up or down alone and the reason rides the
+// withResponsiveReason stores why an endpoint's transport rung read as it did
+// (#2567; every dialed transport since #3513, so a refusal by the server's
+// address guard reaches the reachability read, and a later reading replaces
+// it). The verdict carries up or down alone and the reason rides the
 // sample only as a label, so the console could not tell a port that answered
 // ICMP port-unreachable (refused) from silence (timeout); the reason now lands
 // beside the verdict as its own text sample.
 func withResponsiveReason(dps []collection.Sample) []collection.Sample {
+	// The responsive verdict's reason wins; a probe whose rung is a plain
+	// connect or ping (tcp, icmp) carries it on its probe result instead.
+	reason, ts := "", time.Time{}
 	for _, d := range dps {
-		if d.Name != collection.SignalEndpointResponsive || !d.IsText {
+		r := d.Labels[collection.ReasonLabel]
+		if r == "" || !d.IsText {
 			continue
 		}
-		reason := d.Labels[collection.ReasonLabel]
-		if reason == "" {
-			return dps
+		if d.Name == collection.SignalEndpointResponsive {
+			reason, ts = r, d.TS
+			break
 		}
-		return append(dps, collection.Sample{Name: collection.SignalEndpointResponsiveReason, Text: reason, IsText: true, TS: d.TS})
+		if _, isResult := collection.ProbeReached(d); isResult && reason == "" {
+			reason, ts = r, d.TS
+		}
 	}
-	return dps
+	if reason == "" {
+		return dps
+	}
+	return append(dps, collection.Sample{Name: collection.SignalEndpointResponsiveReason, Text: reason, IsText: true, TS: ts})
 }
 
 func collectProbeRung(ctx context.Context, runner *collection.Runner, task collection.TaskSpec, sessions *sessionManager) ([]collection.Sample, error) {

@@ -105,7 +105,7 @@ func WithSchedule(schedule, rows []DeliveryRow) []DeliveryRow {
 		return rows
 	}
 	var out []DeliveryRow
-	for _, lane := range []DeliveryLane{LaneOutpost, LanePush} {
+	for _, lane := range deliveryLanes {
 		for _, k := range delivery.Kinds {
 			for _, set := range [][]DeliveryRow{schedule, rows} {
 				for _, r := range set {

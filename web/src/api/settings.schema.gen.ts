@@ -93,6 +93,14 @@ export const settingsSchema = {
       "minimum": 10,
       "maximum": 3600,
       "format": "int64"
+    },
+    "server_enabled": {
+      "description": "Whether the server collects the endpoints no outpost holds. Off, the server dials nothing and an endpoint with no outpost reads as unplaced, with this setting as the reason. An endpoint on an outpost is not affected",
+      "type": "boolean"
+    },
+    "server_private_ranges_allowed": {
+      "description": "Whether the server may dial private addresses (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7) when it collects. On by default, so a self-hosted install reaches its own network; a hosted install turns it off. Loopback, link-local and cloud metadata addresses are never dialed, whatever this says",
+      "type": "boolean"
     }
   },
   "database": {

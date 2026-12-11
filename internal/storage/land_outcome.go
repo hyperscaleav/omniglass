@@ -20,13 +20,11 @@ import (
 // those columns empty. A pushed batch's ledger has no outpost: the push lane's
 // boot is the server's own (#1696).
 func insertReceipt(ctx context.Context, tx pgx.Tx, b IngestBatch) (first bool, err error) {
-	var outpost, boot, outpostLoss *string
+	var boot, outpostLoss *string
 	var seq, resolved *int64
 	var ledger []*int64
 	var minted any
-	if b.Outpost != "" {
-		outpost = &b.Outpost
-	}
+	outpost := receiptOutpost(b.Outpost)
 	if l := b.Ledger; l != nil {
 		s, r := int64(l.Seq), int64(l.Resolved)
 		boot, seq, resolved, ledger, minted = &l.Boot, &s, &r, l.Kinds.Cells(), l.Minted
