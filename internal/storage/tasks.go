@@ -235,7 +235,7 @@ func (p *PG) ResolveTaskOwner(ctx context.Context, taskID, outpostName string) (
 			coalesce(pl.outpost_id::text, '')
 		from task t
 		join endpoint i on i.id = t.endpoint_id
-		join endpoint_placement pl on pl.endpoint_id = i.id
+		`+placementForSQL("i", "pl", `select endpoint_id from task where id = $1`)+`
 		where t.id = $1`, taskID).Scan(&componentID, &ifaceOutpost, &owner.EndpointID, &owner.EndpointName, &owner.Transport, &owner.OutpostID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TaskOwner{}, false, nil

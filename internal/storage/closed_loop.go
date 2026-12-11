@@ -56,7 +56,7 @@ func (p *PG) ListClosedLoopPollTargets(ctx context.Context) ([]ClosedLoopPollTar
 			case when coalesce(t.spec->>'driver', '') <> '' then coalesce(t.spec->'schedule'->>'every', '0s') else '' end
 		from task t
 		join endpoint i on i.id = t.endpoint_id
-		join endpoint_placement pl on pl.endpoint_id = i.id
+		`+placementForSQL("i", "pl", `select endpoint_id from task where enabled and mode = 'poll'`)+`
 		join outpost n on n.user_id = pl.outpost_id
 		where t.enabled and t.mode = 'poll' and i.component is not null
 		order by 1, 2, 3`)

@@ -186,15 +186,15 @@ func SettleModeOf(b *driver.CommandBinding, settleable bool) string {
 // component's endpoints whose driver binds the type). One row or none.
 const commandRideSQL = `left join lateral (
 		select e.id, e.name, pl.outpost_id, e.transport, e.driver_id from endpoint e
-		join endpoint_placement pl on pl.endpoint_id = e.id
+		join lateral endpoint_placement_for(array[e.id]) pl on pl.endpoint_id = e.id
 		where e.id = c.dispatched_endpoint_id
 		union all
-		select * from (
-			select e.id, e.name, pl.outpost_id, e.transport, e.driver_id from endpoint e join driver dr on dr.id = e.driver_id
-			join endpoint_placement pl on pl.endpoint_id = e.id
+		select cand.id, cand.name, pl.outpost_id, cand.transport, cand.driver_id from (
+			select e.id, e.name, e.transport, e.driver_id from endpoint e join driver dr on dr.id = e.driver_id
 			where c.dispatched_endpoint_id is null and c.owner_kind = 'component' and e.component = c.component_id
 			  and jsonb_path_exists(dr.spec, '$.commands[*] ? (@.command_type == $ct)', jsonb_build_object('ct', ct.name))
-			order by e.name limit 1) candidate
+			order by e.name limit 1) cand
+		join lateral endpoint_placement_for(array[cand.id]) pl on pl.endpoint_id = cand.id
 		limit 1
 	) ride on true`
 

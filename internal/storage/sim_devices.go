@@ -71,7 +71,7 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read scope.Set)
 		select c.id, c.name, pr.name, coalesce(i.params->>'target', ''),
 			si.unplugged, si.latency_ms, si.jitter_ms, si.loss_pct::float8, si.rate_kbit, si.faults, si.updated_at
 		from endpoint i
-		join endpoint_placement pl on pl.endpoint_id = i.id
+		`+placementForSQL("i", "pl", candidateEndpointsSQL("$1"))+`
 		join component c on c.id = i.component
 		join product pr on pr.id = c.product_id
 		left join sim_impairment si on si.component_id = c.id
