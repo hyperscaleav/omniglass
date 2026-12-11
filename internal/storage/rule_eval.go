@@ -1128,7 +1128,7 @@ func saveStreak(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance st
 // due by its stored time. sweepEventRulesAndSystems is the sweep that also
 // evaluates them, the per-mark-serial reference's.
 func (p *PG) SweepEventRules(ctx context.Context, now time.Time) error {
-	return p.sweepEventRulesWith(ctx, now, p.sweepStreaksSerially, nil)
+	return p.sweepEventRulesWith(ctx, now, p.sweepStreaksBatched, nil)
 }
 
 // sweepEventRulesAndSystems is the sweep as it was before the system event
@@ -1174,6 +1174,112 @@ func (p *PG) sweepStreaksSerially(ctx context.Context, dues []dueStreak) {
 			p.streakSweepFailed(d, err)
 		}
 	}
+}
+
+// sweepStreaksBatched acts on the due streaks a batch a transaction
+// (#3440): the batch's rule rows FOR SHARE in id order, then its series locks
+// in key order, each in one statement (the order the pipeline's batches take
+// them in), then each streak claimed and judged, and the batch's transitions
+// written set-based (flushComponentEdges), their health and notifications
+// once for the batch, before one commit. A batch that fails is rolled back
+// whole and its streaks acted on one transaction each, as before.
+func (p *PG) sweepStreaksBatched(ctx context.Context, dues []dueStreak) {
+	// A streak on a component with a dependency edge acts through the
+	// per-transition path (its alarm is correlated as it opens, so a root is
+	// named before the notifications it suppresses), which a batch would
+	// replay one transition at a time while holding every health lock it
+	// took: those are acted on one transaction each, as before, and the rest
+	// a batch a transaction.
+	correlated, err := p.dependencyComponents(ctx, dues)
+	if err != nil {
+		p.sweepStreaksSerially(ctx, dues)
+		return
+	}
+	var batched, alone []dueStreak
+	for _, d := range dues {
+		if correlated[d.component] {
+			alone = append(alone, d)
+		} else {
+			batched = append(batched, d)
+		}
+	}
+	p.sweepStreaksSerially(ctx, alone)
+	for batch := range slices.Chunk(batched, defaultBatchSize) {
+		if err := p.sweepStreakBatch(ctx, batch); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			slog.Warn("a sweep batch failed; its streaks are acted on one at a time", "facility", "rules", "streaks", len(batch), "error", err.Error())
+			p.sweepStreaksSerially(ctx, batch)
+		}
+	}
+}
+
+// dependencyComponents is which of the dues' components have a dependency
+// edge, either end, in one statement.
+func (p *PG) dependencyComponents(ctx context.Context, dues []dueStreak) (map[string]bool, error) {
+	comps := make([]string, 0, len(dues))
+	for _, d := range dues {
+		comps = append(comps, d.component)
+	}
+	rows, err := p.pool.Query(ctx, `select distinct c::text from unnest($1::uuid[]) as t(c)
+		where exists (select 1 from component_dependency d where d.component_id = t.c or d.upstream_id = t.c)`, distinctIDs(comps))
+	if err != nil {
+		return nil, fmt.Errorf("storage: dependency edges of %d components: %w", len(comps), err)
+	}
+	ids, err := scanNames(rows, "dependency components")
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}
+
+// sweepStreakBatch is one batch of sweepStreaksBatched, in one transaction.
+func (p *PG) sweepStreakBatch(ctx context.Context, dues []dueStreak) error {
+	ctx, done := beginEval(ctx, EvalComponentEvent)
+	defer done()
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("storage: begin rule sweep: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	ruleIDs := make([]string, 0, len(dues))
+	locks := make([]string, 0, len(dues))
+	for _, d := range dues {
+		ruleIDs = append(ruleIDs, d.rule.ID)
+		locks = append(locks, ruleSeriesLockKey(d.rule.ID, d.component, d.instance))
+	}
+	slices.Sort(ruleIDs)
+	if _, err := tx.Exec(ctx, `select 1 from component_event_rule where id = any($1::uuid[]) order by id for share`, slices.Compact(ruleIDs)); err != nil {
+		return fmt.Errorf("storage: rule sweep lock %d rules: %w", len(ruleIDs), err)
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(k, 0)) from (select k from unnest($1::text[]) as t(k) order by k) s`, locks); err != nil {
+		return fmt.Errorf("storage: rule sweep lock %d series: %w", len(locks), err)
+	}
+	// Every transition's recompute waits for the one below, so the batch
+	// takes its health locks once, last, in their order, as the event batch
+	// does (#3489): a component whose dependency edge committed after the
+	// sweep read it replays its round, and each transition there would
+	// otherwise recompute at once.
+	hctx, deferred := deferHealth(ctx)
+	jctx, tb := withTransitions(hctx)
+	for _, d := range dues {
+		evalRuleCountedOn(ctx, d.rule.ID, d.rule.SampleKey)
+		if err := p.sweepStreakIn(jctx, tx, d); err != nil {
+			return err
+		}
+	}
+	if err := p.flushComponentEdges(hctx, tx, tb.comp); err != nil {
+		return err
+	}
+	if err := deferred.flush(ctx, p, tx); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // streakSweepFailed logs a streak the sweep could not act on.

@@ -231,35 +231,11 @@ func SnoozeReason(until time.Time, by string) string {
 // transitions never wait on each other. The verbs take nothing before the
 // lock and the sweep only tries it, so no order of the three can deadlock.
 func alarmSnooze(ctx context.Context, q txQuerier, alarmID string, lock bool) (string, error) {
-	var componentID, key string
-	var col string
-	// A snooze is on the alarm's identity, its component's or its
-	// system's (#3211).
-	err := q.QueryRow(ctx, `select coalesce(component_id, system_id)::text, dedup_key,
-		case when component_id is not null then 'component_id' else 'system_id' end from alarm where id = $1::uuid`, alarmID).Scan(&componentID, &key, &col)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
+	out, err := alarmSnoozes(ctx, q, []string{alarmID}, lock)
 	if err != nil {
-		return "", fmt.Errorf("storage: read alarm %s: %w", alarmID, err)
+		return "", err
 	}
-	if lock {
-		if _, err := q.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, snoozeLockKey(componentID, key)); err != nil {
-			return "", fmt.Errorf("storage: lock the snooze on alarm %s: %w", alarmID, err)
-		}
-	}
-	var until time.Time
-	var username, serviceName, outpostName *string
-	err = q.QueryRow(ctx, `select s.snoozed_until, `+userIdentCols("s.snoozed_by")+`
-		from alarm_snooze s where s.`+col+` = $1::uuid and s.dedup_key = $2 and s.snoozed_until > now()`,
-		componentID, key).Scan(&until, &username, &serviceName, &outpostName)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("storage: read the snooze on alarm %s: %w", alarmID, err)
-	}
-	return SnoozeReason(until, userIdent(username, serviceName, outpostName)), nil
+	return out[alarmID], nil
 }
 
 // endSnoozeTx is what the end of a snooze does, by hand or at the deadline,

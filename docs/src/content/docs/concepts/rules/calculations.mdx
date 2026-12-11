@@ -199,9 +199,9 @@ A rule runs where samples are written, on a durable pending set and a server tic
   a rule, marks every owner it reaches that already holds one of its inputs, so a rule over stable values
   computes at once. A product edit or reclassification that moves a component's type marks the rules it
   came into and drops the state of those it left.
-- **The tick.** Every server serves due marks once a second, oldest first, up to 500 a pass under a 10 s
-  deadline, in set-based batches: it claims a batch of marks `FOR UPDATE SKIP LOCKED`, and per rule reads
-  every claimed owner's inputs together, computes each owner in memory, and writes the batch's state and
+- **The tick.** Every server serves due marks once a second, oldest first, until none is due or the pass has
+  spent half a second on them (a backlog waits for the next tick), under a 10 s deadline, in set-based batches: it claims a batch of marks `FOR UPDATE SKIP LOCKED`, and per rule reads
+  every claimed owner's inputs together (a windowed input's samples too; a fold is read owner by owner), computes each owner in memory, and writes the batch's state and
   outputs in a statement each, in one transaction committed before the pass moves on. A batch that fails
   is rolled back whole and its marks served one at a time. An owner whose inputs read as they did when
   its rule last ran on it is passed over, its mark spent with nothing computed or written; a server

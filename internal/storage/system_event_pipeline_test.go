@@ -401,3 +401,113 @@ func execDirect(t *testing.T, ctx context.Context, dsn, sql string) {
 		t.Fatal(err)
 	}
 }
+
+// A calc drain that spends its time budget does not hold the tick's system
+// event pass back (#3419): with more calc marks due than the budget serves,
+// the tick still evaluates the systems a sample made due, and the marks left
+// are served, none lost, by the ticks after. The component event pass runs
+// before the drain, so no drain can starve it.
+func TestTheSystemEventPassRunsOnATickWhoseCalcDrainSpendsItsBudget(t *testing.T) {
+	t.Parallel()
+	r := newSysTickRig(t, 3, 0)
+	all := scope.Set{All: true}
+	if _, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "avg-temp", DataType: "float"}); err != nil {
+		t.Fatal(err)
+	}
+	spec := storage.CalcRuleSpec{ComponentRead: all, Name: "temp-mean", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}
+	if _, err := r.gw.CreateCalcRule(r.ctx, "", spec, all); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.BindCalcRuleEverywhere(r.ctx, rules.OwnerComponent, "temp-mean"); err != nil {
+		t.Fatal(err)
+	}
+	// A budget no claim fits in: each tick computes one claim (#3419).
+	pl := storage.NewPipeline(r.cg, storage.PipelineOptions{BatchSize: 2, CalcBudget: time.Nanosecond})
+	var ws []storage.MetricSampleWrite
+	for i, c := range r.projectors {
+		ws = append(ws, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: c, Key: "room-temperature", Value: float64(i), Source: "test", TS: time.Now()})
+	}
+	if err := r.cg.InsertMetricSamples(r.ctx, storage.PushWriter(), ws); err != nil {
+		t.Fatal(err)
+	}
+	r.land(t, "absent")
+	sys := &skipAccount{}
+	ctx := storage.WithEvalAccount(r.ctx, sys)
+	d, err := pl.CalcTick(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Served != 1 || d.Depth != 5 {
+		t.Fatalf("the first tick served %d calc marks and left %d, want 1 and 5: the budget did not end the drain", d.Served, d.Depth)
+	}
+	if got, _ := sys.counts(); got != 6 {
+		t.Fatalf("the tick evaluated %d system fills, want 6: the calc drain held the system event pass back", got)
+	}
+	if got := r.openAlarms(t); got != 6 {
+		t.Fatalf("%d alarms open after the tick, want 6", got)
+	}
+	for _, left := range []int{4, 3, 2, 1, 0} {
+		d, err := pl.CalcTick(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Served != 1 || d.Depth != left {
+			t.Fatalf("a later tick served %d and left %d, want 1 and %d", d.Served, d.Depth, left)
+		}
+	}
+	c, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close(r.ctx) }()
+	var n int
+	if err := c.QueryRow(r.ctx, `select count(*) from component_calc_rule_state where error = ''`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != len(r.projectors) {
+		t.Fatalf("%d owners computed, want %d", n, len(r.projectors))
+	}
+}
+
+// A batch whose fires belong to a rule another rule explains writes them as a
+// batch, not one transition at a time (#3447): forty no-picture alarms raised
+// at once cost what they cost with no rule explaining them, plus a fixed
+// handful for the batch (the reads that find their roots, and a second round
+// of writes for each system's second raise), never a handful a raise.
+func TestFiresOfAnExplainedRuleAreWrittenAsABatch(t *testing.T) {
+	t.Parallel()
+	const systems = 20
+	plain := statementsRaising(t, systems, false)
+	explained := statementsRaising(t, systems, true)
+	t.Logf("%d statements raising %d alarms, %d with a rule explaining them", plain, systems*2, explained)
+	if explained > plain+10 {
+		t.Fatalf("%d statements raising %d alarms of an explained rule, against %d of a rule nothing explains: the fires were written one at a time", explained, systems*2, plain)
+	}
+}
+
+// statementsRaising is how many statements the tick that raises a no-picture
+// alarm on each projector of systems systems takes, with a rule bound that
+// explains no-picture (and does not fire) when explains is set.
+func statementsRaising(t *testing.T, systems int, explains bool) int {
+	t.Helper()
+	r := newSysTickRig(t, systems, 0)
+	if explains {
+		if _, err := createBoundRule(r.ctx, r.gw, "bench-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "input-nine",
+			FireCriteria: sp(`slot.projection["video-input"] == "hdmi9"`), ClearCriteria: sp(`slot.projection["video-input"] != "hdmi9"`),
+			Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		r.tick(t)
+	}
+	r.land(t, "absent")
+	r.counter.Reset()
+	r.tick(t)
+	n := len(r.counter.Summary())
+	if got := r.openAlarms(t); got != systems*2 {
+		t.Fatalf("%d alarms open, want %d", got, systems*2)
+	}
+	return n
+}
