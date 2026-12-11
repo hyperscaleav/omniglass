@@ -409,12 +409,56 @@ func bindingAt(ctx context.Context, q querier, kind string, ownerID *string, loc
 // component's inside componentRead. Ordered platform, then places, then
 // components, by owner name.
 func (p *PG) ListOutpostBindings(ctx context.Context, locationRead, componentRead scope.Set, canPlatform bool) ([]OutpostBinding, error) {
-	rows, err := p.pool.Query(ctx, `select `+outpostBindingCols+` `+outpostBindingFrom+`
-		order by case b.owner_kind when 'platform' then 0 when 'location' then 1 else 2 end, coalesce(c.name, l.name, ''), b.id`)
+	var out []OutpostBinding
+	if canPlatform {
+		rows, err := p.listBindingsOfKind(ctx, "platform", scope.Set{All: true})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rows...)
+	}
+	for _, kind := range []string{"location", "component"} {
+		read := locationRead
+		if kind == "component" {
+			read = componentRead
+		}
+		rows, err := p.listBindingsOfKind(ctx, kind, read)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rows...)
+	}
+	return out, nil
+}
+
+// listBindingsOfKind reads one owner kind's bindings with the read scope
+// injected in the same statement (the exclusive-arc scope CTEs and predicate
+// ListSecrets uses), so an out-of-scope owner never leaves the database. The
+// binding table has no system arm, so the scope predicate sees a null one.
+func (p *PG) listBindingsOfKind(ctx context.Context, kind string, read scope.Set) ([]OutpostBinding, error) {
+	sel := `
+		select ` + outpostBindingCols + `
+		from (select ob.*, null::uuid as system_id from outpost_binding ob where ob.owner_kind = $1) b
+		left join component c on c.id = b.component_id
+		left join location l on l.id = b.location_id
+		left join outpost n on n.user_id = b.outpost_id`
+	order := ` order by coalesce(c.name, l.name, ''), b.id`
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if read.All {
+		rows, err = p.pool.Query(ctx, sel+order, kind)
+	} else {
+		inclusive, excluded, selfIDs := arcScopeArgs(read)
+		rows, err = p.pool.Query(ctx,
+			arcScopeCTEs(2, 3)+sel+` where `+arcScopePredicate("b", 4)+order,
+			kind, inclusive, excluded, selfIDs)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("storage: list outpost bindings: %w", err)
 	}
-	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (OutpostBinding, error) {
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (OutpostBinding, error) {
 		b, err := scanOutpostBinding(r)
 		if err != nil {
 			return OutpostBinding{}, err
@@ -423,27 +467,6 @@ func (p *PG) ListOutpostBindings(ctx context.Context, locationRead, componentRea
 	})
 	if err != nil {
 		return nil, fmt.Errorf("storage: list outpost bindings: %w", err)
-	}
-	ids := map[string][]string{}
-	for _, b := range all {
-		if b.OwnerID != nil {
-			ids[b.OwnerKind] = append(ids[b.OwnerKind], *b.OwnerID)
-		}
-	}
-	visible := map[string]map[string]bool{}
-	for kind, read := range map[string]scope.Set{"location": locationRead, "component": componentRead} {
-		if visible[kind], err = p.InScopeIDs(ctx, kind, ids[kind], read); err != nil {
-			return nil, err
-		}
-	}
-	out := make([]OutpostBinding, 0, len(all))
-	for _, b := range all {
-		switch {
-		case b.OwnerKind == "platform" && canPlatform:
-			out = append(out, b)
-		case b.OwnerID != nil && visible[b.OwnerKind][*b.OwnerID]:
-			out = append(out, b)
-		}
 	}
 	return out, nil
 }

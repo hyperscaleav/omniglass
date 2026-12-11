@@ -669,3 +669,68 @@ func TestALocationReadsItsEffectivePlacement(t *testing.T) {
 		t.Fatalf("out of scope: err = %v, want ErrLocationNotFound", err)
 	}
 }
+
+// The list is scoped in its own query: an owner outside the read scope never
+// comes back, and the platform row rides only with the platform grant (#3514).
+func TestTheBindingListIsScopedInSQL(t *testing.T) {
+	r := newBindingRig(t)
+	ctx := context.Background()
+	a := "edge-a"
+	r.bind(t, "platform", "", &a)
+	r.bind(t, "location", "bldg-a", &a)
+	r.bind(t, "location", "room-x", &a)
+	r.bind(t, "component", "comp-a1", &a)
+	r.bind(t, "component", "comp-x", &a)
+
+	names := func(in []storage.OutpostBinding) []string {
+		var out []string
+		for _, b := range in {
+			out = append(out, b.OwnerKind+":"+b.OwnerName)
+		}
+		return out
+	}
+	list := func(loc, comp scope.Set, platform bool) []string {
+		t.Helper()
+		got, err := r.gw.ListOutpostBindings(ctx, loc, comp, platform)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return names(got)
+	}
+	idOf := func(kind, name string) string {
+		var id string
+		table := map[string]string{"location": "location", "component": "component"}[kind]
+		if err := r.conn.QueryRow(ctx, `select id::text from `+table+` where name = $1`, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	all := scope.Set{All: true}
+	none := scope.Set{}
+
+	if got := list(all, all, true); len(got) != 5 || got[0] != "platform:" {
+		t.Fatalf("all scope = %v, want the platform row first and five rows", got)
+	}
+	if got := list(all, all, false); len(got) != 4 {
+		t.Fatalf("no platform grant = %v, want the four owner rows", got)
+	}
+	if got := list(none, none, false); len(got) != 0 {
+		t.Fatalf("empty scope = %v, want nothing", got)
+	}
+	// A rooted location scope sees its subtree's location bindings only.
+	campusA := scope.Set{IDs: []string{idOf("location", "campus-a")}}
+	if got := list(campusA, none, false); len(got) != 1 || got[0] != "location:bldg-a" {
+		t.Fatalf("campus-a scope = %v, want only bldg-a", got)
+	}
+	// An excluded root is itself out, but what hangs below it stays in.
+	r.bind(t, "location", "room-a1", &a)
+	cut := scope.Set{IDs: []string{idOf("location", "bldg-a")}, ExcludeRootIDs: []string{idOf("location", "bldg-a")}}
+	if got := list(cut, none, false); len(got) != 1 || got[0] != "location:room-a1" {
+		t.Fatalf("excluded root = %v, want only room-a1", got)
+	}
+	// The component scope reads components by their own tree, not locations.
+	compScope := scope.Set{IDs: []string{idOf("component", "comp-a1")}}
+	if got := list(none, compScope, false); len(got) != 1 || got[0] != "component:comp-a1" {
+		t.Fatalf("component scope = %v, want only comp-a1", got)
+	}
+}
