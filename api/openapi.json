@@ -15000,6 +15000,10 @@
             "description": "The id of the component or location the binding sits on; absent for a pin, the platform and the default, and where the caller may not read that owner (the placement still applies)",
             "type": "string"
           },
+          "source_label": {
+            "description": "The label of that component or location, falling back to its name, for a console to show; absent where source_id is",
+            "type": "string"
+          },
           "source_name": {
             "description": "The name of the component or location the binding sits on; absent where source_id is",
             "type": "string"
@@ -15043,6 +15047,10 @@
               "location",
               "component"
             ],
+            "type": "string"
+          },
+          "owner_label": {
+            "description": "The owner's label, falling back to its name; absent where owner_id is",
             "type": "string"
           },
           "owner_name": {

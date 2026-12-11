@@ -67,6 +67,9 @@ type Placement struct {
 	SourceKind string
 	SourceID   *string
 	SourceName string
+	// SourceLabel is the owner's label, falling back to its name, as other
+	// reads label an owner. Empty where SourceName is.
+	SourceLabel string
 }
 
 // PlacementCandidate is one binding that reaches a component: the winner or a
@@ -78,11 +81,13 @@ type PlacementCandidate struct {
 	OwnerKind string
 	OwnerID   *string
 	OwnerName string
-	Band      int
-	Depth     int
-	Outpost   *string
-	OutpostID *string
-	Winner    bool
+	// OwnerLabel is the owner's label, falling back to its name.
+	OwnerLabel string
+	Band       int
+	Depth      int
+	Outpost    *string
+	OutpostID  *string
+	Winner     bool
 }
 
 // ResolvedPlacement is a component's effective placement with every binding
@@ -467,7 +472,8 @@ owners(owner_kind, owner_id, band, depth) as (
     union all   select 'location',  id,         1, depth from loc_chain
     union all   select 'component', id,         3, depth from comp_chain
 )
-select b.id::text, o.owner_kind, o.owner_id::text, coalesce(c.name, l.name, ''), o.band, o.depth,
+select b.id::text, o.owner_kind, o.owner_id::text, coalesce(c.name, l.name, ''),
+       coalesce(nullif(btrim(c.label), ''), nullif(btrim(l.label), ''), c.name, l.name, ''), o.band, o.depth,
        n.name, b.outpost_id::text,
        row_number() over (order by o.band desc, o.depth asc) as rnk
 from outpost_binding b
@@ -501,14 +507,14 @@ func (p *PG) ResolvePlacement(ctx context.Context, componentID string, read scop
 	for rows.Next() {
 		var c PlacementCandidate
 		var rnk int
-		if err := rows.Scan(&c.BindingID, &c.OwnerKind, &c.OwnerID, &c.OwnerName, &c.Band, &c.Depth, &c.Outpost, &c.OutpostID, &rnk); err != nil {
+		if err := rows.Scan(&c.BindingID, &c.OwnerKind, &c.OwnerID, &c.OwnerName, &c.OwnerLabel, &c.Band, &c.Depth, &c.Outpost, &c.OutpostID, &rnk); err != nil {
 			return nil, fmt.Errorf("storage: scan placement candidate: %w", err)
 		}
 		c.Winner = rnk == 1
 		if c.Winner {
 			out.Outpost, out.OutpostID, out.SourceKind = c.Outpost, c.OutpostID, c.OwnerKind
 			if c.OwnerKind != PlacementPlatform {
-				out.SourceID, out.SourceName = c.OwnerID, c.OwnerName
+				out.SourceID, out.SourceName, out.SourceLabel = c.OwnerID, c.OwnerName, c.OwnerLabel
 			}
 		}
 		out.Candidates = append(out.Candidates, c)
@@ -534,7 +540,8 @@ owners(owner_kind, owner_id, band, depth) as (
                 select 'platform',  null::uuid, 0, 0
     union all   select 'location',  id,         1, depth from loc_chain
 )
-select b.id::text, o.owner_kind, o.owner_id::text, coalesce(l.name, ''), o.band, o.depth,
+select b.id::text, o.owner_kind, o.owner_id::text, coalesce(l.name, ''),
+       coalesce(nullif(btrim(l.label), ''), l.name, ''), o.band, o.depth,
        n.name, b.outpost_id::text
 from outpost_binding b
 join owners o on o.owner_kind = b.owner_kind
@@ -563,9 +570,9 @@ func (p *PG) ResolveLocationPlacement(ctx context.Context, locationID string, re
 	var sourceID *string
 	if err := p.pool.QueryRow(ctx, `
 		select lp.outpost_id::text, (select n.name from outpost n where n.user_id = lp.outpost_id),
-			lp.source_kind, lp.source_location_id::text, coalesce(sl.name, '')
+			lp.source_kind, lp.source_location_id::text, coalesce(sl.name, ''), coalesce(nullif(btrim(sl.label), ''), sl.name, '')
 		from location_placement lp left join location sl on sl.id = lp.source_location_id
-		where lp.location_id = $1`, locationID).Scan(&out.OutpostID, &out.Outpost, &out.SourceKind, &sourceID, &out.SourceName); err != nil {
+		where lp.location_id = $1`, locationID).Scan(&out.OutpostID, &out.Outpost, &out.SourceKind, &sourceID, &out.SourceName, &out.SourceLabel); err != nil {
 		return nil, fmt.Errorf("storage: read location placement: %w", err)
 	}
 	out.SourceID = sourceID
@@ -576,7 +583,7 @@ func (p *PG) ResolveLocationPlacement(ctx context.Context, locationID string, re
 	defer rows.Close()
 	for rows.Next() {
 		var c PlacementCandidate
-		if err := rows.Scan(&c.BindingID, &c.OwnerKind, &c.OwnerID, &c.OwnerName, &c.Band, &c.Depth, &c.Outpost, &c.OutpostID); err != nil {
+		if err := rows.Scan(&c.BindingID, &c.OwnerKind, &c.OwnerID, &c.OwnerName, &c.OwnerLabel, &c.Band, &c.Depth, &c.Outpost, &c.OutpostID); err != nil {
 			return nil, fmt.Errorf("storage: scan placement candidate: %w", err)
 		}
 		out.Candidates = append(out.Candidates, c)
@@ -606,7 +613,8 @@ func attachEndpointPlacements(ctx context.Context, q querier, its ...*Endpoint) 
 	}
 	rows, err := q.Query(ctx, `
 		select p.endpoint_id::text, p.outpost_id::text, n.name, p.source_kind,
-			coalesce(p.source_component_id, p.source_location_id)::text, coalesce(c.name, l.name, '')
+			coalesce(p.source_component_id, p.source_location_id)::text, coalesce(c.name, l.name, ''),
+			coalesce(nullif(btrim(c.label), ''), nullif(btrim(l.label), ''), c.name, l.name, '')
 		from endpoint_placement p
 		left join outpost n on n.user_id = p.outpost_id
 		left join component c on c.id = p.source_component_id
@@ -619,7 +627,7 @@ func attachEndpointPlacements(ctx context.Context, q querier, its ...*Endpoint) 
 	for rows.Next() {
 		var id string
 		var pl Placement
-		if err := rows.Scan(&id, &pl.OutpostID, &pl.Outpost, &pl.SourceKind, &pl.SourceID, &pl.SourceName); err != nil {
+		if err := rows.Scan(&id, &pl.OutpostID, &pl.Outpost, &pl.SourceKind, &pl.SourceID, &pl.SourceName, &pl.SourceLabel); err != nil {
 			return fmt.Errorf("storage: scan endpoint placement: %w", err)
 		}
 		if it := byID[id]; it != nil {

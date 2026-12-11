@@ -1174,6 +1174,8 @@ export type PlacementBody = {
   source: PlacementBodySource;
   /** The id of the component or location the binding sits on; absent for a pin, the platform and the default, and where the caller may not read that owner (the placement still applies) */
   source_id?: string;
+  /** The label of that component or location, falling back to its name, for a console to show; absent where source_id is */
+  source_label?: string;
   /** The name of the component or location the binding sits on; absent where source_id is */
   source_name?: string;
 };
@@ -5031,6 +5033,8 @@ export type PlacementCandidateBody = {
   /** The owner's id; absent for the platform, and for an owner the caller may not read (the placement still cascades) */
   owner_id?: string;
   owner_kind: PlacementCandidateBodyOwnerKind;
+  /** The owner's label, falling back to its name; absent where owner_id is */
+  owner_label?: string;
   /** The owner's name; absent where owner_id is */
   owner_name?: string;
   /** True for the binding that wins; false for a shadowed one */

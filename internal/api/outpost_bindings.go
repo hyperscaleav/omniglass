@@ -22,18 +22,19 @@ import (
 // placementBody is an effective placement: who collects, and where that answer
 // came from.
 type placementBody struct {
-	Outpost    *string `json:"outpost,omitempty" doc:"The outpost that collects, by name. Absent when the server collects"`
-	OutpostID  *string `json:"outpost_id,omitempty" doc:"The collecting outpost's id; the stable form of outpost"`
-	Source     string  `json:"source" enum:"pin,component,location,platform,default" doc:"Where the answer came from: pin (the endpoint's own pin), component or location (a binding on that owner), platform (the platform binding), or default (nothing is bound, so the server collects)"`
-	SourceID   *string `json:"source_id,omitempty" doc:"The id of the component or location the binding sits on; absent for a pin, the platform and the default, and where the caller may not read that owner (the placement still applies)"`
-	SourceName string  `json:"source_name,omitempty" doc:"The name of the component or location the binding sits on; absent where source_id is"`
+	Outpost     *string `json:"outpost,omitempty" doc:"The outpost that collects, by name. Absent when the server collects"`
+	OutpostID   *string `json:"outpost_id,omitempty" doc:"The collecting outpost's id; the stable form of outpost"`
+	Source      string  `json:"source" enum:"pin,component,location,platform,default" doc:"Where the answer came from: pin (the endpoint's own pin), component or location (a binding on that owner), platform (the platform binding), or default (nothing is bound, so the server collects)"`
+	SourceID    *string `json:"source_id,omitempty" doc:"The id of the component or location the binding sits on; absent for a pin, the platform and the default, and where the caller may not read that owner (the placement still applies)"`
+	SourceName  string  `json:"source_name,omitempty" doc:"The name of the component or location the binding sits on; absent where source_id is"`
+	SourceLabel string  `json:"source_label,omitempty" doc:"The label of that component or location, falling back to its name, for a console to show; absent where source_id is"`
 }
 
 func toPlacementBody(p *storage.Placement) *placementBody {
 	if p == nil {
 		return nil
 	}
-	return &placementBody{Outpost: p.Outpost, OutpostID: p.OutpostID, Source: p.SourceKind, SourceID: p.SourceID, SourceName: p.SourceName}
+	return &placementBody{Outpost: p.Outpost, OutpostID: p.OutpostID, Source: p.SourceKind, SourceID: p.SourceID, SourceName: p.SourceName, SourceLabel: p.SourceLabel}
 }
 
 // placementRelated is the owners a placement names, for the read check that
@@ -58,7 +59,7 @@ func (a *authenticator) scrubPlacements(ctx context.Context, gw storage.Gateway,
 	}
 	for _, p := range ps {
 		if p != nil {
-			rel.keepOwner(p.Source, &p.SourceID, &p.SourceName)
+			rel.keepOwner(p.Source, &p.SourceID, &p.SourceName, &p.SourceLabel)
 		}
 	}
 	return nil
@@ -127,15 +128,16 @@ type setPlatformBindingInput struct {
 
 // placementCandidateBody is one binding that reaches a component.
 type placementCandidateBody struct {
-	ID        string  `json:"id"`
-	OwnerKind string  `json:"owner_kind" enum:"platform,location,component"`
-	OwnerID   *string `json:"owner_id,omitempty" doc:"The owner's id; absent for the platform, and for an owner the caller may not read (the placement still cascades)"`
-	OwnerName string  `json:"owner_name,omitempty" doc:"The owner's name; absent where owner_id is"`
-	Band      int     `json:"band" doc:"Cascade tier: 0 platform, 1 location, 3 component. There is no system band (2)"`
-	Depth     int     `json:"depth" doc:"Distance up the tier's tree from the component (0 nearest)"`
-	Outpost   *string `json:"outpost,omitempty" doc:"The outpost this binding names; absent when it says the server collects"`
-	OutpostID *string `json:"outpost_id,omitempty"`
-	Winner    bool    `json:"winner" doc:"True for the binding that wins; false for a shadowed one"`
+	ID         string  `json:"id"`
+	OwnerKind  string  `json:"owner_kind" enum:"platform,location,component"`
+	OwnerID    *string `json:"owner_id,omitempty" doc:"The owner's id; absent for the platform, and for an owner the caller may not read (the placement still cascades)"`
+	OwnerName  string  `json:"owner_name,omitempty" doc:"The owner's name; absent where owner_id is"`
+	OwnerLabel string  `json:"owner_label,omitempty" doc:"The owner's label, falling back to its name; absent where owner_id is"`
+	Band       int     `json:"band" doc:"Cascade tier: 0 platform, 1 location, 3 component. There is no system band (2)"`
+	Depth      int     `json:"depth" doc:"Distance up the tier's tree from the component (0 nearest)"`
+	Outpost    *string `json:"outpost,omitempty" doc:"The outpost this binding names; absent when it says the server collects"`
+	OutpostID  *string `json:"outpost_id,omitempty"`
+	Winner     bool    `json:"winner" doc:"True for the binding that wins; false for a shadowed one"`
 }
 
 type effectivePlacementInput struct {
@@ -344,12 +346,12 @@ func (a *authenticator) effectivePlacementReply(ctx context.Context, gw storage.
 	if err != nil {
 		return nil, err
 	}
-	rel.keepOwner(out.Body.Placement.Source, &out.Body.Placement.SourceID, &out.Body.Placement.SourceName)
+	rel.keepOwner(out.Body.Placement.Source, &out.Body.Placement.SourceID, &out.Body.Placement.SourceName, &out.Body.Placement.SourceLabel)
 	for i := range rp.Candidates {
 		c := &rp.Candidates[i]
-		b := placementCandidateBody{ID: c.BindingID, OwnerKind: c.OwnerKind, OwnerID: c.OwnerID, OwnerName: c.OwnerName,
+		b := placementCandidateBody{ID: c.BindingID, OwnerKind: c.OwnerKind, OwnerID: c.OwnerID, OwnerName: c.OwnerName, OwnerLabel: c.OwnerLabel,
 			Band: c.Band, Depth: c.Depth, Outpost: c.Outpost, OutpostID: c.OutpostID, Winner: c.Winner}
-		rel.keepOwner(b.OwnerKind, &b.OwnerID, &b.OwnerName)
+		rel.keepOwner(b.OwnerKind, &b.OwnerID, &b.OwnerName, &b.OwnerLabel)
 		out.Body.Candidates = append(out.Body.Candidates, b)
 	}
 	return out, nil

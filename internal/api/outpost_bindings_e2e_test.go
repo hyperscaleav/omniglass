@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/jackc/pgx/v5"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -17,6 +18,8 @@ type placementResp struct {
 	Source     string  `json:"source"`
 	SourceID   *string `json:"source_id"`
 	SourceName string  `json:"source_name"`
+	// SourceLabel is the owner's label, falling back to its name.
+	SourceLabel string `json:"source_label"`
 }
 
 type endpointPlacementResp struct {
@@ -244,7 +247,7 @@ func TestPlacementBindingsOverHTTP(t *testing.T) {
 	c.do(ownerTok, http.MethodPatch, "/endpoints/"+endpoints["codec-a"], map[string]any{"pinned_to_server": false}, http.StatusOK)
 	got = read(opTok, "codec-a")
 	if got.Placement == nil || got.Placement.Source != "location" || got.Placement.Outpost == nil || *got.Placement.Outpost != "edge-a" ||
-		got.Placement.SourceID != nil || got.Placement.SourceName != "" {
+		got.Placement.SourceID != nil || got.Placement.SourceName != "" || got.Placement.SourceLabel != "" {
 		t.Fatalf("the wing-a grant's read of an endpoint bound at hq = %+v, want edge-a with the source left unnamed", got.Placement)
 	}
 
@@ -263,5 +266,114 @@ func decodeBinding(t *testing.T, raw []byte, into any) {
 	t.Helper()
 	if err := json.Unmarshal(raw, into); err != nil {
 		t.Fatalf("decode %s: %v", raw, err)
+	}
+}
+
+// TestPlacementNamesItsOwnerByLabel: a placement carries the label of the
+// location or component its binding sits on, beside the name, so a console can
+// say "set at Headquarters" without a second read. An owner with no label is
+// named by its name, and one the caller may not read has neither.
+func TestPlacementNamesItsOwnerByLabel(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := seededDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+
+	ownerTok := userWithGrants(t, ctx, dsn, "pl-owner", []grant{{role: "owner", scopeKind: "all"}})
+	c.do(ownerTok, http.MethodPost, "/outposts", map[string]any{"name": "edge-a"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/locations", map[string]any{"name": "hq", "label": "Headquarters", "location_type": "campus"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/locations", map[string]any{"name": "wing-a", "location_type": "building", "parent": "hq"}, http.StatusCreated)
+	all := scope.Set{All: true}
+	loc := "wing-a"
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "codec-a", LocationName: &loc}, all, all, all, all, all); err != nil {
+		t.Fatalf("create codec-a: %v", err)
+	}
+	c.do(ownerTok, http.MethodPatch, "/components/codec-a", map[string]any{"label": "Main Codec"}, http.StatusOK)
+	var ep endpointPlacementResp
+	decodeBinding(t, c.do(ownerTok, http.MethodPost, "/endpoints", map[string]any{"transport": "tcp", "component": "codec-a", "params": map[string]any{"target": "203.0.113.5:22"}}, http.StatusCreated), &ep)
+
+	type placed struct {
+		Placement  *placementResp `json:"placement"`
+		Candidates []struct {
+			OwnerName  string `json:"owner_name"`
+			OwnerLabel string `json:"owner_label"`
+		} `json:"candidates"`
+	}
+	label := func(p *placementResp) string {
+		t.Helper()
+		if p == nil {
+			t.Fatal("no placement")
+		}
+		return p.SourceLabel
+	}
+
+	// A binding on a labelled location: the label, on all four reads.
+	c.do(ownerTok, http.MethodPut, "/locations/hq/outpost-binding", map[string]any{"outpost": "edge-a"}, http.StatusOK)
+	var got endpointPlacementResp
+	decodeBinding(t, c.do(ownerTok, http.MethodGet, "/endpoints/"+ep.ID, nil, http.StatusOK), &got)
+	if g := label(got.Placement); g != "Headquarters" {
+		t.Fatalf("endpoint source_label = %q, want Headquarters", g)
+	}
+	var comp, locRead, eff, locEff placed
+	decodeBinding(t, c.do(ownerTok, http.MethodGet, "/components/codec-a", nil, http.StatusOK), &comp)
+	decodeBinding(t, c.do(ownerTok, http.MethodGet, "/locations/wing-a", nil, http.StatusOK), &locRead)
+	decodeBinding(t, c.do(ownerTok, http.MethodGet, "/components/codec-a/effective-placement", nil, http.StatusOK), &eff)
+	decodeBinding(t, c.do(ownerTok, http.MethodGet, "/locations/wing-a/effective-placement", nil, http.StatusOK), &locEff)
+	for what, p := range map[string]placed{"component read": comp, "location read": locRead, "component effective-placement": eff, "location effective-placement": locEff} {
+		if g := label(p.Placement); g != "Headquarters" || p.Placement.SourceName != "hq" {
+			t.Fatalf("%s placement = %+v, want hq labelled Headquarters", what, p.Placement)
+		}
+	}
+	for what, p := range map[string]placed{"component": eff, "location": locEff} {
+		if len(p.Candidates) != 1 || p.Candidates[0].OwnerLabel != "Headquarters" || p.Candidates[0].OwnerName != "hq" {
+			t.Fatalf("%s candidates = %+v, want hq labelled Headquarters", what, p.Candidates)
+		}
+	}
+
+	// No label: the name stands in. A component's own label is used too.
+	// The platform labelled wing-a; clear it in storage, so only the name is left.
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, `update location set label = null where name = 'wing-a'`); err != nil {
+		t.Fatalf("clear label: %v", err)
+	}
+	c.do(ownerTok, http.MethodPut, "/locations/wing-a/outpost-binding", map[string]any{"outpost": "edge-a"}, http.StatusOK)
+	decodeBinding(t, c.do(ownerTok, http.MethodGet, "/endpoints/"+ep.ID, nil, http.StatusOK), &got)
+	if g := label(got.Placement); g != "wing-a" {
+		t.Fatalf("an unlabelled location's source_label = %q, want its name wing-a", g)
+	}
+	c.do(ownerTok, http.MethodPut, "/components/codec-a/outpost-binding", map[string]any{"outpost": "edge-a"}, http.StatusOK)
+	decodeBinding(t, c.do(ownerTok, http.MethodGet, "/endpoints/"+ep.ID, nil, http.StatusOK), &got)
+	if g := label(got.Placement); g != "Main Codec" {
+		t.Fatalf("a labelled component's source_label = %q, want Main Codec", g)
+	}
+
+	// A caller who cannot read the owner gets neither name nor label.
+	c.do(ownerTok, http.MethodDelete, "/components/codec-a/outpost-binding", nil, http.StatusNoContent)
+	c.do(ownerTok, http.MethodDelete, "/locations/wing-a/outpost-binding", nil, http.StatusNoContent)
+	wingA := entityID(t, c, ownerTok, "/locations", "wing-a")
+	opTok := userWithGrants(t, ctx, dsn, "pl-wing", []grant{{role: "deploy", scopeKind: "location", scopeID: wingA}})
+	var seen placed
+	decodeBinding(t, c.do(opTok, http.MethodGet, "/components/codec-a/effective-placement", nil, http.StatusOK), &seen)
+	if seen.Placement.SourceName != "" || seen.Placement.SourceLabel != "" {
+		t.Fatalf("an unreadable owner is named: %+v", seen.Placement)
+	}
+	for _, cand := range seen.Candidates {
+		if cand.OwnerName != "" || cand.OwnerLabel != "" {
+			t.Fatalf("an unreadable owner is named in the candidates: %+v", seen.Candidates)
+		}
 	}
 }

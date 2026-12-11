@@ -368,12 +368,14 @@ const (
 // endpointPlacementCols is the effective placement of the endpoint aliased i,
 // read from the endpoint_placement row aliased pl, so a list reads its
 // placements in the same statement (#3514). Scan order: outpost id, outpost
-// name, source kind, source id, source name.
+// name, source kind, source id, source name, source label.
 const endpointPlacementCols = `pl.outpost_id::text,
 		(select n.name from outpost n where n.user_id = pl.outpost_id),
 		pl.source_kind, coalesce(pl.source_component_id, pl.source_location_id)::text,
 		coalesce((select sc.name from component sc where sc.id = pl.source_component_id),
-			(select sl.name from location sl where sl.id = pl.source_location_id), '')`
+			(select sl.name from location sl where sl.id = pl.source_location_id), ''),
+		coalesce((select coalesce(nullif(btrim(sc.label), ''), sc.name) from component sc where sc.id = pl.source_component_id),
+			(select coalesce(nullif(btrim(sl.label), ''), sl.name) from location sl where sl.id = pl.source_location_id), '')`
 
 func scanEndpoint(row pgx.Row) (*Endpoint, error) {
 	var it Endpoint
@@ -508,7 +510,7 @@ func (p *PG) ListEndpoints(ctx context.Context, read scope.Set) ([]Endpoint, err
 		var it Endpoint
 		var pl Placement
 		if err := rows.Scan(&it.ID, &it.Name, &it.Label, &it.Transport, &it.Component, &it.ComponentID, &it.Outpost, &it.OutpostID, &it.PinnedToServer, &it.Params, &it.Driver, &it.DriverID, &it.Inputs, &it.OutOfBand, &it.CreatedAt, &it.UpdatedAt,
-			&pl.OutpostID, &pl.Outpost, &pl.SourceKind, &pl.SourceID, &pl.SourceName); err != nil {
+			&pl.OutpostID, &pl.Outpost, &pl.SourceKind, &pl.SourceID, &pl.SourceName, &pl.SourceLabel); err != nil {
 			return nil, fmt.Errorf("storage: scan endpoint: %w", err)
 		}
 		it.Placement = &pl
