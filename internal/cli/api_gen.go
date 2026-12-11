@@ -5685,6 +5685,30 @@ func generatedCommands() []*cobra.Command {
 			return cmd
 		}())
 		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "effective-placement",
+				Short: "Commands for the effective-placement resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "Effective placement for a location",
+						Long:    "Resolves which outpost collects the unpinned endpoints of the components placed at a location, down the same cascade routing uses: the nearest location binding at or above it, else the platform binding, else the server by default. The winner, and every binding it shadows. A component binding on a component there is the component's own and shows on its read; an endpoint's own pin beats all of it. An owner the caller may not read is left unnamed; its placement still applies. Gated by location:read; the location must be in the caller's location read scope.\n\nArguments:\n  <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass location effective-placement list <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/locations/%s/effective-placement", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "get <name>",

@@ -97,6 +97,29 @@ Example:
 omniglass location delete <name>
 ```
 
+### `omniglass location effective-placement`
+
+Commands for the effective-placement resource
+
+#### `omniglass location effective-placement list`
+
+Effective placement for a location
+
+```
+omniglass location effective-placement list <name>
+```
+
+Resolves which outpost collects the unpinned endpoints of the components placed at a location, down the same cascade routing uses: the nearest location binding at or above it, else the platform binding, else the server by default. The winner, and every binding it shadows. A component binding on a component there is the component's own and shows on its read; an endpoint's own pin beats all of it. An owner the caller may not read is left unnamed; its placement still applies. Gated by location:read; the location must be in the caller's location read scope.
+
+Arguments:
+  <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass location effective-placement list <name>
+```
+
 ### `omniglass location get`
 
 Get a location

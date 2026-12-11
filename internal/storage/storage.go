@@ -1008,6 +1008,9 @@ type Gateway interface {
 	// and the bindings it shadows.
 	SetOutpostBinding(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool, use SecretUse) (*OutpostBinding, error)
 	DeleteOutpostBinding(ctx context.Context, actorID, kind, owner string, read, action scope.Set, canPlatform bool, use SecretUse) error
+	// ResolveLocationPlacement is a location's effective placement from the
+	// same views routing uses (#3514).
+	ResolveLocationPlacement(ctx context.Context, locationID string, read scope.Set) (*ResolvedPlacement, error)
 	ListOutpostBindings(ctx context.Context, locationRead, componentRead scope.Set, canPlatform bool) ([]OutpostBinding, error)
 	ResolvePlacement(ctx context.Context, componentID string, read scope.Set) (*ResolvedPlacement, error)
 

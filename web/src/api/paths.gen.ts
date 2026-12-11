@@ -1790,6 +1790,16 @@ export interface paths {
       error: og.updateLocationResponseError["data"];
     };
   };
+  "/locations/{name}/effective-placement": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.effectiveLocationPlacementResponseSuccess["data"];
+      error: og.effectiveLocationPlacementResponseError["data"];
+    };
+  };
   "/locations/{name}/health": {
     get: {
       path: { "name": string };

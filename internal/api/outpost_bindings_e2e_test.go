@@ -102,6 +102,29 @@ func TestPlacementBindingsOverHTTP(t *testing.T) {
 	c.do(ownerTok, http.MethodPut, "/components/codec-a/outpost-binding", map[string]any{"outpost": "edge-a"}, http.StatusOK)
 	want(read(ownerTok, "codec-a"), "outpost", "edge-a", "component", "codec-a")
 
+	// A location reads its own effective placement, from the same resolver.
+	type locPlacement struct {
+		Placement *struct {
+			Outpost    string `json:"outpost"`
+			Source     string `json:"source"`
+			SourceName string `json:"source_name"`
+		} `json:"placement"`
+		Candidates []struct {
+			OwnerName string `json:"owner_name"`
+			Winner    bool   `json:"winner"`
+		} `json:"candidates"`
+	}
+	var lp locPlacement
+	decodeBinding(t, c.do(ownerTok, http.MethodGet, "/locations/wing-b", nil, http.StatusOK), &lp)
+	if lp.Placement == nil || lp.Placement.Outpost != "edge-a" || lp.Placement.Source != "location" || lp.Placement.SourceName != "hq" {
+		t.Fatalf("GET /locations/wing-b placement = %+v, want edge-a from the location hq", lp.Placement)
+	}
+	decodeBinding(t, c.do(ownerTok, http.MethodGet, "/locations/wing-a/effective-placement", nil, http.StatusOK), &lp)
+	if lp.Placement == nil || lp.Placement.Outpost != "edge-b" || lp.Placement.SourceName != "wing-a" ||
+		len(lp.Candidates) != 2 || !lp.Candidates[0].Winner || lp.Candidates[0].OwnerName != "wing-a" || lp.Candidates[1].OwnerName != "hq" {
+		t.Fatalf("GET /locations/wing-a/effective-placement = %+v %+v, want wing-a winning over hq", lp.Placement, lp.Candidates)
+	}
+
 	// The resolve view: the winner and the two it shadows, and the component
 	// read carries the same winner.
 	var eff struct {
@@ -177,6 +200,23 @@ func TestPlacementBindingsOverHTTP(t *testing.T) {
 	// wing-b is outside its read scope: not found, never a 403 that confirms it.
 	c.do(opTok, http.MethodPut, "/locations/wing-b/outpost-binding", map[string]any{"outpost": "edge-a"}, http.StatusNotFound)
 	c.do(opTok, http.MethodDelete, "/locations/wing-b/outpost-binding", nil, http.StatusNotFound)
+	// The location reads are scope-filtered too: wing-b is not theirs, and hq (the
+	// source of wing-a's shadowed binding) is outside their read scope, so its
+	// name is left out of the candidates while the placement still applies.
+	c.do(opTok, http.MethodGet, "/locations/wing-b/effective-placement", nil, http.StatusNotFound)
+	var own struct {
+		Candidates []struct {
+			OwnerName string `json:"owner_name"`
+			OwnerID   string `json:"owner_id"`
+			Winner    bool   `json:"winner"`
+		} `json:"candidates"`
+	}
+	decodeBinding(t, c.do(opTok, http.MethodGet, "/locations/wing-a/effective-placement", nil, http.StatusOK), &own)
+	for _, cand := range own.Candidates {
+		if cand.OwnerName == "hq" || cand.OwnerID != "" && !cand.Winner && cand.OwnerName == "" {
+			t.Fatalf("an unreadable owner is named in the candidates: %+v", own.Candidates)
+		}
+	}
 	c.do(opTok, http.MethodPut, "/components/codec-b/outpost-binding", map[string]any{"outpost": "edge-a"}, http.StatusNotFound)
 	// A location grant reads the components placed there but does not update
 	// them, so a component binding is a 403 even in its own wing.

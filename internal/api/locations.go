@@ -34,6 +34,7 @@ type locationBody struct {
 	Renders        *renderBody       `json:"renders,omitempty" doc:"Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy."`
 	Actions        []string          `json:"actions,omitempty" doc:"The scope-aware actions the caller may perform on this row (create a child, update, delete); a UI hint, the server still enforces."`
 	EffectiveTags  map[string]string `json:"effective_tags,omitempty" doc:"The resolved effective tags (key -> winning value) that cascade onto this location (platform and its location tree); for the Tags column."`
+	Placement      *placementBody    `json:"placement,omitempty" doc:"Who collects the unpinned endpoints of the components placed at this location, and where that came from (a binding on this location or one above it, the platform, else the server by default). Set on a GET; an endpoint's own pin and a component's own binding beat it. Empty on a list and on a write response (refetch the row to see it)."`
 }
 
 func toLocationBody(l *storage.Location) locationBody {
@@ -408,7 +409,19 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}
-		return a.locationOut(ctx, gw, l)
+		out, err := a.locationOut(ctx, gw, l)
+		if err != nil {
+			return nil, err
+		}
+		rp, err := gw.ResolveLocationPlacement(ctx, l.ID, a.scopeFor(ctx, "location", "read"))
+		if err != nil {
+			return nil, mapLocationErr(err)
+		}
+		out.Body.Placement = toPlacementBody(&rp.Placement)
+		if err := a.scrubPlacements(ctx, gw, out.Body.Placement); err != nil {
+			return nil, err
+		}
+		return out, nil
 	})
 
 	huma.Register(api, a.gated(huma.Operation{

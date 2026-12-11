@@ -284,26 +284,25 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 		if err != nil {
 			return nil, mapOutpostBindingErr(err)
 		}
-		out := &effectivePlacementOutput{}
-		out.Body.Placement = *toPlacementBody(&rp.Placement)
-		out.Body.Candidates = make([]placementCandidateBody, 0, len(rp.Candidates))
-		kinds, ids := make([]string, len(rp.Candidates)), make([]*string, len(rp.Candidates))
-		for i := range rp.Candidates {
-			kinds[i], ids[i] = rp.Candidates[i].OwnerKind, rp.Candidates[i].OwnerID
-		}
-		rel, err := a.relatedReadsFor(ctx, gw, append(ownerRefs(kinds, ids), placementRelated(&out.Body.Placement)...))
+		return a.effectivePlacementReply(ctx, gw, rp)
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "effective-location-placement",
+		Method:      http.MethodGet,
+		Path:        "/locations/{name}/effective-placement",
+		Summary:     "Effective placement for a location",
+		Description: "Resolves which outpost collects the unpinned endpoints of the components placed at a location, down the same cascade routing uses: the nearest location binding at or above it, else the platform binding, else the server by default. The winner, and every binding it shadows. A component binding on a component there is the component's own and shows on its read; an endpoint's own pin beats all of it. An owner the caller may not read is left unnamed; its placement still applies. Gated by location:read; the location must be in the caller's location read scope.",
+	}, "location", "read"), func(ctx context.Context, in *locationPathInput) (*effectivePlacementOutput, error) {
+		loc, err := gw.GetLocation(ctx, in.Name, a.scopeFor(ctx, "location", "read"))
 		if err != nil {
-			return nil, err
+			return nil, mapLocationErr(err)
 		}
-		rel.keepOwner(out.Body.Placement.Source, &out.Body.Placement.SourceID, &out.Body.Placement.SourceName)
-		for i := range rp.Candidates {
-			c := &rp.Candidates[i]
-			b := placementCandidateBody{ID: c.BindingID, OwnerKind: c.OwnerKind, OwnerID: c.OwnerID, OwnerName: c.OwnerName,
-				Band: c.Band, Depth: c.Depth, Outpost: c.Outpost, OutpostID: c.OutpostID, Winner: c.Winner}
-			rel.keepOwner(b.OwnerKind, &b.OwnerID, &b.OwnerName)
-			out.Body.Candidates = append(out.Body.Candidates, b)
+		rp, err := gw.ResolveLocationPlacement(ctx, loc.ID, a.scopeFor(ctx, "location", "read"))
+		if err != nil {
+			return nil, mapLocationErr(err)
 		}
-		return out, nil
+		return a.effectivePlacementReply(ctx, gw, rp)
 	})
 }
 
@@ -328,4 +327,30 @@ func mapOutpostBindingErr(err error) error {
 		return refErr
 	}
 	return huma.Error500InternalServerError("placement operation failed")
+}
+
+// effectivePlacementReply builds the reply of an effective-placement read,
+// component or location, hiding the name of any owner the caller may not read
+// (its placement still applies).
+func (a *authenticator) effectivePlacementReply(ctx context.Context, gw storage.Gateway, rp *storage.ResolvedPlacement) (*effectivePlacementOutput, error) {
+	out := &effectivePlacementOutput{}
+	out.Body.Placement = *toPlacementBody(&rp.Placement)
+	out.Body.Candidates = make([]placementCandidateBody, 0, len(rp.Candidates))
+	kinds, ids := make([]string, len(rp.Candidates)), make([]*string, len(rp.Candidates))
+	for i := range rp.Candidates {
+		kinds[i], ids[i] = rp.Candidates[i].OwnerKind, rp.Candidates[i].OwnerID
+	}
+	rel, err := a.relatedReadsFor(ctx, gw, append(ownerRefs(kinds, ids), placementRelated(&out.Body.Placement)...))
+	if err != nil {
+		return nil, err
+	}
+	rel.keepOwner(out.Body.Placement.Source, &out.Body.Placement.SourceID, &out.Body.Placement.SourceName)
+	for i := range rp.Candidates {
+		c := &rp.Candidates[i]
+		b := placementCandidateBody{ID: c.BindingID, OwnerKind: c.OwnerKind, OwnerID: c.OwnerID, OwnerName: c.OwnerName,
+			Band: c.Band, Depth: c.Depth, Outpost: c.Outpost, OutpostID: c.OutpostID, Winner: c.Winner}
+		rel.keepOwner(b.OwnerKind, &b.OwnerID, &b.OwnerName)
+		out.Body.Candidates = append(out.Body.Candidates, b)
+	}
+	return out, nil
 }

@@ -9866,6 +9866,9 @@ components:
           type:
             - array
             - "null"
+        placement:
+          $ref: "#/components/schemas/PlacementBody"
+          description: Who collects the unpinned endpoints of the components placed at this location, and where that came from (a binding on this location or one above it, the platform, else the server by default). Set on a GET; an endpoint's own pin and a component's own binding beat it. Empty on a list and on a write response (refetch the row to see it).
         renders:
           $ref: "#/components/schemas/RenderBody"
           description: "Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy."
@@ -26336,6 +26339,33 @@ paths:
       summary: Update a location
       x-omniglass-mcp: {}
       x-omniglass-permission: location:update
+  /locations/{name}/effective-placement:
+    get:
+      description: "Resolves which outpost collects the unpinned endpoints of the components placed at a location, down the same cascade routing uses: the nearest location binding at or above it, else the platform binding, else the server by default. The winner, and every binding it shadows. A component binding on a component there is the component's own and shows on its read; an endpoint's own pin beats all of it. An owner the caller may not read is left unnamed; its placement still applies. Gated by location:read; the location must be in the caller's location read scope."
+      operationId: effective-location-placement
+      parameters:
+        - description: The location's name, or a dotted address (e.g. boi.17c.415a)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The location's name, or a dotted address (e.g. boi.17c.415a)
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectivePlacementOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Effective placement for a location
+      x-omniglass-permission: location:read
   /locations/{name}/health:
     get:
       description: The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.

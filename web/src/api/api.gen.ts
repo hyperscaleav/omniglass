@@ -1338,6 +1338,8 @@ export type LocationBody = {
      * @nullable
      */
   path_segments?: string[] | null;
+  /** Who collects the unpinned endpoints of the components placed at this location, and where that came from (a binding on this location or one above it, the platform, else the server by default). Set on a GET; an endpoint's own pin and a component's own binding beat it. Empty on a list and on a write response (refetch the row to see it). */
+  placement?: PlacementBody;
   /** Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy. */
   renders?: RenderBody;
 };
@@ -21930,6 +21932,50 @@ export const updateLocation = async (name: string,
     method: 'PATCH',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateLocationInputBody)
+  }
+);}
+
+
+
+export type effectiveLocationPlacementResponse200 = {
+  data: EffectivePlacementOutputBody
+  status: 200
+}
+
+export type effectiveLocationPlacementResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type effectiveLocationPlacementResponseSuccess = (effectiveLocationPlacementResponse200) & {
+  headers: Headers;
+};
+export type effectiveLocationPlacementResponseError = (effectiveLocationPlacementResponseDefault) & {
+  headers: Headers;
+};
+
+export type effectiveLocationPlacementResponse = (effectiveLocationPlacementResponseSuccess | effectiveLocationPlacementResponseError)
+
+export const getEffectiveLocationPlacementUrl = (name: string,) => {
+
+
+
+
+  return `/locations/${name}/effective-placement`
+}
+
+/**
+ * Resolves which outpost collects the unpinned endpoints of the components placed at a location, down the same cascade routing uses: the nearest location binding at or above it, else the platform binding, else the server by default. The winner, and every binding it shadows. A component binding on a component there is the component's own and shows on its read; an endpoint's own pin beats all of it. An owner the caller may not read is left unnamed; its placement still applies. Gated by location:read; the location must be in the caller's location read scope.
+ * @summary Effective placement for a location
+ */
+export const effectiveLocationPlacement = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<effectiveLocationPlacementResponse> => {
+
+  return ogFetch<effectiveLocationPlacementResponse>(getEffectiveLocationPlacementUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 

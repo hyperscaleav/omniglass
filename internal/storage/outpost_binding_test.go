@@ -603,3 +603,69 @@ func TestClearingAPinReturnsAnEndpointToItsBindings(t *testing.T) {
 		t.Fatalf("clear a pin that is not there: %v", err)
 	}
 }
+
+func (r *bindingRig) locationPlacement(t *testing.T, loc string) *storage.ResolvedPlacement {
+	t.Helper()
+	all := scope.Set{All: true}
+	l, err := r.gw.GetLocation(context.Background(), loc, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.gw.ResolveLocationPlacement(context.Background(), l.ID, all)
+	if err != nil {
+		t.Fatalf("resolve placement of location %s: %v", loc, err)
+	}
+	return p
+}
+
+// A location reads its own effective placement from the same resolver routing
+// uses (#3514): the nearest binding at or above it, else the platform, else the
+// server. A component placed at the location resolves to the same answer until
+// a component binding says otherwise.
+func TestALocationReadsItsEffectivePlacement(t *testing.T) {
+	t.Parallel()
+	r := newBindingRig(t)
+	want := func(loc, outpost, kind, source string) {
+		t.Helper()
+		p := r.locationPlacement(t, loc)
+		got := "server"
+		if p.Outpost != nil {
+			got = *p.Outpost
+		}
+		if got != outpost || p.SourceKind != kind || p.SourceName != source {
+			t.Fatalf("placement of %s = %s from %s %q, want %s from %s %q (%+v)", loc, got, p.SourceKind, p.SourceName, outpost, kind, source, p)
+		}
+	}
+	want("room-a1", "server", "default", "")
+	r.bind(t, "location", "campus-a", strptr("edge-a"))
+	want("room-a1", "edge-a", "location", "campus-a")
+	want("campus-a", "edge-a", "location", "campus-a")
+	want("room-x", "server", "default", "")
+	r.bind(t, "location", "bldg-a", strptr("edge-b"))
+	want("room-a1", "edge-b", "location", "bldg-a")
+	want("room-b1", "edge-a", "location", "campus-a")
+	r.bind(t, "platform", "", strptr("edge-b"))
+	want("room-x", "edge-b", "platform", "")
+	// An explicit server binding is an answer, not an absence.
+	r.bind(t, "location", "room-b1", nil)
+	want("room-b1", "server", "location", "room-b1")
+
+	// The candidates name the winner first and the ones it shadows after.
+	p := r.locationPlacement(t, "room-a1")
+	if len(p.Candidates) != 3 || !p.Candidates[0].Winner || p.Candidates[1].Winner || p.Candidates[0].OwnerName != "bldg-a" {
+		t.Fatalf("candidates = %+v, want bldg-a winning over campus-a and the platform", p.Candidates)
+	}
+	// It agrees with the component placed there, which routes by the same views.
+	cp := r.placementOf(t, "comp-a1")
+	if cp.SourceKind != "location" || cp.SourceName != "bldg-a" || cp.Outpost == nil || *cp.Outpost != "edge-b" {
+		t.Fatalf("component placement = %+v, want what its location reads", cp)
+	}
+	// A location outside the read scope is the non-disclosing not-found.
+	l, err := r.gw.GetLocation(context.Background(), "room-x", scope.Set{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.ResolveLocationPlacement(context.Background(), l.ID, scope.Set{}); !errors.Is(err, storage.ErrLocationNotFound) {
+		t.Fatalf("out of scope: err = %v, want ErrLocationNotFound", err)
+	}
+}

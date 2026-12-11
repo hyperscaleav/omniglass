@@ -516,6 +516,81 @@ func (p *PG) ResolvePlacement(ctx context.Context, componentID string, read scop
 	return out, rows.Err()
 }
 
+// resolveLocationPlacementSQL walks the location tree up from a location ($1)
+// and lists the location bindings that reach it, with the platform's, as
+// resolvePlacementSQL does for a component. It only explains: the winner it
+// names is the one location_placement (the routing view) gives, which
+// ResolveLocationPlacement reads, so the two cannot disagree.
+const resolveLocationPlacementSQL = `
+with recursive
+loc_chain(id, depth) as (
+    select $1::uuid, 0
+    union all
+    select l.parent_id, lc.depth + 1
+    from location l join loc_chain lc on l.id = lc.id
+    where l.parent_id is not null
+) cycle id set loc_cyc using loc_path,
+owners(owner_kind, owner_id, band, depth) as (
+                select 'platform',  null::uuid, 0, 0
+    union all   select 'location',  id,         1, depth from loc_chain
+)
+select b.id::text, o.owner_kind, o.owner_id::text, coalesce(l.name, ''), o.band, o.depth,
+       n.name, b.outpost_id::text
+from outpost_binding b
+join owners o on o.owner_kind = b.owner_kind
+ and o.owner_id is not distinct from b.location_id
+left join location l on o.owner_kind = 'location' and l.id = o.owner_id
+left join outpost n on n.user_id = b.outpost_id
+order by o.band desc, o.depth asc`
+
+// ResolveLocationPlacement is a location's effective placement: which outpost
+// collects the unpinned endpoints of the components placed at it, from the
+// nearest location binding at or above it, else the platform binding, else the
+// server. The answer is read from location_placement, the view component_placement
+// and every routing query build on, and the candidates list every binding that
+// reaches the location, the winner first. The location must be within the read
+// scope; one outside is the non-disclosing ErrLocationNotFound. A component
+// binding on a component there is the component's own, and shows on its read.
+func (p *PG) ResolveLocationPlacement(ctx context.Context, locationID string, read scope.Set) (*ResolvedPlacement, error) {
+	in, err := inScopeTree(ctx, p.pool, locationTable, locationID, read)
+	if err != nil {
+		return nil, err
+	}
+	if !in {
+		return nil, ErrLocationNotFound
+	}
+	out := &ResolvedPlacement{}
+	var sourceID *string
+	if err := p.pool.QueryRow(ctx, `
+		select lp.outpost_id::text, (select n.name from outpost n where n.user_id = lp.outpost_id),
+			lp.source_kind, lp.source_location_id::text, coalesce(sl.name, '')
+		from location_placement lp left join location sl on sl.id = lp.source_location_id
+		where lp.location_id = $1`, locationID).Scan(&out.OutpostID, &out.Outpost, &out.SourceKind, &sourceID, &out.SourceName); err != nil {
+		return nil, fmt.Errorf("storage: read location placement: %w", err)
+	}
+	out.SourceID = sourceID
+	rows, err := p.pool.Query(ctx, resolveLocationPlacementSQL, locationID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: resolve location placement: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c PlacementCandidate
+		if err := rows.Scan(&c.BindingID, &c.OwnerKind, &c.OwnerID, &c.OwnerName, &c.Band, &c.Depth, &c.Outpost, &c.OutpostID); err != nil {
+			return nil, fmt.Errorf("storage: scan placement candidate: %w", err)
+		}
+		out.Candidates = append(out.Candidates, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// The first candidate is the winner (highest band, then nearest).
+	if len(out.Candidates) > 0 {
+		out.Candidates[0].Winner = true
+	}
+	return out, nil
+}
+
 // attachEndpointPlacements reads each endpoint's effective placement (its pin,
 // else its bindings) from endpoint_placement and sets Placement on it. One
 // query for the whole set.

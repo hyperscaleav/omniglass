@@ -1713,3 +1713,7 @@ func (UnimplementedGateway) SnoozeSystemAlarm(context.Context, string, string, s
 func (UnimplementedGateway) UnsnoozeSystemAlarm(context.Context, string, string, string) (*Alarm, error) {
 	return nil, ErrAlarmNotFound
 }
+
+func (UnimplementedGateway) ResolveLocationPlacement(context.Context, string, scope.Set) (*ResolvedPlacement, error) {
+	return nil, nil
+}
