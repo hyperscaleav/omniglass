@@ -8,12 +8,16 @@ refs: [3553, 3514]
 
 - **Date:** 2026-12-11 | **Status:** Accepted | **Pages:** [outposts](/concepts/collection/outposts/), [cascade](/concepts/values/cascade/)
 - **Decision:** The collector of an endpoint is still worked out from the bindings on every read, by the
-  same three functions as in [ADR-3514](/architecture/decisions/adr-3514/). They are cheaper in four ways, and
+  same three functions as in [ADR-3514](/architecture/decisions/adr-3514/). They are cheaper in five ways, and
   nothing is cached or stored:
   - **Skip what no binding needs.** With no place binding and no component binding, a function answers
     from the endpoint's pin and the platform binding alone and never calls the function under it. A
     walk up the places starts only when a place binding exists. A component with no parent has nothing
     to walk, so only components that have a parent start one.
+  - **Walk at most 64 levels.** A walk up the places or up the components stops after 64 levels
+    instead of tracking every path it has seen. The trees cannot hold a cycle (every parent change is
+    checked), so this only matters for a tree more than 64 levels deep, where a binding above level 64
+    would be missed. No real site comes close.
   - **Plan once.** The functions are plpgsql and use a generic plan, so a call does not plan its
     statements again. This was most of the fixed cost of a read of one endpoint.
   - **Resolve once per pull.** An outpost's worklist pull works out which endpoints it holds one time,
