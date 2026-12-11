@@ -325,6 +325,19 @@ func (p *PG) resolveInputs(ctx context.Context, q querier, d *Driver, sp *driver
 	return effective, nil
 }
 
+// secretAmbiguousError is checkSecretReference's refusal of a name that more
+// than one secret the caller can use goes by. It is an ErrAttachInvalid, and
+// says whether the caller may bind every one of them, which a placement move
+// needs (#3514): the endpoint already carries the reference, so a move is not
+// the place to refuse a name that became shared after the attach.
+type secretAmbiguousError struct {
+	allBindable bool
+	msg         string
+}
+
+func (e *secretAmbiguousError) Error() string { return e.msg }
+func (e *secretAmbiguousError) Unwrap() error { return ErrAttachInvalid }
+
 // checkSecretReference resolves one secret reference of an input under the
 // caller's secret scopes, and is the one place that decides whether a secret
 // may be bound by them: the reference must be visible to the caller (their read
@@ -350,7 +363,7 @@ func (p *PG) checkSecretReference(ctx context.Context, q querier, in driver.Inpu
 		return fmt.Errorf("storage: resolve secret reference %q: %w", ref, err)
 	}
 	var visibleTypes []string
-	bindable := false
+	bindable, allBindable := false, true
 	for rows.Next() {
 		var ownerKind, typeName string
 		var ownerID *string
@@ -375,6 +388,7 @@ func (p *PG) checkSecretReference(ctx context.Context, q querier, in driver.Inpu
 			rows.Close()
 			return fmt.Errorf("storage: scope secret reference %q: %w", ref, err)
 		}
+		allBindable = allBindable && bindable
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -386,6 +400,7 @@ func (p *PG) checkSecretReference(ctx context.Context, q querier, in driver.Inpu
 	if e := p.envSecretNamed(ref); e != nil && envSecretVisible(e, es.Read, es.CanAdmin) {
 		visibleTypes = append(visibleTypes, e.typ.Name)
 		bindable = es.Bind.All
+		allBindable = allBindable && bindable
 	}
 	switch {
 	case len(visibleTypes) == 0:
@@ -394,7 +409,7 @@ func (p *PG) checkSecretReference(ctx context.Context, q querier, in driver.Inpu
 		// Refused rather than guessed: the reference is stored by name, so
 		// a collision would make the worklist deliver an arbitrary in-scope
 		// credential (#820 is the uuid-stable binding).
-		return fmt.Errorf("%w: input %q references secret %q, which names more than one secret you can use", ErrAttachInvalid, in.Name, ref)
+		return &secretAmbiguousError{allBindable: allBindable, msg: fmt.Sprintf("%v: input %q references secret %q, which names more than one secret you can use", ErrAttachInvalid, in.Name, ref)}
 	case visibleTypes[0] != in.SecretType:
 		return fmt.Errorf("%w: input %q needs a %s secret, and %q is a %s", ErrAttachInvalid, in.Name, in.SecretType, ref, visibleTypes[0])
 	case !bindable:

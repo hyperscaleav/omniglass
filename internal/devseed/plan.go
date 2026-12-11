@@ -38,6 +38,11 @@ type PlanOptions struct {
 	// for that site (a plan site's name), and takes precedence over Outpost. A
 	// site it names "" for falls back to Outpost. Each outpost must exist.
 	OutpostFor func(site string) string
+	// Unpinned makes the endpoints carry no outpost of their own: Outpost and
+	// OutpostFor still name each site's outpost (for the scene's self-logs), but
+	// no endpoint is pinned to it. The caller binds each site's location to its
+	// outpost instead (#3514), so a later binding change moves the endpoints.
+	Unpinned bool
 	// PortOffset is the simulator's lift for ports below 1024 (see Options).
 	PortOffset int
 	// InduceUnregistered makes one simulated device answer a property key no
@@ -356,6 +361,11 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	if err != nil {
 		return res, err
 	}
+	if opts.Unpinned && opts.Endpoints {
+		if err := bindSiteOutposts(ctx, gw, actorID, p, opts); err != nil {
+			return res, err
+		}
+	}
 	asOf := opts.AsOf
 	if asOf.IsZero() {
 		asOf = time.Now()
@@ -428,7 +438,7 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	if opts.Scene == "" {
 		return res, nil
 	}
-	outpostOf := func(compID string) *string { return opts.outpostOf(siteOf[compID]) }
+	outpostOf := func(compID string) *string { return opts.pinOf(siteOf[compID]) }
 	hq := "" // the outpost whose self-logs the scene lands: its telemetry's site's
 	if site := scene.Telemetry.OutpostLogs; site != "" {
 		if o := opts.outpostOf(site); o != nil {

@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/transport"
@@ -141,7 +142,7 @@ func seedPlanEndpoints(ctx context.Context, gw storage.Gateway, actorID string, 
 			continue
 		}
 		created++
-		outpost := opts.outpostOf(rows.Components[e.Comp].Site)
+		outpost := opts.pinOf(rows.Components[e.Comp].Site)
 		spec := storage.EndpointSpec{Component: &comp, Outpost: outpost, SecretRead: all, SecretBind: all, CanAdmin: true}
 		if e.Driver != "" {
 			drv := e.Driver
@@ -188,6 +189,43 @@ func (o PlanOptions) outpostOf(site string) *string {
 		return nil
 	}
 	return &n
+}
+
+// pinOf is the outpost an endpoint of the site is pinned to: outpostOf's
+// answer, or nil when the plan leaves its endpoints unpinned (#3514).
+func (o PlanOptions) pinOf(site string) *string {
+	if o.Unpinned {
+		return nil
+	}
+	return o.outpostOf(site)
+}
+
+// bindSiteOutposts binds each site's location to its outpost (#3514), before
+// any endpoint exists, so an endpoint lands already placed and its simulated
+// address is claimed on that outpost as it is made. A site that already holds
+// a location binding is left as it is: a kept lab keeps what a learner changed.
+func bindSiteOutposts(ctx context.Context, gw storage.Gateway, actorID string, p *scenario.Plan, opts PlanOptions) error {
+	all := scope.Set{All: true}
+	bound, err := gw.ListOutpostBindings(ctx, all, all, true)
+	if err != nil {
+		return fmt.Errorf("devseed: read the placement bindings: %w", err)
+	}
+	have := map[string]bool{}
+	for _, b := range bound {
+		if b.OwnerKind == "location" {
+			have[b.OwnerName] = true
+		}
+	}
+	for _, site := range p.Sites {
+		outpost := opts.outpostOf(site.Name)
+		if outpost == nil || have[site.Name] {
+			continue
+		}
+		if _, err := gw.SetOutpostBinding(ctx, actorID, "location", site.Name, outpost, all, all, false, storage.SecretUse{Read: all, Bind: all, CanAdmin: true}); err != nil {
+			return fmt.Errorf("devseed: bind %s to %s: %w", site.Name, *outpost, err)
+		}
+	}
+	return nil
 }
 
 func isSecretExists(err error) bool { return errors.Is(err, storage.ErrSecretExists) }

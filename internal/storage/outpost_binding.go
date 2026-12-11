@@ -857,6 +857,12 @@ func (p *PG) guardMovedSecrets(ctx context.Context, tx pgx.Tx, before, after *pl
 				continue
 			}
 			err := p.checkSecretReference(ctx, tx, in, ref, use)
+			// A name several secrets share was settled when the endpoint was
+			// attached; the move only needs the right to bind each of them.
+			var amb *secretAmbiguousError
+			if errors.As(err, &amb) && amb.allBindable {
+				continue
+			}
 			if errors.Is(err, ErrAttachInvalid) || errors.Is(err, ErrSecretForbidden) {
 				return fmt.Errorf("%w: this write moves endpoint %q to a different collector, which sends it secret %q (input %q), and that takes the right to bind the secret (secret:bind)",
 					ErrSecretForbidden, a.name, ref, in.Name)
