@@ -129,8 +129,9 @@ spec now derives and retiring the rest. Task ids are content hashes, so an uncha
 row and a re-seed that changes nothing writes nothing. The outposts concerned are nudged to pull at
 once ([the change nudge](/concepts/collection/outposts/#the-change-nudge)), including for a change to the
 session block or ladder, which no task id hashes (#1997). Until an outpost pulls (under a second, or
-one tick if the nudge is lost), samples it publishes under a retired task id are dropped at ingest as
-orphans, warned and counted like any other.
+one tick if the nudge is lost), samples it publishes under a retired task id are dropped at ingest.
+They count as `task-gone`, which is accounted for and not loss, and they are still warned about and
+counted onto the outpost's `orphaned_batches`.
 
 ### Running a poll
 
