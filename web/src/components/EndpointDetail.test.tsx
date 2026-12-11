@@ -115,7 +115,15 @@ describe("EndpointDetail collector", () => {
     const server = api({ "/endpoints": { endpoints: [inheriting] } });
     render(() => <EndpointDetail id={eid} host="blade" />);
     await server.settle();
-    expect(collectedBy()).toContain("outpost-a, set at the location Campus A");
+    expect(collectedBy()).toContain("outpost-a, set at Campus A");
+  });
+
+  it("names where it was set by the owner's display name, not its address", async () => {
+    const at = { ...inheriting, placement: { outpost: "outpost-a", source: "location", source_id: uuidFor("ed-hq"), source_name: "hq" } };
+    const server = api({ "/endpoints": { endpoints: [at] }, "/locations": { locations: [{ id: uuidFor("ed-hq"), name: "hq", label: "Headquarters", location_type: "site" }] } });
+    render(() => <EndpointDetail id={eid} host="blade" />);
+    await server.settle();
+    expect(collectedBy()).toContain("outpost-a, set at Headquarters");
   });
 
   it("says the server is the default when nothing is bound", async () => {

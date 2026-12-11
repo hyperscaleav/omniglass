@@ -2,6 +2,10 @@ import { query } from "@solidjs/router";
 import { api } from "../api/client";
 import type { EffectivePlacementOutputBody, OutpostBindingBody, PlacementBody, SetOutpostBindingBody } from "../api/api.gen";
 import { SERVER_PIN } from "./outposts";
+import { useRead } from "./read";
+import { locationsQuery } from "./locations";
+import { componentsQuery } from "./components";
+import { entityLabel } from "./entities";
 
 // Placement (#3514): which outpost collects the endpoints under a location or a
 // component. A binding is set once on an owner and everything under it uses it,
@@ -12,8 +16,9 @@ export type Placement = PlacementBody;
 export type Binding = OutpostBindingBody;
 export type BindingOwner = "location" | "component";
 
-// Every binding the caller may read. A caller who may read neither locations nor
-// components gets a 403, which only means there is nothing to show.
+// The bindings the caller may read. With no location chosen yet, the platform's
+// is the only one that can apply to what is being made. A caller who may read
+// neither locations nor components gets a 403, which only means nothing to show.
 export async function listOutpostBindings(): Promise<Binding[]> {
   const { data, error } = await api.GET("/outpost-bindings");
   if (error) return [];
@@ -27,6 +32,15 @@ export async function effectivePlacement(name: string): Promise<EffectivePlaceme
   return data as EffectivePlacementOutputBody;
 }
 export const effectivePlacementQuery = query(effectivePlacement, "effective-placement");
+
+// A location's answer, read from the server (it walks the tree and knows what
+// the caller may read), in the same shape as a component's.
+export async function locationEffectivePlacement(name: string): Promise<EffectivePlacementOutputBody> {
+  const { data, error } = await api.GET("/locations/{name}/effective-placement", { params: { path: { name } } });
+  if (error) throw error;
+  return data as EffectivePlacementOutputBody;
+}
+export const locationEffectivePlacementQuery = query(locationEffectivePlacement, "location-effective-placement");
 
 // bindingBody is the request for an outpost select's value: the server has a
 // field of its own, never a blank outpost.
@@ -57,14 +71,19 @@ export function collectorPhrase(p: Pick<Placement, "outpost">): string {
   return p.outpost ?? "the server";
 }
 
-function sourcePhrase(p: Placement): string {
+// sourcePhrase says where the answer was set. `label` is the owner's display
+// name; the placement itself carries only its address, so a caller looks the
+// label up (useSourceLabel) and the address stands in when it cannot.
+function sourcePhrase(p: Placement, label?: string): string {
+  // The address stands in when no display name could be looked up.
+  const name = label ? label : p.source_name;
   switch (p.source) {
     case "pin":
       return "pinned on the endpoint";
     case "component":
-      return p.source_name ? `set on the component ${p.source_name}` : "set on a component you cannot open";
+      return name ? `set on ${name}` : "set on a component you cannot open";
     case "location":
-      return p.source_name ? `set at the location ${p.source_name}` : "set at a location you cannot open";
+      return name ? `set at ${name}` : "set at a location you cannot open";
     case "platform":
       return "set for the whole platform";
     default:
@@ -72,39 +91,38 @@ function sourcePhrase(p: Placement): string {
   }
 }
 
-// placementPhrase: "outpost-a, set at the location Campus A", or "the server
-// (the default)" when nothing is bound.
-export function placementPhrase(p: Placement): string {
+// placementPhrase: "outpost-a, set at Campus A", or "the server (the default)"
+// when nothing is bound.
+export function placementPhrase(p: Placement, label?: string): string {
   if (p.source === "default") return `${collectorPhrase(p)} (the default)`;
-  return `${collectorPhrase(p)}, ${sourcePhrase(p)}`;
+  return `${collectorPhrase(p)}, ${sourcePhrase(p, label)}`;
+}
+
+// placementLine is the phrase as a line of its own under a "Collected by"
+// heading: "edge-hq, set at Headquarters", or "edge-hq, set at this location"
+// when the binding is on the owner being read.
+export function placementLine(p: Placement, label?: string, here?: BindingOwner): string {
+  const text = here ? `${collectorPhrase(p)}, set ${here === "location" ? "at this location" : "on this component"}` : placementPhrase(p, label);
+  return text.replace(/^the server/, "The server");
 }
 
 // inheritedLabel is the no-pin choice in an endpoint's outpost select: it names
 // what the endpoint takes when it has no pin of its own.
-export function inheritedLabel(p: Placement | undefined): string {
-  return p ? `Use what it inherits: ${placementPhrase(p)}` : "Use what it inherits";
+export function inheritedLabel(p: Placement | undefined, label?: string): string {
+  return p ? `Use what it inherits: ${placementPhrase(p, label)}` : "Use what it inherits";
 }
 
-type LocationNode = { id: string; name: string; parent_id?: string };
-
-// resolveLocationPlacement works out, from the bindings the caller can read, who
-// collects what is placed at a location: the nearest location binding up the
-// tree, else the platform's, else the server by default. It is the same walk the
-// server does for a component, which has no read of its own for a bare location.
-export function resolveLocationPlacement(locationId: string, locations: LocationNode[], bindings: Binding[]): Placement {
-  const byId = new Map(locations.map((l) => [l.id, l]));
-  const onLocation = new Map(bindings.filter((b) => b.owner_kind === "location" && b.owner_id).map((b) => [b.owner_id!, b]));
-  const seen = new Set<string>();
-  for (let at = byId.get(locationId); at && !seen.has(at.id); at = at.parent_id ? byId.get(at.parent_id) : undefined) {
-    seen.add(at.id);
-    const b = onLocation.get(at.id);
-    if (b) return withoutBlank({ outpost: b.outpost, source: "location", source_id: at.id, source_name: at.name });
-  }
-  const platform = bindings.find((b) => b.owner_kind === "platform");
-  if (platform) return withoutBlank({ outpost: platform.outpost, source: "platform" });
-  return { source: "default" };
-}
-
-function withoutBlank(p: Placement): Placement {
-  return Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as Placement;
+// useSourceLabel is the display name of the location or component a placement
+// was set on. Only the list the placement names is read, and only when it names
+// one.
+export function useSourceLabel(p: () => Placement | undefined): () => string | undefined {
+  const locations = useRead(locationsQuery, () => p()?.source === "location" && !!p()?.source_id && ([] as const));
+  const components = useRead(componentsQuery, () => p()?.source === "component" && !!p()?.source_id && ([] as const));
+  return () => {
+    const x = p();
+    if (!x?.source_id) return undefined;
+    const rows = x.source === "location" ? locations.data : x.source === "component" ? components.data : undefined;
+    const row = (rows as { id: string; name: string; label?: string }[] | undefined)?.find((r) => r.id === x.source_id);
+    return row ? entityLabel(row) : undefined;
+  };
 }

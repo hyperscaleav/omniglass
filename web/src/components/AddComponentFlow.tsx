@@ -47,7 +47,7 @@ import { systemsQuery } from "../lib/systems";
 import { locationsQuery } from "../lib/locations";
 import { locationTypesQuery } from "../lib/location_types";
 import { outpostsQuery } from "../lib/outposts";
-import { outpostBindingsQuery, resolveLocationPlacement } from "../lib/placement";
+import { locationEffectivePlacementQuery, outpostBindingsQuery, type Placement } from "../lib/placement";
 import { componentsQuery, createComponent, deleteComponent } from "../lib/components";
 import { endpointsQuery, createEndpoint, deleteEndpoint } from "../lib/endpoints";
 import { assignSlot, systemSlotsQuery } from "../lib/system_slots";
@@ -113,7 +113,6 @@ export default function AddComponentFlow(): JSX.Element {
   const locations = useRead(locationsQuery);
   const locationTypes = useRead(locationTypesQuery);
   const outposts = useRead(outpostsQuery);
-  const bindings = useRead(outpostBindingsQuery);
   // A showcase (#3225) hides the lab's simulator: the flow offers no simulated device.
   const showcase = useShowcase();
   const mayReadSim = () => can(me.data, "simulation", "read") && !showcase();
@@ -170,7 +169,14 @@ export default function AddComponentFlow(): JSX.Element {
   // With no pin, an endpoint takes what its location gives (#3514): the nearest
   // location binding, else the platform's, else the server. The operator may pin
   // it to an outpost or to the server instead.
-  const givenPlacement = createMemo(() => resolveLocationPlacement(d.location, locations.data ?? [], bindings.data ?? []));
+  const given = useRead(locationEffectivePlacementQuery, () => !!d.location && ([d.location] as const));
+  // A device with no location yet can only take the platform's binding.
+  const platformBinding = useRead(outpostBindingsQuery, () => !d.location && ([] as const));
+  const givenPlacement = createMemo<Placement>(() => {
+    if (d.location) return given.data?.placement ?? { source: "default" };
+    const platform = (platformBinding.data ?? []).find((b) => b.owner_kind === "platform");
+    return platform ? { outpost: platform.outpost, source: "platform" } : { source: "default" };
+  });
   const collector = () => collectorOf(d.outpost, givenPlacement());
 
   // Where: the system's slots this product may fill, and the system's location.
@@ -528,7 +534,7 @@ export default function AddComponentFlow(): JSX.Element {
                 Show every driver
               </label>
               <FieldRow label="Collected by" hint={collectorHint()}>
-                <OutpostSelect value={d.outpost} onChange={collectBy} inherits={bindings.data ? givenPlacement() : undefined} />
+                <OutpostSelect value={d.outpost} onChange={collectBy} inherits={d.location ? (given.data ? givenPlacement() : undefined) : platformBinding.data ? givenPlacement() : undefined} />
               </FieldRow>
               <DriverInputFields
                 inputs={split().params}

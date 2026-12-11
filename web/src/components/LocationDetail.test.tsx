@@ -78,7 +78,17 @@ function api(as: Me = me) {
     "/views/systems/{name}/glance": { members: [] },
     "DELETE /locations/{name}": () => reply(null, 204),
     "/outposts": { outposts: [{ name: "outpost-a", enrolled: true }, { name: "outpost-b", enrolled: true }] },
-    "/outpost-bindings": () => ({ bindings }),
+    // The server walks the tree: the nearest binding up from the location, else the default.
+    "/locations/{name}/effective-placement": (req: Req) => {
+      const up: Record<string, string | undefined> = { [ROOM]: FLOOR, [HALL]: FLOOR, [FLOOR]: undefined };
+      const names: Record<string, string> = { [FLOOR]: "level-2", [ROOM]: "boardroom-a", [HALL]: "hall" };
+      const chain: string[] = [];
+      for (let at: string | undefined = req.params.name; at; at = up[at]) chain.push(at);
+      const hits = chain.flatMap((id) => bindings.filter((b) => b.owner_kind === "location" && b.owner_id === id));
+      const candidates = hits.map((b, i) => ({ id: b.id, band: 1, depth: i, owner_kind: "location", owner_id: b.owner_id, owner_name: b.owner_name, outpost: b.outpost, winner: i === 0 }));
+      const w = hits[0];
+      return { placement: w ? { outpost: w.outpost, source: "location", source_id: w.owner_id, source_name: names[w.owner_id!] } : { source: "default" }, candidates };
+    },
     "PUT /locations/{name}/outpost-binding": (req: Req) => {
       const body = req.body as { outpost?: string };
       bindings = [...bindings.filter((b) => b.owner_id !== req.params.name), { id: "nb", owner_kind: "location", owner_id: req.params.name, owner_name: "level-2", outpost: body.outpost }];
@@ -150,39 +160,74 @@ afterEach(() => {
   bindings = [];
 });
 
-// #3514: a location names the outpost that collects what is under it, and says
-// what it takes from above when it names none.
+// #3514: a location names the outpost that collects what is under it. Overview
+// reads it as one line, from the server; Configure holds the picker.
 describe("the location's outpost", () => {
-  it("says what an unbound location inherits, and where it was set", async () => {
-    bindings = [{ id: "b1", owner_kind: "location", owner_id: FLOOR, owner_name: "level-2", outpost: "outpost-a" }];
+  const floorBinding = { id: "b1", owner_kind: "location", owner_id: FLOOR, owner_name: "level-2", outpost: "outpost-a" };
+
+  async function configure(id: string, as: Me = me) {
+    window.history.pushState({}, "", `/web/locations/${id}?edit=1`);
+    const srv = api(as);
+    renderRoutes([{ path: "/locations/:id", component: LocationZoom }], { base: "/web" });
+    await srv.settle();
+    return await screen.findByTestId("placement-panel");
+  }
+
+  it("reads, on Overview, what an unbound location inherits and names where it was set by its label", async () => {
+    bindings = [floorBinding];
     await mountPage(ROOM);
-    const panel = await screen.findByTestId("placement-panel");
+    const line = await screen.findByTestId("placement-line");
     await server.settle();
-    expect(within(panel).getByTestId("placement-phrase").textContent).toBe("Collected by outpost-a, set at the location level-2");
+    expect(within(line).getByText("Collected by")).toBeTruthy();
+    expect(within(line).getByTestId("placement-phrase").textContent).toBe("outpost-a, set at Level 2");
+    expect(screen.queryByTestId("placement-panel")).toBeNull();
+    expect(screen.queryByLabelText("Outpost")).toBeNull();
   });
 
-  it("lets a user with location:update set it and then remove it", async () => {
+  it("says the server is the default with nothing bound", async () => {
     await mountPage(ROOM);
-    const panel = await screen.findByTestId("placement-panel");
+    const line = await screen.findByTestId("placement-line");
     await server.settle();
-    expect(within(panel).getByTestId("placement-phrase").textContent).toBe("Collected by the server (the default)");
+    expect(within(line).getByTestId("placement-phrase").textContent).toBe("The server (the default)");
+  });
+
+  it("asks the server for the answer and never works it out in the browser", async () => {
+    await mountPage(ROOM);
+    await screen.findByTestId("placement-line");
+    await server.settle();
+    expect(server.callsTo("GET", `/locations/${ROOM}/effective-placement`).length).toBeGreaterThan(0);
+    expect(server.callsTo("GET", "/outpost-bindings")).toHaveLength(0);
+  });
+
+  it("lets a user with location:update set it and then remove it, on Configure", async () => {
+    const panel = await configure(ROOM);
+    await server.settle();
+    expect(within(panel).getByTestId("placement-phrase").textContent).toBe("The server (the default)");
     fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });
     fireEvent.click(within(panel).getByRole("button", { name: "Set outpost" }));
     await server.settle();
     expect(server.callsTo("PUT", `/locations/${ROOM}/outpost-binding`)[0].body).toEqual({ outpost: "outpost-b" });
-    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("Collected by outpost-b, set at this location"));
+    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("outpost-b, set at this location"));
     fireEvent.click(within(panel).getByRole("button", { name: "Remove" }));
     await server.settle();
     expect(server.callsTo("DELETE", `/locations/${ROOM}/outpost-binding`)).toHaveLength(1);
-    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("Collected by the server (the default)"));
+    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("The server (the default)"));
   });
 
-  it("is read-only for a location the caller may not update", async () => {
-    await mountPage(HALL);
-    const panel = await screen.findByTestId("placement-panel");
+  it("shows the server's refusal in plain words when the write needs secret:bind", async () => {
+    const panel = await configure(ROOM);
+    const refusal = "Moving this location's endpoints to outpost-b needs secret:bind: the endpoint ping holds the secret lab-key.";
+    server.set("PUT /locations/{name}/outpost-binding", () => reply({ status: 403, title: "Forbidden", detail: refusal }, 403));
+    fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Set outpost" }));
     await server.settle();
-    expect(within(panel).getByTestId("placement-phrase")).toBeTruthy();
-    expect(within(panel).queryByLabelText("Outpost")).toBeNull();
+    expect((await within(panel).findByTestId("placement-error")).textContent).toBe(refusal);
+  });
+
+  it("offers no picker for a location the caller may not update", async () => {
+    await mountPage(HALL);
+    await screen.findByTestId("placement-line");
+    expect(screen.queryByLabelText("Outpost")).toBeNull();
   });
 });
 

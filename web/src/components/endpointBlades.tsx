@@ -22,7 +22,7 @@ import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { driversQuery, type Driver } from "../lib/drivers";
 import { componentsQuery } from "../lib/components";
 import { outpostsQuery, SERVER_PIN, outpostPlacement } from "../lib/outposts";
-import { effectivePlacementQuery, inheritedLabel, type Placement } from "../lib/placement";
+import { effectivePlacementQuery, inheritedLabel, useSourceLabel, type Placement } from "../lib/placement";
 import { bindSelectValue } from "../lib/selectvalue";
 import { entityLabel } from "../lib/entities";
 import { useMe, can } from "../lib/auth";
@@ -65,12 +65,13 @@ export function useInherited(component: () => string | undefined): () => Placeme
 
 export function OutpostSelect(props: { value: string; onChange: (v: string) => void; disabled?: boolean; id?: string; allowNone?: boolean; inherits?: Placement }) {
   const outposts = useRead(outpostsQuery);
+  const source = useSourceLabel(() => props.inherits);
   // The enrolled-outpost list answers on its own schedule, and the edit face is
   // routinely on screen first, so the control takes its value through the shared
   // binder rather than a value= prop (lib/selectvalue.ts, #772).
   return (
     <select id={props.id} ref={bindSelectValue(() => props.value, () => outposts.data)} class="select select-bordered w-full" disabled={props.disabled} onChange={(e) => props.onChange(e.currentTarget.value)}>
-      <Show when={props.allowNone ?? true}><option value="">{inheritedLabel(props.inherits)}</option></Show>
+      <Show when={props.allowNone ?? true}><option value="">{inheritedLabel(props.inherits, source())}</option></Show>
       <option value={SERVER_PIN}>{props.allowNone ?? true ? "The server (pinned)" : "The server"}</option>
       <For each={outposts.data}>{(n) => <option value={n.name}>{n.name}</option>}</For>
     </select>
@@ -179,13 +180,14 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   async function save() {
     const iface = i();
     if (!iface) return;
-    // Patch only the changed mutable fields. A blank outpost or target selection is left
-    // unchanged: the API has no clear-placement, so an empty outpost would FK-fault (422).
+    // Patch only the changed mutable fields. Choosing "use what it inherits" clears the
+    // pin: an empty outpost for an outpost pin, pinned_to_server false for a server pin.
     const patch: UpdateEndpoint = {};
     if (outpost() === SERVER_PIN) {
       if (!iface.pinned_to_server) patch.pinned_to_server = true;
     } else if (outpost() && outpost() !== (iface.outpost ?? "")) patch.outpost = outpost();
     else if (!outpost() && iface.pinned_to_server) patch.pinned_to_server = false;
+    else if (!outpost() && iface.outpost) patch.outpost = "";
     // A driver-attached endpoint's target derives from its host and port
     // inputs (edited below, #1061), so a raw target patch is a bare probe
     // endpoint's alone.
@@ -253,9 +255,7 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
               </div>
               <div>
                 <label class="eyebrow mb-1.5 block" for="edit-iface-outpost">Collected by</label>
-                {/* An endpoint on an outpost has no "unplaced" choice: saving that would
-                    send no placement and move nothing, so it offers the pin instead. */}
-                <OutpostSelect id="edit-iface-outpost" value={outpost()} onChange={setOutpost} allowNone={!iface().outpost} inherits={inherited()} />
+                <OutpostSelect id="edit-iface-outpost" value={outpost()} onChange={setOutpost} inherits={inherited()} />
               </div>
               {/* A driver-attached endpoint's target is DERIVED from its inputs
                   (its host and port), so it edits through them, in place

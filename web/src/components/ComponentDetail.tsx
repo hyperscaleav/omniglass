@@ -9,7 +9,7 @@ import IdentitiesPanel from "./IdentitiesPanel";
 import SystemName from "./SystemName";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
-import PlacementPanel from "./PlacementPanel";
+import PlacementLine from "./PlacementLine";
 import { rootSuffix } from "../lib/consequence";
 import Eyebrow from "./Eyebrow";
 import AtAGlance from "./AtAGlance";
@@ -501,12 +501,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                     </Show>
                   </section>
                 </div>
-            {/* Which outpost collects its endpoints, and where that was set (#3514). */}
-            <section data-testid="leaf-placement" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-              <PlacementPanel kind="component" id={id()} canEdit={canUpdate()} />
-            </section>
             <section data-testid="leaf-collection" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
               <Eyebrow label="Collection" hint="How this component is read: each endpoint, the outpost collecting it, and the ladder it climbs bottom up (a ping, informational only; the transport answering, the gate; then the login). A held session's state sits beside it. A stale sample under a healthy outpost points at the component or the path, not at collection." />
+              {/* Who collects, and where that was set (#3514); changed on Configure. */}
+              <p data-testid="collection-source" class="mt-1"><PlacementLine kind="component" id={id()} prefix /></p>
               <Show when={reach.data && (reach.data.endpoints ?? []).length > 0} fallback={<p class="text-muted">No endpoint declared yet, so nothing collects from this component.</p>}>
                 <ul class="mt-1 flex flex-col gap-1.5">
                   <For each={reachKeys()}>

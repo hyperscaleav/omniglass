@@ -10,6 +10,7 @@ import SlotsPanel from "./SlotsPanel";
 import PropertiesPanel, { ownerPropertyBladeId, propertyBladeId } from "./PropertiesPanel";
 import ReconciliationPanel from "./ReconciliationPanel";
 import ResolutionPanel from "./ResolutionPanel";
+import PlacementPanel from "./PlacementPanel";
 import ReachabilityPanel from "./ReachabilityPanel";
 import AlarmsPanel from "./AlarmsPanel";
 import FormActionBar from "./FormActionBar";
@@ -404,11 +405,17 @@ export default function EntityForm(props: {
       );
     }
     if (props.kind === "location") {
-      return <PropertiesPanel location={id} edit={slot} onOpen={(property) => blades.push({ kind: "property-resolution", id: ownerPropertyBladeId({ kind: "location", name: id }, property) })} />;
+      return (
+        <>
+          <PlacementPanel kind="location" id={id} canEdit={slot.editing() && canUpdate()} />
+          <PropertiesPanel location={id} edit={slot} onOpen={(property) => blades.push({ kind: "property-resolution", id: ownerPropertyBladeId({ kind: "location", name: id }, property) })} />
+        </>
+      );
     }
     return (
       <>
         <ReconciliationPanel component={id} />
+        <PlacementPanel kind="component" id={id} canEdit={slot.editing() && canUpdate()} />
         <ResolutionPanel component={id} />
         <PropertiesPanel component={id} edit={slot} onOpen={(property) => blades.push({ kind: "property-resolution", id: propertyBladeId(id, property) })} />
         <ReachabilityPanel

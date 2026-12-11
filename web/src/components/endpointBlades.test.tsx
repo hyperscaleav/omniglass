@@ -221,11 +221,39 @@ describe("endpoint edit blade, driver-attached", () => {
     expect(bodies[0]).toEqual({ inputs: { port: "" } });
   });
 
-  it("an endpoint on an outpost cannot be sent back to the unplaced default, which would move nothing", async () => {
-    await mountEdit({ "/endpoints": { endpoints: [{ ...row, outpost: "edge-1" }] }, "/outposts": { outposts: [{ name: "edge-1" }] } });
+  it("an endpoint pinned to an outpost can go back to inheriting, which clears the pin with an empty outpost (#3514)", async () => {
+    const bodies: unknown[] = [];
+    const slot = await mountEdit({
+      "/endpoints": { endpoints: [{ ...row, outpost: "edge-1" }] },
+      "/outposts": { outposts: [{ name: "edge-1" }] },
+      "/components/{name}/effective-placement": { placement: { outpost: "edge-hq", source: "location", source_id: uuidFor("hq-loc"), source_name: "hq" }, candidates: [] },
+      "/locations": { locations: [{ id: uuidFor("hq-loc"), name: "hq", label: "Headquarters", location_type: "site" }] },
+      "PATCH /endpoints/{endpoint}": (req: Req) => {
+        bodies.push(req.body);
+        return row;
+      },
+    });
     const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
-    await waitFor(() => expect([...select.options].map((o) => o.textContent)).toContain("edge-1"));
-    expect([...select.options].map((o) => o.textContent)).toEqual(["The server", "edge-1"]);
+    await waitFor(() => expect([...select.options].map((o) => o.textContent)).toEqual(["Use what it inherits: edge-hq, set at Headquarters", "The server (pinned)", "edge-1"]));
+    expect(select.value).toBe("edge-1");
+    fireEvent.change(select, { target: { value: "" } });
+    await slot.save();
+    await waitFor(() => expect(bodies.length).toBe(1));
+    expect(bodies[0]).toEqual({ outpost: "" });
+  });
+
+  it("shows the server's refusal when clearing a pin needs secret:bind", async () => {
+    const refusal = "Moving this endpoint to another collector needs secret:bind: it holds the secret lab-key.";
+    const slot = await mountEdit({
+      "/endpoints": { endpoints: [{ ...row, outpost: "edge-1" }] },
+      "/outposts": { outposts: [{ name: "edge-1" }] },
+      "PATCH /endpoints/{endpoint}": () => reply({ status: 403, title: "Forbidden", detail: refusal }, 403),
+    });
+    const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe("edge-1"));
+    fireEvent.change(select, { target: { value: "" } });
+    await expect(slot.save()).rejects.toBeTruthy();
+    expect(slot.saveError()).toContain(refusal);
   });
 
   it("an unpinned endpoint's no-pin choice names the collector it inherits and where that was set (#3514)", async () => {
@@ -233,7 +261,7 @@ describe("endpoint edit blade, driver-attached", () => {
     await mountEdit({ "/components/{name}/effective-placement": inherited, "/outposts": { outposts: [{ name: "outpost-a" }] } });
     const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
     await waitFor(() => expect([...select.options].map((o) => o.textContent)).toContain("outpost-a"));
-    expect([...select.options].map((o) => o.textContent)).toEqual(["Use what it inherits: outpost-a, set at the location Campus A", "The server (pinned)", "outpost-a"]);
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Use what it inherits: outpost-a, set at Campus A", "The server (pinned)", "outpost-a"]);
     expect(select.value).toBe("");
   });
 

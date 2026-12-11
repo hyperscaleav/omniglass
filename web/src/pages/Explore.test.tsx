@@ -120,7 +120,7 @@ async function mount(path = "/web/explore", me: Me = owner, fleet: FleetView | "
     "/location-types": { location_types: types },
     "/components/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
     "/outposts": { outposts: [] },
-    "/outpost-bindings": { bindings: [] },
+    "/locations/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
     "/standards": { standards: [{ id: uuidFor("std-a"), name: "auditorium", label: "Auditorium" }, { id: uuidFor("std-h"), name: "huddle-room", label: "Huddle Room" }] },
     "/products": { products: [{ id: uuidFor("p1"), name: "polaris-dsp", label: "Polaris DSP 16", component_type: "dsp" }] },
     "/component-types": { component_types: [] },

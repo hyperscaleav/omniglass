@@ -788,39 +788,58 @@ describe("the component's glance", () => {
   });
 });
 
-// #3514: the component says which outpost collects its endpoints and where that
-// was set, and a user with component:update can set or remove its own.
+// #3514: Overview reads who collects in the Collection section's header, by the
+// owner's display name; the picker is on Configure.
 describe("the component's outpost", () => {
   const inherited = {
-    placement: { outpost: "outpost-a", source: "location", source_id: uuidFor("cd-campus"), source_name: "Campus A" },
-    candidates: [{ id: uuidFor("cd-b1"), band: 1, depth: 1, owner_kind: "location", owner_id: uuidFor("cd-campus"), owner_name: "Campus A", outpost: "outpost-a", winner: true }],
+    placement: { outpost: "outpost-a", source: "location", source_id: uuidFor("cd-campus"), source_name: "campus-a" },
+    candidates: [{ id: uuidFor("cd-b1"), band: 1, depth: 1, owner_kind: "location", owner_id: uuidFor("cd-campus"), owner_name: "campus-a", outpost: "outpost-a", winner: true }],
   };
+  const campus = { "/locations": { locations: [{ id: uuidFor("cd-campus"), name: "campus-a", label: "Campus A", location_type: "site", actions: ["update"] }] } };
 
-  it("shows the inherited source in plain words", async () => {
-    await mountPage(undefined, { placement: inherited });
-    const panel = await screen.findByTestId("placement-panel");
-    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("Collected by outpost-a, set at the location Campus A"));
+  it("reads who collects in the Collection header, with the display name", async () => {
+    await mountPage(undefined, { placement: inherited, over: campus });
+    const line = await screen.findByTestId("collection-source");
+    await waitFor(() => expect(line.textContent).toBe("Collected by outpost-a, set at Campus A"));
+    expect(screen.queryByTestId("placement-panel")).toBeNull();
+    expect(screen.queryByTestId("leaf-placement")).toBeNull();
   });
 
   it("says the server is the default when nothing is bound", async () => {
     await mountPage();
-    const panel = await screen.findByTestId("placement-panel");
-    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("Collected by the server (the default)"));
+    const line = await screen.findByTestId("collection-source");
+    await waitFor(() => expect(line.textContent).toBe("Collected by the server (the default)"));
   });
 
-  it("lets a user with component:update set one on the component", async () => {
-    const { server } = await mountPage(undefined, { placement: inherited, over: { "/outposts": { outposts: [{ name: "outpost-a", enrolled: true }, { name: "outpost-b", enrolled: true }] }, "PUT /components/{name}/outpost-binding": { id: uuidFor("cd-binding"), owner_kind: "component", owner_id: CID, outpost: "outpost-b" } } });
+  const configureWorld = { placement: inherited, over: { ...campus, "/outposts": { outposts: [{ name: "outpost-a", enrolled: true }, { name: "outpost-b", enrolled: true }] }, "PUT /components/{name}/outpost-binding": { id: uuidFor("cd-binding"), owner_kind: "component", owner_id: CID, outpost: "outpost-b" } } };
+
+  it("lets a user with component:update set one on Configure", async () => {
+    const { server } = await mountPage(`/web/components/${CID}?edit=1`, configureWorld);
     const panel = await screen.findByTestId("placement-panel");
     await server.settle();
+    expect(within(panel).getByTestId("placement-phrase").textContent).toBe("outpost-a, set at Campus A");
     fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });
     fireEvent.click(within(panel).getByRole("button", { name: "Set outpost" }));
     await server.settle();
     expect(server.callsTo("PUT", `/components/${CID}/outpost-binding`)[0].body).toEqual({ outpost: "outpost-b" });
   });
 
-  it("offers no controls on a component the caller may not update", async () => {
-    await mountPage(undefined, { placement: inherited, actions: [] });
+  it("shows the server's refusal in plain words when the move needs secret:bind", async () => {
+    const { server } = await mountPage(`/web/components/${CID}?edit=1`, configureWorld);
     const panel = await screen.findByTestId("placement-panel");
-    expect(within(panel).queryByLabelText("Outpost")).toBeNull();
+    await server.settle();
+    const refusal = "Moving this component's endpoints needs secret:bind: the endpoint ping holds the secret lab-key.";
+    server.set("PUT /components/{name}/outpost-binding", () => reply({ status: 403, title: "Forbidden", detail: refusal }, 403));
+    fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Set outpost" }));
+    await server.settle();
+    expect((await within(panel).findByTestId("placement-error")).textContent).toBe(refusal);
+  });
+
+  it("offers no picker on a component the caller may not update", async () => {
+    const { server } = await mountPage(`/web/components/${CID}?tab=configure`, { ...configureWorld, actions: [] });
+    await screen.findByTestId("placement-panel");
+    await server.settle();
+    expect(screen.queryByLabelText("Outpost")).toBeNull();
   });
 });

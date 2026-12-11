@@ -95,7 +95,16 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
     "/location-types": { location_types: [] },
     "/outposts": { outposts: [{ name: "edge-hq", enrolled: true }] },
     // The platform names edge-hq, so what a device takes with no pin is the outpost (#3514).
-    "/outpost-bindings": { bindings: opts.bindings ?? [{ id: uuidFor("b-platform"), owner_kind: "platform", outpost: "edge-hq" }] },
+    "/outpost-bindings": { bindings: (opts.bindings ?? [{ id: uuidFor("b-platform"), owner_kind: "platform", outpost: "edge-hq" }]).filter((b) => (b as { owner_kind: string }).owner_kind === "platform") },
+    // The server says what the chosen location gives: its own binding, else the platform's, else the server.
+    "/locations/{name}/effective-placement": () => {
+      const bs = (opts.bindings ?? [{ id: uuidFor("b-platform"), owner_kind: "platform", outpost: "edge-hq" }]) as { owner_kind: string; outpost?: string }[];
+      const loc = bs.find((b) => b.owner_kind === "location");
+      const plat = bs.find((b) => b.owner_kind === "platform");
+      if (loc) return { placement: { outpost: loc.outpost, source: "location", source_id: room.id, source_name: room.name }, candidates: [] };
+      if (plat) return { placement: { outpost: plat.outpost, source: "platform" }, candidates: [] };
+      return { placement: { source: "default" }, candidates: [] };
+    },
     "/secrets": { secrets },
     "/metric-types": { metric_types: [] },
     "POST /components:renderLabel": renderLabel,
@@ -266,9 +275,9 @@ describe("AddComponentFlow", () => {
     await mount();
     await toEndpoint({ system: true });
     const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
-    await waitFor(() => expect(select.options[0].textContent).toBe("Use what it inherits: edge-hq, set at the location lobby"));
+    await waitFor(() => expect(select.options[0].textContent).toBe("Use what it inherits: edge-hq, set at Lobby"));
     expect(select.value).toBe("");
-    expect([...select.options].map((o) => o.textContent)).toEqual(["Use what it inherits: edge-hq, set at the location lobby", "The server (pinned)", "edge-hq"]);
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Use what it inherits: edge-hq, set at Lobby", "The server (pinned)", "edge-hq"]);
     // It is ready to go on with no pin chosen.
     fireEvent.input(await screen.findByLabelText(/host/), { target: { value: "10.0.0.5" } });
     await waitFor(() => expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(false));

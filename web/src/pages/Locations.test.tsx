@@ -60,7 +60,7 @@ async function mount(path: string, extraLocations: Location[] = [], meOverride: 
     "/systems": { systems: [] },
     "/components": { components: [] },
     "/outposts": { outposts: [] },
-    "/outpost-bindings": { bindings: [] },
+    "/locations/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
     "/standards": { standards: [] },
     "/products": { products: [] },
     "/component-types": { component_types: [] },

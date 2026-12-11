@@ -1,16 +1,17 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../testing/render";
 import PlacementPanel from "./PlacementPanel";
+import PlacementLine from "./PlacementLine";
 import { reply, serve, type Req } from "../testing/server";
-import type { OutpostBindingBody } from "../api/api.gen";
 import { uuidFor } from "../lib/testids";
 
 const CAMPUS = uuidFor("pp-campus");
 const ROOM = uuidFor("pp-room");
+const CODEC = uuidFor("pp-codec");
 
-// #3514: a location or a component names the outpost that collects what is under
-// it. The panel says who collects and where that was set, and lets an editor set,
-// change or remove the binding on this owner.
+// #3514: the Configure picker says who collects and where that was set, and lets
+// an editor set, change or remove the binding on this owner. The line reads it
+// from the server and names the owner by its display name.
 
 const locations = [
   { id: CAMPUS, name: "campus-a", label: "Campus A", location_type: "site" },
@@ -18,55 +19,64 @@ const locations = [
 ];
 const outposts = { outposts: [{ name: "outpost-a", enrolled: true }, { name: "outpost-b", enrolled: true }] };
 
-const campusBinding = { id: "b1", owner_kind: "location", owner_id: CAMPUS, owner_name: "campus-a", outpost: "outpost-a" } as OutpostBindingBody;
+const inheritedFromCampus = {
+  placement: { outpost: "outpost-a", source: "location", source_id: CAMPUS, source_name: "campus-a" },
+  candidates: [{ id: "b1", band: 1, depth: 1, owner_kind: "location", owner_id: CAMPUS, owner_name: "campus-a", outpost: "outpost-a", winner: true }],
+};
+const ownBinding = {
+  placement: { outpost: "outpost-b", source: "location", source_id: ROOM, source_name: "room-1" },
+  candidates: [
+    { id: "b2", band: 1, depth: 0, owner_kind: "location", owner_id: ROOM, owner_name: "room-1", outpost: "outpost-b", winner: true },
+    { id: "b1", band: 1, depth: 1, owner_kind: "location", owner_id: CAMPUS, owner_name: "campus-a", outpost: "outpost-a", winner: false },
+  ],
+};
 
-function mountLocation(opts: { bindings?: OutpostBindingBody[]; canEdit?: boolean; id?: string } = {}) {
-  let bindings = opts.bindings ?? [];
+function mountLocation(opts: { answer?: unknown; canEdit?: boolean } = {}) {
+  let answer: unknown = opts.answer ?? { placement: { source: "default" }, candidates: [] };
   const server = serve({
     "/locations": { locations },
     "/outposts": outposts,
-    "/outpost-bindings": () => ({ bindings }),
+    "/locations/{name}/effective-placement": () => answer,
     "PUT /locations/{name}/outpost-binding": (req: Req) => {
-      const body = req.body as { outpost?: string; server_collects?: boolean };
-      const b = { id: "new", owner_kind: "location", owner_id: req.params.name, owner_name: "room-1", outpost: body.outpost } as OutpostBindingBody;
-      bindings = [...bindings.filter((x) => x.owner_id !== req.params.name), b];
-      return b;
+      const body = req.body as { outpost?: string };
+      answer = { placement: { outpost: body.outpost, source: "location", source_id: ROOM, source_name: "room-1" }, candidates: [{ id: "n", band: 1, depth: 0, owner_kind: "location", owner_id: ROOM, outpost: body.outpost, winner: true }] };
+      return { id: "n", owner_kind: "location", owner_id: ROOM, outpost: body.outpost };
     },
-    "DELETE /locations/{name}/outpost-binding": (req: Req) => {
-      bindings = bindings.filter((x) => x.owner_id !== req.params.name);
+    "DELETE /locations/{name}/outpost-binding": () => {
+      answer = inheritedFromCampus;
       return reply(null, 204);
     },
   });
-  const r = render(() => <PlacementPanel kind="location" id={opts.id ?? ROOM} canEdit={opts.canEdit ?? true} />);
+  const r = render(() => <PlacementPanel kind="location" id={ROOM} canEdit={opts.canEdit ?? true} />);
   return { server, ...r };
 }
 
 describe("PlacementPanel on a location", () => {
-  it("says what an unbound location inherits and where it was set", async () => {
-    const { server } = mountLocation({ bindings: [campusBinding] });
+  it("says what an unbound location inherits, by the owner's display name", async () => {
+    const { server } = mountLocation({ answer: inheritedFromCampus });
     await server.settle();
-    expect(screen.getByTestId("placement-phrase").textContent).toBe("Collected by outpost-a, set at the location campus-a");
+    expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-a, set at Campus A");
   });
 
   it("says the server collects, by default, with nothing bound", async () => {
     const { server } = mountLocation();
     await server.settle();
-    expect(screen.getByTestId("placement-phrase").textContent).toBe("Collected by the server (the default)");
+    expect(screen.getByTestId("placement-phrase").textContent).toBe("The server (the default)");
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   });
 
   it("sets an outpost on the location and then says it is set here", async () => {
-    const { server } = mountLocation({ bindings: [campusBinding] });
+    const { server } = mountLocation({ answer: inheritedFromCampus });
     await server.settle();
     fireEvent.change(screen.getByLabelText("Outpost"), { target: { value: "outpost-b" } });
     fireEvent.click(screen.getByRole("button", { name: "Set outpost" }));
     await server.settle();
     expect(server.callsTo("PUT", `/locations/${ROOM}/outpost-binding`)[0].body).toEqual({ outpost: "outpost-b" });
-    await waitFor(() => expect(screen.getByTestId("placement-phrase").textContent).toBe("Collected by outpost-b, set at this location"));
+    await waitFor(() => expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-b, set at this location"));
   });
 
   it("sets the server with its own field", async () => {
-    const { server } = mountLocation({ bindings: [campusBinding] });
+    const { server } = mountLocation({ answer: inheritedFromCampus });
     await server.settle();
     fireEvent.change(screen.getByLabelText("Outpost"), { target: { value: "@server" } });
     fireEvent.click(screen.getByRole("button", { name: "Set outpost" }));
@@ -75,18 +85,27 @@ describe("PlacementPanel on a location", () => {
   });
 
   it("removes its own binding and goes back to what is inherited", async () => {
-    const own = { id: "b2", owner_kind: "location", owner_id: ROOM, owner_name: "room-1", outpost: "outpost-b" } as OutpostBindingBody;
-    const { server } = mountLocation({ bindings: [campusBinding, own] });
+    const { server } = mountLocation({ answer: ownBinding });
     await server.settle();
-    expect(screen.getByTestId("placement-phrase").textContent).toBe("Collected by outpost-b, set at this location");
+    expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-b, set at this location");
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     await server.settle();
     expect(server.callsTo("DELETE", `/locations/${ROOM}/outpost-binding`)).toHaveLength(1);
-    await waitFor(() => expect(screen.getByTestId("placement-phrase").textContent).toBe("Collected by outpost-a, set at the location campus-a"));
+    await waitFor(() => expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-a, set at Campus A"));
+  });
+
+  it("shows the server's refusal when removing needs secret:bind", async () => {
+    const { server } = mountLocation({ answer: ownBinding });
+    await server.settle();
+    const refusal = "Moving these endpoints to another collector needs secret:bind: the endpoint ping holds the secret lab-key.";
+    server.set("DELETE /locations/{name}/outpost-binding", () => reply({ status: 403, title: "Forbidden", detail: refusal }, 403));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await server.settle();
+    expect((await screen.findByTestId("placement-error")).textContent).toBe(refusal);
   });
 
   it("offers no controls to a reader who may not update it", async () => {
-    const { server } = mountLocation({ bindings: [campusBinding], canEdit: false });
+    const { server } = mountLocation({ answer: inheritedFromCampus, canEdit: false });
     await server.settle();
     expect(screen.getByTestId("placement-phrase")).toBeTruthy();
     expect(screen.queryByLabelText("Outpost")).toBeNull();
@@ -95,24 +114,21 @@ describe("PlacementPanel on a location", () => {
 });
 
 describe("PlacementPanel on a component", () => {
-  const placement = { outpost: "outpost-a", source: "location", source_id: CAMPUS, source_name: "Campus A" };
   function mountComponent(canEdit = true) {
     const server = serve({
       "/outposts": outposts,
-      "/components/{name}/effective-placement": {
-        placement,
-        candidates: [{ id: "b1", band: 1, depth: 1, owner_kind: "location", owner_id: CAMPUS, owner_name: "Campus A", outpost: "outpost-a", winner: true }],
-      },
-      "PUT /components/{name}/outpost-binding": { id: "b9", owner_kind: "component", owner_id: "c1", outpost: "outpost-b" },
+      "/locations": { locations },
+      "/components/{name}/effective-placement": inheritedFromCampus,
+      "PUT /components/{name}/outpost-binding": { id: "b9", owner_kind: "component", owner_id: CODEC, outpost: "outpost-b" },
     });
-    const r = render(() => <PlacementPanel kind="component" id="c1" canEdit={canEdit} />);
+    const r = render(() => <PlacementPanel kind="component" id={CODEC} canEdit={canEdit} />);
     return { server, ...r };
   }
 
   it("shows the inherited source in plain words", async () => {
     const { server } = mountComponent();
     await server.settle();
-    expect(screen.getByTestId("placement-phrase").textContent).toBe("Collected by outpost-a, set at the location Campus A");
+    expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-a, set at Campus A");
   });
 
   it("sets an outpost on the component", async () => {
@@ -121,12 +137,21 @@ describe("PlacementPanel on a component", () => {
     fireEvent.change(screen.getByLabelText("Outpost"), { target: { value: "outpost-b" } });
     fireEvent.click(screen.getByRole("button", { name: "Set outpost" }));
     await server.settle();
-    expect(server.callsTo("PUT", "/components/c1/outpost-binding")[0].body).toEqual({ outpost: "outpost-b" });
+    expect(server.callsTo("PUT", `/components/${CODEC}/outpost-binding`)[0].body).toEqual({ outpost: "outpost-b" });
   });
 
   it("offers no controls without the permission", async () => {
     const { server } = mountComponent(false);
     await server.settle();
     expect(screen.queryByLabelText("Outpost")).toBeNull();
+  });
+});
+
+describe("PlacementLine", () => {
+  it("leads a sentence with the prefix, the server in lower case", async () => {
+    const server = serve({ "/components/{name}/effective-placement": { placement: { source: "default" }, candidates: [] } });
+    render(() => <PlacementLine kind="component" id={CODEC} prefix />);
+    await server.settle();
+    expect(screen.getByTestId("placement-phrase").textContent).toBe("Collected by the server (the default)");
   });
 });
