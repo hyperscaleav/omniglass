@@ -12,6 +12,7 @@ import { SEEDED_LEVELS } from "../lib/testseverity";
 import { reply, serve, type Req } from "../testing/server";
 import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
+import { tipOf } from "../testing/tip";
 
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -180,7 +181,8 @@ describe("the location's outpost", () => {
     const line = await screen.findByTestId("placement-line");
     await server.settle();
     expect(within(line).getByText("Collected by")).toBeTruthy();
-    expect(within(line).getByTestId("placement-phrase").textContent).toBe("outpost-a, set at Level 2");
+    expect(within(line).getByTestId("placement-phrase").textContent).toBe("outpost-a");
+    expect(await tipOf(within(line).getByTestId("placement-phrase"))).toBe("Set at Level 2");
     expect(screen.queryByTestId("placement-panel")).toBeNull();
     expect(screen.queryByLabelText("Outpost")).toBeNull();
   });
@@ -189,7 +191,7 @@ describe("the location's outpost", () => {
     await mountPage(ROOM);
     const line = await screen.findByTestId("placement-line");
     await server.settle();
-    expect(within(line).getByTestId("placement-phrase").textContent).toBe("The server (the default)");
+    expect(within(line).getByTestId("placement-phrase").textContent).toBe("The server");
   });
 
   it("asks the server for the answer and never works it out in the browser", async () => {
@@ -203,16 +205,16 @@ describe("the location's outpost", () => {
   it("lets a user with location:update set it and then remove it, on Configure", async () => {
     const panel = await configure(ROOM);
     await server.settle();
-    expect(within(panel).getByTestId("placement-phrase").textContent).toBe("The server (the default)");
+    expect(within(panel).getByTestId("placement-phrase").textContent).toBe("The server");
     fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });
     fireEvent.click(within(panel).getByRole("button", { name: "Set outpost" }));
     await server.settle();
     expect(server.callsTo("PUT", `/locations/${ROOM}/outpost-binding`)[0].body).toEqual({ outpost: "outpost-b" });
-    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("outpost-b, set at this location"));
+    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("outpost-b"));
     fireEvent.click(within(panel).getByRole("button", { name: "Remove" }));
     await server.settle();
     expect(server.callsTo("DELETE", `/locations/${ROOM}/outpost-binding`)).toHaveLength(1);
-    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("The server (the default)"));
+    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("The server"));
   });
 
   it("shows the server's refusal in plain words when the write needs secret:bind", async () => {

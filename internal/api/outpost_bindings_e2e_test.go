@@ -334,6 +334,19 @@ func TestPlacementNamesItsOwnerByLabel(t *testing.T) {
 			t.Fatalf("%s placement = %+v, want hq labelled Headquarters", what, p.Placement)
 		}
 	}
+	// The reachability read names the same owner on each endpoint row, so the
+	// console can say where the outpost was set without a second read.
+	var reach struct {
+		Endpoints []struct {
+			Outpost   string         `json:"outpost"`
+			Placement *placementResp `json:"placement"`
+		} `json:"endpoints"`
+	}
+	decodeBinding(t, c.do(ownerTok, http.MethodGet, "/components/codec-a/reachability", nil, http.StatusOK), &reach)
+	if len(reach.Endpoints) != 1 || reach.Endpoints[0].Outpost != "edge-a" || reach.Endpoints[0].Placement == nil ||
+		reach.Endpoints[0].Placement.Source != "location" || reach.Endpoints[0].Placement.SourceLabel != "Headquarters" {
+		t.Fatalf("reachability endpoints = %+v, want edge-a placed by location Headquarters", reach.Endpoints)
+	}
 	for what, p := range map[string]placed{"component": eff, "location": locEff} {
 		if len(p.Candidates) != 1 || p.Candidates[0].OwnerLabel != "Headquarters" || p.Candidates[0].OwnerName != "hq" {
 			t.Fatalf("%s candidates = %+v, want hq labelled Headquarters", what, p.Candidates)

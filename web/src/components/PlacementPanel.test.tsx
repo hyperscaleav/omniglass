@@ -4,6 +4,7 @@ import PlacementPanel from "./PlacementPanel";
 import PlacementLine from "./PlacementLine";
 import { reply, serve, type Req } from "../testing/server";
 import { uuidFor } from "../lib/testids";
+import { tipOf } from "../testing/tip";
 
 const CAMPUS = uuidFor("pp-campus");
 const ROOM = uuidFor("pp-room");
@@ -55,13 +56,13 @@ describe("PlacementPanel on a location", () => {
   it("says what an unbound location inherits, by the owner's display name", async () => {
     const { server } = mountLocation({ answer: inheritedFromCampus });
     await server.settle();
-    expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-a, set at Campus A");
+    expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-a");
   });
 
   it("says the server collects, by default, with nothing bound", async () => {
     const { server } = mountLocation();
     await server.settle();
-    expect(screen.getByTestId("placement-phrase").textContent).toBe("The server (the default)");
+    expect(screen.getByTestId("placement-phrase").textContent).toBe("The server");
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   });
 
@@ -72,7 +73,7 @@ describe("PlacementPanel on a location", () => {
     fireEvent.click(screen.getByRole("button", { name: "Set outpost" }));
     await server.settle();
     expect(server.callsTo("PUT", `/locations/${ROOM}/outpost-binding`)[0].body).toEqual({ outpost: "outpost-b" });
-    await waitFor(() => expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-b, set at this location"));
+    await waitFor(() => expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-b"));
   });
 
   it("sets the server with its own field", async () => {
@@ -87,11 +88,11 @@ describe("PlacementPanel on a location", () => {
   it("removes its own binding and goes back to what is inherited", async () => {
     const { server } = mountLocation({ answer: ownBinding });
     await server.settle();
-    expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-b, set at this location");
+    expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-b");
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     await server.settle();
     expect(server.callsTo("DELETE", `/locations/${ROOM}/outpost-binding`)).toHaveLength(1);
-    await waitFor(() => expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-a, set at Campus A"));
+    await waitFor(() => expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-a"));
   });
 
   it("shows the server's refusal when removing needs secret:bind", async () => {
@@ -128,7 +129,7 @@ describe("PlacementPanel on a component", () => {
   it("shows the inherited source in plain words", async () => {
     const { server } = mountComponent();
     await server.settle();
-    expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-a, set at Campus A");
+    expect(screen.getByTestId("placement-phrase").textContent).toBe("outpost-a");
   });
 
   it("sets an outpost on the component", async () => {
@@ -148,10 +149,21 @@ describe("PlacementPanel on a component", () => {
 });
 
 describe("PlacementLine", () => {
-  it("leads a sentence with the prefix, the server in lower case", async () => {
-    const server = serve({ "/components/{name}/effective-placement": { placement: { source: "default" }, candidates: [] } });
-    render(() => <PlacementLine kind="component" id={CODEC} prefix />);
+  it("shows the name alone and says where it was set in a tooltip", async () => {
+    const server = serve({ "/components/{name}/effective-placement": inheritedFromCampus });
+    render(() => <PlacementLine kind="component" id={CODEC} />);
     await server.settle();
-    expect(screen.getByTestId("placement-phrase").textContent).toBe("Collected by the server (the default)");
+    const name = screen.getByTestId("placement-phrase");
+    expect(name.textContent).toBe("outpost-a");
+    expect(await tipOf(name)).toBe("Set at Campus A");
+  });
+
+  it("calls the server the default when nothing is bound", async () => {
+    const server = serve({ "/components/{name}/effective-placement": { placement: { source: "default" }, candidates: [] } });
+    render(() => <PlacementLine kind="component" id={CODEC} />);
+    await server.settle();
+    const name = screen.getByTestId("placement-phrase");
+    expect(name.textContent).toBe("The server");
+    expect(await tipOf(name)).toBe("The default");
   });
 });

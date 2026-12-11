@@ -67,41 +67,33 @@ export function collectorPhrase(p: Pick<Placement, "outpost">): string {
   return p.outpost ?? "the server";
 }
 
-// sourcePhrase says where the answer was set, naming the owner by its label (the
-// server gives it, falling back to the owner's name).
-function sourcePhrase(p: Placement): string {
+// sourceTip says where the answer was set, for a tooltip on the outpost's name:
+// "Set at Tower", "Set on Codec 1", "Pinned on this endpoint". The owner is named
+// by its label (the server gives it, falling back to the owner's name).
+export function sourceTip(p: Placement): string {
   const name = p.source_label ? p.source_label : p.source_name;
   switch (p.source) {
     case "pin":
-      return "pinned on the endpoint";
+      return "Pinned on this endpoint";
     case "component":
-      return name ? `set on ${name}` : "set on a component you cannot open";
+      return name ? `Set on ${name}` : "Set on a component you cannot open";
     case "location":
-      return name ? `set at ${name}` : "set at a location you cannot open";
+      return name ? `Set at ${name}` : "Set at a location you cannot open";
     case "platform":
-      return "set for the whole platform";
+      return "Set for the whole platform";
     default:
-      return "the default";
+      return "The default";
   }
 }
 
-// placementPhrase: "outpost-a, set at Campus A", or "the server (the default)"
-// when nothing is bound.
-export function placementPhrase(p: Placement): string {
-  if (p.source === "default") return `${collectorPhrase(p)} (the default)`;
-  return `${collectorPhrase(p)}, ${sourcePhrase(p)}`;
-}
-
-// placementLine is the phrase as a line of its own under a "Collected by"
-// heading: "edge-hq, set at Headquarters", or "edge-hq, set at this location"
-// when the binding is on the owner being read.
-export function placementLine(p: Placement, here?: BindingOwner): string {
-  const text = here ? `${collectorPhrase(p)}, set ${here === "location" ? "at this location" : "on this component"}` : placementPhrase(p);
-  return text.replace(/^the server/, "The server");
+// placementTip is sourceTip for the owner being read: "Set at this location"
+// when the binding is on it.
+export function placementTip(p: Placement, here?: BindingOwner): string {
+  return here ? `Set ${here === "location" ? "at this location" : "on this component"}` : sourceTip(p);
 }
 
 // inheritedLabel is the no-pin choice in an endpoint's outpost select: it names
 // what the endpoint takes when it has no pin of its own.
 export function inheritedLabel(p: Placement | undefined): string {
-  return p ? `Use what it inherits: ${placementPhrase(p)}` : "Use what it inherits";
+  return p ? `Use what it inherits: ${collectorPhrase(p)}` : "Use what it inherits";
 }

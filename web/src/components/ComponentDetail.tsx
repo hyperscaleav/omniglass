@@ -9,7 +9,8 @@ import IdentitiesPanel from "./IdentitiesPanel";
 import SystemName from "./SystemName";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
-import PlacementLine from "./PlacementLine";
+import PlacedName from "./PlacedName";
+import { sourceTip } from "../lib/placement";
 import { rootSuffix } from "../lib/consequence";
 import Eyebrow from "./Eyebrow";
 import AtAGlance from "./AtAGlance";
@@ -503,8 +504,6 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 </div>
             <section data-testid="leaf-collection" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
               <Eyebrow label="Collection" hint="How this component is read: each endpoint, the outpost collecting it, and the ladder it climbs bottom up (a ping, informational only; the transport answering, the gate; then the login). A held session's state sits beside it. A stale sample under a healthy outpost points at the component or the path, not at collection." />
-              {/* Who collects, and where that was set (#3514); changed on Configure. */}
-              <p data-testid="collection-source" class="mb-2 mt-1"><PlacementLine kind="component" id={id()} prefix /></p>
               <Show when={reach.data && (reach.data.endpoints ?? []).length > 0} fallback={<p class="text-muted">No endpoint declared yet, so nothing collects from this component.</p>}>
                 <ul class="mt-1 flex flex-col gap-1.5">
                   <For each={reachKeys()}>
@@ -537,11 +536,12 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                 >
                                   <span class="text-muted">hosted by the server</span>
                                 </Show>
+                                {/* Where it was set is the tip (#3514); changed on Configure. */}
                                 <Show when={iface().outpost}>
-                                  <span class="text-muted">via {iface().outpost}</span>
+                                  <PlacedName class="text-muted" tip={iface().placement ? sourceTip(iface().placement!) : undefined} data-testid={`via-${iface().endpoint}`}>via {iface().outpost}</PlacedName>
                                 </Show>
                                 <Show when={iface().collected_by === "server"}>
-                                  <span class="text-muted">via the server</span>
+                                  <PlacedName class="text-muted" tip={iface().placement ? sourceTip(iface().placement!) : undefined} data-testid={`via-${iface().endpoint}`}>via the server</PlacedName>
                                 </Show>
                                 <Show when={lastSeenAt(iface())}>
                                   {(ts) => <span class="text-faint">{iface().webhook ? "last heard" : "last seen"} {ageWords(ts(), pageNow())}</span>}

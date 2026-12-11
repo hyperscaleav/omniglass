@@ -9861,6 +9861,8 @@ export type ReachEndpointBody = {
   outpost?: string;
   /** Why reachability is null, present only while it is: no-outpost, the endpoint has no outpost assigned and server collection is off, so nothing probes it (assign it to an outpost, or turn server collection on); awaiting-probe, an outpost or the server collects it and its first probe has not landed. Absent once a reachability exists, and on a push endpoint, which has no reachability to wait for. Derived at read time, not stored */
   pending?: ReachEndpointBodyPending;
+  /** Where outpost came from: the endpoint's own pin, a binding on a component or location above it, the platform binding, or the default. A console reads it to say where the outpost was set */
+  placement?: PlacementBody;
   /** The latest reachability reading (up or down), or null if none yet (pending says why) */
   reachability: ReachReadingBody;
   /** Why the probe reads as it does (endpoint-responsive-reason) on a transport that is not udp or snmp (those say it on the responsive reading): the probe's own word, such as refused or timeout, or the sentence the server's address guard gives when it will not dial the address (the server does not connect to loopback addresses). Absent until a probe has landed one. Cut to 500 characters */

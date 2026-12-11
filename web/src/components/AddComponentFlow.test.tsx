@@ -275,9 +275,9 @@ describe("AddComponentFlow", () => {
     await mount();
     await toEndpoint({ system: true });
     const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
-    await waitFor(() => expect(select.options[0].textContent).toBe("Use what it inherits: edge-hq, set at Lobby"));
+    await waitFor(() => expect(select.options[0].textContent).toBe("Use what it inherits: edge-hq"));
     expect(select.value).toBe("");
-    expect([...select.options].map((o) => o.textContent)).toEqual(["Use what it inherits: edge-hq, set at Lobby", "The server (pinned)", "edge-hq"]);
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Use what it inherits: edge-hq", "The server (pinned)", "edge-hq"]);
     // It is ready to go on with no pin chosen.
     fireEvent.input(await screen.findByLabelText(/host/), { target: { value: "10.0.0.5" } });
     await waitFor(() => expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(false));
@@ -288,7 +288,7 @@ describe("AddComponentFlow", () => {
     await mount();
     await toEndpoint();
     const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
-    await waitFor(() => expect(select.options[0].textContent).toBe("Use what it inherits: the server (the default)"));
+    await waitFor(() => expect(select.options[0].textContent).toBe("Use what it inherits: the server"));
     fireEvent.input(await screen.findByLabelText(/host/), { target: { value: "10.0.0.5" } });
     await next();
     await pickInPicker(screen.getByLabelText("community"), "Sim community");

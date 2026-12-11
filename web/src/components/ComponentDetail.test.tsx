@@ -18,6 +18,7 @@ import { serve, reply, type Req, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
 import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
+import { tipOf } from "../testing/tip";
 
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -797,18 +798,27 @@ describe("the component's outpost", () => {
   };
   const campus = { "/locations": { locations: [{ id: uuidFor("cd-campus"), name: "campus-a", label: "Campus A", location_type: "site", actions: ["update"] }] } };
 
-  it("reads who collects in the Collection header, with the display name", async () => {
-    await mountPage(undefined, { placement: inherited, over: campus });
-    const line = await screen.findByTestId("collection-source");
-    await waitFor(() => expect(line.textContent).toBe("Collected by outpost-a, set at Campus A"));
+  it("has no Collection header line: each endpoint row says who collects, and where it was set is a tooltip", async () => {
+    await mountPage();
+    await screen.findByTestId("leaf-collection");
+    expect(screen.queryByTestId("collection-source")).toBeNull();
     expect(screen.queryByTestId("placement-panel")).toBeNull();
     expect(screen.queryByTestId("leaf-placement")).toBeNull();
   });
 
-  it("says the server is the default when nothing is bound", async () => {
-    await mountPage();
-    const line = await screen.findByTestId("collection-source");
-    await waitFor(() => expect(line.textContent).toBe("Collected by the server (the default)"));
+  it("says via the outpost on an endpoint row, and where it was set as a tooltip", async () => {
+    const reach = {
+      component: "videobar-1",
+      endpoints: [{
+        endpoint: "https", transport: "https", outpost: "edge-1", collected_by: "outpost", last_seen: iso(4), reachability: { value: "up", ts: iso(4) },
+        placement: { outpost: "edge-1", source: "location", source_id: uuidFor("cd-tower"), source_name: "hq-tower", source_label: "Tower" },
+        layers: [], history: [],
+      }],
+    };
+    await mountPage(undefined, { reach });
+    const via = await screen.findByTestId("via-https");
+    expect(via.textContent).toBe("via edge-1");
+    expect(await tipOf(via)).toBe("Set at Tower");
   });
 
   const configureWorld = { placement: inherited, over: { ...campus, "/outposts": { outposts: [{ name: "outpost-a", enrolled: true }, { name: "outpost-b", enrolled: true }] }, "PUT /components/{name}/outpost-binding": { id: uuidFor("cd-binding"), owner_kind: "component", owner_id: CID, outpost: "outpost-b" } } };
@@ -817,7 +827,7 @@ describe("the component's outpost", () => {
     const { server } = await mountPage(`/web/components/${CID}?edit=1`, configureWorld);
     const panel = await screen.findByTestId("placement-panel");
     await server.settle();
-    expect(within(panel).getByTestId("placement-phrase").textContent).toBe("outpost-a, set at Campus A");
+    expect(within(panel).getByTestId("placement-phrase").textContent).toBe("outpost-a");
     // It sits in the Placement group, after where the component sits.
     expect(panel.parentElement!.textContent).toMatch(/Placement.*Where it sits/s);
     fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });

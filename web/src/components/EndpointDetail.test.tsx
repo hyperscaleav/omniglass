@@ -12,6 +12,7 @@ import { ENDPOINT_FIELDS } from "../lib/endpoint_detail";
 import { uuidFor } from "../lib/testids";
 import { serve } from "../testing/server";
 import { ago, freezeClock } from "../testing/clock";
+import { tipOf } from "../testing/tip";
 
 // EndpointDetail (#2436): the drawer never shows less than the page, because
 // the page's expanded row and the drawer render this one body.
@@ -115,7 +116,9 @@ describe("EndpointDetail collector", () => {
     const server = api({ "/endpoints": { endpoints: [inheriting] } });
     render(() => <EndpointDetail id={eid} host="blade" />);
     await server.settle();
-    expect(collectedBy()).toContain("outpost-a, set at Campus A");
+    expect(collectedBy()).toContain("outpost-a");
+    expect(collectedBy()).not.toContain("set at");
+    expect(await tipOf(screen.getByText("outpost-a"))).toBe("Set at Campus A");
   });
 
   it("names where it was set by the owner's display name, not its address", async () => {
@@ -123,21 +126,23 @@ describe("EndpointDetail collector", () => {
     const server = api({ "/endpoints": { endpoints: [at] } });
     render(() => <EndpointDetail id={eid} host="blade" />);
     await server.settle();
-    expect(collectedBy()).toContain("outpost-a, set at Headquarters");
+    expect(await tipOf(screen.getByText("outpost-a"))).toBe("Set at Headquarters");
   });
 
   it("says the server is the default when nothing is bound", async () => {
     const server = api({ "/endpoints": { endpoints: [{ ...inheriting, collected_by: "server", placement: { source: "default" } }] } });
     render(() => <EndpointDetail id={eid} host="blade" />);
     await server.settle();
-    expect(collectedBy()).toContain("the server (the default)");
+    expect(collectedBy()).toContain("the server");
+    expect(await tipOf(screen.getByText("the server"))).toBe("The default");
   });
 
   it("says a pin is the endpoint's own", async () => {
     const server = api({ "/endpoints": { endpoints: [{ ...ep, placement: { outpost: "edge-hq", source: "pin" } }] } });
     render(() => <EndpointDetail id={eid} host="blade" />);
     await server.settle();
-    expect(collectedBy()).toContain("edge-hq, pinned on the endpoint");
+    expect(collectedBy()).toContain("edge-hq");
+    expect(await tipOf(screen.getByText("edge-hq"))).toBe("Pinned on this endpoint");
   });
 });
 

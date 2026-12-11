@@ -13205,6 +13205,9 @@ components:
             - no-outpost
             - awaiting-probe
           type: string
+        placement:
+          $ref: "#/components/schemas/PlacementBody"
+          description: "Where outpost came from: the endpoint's own pin, a binding on a component or location above it, the platform binding, or the default. A console reads it to say where the outpost was set"
         reachability:
           $ref: "#/components/schemas/ReachReadingBody"
           description: The latest reachability reading (up or down), or null if none yet (pending says why)

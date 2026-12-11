@@ -86,8 +86,8 @@ describe("CreateEndpointForm", () => {
       },
     });
     const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
-    await waitFor(() => expect(select.options[0].textContent).toBe("Use what it inherits: the server (the default)"));
-    expect([...select.options].map((o) => o.textContent)).toEqual(["Use what it inherits: the server (the default)", "The server (pinned)"]);
+    await waitFor(() => expect(select.options[0].textContent).toBe("Use what it inherits: the server"));
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Use what it inherits: the server", "The server (pinned)"]);
     fireEvent.input(screen.getByPlaceholderText("10.0.0.1:22"), { target: { value: "10.0.0.9:22" } });
     fireEvent.change(select, { target: { value: "@server" } });
     submit();
@@ -233,7 +233,7 @@ describe("endpoint edit blade, driver-attached", () => {
       },
     });
     const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
-    await waitFor(() => expect([...select.options].map((o) => o.textContent)).toEqual(["Use what it inherits: edge-hq, set at Headquarters", "The server (pinned)", "edge-1"]));
+    await waitFor(() => expect([...select.options].map((o) => o.textContent)).toEqual(["Use what it inherits: edge-hq", "The server (pinned)", "edge-1"]));
     expect(select.value).toBe("edge-1");
     fireEvent.change(select, { target: { value: "" } });
     await slot.save();
@@ -260,7 +260,7 @@ describe("endpoint edit blade, driver-attached", () => {
     await mountEdit({ "/components/{name}/effective-placement": inherited, "/outposts": { outposts: [{ name: "outpost-a" }] } });
     const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
     await waitFor(() => expect([...select.options].map((o) => o.textContent)).toContain("outpost-a"));
-    expect([...select.options].map((o) => o.textContent)).toEqual(["Use what it inherits: outpost-a, set at Campus A", "The server (pinned)", "outpost-a"]);
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Use what it inherits: outpost-a", "The server (pinned)", "outpost-a"]);
     expect(select.value).toBe("");
   });
 
@@ -276,7 +276,7 @@ describe("endpoint edit blade, driver-attached", () => {
       },
     });
     const select = (await screen.findByLabelText("Collected by")) as HTMLSelectElement;
-    await waitFor(() => expect(select.options[0].textContent).toBe("Use what it inherits: outpost-a, set for the whole platform"));
+    await waitFor(() => expect(select.options[0].textContent).toBe("Use what it inherits: outpost-a"));
     expect(select.value).toBe("@server");
     fireEvent.change(select, { target: { value: "" } });
     await slot.save();
