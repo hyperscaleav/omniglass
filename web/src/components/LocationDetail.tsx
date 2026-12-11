@@ -12,6 +12,7 @@ import OutlineWorkspace from "./OutlineWorkspace";
 import SystemSummary from "./SystemSummary";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
+import PlacementPanel from "./PlacementPanel";
 import { resolveIcon } from "./icons";
 import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
@@ -24,7 +25,7 @@ import { locationHealthQuery } from "../lib/health";
 import { sinceOf } from "../lib/system_zoom";
 import { contentsOf, systemsAtLocation } from "../lib/detail";
 import { entityLabel } from "../lib/entities";
-import { useMe } from "../lib/auth";
+import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
@@ -121,6 +122,8 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
           </Show>
           <Show when={tab() === "overview"}>
             <div data-testid="location-overview" class="flex flex-col gap-4 p-4">
+              {/* Which outpost collects what is under it (#3514). */}
+              <PlacementPanel kind="location" id={id()} canEdit={can(me.data, "location", "update") && (row()?.actions ?? []).includes("update")} />
               {/* The locations beneath it; a room holding systems and no
                   locations says nothing about locations (its systems follow). */}
               <Show when={hasBeneath()}>

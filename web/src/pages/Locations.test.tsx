@@ -59,6 +59,8 @@ async function mount(path: string, extraLocations: Location[] = [], meOverride: 
     "/views/fleet": { locations: all.map((l) => ({ id: l.id, name: l.name, label: l.label, location_type: l.location_type, parent: l.parent_id ?? "", health: "healthy" })), systems: [] },
     "/systems": { systems: [] },
     "/components": { components: [] },
+    "/outposts": { outposts: [] },
+    "/outpost-bindings": { bindings: [] },
     "/standards": { standards: [] },
     "/products": { products: [] },
     "/component-types": { component_types: [] },

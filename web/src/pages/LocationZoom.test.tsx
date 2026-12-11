@@ -154,6 +154,8 @@ function api(over: Table = {}, fleet: unknown = view, lateTypes = false) {
     "/systems": { systems: [] },
     "/tags": { tags: [] },
     "/components": { components: [] },
+    "/outposts": { outposts: [] },
+    "/outpost-bindings": { bindings: [] },
     "/standards": { standards: [] },
     "/products": { products: [] },
     "/component-types": { component_types: [] },

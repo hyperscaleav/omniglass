@@ -41,6 +41,8 @@ const view: FleetView = {
 const health = (h: string) => ({ health: h, slots: [], systems: [], transitions: [{ ts: "2026-08-15T14:20:00Z", health: h }] }) as unknown as FleetHealth;
 
 let server!: ReturnType<typeof serve>;
+// The placement bindings the fake API holds (#3514).
+let bindings: { id: string; owner_kind: string; owner_id?: string; owner_name?: string; outpost?: string }[] = [];
 
 // What the API answers for these locations.
 function api(as: Me = me) {
@@ -75,6 +77,17 @@ function api(as: Me = me) {
     "/systems/{name}/members": { members: [] },
     "/views/systems/{name}/glance": { members: [] },
     "DELETE /locations/{name}": () => reply(null, 204),
+    "/outposts": { outposts: [{ name: "outpost-a", enrolled: true }, { name: "outpost-b", enrolled: true }] },
+    "/outpost-bindings": () => ({ bindings }),
+    "PUT /locations/{name}/outpost-binding": (req: Req) => {
+      const body = req.body as { outpost?: string };
+      bindings = [...bindings.filter((b) => b.owner_id !== req.params.name), { id: "nb", owner_kind: "location", owner_id: req.params.name, owner_name: "level-2", outpost: body.outpost }];
+      return bindings[bindings.length - 1];
+    },
+    "DELETE /locations/{name}/outpost-binding": (req: Req) => {
+      bindings = bindings.filter((b) => b.owner_id !== req.params.name);
+      return reply(null, 204);
+    },
   });
   return server;
 }
@@ -134,6 +147,43 @@ async function sectionsPerTab(root: () => HTMLElement) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  bindings = [];
+});
+
+// #3514: a location names the outpost that collects what is under it, and says
+// what it takes from above when it names none.
+describe("the location's outpost", () => {
+  it("says what an unbound location inherits, and where it was set", async () => {
+    bindings = [{ id: "b1", owner_kind: "location", owner_id: FLOOR, owner_name: "level-2", outpost: "outpost-a" }];
+    await mountPage(ROOM);
+    const panel = await screen.findByTestId("placement-panel");
+    await server.settle();
+    expect(within(panel).getByTestId("placement-phrase").textContent).toBe("Collected by outpost-a, set at the location level-2");
+  });
+
+  it("lets a user with location:update set it and then remove it", async () => {
+    await mountPage(ROOM);
+    const panel = await screen.findByTestId("placement-panel");
+    await server.settle();
+    expect(within(panel).getByTestId("placement-phrase").textContent).toBe("Collected by the server (the default)");
+    fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Set outpost" }));
+    await server.settle();
+    expect(server.callsTo("PUT", `/locations/${ROOM}/outpost-binding`)[0].body).toEqual({ outpost: "outpost-b" });
+    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("Collected by outpost-b, set at this location"));
+    fireEvent.click(within(panel).getByRole("button", { name: "Remove" }));
+    await server.settle();
+    expect(server.callsTo("DELETE", `/locations/${ROOM}/outpost-binding`)).toHaveLength(1);
+    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("Collected by the server (the default)"));
+  });
+
+  it("is read-only for a location the caller may not update", async () => {
+    await mountPage(HALL);
+    const panel = await screen.findByTestId("placement-panel");
+    await server.settle();
+    expect(within(panel).getByTestId("placement-phrase")).toBeTruthy();
+    expect(within(panel).queryByLabelText("Outpost")).toBeNull();
+  });
 });
 
 describe("one body in two hosts", () => {
