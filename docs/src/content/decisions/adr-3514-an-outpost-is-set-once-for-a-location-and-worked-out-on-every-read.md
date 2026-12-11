@@ -35,7 +35,7 @@ refs: [3514, 3513]
     with the fleet; the bound pull above is one whose bindings reach about 900 endpoints. The server's
     pull still reads every endpoint, as it did before.
     These are the numbers as first built. The fixed cost was then cut back; see
-    [ADR-3553](/architecture/decisions/adr-3553/) for the numbers after.
+    [ADR-3553](/developer/architecture/decisions/adr-3553/) for the numbers after.
   - **Its own typed table.** A binding is a row of `outpost_binding`, owned on the cascade's exclusive
     arc (platform, location or component), at most one per owner. Its value is a real key to an
     outpost, and an empty value means the server collects there. The API and CLI say it with a

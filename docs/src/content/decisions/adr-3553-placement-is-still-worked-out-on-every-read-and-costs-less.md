@@ -8,7 +8,7 @@ refs: [3553, 3514]
 
 - **Date:** 2026-12-11 | **Status:** Accepted | **Pages:** [outposts](/concepts/collection/outposts/), [cascade](/concepts/values/cascade/)
 - **Decision:** The collector of an endpoint is still worked out from the bindings on every read, by the
-  same three functions as in [ADR-3514](/architecture/decisions/adr-3514/). They are cheaper in five ways, and
+  same three functions as in [ADR-3514](/developer/architecture/decisions/adr-3514/). They are cheaper in five ways, and
   nothing is cached or stored:
   - **Skip what no binding needs.** With no place binding and no component binding, a function answers
     from the endpoint's pin and the platform binding alone and never calls the function under it. A
