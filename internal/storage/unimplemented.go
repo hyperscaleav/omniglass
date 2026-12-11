@@ -618,6 +618,9 @@ func (UnimplementedGateway) OutpostSimWebhooks(context.Context, string) (map[str
 func (UnimplementedGateway) ResolveTaskOwner(context.Context, string, string) (TaskOwner, bool, error) {
 	return TaskOwner{}, false, nil
 }
+func (UnimplementedGateway) GoneTasks(context.Context, []string) (map[string]bool, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) ResolveTaskOwners(context.Context, string, []string) (map[string]TaskOwner, error) {
 	return nil, nil
 }

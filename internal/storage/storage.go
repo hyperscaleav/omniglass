@@ -958,6 +958,10 @@ type Gateway interface {
 	// ResolveTaskOwners is ResolveTaskOwner for every task of one outpost's
 	// batch in one read (#1582); a task it refuses is absent from the map.
 	ResolveTaskOwners(ctx context.Context, outpostName string, taskIDs []string) (map[string]TaskOwner, error)
+	// GoneTasks reports which of the task ids have no task row at all, so a
+	// batch for a deleted task reads apart from one for a task another outpost
+	// holds. Only the ids ResolveTaskOwners left out need asking about.
+	GoneTasks(ctx context.Context, taskIDs []string) (map[string]bool, error)
 	GetOutpost(ctx context.Context, name string, read scope.Set) (*Outpost, error)
 	ListOutposts(ctx context.Context, read scope.Set) ([]Outpost, error)
 
