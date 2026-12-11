@@ -37,6 +37,9 @@ import (
 type PipelineOptions struct {
 	// BatchSize is the most marks one claim serves in one transaction.
 	BatchSize int
+	// CalcBudget is how long a tick's calc drain serves batches before it
+	// stops for the tick's system event pass (calcPassBudget unless set).
+	CalcBudget time.Duration
 	// Now is the clock fingerprints age by: time.Now unless a test sets it.
 	Now func() time.Time
 }
@@ -54,7 +57,17 @@ type Pipeline struct {
 	lastKeep time.Time
 	// keepEvery is how often that is, standardHousekeepingEvery unless a test sets it.
 	keepEvery time.Duration
+	// calcBudget is how long a tick's calc drain serves batches.
+	calcBudget time.Duration
 }
+
+// calcPassBudget is how long one tick's calc drain serves batches (#3419):
+// half the 1 s tick. The drain serves until no mark is due or the budget is
+// spent, so a server serves as many marks a second as it can, and the rest
+// of the tick is left to the system event pass and the next tick's start.
+// The budget is read between claims, so a drain runs over it by at most one
+// claim (one of each tier in its first round, which always runs).
+const calcPassBudget = 500 * time.Millisecond
 
 // standardHousekeepingEvery is how often the system event pass reloads the
 // keys the rules read and reconciles the marks a lost write left: the sweep's
@@ -74,7 +87,11 @@ func NewPipeline(p *PG, o PipelineOptions) *Pipeline {
 
 func newPipeline(p *PG, o PipelineOptions) *Pipeline {
 	eo := EvaluatorOptions{BatchSize: o.BatchSize, Now: o.Now}.withDefaults()
-	return &Pipeline{keepEvery: standardHousekeepingEvery, e: newBatchEvaluator(p, eo)}
+	budget := o.CalcBudget
+	if budget <= 0 {
+		budget = calcPassBudget
+	}
+	return &Pipeline{keepEvery: standardHousekeepingEvery, calcBudget: budget, e: newBatchEvaluator(p, eo)}
 }
 
 // Start builds the eval-key map. CalcTick does it on its first pass when it has
@@ -129,19 +146,24 @@ func (pl *Pipeline) SystemTick(ctx context.Context) error {
 }
 
 // CalcTick is one pass of the server's tick: the component event rules, then
-// the folds' marks move, the windows that came due are marked, and up to
-// baselineCalcBatch due calc marks of the keys this replica holds are served
-// in batches, the component tier's then the system tier's, and last the system
-// event rules (SystemTick). It reports what it served, deferred and left
-// pending. A failed event pass does not hold the calc drain back, nor a failed
-// calc drain the system event pass; each is reported after.
+// the folds' marks move, the windows that came due are marked, and the due
+// calc marks of the keys this replica holds are served in batches, the
+// component tier's then the system tier's, until none is due or the pass's
+// calc budget is spent (#3419), and last the system event rules (SystemTick).
+// It reports what it served, deferred and left pending. A failed event pass
+// does not hold the calc drain back, nor a failed calc drain the system event
+// pass; each is reported after.
 func (pl *Pipeline) CalcTick(ctx context.Context) (CalcDrain, error) {
 	done := pipelinePhase(ctx, PipelineEventPass)
 	evErr := pl.EventTick(ctx)
 	done()
 	e := pl.e
 	done = pipelinePhase(ctx, PipelineCalcDrain)
-	d, err := e.p.drainCalcHeld(ctx, baselineCalcBatch, func() heldKeys { return e.heldForPass(ctx) }, e.serveBatches)
+	until := time.Now().Add(pl.calcBudget)
+	d, err := e.p.drainCalcHeld(ctx, calcWindowMarks, func() heldKeys { return e.heldForPass(ctx) },
+		func(ctx context.Context, holding heldKeys) (int, int, error) {
+			return e.serveBatches(ctx, holding, until)
+		})
 	done()
 	done = pipelinePhase(ctx, PipelineSystemPass)
 	sysErr := pl.SystemTick(ctx)

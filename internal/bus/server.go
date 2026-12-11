@@ -1023,9 +1023,10 @@ func (s *Server) startDiscovery() error {
 
 // The calc tick (#996, ADR-0148, #3249): how often the server runs a pass of
 // the evaluation pipeline over the pending calc rule marks, and the deadline
-// on a pass, short of the next tick's work piling up. A pass serves a bounded
-// number of marks in set-based batches (storage.Pipeline); a backlog larger
-// than one pass drains over successive ticks, oldest first.
+// on a pass, short of the next tick's work piling up. A pass serves marks in
+// set-based batches until none is due or its calc budget is spent
+// (storage.Pipeline, #3419); a backlog larger than one pass drains over
+// successive ticks, oldest first.
 const (
 	calcTickEvery   = time.Second
 	calcTickTimeout = 10 * time.Second

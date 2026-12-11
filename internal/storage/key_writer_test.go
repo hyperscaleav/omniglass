@@ -366,7 +366,7 @@ func TestWriterMismatchRefused(t *testing.T) {
 				return f.gw.InsertEvents(f.ctx, storage.OutpostWriter(comp.ID, "ssh"), event("collection-failed", "panel"))
 			}},
 		},
-		"recordHealth": {
+		"recordHealthMany": {
 			{"the process writing a collected key", func() error { return f.gw.AdmitWrite(f.ctx, "property", writerclass.Process, "video-input", "") }},
 			{"the process writing a probe key", func() error {
 				return f.gw.AdmitWrite(f.ctx, "property", writerclass.Process, "endpoint-reachable", "ssh")

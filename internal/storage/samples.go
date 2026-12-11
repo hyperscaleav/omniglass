@@ -283,6 +283,20 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 	var evs []MetricSampleWrite
 	var arcs []string
 	marks := newCalcMarks()
+	// Every owner the sets name, resolved together (ownerArcs); a reference
+	// that resolves to nothing is the error ownerArcValue names, per sample.
+	var refs []arcRef
+	for _, set := range sets {
+		for _, ev := range set.evs {
+			if _, err := ownerColumn(ev.OwnerKind); err == nil {
+				refs = append(refs, arcRef{ev.OwnerKind, ev.OwnerID})
+			}
+		}
+	}
+	resolved, rerr := p.ownerArcs(ctx, tx, refs)
+	if rerr != nil {
+		resolved = nil
+	}
 	for _, set := range sets {
 		setEvs := cleanMetricWrites(set.evs)
 		rows := make([]keyedWrite, len(setEvs))
@@ -294,9 +308,12 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 			// insert means an unknown owner is a named error instead of a NULL that
 			// trips the arc CHECK opaquely, and the writer check holds the row to
 			// the owner it will land on.
-			arc, err := p.ownerArcValue(ctx, tx, ev.OwnerKind, ev.OwnerID)
-			if err != nil {
-				return fmt.Errorf("storage: sample %s/%s: %w", ev.OwnerID, ev.Key, err)
+			arc, ok := resolved[arcRef{ev.OwnerKind, ev.OwnerID}]
+			if !ok {
+				var err error
+				if arc, err = p.ownerArcValue(ctx, tx, ev.OwnerKind, ev.OwnerID); err != nil {
+					return fmt.Errorf("storage: sample %s/%s: %w", ev.OwnerID, ev.Key, err)
+				}
 			}
 			arcs = append(arcs, arc)
 			rows[i] = keyedWrite{namespace: ev.Namespace, key: ev.Key, instance: ev.Instance, ownerKind: ev.OwnerKind, owner: arc}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -239,144 +238,7 @@ func (p *PG) queueOwnerNotificationsTx(ctx context.Context, tx pgx.Tx, owner ala
 }
 
 func (p *PG) queueNotifications(ctx context.Context, tx pgx.Tx, owner alarmOwner, alarmID, transition string) error {
-	rs, err := rulesOn(ctx, tx, transition)
-	if err != nil || len(rs) == 0 {
-		return err
-	}
-	// The shipped rule's when is platform alone (#1987), and most transitions
-	// are on fleet components: the platform flag is read first, so a rule
-	// that can hold only on a platform component costs no facts elsewhere.
-	isPlatform := isPlatformComponent
-	if owner.kind == "system" {
-		isPlatform = isPlatformSystem
-	}
-	platform, err := isPlatform(ctx, tx, owner.id)
-	if err != nil {
-		return err
-	}
-	if !platform {
-		if rs = slices.DeleteFunc(rs, func(r queuedRule) bool { return platformOnly(r.when) }); len(rs) == 0 {
-			return nil
-		}
-	}
-	facts, _, err := p.ownerAlarmFacts(ctx, tx, owner, alarmID, transition)
-	if err != nil {
-		return fmt.Errorf("storage: notification facts for alarm %s: %w", alarmID, err)
-	}
-	in, err := actionInput(ctx, tx, platform, facts)
-	if err != nil {
-		return err
-	}
-	eng, err := p.notificationEngine(ctx, tx)
-	if err != nil {
-		return err
-	}
-	factsJSON, err := json.Marshal(facts)
-	if err != nil {
-		return fmt.Errorf("storage: encode notification facts: %w", err)
-	}
-	// Judge every rule first: the people a firing rule names are expanded
-	// and scope-filtered together, in a fixed handful of statements.
-	type fired struct {
-		r                             queuedRule
-		status, subject, text, reason string
-	}
-	var fires []fired
-	var personTargets []string
-	// A personal rule is gated by its owner's component read scope BEFORE its
-	// when runs (ADR-1341, decision 2): an alarm outside that scope is never
-	// matched, so neither a delivery nor the when's result (a failure is a row
-	// too) can tell the owner anything about it. Every owner is judged in one
-	// set-based pass.
-	var owners []string
-	for _, r := range rs {
-		if r.ownerID != "" && !slices.Contains(owners, r.ownerID) {
-			owners = append(owners, r.ownerID)
-		}
-	}
-	ownerReads := map[string]bool{}
-	if len(owners) > 0 {
-		if ownerReads, err = subscribersOf(ctx, tx, owner, owners); err != nil {
-			return err
-		}
-	}
-	for _, r := range rs {
-		if r.ownerID != "" && !ownerReads[r.ownerID] {
-			continue
-		}
-		f := fired{r: r, status: NotificationQueued}
-		when, err := rules.CompileWhen(r.when)
-		holds := false
-		if err == nil {
-			holds, err = when.Holds(in)
-		}
-		switch {
-		case err != nil:
-			f.status, f.reason = NotificationFailed, "the rule's when did not run: "+err.Error()
-		case !holds:
-			continue
-		default:
-			f.subject, f.text, err = renderNotification(eng, r.subject, r.text, facts)
-			if err != nil {
-				f.status, f.reason = NotificationFailed, "the notification did not render: "+RuleRefusal(err)
-			}
-		}
-		fires = append(fires, f)
-		for i, k := range r.targetKinds {
-			if isPersonKind(k) && !slices.Contains(personTargets, r.targetIDs[i]) {
-				personTargets = append(personTargets, r.targetIDs[i])
-			}
-		}
-	}
-	// A snoozed alarm (#1318, ADR-1318): one lookup once some rule fires,
-	// and every row a firing rule would send or deliver is written suppressed
-	// with the reason instead, on every channel. A rule that failed stays
-	// failed, so a broken rule is still visible during a snooze.
-	if len(fires) > 0 {
-		reason, err := alarmSnooze(ctx, tx, alarmID, true)
-		if err != nil {
-			return err
-		}
-		// A consequence of an upstream's outage (#3100, ADR-2895) is
-		// suppressed the same way, with a neutral reason (the root is named
-		// at read time, within the reader's scope): its raise, and the clear
-		// of a raise that was never announced.
-		if reason == "" {
-			if reason, err = consequenceSuppression(ctx, tx, alarmID, transition); err != nil {
-				return err
-			}
-		}
-		for i := range fires {
-			if reason != "" && fires[i].status == NotificationQueued {
-				fires[i].status, fires[i].reason = NotificationSuppressed, reason
-			}
-		}
-	}
-	firing := make([]*queuedRule, len(fires))
-	for i := range fires {
-		firing[i] = &fires[i].r
-	}
-	if err := loadOptOuts(ctx, tx, firing); err != nil {
-		return err
-	}
-	people := map[string][]recipient{}
-	if len(personTargets) > 0 {
-		if people, err = recipientsFor(ctx, tx, owner, personTargets); err != nil {
-			return err
-		}
-	}
-	var all []queuedRow
-	for _, f := range fires {
-		for _, row := range rowsFor(f.r, f.status, people) {
-			r := f.r
-			row.rule, row.subject, row.text, row.reason = &r, f.subject, f.text, f.reason
-			all = append(all, row)
-		}
-	}
-	if len(all) == 0 {
-		return nil
-	}
-	return insertNotifications(ctx, tx, alarmID, owner, transition, factsJSON, all)
+	return p.queueNotificationsMany(ctx, tx, owner.kind, transition, []notifyAsk{{owner: owner.id, alarm: alarmID}})
 }
 
 // loadOptOuts reads, in one statement, who opted out of each firing rule
@@ -472,44 +334,6 @@ func rowsFor(r queuedRule, status string, people map[string][]recipient) []queue
 	return out
 }
 
-// insertNotifications writes every row one transition queues, across all its
-// firing rules, in one statement whatever their number.
-func insertNotifications(ctx context.Context, tx pgx.Tx, alarmID string, owner alarmOwner, transition string, factsJSON []byte, rows []queuedRow) error {
-	n := len(rows)
-	cols := make([][]*string, 13)
-	for i := range cols {
-		cols[i] = make([]*string, n)
-	}
-	str := func(v string) *string { return &v }
-	for i, x := range rows {
-		vals := []*string{str(x.rule.id), str(x.rule.name), str(x.rule.typeID), str(x.rule.typeName), str(x.subject), str(x.text),
-			str(x.reason), str(x.targetID), str(x.targetName), str(x.status), str(x.channel), x.recipientID, x.recipientName}
-		for c, v := range vals {
-			cols[c][i] = v
-		}
-	}
-	var componentID, systemID *string
-	if owner.kind == "system" {
-		systemID = &owner.id
-	} else {
-		componentID = &owner.id
-	}
-	if _, err := tx.Exec(ctx, `insert into notification (alarm_id, component_id, system_id, transition, rule_id, rule_name,
-			notification_type_id, type_name, target_id, target_name, subject, text, facts, status, last_error,
-			channel, recipient_user_id, recipient_name, sent_at)
-		select $1::uuid, $2::uuid, $18::uuid, $3, x.rule_id::uuid, x.rule_name, x.type_id::uuid, x.type_name, nullif(x.target_id, '')::uuid, x.target_name,
-			x.subject, x.text, $4, x.status, nullif(x.reason, ''), x.channel, x.rid::uuid, x.rname, case when x.status = 'sent' then now() end
-		from unnest($5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[], $13::text[],
-			$14::text[], $15::text[], $16::text[], $17::text[])
-			with ordinality as x(rule_id, rule_name, type_id, type_name, subject, text, reason, target_id, target_name, status, channel, rid, rname, ord)
-		order by x.ord`,
-		alarmID, componentID, transition, factsJSON,
-		cols[0], cols[1], cols[2], cols[3], cols[4], cols[5], cols[6], cols[7], cols[8], cols[9], cols[10], cols[11], cols[12], systemID); err != nil {
-		return fmt.Errorf("storage: queue notifications: %w", err)
-	}
-	return nil
-}
-
 // rulesOn reads the enabled rules on a transition with their templates and
 // enabled targets; none (the usual case) costs one indexed statement.
 //
@@ -573,17 +397,11 @@ func platformOnly(when string) bool { return strings.TrimSpace(when) == "platfor
 // snake_case, the severity's rank, and whether the component is one of
 // Omniglass's own (#1987), read by the caller.
 func actionInput(ctx context.Context, q querier, platform bool, f sandbox.Data) (rules.ActionInput, error) {
-	in := rules.ActionInput{Platform: platform,
-		Component: f["Component"], ComponentLabel: f["ComponentLabel"], ComponentType: f["ComponentType"], Location: f["Location"],
-		Severity: f["Severity"], SeverityLabel: f["SeverityLabel"], Message: f["Message"], Transition: f["Transition"],
-		RaisedAt: f["RaisedAt"], ClearedAt: f["ClearedAt"], Rule: f["Rule"], Link: f["Link"],
-		System: f["System"], SystemLabel: f["SystemLabel"], Slots: f["Slots"],
+	var rank int
+	if err := q.QueryRow(ctx, `select coalesce((select rank from severity_level where name = $1), 0)`, f["Severity"]).Scan(&rank); err != nil {
+		return rules.ActionInput{}, fmt.Errorf("storage: severity rank: %w", err)
 	}
-	err := q.QueryRow(ctx, `select coalesce((select rank from severity_level where name = $1), 0)`, in.Severity).Scan(&in.SeverityRank)
-	if err != nil {
-		return in, fmt.Errorf("storage: severity rank: %w", err)
-	}
-	return in, nil
+	return actionInputRanked(platform, f, rank), nil
 }
 
 // --- the drain: one row per transaction, its send inside it -----------------

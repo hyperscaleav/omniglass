@@ -231,9 +231,14 @@ func (p *PG) EvaluatorWith(name string, o EvaluatorOptions) (Evaluator, error) {
 	return nil, fmt.Errorf("storage: no evaluator %q (have %v)", name, EvaluatorNames())
 }
 
-// baselineCalcBatch is the most marks one calc tick serves: the server's
-// pass (Pipeline.CalcTick) and the baseline's alike.
+// baselineCalcBatch is the most marks one of the baseline's calc ticks
+// serves, as the server's pass did before it drained by a time budget (#3419).
 const baselineCalcBatch = 500
+
+// calcWindowMarks is the most due windows of each tier one pass marks, each
+// mark its own statement (markCalcWindowsDue); a window left is marked by a
+// later pass.
+const calcWindowMarks = 500
 
 // baselineEvaluator is the reference, today's evaluators unchanged: a
 // component event rule evaluates each sample in the batch's transaction (per

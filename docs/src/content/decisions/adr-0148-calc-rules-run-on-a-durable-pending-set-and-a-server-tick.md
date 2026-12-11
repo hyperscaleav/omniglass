@@ -1,8 +1,8 @@
 ---
 title: "Calc rules run on a durable pending set and a server tick, not a JetStream consumer"
 date: 2026-10-21
-status: "Accepted, amended (#1018, #3311)"
-summary: "Component calc rules run on a durable `calc_pending` set marked in the sample-write transaction and drained by a 1s server tick (`SKIP LOCKED`, one transaction per mark at first, set-based batches since #3359), writing calculated samples through the same path so event rules evaluate them; marks are held by their writer until commit, the ingest retries a deadlock, a failing mark is deferred, a rule write recomputes its owners; a write never marks its own rule; a missing input writes nothing and is recorded in `calc_rule_state`; an unchanged result writes no row. Diverges from the JetStream calc consumer (#430). **Amended (#1018):** every input binds as the list of its per-instance values, an expression's included, and the marking probe reads `calc_rule_input` by key id. **Amended (#3311):** replicas no longer share the queue: each drains only the marks of the evaluation keys it holds. **Amended (#3359):** marks are served in set-based batches and written only on a changed value"
+status: "Accepted, amended (#1018, #3311, #3419)"
+summary: "Component calc rules run on a durable `calc_pending` set marked in the sample-write transaction and drained by a 1s server tick (`SKIP LOCKED`, one transaction per mark at first, set-based batches since #3359), writing calculated samples through the same path so event rules evaluate them; marks are held by their writer until commit, the ingest retries a deadlock, a failing mark is deferred, a rule write recomputes its owners; a write never marks its own rule; a missing input writes nothing and is recorded in `calc_rule_state`; an unchanged result writes no row. Diverges from the JetStream calc consumer (#430). **Amended (#1018):** every input binds as the list of its per-instance values, an expression's included, and the marking probe reads `calc_rule_input` by key id. **Amended (#3311):** replicas no longer share the queue: each drains only the marks of the evaluation keys it holds. **Amended (#3359):** marks are served in set-based batches and written only on a changed value. **Amended (#3419):** a pass serves until no mark is due or its 500 ms calc budget is spent, not up to 500 marks"
 ---
 
 - **Date:** 2026-10-21 | **Status:** Accepted | **Pages:** [calculations](/concepts/rules/calculations/), [datapoints](/concepts/telemetry/properties/), [messaging](/developer/architecture/messaging/), [state placement](/developer/architecture/state-placement/)
@@ -85,3 +85,10 @@ summary: "Component calc rules run on a durable `calc_pending` set marked in the
   the holder's pipeline evaluates them on the tick (#3309), so the lock order in point 1 no longer starts with
   the event rule rows. System event rules run in the same tick (#3356). See
   [ADR-3359](/developer/architecture/decisions/adr-3359/).
+- **Amended (#3419):** point 2's "up to 500 marks a pass" no longer holds. A pass serves batches until no
+  mark is due or its calc budget (500 ms, half the tick) is spent, so a server serves as many marks a
+  second as it can. On the bench a pass at the old cap spent about 180 ms of its second serving 500
+  marks while a backlog waited. The budget is read between claims, so a pass runs over it by at most one
+  claim (a claim not reached stays pending for the next pass), and the first round always computes
+  one claim of each tier. The system event pass still runs
+  after the drain on every tick. A pass still marks at most 500 due windows of each tier.

@@ -9,8 +9,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/hyperscaleav/omniglass/internal/sandbox"
 	"github.com/hyperscaleav/omniglass/internal/settings"
 )
@@ -118,117 +116,24 @@ func alarmFactData(f alarmFactRow) sandbox.Data {
 // caller) and builds its fact map for a transition: an empty transition reads
 // the alarm's own state. An alarm not on that component is ErrAlarmNotFound.
 func (p *PG) alarmFacts(ctx context.Context, q querier, componentID, alarmID, transition string) (sandbox.Data, string, error) {
-	if !isUUID(alarmID) || !isUUID(componentID) {
-		return nil, "", ErrAlarmNotFound
-	}
-	f, productID, err := readAlarmFactRow(ctx, q, componentID, alarmID)
-	if err != nil {
-		return nil, "", err
-	}
-	switch transition {
-	case "":
-		f.transition = TransitionRaised
-		if f.clearedAt != nil {
-			f.transition = TransitionCleared
-		}
-	case TransitionRaised, TransitionCleared:
-		f.transition = transition
-	default:
-		return nil, "", fmt.Errorf("%w: transition must be raised or cleared", ErrNotificationTypeInvalid)
-	}
-	if productID != nil {
-		in, err := componentLabelChain(ctx, q, *productID)
-		if err != nil && !errors.Is(err, ErrProductNotFound) {
-			return nil, "", err
-		}
-		f.typeName = in.typeName
-	}
-	places, err := componentPlacements(ctx, q, []string{componentID})
-	if err != nil {
-		return nil, "", err
-	}
-	f.location = places[componentID].locationLabel
-	s, err := p.platformSettings(ctx, q)
-	if err != nil {
-		return nil, "", err
-	}
-	f.consoleURL = s.Notification.ConsoleURL
-	return alarmFactData(f), f.transition, nil
+	return p.ownerAlarmFacts(ctx, q, alarmOwner{kind: "component", id: componentID}, alarmID, transition)
 }
 
 // ownerAlarmFacts is alarmFacts for an alarm on either arc (#3204): a
 // component's, or a system's, whose facts name the system, its location and
-// the slots it is about.
+// the slots it is about. It is factsMany for one alarm.
 func (p *PG) ownerAlarmFacts(ctx context.Context, q querier, owner alarmOwner, alarmID, transition string) (sandbox.Data, string, error) {
-	if owner.kind != "system" {
-		return p.alarmFacts(ctx, q, owner.id, alarmID, transition)
-	}
-	if !isUUID(alarmID) || !isUUID(owner.id) {
-		return nil, "", ErrAlarmNotFound
-	}
-	var f alarmFactRow
-	err := q.QueryRow(ctx, `
-		select a.id::text, s.id::text, s.name, coalesce(s.label, ''),
-			a.severity, coalesce(sl.label, ''), a.message, a.raised_at, a.cleared_at, coalesce(`+alarmRuleNameSQL+`, ''),
-			coalesce((select string_agg(x.slot_name, ', ' order by x.slot_name) from alarm_slot x where x.alarm_id = a.id), '')
-		from alarm a
-		join system s on s.id = a.system_id
-		left join severity_level sl on sl.name = a.severity
-		left join system_event_rule r on r.id = a.system_event_rule_id
-		where a.id = $1::uuid and a.system_id = $2::uuid`, alarmID, owner.id).
-		Scan(&f.alarmID, &f.systemID, &f.system, &f.systemLabel,
-			&f.severity, &f.severityLabel, &f.message, &f.raisedAt, &f.clearedAt, &f.rule, &f.slots)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, "", ErrAlarmNotFound
-	}
-	if err != nil {
-		return nil, "", fmt.Errorf("storage: read system alarm %s facts: %w", alarmID, err)
-	}
-	f.transition = transition
-	if transition == "" {
-		f.transition = TransitionRaised
-		if f.clearedAt != nil {
-			f.transition = TransitionCleared
-		}
-	}
-	places, err := systemPlacements(ctx, q, []string{owner.id})
+	out, err := p.factsMany(ctx, q, owner.kind, []notifyAsk{{owner: owner.id, alarm: alarmID}}, transition)
 	if err != nil {
 		return nil, "", err
 	}
-	f.location = places[owner.id].locationLabel
-	st, err := p.platformSettings(ctx, q)
-	if err != nil {
-		return nil, "", err
-	}
-	f.consoleURL = st.Notification.ConsoleURL
-	return alarmFactData(f), f.transition, nil
+	f := out[alarmID]
+	return f.data, f.transition, nil
 }
 
 // alarmRuleNameSQL is the name of the rule that raised the alarm, its rule
 // joined as r: a system's alarm's standard rule.
 const alarmRuleNameSQL = `r.name`
-
-func readAlarmFactRow(ctx context.Context, q querier, componentID, alarmID string) (alarmFactRow, *string, error) {
-	var f alarmFactRow
-	var productID *string
-	err := q.QueryRow(ctx, `
-		select a.id::text, c.id::text, c.name, coalesce(c.label, ''), c.product_id::text,
-			a.severity, coalesce(sl.label, ''), a.message, a.raised_at, a.cleared_at, coalesce(r.name, '')
-		from alarm a
-		join component c on c.id = a.component_id
-		left join severity_level sl on sl.name = a.severity
-		left join component_event_rule r on r.id = a.raised_by_rule_id
-		where a.id = $1::uuid and a.component_id = $2::uuid`, alarmID, componentID).
-		Scan(&f.alarmID, &f.componentID, &f.component, &f.componentLabel, &productID,
-			&f.severity, &f.severityLabel, &f.message, &f.raisedAt, &f.clearedAt, &f.rule)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return f, nil, ErrAlarmNotFound
-	}
-	if err != nil {
-		return f, nil, fmt.Errorf("storage: read alarm %s facts: %w", alarmID, err)
-	}
-	return f, productID, nil
-}
 
 // platformSettings resolves the platform settings in force, in the caller's
 // querier (see labelEngine for why the querier is the caller's).

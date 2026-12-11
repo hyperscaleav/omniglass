@@ -147,31 +147,11 @@ func (p *PG) clearSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 // level's health effect, its message, and its root while it is a consequence
 // (named, not promoted) with the root's start.
 func systemAlarmInputs(ctx context.Context, q txQuerier, systemID string) ([]health.SystemAlarm, error) {
-	rows, err := q.Query(ctx, `
-		select l.health_effect, a.message, coalesce(case when a.promoted_at is null then a.root_alarm_id::text end, ''), r.raised_at
-		from alarm a join severity_level l on l.name = a.severity
-		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null
-		where a.system_id = $1::uuid and a.cleared_at is null
-		order by a.raised_at, a.id`, systemID)
+	out, err := systemAlarmInputsMany(ctx, q, []string{systemID})
 	if err != nil {
-		return nil, fmt.Errorf("storage: system alarms of %s: %w", systemID, err)
+		return nil, err
 	}
-	defer rows.Close()
-	var out []health.SystemAlarm
-	for rows.Next() {
-		var a health.SystemAlarm
-		var since *time.Time
-		if err := rows.Scan(&a.Effect, &a.Message, &a.Root, &since); err != nil {
-			return nil, fmt.Errorf("storage: scan system alarm of %s: %w", systemID, err)
-		}
-		if since != nil {
-			a.RootSince = *since
-		} else {
-			a.Root = ""
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return out[systemID], nil
 }
 
 // attachAlarmSlots fills each system alarm's Slots in one read, naming a

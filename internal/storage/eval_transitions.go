@@ -33,13 +33,14 @@ import (
 // order (recomputeChain), once for the whole batch: the batch defers every
 // recompute its writes ask for (deferHealth) and runs one at its end (#3489).
 //
-// Where a transition could be correlated (a fire whose component has a
-// dependency edge, a system fire of a rule some other rule explains), the
+// A fire whose component has a dependency edge could be correlated, so the
 // batch writes it through the per-transition path, in order, so a root is
 // named before the notifications it suppresses, exactly as before. That
 // path's recompute is deferred too: run at once, each transition's chain took
 // the next owner's lock after the last one's locations, the reverse of any
-// other writer's order.
+// other writer's order. A system fire of a rule another rule explains is
+// written set-based, its root found for its round in one statement
+// (flushSystemEdges, #3447).
 // A series evaluated more than once in a batch (a landing that carried several
 // samples) writes its transitions in rounds, one of each series a round.
 
@@ -115,76 +116,39 @@ func compRounds(edges []compEdge) [][]compEdge {
 	return out
 }
 
-// notifiable is which of owners (a component's or a system's, by kind) an
-// action rule on transition could write a notification for: the rules read
-// once for the batch, and none when none is enabled for the transition, or
-// when every one is on the platform alone and the owner is not of it. An owner
-// outside it queues nothing, which the per-alarm path (queueNotifications)
-// would find out with its own reads; one inside it queues through that path
-// whole, with its facts, snooze, suppression and recipients.
-func notifiable(ctx context.Context, tx pgx.Tx, kind, transition string, owners []string) (map[string]bool, error) {
-	if len(owners) == 0 {
-		return nil, nil
-	}
-	rs, err := rulesOn(ctx, tx, transition)
-	if err != nil || len(rs) == 0 {
-		return nil, err
-	}
-	out := make(map[string]bool, len(owners))
-	for _, r := range rs {
-		if !platformOnly(r.when) {
-			for _, o := range owners {
-				out[o] = true
-			}
-			return out, nil
-		}
-	}
-	q := `select o::text from unnest($1::uuid[]) as t(o) where ` + platformComponentExists("t.o")
-	if kind == "system" {
-		q = `select s.id::text from system s join system_type st on st.id = s.system_type_id
-			where s.id = any($1::uuid[]) and st.namespace = 'builtin' and st.name = '` + platformTypeName + `'`
-	}
-	rows, err := tx.Query(ctx, q, owners)
-	if err != nil {
-		return nil, fmt.Errorf("storage: platform owners of %d alarms: %w", len(owners), err)
-	}
-	ids, err := scanNames(rows, "platform owners")
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range ids {
-		out[id] = true
-	}
-	return out, nil
-}
-
 // queueBatchNotifications queues the notifications of a batch's alarm
-// transitions, each alarm through the per-alarm path, for the owners an action
-// rule could reach.
+// transitions, raises then clears, each edge's in one batch
+// (queueNotificationsMany) under a savepoint: whatever goes wrong in it rolls
+// back to there, and the edge's transitions are queued again one at a time,
+// each under its own savepoint, so one alarm's failure never takes another's
+// notifications with it, nor the transition that caused them.
 func (p *PG) queueBatchNotifications(ctx context.Context, tx pgx.Tx, kind string, ns []alarmNotice) error {
+	ctx = context.WithValue(ctx, outboxWriteKey{}, true)
 	for _, transition := range []string{TransitionRaised, TransitionCleared} {
-		var owners []string
+		var asks []notifyAsk
 		for _, n := range ns {
 			if n.transition == transition {
-				owners = append(owners, n.owner)
+				asks = append(asks, notifyAsk{owner: n.owner, alarm: n.alarm})
 			}
 		}
-		slices.Sort(owners)
-		owners = slices.Compact(owners)
-		ok, err := notifiable(ctx, tx, kind, transition, owners)
-		if err != nil {
-			return err
+		if len(asks) == 0 {
+			continue
 		}
-		for _, n := range ns {
-			if n.transition != transition || !ok[n.owner] {
-				continue
+		if _, err := tx.Exec(ctx, `savepoint notify_batch`); err != nil {
+			return fmt.Errorf("storage: notification savepoint: %w", err)
+		}
+		err := p.queueNotificationsMany(ctx, tx, kind, transition, asks)
+		if err == nil {
+			if _, err := tx.Exec(ctx, `release savepoint notify_batch`); err != nil {
+				return fmt.Errorf("storage: release the notification savepoint: %w", err)
 			}
-			if kind == "system" {
-				err = p.queueSystemNotificationsTx(ctx, tx, n.owner, n.alarm, n.transition)
-			} else {
-				err = p.queueNotificationsTx(ctx, tx, n.owner, n.alarm, n.transition)
-			}
-			if err != nil {
+			continue
+		}
+		if _, rerr := tx.Exec(ctx, `rollback to savepoint notify_batch`); rerr != nil {
+			return fmt.Errorf("storage: roll back the notification savepoint: %w (after %v)", rerr, err)
+		}
+		for _, a := range asks {
+			if err := p.queueOwnerNotificationsTx(ctx, tx, alarmOwner{kind: kind, id: a.owner}, a.alarm, transition); err != nil {
 				return err
 			}
 		}
@@ -549,54 +513,135 @@ func writeRuleEvents(ctx context.Context, tx pgx.Tx, events []compEvent) error {
 
 // ---- the system tier ----
 
-// flushSystemEdges writes the batch's system transitions: one round, as a fill
-// is stepped once a batch.
+// flushSystemEdges writes the batch's system transitions set-based, a
+// statement a table a round (#3447). A fire of a rule another rule explains is
+// raised under its root (an open alarm of an explaining rule on a slot and
+// member both name), found for the whole round in one statement, so its
+// notifications are written suppressed; it sees what its system stepped
+// before it, as the per-transition path did, because it opens a round of its
+// own (sysRounds). A batch with no such fire is one round.
 func (p *PG) flushSystemEdges(ctx context.Context, tx pgx.Tx, edges []sysEdge) error {
 	if len(edges) == 0 {
 		return nil
 	}
+	// The names some rule explains, read once for the batch and only when it
+	// raises an alarm: the raises that look for a root.
+	var explained map[string]bool
+	for _, e := range edges {
+		if e.fire && e.r.Severity != "" {
+			var err error
+			if explained, err = explainedRuleNames(ctx, tx); err != nil {
+				return err
+			}
+			break
+		}
+	}
+	healthSys := refSet{}
+	var notices []alarmNotice
+	for _, round := range sysRounds(edges, explained) {
+		if err := p.writeSystemRound(ctx, tx, round, explained, healthSys, &notices); err != nil {
+			return err
+		}
+	}
+	// The health of the systems moved, once for the batch, then the
+	// notifications, which read the alarms as the batch left them.
+	if len(healthSys) > 0 {
+		if err := p.recomputeChain(ctx, tx, nil, healthSys.sorted(), nil); err != nil {
+			return err
+		}
+	}
+	return p.queueBatchNotifications(ctx, tx, "system", notices)
+}
+
+// sysRounds splits edges into the rounds they are written in. A raise that
+// looks for its root (its rule is in explained) must see every transition its
+// system stepped before it, so it opens a new round of its system's edges,
+// unless it is the system's first; every other edge goes in its system's
+// current round. Round k is each system's k-th, so a batch with no such raise
+// is one round.
+func sysRounds(edges []sysEdge, explained map[string]bool) [][]sysEdge {
+	var out [][]sysEdge
+	round := map[string]int{}
+	seen := map[string]bool{}
+	for _, e := range edges {
+		n := round[e.sys]
+		if seen[e.sys] && e.fire && e.r.Severity != "" && explained[e.r.Name] {
+			n++
+			round[e.sys] = n
+		}
+		seen[e.sys] = true
+		for len(out) <= n {
+			out = append(out, nil)
+		}
+		out[n] = append(out[n], e)
+	}
+	return out
+}
+
+// rootAsk is one alarm looking for its root: on a system, of a rule, naming
+// these slots and members.
+type rootAsk struct {
+	system, rule string
+	slots        []AlarmSlot
+}
+
+// explainingRoots is explainingRoot for many alarms in one statement: for each
+// ask, the open alarm of a rule that explains its rule, on a slot and member
+// both name, earliest raised (or that alarm's own root while it is an
+// unpromoted consequence of an open root), "" for none. Each ask is answered
+// from the rows as they stand, so a set of asks never names one another's
+// roots as an ask at a time would; a caller writing them is lifted after
+// (correlateSystemAlarmsMany), or asks for one alarm a system (a round).
+func explainingRoots(ctx context.Context, q querier, asks []rootAsk) ([]string, error) {
+	roots := make([]string, len(asks))
+	if len(asks) == 0 {
+		return roots, nil
+	}
+	fi, fs, fn := make([]int32, len(asks)), make([]string, len(asks)), make([]string, len(asks))
+	var si []int32
+	var sn, sc []string
+	for i, a := range asks {
+		fi[i], fs[i], fn[i] = int32(i), a.system, a.rule
+		for _, sl := range a.slots {
+			si, sn, sc = append(si, int32(i)), append(sn, sl.Slot), append(sc, sl.ComponentID)
+		}
+	}
+	rows, err := q.Query(ctx, `select f.i, coalesce((select (case when a.promoted_at is null and ra.cleared_at is null and ra.id is not null then ra.id else a.id end)::text
+			from alarm a
+			left join alarm ra on ra.id = a.root_alarm_id
+			join system_event_rule sr on sr.id = a.system_event_rule_id
+			join alarm_slot x on x.alarm_id = a.id
+			join unnest($4::int[], $5::text[], $6::text[]) as t(i, slot, comp) on t.i = f.i and t.slot = x.slot_name and nullif(t.comp, '')::uuid = x.component_id
+			where a.system_id = f.s and a.cleared_at is null and f.n = any(sr.explains)
+			order by a.raised_at, a.id limit 1), '')
+		from unnest($1::int[], $2::uuid[], $3::text[]) as f(i, s, n)`, fi, fs, fn, si, sn, sc)
+	if err != nil {
+		return nil, fmt.Errorf("storage: explaining roots of %d alarms: %w", len(asks), err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i int32
+		var root string
+		if err := rows.Scan(&i, &root); err != nil {
+			return nil, err
+		}
+		roots[i] = root
+	}
+	return roots, rows.Err()
+}
+
+// writeSystemRound writes one round of system transitions, a statement a
+// table: the firings, the alarms (each explained raise under its root) and
+// their slots, the ended firings and cleared alarms, and the events. It adds
+// the systems whose alarms moved to healthSys, and their transitions to
+// notices, for the batch to recompute and announce.
+func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, edges []sysEdge, explained map[string]bool, healthSys refSet, notices *[]alarmNotice) error {
 	var fires []sysEdge
-	var names []string
 	for _, e := range edges {
 		if e.fire && e.r.Severity != "" {
 			fires = append(fires, e)
-			names = append(names, e.r.Name)
 		}
 	}
-	if len(names) > 0 {
-		var explained bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from system_event_rule where explains && $1::text[])`, names).Scan(&explained); err != nil {
-			return fmt.Errorf("storage: rules explaining the batch's rules: %w", err)
-		}
-		if explained {
-			ictx := immediate(ctx)
-			for _, e := range edges {
-				var err error
-				if e.fire {
-					b := slotFill{members: map[string]ruleMember{}}
-					for s, n := range e.members {
-						b.members[s] = ruleMember{name: n}
-					}
-					err = p.fireSystemRule(ictx, tx, ownerRef{ID: e.sys}, e.r, e.identity, e.slots, b)
-				} else {
-					var b *slotFill
-					if e.members != nil {
-						b = &slotFill{members: map[string]ruleMember{}}
-						for s, n := range e.members {
-							b.members[s] = ruleMember{name: n}
-						}
-					}
-					err = p.endSystemFiring(ictx, tx, "", e.r, ownerRef{ID: e.sys}, e.identity, e.alarmID, e.firing, b, e.reason, e.why)
-				}
-				if err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-	}
-	var notices []alarmNotice
-	healthSys := refSet{}
 	var events []sysEvent
 
 	var all []sysEdge
@@ -619,6 +664,23 @@ func (p *PG) flushSystemEdges(ctx context.Context, tx pgx.Tx, edges []sysEdge) e
 			evalTransitioned(ctx)
 		}
 		alarms := map[string]string{} // system/dedup -> alarm id
+		// The raises a rule explains look for their roots, one statement for
+		// the round (a round names each system once).
+		var asks []rootAsk
+		var asked []int
+		for i, e := range fires {
+			if explained[e.r.Name] {
+				asks, asked = append(asks, rootAsk{e.sys, e.r.Name, e.slots}), append(asked, i)
+			}
+		}
+		found, err := explainingRoots(ctx, tx, asks)
+		if err != nil {
+			return err
+		}
+		roots := make([]string, len(fires))
+		for j, i := range asked {
+			roots[i] = found[j]
+		}
 		var sc, ssev, smsg, skey, srule []string
 		slotOf := map[string][]AlarmSlot{}
 		for _, e := range fires {
@@ -627,10 +689,11 @@ func (p *PG) flushSystemEdges(ctx context.Context, tx pgx.Tx, edges []sysEdge) e
 			slotOf[e.sys+"/"+key] = e.slots
 		}
 		if len(sc) > 0 {
-			rows, err := tx.Query(ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id)
-				select 'system', t.s, t.sev, t.msg, t.k, t.r from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[]) as t(s, sev, msg, k, r)
+			rows, err := tx.Query(ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id)
+				select 'system', t.s, t.sev, t.msg, t.k, t.r, nullif(t.root, '')::uuid
+				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[]) as t(s, sev, msg, k, r, root)
 				on conflict (system_id, dedup_key) where cleared_at is null and system_id is not null do nothing
-				returning id::text, system_id::text, dedup_key`, sc, ssev, smsg, skey, srule)
+				returning id::text, system_id::text, dedup_key`, sc, ssev, smsg, skey, srule, roots)
 			if err != nil {
 				return alarmSeverityErr(fmt.Errorf("storage: raise %d system alarms: %w", len(sc), err))
 			}
@@ -646,7 +709,7 @@ func (p *PG) flushSystemEdges(ctx context.Context, tx pgx.Tx, edges []sysEdge) e
 					sa, sn, sco = append(sa, id), append(sn, sl.Slot), append(sco, sl.ComponentID)
 				}
 				healthSys.add(ownerRef{ID: s})
-				notices = append(notices, alarmNotice{s, id, TransitionRaised})
+				*notices = append(*notices, alarmNotice{s, id, TransitionRaised})
 			}
 			rows.Close()
 			if err := rows.Err(); err != nil {
@@ -749,7 +812,7 @@ func (p *PG) flushSystemEdges(ctx context.Context, tx pgx.Tx, edges []sysEdge) e
 					return err
 				}
 				healthSys.add(ownerRef{ID: s})
-				notices = append(notices, alarmNotice{s, id, TransitionCleared})
+				*notices = append(*notices, alarmNotice{s, id, TransitionCleared})
 			}
 			rows.Close()
 			if err := rows.Err(); err != nil {
@@ -769,15 +832,7 @@ func (p *PG) flushSystemEdges(ctx context.Context, tx pgx.Tx, edges []sysEdge) e
 		}
 	}
 
-	if err := writeSystemRuleEvents(ctx, tx, events); err != nil {
-		return err
-	}
-	if len(healthSys) > 0 {
-		if err := p.recomputeChain(ctx, tx, nil, healthSys.sorted(), nil); err != nil {
-			return err
-		}
-	}
-	return p.queueBatchNotifications(ctx, tx, "system", notices)
+	return writeSystemRuleEvents(ctx, tx, events)
 }
 
 // sysEvent is a system rule's event to write.
