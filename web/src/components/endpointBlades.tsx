@@ -22,6 +22,7 @@ import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { driversQuery, type Driver } from "../lib/drivers";
 import { componentsQuery } from "../lib/components";
 import { outpostsQuery, SERVER_PIN, outpostPlacement } from "../lib/outposts";
+import { effectivePlacementQuery, inheritedLabel, type Placement } from "../lib/placement";
 import { bindSelectValue } from "../lib/selectvalue";
 import { entityLabel } from "../lib/entities";
 import { useMe, can } from "../lib/auth";
@@ -54,14 +55,22 @@ function useEndpointById(id: string): () => Endpoint | null {
 // Every consumer turns it into the request fields with outpostPlacement.
 export { SERVER_PIN };
 
-export function OutpostSelect(props: { value: string; onChange: (v: string) => void; disabled?: boolean; id?: string; allowNone?: boolean }) {
+// useInherited is what an endpoint of this component takes when it has no pin
+// of its own: the component's effective placement (#3514). With no component, or
+// before the read answers, it is unknown and the choice says so without a name.
+export function useInherited(component: () => string | undefined): () => Placement | undefined {
+  const read = useRead(effectivePlacementQuery, () => !!component() && ([component()!] as const));
+  return () => (component() ? read.data?.placement : { source: "default" });
+}
+
+export function OutpostSelect(props: { value: string; onChange: (v: string) => void; disabled?: boolean; id?: string; allowNone?: boolean; inherits?: Placement }) {
   const outposts = useRead(outpostsQuery);
   // The enrolled-outpost list answers on its own schedule, and the edit face is
   // routinely on screen first, so the control takes its value through the shared
   // binder rather than a value= prop (lib/selectvalue.ts, #772).
   return (
     <select id={props.id} ref={bindSelectValue(() => props.value, () => outposts.data)} class="select select-bordered w-full" disabled={props.disabled} onChange={(e) => props.onChange(e.currentTarget.value)}>
-      <Show when={props.allowNone ?? true}><option value="">The server (default)</option></Show>
+      <Show when={props.allowNone ?? true}><option value="">{inheritedLabel(props.inherits)}</option></Show>
       <option value={SERVER_PIN}>{props.allowNone ?? true ? "The server (pinned)" : "The server"}</option>
       <For each={outposts.data}>{(n) => <option value={n.name}>{n.name}</option>}</For>
     </select>
@@ -108,6 +117,8 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   const drivers = useRead(driversQuery);
   const declaredInputs = createMemo(() => drivers.data?.find((d) => d.name === i()?.driver)?.spec?.inputs ?? []);
   const [err, setErr] = createSignal<string | null>(null);
+  // What it takes with no pin: its component's bindings (#3514).
+  const inherited = useInherited(() => i()?.component_id);
 
   // The endpoint's held session and its ladder (#1059), off the component's
   // reachability read: the same cache entry the component's view polls, so
@@ -244,7 +255,7 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
                 <label class="eyebrow mb-1.5 block" for="edit-iface-outpost">Collected by</label>
                 {/* An endpoint on an outpost has no "unplaced" choice: saving that would
                     send no placement and move nothing, so it offers the pin instead. */}
-                <OutpostSelect id="edit-iface-outpost" value={outpost()} onChange={setOutpost} allowNone={!iface().outpost} />
+                <OutpostSelect id="edit-iface-outpost" value={outpost()} onChange={setOutpost} allowNone={!iface().outpost} inherits={inherited()} />
               </div>
               {/* A driver-attached endpoint's target is DERIVED from its inputs
                   (its host and port), so it edits through them, in place
@@ -351,6 +362,7 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
   const [label, setLabel] = createSignal("");
   const [component, setComponent] = createSignal(props.component ?? "");
   const [outpost, setOutpost] = createSignal("");
+  const inherited = useInherited(component);
   const [target, setTarget] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
@@ -475,7 +487,7 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
       </Show>
       <div>
         <label class="eyebrow mb-1.5 block" for="new-iface-outpost">Collected by</label>
-        <OutpostSelect id="new-iface-outpost" value={outpost()} onChange={setOutpost} disabled={busy()} />
+        <OutpostSelect id="new-iface-outpost" value={outpost()} onChange={setOutpost} disabled={busy()} inherits={inherited()} />
       </div>
       <Show when={mode() === "probe"}>
         <div>

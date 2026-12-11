@@ -69,6 +69,8 @@ function api(over: Record<string, unknown> = {}) {
     "/components/{name}/reachability": reach,
     "/components/{name}/metrics": { metrics },
     "/components/{name}/properties": { properties: [] },
+    "/components/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
+    "/outposts": { outposts: [] },
     ...over,
   });
 }
@@ -102,6 +104,34 @@ async function mountRow() {
 const fields = (root: ParentNode) => [...root.querySelectorAll("[data-field]")].map((n) => (n as HTMLElement).dataset.field!);
 
 afterEach(cleanup);
+
+// #3514: an endpoint with no pin is collected by what its component and
+// locations bind, and the row says where that was set.
+describe("EndpointDetail collector", () => {
+  const collectedBy = () => within(document.querySelector('[data-field="identity"]') as HTMLElement).getByText("Collected by").parentElement!.textContent;
+  const inheriting = { ...ep, outpost: undefined, collected_by: "outpost", placement: { outpost: "outpost-a", source: "location", source_name: "Campus A" } };
+
+  it("names the inherited collector and where it was set", async () => {
+    const server = api({ "/endpoints": { endpoints: [inheriting] } });
+    render(() => <EndpointDetail id={eid} host="blade" />);
+    await server.settle();
+    expect(collectedBy()).toContain("outpost-a, set at the location Campus A");
+  });
+
+  it("says the server is the default when nothing is bound", async () => {
+    const server = api({ "/endpoints": { endpoints: [{ ...inheriting, collected_by: "server", placement: { source: "default" } }] } });
+    render(() => <EndpointDetail id={eid} host="blade" />);
+    await server.settle();
+    expect(collectedBy()).toContain("the server (the default)");
+  });
+
+  it("says a pin is the endpoint's own", async () => {
+    const server = api({ "/endpoints": { endpoints: [{ ...ep, placement: { outpost: "edge-hq", source: "pin" } }] } });
+    render(() => <EndpointDetail id={eid} host="blade" />);
+    await server.settle();
+    expect(collectedBy()).toContain("edge-hq, pinned on the endpoint");
+  });
+});
 
 describe("EndpointDetail", () => {
   it("renders every field id in the drawer and in the expanded row, the same ones", async () => {
