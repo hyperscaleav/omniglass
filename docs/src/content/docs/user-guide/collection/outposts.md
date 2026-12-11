@@ -95,7 +95,7 @@ endpoint itself beats them all ([how the order works](/concepts/collection/outpo
 In the console, open a location. **Collected by**, at the top of its **Overview**, is one line that
 says who collects what is under the location and where that was set, for example "outpost-a, set at
 Campus A", "outpost-a, set at this location", or "The server (the default)" when nothing is set. It
-names the place by its name, not its address. To change it, open the location's **Configure** tab and
+names the location or component by its name, not its address. To change it, open the location's **Configure** tab and
 choose **Edit**. With `location:update`:
 
 1. In **Collected by**, pick an outpost, or **The server**, in the list.
