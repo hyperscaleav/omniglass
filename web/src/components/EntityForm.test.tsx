@@ -70,6 +70,7 @@ const panels: Table = {
   "/systems/{name}:listTags": { tags: [] },
   "/locations/{name}:listTags": { tags: [] },
   "/components/{name}/alarms": { alarms: [] },
+  "/components/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
   "/components/{name}/effective-secrets": { secrets: [] },
   "/components/{name}/effective-tags": { tags: [] },
   "/components/{name}/effective-variables": { variables: [] },

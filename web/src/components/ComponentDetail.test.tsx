@@ -65,6 +65,7 @@ type World = {
   propertyTypes?: unknown[];
   endpoints?: unknown[];
   glance?: unknown;
+  placement?: unknown;
   over?: Table;
 };
 
@@ -119,6 +120,7 @@ function world(w: World = {}): Table {
     "/components/{name}/effective-tags": { tags: [] },
     "/components/{name}/effective-variables": { variables: [] },
     "/components/{name}/effective-secrets": { secrets: [] },
+    "/components/{name}/effective-placement": w.placement ?? { placement: { source: "default" }, candidates: [] },
     "/components/{name}/dependencies": { upstream: [], downstream: [] },
     "/components/{name}/identity-bindings": { bindings: [] },
     "/components/{name}/unbound-identities": { identities: [] },
@@ -783,5 +785,42 @@ describe("the component's glance", () => {
     cleanup();
     await mountPage(`/web/components/${CID}?tab=timeline`, glancing([]));
     expect((await screen.findByTestId("timeline-lane-metrics")).textContent).toContain("0");
+  });
+});
+
+// #3514: the component says which outpost collects its endpoints and where that
+// was set, and a user with component:update can set or remove its own.
+describe("the component's outpost", () => {
+  const inherited = {
+    placement: { outpost: "outpost-a", source: "location", source_id: uuidFor("cd-campus"), source_name: "Campus A" },
+    candidates: [{ id: uuidFor("cd-b1"), band: 1, depth: 1, owner_kind: "location", owner_id: uuidFor("cd-campus"), owner_name: "Campus A", outpost: "outpost-a", winner: true }],
+  };
+
+  it("shows the inherited source in plain words", async () => {
+    await mountPage(undefined, { placement: inherited });
+    const panel = await screen.findByTestId("placement-panel");
+    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("Collected by outpost-a, set at the location Campus A"));
+  });
+
+  it("says the server is the default when nothing is bound", async () => {
+    await mountPage();
+    const panel = await screen.findByTestId("placement-panel");
+    await waitFor(() => expect(within(panel).getByTestId("placement-phrase").textContent).toBe("Collected by the server (the default)"));
+  });
+
+  it("lets a user with component:update set one on the component", async () => {
+    const { server } = await mountPage(undefined, { placement: inherited, over: { "/outposts": { outposts: [{ name: "outpost-a", enrolled: true }, { name: "outpost-b", enrolled: true }] }, "PUT /components/{name}/outpost-binding": { id: uuidFor("cd-binding"), owner_kind: "component", owner_id: CID, outpost: "outpost-b" } } });
+    const panel = await screen.findByTestId("placement-panel");
+    await server.settle();
+    fireEvent.change(within(panel).getByLabelText("Outpost"), { target: { value: "outpost-b" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Set outpost" }));
+    await server.settle();
+    expect(server.callsTo("PUT", `/components/${CID}/outpost-binding`)[0].body).toEqual({ outpost: "outpost-b" });
+  });
+
+  it("offers no controls on a component the caller may not update", async () => {
+    await mountPage(undefined, { placement: inherited, actions: [] });
+    const panel = await screen.findByTestId("placement-panel");
+    expect(within(panel).queryByLabelText("Outpost")).toBeNull();
   });
 });

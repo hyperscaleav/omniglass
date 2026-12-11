@@ -118,6 +118,7 @@ async function mount(path = "/web/explore", me: Me = owner, fleet: FleetView | "
     "/locations": { locations: (source.locations ?? []).map((l) => ({ id: l.id, name: l.name, label: l.label, location_type: l.location_type, parent_id: l.parent, actions: ["update", "delete"], effective_tags: {} })) },
     "/components": { components: fleet === "unread" ? [] : comps },
     "/location-types": { location_types: types },
+    "/components/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
     "/outposts": { outposts: [] },
     "/outpost-bindings": { bindings: [] },
     "/standards": { standards: [{ id: uuidFor("std-a"), name: "auditorium", label: "Auditorium" }, { id: uuidFor("std-h"), name: "huddle-room", label: "Huddle Room" }] },

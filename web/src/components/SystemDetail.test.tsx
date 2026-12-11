@@ -124,6 +124,8 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     "/components/{name}/memberships": { memberships: [] },
     "/components/{name}/metrics": { metrics: [] },
     "/components/{name}/properties": { properties: [] },
+    "/components/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
+    "/outposts": { outposts: [] },
     "/components/{name}/reachability": { component: "mic-1", endpoints: [] },
     "/components/{name}/simulation": { component: "mic-1", surfaces: [] },
     "/dependency-proposals": { proposals: [] },
