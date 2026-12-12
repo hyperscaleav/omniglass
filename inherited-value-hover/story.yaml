@@ -1,0 +1,15 @@
+title: See where an inherited value was set
+description: Pages show an inherited value by itself. Hover it to see where it was set, and follow the link there.
+steps:
+  - goto: /components/hq-divisible-conference-1-main-display-1
+    caption: A display at headquarters. Each endpoint shows only the outpost that reads it.
+  - wait: { text: 'via edge-hq' }
+    caption: No extra words on the page.
+  - hover: '[data-testid=via-http]'
+    caption: Hover the outpost to see where it was set.
+  - wait: { selector: '[role=tooltip]:has-text("Set at Headquarters")' }
+    caption: It was set at Headquarters.
+  - click: '[role=tooltip] a'
+    caption: The name is a link. Follow it.
+  - wait: { selector: 'h1:has-text("Headquarters"), h2:has-text("Headquarters")' }
+    caption: Here is Headquarters, where the outpost is set for everything under it.
