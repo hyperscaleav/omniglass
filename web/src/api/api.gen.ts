@@ -1152,13 +1152,14 @@ export type BatchCreateComponentsInputBody = {
 };
 
 /**
- * Where the answer came from: pin (the endpoint's own pin), component or location (a binding on that owner), platform (the platform binding), or default (nothing is bound, so the server collects)
+ * Where the answer came from: pin (the endpoint's own pin), driver (the endpoint's driver says the server collects), component or location (a binding on that owner), platform (the platform binding), or default (nothing is bound, so the server collects)
  */
 export type PlacementBodySource = typeof PlacementBodySource[keyof typeof PlacementBodySource];
 
 
 export const PlacementBodySource = {
   pin: 'pin',
+  driver: 'driver',
   component: 'component',
   location: 'location',
   platform: 'platform',
@@ -1170,13 +1171,13 @@ export type PlacementBody = {
   outpost?: string;
   /** The collecting outpost's id; the stable form of outpost */
   outpost_id?: string;
-  /** Where the answer came from: pin (the endpoint's own pin), component or location (a binding on that owner), platform (the platform binding), or default (nothing is bound, so the server collects) */
+  /** Where the answer came from: pin (the endpoint's own pin), driver (the endpoint's driver says the server collects), component or location (a binding on that owner), platform (the platform binding), or default (nothing is bound, so the server collects) */
   source: PlacementBodySource;
-  /** The id of the component or location the binding sits on; absent for a pin, the platform and the default, and where the caller may not read that owner (the placement still applies) */
+  /** The id of the component or location the binding sits on, or of the driver for source driver; absent for a pin, the platform and the default, and where the caller may not read that owner (the placement still applies) */
   source_id?: string;
-  /** The label of that component or location, falling back to its name, for a console to show; absent where source_id is */
+  /** The label of that component, location or driver, falling back to its name, for a console to show; absent where source_id is */
   source_label?: string;
-  /** The name of the component or location the binding sits on; absent where source_id is */
+  /** The name of the component, location or driver the answer sits on; absent where source_id is */
   source_name?: string;
 };
 
@@ -19594,7 +19595,7 @@ export const getUpdateDriverUrl = (namespace: string,
 }
 
 /**
- * Patches a custom driver's label or version. Official drivers are read-only (422). Gated by driver:update.
+ * Patches a custom driver's label, version or spec. Official drivers are read-only (422). A spec edit that changes the driver's collector moves its endpoints, and takes secret:bind on the secrets they carry (403 without it). Gated by driver:update.
  * @summary Update a driver
  */
 export const updateDriver = async (namespace: string,

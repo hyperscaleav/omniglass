@@ -62,8 +62,9 @@ What is resolved decides how bindings combine:
 Which outpost collects an endpoint is a cascaded value. An operator binds an outpost once, at the
 platform, at a location or at a component, and every endpoint under it is collected there
 ([outposts](/concepts/collection/outposts/#where-an-endpoint-is-collected)). It uses the same bands
-and the same depth rule as the rest, with two differences. It has no system band. And an endpoint's own
-pin, set on the endpoint itself, sits above every band and wins.
+and the same depth rule as the rest, with three differences. It has no system band. An endpoint's own
+pin, set on the endpoint itself, sits above every band and wins. And a driver that declares the server
+sits just below the pin and above every band ([ADR-3555](/developer/architecture/decisions/adr-3555/)).
 
 The binding is its own table, `outpost_binding`, one per owner, and its value is a real key to an
 outpost. A binding with no outpost means the server collects there, and it still beats a binding
@@ -99,7 +100,9 @@ owner, band and depth), and the ordered bindings it shadowed. Each of
 returns that list, every entry marked `winner` or shadowed, and the console draws it as the
 ResolutionPanel on the component's detail. `GET /components/{name}/effective-placement` does the same
 for the outpost that collects the component's endpoints. A secret's entries are masked like every other secret
-read. To use it, see [variables](/admin-guide/values/variables/) and [secrets](/admin-guide/values/secrets/).
+read. Where the console shows a cascaded value on its own (the outpost that collects an endpoint, for
+example), it shows only the value. Hover it, or focus it with the keyboard, to see where it was set,
+and follow the link to the owner it names (press Enter on the focused value to go there from the keyboard). The panel above is the place to see the whole chain. To use it, see [variables](/admin-guide/values/variables/) and [secrets](/admin-guide/values/secrets/).
 
 ## A worked example
 

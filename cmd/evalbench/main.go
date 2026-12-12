@@ -62,6 +62,7 @@ func run() error {
 		burstShare = flag.Float64("burst-share", 0, "load profile: share of the faultable units (0 to 1) faulted in one second, halfway through the stream; replaces -burst's count")
 		paces      = flag.String("saturate-paces", "", "saturation mode: comma-separated paces, ascending (1,1.5,2,3,4,6,8): at each fleet size of -capacity-steps (or -systems), the stream runs at each pace (its seconds a wall second) on a fresh copy of the fleet, ingest on the server's landing slots, until the pipeline's and ingest's backlogs have both grown; reports each queue's measured maximum (needs -clock wall)")
 		satSecs    = flag.Duration("saturate-seconds", 120*time.Second, "saturation mode: how long each pace runs")
+		landing    = flag.Int("landing-slots", 0, "capacity mode: batches each replica lands at once (0: the server's count)")
 		abortLate  = flag.Duration("capacity-abort-late", 0, "capacity mode: cut a step's stream short when ingest starts this far behind its schedule (default 30s)")
 		primary    = flag.String("primary-dsn", "", "the primary to run on (default a throwaway container); its database is the maintenance one")
 		standby    = flag.String("standby-dsn", "", "the primary's standby, to read its round trip")
@@ -92,6 +93,7 @@ func run() error {
 		}
 	}
 	cfg.AbortLate = *abortLate
+	cfg.LandingSlots = *landing
 	if *paces != "" {
 		for _, f := range strings.Split(*paces, ",") {
 			p, err := strconv.ParseFloat(strings.TrimSpace(f), 64)

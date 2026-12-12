@@ -554,7 +554,7 @@ func TestCapacityLandsOnTheServersSlots(t *testing.T) {
 	if got, want := capacityLandingSlots(Config{}), capacity.DefaultDeployment().IngestSlots; got != want || want < 2 {
 		t.Errorf("capacity lands on %d slots, want the server's %d", got, want)
 	}
-	if got := capacityLandingSlots(Config{ingestWorkers: 2}); got != 2 {
+	if got := capacityLandingSlots(Config{LandingSlots: 2}); got != 2 {
 		t.Errorf("a run naming 2 slots lands on %d", got)
 	}
 }

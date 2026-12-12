@@ -569,6 +569,29 @@ reveal it with `omniglass secret reveal <component id>/webhook-token` (audited) 
 `/api/v1/webhooks/<token>` on the server's address and the signing key. `omniglass endpoint
 rotateToken <component>/webhook` mints another, and the old URL answers 404 at once.
 
+## Collector
+
+A spec may say who collects its endpoints: `collector`, either `outpost` (the default, which follows the
+[outpost settings](/concepts/collection/outposts/#where-an-endpoint-is-collected)) or `server`. Leave it out
+nearly always. Declare `server` only when one endpoint of a device's driver talks to something only the
+server can reach, so no site has to pin that endpoint by hand:
+
+```yaml
+collector: server
+```
+
+It applies to every endpoint attached through the driver, and to no other endpoint of the component, which
+keeps following the bindings. The order is the endpoint's own pin, then the driver's declaration, then the
+component, location and platform bindings, then the server, so a pin still wins. An endpoint read names the
+driver as its placement source (`source: driver`). Changing `collector` on an existing driver moves its
+endpoints, and the edit is refused unless the caller may bind the secrets those endpoints carry
+(`secret:bind`). A shipped driver's new declaration reaches endpoints at boot with no caller to ask: the endpoints move,
+and one audit row (a `move` of the driver, with no actor) names the driver, how many moved, and from which
+collector to which.
+
+This is not for a cloud API. A cloud API gets its own standalone driver on one cloud component, and how its
+data fans out to devices is a separate question ([#3556](https://github.com/hyperscaleav/omniglass/issues/3556)).
+
 ## Stars
 
 A spec may **star** the keys worth seeing at a glance (a display's power and input, a codec's call

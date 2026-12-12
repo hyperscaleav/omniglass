@@ -383,13 +383,13 @@ func fleetDBFor(systems int, fleet fleetOf) string {
 }
 
 // capacityLandingSlots is how many batches a capacity step lands at once on
-// each replica (#3560): the count the run names, else the server's
-// (capacity.DefaultDeployment().IngestSlots), so a step that falls behind on
-// ingest fell behind where the server would, not on a slot the server does
-// not have.
+// each replica (#3560): the count the run names (Config.LandingSlots, the
+// -landing-slots flag), else the server's (capacity.DefaultDeployment().
+// IngestSlots), so a step that falls behind on ingest fell behind where the
+// server would, not on a slot the server does not have.
 func capacityLandingSlots(cfg Config) int {
-	if cfg.ingestWorkers > 0 {
-		return cfg.ingestWorkers
+	if cfg.LandingSlots > 0 {
+		return cfg.LandingSlots
 	}
 	return capacity.DefaultDeployment().IngestSlots
 }

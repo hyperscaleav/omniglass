@@ -419,3 +419,20 @@ func TestAnOutOfRangeTimeLandsAtArrivalAndFaults(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectorIsOutpostOrServer(t *testing.T) {
+	for _, c := range []struct {
+		collector string
+		ok        bool
+	}{{"", true}, {driver.CollectorOutpost, true}, {driver.CollectorServer, true}, {"cloud", false}} {
+		s := validSpec()
+		s.Collector = c.collector
+		err := s.Validate(laneCatalog())
+		if (err == nil) != c.ok {
+			t.Fatalf("collector %q: err = %v, want ok = %v", c.collector, err, c.ok)
+		}
+		if err != nil && !strings.Contains(err.Error(), "collector") {
+			t.Fatalf("collector %q: the error does not name the field: %v", c.collector, err)
+		}
+	}
+}

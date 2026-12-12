@@ -76,7 +76,18 @@ type Spec struct {
 	// each a whole key, spelled as the spec's emits spell it, on the metric or
 	// property lane. Consoles read them through ResolveStars.
 	Stars []string `json:"stars,omitempty"`
+	// Collector says who collects every endpoint attached through this driver
+	// (#3555): outpost (the default, which follows the outpost settings) or
+	// server. Declare server only for the rare driver whose endpoint talks to
+	// something only the server can reach. An endpoint's own pin still wins.
+	Collector string `json:"collector,omitempty"`
 }
+
+// The collectors a driver may declare.
+const (
+	CollectorOutpost = "outpost"
+	CollectorServer  = "server"
+)
 
 // The unmatched-line policies.
 const (
@@ -808,6 +819,12 @@ func (s *Spec) Validate(cat Catalog) error {
 	case "", UnmatchedDiscard, UnmatchedCollectionFailed, UnmatchedLog:
 	default:
 		return fmt.Errorf("driver: unmatched policy %q; want discard, collection-failed or log", s.Unmatched)
+	}
+
+	switch s.Collector {
+	case "", CollectorOutpost, CollectorServer:
+	default:
+		return fmt.Errorf("driver: collector %q; want outpost or server", s.Collector)
 	}
 
 	inputs := map[string]bool{}

@@ -104,6 +104,9 @@ type Config struct {
 	// and ingest's backlogs have both grown.
 	SaturatePaces   []float64
 	SaturateSeconds int
+	// LandingSlots is how many batches a capacity step lands at once on each
+	// replica (#3560); 0 lands on the server's count.
+	LandingSlots int
 	// pace is the stream's seconds a wall second (0 or 1: the real cadence),
 	// ingestWorkers the landing slots each replica lands on at once (0 or 1:
 	// one; the capacity mode and the saturation mode land on the server's
