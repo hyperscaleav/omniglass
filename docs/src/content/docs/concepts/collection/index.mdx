@@ -534,8 +534,10 @@ same value on another conduit is another binding. The conduit is never its own i
 and a location or an outpost is no owner.
 
 The identity binding is the one link between a cloud component and each device or room it feeds
-([ADR-3556](/developer/architecture/decisions/adr-3556/)). There is no second link to keep in step: to
-see which cloud feeds a device, read its bindings.
+([ADR-3556](/developer/architecture/decisions/adr-3556/)). There is no second link to keep in step. Today
+the bindings are read from the cloud's side: list the cloud component's identity bindings and find the
+device among the owners. A device's own page does not list the clouds that feed it yet
+([#1396](https://github.com/hyperscaleav/omniglass/issues/1396)).
 
 A binding has two ends, so it **costs a write on both**:
 `component:update` on the conduit and the owner's update (`component:update`, or `system:update`). One
