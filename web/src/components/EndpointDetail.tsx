@@ -11,8 +11,8 @@ import SessionNotice from "./SessionNotice";
 import PollTest from "./PollTest";
 import { AvailabilityStrip, GateBreakdown, PILL } from "./EndpointGate";
 import { endpointsQuery, endpointTarget } from "../lib/endpoints";
-import { collectorPhrase, sourceTip } from "../lib/placement";
-import PlacedName from "./PlacedName";
+import { collectorPhrase, placementSource } from "../lib/placement";
+import CascadeSource from "./CascadeSource";
 import { reachabilityQuery, endpointWord, lastSeenAt } from "../lib/reachability";
 import { driversQuery } from "../lib/drivers";
 import { effectiveMetricsQuery } from "../lib/component_metrics";
@@ -110,7 +110,7 @@ export default function EndpointDetail(props: {
                 value={
                   e().placement ? (
                     <span>
-                      <PlacedName class="font-data" tip={sourceTip(e().placement!)}>{collectorPhrase(e().placement!)}</PlacedName>
+                      <CascadeSource class="font-data" data-testid="endpoint-collector" source={placementSource(e().placement!)}>{collectorPhrase(e().placement!)}</CascadeSource>
                       <Show when={held() && lastSeenAt(held()!)}>
                         {(ts) => <span class="text-[11px] text-faint"> · last checked {rel(ts(), now())}</span>}
                       </Show>

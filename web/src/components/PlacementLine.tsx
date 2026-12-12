@@ -2,9 +2,9 @@ import { Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useRead } from "../lib/read";
 import Eyebrow from "./Eyebrow";
-import PlacedName from "./PlacedName";
+import CascadeSource from "./CascadeSource";
 import {
-  collectorPhrase, effectivePlacementQuery, locationEffectivePlacementQuery, placementTip, type BindingOwner, type Placement,
+  collectorPhrase, effectivePlacementQuery, locationEffectivePlacementQuery, placementSource, type BindingOwner, type Placement,
 } from "../lib/placement";
 
 // useOwnerPlacement (#3514): who collects what is under a location or a
@@ -22,13 +22,13 @@ export function useOwnerPlacement(kind: () => BindingOwner, id: () => string) {
     const p = placement();
     return p ? collectorPhrase(p).replace(/^the server/, "The server") : undefined;
   };
-  const tip = () => {
+  const source = () => {
     const p = placement();
     if (!p) return undefined;
     const here = !!own() && p.source === kind() && (!p.source_id || p.source_id === id());
-    return placementTip(p, here ? kind() : undefined);
+    return placementSource(p, here ? kind() : undefined);
   };
-  return { placement, own, name, tip };
+  return { placement, own, name, source };
 }
 
 // PlacementLine: the one read-only line saying who collects, with where that
@@ -39,7 +39,7 @@ export default function PlacementLine(props: { kind: BindingOwner; id: string; h
   const noun = () => (props.kind === "location" ? "this location and beneath it" : "this component");
   const body = (
     <Show when={p.name()} fallback={<span class="text-sm text-faint">Reading…</span>}>
-      <PlacedName tip={p.tip()} class="text-sm" data-testid="placement-phrase">{p.name()}</PlacedName>
+      <CascadeSource source={p.source()} class="text-sm" data-testid="placement-phrase">{p.name()}</CascadeSource>
     </Show>
   );
   return (

@@ -2,6 +2,7 @@ import { query } from "@solidjs/router";
 import { api } from "../api/client";
 import type { EffectivePlacementOutputBody, OutpostBindingBody, PlacementBody, SetOutpostBindingBody } from "../api/api.gen";
 import { SERVER_PIN } from "./outposts";
+import type { CascadeKind, ResolvedSource } from "./cascade";
 
 // Placement (#3514): which outpost collects the endpoints under a location or a
 // component. A binding is set once on an owner and everything under it uses it,
@@ -67,29 +68,11 @@ export function collectorPhrase(p: Pick<Placement, "outpost">): string {
   return p.outpost ?? "the server";
 }
 
-// sourceTip says where the answer was set, for a tooltip on the outpost's name:
-// "Set at Tower", "Set on Codec 1", "Pinned on this endpoint". The owner is named
-// by its label (the server gives it, falling back to the owner's name).
-export function sourceTip(p: Placement): string {
-  const name = p.source_label ? p.source_label : p.source_name;
-  switch (p.source) {
-    case "pin":
-      return "Pinned on this endpoint";
-    case "component":
-      return name ? `Set on ${name}` : "Set on a component you cannot open";
-    case "location":
-      return name ? `Set at ${name}` : "Set at a location you cannot open";
-    case "platform":
-      return "Set for the whole platform";
-    default:
-      return "The default";
-  }
-}
-
-// placementTip is sourceTip for the owner being read: "Set at this location"
-// when the binding is on it.
-export function placementTip(p: Placement, here?: BindingOwner): string {
-  return here ? `Set ${here === "location" ? "at this location" : "on this component"}` : sourceTip(p);
+// placementSource is where the answer was set, as a resolved source for the
+// cascade tooltip. `here` is the owner being read: the binding is on it.
+export function placementSource(p: Placement, here?: BindingOwner): ResolvedSource {
+  const kind: CascadeKind = p.source === "pin" || p.source === "component" || p.source === "location" || p.source === "platform" ? p.source : "default";
+  return { kind, id: p.source_id, name: p.source_name, label: p.source_label, here: here !== undefined && here === kind };
 }
 
 // inheritedLabel is the no-pin choice in an endpoint's outpost select: it names
