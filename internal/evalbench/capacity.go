@@ -267,23 +267,23 @@ func validSteps(steps []int) error {
 // fleetDBFor is the database holding the fleet of size systems.
 func fleetDBFor(systems int) string { return fmt.Sprintf("evalbench_fleet_%d", systems) }
 
+// capacityLandingSlots is how many batches a capacity step lands at once on
+// each replica (#3560): the count the run names (Config.LandingSlots, the
+// -landing-slots flag), else the server's (capacity.DefaultDeployment().
+// IngestSlots), so a step that falls behind on ingest fell behind where the
+// server would, not on a slot the server does not have.
+func capacityLandingSlots(cfg Config) int {
+	if cfg.LandingSlots > 0 {
+		return cfg.LandingSlots
+	}
+	return capacity.DefaultDeployment().IngestSlots
+}
+
 // runCapacity steps through cfg.CapacitySteps. Each size's fleet is the
 // previous size's fleet copied and grown by the difference (prepare), never
 // reseeded from zero, and a size already seeded by an earlier run is reused.
 // Every candidate that held the size before runs the next; a candidate that
 // did not hold a size stops there (unless Config.pastLag).
-// capacityLandingSlots is how many batches a capacity step lands at once on
-// each replica (#3560): the count the run names, else the server's
-// (capacity.DefaultDeployment().IngestSlots), so a step that falls behind on
-// ingest fell behind where the server would, not on a slot the server does
-// not have.
-func capacityLandingSlots(cfg Config) int {
-	if cfg.ingestWorkers > 0 {
-		return cfg.ingestWorkers
-	}
-	return capacity.DefaultDeployment().IngestSlots
-}
-
 func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admin *pgx.Conn, names []string) (Report, error) {
 	steps := cfg.CapacitySteps
 	if err := validSteps(steps); err != nil {
