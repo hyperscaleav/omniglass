@@ -14,6 +14,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
@@ -471,8 +472,10 @@ func TestTrainingScenePresenterMicBatteryRunsLow(t *testing.T) {
 // on a lab with no outpost. It may only wait on a rule that lab can raise: a
 // rule on a probe key binds only where an endpoint probes that key (#3334), and
 // a lab with no outpost plants no endpoints, so a rule the capture names that
-// binds nowhere would never open and the wait would run out. Each rule the
-// capture's wait names must hold a binding on the no-outpost training seed.
+// binds nowhere would never open and the wait would run out. This runs the real
+// alarm evaluation on the no-outpost training seed, with the silent outpost the
+// lab holds (its check-in age past 90 s), and asserts an alarm is open for each
+// rule the capture's wait names.
 func TestCaptureWaitsOnlyForAlarmsANoOutpostLabCanRaise(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -482,23 +485,54 @@ func TestCaptureWaitsOnlyForAlarmsANoOutpostLabCanRaise(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`(?m)^faults='([^']*)'`).FindSubmatch(script)
-	if m == nil {
-		t.Fatal("capture.sh has no faults filter")
+	// The wait names its rules as .name == "rule", the quotes escaped inside
+	// the jq program that checks the silent outpost.
+	var rules []string
+	for _, m := range regexp.MustCompile(`\.name == \\?"([a-z-]+)\\?"`).FindAllSubmatch(script, -1) {
+		rules = append(rules, string(m[1]))
 	}
-	names := regexp.MustCompile(`\.name == "([a-z-]+)"`).FindAllSubmatch(m[1], -1)
-	if len(names) == 0 {
-		t.Fatal("the faults filter names no rule")
+	if len(rules) == 0 {
+		t.Fatal("capture.sh names no rule to wait for")
 	}
-	ctx, gw, _ := seedTrainingScene(t, false)
-	for _, n := range names {
-		rule := string(n[1])
-		bs, err := gw.ListEventRuleBindings(ctx, rule, scope.Set{All: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(bs) == 0 {
-			t.Errorf("the capture waits for %s to open an alarm, but the no-outpost lab binds it nowhere", rule)
+
+	ctx, gw, conn := openSeededGateway(t)
+	if _, err := devseed.SeedPlan(ctx, gw, "", corporatePlan(t, 20), devseed.PlanOptions{Scene: "training"}); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	// The silent outpost: claimed, with nothing behind it, so its check-in age
+	// passes 90 s (the lab's seedSilentOutpost; the server's timer writes the age).
+	planOutposts(t, ctx, gw, "edge-hq")
+	if _, err := conn.Exec(ctx, `update outpost set enrolled_at = now() where name = 'edge-hq'`); err != nil {
+		t.Fatal(err)
+	}
+	checkins, err := gw.OutpostCheckins(ctx)
+	if err != nil || len(checkins) != 1 {
+		t.Fatalf("outpost checkins = %+v, %v, want the one claimed outpost", checkins, err)
+	}
+	now := time.Now().UTC()
+	if err := gw.RecordPlatformMetrics(ctx, []storage.PlatformMetric{{ComponentID: checkins[0].ComponentID, Key: writerclass.CheckinAge, Value: 120, TS: now}}); err != nil {
+		t.Fatal(err)
+	}
+	// Judge as the server's sweep does once every sustain has passed.
+	if err := gw.SweepEventRules(ctx, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.ReconcileEventRules(ctx, &storage.RuleReconcileState{}); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := gw.ListEventRules(ctx, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := map[string]int{}
+	for _, r := range list {
+		open[r.Name] = r.OpenAlarms
+	}
+	for _, rule := range rules {
+		if open[rule] == 0 {
+			t.Errorf("the capture waits for %s to open an alarm, but the no-outpost lab holds none open", rule)
 		}
 	}
 }
