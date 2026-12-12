@@ -67,8 +67,10 @@ type Settings struct {
 	Systems int `json:"systems"`
 	// Clock is wall or sim (ClockWall, ClockSim).
 	Clock string `json:"clock"`
-	// SimSeconds is how long the stream ran, in seconds of the run's clock.
-	SimSeconds int `json:"stream_seconds"`
+	// SimSeconds is how long the measured stream ran, in seconds of the run's
+	// clock, after WarmupSeconds of warm-up that no figure covers.
+	SimSeconds    int `json:"stream_seconds"`
+	WarmupSeconds int `json:"warmup_seconds"`
 	// LongestSustainS is the longest sustain among the driven rules, which
 	// the stream's fault hold is derived from.
 	LongestSustainS float64      `json:"longest_sustain_s"`

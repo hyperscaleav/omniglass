@@ -59,6 +59,10 @@ type Config struct {
 	Standard string
 	// Clock is ClockWall or ClockSim.
 	Clock string
+	// WarmupSeconds is how long the stream runs before the measured window
+	// (-warmup): the same stream, unmeasured, so a figure covers the steady
+	// state and not the start (beginSteady). 0 measures from the start.
+	WarmupSeconds int
 	// SimSeconds is how long the measured stream runs, in seconds of the
 	// run's clock.
 	SimSeconds int
@@ -171,7 +175,7 @@ func (c Config) logf(format string, a ...any) {
 // Run seeds (or finds) the fleet, then runs each candidate on a fresh copy
 // of it, and returns the report.
 func Run(ctx context.Context, cfg Config) (Report, error) {
-	if cfg.Systems < 1 || cfg.SimSeconds < 1 || cfg.BatchRows < 1 || cfg.Stream.Cadence < 1 || cfg.Speed < 0 || cfg.CalcEvery < 1 || cfg.SweepEvery < 1 ||
+	if cfg.Systems < 1 || cfg.SimSeconds < 1 || cfg.WarmupSeconds < 0 || cfg.BatchRows < 1 || cfg.Stream.Cadence < 1 || cfg.Speed < 0 || cfg.CalcEvery < 1 || cfg.SweepEvery < 1 ||
 		cfg.DropWakes < 0 || cfg.DropWakes > 100 {
 		return Report{}, fmt.Errorf("evalbench: config %+v: need systems, seconds, batch rows, a cadence and tick cadences of at least 1, a speed of 0 or more, and wakes dropped between 0 and 100 percent", cfg)
 	}
@@ -179,14 +183,14 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if cfg.Replicas > 2 {
 		return Report{}, fmt.Errorf("evalbench: %d replicas: the report holds one or two (the two_replicas section)", cfg.Replicas)
 	}
-	cfg.Load, cfg.Stream = settle(cfg.Load, cfg.Stream, cfg.SimSeconds)
+	cfg.Load, cfg.Stream = settle(cfg.Load, cfg.Stream, cfg.WarmupSeconds, cfg.SimSeconds)
 	if err := cfg.Load.Validate(); err != nil {
 		return Report{}, err
 	}
 	if cfg.Stream.bursts() && cfg.Stream.BurstAt == 0 {
 		// The burst lands mid-stream, a recovery's hold before the end at
 		// the latest, so the queue is seen to empty.
-		cfg.Stream.BurstAt = cfg.SimSeconds / 2
+		cfg.Stream.BurstAt = cfg.WarmupSeconds + cfg.SimSeconds/2
 	}
 	if cfg.CapacityDial != "" {
 		if len(cfg.CapacitySteps) > 0 || len(cfg.SaturatePaces) > 0 {
@@ -255,7 +259,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		Host:          Host{Host: statebench.ReadHost()},
 		Measurement:   cfg.Clock == ClockWall,
 		DigestVersion: DigestVersion,
-		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
+		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, WarmupSeconds: cfg.WarmupSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
 			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Actions: cfg.Actions, Connection: conn, Candidates: names,
 			DrainLimitS: cfg.DrainLimit, Load: cfg.Load, Scenario: cfg.Scenario, Standard: cfg.Standard, Estimate: estimate},
 		Accounting:  measureOverhead(100000),

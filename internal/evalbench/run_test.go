@@ -898,3 +898,58 @@ func TestCapacityTakesAnEmptyFleetAndSmallSteps(t *testing.T) {
 		t.Errorf("the 10-system step = %+v", small)
 	}
 }
+
+// TestCapacityWarmupLeavesTheMeasuredWindowToTheSteadyState runs a step with
+// a warm-up: the stream runs for the warm-up and the window, and every figure
+// covers the window alone. The window's wall time is the window's, not the
+// stream's; the busy share stays between 0 and 1; the burst lands halfway
+// through the window.
+func TestCapacityWarmupLeavesTheMeasuredWindowToTheSteadyState(t *testing.T) {
+	// Serial: a container and a wall-clock run.
+	if testing.Short() {
+		t.Skip("starts a Postgres container and runs on the wall clock")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cfg := DefaultConfig()
+	cfg.Systems, cfg.SimSeconds, cfg.WarmupSeconds, cfg.DrainLimit = 10, 8, 6, 15
+	cfg.CapacitySteps = []int{10}
+	cfg.SweepEvery, cfg.sustainCap, cfg.pastLag = 1, time.Second, true
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Stream.BurstUnits = 3
+	cfg.Candidates = []string{storage.EvaluatorNames()[1]}
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := json.Marshal(rep); err != nil {
+		t.Fatalf("the report does not marshal: %v", err)
+	}
+	if rep.Settings.WarmupSeconds != 6 || rep.Settings.SimSeconds != 8 {
+		t.Errorf("settings warm-up %d, stream %d, want 6 and 8", rep.Settings.WarmupSeconds, rep.Settings.SimSeconds)
+	}
+	st := rep.Capacity[0].Steps[0]
+	if st.WarmupSeconds != 6 || st.SteadySeconds < 6.5 || st.SteadySeconds > 11 || st.WallSeconds != st.SteadySeconds {
+		t.Errorf("warm-up %d s, steady %.2f s, wall %.2f s: want 6, and about the 8 s window (its last second starts at 7 s), not the 14 s stream", st.WarmupSeconds, st.SteadySeconds, st.WallSeconds)
+	}
+	if st.TickBusyShare < 0 || st.TickBusyShare > 1 || st.SweepBusyShare < 0 || st.SweepBusyShare > 1 {
+		t.Errorf("busy shares %v / %v, want 0 to 1", st.TickBusyShare, st.SweepBusyShare)
+	}
+	// The rates are over the window.
+	if st.SamplesPerS <= 0 || st.EvalsPerS <= 0 {
+		t.Errorf("rates %v samples/s, %v evaluations/s, want both over the window", st.SamplesPerS, st.EvalsPerS)
+	}
+	var passes int64
+	for _, p := range st.PipelinePhases {
+		if p.Phase == "sweep" {
+			passes = p.Passes
+		}
+	}
+	if passes < 4 || passes > 10 {
+		t.Errorf("%d sweeps at a 1 s cadence, want about the 8 s window's, not the 14 s stream's", passes)
+	}
+	if st.BurstOutcomes == nil || st.BurstOutcomes.AtS != 6+8/2 {
+		t.Errorf("burst %+v, want it at second 10, halfway through the window after the warm-up", st.BurstOutcomes)
+	}
+}

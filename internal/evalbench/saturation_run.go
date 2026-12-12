@@ -96,7 +96,7 @@ func saturationLevel(ctx context.Context, cfg Config, db *database, admin *pgx.C
 		return SaturationLevel{}, err
 	}
 	c := cfg
-	c.Systems, c.SimSeconds, c.DrainLimit, c.AbortLate = size, cfg.SaturateSeconds, 0, 0
+	c.Systems, c.SimSeconds, c.WarmupSeconds, c.DrainLimit, c.AbortLate = size, cfg.SaturateSeconds, 0, 0, 0
 	c.pace, c.probe, c.ingestWorkers = pace, true, capacity.DefaultDeployment().IngestSlots
 	c.Stream.BurstUnits, c.Stream.BurstShare, c.Stream.BurstAt = 0, 0, 0
 	c.Stream.FaultHold = faultHold(fleet.LongestSustain, cfg.CalcEvery, cfg.SweepEvery, cfg.Stream.Cadence) * int(math.Ceil(pace))

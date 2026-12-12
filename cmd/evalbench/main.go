@@ -40,7 +40,8 @@ func run() error {
 		scen       = flag.String("scenario", evalbench.Scenario, "the shipped scenario the fleet is resolved from (corporate, or university, whose standards are the reference set)")
 		standard   = flag.String("standard", "", "make every system of the fleet one of this standard of the scenario, named alone or as parent/variant (the university's reference set: digital-sign/ds55, classroom/small, classroom/medium, classroom/large, training-room, auditorium/lecture-hall): with -capacity-steps, how many of it one server holds")
 		clock      = flag.String("clock", d.Clock, "wall (a measurement, at the real cadence) or sim (a simulated clock the database reads; for development, its report is not a measurement)")
-		duration   = flag.Duration("duration", time.Duration(d.SimSeconds)*time.Second, "how long the stream runs, on the run's clock")
+		warmup     = flag.Duration("warmup", 0, "run the stream this long before the measured window, unmeasured: every rate, share and count of a run covers the steady window after it (-duration), not the warm-up (0: measure from the start)")
+		duration   = flag.Duration("duration", time.Duration(d.SimSeconds)*time.Second, "how long the measured stream runs, on the run's clock (after -warmup)")
 		speed      = flag.Float64("speed", d.Speed, "on -clock sim, simulated seconds per wall second (0: as fast as the database allows)")
 		batch      = flag.Int("batch", d.BatchRows, "samples per ingest batch (a unit's samples are never split)")
 		seed       = flag.Uint64("seed", d.Stream.Seed, "the stream's seed; one seed is one input")
@@ -72,6 +73,7 @@ func run() error {
 	cfg := d
 	cfg.Scenario, cfg.Standard = *scen, *standard
 	cfg.Systems, cfg.Clock, cfg.SimSeconds, cfg.Speed, cfg.BatchRows = *systems, *clock, int(duration.Seconds()), *speed, *batch
+	cfg.WarmupSeconds = int(warmup.Seconds())
 	cfg.EvalBatch, cfg.Replicas, cfg.DropWakes = *evalBatch, *replicas, *dropWakes
 	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds()), BurstUnits: *burst}
 	cfg.Actions = *actions

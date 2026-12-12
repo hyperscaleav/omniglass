@@ -84,6 +84,13 @@ type loop struct {
 	// hostFrom and hostTo are the host as read at the window's start and end
 	// (HostIsolation).
 	hostFrom, hostTo hostSample
+	// steady is whether the measured window has begun (beginSteady), base
+	// the counts the warm-up left, and onSteady the readings the run
+	// restarts when it begins.
+	steadyMu sync.Mutex
+	steady   bool
+	base     *steadyBase
+	onSteady func(context.Context) error
 }
 
 // runCandidate runs one evaluator over the stream on the database at dsn
@@ -160,6 +167,22 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	}
 	l.res = newMeter(ctx, obs)
 	l.res.begin(ctx)
+	// With a warm-up, the readings above restart when the measured window
+	// begins (beginSteady).
+	l.onSteady = func(ctx context.Context) error {
+		var err error
+		if stat {
+			_, _ = obs.Exec(ctx, `select pg_stat_statements_reset()`)
+		}
+		if w0, err = walPosition(ctx, obs); err != nil {
+			return err
+		}
+		if sizes0, metricID0, err = readLaneSizes(ctx, obs); err != nil {
+			return err
+		}
+		l.res.begin(ctx)
+		return nil
+	}
 	var wall, drain time.Duration
 	if cfg.Clock == ClockWall {
 		wall, drain, err = l.runConcurrent(ctx, dsn, stream)
@@ -224,6 +247,25 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	stop := make(chan struct{})
 	start := time.Now().Truncate(time.Second).Add(time.Second)
 	l.start = start
+	warm := time.Duration(l.cfg.WarmupSeconds) * time.Second
+	l.winFrom = start.Add(warm)
+	if warm > 0 {
+		// The measured window begins when the warm-up ends.
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case <-time.After(time.Until(l.winFrom)):
+			case <-stop:
+				return
+			case <-ctx.Done():
+				return
+			}
+			if err := l.beginSteady(ctx); err != nil {
+				fail(err)
+			}
+		}()
+	}
 	// ticker runs pass on phase p's ticker, and kicked (when kicks is not
 	// nil) on each kick between ticks, on one goroutine.
 	ticker := func(p Phase, every int, pass func(context.Context, time.Time) error, kicks <-chan struct{}, kicked func(context.Context) error) {
@@ -360,7 +402,7 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 			}
 		}()
 		next := 0
-		for wsec := 0; wsec < l.cfg.SimSeconds; wsec++ {
+		for wsec := 0; wsec < l.streamSeconds(); wsec++ {
 			due := start.Add(time.Duration(wsec) * time.Second)
 			if d := time.Until(due); d > 0 {
 				select {
@@ -369,7 +411,7 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 					return
 				}
 			}
-			if wsec == 0 {
+			if wsec == 0 && l.cfg.WarmupSeconds == 0 {
 				l.hostFrom = readHost()
 			}
 			late := time.Since(due)
@@ -401,8 +443,15 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 		}
 	}()
 	ingestWG.Wait()
-	wall := time.Since(start)
-	l.winFrom, l.winTo = start, start.Add(wall)
+	// A stream cut short before its warm-up ended has no window: it begins
+	// and ends now, and its figures are empty.
+	if warm > 0 {
+		if err := l.beginSteady(ctx); err != nil {
+			fail(err)
+		}
+	}
+	wall := max(0, time.Since(l.winFrom))
+	l.winTo = l.winFrom.Add(wall)
 	l.hostTo = readHost()
 	// The ticks run on, with no new samples, until every awaited outcome
 	// has come and the outbox is empty by a fresh count, or the drain's
@@ -433,6 +482,10 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	}
 	return wall, time.Since(drainStart), ctx.Err()
 }
+
+// streamSeconds is how long the stream runs: the warm-up and the measured
+// window.
+func (l *loop) streamSeconds() int { return l.cfg.WarmupSeconds + l.cfg.SimSeconds }
 
 // kickedCandidate is the candidate whose landings kick its event pass (the
 // pipeline, as the server drives it).
@@ -513,7 +566,14 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 	wallStart := time.Now()
 	l.hostFrom = readHost()
 	sec := 0
+	l.winFrom = wallStart
 	step := func(paced bool, samples func() []Sample) error {
+		if samples != nil && l.cfg.WarmupSeconds > 0 && sec == l.cfg.WarmupSeconds {
+			l.winFrom = time.Now()
+			if err := l.beginSteady(ctx); err != nil {
+				return err
+			}
+		}
 		now, err := l.simClock(ctx, simStart, sec, wallStart, paced)
 		if err != nil {
 			return err
@@ -554,14 +614,14 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 		sec++
 		return nil
 	}
-	for sec < l.cfg.SimSeconds {
+	for sec < l.streamSeconds() {
 		s := sec
 		if err := step(true, func() []Sample { return stream.Step(s) }); err != nil {
 			return 0, 0, err
 		}
 	}
-	wall := time.Since(wallStart)
-	l.winFrom, l.winTo = wallStart, wallStart.Add(wall)
+	wall := time.Since(l.winFrom)
+	l.winTo = l.winFrom.Add(wall)
 	l.hostTo = readHost()
 	drainStart := time.Now()
 	for extra := 0; extra < l.cfg.DrainLimit && (l.out.len() > 0 || l.act.pending()); extra++ {
@@ -912,6 +972,7 @@ var phaseKinds = [nPhases][]storage.EvalKind{
 
 // finish rolls the run's figures up into the candidate.
 func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error {
+	l.settleBase()
 	c := &l.c
 	c.WallSeconds = round2(wall.Seconds())
 	c.Ingest, c.CalcTickLag, c.SweepLag = Summarize(l.ingest), Summarize(l.calcLag), Summarize(l.sweepLag)

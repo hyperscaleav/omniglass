@@ -19,7 +19,7 @@ func TestBaseProfileKeepsTheStream(t *testing.T) {
 		{StreamConfig{Seed: 7, Cadence: 3, ChangeEvery: 6, FaultHold: 6}, "57d5737a89e98359294492bda83cc5dfb89bf01fcbfb66faee3f890a18122ba7"},
 	} {
 		for _, p := range []LoadProfile{{}, {ChangeEvery: c.cfg.ChangeEvery, Cadence: c.cfg.Cadence, RulesPerKey: 1}} {
-			_, s := settle(p, c.cfg, 600)
+			_, s := settle(p, c.cfg, 0, 600)
 			if got := streamHash(s, 3000); got != c.want {
 				t.Errorf("profile %+v over %+v: stream %s, want the stream from before the dials %s", p, c.cfg, got, c.want)
 			}
@@ -28,11 +28,11 @@ func TestBaseProfileKeepsTheStream(t *testing.T) {
 	if BaseProfile().seeds() {
 		t.Error("the base profile seeds rows the fleet does not hold")
 	}
-	p, s := settle(LoadProfile{}, DefaultConfig().Stream, 600)
+	p, s := settle(LoadProfile{}, DefaultConfig().Stream, 0, 600)
 	if p != BaseProfile() || s != DefaultConfig().Stream {
 		t.Errorf("the default config settles to %+v, stream %+v; want the base profile and the stream as it was", p, s)
 	}
-	_, s = settle(LoadProfile{}, StreamConfig{Seed: 1, Cadence: 30, ChangeEvery: 600}, 600)
+	_, s = settle(LoadProfile{}, StreamConfig{Seed: 1, Cadence: 30, ChangeEvery: 600}, 0, 600)
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +46,7 @@ func TestBaseProfileKeepsTheStream(t *testing.T) {
 // lands halfway through the stream.
 func TestSettleSetsTheStreamFromTheProfile(t *testing.T) {
 	t.Parallel()
-	p, s := settle(LoadProfile{ChangeEvery: 60, Cadence: 10, Burst: 0.5}, StreamConfig{Seed: 1, Cadence: 30, ChangeEvery: 600}, 300)
+	p, s := settle(LoadProfile{ChangeEvery: 60, Cadence: 10, Burst: 0.5}, StreamConfig{Seed: 1, Cadence: 30, ChangeEvery: 600}, 0, 300)
 	if s.ChangeEvery != 60 || s.Cadence != 10 || s.BurstShare != 0.5 || s.BurstUnits != 0 || s.BurstAt != 150 || p.RulesPerKey != 1 {
 		t.Fatalf("settled %+v, stream %+v; want the profile's times, rules per key 1 and the burst at 150 s", p, s)
 	}

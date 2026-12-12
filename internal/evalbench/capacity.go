@@ -71,10 +71,15 @@ type CapacityStep struct {
 	// its end and a burst drained (markStep). A capacity run learns the
 	// curve: it goes on past a late step and stops only at one that did not
 	// keep up (stopsAt).
-	Late        bool    `json:"late"`
-	KeptUp      bool    `json:"kept_up"`
-	WallSeconds float64 `json:"wall_seconds"`
-	CalcTickLag Latency `json:"calc_tick_lag"`
+	Late   bool `json:"late"`
+	KeptUp bool `json:"kept_up"`
+	// WallSeconds is the measured window (the steady window, after the
+	// warm-up), the seconds every rate and share of the step is over;
+	// WarmupSeconds is the warm-up before it, which no figure covers.
+	WallSeconds   float64 `json:"wall_seconds"`
+	WarmupSeconds int     `json:"warmup_seconds"`
+	SteadySeconds float64 `json:"steady_seconds"`
+	CalcTickLag   Latency `json:"calc_tick_lag"`
 	// SweepLag is the steady state's sweeps: a scripted burst's are left
 	// out (Burst has them), so the p99 of a run's sixty-odd sweeps is not
 	// the one sweep that met every sustained fault maturing at once.
@@ -252,6 +257,7 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config, heldBusy float64
 		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{},
 		ChangesPerS: c.ChangesPerS, WindowEvalsPerS: c.WindowEvalsPerS, EventLinesPerS: c.EventLinesPerS, BurstOutcomes: c.Burst, PerSystem: c.PerSystem,
 		PipelinePhases: c.PipelinePhases, Backlogs: c.Backlogs, Lateness: c.Lateness, Stages: c.Stages, DrainSeconds: c.DrainSeconds}
+	st.WarmupSeconds, st.SteadySeconds = cfg.WarmupSeconds, c.WallSeconds
 	st.TickBusyShare, st.SweepBusyShare, st.TickBusyAfterS, st.SweepBusyAfterS = c.TickBusyShare, c.SweepBusyShare, c.TickBusyAfterS, c.SweepBusyAfterS
 	st.HostIsolation = c.HostIsolation
 	st.BusiestHeldTickShare = heldBusy
@@ -494,7 +500,7 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 		fleetDB := prev
 		stepCfg := cfg
 		stepCfg.Systems = size
-		stepCfg.Load, stepCfg.Stream = settle(step.load, cfg.Stream, cfg.SimSeconds)
+		stepCfg.Load, stepCfg.Stream = settle(step.load, cfg.Stream, cfg.WarmupSeconds, cfg.SimSeconds)
 		stepCfg.probeBacklog = true
 		stepDB, err := withProfile(ctx, stepCfg, admin, db, fleetDB)
 		if err != nil {

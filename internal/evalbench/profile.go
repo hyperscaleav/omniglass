@@ -149,8 +149,9 @@ func (p LoadProfile) seedTag() string {
 
 // settle makes the profile and the stream agree: the stream's change and
 // sample times fill a profile that leaves them unset, and the profile's
-// otherwise; the burst halfway through the stream. Rules per key of 0 is 1.
-func settle(p LoadProfile, s StreamConfig, simSeconds int) (LoadProfile, StreamConfig) {
+// otherwise; the burst halfway through the measured window, after warmup
+// seconds of warm-up. Rules per key of 0 is 1.
+func settle(p LoadProfile, s StreamConfig, warmup, simSeconds int) (LoadProfile, StreamConfig) {
 	if p.ChangeEvery == 0 {
 		p.ChangeEvery = s.ChangeEvery
 	}
@@ -160,7 +161,7 @@ func settle(p LoadProfile, s StreamConfig, simSeconds int) (LoadProfile, StreamC
 	p.RulesPerKey = max(p.RulesPerKey, 1)
 	s.ChangeEvery, s.Cadence = p.ChangeEvery, p.Cadence
 	if p.Burst > 0 {
-		s.BurstUnits, s.BurstShare, s.BurstAt = 0, p.Burst, simSeconds/2
+		s.BurstUnits, s.BurstShare, s.BurstAt = 0, p.Burst, warmup+simSeconds/2
 	}
 	return p, s
 }

@@ -340,6 +340,7 @@ type actionRun struct {
 	workers   []*notifier.Notifier
 	skew      time.Duration
 	base      int64 // notification rows before the measured run
+	recv0     int64 // requests the receiver had when the window began
 	mu        sync.Mutex
 	samples   []backlogSample
 	burstWall time.Time
@@ -475,7 +476,7 @@ func (a *actionRun) finish(ctx context.Context, conn *pgx.Conn, cfg Config, wall
 	if a == nil {
 		return nil, 0, nil
 	}
-	rep := &ActionReport{Rules: []string{ActionRuleWebhook, ActionRuleInbox}, Received: a.recv.n.Load(),
+	rep := &ActionReport{Rules: []string{ActionRuleWebhook, ActionRuleInbox}, Received: a.recv.n.Load() - a.recv0,
 		BurstUnits: cfg.Stream.BurstUnits, BurstAtS: cfg.Stream.BurstAt, TickS: notifier.TickEvery.Seconds()}
 	a.mu.Lock()
 	rep.Passes = a.passes
@@ -531,4 +532,14 @@ func (a *actionRun) readBase(ctx context.Context, conn *pgx.Conn) error {
 		return nil
 	}
 	return conn.QueryRow(ctx, `select count(*) from notification`).Scan(&a.base)
+}
+
+// beginSteady starts the measured window: the rows queued and the requests
+// received so far, the queue's samples and its passes are the warm-up's.
+func (a *actionRun) beginSteady(ctx context.Context, conn *pgx.Conn) error {
+	a.mu.Lock()
+	a.samples, a.passes = nil, 0
+	a.recv0 = a.recv.n.Load()
+	a.mu.Unlock()
+	return a.readBase(ctx, conn)
 }
