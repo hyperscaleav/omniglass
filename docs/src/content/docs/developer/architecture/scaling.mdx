@@ -187,6 +187,8 @@ renders. `EVAL_BENCH_ARGS` takes:
 - `-actions=false`, `-burst`: leave the action rules out, to read their effect on the evaluators; fault this many units at once, midway through the stream, to fill the outbox.
 - `-clock sim`: a correctness check on a simulated clock, not a measurement.
 - `-capacity-steps 3000,6000,12000`: the capacity mode, which learns how the server scales. Each size runs on the wall clock, with the fleet grown from the size before. A step is marked **late** when any kind of outcome comes later than its reference limit at the p99, and the run goes on. It stops at the first step where the server **cannot keep up**: the evaluation or ingest backlog grows past what the saturation mode allows (a batch's worth, or 5 percent of what the queue finished), the stream is cut short, or a burst's queue never empties within the drain limit. Otherwise it stops when the steps run out. The run names the first late step (`falls_late_at_systems`) and the first that could not keep up (`cannot_keep_up_at_systems`). `-capacity-abort-late` cuts a step short when ingest is that far behind. A step lands as many batches at once as the server does (its landing slots, recorded as `landing_slots`), so a step that falls behind on ingest fell behind where the server would; `-landing-slots` names another count.
+- `-warmup DURATION`: run the stream this long before the measured window, with nothing measured (default 0, so a run is the same as before). A step runs for the warm-up and then `-duration`. Every rate, share and count of the step covers the steady window after the warm-up: samples, evaluations and changes a second, the work per system, the pipeline's phases and the database time a second, the tick's and the sweep's busy share, the backlogs and the lateness of outcomes. The step records `warmup_seconds` and `steady_seconds` (the window's wall seconds, the same as `wall_seconds`). A burst lands halfway through the window, after the warm-up. The stage split (the timeline of passes) still shows the whole run.
+- A step of `0` systems is an idle baseline: the server and its platform rules, with no fleet. Put it first (`-capacity-steps 0,500,1000`). Small steps such as 10, 25 and 50 work too. A run that is not a burst test can pass `-burst 0` so the report carries no burst figures.
 - `-capacity-dial name=v1,v2,...`: the capacity mode over one dial (below). The fleet stays at `-systems`. Only the named dial moves; the others stay where the other flags put them. The steps stop at the first one where the server cannot keep up.
 
 How late an outcome comes is a reference line a person would notice, not a reason to stop. An
@@ -205,8 +207,13 @@ longer than a tick, a tick that started late).
 Each step records, for each kind, its lateness (p50, p99 and the slowest), its reference, and any
 outcome that never came. It also records each backlog read once a second over the stream (where it
 started and ended, its deepest and how fast it grew, the burst's seconds left out), how long the ticks
-ran on after the stream, and the share of the stream the tick and the sweep
-were busy, and the busiest tick among the steps that held before it. A step **holds** for the
+ran on after the stream, and the share of the measured window the tick and the sweep
+were busy, and the busiest tick among the steps that held before it. A busy share is the time inside the
+window over the window's length, on the busiest replica, so it is always between 0 and 1. The passes that
+run on after the window, while the ticks drain, are counted apart in `tick_busy_after_s` and
+`sweep_busy_after_s`. Each step also records how isolated its host was: `host_steal_share` (the share of CPU
+the hypervisor took over the window) and `host_load1_start` and `host_load1_end` (the 1-minute load average
+at the window's start and end), read from `/proc` on Linux and left out where it cannot be read. A step **holds** for the
 capacity model's target when no backlog grew, every outcome came, and its late outcomes are within one
 and a half times their reference, or past it only at a tick no busier than a step that held before it. `evalbench recheck report.json`
 holds a report's steps again by the rule as it stands, from what they recorded, and prints a line a
@@ -364,7 +371,7 @@ two:
 
 How each resource and the lateness rise with the fleet, for each standard and the corporate fleet,
 from the production evaluator's capacity runs on one replica. The tick's and the sweep's busy share is
-the time they worked over the stream's seconds; a backlog a second is how fast the queue's waiting work
+the time they worked over the measured window; a backlog a second is how fast the queue's waiting work
 grew (near 0 while it keeps up); lateness is past the rule's sustain:
 
 <EvalBench part="curve" />
