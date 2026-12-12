@@ -842,7 +842,7 @@ func TestStandardLoadsMarkTheReferences(t *testing.T) {
 		{Name: "b"},
 	}
 	variants := map[string]string{"a": "p/a", "b": "b"}
-	b, err := GenerateStandardLoads("s", shapes, variants, []string{"p/a"}, capacity.KindRates{}, nil)
+	b, err := GenerateStandardLoads("s", shapes, variants, []string{"p/a"}, capacity.KindRates{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -858,10 +858,10 @@ func TestStandardLoadsMarkTheReferences(t *testing.T) {
 	if f.Standards[0].Name != "a" || f.Standards[0].Variant != "p/a" || f.Standards[1].Variant != "" {
 		t.Errorf("variants %q and %q, want p/a and none", f.Standards[0].Variant, f.Standards[1].Variant)
 	}
-	if again, _ := GenerateStandardLoads("s", shapes, variants, []string{"p/a"}, capacity.KindRates{}, nil); string(again) != string(b) {
+	if again, _ := GenerateStandardLoads("s", shapes, variants, []string{"p/a"}, capacity.KindRates{}, nil, nil); string(again) != string(b) {
 		t.Error("the same shapes gave other bytes")
 	}
-	if _, err := GenerateStandardLoads("s", shapes, variants, []string{"missing"}, capacity.KindRates{}, nil); err == nil {
+	if _, err := GenerateStandardLoads("s", shapes, variants, []string{"missing"}, capacity.KindRates{}, nil, nil); err == nil {
 		t.Error("a reference with no shape was taken")
 	}
 }
@@ -873,7 +873,7 @@ func TestStandardLoadsCarryKindsAndTheBenchsTransitionShare(t *testing.T) {
 	shapes := []capacity.StandardShape{{Name: "a", Slots: []capacity.SlotFill{{Slot: "x",
 		Product: capacity.ProductLoad{Keys: []capacity.KeyRate{{Key: "k", SamplesPerS: 0.1, ChangesPerS: 0.02}}},
 		Rules:   []capacity.KeyRule{{Key: "k"}, {Key: "k", Calc: true}}}}}}
-	b, err := GenerateStandardLoads("s", shapes, map[string]string{"a": "a"}, nil, capacity.KindRates{ComponentEvent: 0.5}, nil)
+	b, err := GenerateStandardLoads("s", shapes, map[string]string{"a": "a"}, nil, capacity.KindRates{ComponentEvent: 0.5}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -903,7 +903,7 @@ func TestStandardLoadsTakeTheirOwnBenchShare(t *testing.T) {
 			Rules:   []capacity.KeyRule{{Key: "k"}}}}}
 	}
 	own := map[string]capacity.KindRates{"a": {ComponentEvent: 0.1}}
-	b, err := GenerateStandardLoads("s", []capacity.StandardShape{shape("a"), shape("b")}, map[string]string{"a": "a", "b": "b"}, nil, capacity.KindRates{ComponentEvent: 0.5}, own)
+	b, err := GenerateStandardLoads("s", []capacity.StandardShape{shape("a"), shape("b")}, map[string]string{"a": "a", "b": "b"}, nil, capacity.KindRates{ComponentEvent: 0.5}, own, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -980,5 +980,26 @@ func TestQueueTargetFollowsTheBacklogVerdict(t *testing.T) {
 	}
 	if e.Target.State != capacity.Calibrated || e.Target.Value != e.Steps[1].Utilization || !strings.Contains(e.Target.Note, "kept up") {
 		t.Fatalf("target %+v, want the 6,000-system step's utilization %v, read by the verdict", e.Target, e.Steps[1].Utilization)
+	}
+}
+
+// A standard's file entry carries the polls one of its systems runs, by
+// transport and cadence, so the sizing prices each driver's collection.
+func TestStandardLoadsCarryEachStandardsPolls(t *testing.T) {
+	t.Parallel()
+	polls := map[string][]capacity.PollLoad{"a": {{Transport: "snmp", EverySeconds: 30, PollsPerS: 1.0 / 30, SamplesPerS: 2.0 / 30}}}
+	b, err := GenerateStandardLoads("s", []capacity.StandardShape{{Name: "a"}, {Name: "b"}}, map[string]string{"a": "a", "b": "b"}, nil, capacity.KindRates{}, nil, polls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := capacity.ParseStandardLoads(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Standards[0].Polls; len(got) != 1 || got[0].Transport != "snmp" || got[0].PollsPerS != 0.033333 || got[0].SamplesPerS != 0.066667 {
+		t.Errorf("a's polls = %+v, want one snmp poll at 1/30 a second, rounded", got)
+	}
+	if len(f.Standards[1].Polls) != 0 {
+		t.Errorf("b's polls = %+v, want none", f.Standards[1].Polls)
 	}
 }

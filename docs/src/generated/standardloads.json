@@ -27,7 +27,63 @@
           "system_calc": 0
         },
         "transitions_from": "bench"
-      }
+      },
+      "polls": [
+        {
+          "transport": "http",
+          "every_seconds": 30,
+          "polls_per_s": 0.133333,
+          "samples_per_s": 0.433333
+        },
+        {
+          "transport": "http",
+          "every_seconds": 60,
+          "polls_per_s": 0.016667,
+          "samples_per_s": 0.1
+        },
+        {
+          "transport": "http",
+          "every_seconds": 300,
+          "polls_per_s": 0.006667,
+          "samples_per_s": 0.026667
+        },
+        {
+          "transport": "https",
+          "every_seconds": 30,
+          "polls_per_s": 0.1,
+          "samples_per_s": 0.4
+        },
+        {
+          "transport": "https",
+          "every_seconds": 60,
+          "polls_per_s": 0.016667,
+          "samples_per_s": 0.016667
+        },
+        {
+          "transport": "https",
+          "every_seconds": 300,
+          "polls_per_s": 0.01,
+          "samples_per_s": 0.04
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 30,
+          "polls_per_s": 0.3,
+          "samples_per_s": 1.433333
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 300,
+          "polls_per_s": 0.026667,
+          "samples_per_s": 0.09
+        },
+        {
+          "transport": "tcp",
+          "every_seconds": 30,
+          "polls_per_s": 0.233333,
+          "samples_per_s": 0.333333
+        }
+      ]
     },
     {
       "name": "small-classroom",
@@ -54,7 +110,45 @@
           "system_calc": 0
         },
         "transitions_from": "bench"
-      }
+      },
+      "polls": [
+        {
+          "transport": "http",
+          "every_seconds": 30,
+          "polls_per_s": 0.1,
+          "samples_per_s": 0.333333
+        },
+        {
+          "transport": "http",
+          "every_seconds": 60,
+          "polls_per_s": 0.016667,
+          "samples_per_s": 0.1
+        },
+        {
+          "transport": "http",
+          "every_seconds": 300,
+          "polls_per_s": 0.003333,
+          "samples_per_s": 0.013333
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 30,
+          "polls_per_s": 0.033333,
+          "samples_per_s": 0.133333
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 300,
+          "polls_per_s": 0.003333,
+          "samples_per_s": 0.006667
+        },
+        {
+          "transport": "tcp",
+          "every_seconds": 30,
+          "polls_per_s": 0.066667,
+          "samples_per_s": 0.066667
+        }
+      ]
     },
     {
       "name": "medium-classroom",
@@ -81,7 +175,45 @@
           "system_calc": 0
         },
         "transitions_from": "bench"
-      }
+      },
+      "polls": [
+        {
+          "transport": "http",
+          "every_seconds": 30,
+          "polls_per_s": 0.1,
+          "samples_per_s": 0.333333
+        },
+        {
+          "transport": "http",
+          "every_seconds": 60,
+          "polls_per_s": 0.016667,
+          "samples_per_s": 0.1
+        },
+        {
+          "transport": "http",
+          "every_seconds": 300,
+          "polls_per_s": 0.003333,
+          "samples_per_s": 0.013333
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 30,
+          "polls_per_s": 0.133333,
+          "samples_per_s": 0.733333
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 300,
+          "polls_per_s": 0.013333,
+          "samples_per_s": 0.04
+        },
+        {
+          "transport": "tcp",
+          "every_seconds": 30,
+          "polls_per_s": 0.233333,
+          "samples_per_s": 0.333333
+        }
+      ]
     },
     {
       "name": "large-classroom",
@@ -108,7 +240,45 @@
           "system_calc": 0
         },
         "transitions_from": "bench"
-      }
+      },
+      "polls": [
+        {
+          "transport": "http",
+          "every_seconds": 30,
+          "polls_per_s": 0.1,
+          "samples_per_s": 0.333333
+        },
+        {
+          "transport": "http",
+          "every_seconds": 60,
+          "polls_per_s": 0.016667,
+          "samples_per_s": 0.1
+        },
+        {
+          "transport": "http",
+          "every_seconds": 300,
+          "polls_per_s": 0.003333,
+          "samples_per_s": 0.013333
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 30,
+          "polls_per_s": 0.166667,
+          "samples_per_s": 0.866667
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 300,
+          "polls_per_s": 0.016667,
+          "samples_per_s": 0.05
+        },
+        {
+          "transport": "tcp",
+          "every_seconds": 30,
+          "polls_per_s": 0.233333,
+          "samples_per_s": 0.333333
+        }
+      ]
     },
     {
       "name": "training-room",
@@ -134,7 +304,51 @@
           "system_calc": 0
         },
         "transitions_from": "bench"
-      }
+      },
+      "polls": [
+        {
+          "transport": "http",
+          "every_seconds": 30,
+          "polls_per_s": 0.033333,
+          "samples_per_s": 0.033333
+        },
+        {
+          "transport": "http",
+          "every_seconds": 300,
+          "polls_per_s": 0.003333,
+          "samples_per_s": 0.013333
+        },
+        {
+          "transport": "https",
+          "every_seconds": 30,
+          "polls_per_s": 0.066667,
+          "samples_per_s": 0.333333
+        },
+        {
+          "transport": "https",
+          "every_seconds": 300,
+          "polls_per_s": 0.006667,
+          "samples_per_s": 0.026667
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 30,
+          "polls_per_s": 0.366667,
+          "samples_per_s": 1.333333
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 300,
+          "polls_per_s": 0.033333,
+          "samples_per_s": 0.106667
+        },
+        {
+          "transport": "tcp",
+          "every_seconds": 30,
+          "polls_per_s": 0.266667,
+          "samples_per_s": 0.366667
+        }
+      ]
     },
     {
       "name": "mr75",
@@ -160,7 +374,39 @@
           "system_calc": 0
         },
         "transitions_from": "bench_share"
-      }
+      },
+      "polls": [
+        {
+          "transport": "https",
+          "every_seconds": 30,
+          "polls_per_s": 0.1,
+          "samples_per_s": 0.7
+        },
+        {
+          "transport": "https",
+          "every_seconds": 300,
+          "polls_per_s": 0.003333,
+          "samples_per_s": 0.03
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 30,
+          "polls_per_s": 0.033333,
+          "samples_per_s": 0.133333
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 300,
+          "polls_per_s": 0.003333,
+          "samples_per_s": 0.006667
+        },
+        {
+          "transport": "tcp",
+          "every_seconds": 30,
+          "polls_per_s": 0.1,
+          "samples_per_s": 0.1
+        }
+      ]
     },
     {
       "name": "huddle-room",
@@ -185,7 +431,33 @@
           "system_calc": 0
         },
         "transitions_from": "bench_share"
-      }
+      },
+      "polls": [
+        {
+          "transport": "https",
+          "every_seconds": 30,
+          "polls_per_s": 0.1,
+          "samples_per_s": 0.7
+        },
+        {
+          "transport": "https",
+          "every_seconds": 300,
+          "polls_per_s": 0.003333,
+          "samples_per_s": 0.03
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 30,
+          "polls_per_s": 0.033333,
+          "samples_per_s": 0.133333
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 300,
+          "polls_per_s": 0.003333,
+          "samples_per_s": 0.006667
+        }
+      ]
     },
     {
       "name": "divisible-conference",
@@ -210,7 +482,51 @@
           "system_calc": 0
         },
         "transitions_from": "bench_share"
-      }
+      },
+      "polls": [
+        {
+          "transport": "http",
+          "every_seconds": 30,
+          "polls_per_s": 0.033333,
+          "samples_per_s": 0.033333
+        },
+        {
+          "transport": "http",
+          "every_seconds": 300,
+          "polls_per_s": 0.003333,
+          "samples_per_s": 0.013333
+        },
+        {
+          "transport": "https",
+          "every_seconds": 30,
+          "polls_per_s": 0.2,
+          "samples_per_s": 0.966667
+        },
+        {
+          "transport": "https",
+          "every_seconds": 300,
+          "polls_per_s": 0.013333,
+          "samples_per_s": 0.06
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 30,
+          "polls_per_s": 0.5,
+          "samples_per_s": 2.066667
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 300,
+          "polls_per_s": 0.046667,
+          "samples_per_s": 0.14
+        },
+        {
+          "transport": "tcp",
+          "every_seconds": 30,
+          "polls_per_s": 0.266667,
+          "samples_per_s": 0.366667
+        }
+      ]
     },
     {
       "name": "ds55",
@@ -237,7 +553,33 @@
           "system_calc": 0
         },
         "transitions_from": "bench"
-      }
+      },
+      "polls": [
+        {
+          "transport": "http",
+          "every_seconds": 30,
+          "polls_per_s": 0.033333,
+          "samples_per_s": 0.066667
+        },
+        {
+          "transport": "http",
+          "every_seconds": 300,
+          "polls_per_s": 0.003333,
+          "samples_per_s": 0.016667
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 30,
+          "polls_per_s": 0.033333,
+          "samples_per_s": 0.133333
+        },
+        {
+          "transport": "snmp",
+          "every_seconds": 300,
+          "polls_per_s": 0.003333,
+          "samples_per_s": 0.006667
+        }
+      ]
     }
   ]
 }

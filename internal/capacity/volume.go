@@ -109,7 +109,28 @@ type PollVolume struct {
 	// (instances divided by cadence).
 	PollsPerSecond float64
 	State          PollState
+	// Transport is the transport the task runs on (http, snmp, tcp, ...). It
+	// picks the task's measured CPU and memory; empty means the task's
+	// transport is not known, and it is priced at the mean of the measured
+	// ones.
+	Transport string
+	// EverySeconds is the task's own cadence. Empty (0) reads as
+	// ProductionPollSeconds. The tasks held are PollsPerSecond times it.
+	EverySeconds float64
+	// Collector is the machine that runs the task: CollectorOutpost (also
+	// the empty value) or CollectorServer. Its CPU and memory land on that
+	// role.
+	Collector string
 }
+
+// The machines that collect a poll task.
+const (
+	CollectorOutpost = "outpost"
+	CollectorServer  = "server"
+	// CollectorNone marks a task no machine collects (no outpost holds it
+	// and server collection is off): it costs nothing.
+	CollectorNone = "none"
+)
 
 // SamplesPerSecond returns the sample arrival this task contributes, and false
 // when it was never polled and so contributes an unknown amount.

@@ -445,11 +445,23 @@ func liveReadings(in *storage.CapacityInputs) ([]capacity.QueueReading, []capaci
 			continue
 		}
 		rate := n / window
-		if every := in.TaskEverySeconds[f.Instance]; driver == "" && every > 0 {
-			rate = capacity.PollsAtCadence(1, every)
+		pv := capacity.PollVolume{Driver: driver, Task: f.Instance, SamplesPerPoll: f.Value, State: capacity.PollObserved}
+		if driver == "" {
+			tc := in.TaskCollection[f.Instance]
+			pv.Transport, pv.Collector = tc.Transport, tc.Collector
+			if every := in.TaskEverySeconds[f.Instance]; every > 0 {
+				rate, pv.EverySeconds = capacity.PollsAtCadence(1, every), every
+			} else if rate > 0 {
+				// No cadence on record: the task is one task, held at the
+				// rate the window counted.
+				pv.EverySeconds = 1 / rate
+			}
+		} else {
+			// A rolled-up tail names a transport, not a task.
+			pv.Transport = f.Instance
 		}
-		polls = append(polls, capacity.PollVolume{Driver: driver, Task: f.Instance, SamplesPerPoll: f.Value,
-			PollsPerSecond: rate, State: capacity.PollObserved})
+		pv.PollsPerSecond = rate
+		polls = append(polls, pv)
 	}
 	polls = append(polls, neverPolled(in, polls)...)
 	sort.Slice(polls, func(i, j int) bool {
@@ -496,6 +508,9 @@ func systemTotal(by map[string]int) int {
 }
 
 type capacityPollInput struct {
+	Transport      string  `json:"transport,omitempty" doc:"The transport the task runs on. It picks the task's measured CPU and memory; left out, the task is priced at the mean of the measured transports" example:"snmp"`
+	EverySeconds   float64 `json:"every_seconds,omitempty" minimum:"0" doc:"The task's own cadence in seconds, which sets how many tasks the polls a second hold; left out, the 30 s production cadence" example:"300"`
+	Collector      string  `json:"collector,omitempty" enum:"outpost,server" doc:"Which machine collects the task, and so carries its CPU and memory; left out, an outpost" example:"server"`
 	Driver         string  `json:"driver" doc:"The driver the task belongs to" example:"snmp-switch"`
 	Task           string  `json:"task" doc:"The driver task" example:"status"`
 	SamplesPerPoll float64 `json:"samples_per_poll" minimum:"0" doc:"Samples one poll returns"`
@@ -600,7 +615,7 @@ func knownStandardLoads(ctx context.Context, gw storage.Gateway, mix map[string]
 	var out []capacity.StandardLoad
 	for _, n := range names {
 		if f, ok := facts[n]; ok {
-			out = append(out, capacity.LoadOf(capacity.ShapeOf(f)))
+			out = append(out, capacity.LoadOfFacts(f))
 			continue
 		}
 		for _, s := range standardLoads.Standards {
@@ -638,7 +653,7 @@ func priceByStandard(ctx context.Context, gw storage.Gateway, vol *capacity.Volu
 	if err != nil {
 		return 0, 0, err
 	}
-	priced, ok := capacity.PricedByStandards(*vol, capacity.StandardMix{Systems: n, Load: load}, costs)
+	priced, ok := capacity.PricedByStandards(*vol, capacity.StandardMix{Systems: n, Load: load, Polls: capacity.MixPolls(mix, known, nil)}, costs)
 	if !ok {
 		return 0, total, nil
 	}
@@ -703,7 +718,8 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		vol := capacity.Volume{SystemsByType: in.Body.SystemsByType, Standards: in.Body.Standards, Drivers: in.Body.Drivers}
 		for _, p := range in.Body.Polls {
 			vol.Polls = append(vol.Polls, capacity.PollVolume{Driver: p.Driver, Task: p.Task,
-				SamplesPerPoll: p.SamplesPerPoll, PollsPerSecond: p.PollsPerSecond, State: capacity.PollObserved})
+				SamplesPerPoll: p.SamplesPerPoll, PollsPerSecond: p.PollsPerSecond, State: capacity.PollObserved,
+				Transport: p.Transport, EverySeconds: p.EverySeconds, Collector: p.Collector})
 		}
 		var mix capacity.StandardMix
 		if len(in.Body.SystemsByStandard) > 0 {
@@ -725,7 +741,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			if err != nil {
 				return nil, huma.Error422UnprocessableEntity(err.Error())
 			}
-			mix = capacity.StandardMix{Systems: n, Load: load}
+			mix = capacity.StandardMix{Systems: n, Load: load, Polls: capacity.MixPolls(in.Body.SystemsByStandard, known, own)}
 		}
 		basis := capacity.Basis(in.Body.Basis)
 		if basis == "" {

@@ -1076,7 +1076,7 @@ func addDials(cs *classes, src NamedBytes) error {
 // it) takes its own share instead, marked as counted on the bench (#3454):
 // how often a rule changes a mark is the standard's, not the synthetic
 // fleet's. The same shapes give the same bytes.
-func GenerateStandardLoads(scenario string, shapes []capacity.StandardShape, variants map[string]string, references []string, share capacity.KindRates, own map[string]capacity.KindRates) ([]byte, error) {
+func GenerateStandardLoads(scenario string, shapes []capacity.StandardShape, variants map[string]string, references []string, share capacity.KindRates, own map[string]capacity.KindRates, polls map[string][]capacity.PollLoad) ([]byte, error) {
 	f := capacity.StandardLoadFile{GeneratedBy: capacity.StandardLoadsGeneratedBy, Scenario: scenario, Standards: []capacity.StandardLoad{}}
 	names := func(s capacity.StandardLoad) []string { return []string{s.Name, s.Variant} }
 	for _, s := range shapes {
@@ -1087,7 +1087,7 @@ func GenerateStandardLoads(scenario string, shapes []capacity.StandardShape, var
 		} else if share.Total() > 0 {
 			load = load.WithTransitionShare(share)
 		}
-		l := capacity.StandardLoad{Name: s.Name, Slots: len(s.Slots), Load: roundLoad(load)}
+		l := capacity.StandardLoad{Name: s.Name, Slots: len(s.Slots), Load: roundLoad(load), Polls: roundPolls(polls[s.Name])}
 		if v := variants[s.Name]; v != s.Name {
 			l.Variant = v
 		}
@@ -1100,6 +1100,16 @@ func GenerateStandardLoads(scenario string, shapes []capacity.StandardShape, var
 		}
 	}
 	return f.JSON()
+}
+
+// roundPolls rounds each poll's rates to a millionth, as roundLoad does.
+func roundPolls(in []capacity.PollLoad) []capacity.PollLoad {
+	var out []capacity.PollLoad
+	for _, p := range in {
+		p.PollsPerS, p.SamplesPerS = math.Round(p.PollsPerS*1e6)/1e6, math.Round(p.SamplesPerS*1e6)/1e6
+		out = append(out, p)
+	}
+	return out
 }
 
 // roundLoad rounds each rate to a millionth, so the file does not carry the

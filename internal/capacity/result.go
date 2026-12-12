@@ -102,6 +102,11 @@ type RoleSize struct {
 	// DiskLanes is the database's disk lane by lane: the days each keeps
 	// and the bytes it holds once full. Empty for a role with no lanes.
 	DiskLanes []LaneDisk
+	// CollectionCores is the CPU the role's driver collection takes, in
+	// cores before rounding up; CollectionRAMBytes is the memory its driver
+	// tasks hold. Zero for a role that collects nothing.
+	CollectionCores    float64
+	CollectionRAMBytes int64
 }
 
 // LaneDisk is one retention lane's disk: the bytes it grows by a day at the

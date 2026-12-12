@@ -369,7 +369,8 @@ func (m *admission) driverVolume(ctx context.Context, ref string, in *storage.Ca
 func driverTasks(name string, spec *driver.Spec, observed map[string]float64) []capacity.TaskCadence {
 	tasks := make([]capacity.TaskCadence, 0, len(spec.Polls))
 	for _, p := range spec.Polls {
-		t := capacity.TaskCadence{Task: p.Name, Samples: float64(len(p.Emits)), EverySeconds: p.Schedule.Interval().Seconds()}
+		t := capacity.TaskCadence{Task: p.Name, Samples: float64(len(p.Emits)), EverySeconds: p.Schedule.Interval().Seconds(),
+			Transport: spec.Transport, Collector: spec.Collector}
 		if p.ReadsTable() || p.ReadsIdentifiedTable() {
 			if seen, ok := observed[name+"/"+p.Name]; ok && seen > 0 {
 				t.Samples = seen

@@ -50,11 +50,56 @@ type CapacityInputs struct {
 	// names none is absent. The forecast prices a task at this cadence, not
 	// at the polls one window happened to count.
 	TaskEverySeconds map[string]float64
+	// TaskCollection is each enabled poll task's transport and who collects
+	// it, by task id: the transport prices the task, and the collector says
+	// which machine carries its cost.
+	TaskCollection map[string]TaskCollection
 	// Backlogs are each server's backlog depths (calc-pending-depth,
 	// outbox-queued-depth) read twice: the newest and the newest at least
 	// BacklogWindow before it, so a depth that keeps rising shows a queue
 	// that is not keeping up. A series with one reading has Seconds 0.
 	Backlogs []BacklogDepth
+}
+
+// TaskCollection is a poll task's transport, and the machine that collects it:
+// "outpost", "server" (an endpoint no outpost holds, while server collection is
+// on), or "none" (no outpost holds it and the server does not collect).
+type TaskCollection struct {
+	Transport string
+	Collector string
+}
+
+// taskCollection reads each enabled poll task's transport and collector from
+// its endpoint's effective placement, as the worklist reads them.
+func (p *PG) taskCollection(ctx context.Context) (map[string]TaskCollection, error) {
+	serverOn, err := p.ServerCollectionEnabled(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := p.pool.Query(ctx, `select t.id, e.transport, pl.outpost_id is not null, `+serverCollectsSQL("pl.outpost_id", "e.transport")+`
+		from task t join endpoint e on e.id = t.endpoint_id join endpoint_placement pl on pl.endpoint_id = e.id
+		where t.mode = 'poll' and t.enabled`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: capacity task collectors: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]TaskCollection{}
+	for rows.Next() {
+		var id, transport string
+		var onOutpost, byServer bool
+		if err := rows.Scan(&id, &transport, &onOutpost, &byServer); err != nil {
+			return nil, fmt.Errorf("storage: capacity task collectors: %w", err)
+		}
+		tc := TaskCollection{Transport: transport, Collector: "none"}
+		switch {
+		case onOutpost:
+			tc.Collector = "outpost"
+		case byServer && serverOn:
+			tc.Collector = "server"
+		}
+		out[id] = tc
+	}
+	return out, rows.Err()
 }
 
 // systemsByStandard counts the fleet's systems by standard, the platform
@@ -192,6 +237,9 @@ func (p *PG) CapacityInputs(ctx context.Context) (*CapacityInputs, error) {
 				out.TaskEverySeconds[t.ID] = every.Seconds()
 			}
 		}
+	}
+	if out.TaskCollection, err = p.taskCollection(ctx); err != nil {
+		return nil, err
 	}
 	if out.Backlogs, err = p.backlogDepths(ctx, ids); err != nil {
 		return nil, err
