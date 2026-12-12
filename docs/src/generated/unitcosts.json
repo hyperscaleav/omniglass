@@ -878,10 +878,10 @@
             "note": "a sweep pass's CPU and database time are the evaluations it runs, priced on their own rows"
           },
           "wall_ms": {
-            "value": 0.1417775,
+            "value": 0.084555,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-11 production 12000 systems, p99 sweep lag",
+            "run": "capacity 2026-12-11 production 18000 systems, p99 sweep lag",
             "note": "per system per sweep pass: the slowest pass (p99 lag) among the steps that held, over its systems"
           }
         },
@@ -1049,7 +1049,7 @@
         {
           "kind": "evaluation",
           "per_system_per_second": {
-            "value": 0.008123333333333333,
+            "value": 0.008118333333333333,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-11 production 12000 systems"
@@ -1058,7 +1058,7 @@
         {
           "kind": "calc_evaluation",
           "per_system_per_second": {
-            "value": 0.0034279664735198034,
+            "value": 0.0034258565228795575,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-11 production 12000 systems, the calc share of the cost run's evaluations"
@@ -1067,7 +1067,7 @@
         {
           "kind": "sample",
           "per_system_per_second": {
-            "value": 0.18239916666666667,
+            "value": 0.18239333333333332,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-11 production 12000 systems, the samples it landed a second over its systems"
@@ -1076,7 +1076,7 @@
         {
           "kind": "evaluation:component_event",
           "per_system_per_second": {
-            "value": 0.0014574232777738035,
+            "value": 0.001456526217898276,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-11 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
@@ -1085,7 +1085,7 @@
         {
           "kind": "transition:component_event",
           "per_system_per_second": {
-            "value": 0.0009111801034885661,
+            "value": 0.0009106192622266733,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-11 production 12000 systems, the cost run's fires and clears of the kind over its evaluations (single_replica 2026-12-09 production)"
@@ -1094,7 +1094,7 @@
         {
           "kind": "evaluation:system_event",
           "per_system_per_second": {
-            "value": 0.0032379435820397264,
+            "value": 0.0032359505925555,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-11 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
@@ -1103,7 +1103,7 @@
         {
           "kind": "transition:system_event",
           "per_system_per_second": {
-            "value": 0.0016247828886186422,
+            "value": 0.001623782817082767,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-11 production 12000 systems, the cost run's fires and clears of the kind over its evaluations (single_replica 2026-12-09 production)"
@@ -1112,7 +1112,7 @@
         {
           "kind": "evaluation:component_calc",
           "per_system_per_second": {
-            "value": 0.000879219066695281,
+            "value": 0.0008786778977990796,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-11 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
@@ -1121,7 +1121,7 @@
         {
           "kind": "evaluation:system_calc",
           "per_system_per_second": {
-            "value": 0.0025487474068245225,
+            "value": 0.002547178625080478,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-11 production 12000 systems, split as the cost run's evaluations (single_replica 2026-12-09 production)"
@@ -1177,31 +1177,25 @@
           "steps": [
             {
               "systems": 12000,
-              "utilization": 0.4661,
-              "delay_ratio": 0.7604,
+              "utilization": 0.3836,
+              "delay_ratio": 0.6467,
               "met": true
             },
             {
               "systems": 18000,
-              "utilization": 0.6598,
-              "delay_ratio": 1.9291,
-              "met": false
+              "utilization": 0.5274,
+              "delay_ratio": 0.9833,
+              "met": true
             },
             {
               "systems": 24000,
-              "utilization": 0.8534,
-              "delay_ratio": 6.9247,
-              "met": false
-            },
-            {
-              "systems": 36000,
-              "utilization": 1.2407,
-              "delay_ratio": 18.2677,
+              "utilization": 0.6713,
+              "delay_ratio": 1.2749,
               "met": false
             }
           ],
           "target": {
-            "value": 0.4661,
+            "value": 0.5274,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-11 production steps",
@@ -1258,34 +1252,26 @@
             {
               "systems": 12000,
               "utilization": 0.1695,
-              "delay_ratio": 0.0023,
+              "delay_ratio": 0.0019,
               "met": true
             },
             {
               "systems": 18000,
               "utilization": 0.2637,
-              "delay_ratio": 0.0024,
+              "delay_ratio": 0.0018,
               "met": true
             },
             {
               "systems": 24000,
               "utilization": 0.3651,
-              "delay_ratio": 0.0014,
+              "delay_ratio": 0.0018,
               "met": true
-            },
-            {
-              "systems": 36000,
-              "utilization": 0.228,
-              "delay_ratio": 28.022,
-              "met": false
             }
           ],
           "target": {
-            "value": 0.3651,
-            "state": "calibrated",
-            "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-11 production steps",
-            "note": "the busiest step at which the queue kept up (its backlog held and, for the pipeline, its outcomes came in time), under every step at which it did not"
+            "value": 0,
+            "state": "missing",
+            "note": "no capacity step fell late with one that met its deadline under it, so the bench has not found where this queue falls late: the hand-picked fallback of 70 percent stands"
           },
           "fallback_target": 0.7
         },
@@ -1337,31 +1323,24 @@
           "steps": [
             {
               "systems": 12000,
-              "utilization": 0.1666,
+              "utilization": 0.1499,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 0.7628
+              "cost_factor": 0.6864
             },
             {
               "systems": 18000,
-              "utilization": 0.3234,
+              "utilization": 0.2706,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 0.9871
+              "cost_factor": 0.8261
             },
             {
               "systems": 24000,
-              "utilization": 0.3384,
+              "utilization": 0.3013,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 0.7746
-            },
-            {
-              "systems": 36000,
-              "utilization": 0.5159,
-              "delay_ratio": 0,
-              "met": true,
-              "cost_factor": 0.7872
+              "cost_factor": 0.6901
             }
           ],
           "target": {
@@ -1378,31 +1357,24 @@
           "steps": [
             {
               "systems": 12000,
-              "utilization": 0.0281,
+              "utilization": 0.0192,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 0.9075
+              "cost_factor": 0.9787
             },
             {
               "systems": 18000,
-              "utilization": 0.0523,
+              "utilization": 0.0345,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 1.1262
+              "cost_factor": 1.1717
             },
             {
               "systems": 24000,
-              "utilization": 0.0588,
+              "utilization": 0.039,
               "delay_ratio": 0,
               "met": true,
-              "cost_factor": 0.951
-            },
-            {
-              "systems": 36000,
-              "utilization": 0.0933,
-              "delay_ratio": 0,
-              "met": true,
-              "cost_factor": 1.0055
+              "cost_factor": 0.9958
             }
           ],
           "target": {
@@ -1426,10 +1398,10 @@
               "note": "one pass each 1 s, the bench's cadence, the server's own"
             },
             "fixed_ms_per_pass": {
-              "value": 6.337092976885977,
+              "value": 18.118339649079605,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "per_system_ms_per_pass": {
               "value": 0,
@@ -1447,10 +1419,10 @@
               "note": "one pass each 1 s, the bench's cadence, the server's own"
             },
             "fixed_ms_per_pass": {
-              "value": 7.093335095107907,
+              "value": 7.51140735659965,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "per_system_ms_per_pass": {
               "value": 0,
@@ -1468,10 +1440,10 @@
               "note": "one pass each 1 s, the bench's cadence, the server's own"
             },
             "fixed_ms_per_pass": {
-              "value": 65.44780960048246,
+              "value": 70.24569312978666,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "per_system_ms_per_pass": {
               "value": 0,
@@ -1489,16 +1461,16 @@
               "note": "one pass each 5 s, the bench's cadence, the server's own"
             },
             "fixed_ms_per_pass": {
-              "value": 410.28682289359466,
+              "value": 251.0790304397453,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "per_system_ms_per_pass": {
-              "value": 0.040051642974551466,
+              "value": 0.017800274087704265,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             }
           }
         ],
@@ -1506,17 +1478,16 @@
           {
             "kind": "component_event",
             "evaluation_ms": {
-              "value": 0,
+              "value": 0.09422804667503008,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production",
-              "note": "held at zero: the least-squares fit put it below, inside the steps' noise, so the phase's other figures carry its time"
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "transition_ms": {
-              "value": 12.65947219698644,
+              "value": 7.551779820566723,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "transition_share": {
               "value": 0.6251993620414673,
@@ -1529,16 +1500,16 @@
           {
             "kind": "system_event",
             "evaluation_ms": {
-              "value": 0.5370850563040518,
+              "value": 0.5293662198470843,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "transition_ms": {
-              "value": 8.366894067172826,
+              "value": 7.067453176535507,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "transition_share": {
               "value": 0.501794687724336,
@@ -1551,10 +1522,10 @@
           {
             "kind": "component_calc",
             "evaluation_ms": {
-              "value": 4.8145958481205975,
+              "value": 3.336471127358685,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "transition_ms": {
               "value": 0,
@@ -1570,10 +1541,10 @@
           {
             "kind": "system_calc",
             "evaluation_ms": {
-              "value": 0.459303748888569,
+              "value": 0.3302763534016566,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-10 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
+              "run": "the steps' pipeline_phases, fitted: capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production; capacity 2026-12-11 production"
             },
             "transition_ms": {
               "value": 0,
@@ -1590,50 +1561,51 @@
       },
       "evaluator_cpu": {
         "per_sample_ms": {
-          "value": 0.06122400412026492,
+          "value": 0.021908339540810562,
           "state": "calibrated",
           "source": "docs/src/generated/eval-bench.json",
-          "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-11 production small-classroom; capacity 2026-12-11 production ds55; capacity 2026-12-11 production large-classroom; capacity 2026-12-10 production medium-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room"
+          "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-11 production medium-classroom; capacity 2026-12-11 production small-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production ds55; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room"
         },
         "kinds": [
           {
             "kind": "component_event",
             "evaluation_ms": {
-              "value": 0.17917645961020096,
+              "value": 0,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-11 production small-classroom; capacity 2026-12-11 production ds55; capacity 2026-12-11 production large-classroom; capacity 2026-12-10 production medium-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room"
+              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-11 production medium-classroom; capacity 2026-12-11 production small-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production ds55; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room",
+              "note": "held at zero: the least-squares fit put it below, inside the steps' noise, so the other figures carry the CPU"
             },
             "transition_ms": {
-              "value": 1.0912125742858212,
+              "value": 3.4731944179948515,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-11 production small-classroom; capacity 2026-12-11 production ds55; capacity 2026-12-11 production large-classroom; capacity 2026-12-10 production medium-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room"
+              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-11 production medium-classroom; capacity 2026-12-11 production small-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production ds55; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room"
             }
           },
           {
             "kind": "system_event",
             "evaluation_ms": {
-              "value": 0,
+              "value": 0.06414604379487907,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-11 production small-classroom; capacity 2026-12-11 production ds55; capacity 2026-12-11 production large-classroom; capacity 2026-12-10 production medium-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room",
-              "note": "held at zero: the least-squares fit put it below, inside the steps' noise, so the other figures carry the CPU"
+              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-11 production medium-classroom; capacity 2026-12-11 production small-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production ds55; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room"
             },
             "transition_ms": {
-              "value": 1.7665252548339092,
+              "value": 2.8656156390986975,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-11 production small-classroom; capacity 2026-12-11 production ds55; capacity 2026-12-11 production large-classroom; capacity 2026-12-10 production medium-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room"
+              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-11 production medium-classroom; capacity 2026-12-11 production small-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production ds55; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room"
             }
           },
           {
             "kind": "component_calc",
             "evaluation_ms": {
-              "value": 1.5949875377215361,
+              "value": 0,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-11 production small-classroom; capacity 2026-12-11 production ds55; capacity 2026-12-11 production large-classroom; capacity 2026-12-10 production medium-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room"
+              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-11 production medium-classroom; capacity 2026-12-11 production small-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production ds55; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room",
+              "note": "held at zero: the least-squares fit put it below, inside the steps' noise, so the other figures carry the CPU"
             },
             "transition_ms": {
               "value": 0,
@@ -1644,10 +1616,10 @@
           {
             "kind": "system_calc",
             "evaluation_ms": {
-              "value": 1.541660212517146,
+              "value": 0.412383518736616,
               "state": "calibrated",
               "source": "docs/src/generated/eval-bench.json",
-              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-11 production small-classroom; capacity 2026-12-11 production ds55; capacity 2026-12-11 production large-classroom; capacity 2026-12-10 production medium-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room"
+              "run": "the steps' evaluator_millicores against their samples, evaluations and transitions a second, fitted: capacity 2026-12-11 production large-classroom; capacity 2026-12-11 production medium-classroom; capacity 2026-12-11 production small-classroom; capacity 2026-12-11 production corporate; capacity 2026-12-11 production ds55; capacity 2026-12-11 production lecture-hall; capacity 2026-12-11 production training-room"
             },
             "transition_ms": {
               "value": 0,

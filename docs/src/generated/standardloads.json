@@ -21,8 +21,8 @@
           "system_calc": 0.033333
         },
         "transitions_by_kind": {
-          "component_event": 0.034571,
-          "system_event": 0.003868,
+          "component_event": 0.035526,
+          "system_event": 0.004567,
           "component_calc": 0,
           "system_calc": 0
         },
@@ -48,8 +48,8 @@
           "system_calc": 0
         },
         "transitions_by_kind": {
-          "component_event": 0.008432,
-          "system_event": 0.001788,
+          "component_event": 0.008446,
+          "system_event": 0.001409,
           "component_calc": 0,
           "system_calc": 0
         },
@@ -75,8 +75,8 @@
           "system_calc": 0.033333
         },
         "transitions_by_kind": {
-          "component_event": 0.02257,
-          "system_event": 0.002281,
+          "component_event": 0.022592,
+          "system_event": 0.001811,
           "component_calc": 0,
           "system_calc": 0
         },
@@ -102,8 +102,8 @@
           "system_calc": 0.033333
         },
         "transitions_by_kind": {
-          "component_event": 0.026298,
-          "system_event": 0.00158,
+          "component_event": 0.026624,
+          "system_event": 0.002107,
           "component_calc": 0,
           "system_calc": 0
         },
@@ -128,8 +128,8 @@
           "system_calc": 0.033333
         },
         "transitions_by_kind": {
-          "component_event": 0.013983,
-          "system_event": 0.006032,
+          "component_event": 0.014048,
+          "system_event": 0.005119,
           "component_calc": 0,
           "system_calc": 0
         },

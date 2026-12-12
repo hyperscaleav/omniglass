@@ -31,12 +31,12 @@
         {
           "figure": "evaluations_per_s",
           "estimate": 1.008127,
-          "bench": 1.034856,
+          "bench": 1.037216,
           "real": 0.063,
           "real_basis": "estimate",
           "real_source": "About 5,400 a day, a rule evaluating only when a key it reads changes: the lectern agent's heartbeat age on every 30 s poll (about 2,900); the capture appliance's storage and recording state and the microphones' battery on most polls in use (about 1,000); the projector's light-source life and filter state about hourly (about 30); the two projection rules on each change of the projector's power, input or signal or the selected source, at the period boundaries (about 80); the room temperature calc on most polls in use (about 1,400).",
           "bench_to_estimate": 1.03,
-          "bench_to_real": 16.43
+          "bench_to_real": 16.46
         },
         {
           "figure": "event_lines_per_s",
@@ -75,7 +75,7 @@
         {
           "figure": "evaluations_per_s",
           "estimate": 0.092381,
-          "bench": 0.083559,
+          "bench": 0.0835,
           "real": null,
           "bench_to_estimate": 0.9,
           "bench_to_real": null
@@ -94,7 +94,7 @@
       "name": "medium-classroom",
       "variant": "classroom/medium",
       "bench_systems": 1000,
-      "bench_date": "2026-12-10",
+      "bench_date": "2026-12-11",
       "figures": [
         {
           "figure": "samples_per_s",
@@ -119,12 +119,12 @@
         {
           "figure": "evaluations_per_s",
           "estimate": 0.489468,
-          "bench": 0.514103,
+          "bench": 0.513216,
           "real": 0.061,
           "real_basis": "estimate",
           "real_source": "About 5,200 a day: the lectern agent's heartbeat age on every 30 s poll (about 2,900); the microphone's battery on most polls in use (about 700); the lectern PC's storage, slowly (about 100); the projector's light-source life and filter state about hourly (about 30); the two projection rules at the period boundaries (about 60); the room temperature calc on most polls in use (about 1,400).",
           "bench_to_estimate": 1.05,
-          "bench_to_real": 8.43
+          "bench_to_real": 8.41
         },
         {
           "figure": "event_lines_per_s",
@@ -163,7 +163,7 @@
         {
           "figure": "evaluations_per_s",
           "estimate": 0.522801,
-          "bench": 0.52653,
+          "bench": 0.526556,
           "real": null,
           "bench_to_estimate": 1.01,
           "bench_to_real": null
@@ -202,7 +202,7 @@
         {
           "figure": "evaluations_per_s",
           "estimate": 0.886868,
-          "bench": 0.890506,
+          "bench": 0.891146,
           "real": null,
           "bench_to_estimate": 1,
           "bench_to_real": null
@@ -242,7 +242,7 @@
         {
           "figure": "evaluations_per_s",
           "estimate": 0.003333,
-          "bench": 0.003493,
+          "bench": 0.003492,
           "real": null,
           "bench_to_estimate": 1.05,
           "bench_to_real": null
