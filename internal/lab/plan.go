@@ -377,6 +377,11 @@ type Options struct {
 	// the run names a presentation. Omnibot plays its recording: a public lab
 	// takes no model key and no assistant setting.
 	Public bool
+	// PublicKeep is a kept public lab (#3577, lab run --public --keep): it
+	// starts on the data its last run left instead of from the seed, and the
+	// seed locks it down again on every start and revokes every session and
+	// token issued before it. Only a public lab takes it.
+	PublicKeep bool
 	// OmnibotReplay names the recording the lab's omnibot plays when no live
 	// model is configured (#2298); empty is the scenario's own (OmnibotReplayFor).
 	OmnibotReplay string
@@ -787,6 +792,9 @@ func Plan(o Options) (Spec, error) {
 	}
 	if o.Public {
 		seedCmd = append(seedCmd, "--public")
+		if o.PublicKeep {
+			seedCmd = append(seedCmd, "--keep")
+		}
 	}
 	seedCmd = append(seedCmd, "--omnibot-replay", replay)
 	pusherTokens := PusherTokensEnv + "=" + FormatPusherTokens(o.Pushers)
@@ -819,9 +827,11 @@ func Plan(o Options) (Spec, error) {
 			seedCmd = append(seedCmd, "--public")
 		}
 		seedCmd = append(seedCmd, "--omnibot-replay", replay)
-		if !o.Ephemeral {
+		if !o.Ephemeral && (!o.Public || o.PublicKeep) {
 			// A kept scale lab (#1633): the seed keeps the fleet its
-			// database already holds and re-enrolls the site outposts.
+			// database already holds and re-enrolls the site outposts. A
+			// public lab keeps only with --keep (#3577): without it the
+			// seed refuses a database that holds data.
 			seedCmd = append(seedCmd, "--keep")
 		}
 		seedEnv = append(append([]string{}, appEnv...), SiteOutpostTokenHashesEnv+"="+FormatSiteOutpostTokenHashes(o.SiteOutposts), pusherTokens)
@@ -1112,7 +1122,7 @@ func SortedKeys[V any](m map[string]V) []string {
 // cadence, when not the lab's own, and its project, when not the scale lab's
 // own, since the data lives in that project's volumes), or a bare run would
 // start the learner's lab (ADR-2863), which names only what it changed of
-// the default.
+// the default. A public lab's names --public --keep (#3577).
 func RestartCommand(o Options) string {
 	cmd := "omniglass lab run"
 	if !o.Scale() {
@@ -1121,7 +1131,7 @@ func RestartCommand(o Options) string {
 		if o.Scenario != "" && o.Scenario != DefaultScenario {
 			cmd += " --scenario " + o.Scenario
 		}
-		return cmd
+		return cmd + publicRestart(o)
 	}
 	if o.Learner {
 		if o.Scenario != DefaultScenario {
@@ -1133,7 +1143,7 @@ func RestartCommand(o Options) string {
 		if o.Project != "" && o.Project != DefaultProject {
 			cmd += " --project " + o.Project
 		}
-		return cmd
+		return cmd + publicRestart(o)
 	}
 	cmd += " --scenario " + o.Scenario + " --systems " + strconv.Itoa(o.Systems)
 	if o.Cadence != "" && o.Cadence != CadenceLab {
@@ -1145,10 +1155,24 @@ func RestartCommand(o Options) string {
 	if o.Scene != "" {
 		cmd += " --scene " + o.Scene
 	}
+	if o.Public {
+		return cmd + publicRestart(o)
+	}
 	if !o.Ephemeral {
 		cmd += " --keep"
 	}
 	return cmd
+}
+
+// publicRestart is what a public lab's restart adds (#3577): --public, so it
+// comes back locked down to guest sign-in, and --keep, so it comes back on its
+// data rather than starting over. A public lab brought back without --public
+// would sign its owner in again.
+func publicRestart(o Options) string {
+	if !o.Public {
+		return ""
+	}
+	return " --public --keep"
 }
 
 // assistantEnvPrefix is the prefix of the environment settings that point
@@ -1167,7 +1191,13 @@ func isAssistantEnv(name string) bool {
 // signs in with a password of its own.
 func checkPublic(o Options) error {
 	if !o.Public {
+		if o.PublicKeep {
+			return fmt.Errorf("a kept public lab is a public one: --keep keeps a public lab's data only with --public")
+		}
 		return nil
+	}
+	if o.PublicKeep && o.Ephemeral {
+		return fmt.Errorf("--keep and --ephemeral contradict each other: a kept public lab keeps its data when it stops, a throwaway one removes it")
 	}
 	if o.OmnibotKey != "" {
 		return fmt.Errorf("--public plays omnibot's recording, never a live model: drop --omnibot-key-env")

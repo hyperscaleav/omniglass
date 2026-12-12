@@ -1088,6 +1088,39 @@ func (p *PG) RevokeBearersByPurposeExcept(ctx context.Context, actorID, userID, 
 	return len(revoked), nil
 }
 
+// RevokeAllBearers deletes every bearer credential on the platform, sessions
+// and tokens of every principal alike, ends every open impersonation session,
+// and returns how many bearers it deleted, each token audited as a revoke (a
+// session is not, as on every other revoke). It is
+// the trusted lane's (a kept public lab's seed, #3577): a start that must leave
+// nothing an earlier run handed out still working. Passwords and identity
+// links are not bearers and are untouched.
+func (p *PG) RevokeAllBearers(ctx context.Context, actorID string) (int, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("storage: begin revoke all bearers: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rows, err := tx.Query(ctx, `delete from credential where kind = 'bearer' `+revokedCols)
+	var revoked []revokedCredential
+	if err == nil {
+		revoked, err = scanRevoked(rows)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("storage: revoke all bearers: %w", err)
+	}
+	if err := auditRevokedTokens(ctx, tx, actorID, revoked); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `update impersonation_session set revoked_at = now() where revoked_at is null`); err != nil {
+		return 0, fmt.Errorf("storage: end impersonation sessions: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("storage: commit revoke all bearers: %w", err)
+	}
+	return len(revoked), nil
+}
+
 // ErrUserForbidden is returned by the user directory methods when the
 // caller's resolved scope is not all-scope. A user is not a scope-tree
 // entity, so a location or system grant confers no user access; only an
