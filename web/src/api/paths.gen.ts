@@ -2242,6 +2242,16 @@ export interface paths {
       error: og.updateOutpostResponseError["data"];
     };
   };
+  "/outposts/{name}/endpoints": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listOutpostEndpointsResponseSuccess["data"];
+      error: og.listOutpostEndpointsResponseError["data"];
+    };
+  };
   "/outposts/{name}/logs": {
     get: {
       path: { "name": string };

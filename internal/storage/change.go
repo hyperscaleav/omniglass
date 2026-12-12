@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/multitracer"
 
 	"github.com/hyperscaleav/omniglass/internal/tail"
 )
@@ -132,4 +133,30 @@ func (p *PG) noteChange(q txQuerier, kind, id string) {
 		return
 	}
 	p.tail.PublishChanges([]tail.Row{r})
+}
+
+// tracerOf is the change tracer on conn, found through its config: the pool
+// installs it there, alone or beside the query log (storage.go). Nil on a
+// connection opened outside the pool.
+func tracerOf(conn *pgx.Conn) *changeTracer {
+	switch t := conn.Config().Tracer.(type) {
+	case *changeTracer:
+		return t
+	case *multitracer.Tracer:
+		for _, q := range t.QueryTracers {
+			if ct, ok := q.(*changeTracer); ok {
+				return ct
+			}
+		}
+	}
+	return nil
+}
+
+// noteChangeOn names an entity a write moved from code that holds only the
+// write's transaction, not the gateway (the worklist announcement, #3579): it
+// publishes when the transaction commits, as noteChange does.
+func noteChangeOn(tx pgx.Tx, kind, id string) {
+	if t := tracerOf(tx.Conn()); t != nil {
+		t.note(tx.Conn(), tail.Row{Lane: tail.LaneChange, OwnerKind: kind, OwnerID: id, Key: tail.ChangeUpdate})
+	}
 }

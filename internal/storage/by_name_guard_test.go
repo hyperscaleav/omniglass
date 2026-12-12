@@ -26,15 +26,16 @@ var namespacedTables = []string{
 // byNameAllowed are the statements that compare a namespaced table's name on
 // purpose, across namespaces, keyed "func table". Each says why.
 var byNameAllowed = map[string]string{
-	"nameHolders metric_type":           "every holder of a name, in every namespace: the input the search path chooses from",
-	"nameHolders property_type":         "every holder of a name, in every namespace: the input the search path chooses from",
-	"nameHolders event_type":            "every holder of a name, in every namespace: the input the search path chooses from",
-	"seriesKeysSQL property_type":       "the keys come from samples by id; the name only excludes keys already listed",
-	"ownedIDByRef dyntable":             "secret and variable, owned entities, not namespaced catalogs",
-	"settleOnObservation property_type": "a command type targets a key by id, possibly the builtin row a shipped command type was pinned to: any row of the name is the key's",
-	"latestIntendedSQL property_type":   "the same: which command types target the key, by any row of its name",
-	"collectedBy metric_type":           "the same: which command type targets the key, by any row of its name",
-	"collectedBy property_type":         "the same: which command type targets the key, by any row of its name",
+	"nameHolders metric_type":              "every holder of a name, in every namespace: the input the search path chooses from",
+	"nameHolders property_type":            "every holder of a name, in every namespace: the input the search path chooses from",
+	"nameHolders event_type":               "every holder of a name, in every namespace: the input the search path chooses from",
+	"seriesKeysSQL property_type":          "the keys come from samples by id; the name only excludes keys already listed",
+	"ownedIDByRef dyntable":                "secret and variable, owned entities, not namespaced catalogs",
+	"settleOnObservation property_type":    "a command type targets a key by id, possibly the builtin row a shipped command type was pinned to: any row of the name is the key's",
+	"latestIntendedSQL property_type":      "the same: which command types target the key, by any row of its name",
+	"collectedBy metric_type":              "the same: which command type targets the key, by any row of its name",
+	"collectedBy property_type":            "the same: which command type targets the key, by any row of its name",
+	"reconcileStandardMarks property_type": "a system rule reads a key by its bare name (system_event_rule_read.key), the name the reconcile's join to it always matched",
 }
 
 // positionalVerb is fmt's indexed verb (`%[1]s`): a spliced table name too.

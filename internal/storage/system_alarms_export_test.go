@@ -41,6 +41,12 @@ func (p *PG) ExportClearSystemAlarm(ctx context.Context, systemID, alarmID, reas
 // rule marks, as a crash between a commit and the mark would.
 func (p *PG) ExportDropStandardMarks(drop bool) { p.dropStandardMarks.Store(drop) }
 
+// ExportReconcileCounts is how many times this process's reconcile has read
+// property rows, and how many systems it has marked.
+func (p *PG) ExportReconcileCounts() (reads, marks int64) {
+	return p.reconcileReads.Load(), p.reconcileMarks.Load()
+}
+
 // ExportSetEvaluationHook fails a system's standard-rule evaluation while h
 // returns an error.
 func (p *PG) ExportSetEvaluationHook(h func(systemID string) error) { p.evaluationHook = h }
