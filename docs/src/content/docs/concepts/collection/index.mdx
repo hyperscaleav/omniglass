@@ -533,6 +533,10 @@ reporting that kind of identity shares one name; the value is what the conduit r
 same value on another conduit is another binding. The conduit is never its own identity's owner (422),
 and a location or an outpost is no owner.
 
+The identity binding is the one link between a cloud component and each device or room it feeds
+([ADR-3556](/developer/architecture/decisions/adr-3556/)). There is no second link to keep in step: to
+see which cloud feeds a device, read its bindings.
+
 A binding has two ends, so it **costs a write on both**:
 `component:update` on the conduit and the owner's update (`component:update`, or `system:update`). One
 end alone would let a user scoped to a system pull a conduit it cannot read onto its system, or a user
