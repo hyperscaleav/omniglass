@@ -277,3 +277,17 @@ func TestFitPhaseHoldsAFigureAtZeroRatherThanBelow(t *testing.T) {
 		t.Errorf("transition %v, want above zero", x)
 	}
 }
+
+// Two figures that move almost together cannot be told apart: the fit
+// refuses rather than report large figures that cancel out.
+func TestLeastSquaresRefusesFiguresThatMoveTogether(t *testing.T) {
+	t.Parallel()
+	x := [][]float64{{1, 1.001}, {2, 2.0005}, {3, 3.003}, {4, 4.001}}
+	y := []float64{2, 4.1, 5.9, 8}
+	if b, ok := leastSquares(x, y); ok {
+		t.Errorf("fit %v from two columns that move together", b)
+	}
+	if _, ok := leastSquares([][]float64{{1, 0}, {2, 1}, {3, 0}, {4, 2}}, []float64{1, 3, 3, 6}); !ok {
+		t.Error("refused two columns that do not move together")
+	}
+}

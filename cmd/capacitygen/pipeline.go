@@ -389,6 +389,13 @@ func fitPhase(pts []phasePoint, kinds []string, sweep bool) phaseFit {
 	return out
 }
 
+// minPivot is the smallest pivot leastSquares takes. With columns scaled to
+// one, a pivot is about one less the square of how closely a column follows
+// the others, and an error in the steps grows by one over it: below 1e-4
+// (columns that follow each other past 99.995%) the figures could be large
+// and cancel out, so the fit is refused.
+const minPivot = 1e-4
+
 // leastSquares solves min |x b - y| by the normal equations, the columns
 // scaled to one first; ok is false when two columns do not move apart (the
 // steps cannot tell them apart).
@@ -423,7 +430,7 @@ func leastSquares(x [][]float64, y []float64) ([]float64, bool) {
 				p = r
 			}
 		}
-		if math.Abs(a[p][c]) < 1e-9 {
+		if math.Abs(a[p][c]) < minPivot {
 			return nil, false
 		}
 		a[c], a[p] = a[p], a[c]
