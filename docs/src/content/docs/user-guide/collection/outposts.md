@@ -48,6 +48,33 @@ needs an upgrade show "outpost upgrade required" in place of their collection st
   kebab: it re-mints the token, invalidating the previous one.
 - The detail also shows whether the outpost is enrolled, when it last sent a heartbeat and its version.
 
+### What an outpost collects
+
+An outpost can collect thousands of endpoints, so its detail opens wide and answers the first
+question first: is anything it collects down? Under the outpost's own facts sit three parts:
+
+- **Endpoints**, a row of counts: the total, then how many are **responding**, **down**, **stale**,
+  **unknown** (no probe result yet) and **disabled** (no enabled task collects it). Each count is a
+  button that narrows the list below to that state; press it again, or **total**, to see them all.
+- **Needs attention**, the endpoints that are down or stale, grouped by the system they sit in (or
+  by their component when they sit in none). Each row shows the endpoint, its component and location,
+  and how long ago it went down or was last heard from. A row opens its component. When nothing is
+  down or stale it says so, for example "All 120 endpoints responding".
+- **All endpoints**, every endpoint the outpost collects, grouped by **system**, **location** or
+  **transport**. Groups start closed, each with its count and how many are down, the groups with the
+  most down first. An open group shows 50 rows and then **Show more**. The search box narrows the list
+  by any word of an endpoint's label, component, system, location or transport; a narrowed list opens
+  its groups so you see what you asked for.
+
+**Stale** means the outpost has not heard from the endpoint within the freshness window (150
+seconds). What it last said may no longer be true. An endpoint turns stale on its own as time passes:
+the page works it out on its own clock, with no request.
+
+The list is live. It reads only this outpost's endpoints (`GET /outposts/{name}/endpoints`, gated by
+`outpost:read`, which must be all-scope) and follows the outpost on the page's one live stream, so an
+endpoint that goes down moves under Needs attention within a second, with no reload. You see only the
+endpoints whose component you can read.
+
 The outpost detail also carries a read-only **Self-logs** panel (backed by `GET /outposts/{name}/logs`,
 gated by `outpost:read`): the outpost's own recent operational log lines, newest first, over the last
 24 hours, so an outpost that is up but misbehaving explains itself without a shell on the box.
@@ -304,12 +331,12 @@ endpoint. The same run is one call from the CLI or the API (`run-endpoint-poll`,
 A task is the **collection work** an outpost runs, and it is **derived**, not authored: creating an
 endpoint creates its one poll task. A task has **no name**: it is a binding, a **function**
 running over an **endpoint**, so it reads as its endpoint (the anchor) plus that function,
-never a redundant label. There is no standalone Tasks surface. An outpost's derived tasks read as a
-**panel on the outpost's detail** (open an outpost from **Outposts**, with `task:read`): each
-shows its endpoint, the function it runs (the built-in **reachability** check, or a driver
-function carried whole in the task's spec: `snmp-generic/scalars`, `newtron-panel-nvp/status`, a
-standing listener), and an **enabled** state; the outpost it runs on follows its endpoint's
-placement. To change what an outpost
+never a redundant label. There is no Tasks surface in the console. An outpost's detail counts an
+endpoint that no enabled task collects as **disabled** ([what an outpost collects](#what-an-outpost-collects)).
+`omniglass task list` (with `task:read`) lists the tasks themselves: each with its endpoint, the
+function it runs (the built-in **reachability** check, or a driver function carried whole in the
+task's spec: `snmp-generic/scalars`, `newtron-panel-nvp/status`, a standing listener), and whether it
+is enabled. The outpost a task runs on follows its endpoint's placement. To change what an outpost
 collects, add or remove the **endpoint**; there is no task create, edit, or delete.
 
 ## Reachability
@@ -547,3 +574,9 @@ panels are read differently: the reachability answers "is it reachable *now*", t
 "what did it *say*, and when". Both land under the same [scope](/user-guide/#what-you-see-is-your-scope) and owner
 checks as every other reading, so an out-of-scope component's events and logs are a non-disclosing 404,
 exactly like its reachability. Every value is a real occurrence from the outpost.
+
+## Limits today
+
+- When a component joins or leaves a system, an open outpost detail keeps grouping its endpoints as
+  before until something else on the outpost changes or you reopen it
+  ([#3582](https://github.com/hyperscaleav/omniglass/issues/3582)).

@@ -16,7 +16,7 @@ import (
 // operator sees what is wrong with what it collects without the console
 // reading every task and endpoint in the fleet. Each row carries the facts a
 // grouped, searchable list needs: the endpoint, its component, the system the
-// component belongs to first, its place, whether a task collects it, the
+// component belongs to first, its location, whether a task collects it, the
 // reach verdict and when the endpoint last delivered anything.
 
 // EndpointFreshFor is how long an endpoint stays fresh after it last

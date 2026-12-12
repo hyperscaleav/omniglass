@@ -2,11 +2,11 @@
 title: "The console follows state over its one live stream, and polling is guarded out"
 date: 2026-11-26
 status: Accepted
-summary: "Each console tab holds one /views:watch stream. Beside the view bindings' rows it carries changed notices for the topics the page follows (a component or a system), published on the tail's change lane after the write commits, resolved in scope at connect, and coalesced per topic. A notice is an invalidation: liveQuery refetches the typed route. A vitest guard bars polling from web/src, with a list of the files still polling that only shrinks. Diverges from the issue: the notices ride the tail's ring as a lane, not a sibling ring, and collection topics wait for a later slice."
-refs: [2731, 2724, 1830, 2732]
+summary: "Each console tab holds one /views:watch stream. Beside the view bindings' rows it carries changed notices for the topics the page follows (a component, a system or, since #3579, an outpost), published on the tail's change lane after the write commits, resolved in scope at connect, and coalesced per topic. A notice is an invalidation: liveQuery refetches the typed route. A vitest guard bars polling from web/src, with a list of the files still polling that only shrinks. Diverges from the issue: the notices ride the tail's ring as a lane, not a sibling ring, and collection topics wait for a later slice."
+refs: [2731, 2724, 1830, 2732, 3579]
 ---
 
-- **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [UI](/developer/architecture/ui/), [API](/developer/architecture/api/), [views](/developer/architecture/views/)
+- **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [UI](/developer/architecture/ui/), [API](/developer/architecture/api/), [views](/developer/architecture/views/), [outposts and reachability](/user-guide/collection/outposts/)
 - **Context:** The console polled: 48 `refetchInterval` reads across 27 files, every 1 to 60 s. A
   component page made about 90 requests a minute, each an auth query and a data query, nearly all
   answering "nothing changed", and showed data up to 5 s old. ADR-1830 had already given each tab one
@@ -82,6 +82,24 @@ refs: [2731, 2724, 1830, 2732]
      scope. `liveQuery` refetches a gone topic's query once (its route answers the 404 the page already
      shows) and the hub leaves it off every later connection. A topics-only watch whose topics all drop
      opens and carries nothing. Bindings keep the 404: a binding's ref is part of what a chart reads.
+  12. **The outpost topic (#3579).** `outpost:<name>` is a third topic kind, so an outpost's detail
+     follows what it collects. It needs `outpost:read`, resolves in that read's scope (all or nothing, as
+     an outpost is fleet-wide), and one that does not resolve is dropped and named `gone`, as point 11
+     says. It is noted at three chokepoints. **What it collects:** every write that changes an outpost's
+     worklist already announces the outpost to the bus (ADR-1945), so that announcement notes each
+     outpost on the change lane too: an endpoint created, deleted or moved onto or off it, and a task
+     derived or dropped. The announcement is a superset (a secret or a driver spec edit announces the
+     outposts it might touch), which costs a page a spare refetch, never a missed one. **Reachability:**
+     the property write notes the outpost collecting an endpoint whose `endpoint-reachable` row passed
+     the transition guard, so a reachability that did not change notes nothing. **The outpost itself:**
+     enroll, claim, an edit of its label, location or description, a tag set or removed on it, a delete,
+     and a heartbeat that reports a different release. A heartbeat on the same release, and an
+     endpoint's last-seen stamp, note nothing: either would fill the ring with stamps. Staleness is time
+     passing, so no notice says it: the read carries the freshness window (`fresh_for_seconds`) and the
+     console turns an endpoint stale on its own clock (`lib/clock.ts`). We noted at the worklist
+     announcement rather than at each endpoint, placement and task write because it is already the one
+     place every such writer names the outposts it touched (#1997); a write path added later is noted
+     the day it announces.
 - **Divergence from the issue:** the issue drew the change hub as a sibling of the tail ring; one ring
   keeps one cursor per stream (point 2). Collection topics (a scoped list, at most once a second) are not
   in this slice: the system page needs entity topics only, and #2732 tracks them.

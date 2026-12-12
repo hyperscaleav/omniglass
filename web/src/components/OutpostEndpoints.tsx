@@ -303,7 +303,7 @@ function GroupBlock(props: {
   );
 }
 
-// EndpointRow is one endpoint: its state, its label, its component and place,
+// EndpointRow is one endpoint: its state, its label, its component and location,
 // and how long since it changed. A row opens its component's blade.
 function EndpointRow(props: { e: OutpostEndpoint; state: EndpointState; note: string; onOpen?: (e: OutpostEndpoint) => void }): JSX.Element {
   const where = () => [props.e.component_label, props.e.location_label].filter(Boolean).join(" · ");

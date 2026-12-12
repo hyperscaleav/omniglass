@@ -50,7 +50,7 @@ type viewGoneEvent struct {
 // noted when what the outpost collects changes (an endpoint created, deleted
 // or moved onto or off it, a task re-derived), when a reach verdict on one of
 // its endpoints moves, and when the outpost itself changes (enrolled, its
-// label, place or tags, the release it reports). Never by a heartbeat or an
+// label, location or tags, the release it reports). Never by a heartbeat or an
 // endpoint's last-seen stamp.
 var topicKinds = map[string]bool{"component": true, "system": true, "outpost": true}
 

@@ -70,7 +70,7 @@ export type EndpointGroup = {
   key: string;
   label: string;
   // What the group is: a system, a component (Needs attention's fallback), a
-  // place, a transport, or none (the endpoints the grouping does not reach).
+  // location, a transport, or none (the endpoints the grouping does not reach).
   kind: "system" | "component" | "location" | "transport" | "none";
   // The name of the component or system a group links to, when it does.
   ref?: string;
@@ -137,7 +137,7 @@ export function attentionGroups(rows: readonly OutpostEndpoint[], stateOf: (e: O
 }
 
 // matchesSearch reports whether every word of term appears in what a row
-// shows: the endpoint's label and name, its component, system and place, and
+// shows: the endpoint's label and name, its component, system and location, and
 // its transport. Case does not matter; an empty term matches everything.
 export function matchesSearch(e: OutpostEndpoint, term: string): boolean {
   const words = term.toLowerCase().split(/\s+/).filter(Boolean);

@@ -273,7 +273,7 @@ func (p *PG) UpdateOutpost(ctx context.Context, actorID, name string, patch Outp
 	if err := writeAuditRes(ctx, tx, actorID, "update", "outpost", after.UserID, before, after); err != nil {
 		return nil, err
 	}
-	// Its label or place moved: a page following the outpost refetches (#3579).
+	// Its label or location moved: a page following the outpost refetches (#3579).
 	p.noteChange(tx, "outpost", after.UserID)
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit update outpost: %w", err)
