@@ -7222,6 +7222,59 @@ export type ListOutpostBindingsOutputBody = {
   bindings: OutpostBindingBody[] | null;
 };
 
+export type OutpostReachBody = {
+  /** When the reachability last changed. One is stored only on a change, so this is not how fresh it is: last_seen_at is */
+  changed_at: string;
+  /** The latest reachability: up or down */
+  value: string;
+};
+
+export type OutpostEndpointBody = {
+  /** The name of the component the endpoint belongs to; absent for one with none */
+  component?: string;
+  /** The component's uuid */
+  component_id?: string;
+  /** The component's label, else its name */
+  component_label?: string;
+  /** The endpoint's uuid */
+  id: string;
+  /** The endpoint's label, when it has one */
+  label?: string;
+  /** When the endpoint last delivered anything, by the server's clock; absent until it first does. Older than fresh_for_seconds, its reachability is stale */
+  last_seen_at?: string;
+  /** The name of the component's location, when it is placed */
+  location?: string;
+  /** The location's uuid */
+  location_id?: string;
+  /** The location's label, else its name */
+  location_label?: string;
+  /** The endpoint's name on its component */
+  name: string;
+  /** The reachability and when it last changed; absent before the first probe lands */
+  reach?: OutpostReachBody;
+  /** The name of the component's primary system, when it is a member of one */
+  system?: string;
+  /** The system's uuid */
+  system_id?: string;
+  /** The system's label, else its name */
+  system_label?: string;
+  /** Whether an enabled task collects the endpoint. False means the outpost does not probe it */
+  task_enabled: boolean;
+  /** How the endpoint is reached (icmp, tcp, http, ...) */
+  transport: string;
+};
+
+export type ListOutpostEndpointsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  endpoints: OutpostEndpointBody[] | null;
+  /** How long an endpoint stays fresh after last_seen_at. Past it, its reachability is stale: the last one heard, not a live one. The console works this out on its own clock, so time passing needs no request */
+  fresh_for_seconds: number;
+  /** The outpost's name */
+  outpost: string;
+};
+
 /**
  * The resolved effective tags (key -> winning value) on this outpost: its direct bindings plus propagating platform tags. For the Tags column and the blade pills.
  */
@@ -12262,7 +12315,7 @@ export type ValidateExpressionOutputBody = {
 export type ViewChangedEvent = {
   /** The entity's uuid */
   id: string;
-  /** The entity's kind: component or system */
+  /** The entity's kind: component, system or outpost */
   kind: string;
   /** What happened to it: update (its state moved; refetch it) */
   op: string;
@@ -13069,7 +13122,7 @@ export type WatchViewsParams = {
    */
   bindings?: string;
   /**
-   * The entities whose changes the stream names, comma separated, each kind:ref (component or system, by name, uuid or dotted address; at most 32). A changed event says one moved: refetch its route. Give bindings, topics, or both
+   * The entities whose changes the stream names, comma separated, each kind:ref (a component or a system by name, uuid or dotted address, or an outpost by name; at most 32). A changed event says one moved: refetch its route. Give bindings, topics, or both
    * @maxLength 8192
    */
   topics?: string;
@@ -24112,6 +24165,50 @@ export const updateOutpost = async (name: string,
 
 
 
+export type listOutpostEndpointsResponse200 = {
+  data: ListOutpostEndpointsOutputBody
+  status: 200
+}
+
+export type listOutpostEndpointsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listOutpostEndpointsResponseSuccess = (listOutpostEndpointsResponse200) & {
+  headers: Headers;
+};
+export type listOutpostEndpointsResponseError = (listOutpostEndpointsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listOutpostEndpointsResponse = (listOutpostEndpointsResponseSuccess | listOutpostEndpointsResponseError)
+
+export const getListOutpostEndpointsUrl = (name: string,) => {
+
+
+
+
+  return `/outposts/${name}/endpoints`
+}
+
+/**
+ * Lists the endpoints the outpost collects, each with its component, system, location, whether a task collects it, its reachability and when it last delivered anything, and how long an endpoint stays fresh. Rows are filtered by the caller's component read scope, as the endpoint list is. An outpost is fleet-wide, so this needs an all-scope outpost read; an outpost out of scope reads as one that does not exist (404). A page follows it live on the outpost:<name> topic of /views:watch. Gated by outpost:read.
+ * @summary List an outpost's endpoints
+ */
+export const listOutpostEndpoints = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listOutpostEndpointsResponse> => {
+
+  return ogFetch<listOutpostEndpointsResponse>(getListOutpostEndpointsUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type listOutpostLogsResponse200 = {
   data: OutpostLogsOutputBody
   status: 200
@@ -34977,7 +35074,7 @@ export const getWatchViewsUrl = (params?: WatchViewsParams,) => {
 }
 
 /**
- * Streams the rows that land for every binding, and a changed notice for every topic a write moved, as Server-Sent Events, one connection for all of them (ADR-1830, ADR-2731). Each binding resumes after its own cursor (the /views:run result's), so history and live rows meet with no gap and no duplicate. A rows event carries each binding's matching rows and has the cursor after them as its id; a mark event advances that position when nothing matched; a reconnecting EventSource sends it back as Last-Event-ID and every binding resumes from it or its own cursor, whichever is later. A reset event names bindings whose cursor the tail no longer holds (too old, or from before a server restart), and the stream ends: the client re-runs their history and reconnects. The tail is the ingest landing point of this server, not a poll; rows a calc or rule derives are not on it. Gated by view:read, with each binding's <kind>:read and scope as /views:run: the selector resolves once at connect, and the stream carries only rows of the entities it resolved to. A stream is bounded so that scope never goes stale: it ends at its lifetime (15 minutes, or duration_seconds) with its position, and on each 15 second heartbeat it rechecks its caller, ending once the session no longer resolves or the caller's grants changed; the client reconnects from its cursor, and the reconnect authenticates and resolves again. A topic (kind:ref, a component or a system) needs <kind>:read and resolves in scope at connect as a literal ref does, an out-of-scope one the same 404; a changed event names it when a write moved its state (its health recomputed, a slot or member changed), at most once each 250 milliseconds, and carries no data: the client refetches the route it reads. The topics resume after topics_cursor (else Last-Event-ID, else now); a position the tail no longer holds is a reset with topics set, and the client refetches what they show. An event bears the stream's position only once every changed notice before it has gone out, so a reconnect from any id misses no change. One user holds at most 16 watches open; past it the open is a 429. On server shutdown each stream ends with a final mark.
+ * Streams the rows that land for every binding, and a changed notice for every topic a write moved, as Server-Sent Events, one connection for all of them (ADR-1830, ADR-2731). Each binding resumes after its own cursor (the /views:run result's), so history and live rows meet with no gap and no duplicate. A rows event carries each binding's matching rows and has the cursor after them as its id; a mark event advances that position when nothing matched; a reconnecting EventSource sends it back as Last-Event-ID and every binding resumes from it or its own cursor, whichever is later. A reset event names bindings whose cursor the tail no longer holds (too old, or from before a server restart), and the stream ends: the client re-runs their history and reconnects. The tail is the ingest landing point of this server, not a poll; rows a calc or rule derives are not on it. Gated by view:read, with each binding's <kind>:read and scope as /views:run: the selector resolves once at connect, and the stream carries only rows of the entities it resolved to. A stream is bounded so that scope never goes stale: it ends at its lifetime (15 minutes, or duration_seconds) with its position, and on each 15 second heartbeat it rechecks its caller, ending once the session no longer resolves or the caller's grants changed; the client reconnects from its cursor, and the reconnect authenticates and resolves again. A topic (kind:ref, a component, a system or an outpost) needs <kind>:read and resolves in scope at connect as a literal ref does; one that does not resolve (absent, ambiguous or out of scope, the one answer) is dropped and named in a gone event, and the rest stay live. A changed event names a topic when a write moved its state (a component or a system: its health recomputed, a slot or member changed; an outpost: an endpoint created on, deleted from or moved onto or off it, the reachability of one of its endpoints changed, or the outpost itself changed; never a heartbeat or an endpoint's last-seen stamp), at most once each 250 milliseconds, and carries no data: the client refetches the route it reads. The topics resume after topics_cursor (else Last-Event-ID, else now); a position the tail no longer holds is a reset with topics set, and the client refetches what they show. An event bears the stream's position only once every changed notice before it has gone out, so a reconnect from any id misses no change. One user holds at most 16 watches open; past it the open is a 429. On server shutdown each stream ends with a final mark.
  * @summary Follow view bindings live over one SSE stream
  */
 export const watchViews = async (params?: WatchViewsParams, options?: Parameters<typeof ogFetch>[1]): Promise<watchViewsResponse> => {

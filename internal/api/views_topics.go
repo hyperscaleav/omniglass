@@ -33,7 +33,7 @@ const changeTopicEvery = 250 * time.Millisecond
 // change it stands for.
 type viewChangedEvent struct {
 	Topic string `json:"topic" doc:"The topic as the watch named it, kind:ref"`
-	Kind  string `json:"kind" doc:"The entity's kind: component or system"`
+	Kind  string `json:"kind" doc:"The entity's kind: component, system or outpost"`
 	ID    string `json:"id" doc:"The entity's uuid"`
 	Op    string `json:"op" doc:"What happened to it: update (its state moved; refetch it)"`
 	V     uint64 `json:"v" doc:"The tail sequence of the newest change this notice stands for"`
@@ -45,6 +45,14 @@ type viewChangedEvent struct {
 type viewGoneEvent struct {
 	Topics []string `json:"topics" doc:"The topics, as the watch named them, that do not resolve for the caller: the entity is gone, its name is ambiguous, or it is out of scope, and the stream cannot say which. They are dropped from this stream and the rest stay live"`
 }
+
+// topicKinds are the kinds a topic may follow. An outpost topic (#3579) is
+// noted when what the outpost collects changes (an endpoint created, deleted
+// or moved onto or off it, a task re-derived), when a reach verdict on one of
+// its endpoints moves, and when the outpost itself changes (enrolled, its
+// label, location or tags, the release it reports). Never by a heartbeat or an
+// endpoint's last-seen stamp.
+var topicKinds = map[string]bool{"component": true, "system": true, "outpost": true}
 
 // parseTopics splits a watch's topics (kind:ref, comma separated) and checks
 // each names a kind a topic may follow. Refs resolve later, in scope.
@@ -62,8 +70,8 @@ func parseTopics(in string) ([][2]string, error) {
 		if !ok || ref == "" {
 			return nil, fmt.Errorf("topic %d (%q) is not kind:ref", i, p)
 		}
-		if kind != "component" && kind != "system" {
-			return nil, fmt.Errorf("topic %d names kind %q, not one of component, system", i, kind)
+		if !topicKinds[kind] {
+			return nil, fmt.Errorf("topic %d names kind %q, not one of component, system, outpost", i, kind)
 		}
 		out = append(out, [2]string{kind, ref})
 	}
@@ -92,6 +100,18 @@ func resolveTopics(ctx context.Context, a *authenticator, gw storage.Gateway, to
 		if !a.allows(ctx, kind, "read") {
 			return nil, nil, huma.Error403Forbidden(fmt.Sprintf("topic %d follows a %s, which needs %s:read", i, kind, kind))
 		}
+		if kind == "outpost" {
+			id, err := resolveOutpostTopic(ctx, a, gw, ref)
+			if err != nil {
+				return nil, nil, err
+			}
+			if id == "" {
+				gone = append(gone, kind+":"+ref)
+				continue
+			}
+			byOwner["outpost:"+id] = append(byOwner["outpost:"+id], kind+":"+ref)
+			continue
+		}
 		ents, err := gw.ResolveViewEntities(ctx, storage.ViewBinding{Kind: kind, Refs: []string{ref},
 			Read: a.scopeFor(ctx, kind, "read"), SystemRead: a.scopeFor(ctx, "system", "read")})
 		if topicUnresolved(err) {
@@ -107,6 +127,26 @@ func resolveTopics(ctx context.Context, a *authenticator, gw storage.Gateway, to
 		}
 	}
 	return byOwner, gone, nil
+}
+
+// resolveOutpostTopic resolves an outpost topic's name to the outpost's id in
+// the caller's outpost read scope, which is all or nothing: an outpost is
+// fleet-wide. Empty when it does not resolve: absent, out of scope, or not a
+// name, all the one answer.
+func resolveOutpostTopic(ctx context.Context, a *authenticator, gw storage.Gateway, ref string) (string, error) {
+	n, err := gw.GetOutpost(ctx, ref, a.scopeFor(ctx, "outpost", "read"))
+	switch {
+	case err == nil:
+		return n.UserID, nil
+	case errors.Is(err, storage.ErrOutpostNotFound), errors.Is(err, storage.ErrOutpostForbidden),
+		errors.Is(err, storage.ErrEntityNameIsUUID), errors.Is(err, storage.ErrInvalidEntityName):
+		return "", nil
+	}
+	var address *storage.ErrAddressNotAccepted
+	if errors.As(err, &address) {
+		return "", nil
+	}
+	return "", err
 }
 
 // topicUnresolved reports whether err is a topic's ref no longer naming one

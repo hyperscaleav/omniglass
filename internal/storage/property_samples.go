@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/tail"
 
@@ -324,6 +325,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		}
 	}
 	var sampledComps, sampledKeys []string
+	var reachComps, reachNames []string
 	for i, ev := range evs {
 		if carried[propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)] > 1 {
 			if err := insert(ev.OwnerKind, []int{i}); err != nil {
@@ -336,6 +338,9 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		}
 		if ev.OwnerKind == "component" && ev.judgedBare() {
 			sampledComps, sampledKeys = append(sampledComps, arcs[i]), append(sampledKeys, ev.Key)
+		}
+		if ev.OwnerKind == "component" && ev.Key == probekeys.EndpointReachable && ev.judgedBare() {
+			reachComps, reachNames = append(reachComps, arcs[i]), append(reachNames, ev.Instance)
 		}
 		if settles[i] {
 			if err := p.settleOnObservation(ctx, tx, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, now); err != nil {
@@ -351,6 +356,12 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 			}
 		}
 		landedRows(ctx, tail.Row{Lane: tail.LaneProperty, OwnerKind: ev.OwnerKind, OwnerID: arcs[i], Key: ev.Key, Instance: ev.Instance, TS: stamps[i], Text: ev.Value})
+	}
+	// A reach verdict that moved is a change to the outpost collecting the
+	// endpoint (#3579); an unchanged one was not written, so steady ingest
+	// notes nothing.
+	if err := p.noteReachOutposts(ctx, tx, reachComps, reachNames); err != nil {
+		return 0, err
 	}
 	// A member's changed value of a key a standard rule reads marks its
 	// system due (#3207); an unchanged one moves no rule.
@@ -573,3 +584,23 @@ func (p *PG) ListPropertySeries(ctx context.Context, ownerKind, ownerRef, key st
 
 // judgedBare is MetricSampleWrite.judgedBare on the property lane.
 func (w PropertySampleWrite) judgedBare() bool { return w.Namespace == "" || w.BareInEffect }
+
+// noteReachOutposts notes, as changed, the outpost collecting each endpoint
+// whose reach verdict just moved: the endpoint is the verdict's instance on
+// its component (#3579). An endpoint the server collects names no outpost.
+func (p *PG) noteReachOutposts(ctx context.Context, tx pgx.Tx, comps, names []string) error {
+	if len(comps) == 0 {
+		return nil
+	}
+	const moved = `select e2.id from endpoint e2
+		join unnest($1::uuid[], $2::text[]) u(component, name) on e2.component = u.component and e2.name = u.name`
+	ids, err := queryIDs(ctx, tx, `select distinct pl.outpost_id::text from endpoint e `+placementForSQL("e", "pl", moved)+`
+		where pl.outpost_id is not null`, comps, names)
+	if err != nil {
+		return fmt.Errorf("storage: outposts of moved verdicts: %w", err)
+	}
+	for _, id := range ids {
+		p.noteChange(tx, "outpost", id)
+	}
+	return nil
+}

@@ -63,8 +63,8 @@ Metadata) beside the routed page, and an overview at `/catalog` with a card per 
 ([ADR-0083](/developer/architecture/decisions/adr-0083/)).
 The rule its grouping teaches: Telemetry is what you receive, Actions is what you send or run.
 
-Endpoints and tasks are not sidebar entries: an endpoint is a panel on its component, a task a panel on
-its outpost.
+Endpoints and tasks are not sidebar entries: an endpoint is a panel on its component and is listed on
+its outpost's detail, and a task has no console panel of its own.
 
 ## Explore and the detail views
 
@@ -127,9 +127,10 @@ Each tab holds one live stream, `/views:watch`, and the server says on it what c
 does not poll ([ADR-2731](/developer/architecture/decisions/adr-2731/)).
 Two kinds of read ride it, both through the tab's one hub (`web/src/lib/live.ts`):
 
-- **A read of state** (a system's health, its slots, its members) is a `liveRead`: the router's
-  `liveQuery` over a read and the `topics` it shows, such as `system:<id>`, followed with `useRead` like
-  any other read. A `changed` notice for a topic reads it again through
+- **A read of state** (a system's health, its slots, its members, an outpost's endpoints) is a
+  `liveRead`: the router's `liveQuery` over a read and the `topics` it shows, such as `system:<id>` or
+  `outpost:<name>`, followed with `useRead` like any other read, or with an async memo
+  ([below](#a-long-live-list-solid-2s-own-async-tools)). A `changed` notice for a topic reads it again through
   the route it already reads, debounced 250 ms, so a burst of writes is one request; a `reset` (the
   stream could not resume) refetches everything the topics show. A topic the stream names `gone` (its
   entity was deleted, or no longer resolves for the caller) refetches its query once, so the page shows
@@ -150,9 +151,42 @@ A vitest guard (`web/src/polling-guard.test.ts`) fails on a `refetchInterval`, a
 (the tick that moves ages on screen), `lib/live.ts` and `lib/read.ts` (the retry backoff, and the timer
 behind a page's `refetchInterval`). The pages that still poll while they move over
 are listed in `web/src/polling-allowlist.json`, and the list only shrinks: a file on it that no longer
-polls fails until it is taken off. The system page is the first moved; the commands in flight, the
+polls fails until it is taken off. The system page is the first moved, and an outpost's endpoints
+follow its `outpost:<name>` topic; the commands in flight, the
 simulation page, the component, endpoint and location pages, alarms, the sidebar and inbox, and the
 rule lists follow.
+
+## A long, live list: Solid 2's own async tools
+
+`useRead` hands a surface plain fields and draws its loading state where it always has. A page that
+shows a long, live list does better with Solid 2's own async tools, which the outpost's detail uses
+first (`web/src/components/OutpostEndpoints.tsx`, #3579) and the rest of the console's move to Solid 2
+follows:
+
+- **The read is an async memo over a `liveRead`**: `createMemo(() => outpostEndpointsLive(name))`.
+  It is the same router live query a `useRead` would follow, on the same hub and topic, so it reads
+  again on a notice and never on a timer. The memo is pending until its first answer.
+- **A `<Loading>` per section, inside a `<Reveal>`.** Each section that reads the memo sits in its
+  own `<Loading>` boundary, so the facts around it (read with `useRead`, outside the boundaries)
+  render at once and only the sections wait. `<Reveal order="together">` shows the sections in one
+  step, rather than one popping in before another. An `<Errored>` boundary around them shows the read's
+  error in their place.
+- **A projection keyed by id for what the rows draw.** `createProjection` turns each answer into a
+  store keyed by the row's id and reconciles the next answer into it: a row whose fields did not
+  change keeps its element, and only the field that changed in one that did updates. A group's open
+  state and its "Show more" live outside the rows, so a refetch keeps them.
+- **Derive from the plain answer, draw from the projection.** The counts, groups and filters read the
+  memo's plain answer, so each tracks one read rather than every field of thousands of rows (Solid
+  warns about a computation that tracks thousands of sources). A row looks itself up in the projection
+  by id to draw.
+- **A deferred search.** `createDeferred(() => term())` lets typing stay instant while the filtered
+  list follows a beat behind; `isPending(() => searched())` dims the old results while it catches up,
+  instead of flashing an empty list.
+- **Time is the page's clock.** Whether a row is stale is worked out against a ticking `createClock`
+  (`lib/clock.ts`) and the freshness window the read carries, never a request.
+
+Reach for this shape when a surface lists many rows that change under it. A form, a single entity's
+facts or a short list stays on `useRead`.
 
 ## Handing the console to omnibot
 
