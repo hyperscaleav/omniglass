@@ -59,7 +59,6 @@ func TestParseCapacityRefusesBadBodies(t *testing.T) {
 	}
 }
 
-
 func TestMeanCapacityAveragesOverTheSamplesThatCarryAFigure(t *testing.T) {
 	samples := []CapacitySample{
 		{Queues: map[string]float64{"evaluation": 0.2, "ingest": 0.1}, EvaluationsPerSecond: 10, PipelineUtilization: f64(0.4), SystemsCounted: 5, LoadAvg1: f64(1)},

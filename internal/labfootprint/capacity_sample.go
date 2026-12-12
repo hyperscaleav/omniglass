@@ -265,9 +265,12 @@ group by 1 order by 1`
 
 // CapacityReport is the JSON one capacity run writes.
 type CapacityReport struct {
-	Build    string    `json:"build"`
-	Scenario string    `json:"scenario"`
-	Started  time.Time `json:"started"`
+	Build    string `json:"build"`
+	Scenario string `json:"scenario"`
+	// LabScenario is the scenario the lab actually ran: the asked one, or
+	// "empty" for a size of 0, which is an install with no systems.
+	LabScenario string    `json:"lab_scenario"`
+	Started     time.Time `json:"started"`
 	// Systems is the size the run asked for; SystemsInDatabase what the lab's
 	// database held when the window opened.
 	Systems           int             `json:"systems"`
@@ -284,6 +287,9 @@ type CapacityReport struct {
 	Mean    CapacityMean     `json:"mean"`
 	Host    CapacityHost     `json:"host"`
 	Samples []CapacitySample `json:"samples"`
+	// ReadErrors names each read of the view that failed and was left out of
+	// the average.
+	ReadErrors []string `json:"read_errors,omitempty"`
 }
 
 // SummarizeCapacity is the report for one run's samples.
