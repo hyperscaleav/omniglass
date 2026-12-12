@@ -203,6 +203,9 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	// the metric lane's series rows are. An unknown type name fails the insert on
 	// property_type_id's NOT NULL, as one row's did.
 	landed := make([]bool, len(evs))
+	// landedID is each landed row's id, which the system rules' reconcile
+	// knows the landing noted (#3535).
+	landedID := make([]int64, len(evs))
 	insert := func(kind string, idx []int) error {
 		if len(idx) == 0 {
 			return nil
@@ -243,8 +246,8 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 					$8::text, u.source, $9::text, $10::bigint, $11::uuid, $12::uuid
 				from u%[2]s
 				order by u.ord
-				returning %[1]s as owner, property_type_id, instance, source)
-			select u.ord from ins join u on u.owner = ins.owner and u.type_id = ins.property_type_id and u.instance = ins.instance and u.source = ins.source`, col, guard)
+				returning id, %[1]s as owner, property_type_id, instance, source)
+			select u.ord, ins.id from ins join u on u.owner = ins.owner and u.type_id = ins.property_type_id and u.instance = ins.instance and u.source = ins.source`, col, guard)
 		ts := make([]time.Time, len(idx))
 		owners := make([]string, len(idx))
 		keys := make([]string, len(idx))
@@ -259,11 +262,12 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		rows, err := tx.Query(ctx, sql, ts, owners, keys, instances, values, sources, kind, provenance, sourceRule, sourceVersion, sourceRuleID, w.sourceConduit(), namespaces)
 		if err == nil {
 			for rows.Next() {
-				var ord int64
-				if err = rows.Scan(&ord); err != nil {
+				var ord, id int64
+				if err = rows.Scan(&ord, &id); err != nil {
 					break
 				}
 				landed[idx[ord-1]] = true
+				landedID[idx[ord-1]] = id
 			}
 			rows.Close()
 			if err == nil {
@@ -324,6 +328,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		}
 	}
 	var sampledComps, sampledKeys []string
+	var sampledIDs []int64
 	for i, ev := range evs {
 		if carried[propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)] > 1 {
 			if err := insert(ev.OwnerKind, []int{i}); err != nil {
@@ -336,6 +341,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		}
 		if ev.OwnerKind == "component" && ev.judgedBare() {
 			sampledComps, sampledKeys = append(sampledComps, arcs[i]), append(sampledKeys, ev.Key)
+			sampledIDs = append(sampledIDs, landedID[i])
 		}
 		if settles[i] {
 			if err := p.settleOnObservation(ctx, tx, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, now); err != nil {
@@ -354,7 +360,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	}
 	// A member's changed value of a key a standard rule reads marks its
 	// system due (#3207); an unchanged one moves no rule.
-	if err := p.noteSampledDue(ctx, tx, sampledComps, sampledKeys); err != nil {
+	if err := p.noteSampledDue(ctx, tx, sampledComps, sampledKeys, sampledIDs); err != nil {
 		return 0, err
 	}
 	// Every series the batch observed, its value changed or not, is stamped

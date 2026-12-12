@@ -270,20 +270,86 @@ func TestAMetricRuleIsEvaluatedOncePerTick(t *testing.T) {
 func intp(n int) *int { return &n }
 
 // A mark lost between the sample's commit and the process noting it (a
-// crash) costs a tick, never an alarm: the sweep's reconcile re-evaluates the
-// systems whose members' read keys changed since its watermark.
-func TestALostMarkIsCaughtByTheReconcile(t *testing.T) {
+// dropped hook) costs a tick, never an alarm: the next housekeeping pass's
+// reconcile finds the row no landing noted and evaluates its system, so the
+// alarm lands within one housekeeping interval and a tick (#3535).
+func TestALostMarkIsCaughtWithinAHousekeepingPass(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
-	f.gw.ExportSetHousekeepingEvery(0)
+	const every = time.Second
+	f.gw.ExportSetHousekeepingEvery(every)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
 	f.sweep(t)
 	f.gw.ExportDropStandardMarks(true)
 	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
 	f.gw.ExportDropStandardMarks(false)
+	start := time.Now()
+	for len(f.open(t)) == 0 {
+		if time.Since(start) > every+time.Second {
+			t.Fatalf("a sample whose mark was lost raised nothing within %s", every+time.Second)
+		}
+		f.sweep(t)
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, marks := f.gw.ExportReconcileCounts(); marks == 0 {
+		t.Fatal("the alarm landed but the reconcile marked nothing; the lost mark was not what raised it")
+	}
+}
+
+// A mark lost to a crash is caught by the process after it: its first pass
+// reads back over the newest property rows (#3535).
+func TestALostMarkIsCaughtByTheNextProcess(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "no-picture", noPictureFire, noPictureClear)
+	f.sweep(t)
+	f.gw.ExportDropStandardMarks(true)
+	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
+	next, err := storage.NewPG(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(next.Close)
+	if _, err := next.CalcTick(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.open(t)) != 1 {
+		t.Fatal("the next process's first pass did not evaluate the system whose mark the crash lost")
+	}
+}
+
+// A system the landing already marked is not marked again by the reconcile:
+// the housekeeping pass costs what a plain pass costs (#3535).
+func TestTheReconcileDoesNotRedoTheLandingsMarks(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.gw.ExportSetHousekeepingEvery(0)
+	f.rule(t, "no-picture", noPictureFire, noPictureClear)
+	f.sweep(t)
+	_, before := f.gw.ExportReconcileCounts()
+	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
+	f.sweep(t)
 	f.sweep(t)
 	if len(f.open(t)) != 1 {
-		t.Fatal("a sample whose mark was lost raised nothing after the sweep")
+		t.Fatal("the landing's mark raised nothing")
+	}
+	if _, after := f.gw.ExportReconcileCounts(); after != before {
+		t.Fatalf("the reconcile marked %d systems the landing had already marked, want none", after-before)
+	}
+}
+
+// With no system rule reading any key, the reconcile reads no property rows,
+// however many land (#3535).
+func TestTheReconcileReadsNothingWhenNoSystemRuleReadsAKey(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.gw.ExportSetHousekeepingEvery(0)
+	for _, v := range []string{"absent", "present", "absent"} {
+		f.report(t, f.projectorN, "power-state", "on", "signal-state", v)
+		f.sweep(t)
+	}
+	if reads, _ := f.gw.ExportReconcileCounts(); reads != 0 {
+		t.Fatalf("the reconcile read the property rows %d times with no system rule, want none", reads)
 	}
 }
 

@@ -740,7 +740,7 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 			// watermark cannot be relied on, a property id not being in
 			// commit order.
 			if ownerKind == "component" {
-				if err := p.noteSampledDue(ctx, tx, []string{arc}, []string{ct.TargetPropertyType}); err != nil {
+				if err := p.noteSampledDue(ctx, tx, []string{arc}, []string{ct.TargetPropertyType}, nil); err != nil {
 					return nil, err
 				}
 			}
