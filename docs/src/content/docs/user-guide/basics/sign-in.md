@@ -24,7 +24,8 @@ When an administrator has turned on guest sign-in ([guest sign-in](/concepts/acc
 the sign-in screen leads with **Sign in as guest**: one click, no username or password, and you are
 in as the guest. Beneath it, **Sign in with another user** opens the usual form, so everyone with an
 account still signs in with it. A public demo ([`omniglass lab run --public`](/developer/contributing/lab/running/#running-the-public-demo))
-turns it on, and there it is the only way in. The guest reads everything a viewer reads and changes
+turns it on, and there it is the only way in, on every start, a demo that keeps its data
+included. The guest reads everything a viewer reads and changes
 nothing, its own profile included, since every visitor is the same guest: an action its role lacks
 is greyed with its reason, and a change to its own profile or picture is refused when it is saved.
 
