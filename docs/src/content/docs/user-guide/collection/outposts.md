@@ -64,7 +64,8 @@ question first: is anything it collects down? Under the outpost's own facts sit 
   **transport**. Groups start closed, each with its count and how many are down, the groups with the
   most down first. An open group shows 50 rows and then **Show more**. The search box narrows the list
   by any word of an endpoint's label, component, system, location or transport; a narrowed list opens
-  its groups so you see what you asked for.
+  its groups so you see what you asked for. A group you opened stays open while you search, and is
+  still open when you clear the search.
 
 **Stale** means the outpost has not heard from the endpoint within the freshness window (150
 seconds). What it last said may no longer be true. An endpoint turns stale on its own as time passes:

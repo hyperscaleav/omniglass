@@ -148,6 +148,22 @@ describe("OutpostEndpoints", () => {
     expect(await within(list).findByText("No endpoint matches.")).toBeTruthy();
   });
 
+  it("keeps a group you opened open when a search narrows the list, and still lets you close one", async () => {
+    mount(seed);
+    await screen.findByTestId("endpoint-summary");
+    const list = screen.getByTestId("endpoint-groups");
+    fireEvent.click(within(list).getByText("Huddle 1"));
+    await waitFor(() => expect(rowLabels(list)).toHaveLength(2));
+    fireEvent.input(screen.getByLabelText("Search endpoints"), { target: { value: "codec" } });
+    await waitFor(() => expect(rowLabels(list)).toEqual([expect.stringContaining("Codec LAN")]));
+    // A click while searching closes the group, and clearing the search puts
+    // back the group you had opened.
+    fireEvent.click(within(list).getByText("Huddle 1"));
+    await waitFor(() => expect(rowLabels(list)).toHaveLength(0));
+    fireEvent.input(screen.getByLabelText("Search endpoints"), { target: { value: "" } });
+    await waitFor(() => expect(rowLabels(list)).toHaveLength(2));
+  });
+
   it("groups by location or transport, each group with its count and down badge", async () => {
     mount(seed);
     await screen.findByTestId("endpoint-summary");

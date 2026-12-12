@@ -126,17 +126,21 @@ export default function OutpostEndpoints(props: {
     return rows().filter((e) => (!s || stateOf(e) === s) && matchesSearch(e, q));
   });
   const groups = createMemo(() => groupEndpoints(visible(), groupBy(), stateOf));
-  // A filter or a search opens every group it leaves, so what you asked for
-  // is in view; a click on a group's header turns that around.
+  // The full list starts with every group closed, and a group you open stays
+  // open. A filter or a search opens every group it leaves, so what you asked
+  // for is in view, except a group you closed while narrowing. The two are
+  // kept apart, so a search never closes a group you had opened, and clearing
+  // it puts back the groups you had open.
   const narrowed = () => !!only() || !!searched().trim();
-  const [toggled, setToggled] = createSignal<ReadonlySet<string>>(new Set());
-  const isOpen = (key: string) => narrowed() !== toggled().has(key);
-  const toggle = (key: string) =>
-    setToggled((t) => {
-      const next = new Set(t);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
+  const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set());
+  const [closed, setClosed] = createSignal<ReadonlySet<string>>(new Set());
+  const isOpen = (key: string) => (narrowed() ? !closed().has(key) : opened().has(key));
+  const flip = (t: ReadonlySet<string>, key: string) => {
+    const next = new Set(t);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  };
+  const toggle = (key: string) => (narrowed() ? setClosed((t) => flip(t, key)) : setOpened((t) => flip(t, key)));
   const [shown, setShown] = createSignal<Record<string, number>>({});
   const shownIn = (key: string) => shown()[key] ?? PAGE_ROWS;
 
