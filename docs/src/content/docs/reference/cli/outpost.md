@@ -71,6 +71,26 @@ Example:
 omniglass outpost delete <name>
 ```
 
+### `omniglass outpost endpoint`
+
+Commands for the endpoint resource
+
+#### `omniglass outpost endpoint list`
+
+List an outpost's endpoints
+
+```
+omniglass outpost endpoint list <name>
+```
+
+Lists the endpoints the outpost collects, each with its component, system, location, whether a task collects it, its reachability and when it last delivered anything, and how long an endpoint stays fresh. Rows are filtered by the caller's component read scope, as the endpoint list is. An outpost is fleet-wide, so this needs an all-scope outpost read; an outpost out of scope reads as one that does not exist (404). A page follows it live on the outpost:<name> topic of /views:watch. Gated by outpost:read.
+
+Example:
+
+```sh
+omniglass outpost endpoint list <name>
+```
+
 ### `omniglass outpost enroll`
 
 Mint an outpost's enrollment token

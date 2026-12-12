@@ -27,8 +27,11 @@ const (
 	maxSteadyBatchStatements = 16
 	// maxJudgedBatchStatements is a tick whose endpoint-reachable flips on
 	// every group: the seeded rules reading it are not evaluated in the landing
-	// (#3309), which writes their due marks, one statement for the lot.
-	maxJudgedBatchStatements = 17
+	// (#3309), which writes their due marks, one statement for the lot. A
+	// moved verdict also notes the outpost collecting its endpoint for a page
+	// following that outpost (#3579): one more statement for the lot, and
+	// only on a tick whose verdicts moved, so a steady tick costs nothing.
+	maxJudgedBatchStatements = 18
 )
 
 func TestLandBatchTakesEachLockAndRuleReadOnce(t *testing.T) {
@@ -132,6 +135,25 @@ func TestLandBatchTakesEachLockAndRuleReadOnce(t *testing.T) {
 		}
 	}
 	land("first", "up", base)
-	check("steady", land("steady", "up", base.Add(30*time.Second)), maxSteadyBatchStatements)
-	check("judged", land("judged", "down", base.Add(60*time.Second)), maxJudgedBatchStatements)
+	steady := land("steady", "up", base.Add(30*time.Second))
+	check("steady", steady, maxSteadyBatchStatements)
+	judged := land("judged", "down", base.Add(60*time.Second))
+	check("judged", judged, maxJudgedBatchStatements)
+	// The outposts of moved verdicts are looked up once for the lot, and not
+	// at all when no verdict moved (#3579).
+	outpostNotes := func(got []string) int {
+		n := 0
+		for _, s := range got {
+			if strings.HasPrefix(s, "select distinct pl.outpost_id::text from endpoint e") {
+				n++
+			}
+		}
+		return n
+	}
+	if n := outpostNotes(steady); n != 0 {
+		t.Errorf("steady batch: %d outpost lookups, want none", n)
+	}
+	if n := outpostNotes(judged); n != 1 {
+		t.Errorf("judged batch: %d outpost lookups, want one", n)
+	}
 }

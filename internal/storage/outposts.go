@@ -273,6 +273,8 @@ func (p *PG) UpdateOutpost(ctx context.Context, actorID, name string, patch Outp
 	if err := writeAuditRes(ctx, tx, actorID, "update", "outpost", after.UserID, before, after); err != nil {
 		return nil, err
 	}
+	// Its label or location moved: a page following the outpost refetches (#3579).
+	p.noteChange(tx, "outpost", after.UserID)
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit update outpost: %w", err)
 	}
@@ -350,6 +352,8 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 	if err := notifyWorklistChanged(ctx, tx, held...); err != nil {
 		return err
 	}
+	// A page following the deleted outpost refetches and reads it gone.
+	p.noteChange(tx, "outpost", pid)
 	// Its platform component goes with it (#1625), once the outpost row that
 	// names it is gone.
 	if componentID != nil {
@@ -420,6 +424,7 @@ func (p *PG) SetEnrollmentToken(ctx context.Context, actorID, name, tokenHashHex
 	if err := writeAuditRes(ctx, tx, actorID, "enroll", "outpost", after.UserID, before, after); err != nil {
 		return nil, err
 	}
+	p.noteChange(tx, "outpost", after.UserID)
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit set enrollment token: %w", err)
 	}
@@ -448,6 +453,7 @@ func (p *PG) ClaimOutpost(ctx context.Context, name, tokenHashHex string) (*Outp
 	if err != nil {
 		return nil, fmt.Errorf("storage: mark enrolled %q: %w", name, err)
 	}
+	p.noteChange(p.pool, "outpost", n.UserID)
 	return n, nil
 }
 
@@ -489,14 +495,27 @@ func (p *PG) authenticateOutpostCredential(ctx context.Context, name, tokenHashH
 // RecordHeartbeat stamps the outpost's last_heartbeat_at. Keyed by the outpost name the
 // server extracts from the heartbeat subject (subject permissions guarantee a
 // outpost can only publish to its own subject), so this trusts the name.
+//
+// A heartbeat is not a change a page follows: the outpost is noted on the
+// change lane only when the release it reports differs from the last one
+// (#3579), so a steady outpost's heartbeats fill no ring.
 func (p *PG) RecordHeartbeat(ctx context.Context, name, release string) error {
-	tag, err := p.pool.Exec(ctx, `update outpost set last_heartbeat_at = now(),
-		release_version = nullif($2, '') where name = $1`, name, release)
+	var id string
+	var moved bool
+	err := p.pool.QueryRow(ctx, `with prior as (
+			select user_id, release_version from outpost where name = $1
+		)
+		update outpost o set last_heartbeat_at = now(), release_version = nullif($2, '')
+		from prior where o.user_id = prior.user_id
+		returning o.user_id::text, prior.release_version is distinct from o.release_version`, name, release).Scan(&id, &moved)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrOutpostNotFound
+	}
 	if err != nil {
 		return fmt.Errorf("storage: record heartbeat %q: %w", name, err)
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrOutpostNotFound
+	if moved {
+		p.noteChange(p.pool, "outpost", id)
 	}
 	return nil
 }

@@ -556,7 +556,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 	}
 	// A member's sample of a key a standard rule reads marks its system due
 	// (#3207), once however many land before the sweep.
-	if err := p.noteSampledDue(ctx, tx, sampledComps, sampledKeys); err != nil {
+	if err := p.noteSampledDue(ctx, tx, sampledComps, sampledKeys, nil); err != nil {
 		return err
 	}
 	if len(late.series) > 0 {

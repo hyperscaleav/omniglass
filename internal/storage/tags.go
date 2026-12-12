@@ -372,6 +372,9 @@ func (p *PG) SetTagBinding(ctx context.Context, actorID, key, ownerKind string, 
 	if err := writeAuditRes(ctx, tx, actorID, "set", "tag_binding", b.ID, beforeImage, auditBinding(b)); err != nil {
 		return nil, err
 	}
+	if outpostID != nil {
+		p.noteChange(tx, "outpost", *outpostID) // a page following the outpost shows its tags (#3579)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit set tag binding: %w", err)
 	}
@@ -419,6 +422,9 @@ func (p *PG) DeleteTagBinding(ctx context.Context, actorID, key, ownerKind strin
 	b.Key = key
 	if err := writeAuditRes(ctx, tx, actorID, "unset", "tag_binding", b.ID, auditBinding(b), nil); err != nil {
 		return err
+	}
+	if outpostID != nil {
+		p.noteChange(tx, "outpost", *outpostID)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit delete tag binding: %w", err)
