@@ -442,7 +442,10 @@ func fitSystemRule(ctx context.Context, q querier, standardID, display, fire, cl
 		return nil, fmt.Errorf("%w: %s does not declare slot %q, which the rule reads", ErrSystemEventRuleBindingUnfit, display, m)
 	}
 	j, err := rules.CompileStandard(spec, fire, clear)
-	return j, criteriaRefusal(ErrSystemEventRuleBindingInvalid, err)
+	if err != nil {
+		return j, criteriaRefusal(ErrSystemEventRuleBindingInvalid, err)
+	}
+	return j, refuseHealthRead(ErrSystemEventRuleBindingInvalid, j)
 }
 
 // standardDisplay names the standard a system point is held to.

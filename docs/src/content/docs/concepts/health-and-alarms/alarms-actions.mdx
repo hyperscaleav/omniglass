@@ -349,6 +349,14 @@ one row per component, as every rule kind's preview does, and caps its reads, fl
 it hits a cap. What it answers, and why it
 refuses a trend's criteria, is on [rules](/admin-guide/automation/rules/#write-a-rule).
 
+### Health is not an input
+
+A rule may not read `health`, as a component rule's sample key or as a system rule's slot read. An
+alarm moves health, so a rule reading it could raise an alarm that keeps its own cause bad and never
+clear. Save and preview refuse it with a 422 saying `health` is computed from alarms, the same reason a
+[calculation](/concepts/rules/calculations/) gives. A rule saved before this check keeps evaluating as
+it did; the next save of it is refused.
+
 ### Reading a rule
 
 Rules read like a catalog and are written fleet-wide ([rules](/admin-guide/automation/rules/)): a write takes `rule:*`
