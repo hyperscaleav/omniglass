@@ -308,6 +308,7 @@ type evaluateOpts struct {
 // evaluateBatch evaluates a batch of marked series in one transaction.
 func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, o evaluateOpts) error {
 	ctx, done := beginEval(ctx, EvalComponentEvent)
+	evalVisited(ctx, len(marks))
 	defer done()
 	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -507,6 +508,7 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	// is the caller's to retry.
 	ctx, done := beginEval(ctx, EvalComponentEvent)
 	defer done()
+	evalVisited(ctx, 1)
 	evaluated, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.ts, n.value)
 	if err != nil {
 		return err
@@ -553,6 +555,7 @@ func (e *batchEvaluator) evaluateSystems(ctx context.Context, ids []string, now 
 func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, now time.Time) error {
 	ctx, done := beginEval(ctx, EvalSystemEvent)
 	defer done()
+	evalVisited(ctx, len(ids))
 	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
@@ -778,6 +781,7 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 	if err != nil {
 		return 0, 0, nil, err
 	}
+	evalVisited(ctx, len(claims))
 	if len(claims) == 0 {
 		if rekeyed > 0 {
 			if err := tx.Commit(ctx); err != nil {

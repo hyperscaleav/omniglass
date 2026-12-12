@@ -325,6 +325,7 @@ func (e *batchEvaluator) evaluateCarried(ctx context.Context, view ruleView) err
 	}
 	if len(passed) > 0 {
 		sctx, done := beginEval(ctx, EvalComponentEvent)
+		evalVisited(sctx, skips)
 		for range skips {
 			evalSkipped(sctx)
 		}

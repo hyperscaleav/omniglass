@@ -79,7 +79,7 @@ const housekeepingSQL = "array_agg(distinct variable_name order by variable_name
 type bucket struct {
 	statements, dbNanos             atomic.Int64
 	calls, evaluations, transitions atomic.Int64
-	skips                           atomic.Int64
+	skips, visited                  atomic.Int64
 	evalNanos                       atomic.Int64
 }
 
@@ -91,6 +91,7 @@ func (b *bucket) add(o *bucket) {
 	b.evaluations.Add(o.evaluations.Load())
 	b.transitions.Add(o.transitions.Load())
 	b.skips.Add(o.skips.Load())
+	b.visited.Add(o.visited.Load())
 	b.evalNanos.Add(o.evalNanos.Load())
 }
 
@@ -261,6 +262,7 @@ func (a phaseAccount) Evaluated(c storage.EvalCost) {
 	b.evaluations.Add(int64(c.Evaluations))
 	b.transitions.Add(int64(c.Transitions))
 	b.skips.Add(int64(c.Skips))
+	b.visited.Add(int64(c.Visited))
 	b.evalNanos.Add(int64(c.Took))
 	a.l.bookClasses(c)
 }

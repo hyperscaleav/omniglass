@@ -23,9 +23,9 @@ import (
 
 // skipAccount counts what the tick evaluated and what it passed over.
 type skipAccount struct {
-	kind               storage.EvalKind // the rule kind counted; system event when unset
-	mu                 sync.Mutex
-	evaluated, skipped int
+	kind                        storage.EvalKind // the rule kind counted; system event when unset
+	mu                          sync.Mutex
+	evaluated, skipped, visited int
 }
 
 func (a *skipAccount) Evaluated(c storage.EvalCost) {
@@ -40,6 +40,7 @@ func (a *skipAccount) Evaluated(c storage.EvalCost) {
 	defer a.mu.Unlock()
 	a.evaluated += c.Evaluations
 	a.skipped += c.Skips
+	a.visited += c.Visited
 }
 
 func (a *skipAccount) counts() (evaluated, skipped int) {
@@ -116,6 +117,25 @@ func (r *sysTickRig) openAlarms(t *testing.T) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// Each due system a pass reads is counted as visited, once, whether it was
+// evaluated or passed over by the skip: the capacity model prices a pass by
+// the systems it visits as well as the rules it evaluates (#3454).
+func TestASystemPassCountsEachSystemItVisits(t *testing.T) {
+	t.Parallel()
+	const systems = 5
+	r := newSysTickRig(t, systems, 0)
+	r.land(t, "lost")
+	r.acct.mu.Lock()
+	r.acct.visited = 0
+	r.acct.mu.Unlock()
+	r.tick(t)
+	r.acct.mu.Lock()
+	defer r.acct.mu.Unlock()
+	if r.acct.visited != systems {
+		t.Fatalf("a pass over %d due systems counted %d visited", systems, r.acct.visited)
+	}
 }
 
 // A batch of due systems costs a fixed handful of statements, not a handful a

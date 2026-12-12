@@ -27,12 +27,25 @@ type PipelinePhase struct {
 	// transition is an evaluation that opened or cleared a mark.
 	Evaluations map[string]int64 `json:"evaluations"`
 	Transitions map[string]int64 `json:"transitions"`
+	// Units, Visited and Skips are by rule kind too (#3454): a unit is one
+	// evaluation batch (or a serial evaluation, or a read that found no
+	// work); visited is the owners the units read, whether evaluated or
+	// passed over; a skip is a visit the fingerprint passed over.
+	Units   map[string]int64 `json:"units,omitempty"`
+	Visited map[string]int64 `json:"visited,omitempty"`
+	Skips   map[string]int64 `json:"skips,omitempty"`
+	// Statements and DBMs are the phase's database statements and their
+	// time, every kind's and those of no kind (the due read, the clock).
+	Statements int64   `json:"statements,omitempty"`
+	DBMs       float64 `json:"db_ms,omitempty"`
 }
 
 // pipeTally is one phase's running totals.
 type pipeTally struct {
-	passes, nanos int64
-	evals, trans  [nKinds]int64
+	passes, nanos         int64
+	evals, trans          [nKinds]int64
+	units, visited, skips [nKinds]int64
+	statements, dbNanos   int64
 }
 
 // pipePhases are the phases in the order a report lists them.
@@ -55,10 +68,11 @@ func (l *ledger) timePhase(name string, p Phase) func() { return l.timePass(name
 // timePass is timePhase for a pass kicked outside any tick when kicked.
 func (l *ledger) timePass(name string, p Phase, kicked bool) func() {
 	start := time.Now()
-	var e0, t0, s0, d0 [nKinds]int64
+	var e0, t0, s0, d0, u0, v0, q0 [nKinds]int64
 	for k := range nKinds {
 		e0[k], t0[k] = l.b[p][k].evaluations.Load(), l.b[p][k].transitions.Load()
 		s0[k], d0[k] = l.b[p][k].skips.Load(), l.b[p][k].dbNanos.Load()
+		u0[k], v0[k], q0[k] = l.b[p][k].calls.Load(), l.b[p][k].visited.Load(), l.b[p][k].statements.Load()
 	}
 	return func() {
 		end := time.Now()
@@ -87,6 +101,11 @@ func (l *ledger) timePass(name string, p Phase, kicked bool) func() {
 		for k := range nKinds {
 			t.evals[k] += l.b[p][k].evaluations.Load() - e0[k]
 			t.trans[k] += l.b[p][k].transitions.Load() - t0[k]
+			t.units[k] += l.b[p][k].calls.Load() - u0[k]
+			t.visited[k] += l.b[p][k].visited.Load() - v0[k]
+			t.skips[k] += l.b[p][k].skips.Load() - s0[k]
+			t.statements += l.b[p][k].statements.Load() - q0[k]
+			t.dbNanos += l.b[p][k].dbNanos.Load() - d0[k]
 		}
 	}
 }
@@ -102,9 +121,14 @@ func pipelinePhases(leds []*ledger) []PipelinePhase {
 			if t := l.pipe.by[name]; t != nil {
 				sum.passes += t.passes
 				sum.nanos += t.nanos
+				sum.statements += t.statements
+				sum.dbNanos += t.dbNanos
 				for k := range nKinds {
 					sum.evals[k] += t.evals[k]
 					sum.trans[k] += t.trans[k]
+					sum.units[k] += t.units[k]
+					sum.visited[k] += t.visited[k]
+					sum.skips[k] += t.skips[k]
 				}
 			}
 			l.pipe.mu.Unlock()
@@ -113,10 +137,13 @@ func pipelinePhases(leds []*ledger) []PipelinePhase {
 			continue
 		}
 		ph := PipelinePhase{Phase: name, Passes: sum.passes, WallMs: millis(time.Duration(sum.nanos)),
-			Evaluations: map[string]int64{}, Transitions: map[string]int64{}}
+			Evaluations: map[string]int64{}, Transitions: map[string]int64{},
+			Units: map[string]int64{}, Visited: map[string]int64{}, Skips: map[string]int64{},
+			Statements: sum.statements, DBMs: millis(time.Duration(sum.dbNanos))}
 		for _, kind := range storage.EvalKinds() {
 			k := kindIndex(kind)
 			ph.Evaluations[string(kind)], ph.Transitions[string(kind)] = sum.evals[k], sum.trans[k]
+			ph.Units[string(kind)], ph.Visited[string(kind)], ph.Skips[string(kind)] = sum.units[k], sum.visited[k], sum.skips[k]
 		}
 		out = append(out, ph)
 	}

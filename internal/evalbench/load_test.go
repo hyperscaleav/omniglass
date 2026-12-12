@@ -238,6 +238,13 @@ func TestCapacityDialStepsTheLoad(t *testing.T) {
 				if ph.Evaluations[string(k)] == 0 {
 					t.Errorf("step %d: phase %s evaluated no %s: %+v", i, phase, k, ph)
 				}
+				// The work counts the model prices a pass by (#3454).
+				if ph.Units[string(k)] == 0 || ph.Visited[string(k)] == 0 {
+					t.Errorf("step %d: phase %s %s units %d visited %d, want both", i, phase, k, ph.Units[string(k)], ph.Visited[string(k)])
+				}
+			}
+			if ph.Statements == 0 || ph.DBMs <= 0 {
+				t.Errorf("step %d: phase %s %d statements in %v ms, want its database work", i, phase, ph.Statements, ph.DBMs)
 			}
 		}
 		var trans int64

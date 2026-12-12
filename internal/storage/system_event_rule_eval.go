@@ -575,6 +575,7 @@ func standardRuleDedup(ruleID, identity string) string {
 // review, blocking finding 1).
 func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.Time) error {
 	ctx, done := beginEval(ctx, EvalSystemEvent)
+	evalVisited(ctx, 1)
 	defer done()
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
