@@ -518,12 +518,11 @@ eval-bench-merge:
 # refs and runs each at the fixed points (internal/perfab/points.go), twice each
 # by default, then writes bin/perf-ab/report.md (side by side, with the noise
 # band beside each difference) and the raw JSON. About 30 to 40 minutes.
-#   make perf-ab BASE=origin/main HEAD=HEAD
+#   make perf-ab BASE=origin/main PERF_HEAD=HEAD
 # PERF_AB_ARGS shortens a smoke run: "-repeats 1 -warmup 20s -duration 40s -steps 100".
-BASE ?= origin/main
-HEAD ?= HEAD
+PERF_HEAD ?= HEAD
 perf-ab:
-	go run ./cmd/perfab -base "$(BASE)" -head "$(HEAD)" $(PERF_AB_ARGS)
+	go run ./cmd/perfab -base "$(BASE)" -head "$(PERF_HEAD)" $(PERF_AB_ARGS)
 
 # The tests that need NET_ADMIN (impairments rewrite the firewall and tc of the
 # network they run in) run in a container of their own, never on the host:

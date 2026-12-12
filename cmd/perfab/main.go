@@ -38,6 +38,7 @@ func run() error {
 		warmup  = flag.Duration("warmup", perfab.Warmup, "unmeasured warm-up of each point (shorten for a smoke run)")
 		steady  = flag.Duration("duration", perfab.Steady, "measured window of each point (shorten for a smoke run)")
 		points  = flag.String("steps", perfab.PointsArg(perfab.Points), "fleet sizes in systems, comma-separated, ascending (the fixed points; change only to smoke-test)")
+		correct = flag.Bool("correctness", true, "also run the bench once a ref on the simulated clock at the small point, to check production's outcomes against the reference evaluator (about a minute a ref)")
 		outDir  = flag.String("out", "bin/perf-ab", "directory for the report and the raw JSON")
 	)
 	flag.Parse()
@@ -94,6 +95,29 @@ func run() error {
 				fmt.Fprintf(os.Stderr, "%s run %d ended with an error (its finished points are kept): %v\n", label, i, runErr)
 			}
 			runs[label].Repeats = append(runs[label].Repeats, rep)
+		}
+	}
+	if *correct {
+		for _, label := range []string{"base", "head"} {
+			raw := filepath.Join(absOut, label+"-correctness.json")
+			fmt.Printf("correctness run: %s (%s)\n", label, runs[label].Ref)
+			args := []string{
+				"-scenario", perfab.Scenario, "-standard", perfab.Standard,
+				"-systems", strconv.Itoa(perfab.CorrectnessSystems), "-clock", "sim", "-speed", "0",
+				"-duration", perfab.CorrectnessDuration.String(),
+				"-candidates", "per-mark-serial,production", "-out", raw,
+			}
+			cmd := exec.CommandContext(ctx, bins[label], args...)
+			cmd.Env = append(os.Environ(), "TESTCONTAINERS_RYUK_DISABLED=true")
+			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+			if err := cmd.Run(); err != nil {
+				return fmt.Errorf("%s correctness run: %w", label, err)
+			}
+			rep, err := evalbench.ReadReport(raw)
+			if err != nil {
+				return err
+			}
+			runs[label].Correctness = append(runs[label].Correctness, rep)
 		}
 	}
 	res, err := perfab.Compare(*runs["base"], *runs["head"])

@@ -168,7 +168,7 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	if err != nil {
 		return Candidate{}, 0, err
 	}
-	l.res = newMeter(ctx, obs)
+	l.res = newMeter(ctx, obs, cfg.serverPID)
 	l.res.begin(ctx)
 	l.win = newWindowMeter(dsn, reps)
 	defer l.win.abandon()

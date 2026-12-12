@@ -218,13 +218,19 @@ capacity model's target when no backlog grew, every outcome came, and its late o
 and a half times their reference, or past it only at a tick no busier than a step that held before it. `evalbench recheck report.json`
 holds a report's steps again by the rule as it stands, from what they recorded, and prints a line a
 step (`-write` saves what it finds); `evalbench merge` does the same to every run it merges.
+Each step also records the evaluator's Go heap in use (`evaluator_heap_peak_bytes` and `evaluator_heap_mean_bytes`, sampled once a second
+over the measured window), and, on the bench's own throwaway Postgres container, the server's memory (`postgres_mem_peak_bytes` and
+`postgres_mem_mean_bytes`: the container's anonymous plus shared memory, so the page cache is left out and shared buffers count once) and
+the bytes between the evaluator and the server (`net_sent_bytes` and `net_received_bytes`, and the same a second as `net_sent_bytes_per_s`
+and `net_received_bytes_per_s`: every connection the bench holds to the server). The server's CPU is read from the container too, so
+`postgres_millicores` is set on these runs. A run on a DSN leaves the server's memory and the network out.
 - `-scenario`: the lab scenario the fleet is built from, `corporate` by default or `university`.
 - `-standard`: every system in the fleet is one of this standard of the scenario. Name it alone (`training-room`) or as a size of its parent (`classroom/large`). With `-capacity-steps`, it shows how many of that standard one server holds.
 
 ### Comparing two builds
 
 A change that claims to make evaluation faster or cheaper needs a before and an after, measured the same way.
-`make perf-ab BASE=<ref> HEAD=<ref>` does that. It builds the bench at each ref, runs each on its own
+`make perf-ab BASE=<ref> PERF_HEAD=<ref>` does that. It builds the bench at each ref, runs each on its own
 throwaway Postgres at three fixed points, and writes a side-by-side report. It takes about 30 to 40 minutes.
 
 - **The load is fixed in the repo** (`internal/perfab/points.go`): classroom systems of the university
@@ -236,17 +242,20 @@ throwaway Postgres at three fixed points, and writes a side-by-side report. It t
 - **The report** (`bin/perf-ab/report.md`, with `comparison.json` and each run's raw bench JSON beside it)
   gives, per point: each queue's depth and delay, the calc tick, sweep and ingest lag (p50 and p99), tick
   and sweep busy share, each pipeline phase's time per pass, passes, statements, commits and database time,
-  the evaluator's and Postgres's CPU, connection-pool waits, and the lateness of each rule kind.
+  the evaluator's and Postgres's CPU, their memory, the bytes sent and received between them, connection-pool
+  waits, and the lateness of each rule kind.
 - **The noise band** sits next to every difference. It is the larger of the two refs' spreads between their
   repeats (largest minus smallest). A difference inside the band reads as no change; one past it is marked
   "outside noise". With `-repeats 1` there is no band, so nothing is marked. Two repeats is a coarse band;
   raise `-repeats` for a tighter one.
-- **Reference evaluator.** A capacity run does not carry a comparison with the reference evaluator, so the
-  report says so and shows the unresolved-outcome counts instead. It does not claim a match.
+- **Reference evaluator.** A capacity run does not carry a comparison with the reference evaluator, so each
+  ref also gets one short correctness run (the simulated clock, 100 systems, two simulated minutes, about a
+  minute), and the report shows match, mismatch or void for each. `-correctness=false` skips it, and then the
+  report says no check was made.
 - **The bench's per-statement accounting stays on.** It costs about 169 ns a statement, which is about 0.03%
   of a statement.
 
-To try the command quickly, shorten the windows: `make perf-ab BASE=HEAD HEAD=HEAD
+To try the command quickly, shorten the windows: `make perf-ab BASE=HEAD PERF_HEAD=HEAD
 PERF_AB_ARGS="-repeats 1 -warmup 20s -duration 40s -steps 100"`. A shortened run is a smoke test, not a
 measurement. Both refs must be committed, and both must carry the bench's `-warmup` and `-capacity-steps` flags.
 

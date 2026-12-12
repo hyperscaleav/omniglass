@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"runtime/metrics"
 	"strconv"
 	"strings"
 	"syscall"
@@ -32,6 +33,128 @@ type Resources struct {
 	PostgresCPUMs  *float64 `json:"postgres_cpu_ms,omitempty"`
 	IOReadBytes    *float64 `json:"io_read_bytes,omitempty"`
 	IOWriteBytes   *float64 `json:"io_write_bytes,omitempty"`
+	// EvaluatorHeapPeakBytes and EvaluatorHeapMeanBytes are this process's Go
+	// heap in use (heap objects plus the free space inside in-use spans),
+	// sampled once a second over the measured window.
+	EvaluatorHeapPeakBytes float64 `json:"evaluator_heap_peak_bytes,omitempty"`
+	EvaluatorHeapMeanBytes float64 `json:"evaluator_heap_mean_bytes,omitempty"`
+	// PostgresMemPeakBytes and PostgresMemMeanBytes are the server
+	// container's anonymous plus shared memory (its cgroup's anon and shmem,
+	// so page cache is left out and shared buffers count once), sampled
+	// every two seconds. NetSentBytes is what the container received, and
+	// NetReceivedBytes what it sent, over the window, as the evaluator saw
+	// them: every connection the bench holds to the server, so the
+	// evaluator's pool, the ingest, the action worker and the bench's own
+	// probes. All are nil when the server is not a container this host
+	// can see (a DSN run).
+	PostgresMemPeakBytes *float64 `json:"postgres_mem_peak_bytes,omitempty"`
+	PostgresMemMeanBytes *float64 `json:"postgres_mem_mean_bytes,omitempty"`
+	NetSentBytes         *float64 `json:"net_sent_bytes,omitempty"`
+	NetReceivedBytes     *float64 `json:"net_received_bytes,omitempty"`
+}
+
+// gauge is the peak and mean of a series of samples.
+type gauge struct {
+	n         int
+	sum, peak float64
+}
+
+func (g *gauge) add(v float64) {
+	g.n++
+	g.sum += v
+	g.peak = max(g.peak, v)
+}
+
+// read is the peak and the mean; ok is false when nothing was sampled.
+func (g *gauge) read() (peak, mean float64, ok bool) {
+	if g.n == 0 {
+		return 0, 0, false
+	}
+	return g.peak, g.sum / float64(g.n), true
+}
+
+// parseNetDev is the bytes received and sent over every interface but
+// loopback, from /proc/<pid>/net/dev.
+func parseNetDev(s string) (rx, tx uint64, ok bool) {
+	for _, line := range strings.Split(s, "\n") {
+		name, rest, found := strings.Cut(line, ":")
+		if !found || strings.TrimSpace(name) == "lo" {
+			continue
+		}
+		f := strings.Fields(rest)
+		if len(f) < 9 {
+			continue
+		}
+		r, err1 := strconv.ParseUint(f[0], 10, 64)
+		t, err2 := strconv.ParseUint(f[8], 10, 64)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		rx, tx, ok = rx+r, tx+t, true
+	}
+	return rx, tx, ok
+}
+
+// parseMemStat is anon plus shmem from a cgroup's memory.stat.
+func parseMemStat(s string) (float64, bool) {
+	var sum float64
+	var found bool
+	for _, line := range strings.Split(s, "\n") {
+		k, v, ok := strings.Cut(line, " ")
+		if !ok || (k != "anon" && k != "shmem") {
+			continue
+		}
+		n, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		if err != nil {
+			continue
+		}
+		sum, found = sum+n, true
+	}
+	return sum, found
+}
+
+// heapInUse is this process's Go heap in use, in bytes.
+func heapInUse() float64 {
+	s := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}, {Name: "/memory/classes/heap/unused:bytes"}}
+	metrics.Read(s)
+	var v float64
+	for _, x := range s {
+		if x.Value.Kind() == metrics.KindUint64 {
+			v += float64(x.Value.Uint64())
+		}
+	}
+	return v
+}
+
+// containerReader reads a Postgres container's memory and network from the
+// host's /proc and cgroup files, by the pid of its postmaster as the host
+// sees it.
+type containerReader struct{ pid int }
+
+// memory is the container's anon plus shmem bytes.
+func (c containerReader) memory() (float64, bool) {
+	cg, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", c.pid))
+	if err != nil {
+		return 0, false
+	}
+	_, path, ok := strings.Cut(strings.TrimSpace(strings.SplitN(string(cg), "\n", 2)[0]), "::")
+	if !ok {
+		return 0, false
+	}
+	b, err := os.ReadFile("/sys/fs/cgroup" + path + "/memory.stat")
+	if err != nil {
+		return 0, false
+	}
+	return parseMemStat(string(b))
+}
+
+// net is the container's bytes received and sent.
+func (c containerReader) net() (rx, tx uint64, ok bool) {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/net/dev", c.pid))
+	if err != nil {
+		return 0, 0, false
+	}
+	return parseNetDev(string(b))
 }
 
 // EvaluatorMillicores is the evaluator's CPU in thousandths of a core over
@@ -240,10 +363,58 @@ type meter struct {
 	ticks0     uint64
 	io0        *ioReading
 	startedSet bool
+
+	// box reads the server container's memory and network, when the bench
+	// started it and can see it (serverPID is its postmaster's host pid).
+	box          *containerReader
+	rx0, tx0     uint64
+	stopSampling func() gauge2
 }
 
-func newMeter(ctx context.Context, conn *pgx.Conn) *meter {
-	return &meter{conn: conn, srv: newServerCPU(ctx, conn)}
+// gauge2 is what the sampler hands back when stopped.
+type gauge2 struct{ heap, pgMem gauge }
+
+// newMeter meters the run. serverPID is the host pid of a container's
+// postmaster, or 0: with it the server's CPU, memory and network are read
+// from the container; without it the CPU is read only when the server
+// shares this host's process table.
+func newMeter(ctx context.Context, conn *pgx.Conn, serverPID int) *meter {
+	m := &meter{conn: conn}
+	if serverPID > 0 {
+		if s, ok := readProcTable()[serverPID]; ok && strings.HasPrefix(s.comm, "postgres") {
+			m.srv, m.box = &serverCPU{postmaster: serverPID}, &containerReader{pid: serverPID}
+			return m
+		}
+	}
+	m.srv = newServerCPU(ctx, conn)
+	return m
+}
+
+// sample runs until stopped, taking the evaluator's heap every second and
+// the server's memory every other second.
+func (m *meter) sample() {
+	done, out := make(chan struct{}), make(chan gauge2)
+	go func() {
+		var g gauge2
+		g.heap.add(heapInUse())
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for i := 0; ; i++ {
+			select {
+			case <-done:
+				out <- g
+				return
+			case <-t.C:
+				g.heap.add(heapInUse())
+				if m.box != nil && i%2 == 0 {
+					if v, ok := m.box.memory(); ok {
+						g.pgMem.add(v)
+					}
+				}
+			}
+		}
+	}()
+	m.stopSampling = func() gauge2 { close(done); return <-out }
 }
 
 // begin takes the starting readings.
@@ -253,6 +424,13 @@ func (m *meter) begin(ctx context.Context) {
 		m.ticks0 = m.srv.ticks()
 	}
 	m.io0, m.startedSet = readIO(ctx, m.conn), true
+	if m.stopSampling != nil {
+		m.stopSampling()
+	}
+	if m.box != nil {
+		m.rx0, m.tx0, _ = m.box.net()
+	}
+	m.sample()
 }
 
 // end takes the closing readings and returns the run's. The statistics
@@ -263,10 +441,28 @@ func (m *meter) end(ctx context.Context) *Resources {
 		return nil
 	}
 	time.Sleep(1500 * time.Millisecond)
+	var g gauge2
+	if m.stopSampling != nil {
+		g = m.stopSampling()
+		m.stopSampling = nil
+	}
 	r := &Resources{Seconds: round2(time.Since(m.start).Seconds()), EvaluatorCPUMs: millis(processCPU() - m.cpu0)}
 	if m.srv != nil {
 		v := round2(float64(m.srv.ticks()-m.ticks0) * 1000 / clockTicks)
 		r.PostgresCPUMs = &v
+	}
+	if peak, mean, ok := g.heap.read(); ok {
+		r.EvaluatorHeapPeakBytes, r.EvaluatorHeapMeanBytes = round2(peak), round2(mean)
+	}
+	if m.box != nil {
+		if peak, mean, ok := g.pgMem.read(); ok {
+			peak, mean = round2(peak), round2(mean)
+			r.PostgresMemPeakBytes, r.PostgresMemMeanBytes = &peak, &mean
+		}
+		if rx, tx, ok := m.box.net(); ok {
+			sent, got := float64(rx-m.rx0), float64(tx-m.tx0)
+			r.NetSentBytes, r.NetReceivedBytes = &sent, &got
+		}
 	}
 	if m.io0 != nil {
 		if io1 := readIO(ctx, m.conn); io1 != nil {

@@ -13,6 +13,16 @@ func Markdown(r Result) string {
 	fmt.Fprintf(&b, "Noise band: the larger spread (largest minus smallest repeat) of the two refs. A difference past its band is marked outside noise; one inside it reads as no change. With one repeat there is no band and nothing is marked.\n\n")
 	fmt.Fprintf(&b, "Figures outside noise: %d.\n\n", r.OutsideNoise())
 	fmt.Fprintf(&b, "Reference evaluator: %s\n\n", r.ReferenceCheck)
+	for _, m := range r.ReferenceMatch {
+		fmt.Fprintf(&b, "- `%s`: %s", m.Ref, m.Result)
+		if m.Reason != "" {
+			fmt.Fprintf(&b, " (%s)", m.Reason)
+		}
+		b.WriteString("\n")
+	}
+	if len(r.ReferenceMatch) > 0 {
+		b.WriteString("\n")
+	}
 	for _, p := range r.Points {
 		fmt.Fprintf(&b, "## %d systems\n\n", p.Systems)
 		fmt.Fprintf(&b, "Held: base %v, head %v. Unresolved outcomes (most of any repeat): base %d, head %d.\n\n", p.BaseHeld, p.HeadHeld, p.BaseUnresolved, p.HeadUnresolved)

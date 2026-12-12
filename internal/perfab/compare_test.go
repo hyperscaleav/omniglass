@@ -19,10 +19,14 @@ func stepOf(systems int, calcP99, busy, dbMs float64) evalbench.CapacityStep {
 		PipelinePhases: []evalbench.PipelinePhase{
 			{Phase: "housekeeping", Passes: 10, WallMs: dbMs * 1.5, Statements: 100, DBMs: dbMs, Commits: 10, CommitMs: dbMs / 10},
 		},
+		EvaluatorHeapPeakBytes: 3e8, EvaluatorHeapMeanBytes: 2e8,
+		PostgresMemPeakBytes: fp(5e8), NetSentBytesPerS: fp(1e6), NetReceivedBytesPerS: fp(2e6),
 		Pool:   &evalbench.PoolFigures{Acquires: 1000, Waited: 5, MeanWaitMs: 1.5},
 		Queues: []evalbench.StepQueue{{Queue: "evaluation", DelayP99Ms: calcP99}},
 	}
 }
+
+func fp(v float64) *float64 { return &v }
 
 func reportOf(steps ...evalbench.CapacityStep) evalbench.Report {
 	return evalbench.Report{Capacity: []evalbench.CapacityResult{{Candidate: "production", Replicas: 1, Steps: steps}}}
@@ -99,6 +103,44 @@ func TestMissingPointIsANoteNotAPanic(t *testing.T) {
 	}
 	if len(res.Points) != 2 || len(res.Points[1].Notes) == 0 {
 		t.Fatalf("want a note on the point only one ref reached: %+v", res.Points)
+	}
+}
+
+func TestMemoryAndNetworkAreCompared(t *testing.T) {
+	r := reportOf(stepOf(100, 1, 0.1, 1))
+	res, err := Compare(Run{Ref: "b", Repeats: []evalbench.Report{r}}, Run{Ref: "h", Repeats: []evalbench.Report{r}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"evaluator heap peak bytes", "evaluator heap mean bytes", "postgres memory peak bytes", "net sent bytes per s", "net received bytes per s"} {
+		find(t, res.Points[0], n)
+	}
+	for _, f := range res.Points[0].Figures {
+		if f.Name == "postgres memory mean bytes" {
+			t.Fatal("a figure the bench did not read was compared")
+		}
+	}
+}
+
+func TestReferenceMatchPerRef(t *testing.T) {
+	corr := func(result string) evalbench.Report {
+		return evalbench.Report{Candidates: []evalbench.Candidate{
+			{Name: "per-mark-serial", DigestCheck: evalbench.DigestCheck{Result: "baseline"}},
+			{Name: "production", DigestCheck: evalbench.DigestCheck{Result: result}}}}
+	}
+	r := reportOf(stepOf(100, 1, 0.1, 1))
+	base := Run{Ref: "b", Repeats: []evalbench.Report{r}, Correctness: []evalbench.Report{corr("match")}}
+	head := Run{Ref: "h", Repeats: []evalbench.Report{r}, Correctness: []evalbench.Report{corr("mismatch")}}
+	res, err := Compare(base, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.ReferenceMatch) != 2 || res.ReferenceMatch[0].Result != "match" || res.ReferenceMatch[1].Result != "mismatch" {
+		t.Fatalf("%+v", res.ReferenceMatch)
+	}
+	md := Markdown(res)
+	if !strings.Contains(md, "mismatch") || strings.Contains(md, "carry no comparison") {
+		t.Fatalf("markdown: %s", md)
 	}
 }
 

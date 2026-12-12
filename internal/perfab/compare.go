@@ -24,6 +24,17 @@ import (
 type Run struct {
 	Ref     string
 	Repeats []evalbench.Report
+	// Correctness are the ref's correctness runs (the bench on the simulated
+	// clock, each candidate's outcomes held to the reference evaluator's),
+	// none when it was not run.
+	Correctness []evalbench.Report
+}
+
+// RefMatch is whether one ref's outcomes matched the reference evaluator.
+type RefMatch struct {
+	Ref    string `json:"ref"`
+	Result string `json:"result"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // Stat is one figure across a ref's repeats.
@@ -77,6 +88,10 @@ type Result struct {
 	// ReferenceCheck says what the bench reports about the outcomes matching
 	// the reference evaluator.
 	ReferenceCheck string `json:"reference_check"`
+	// ReferenceMatch is each ref's production evaluator against the
+	// reference evaluator, from its correctness run: match, mismatch, or
+	// void with its reason.
+	ReferenceMatch []RefMatch `json:"reference_match,omitempty"`
 }
 
 // OutsideNoise counts the figures whose difference passed their band.
@@ -132,6 +147,17 @@ func samplesOf(st evalbench.CapacityStep) []sample {
 		add(g, p.Phase+" commit_ms", p.CommitMs)
 	}
 	add("process", "evaluator millicores", st.EvaluatorMillicores)
+	add("memory", "evaluator heap peak bytes", st.EvaluatorHeapPeakBytes)
+	add("memory", "evaluator heap mean bytes", st.EvaluatorHeapMeanBytes)
+	opt := func(group, name string, v *float64) {
+		if v != nil {
+			add(group, name, *v)
+		}
+	}
+	opt("memory", "postgres memory peak bytes", st.PostgresMemPeakBytes)
+	opt("memory", "postgres memory mean bytes", st.PostgresMemMeanBytes)
+	opt("network", "net sent bytes per s", st.NetSentBytesPerS)
+	opt("network", "net received bytes per s", st.NetReceivedBytesPerS)
 	if st.PostgresMillicores != nil {
 		add("process", "postgres millicores", *st.PostgresMillicores)
 	}
@@ -259,27 +285,41 @@ func Compare(base, head Run) (Result, error) {
 		}
 		res.Points = append(res.Points, p)
 	}
-	res.ReferenceCheck = referenceCheck(base, head)
+	res.ReferenceMatch = append(referenceMatches(base), referenceMatches(head)...)
+	res.ReferenceCheck = referenceCheck(res.ReferenceMatch)
 	return res, nil
 }
 
-// referenceCheck reports what the bench results say about outcomes matching
-// the reference evaluator. A capacity run carries no such comparison (the
-// digest check lives in the candidate runs), so the report says that instead
-// of inventing a match.
-func referenceCheck(runs ...Run) string {
-	var found []string
-	for _, run := range runs {
-		for _, rep := range run.Repeats {
-			for _, c := range rep.Candidates {
-				if c.DigestCheck.Result != "" {
-					found = append(found, run.Ref+" "+c.Name+": "+c.DigestCheck.Result)
-				}
+// referenceMatches reads a ref's correctness runs: the production
+// evaluator's digest check against the reference's, one a run.
+func referenceMatches(run Run) []RefMatch {
+	var out []RefMatch
+	for _, rep := range run.Correctness {
+		for _, c := range rep.Candidates {
+			if c.Name == "production" && c.DigestCheck.Result != "" {
+				out = append(out, RefMatch{Ref: run.Ref, Result: c.DigestCheck.Result, Reason: c.DigestCheck.Reason})
 			}
 		}
 	}
-	if len(found) == 0 {
-		return "The capacity results carry no comparison with the reference evaluator, so this report does not claim one. Run the correctness section of the bench for that; the unresolved-outcome counts above are the nearest figure these results hold."
+	return out
+}
+
+// referenceCheck says what is known about outcomes matching the reference
+// evaluator. A capacity run carries no such comparison (the check lives in
+// the correctness run), so with no correctness run the report says that
+// instead of inventing a match.
+func referenceCheck(m []RefMatch) string {
+	if len(m) == 0 {
+		return "No correctness run was made, and the capacity results carry no comparison with the reference evaluator, so this report does not claim one. The unresolved-outcome counts are the nearest figure these results hold."
 	}
-	return fmt.Sprint(found)
+	bad := 0
+	for _, r := range m {
+		if r.Result != "match" {
+			bad++
+		}
+	}
+	if bad == 0 {
+		return "every outcome matched the reference evaluator at both refs."
+	}
+	return "NOT every outcome matched the reference evaluator at both refs; see the table."
 }

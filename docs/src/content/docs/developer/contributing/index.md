@@ -59,7 +59,7 @@ text:
 - No branch exists before its issue does and its scope is approved.
 - `make test-short` iterates and `make test` is the gate; `make preflight` runs what the PR's required
   checks run.
-- A PR that claims a performance change attaches the report from `make perf-ab BASE=origin/main HEAD=HEAD`
+- A PR that claims a performance change attaches the report from `make perf-ab BASE=origin/main PERF_HEAD=HEAD`
   (see [Comparing two builds](/architecture/scaling/#comparing-two-builds)).
 - PRs squash-merge through the merge queue; release-please cuts releases from `main`.
 

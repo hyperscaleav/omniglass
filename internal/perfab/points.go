@@ -34,3 +34,10 @@ func PointsArg(points []int) string {
 	}
 	return strings.Join(s, ",")
 }
+
+// The correctness run, one a ref: the bench on the simulated clock at the
+// small point, production held to the reference evaluator.
+const CorrectnessSystems = 100
+
+// CorrectnessDuration is the simulated stream's length.
+const CorrectnessDuration = 2 * time.Minute
