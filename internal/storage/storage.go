@@ -1664,9 +1664,19 @@ type PG struct {
 	evalWatch evalWatch
 	// standardWatermark is how far the reconcile has read the property lane
 	// (#3207): a mark lost to a crash is caught on the next tick.
-	standardWatermark atomic.Int64
+	// standardReconciled is whether it has read once (a fresh process starts
+	// from the newest row less a margin).
+	standardWatermark  atomic.Int64
+	standardReconciled atomic.Bool
+	// standardNoted is the property rows the landings noted since the
+	// reconcile last read, which it passes over (#3535).
+	standardNoted notedRows
 	// dropStandardMarks is a test's injected loss of in-memory marks.
 	dropStandardMarks atomic.Bool
+	// reconcileReads counts the reconcile's reads of property rows, and
+	// reconcileMarks the systems it marked, so a test can prove a pass with
+	// nothing lost reads and marks nothing (#3535).
+	reconcileReads, reconcileMarks atomic.Int64
 	// evaluationHook is a test seam on a system's standard-rule evaluation
 	// (system_alarms_export_test.go): an error fails that evaluation.
 	evaluationHook func(systemID string) error
