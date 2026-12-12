@@ -66,8 +66,11 @@ func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ..
 // read, the dispatch index probed per (component, key), the systems it
 // finds held in memory until the commit and evaluated on the next tick,
 // once however many samples land. A system another process holds (#2617) is
-// marked durably for its owner instead.
-func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys []string) error {
+// marked durably for its owner instead. ids, when given, are the property
+// rows' ids (one per component and key, zero for none): the same commit hook
+// that marks the systems notes them, so the reconcile passes over a row
+// whose mark was not lost (#3535).
+func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys []string, ids []int64) error {
 	if len(componentIDs) == 0 {
 		return nil
 	}
@@ -82,9 +85,13 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 		read = p.standardKeys.reads()
 	}
 	var comps, ks []string
+	var noted []int64
 	for i, k := range keys {
 		if read[k] {
 			comps, ks = append(comps, componentIDs[i]), append(ks, k)
+			if i < len(ids) && ids[i] > 0 {
+				noted = append(noted, ids[i])
+			}
 		}
 	}
 	if len(comps) == 0 {
@@ -102,8 +109,11 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 		return fmt.Errorf("storage: standard rule dispatch: %w", err)
 	}
 	systems, err := scanNames(rows, "standard rule dispatch")
-	if err != nil || len(systems) == 0 {
+	if err != nil {
 		return err
+	}
+	if len(systems) == 0 && len(noted) == 0 {
+		return nil
 	}
 	var owned, elsewhere []string
 	for _, id := range systems {
@@ -118,12 +128,15 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 			return err
 		}
 	}
+	// The rows are noted with the marks, never apart: a hook that is dropped
+	// loses both, and the reconcile finds the rows unnoted.
 	mark := func() {
 		if p.dropStandardMarks.Load() {
 			return
 		}
 		standardRuleMarks.Add(int64(len(owned)))
 		p.standardDue.add(owned...)
+		p.standardNoted.add(noted...)
 	}
 	if c, ok := q.(interface{ Conn() *pgx.Conn }); ok && p.changes != nil {
 		p.changes.afterCommit(c.Conn(), mark)
@@ -131,6 +144,53 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 	}
 	mark()
 	return nil
+}
+
+// notedRows is the property rows whose systems this process's landings
+// marked (or found none to mark) since the reconcile last read: the rows the
+// reconcile passes over (#3535). It holds one housekeeping interval of the
+// rows any standard rule reads, emptied up to the watermark each pass.
+type notedRows struct {
+	mu  sync.Mutex
+	ids map[int64]struct{}
+}
+
+func (n *notedRows) add(ids ...int64) {
+	if len(ids) == 0 {
+		return
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.ids == nil {
+		n.ids = map[int64]struct{}{}
+	}
+	for _, id := range ids {
+		n.ids[id] = struct{}{}
+	}
+}
+
+// within is the noted ids in (from, to].
+func (n *notedRows) within(from, to int64) []int64 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	out := make([]int64, 0, len(n.ids))
+	for id := range n.ids {
+		if id > from && id <= to {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// forget drops the noted ids at or below to, which the reconcile has read past.
+func (n *notedRows) forget(to int64) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for id := range n.ids {
+		if id <= to {
+			delete(n.ids, id)
+		}
+	}
 }
 
 // dueSet is the systems this process marked due in memory, drained by its
@@ -331,9 +391,8 @@ func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping
 		}
 		// The reconcile: a mark lost between a sample's commit and this process
 		// noting it (a crash, a dropped hook) costs a tick, never an alarm. The
-		// systems whose members' read keys changed since the watermark are
-		// evaluated again; one read over the property rows landed since the last
-		// tick.
+		// rows of read keys landed since the watermark that no landing here
+		// noted mark their systems; with nothing lost it marks nothing.
 		if err := p.reconcileStandardMarks(ctx); err != nil {
 			return nil, err
 		}
@@ -1081,41 +1140,59 @@ func standardRuleMessage(r SystemEventRule) string {
 	return r.Name
 }
 
-// reconcileStandardMarks marks every system whose standard rules read a
-// property a member reported since the watermark, and moves the watermark.
-// A fresh process starts from the newest row less a margin, so a mark the
-// process before it lost is caught too.
+// reconcileStandardMarks catches a mark lost between a sample's commit and
+// this process noting it (a dropped hook, a crash), and moves the watermark
+// (#3207, #3535). It reads only the rows the landings did not note, of the
+// keys some standard rule reads, landed since the watermark, and marks the
+// systems those rows reach. A row a landing noted was marked with it, so a
+// pass with nothing lost marks nothing, and with no rule reading any key it
+// reads no rows at all. A fresh process starts from the newest row less a
+// margin, so a mark the process before it lost is caught too. A mark lost
+// in a running process is caught on its next housekeeping pass, within
+// standardHousekeepingEvery and a tick.
 func (p *PG) reconcileStandardMarks(ctx context.Context) error {
+	var hi int64
+	if err := p.pool.QueryRow(ctx, `select coalesce(max(id), 0) from property`).Scan(&hi); err != nil {
+		return fmt.Errorf("storage: reconcile watermark: %w", err)
+	}
 	wm := p.standardWatermark.Load()
-	if wm == 0 {
+	if !p.standardReconciled.Load() {
 		// A fresh process: start from the newest row less a margin, which
 		// a mark the process before it lost falls inside.
-		if err := p.pool.QueryRow(ctx, `select coalesce(max(id), 0) - 100000 from property`).Scan(&wm); err != nil {
-			return fmt.Errorf("storage: reconcile watermark: %w", err)
-		}
-		if wm < 0 {
-			wm = 0
-		}
+		wm = max(hi-100000, 0)
 	}
-	var next int64
+	if len(p.standardKeys.reads()) == 0 || hi <= wm {
+		// No rule reads any key: no row can mark a system. A key gained
+		// later marks every system whose rules read it (dueStandardSystems).
+		p.standardWatermark.Store(max(hi, wm))
+		p.standardReconciled.Store(true)
+		p.standardNoted.forget(hi)
+		return nil
+	}
+	noted := p.standardNoted.within(wm, hi)
 	var systems []string
+	p.reconcileReads.Add(1)
 	if err := p.pool.QueryRow(ctx, `
-		with fresh as (
-			select p.id, p.component_id, t.name as key from property p join property_type t on t.id = p.property_type_id
-			where p.id > $1 and p.component_id is not null and p.provenance = 'observed'
+		with fresh as materialized (
+			select p.component_id, t.name as key from property p join property_type t on t.id = p.property_type_id
+			where p.id > $1 and p.id <= $2 and p.component_id is not null and p.provenance = 'observed'
+				and t.name in (select rr.key from system_event_rule_read rr)
+				and not exists (select 1 from unnest($3::bigint[]) n(id) where n.id = p.id)
 		)
-		select coalesce((select max(id) from fresh), $1),
-			coalesce((select array_agg(distinct a.system_id::text) from fresh f
-				join system_slot_assignment a on a.component_id = f.component_id
-				join system s on s.id = a.system_id
-				join system_slot sl on sl.id = a.slot_id and sl.owner_kind = 'standard' and sl.standard_id = s.standard_id
-				join system_event_rule_read rr on rr.slot_name = sl.name and rr.key = f.key
-				join system_event_rule_binding b on b.rule_id = rr.rule_id and (b.system_id = s.id or b.standard_id = s.standard_id)
-					and (rr.binding_id is null or rr.binding_id = b.id)), '{}')`,
-		wm).Scan(&next, &systems); err != nil {
+		select coalesce(array_agg(distinct a.system_id::text), '{}') from fresh f
+			join system_slot_assignment a on a.component_id = f.component_id
+			join system s on s.id = a.system_id
+			join system_slot sl on sl.id = a.slot_id and sl.owner_kind = 'standard' and sl.standard_id = s.standard_id
+			join system_event_rule_read rr on rr.slot_name = sl.name and rr.key = f.key
+			join system_event_rule_binding b on b.rule_id = rr.rule_id and (b.system_id = s.id or b.standard_id = s.standard_id)
+				and (rr.binding_id is null or rr.binding_id = b.id)`,
+		wm, hi, noted).Scan(&systems); err != nil {
 		return fmt.Errorf("storage: standard rule reconcile: %w", err)
 	}
-	p.standardWatermark.Store(next)
+	p.standardWatermark.Store(hi)
+	p.standardReconciled.Store(true)
+	p.standardNoted.forget(hi)
+	p.reconcileMarks.Add(int64(len(systems)))
 	p.standardDue.add(systems...)
 	return nil
 }
