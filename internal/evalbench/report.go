@@ -87,6 +87,9 @@ type Settings struct {
 	DrainLimitS int      `json:"drain_limit_s"`
 	// CapacitySteps are the fleet sizes a capacity run stepped through.
 	CapacitySteps []int `json:"capacity_steps,omitempty"`
+	// LandingSlots is how many batches a capacity run landed at once on each
+	// replica: the server's count (#3560).
+	LandingSlots int `json:"landing_slots,omitempty"`
 	// SaturatePaces and SaturateSeconds are a saturation run's levels.
 	SaturatePaces   []float64 `json:"saturate_paces,omitempty"`
 	SaturateSeconds int       `json:"saturate_seconds,omitempty"`
