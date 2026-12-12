@@ -66,6 +66,54 @@ type outpostOutput struct {
 	Body outpostBody
 }
 
+// outpostReachBody is an endpoint's reachability on an outpost's list.
+type outpostReachBody struct {
+	Value     string    `json:"value" doc:"The latest reachability: up or down"`
+	ChangedAt time.Time `json:"changed_at" doc:"When the reachability last changed. One is stored only on a change, so this is not how fresh it is: last_seen_at is"`
+}
+
+// outpostEndpointBody is one endpoint an outpost collects (#3579).
+type outpostEndpointBody struct {
+	ID             string            `json:"id" doc:"The endpoint's uuid"`
+	Name           string            `json:"name" doc:"The endpoint's name on its component"`
+	Label          string            `json:"label,omitempty" doc:"The endpoint's label, when it has one"`
+	Transport      string            `json:"transport" doc:"How the endpoint is reached (icmp, tcp, http, ...)"`
+	Component      *string           `json:"component,omitempty" doc:"The name of the component the endpoint belongs to; absent for one with none"`
+	ComponentID    *string           `json:"component_id,omitempty" doc:"The component's uuid"`
+	ComponentLabel *string           `json:"component_label,omitempty" doc:"The component's label, else its name"`
+	System         *string           `json:"system,omitempty" doc:"The name of the component's primary system, when it is a member of one"`
+	SystemID       *string           `json:"system_id,omitempty" doc:"The system's uuid"`
+	SystemLabel    *string           `json:"system_label,omitempty" doc:"The system's label, else its name"`
+	Location       *string           `json:"location,omitempty" doc:"The name of the component's location, when it is placed"`
+	LocationID     *string           `json:"location_id,omitempty" doc:"The location's uuid"`
+	LocationLabel  *string           `json:"location_label,omitempty" doc:"The location's label, else its name"`
+	TaskEnabled    bool              `json:"task_enabled" doc:"Whether an enabled task collects the endpoint. False means the outpost does not probe it"`
+	Reach          *outpostReachBody `json:"reach,omitempty" doc:"The reachability and when it last changed; absent before the first probe lands"`
+	LastSeenAt     *time.Time        `json:"last_seen_at,omitempty" doc:"When the endpoint last delivered anything, by the server's clock; absent until it first does. Older than fresh_for_seconds, its reachability is stale"`
+}
+
+type listOutpostEndpointsOutput struct {
+	Body struct {
+		Outpost         string                `json:"outpost" doc:"The outpost's name"`
+		FreshForSeconds int                   `json:"fresh_for_seconds" doc:"How long an endpoint stays fresh after last_seen_at. Past it, its reachability is stale: the last one heard, not a live one. The console works this out on its own clock, so time passing needs no request"`
+		Endpoints       []outpostEndpointBody `json:"endpoints"`
+	}
+}
+
+func toOutpostEndpointBody(e storage.OutpostEndpoint) outpostEndpointBody {
+	b := outpostEndpointBody{
+		ID: e.ID, Name: e.Name, Label: e.Label, Transport: e.Transport,
+		Component: e.Component, ComponentID: e.ComponentID, ComponentLabel: e.ComponentLabel,
+		System: e.System, SystemID: e.SystemID, SystemLabel: e.SystemLabel,
+		Location: e.Location, LocationID: e.LocationID, LocationLabel: e.LocationLabel,
+		TaskEnabled: e.TaskEnabled, LastSeenAt: e.LastSeenAt,
+	}
+	if e.Reach != nil && e.ReachAt != nil {
+		b.Reach = &outpostReachBody{Value: *e.Reach, ChangedAt: *e.ReachAt}
+	}
+	return b
+}
+
 type outpostPathInput struct {
 	Name string `path:"name" doc:"The outpost's unique name"`
 }
@@ -166,6 +214,27 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		}
 		b.EffectiveTags = effTags[n.UserID]
 		return &outpostOutput{Body: b}, nil
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "list-outpost-endpoints",
+		Method:      http.MethodGet,
+		Path:        "/outposts/{name}/endpoints",
+		Summary:     "List an outpost's endpoints",
+		Description: "Lists the endpoints the outpost collects, each with its component, system, location, whether a task collects it, its reachability and when it last delivered anything, and how long an endpoint stays fresh. Rows are filtered by the caller's component read scope, as the endpoint list is. An outpost is fleet-wide, so this needs an all-scope outpost read; an outpost out of scope reads as one that does not exist (404). A page follows it live on the outpost:<name> topic of /views:watch. Gated by outpost:read.",
+	}, "outpost", "read"), func(ctx context.Context, in *outpostPathInput) (*listOutpostEndpointsOutput, error) {
+		list, err := gw.ListOutpostEndpoints(ctx, in.Name, a.scopeFor(ctx, "outpost", "read"), a.scopeFor(ctx, "component", "read"))
+		if err != nil {
+			return nil, mapOutpostErr(err)
+		}
+		out := &listOutpostEndpointsOutput{}
+		out.Body.Outpost = in.Name
+		out.Body.FreshForSeconds = int(storage.EndpointFreshFor.Seconds())
+		out.Body.Endpoints = make([]outpostEndpointBody, 0, len(list.Endpoints))
+		for _, e := range list.Endpoints {
+			out.Body.Endpoints = append(out.Body.Endpoints, toOutpostEndpointBody(e))
+		}
+		return out, nil
 	})
 
 	huma.Register(api, a.gated(huma.Operation{

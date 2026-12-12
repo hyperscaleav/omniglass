@@ -44,19 +44,47 @@ func notifyWorklistChanged(ctx context.Context, tx pgx.Tx, endpointIDs ...string
 // server by its token. The query's own arguments start at $2: $1 is the
 // channel. It is the one way a writer names the collectors it touched, so each
 // writer states only which endpoints.
+//
+// A change to what an outpost collects is also a change to the outpost's
+// detail, so each outpost announced is noted on the change lane too (#3579):
+// a page following outpost:<name> refetches its endpoints once the write
+// commits. The server collects for no topic, so it is not noted.
 func announceOutpostsOf(ctx context.Context, tx pgx.Tx, endpointsSQL string, args ...any) error {
-	if _, err := tx.Exec(ctx, announceTargetsSQL(endpointsSQL),
-		append([]any{worklistChangedChannel}, args...)...); err != nil {
-		return fmt.Errorf("storage: announce a worklist change: %w", err)
-	}
-	return nil
+	return noteAnnounced(ctx, tx, announceTargetsSQL(endpointsSQL), append([]any{worklistChangedChannel}, args...)...)
 }
 
 // announceEveryOutpost announces every outpost and the server, for a write every
 // worklist carries (the platform report window, the server collection switch).
 func announceEveryOutpost(ctx context.Context, tx pgx.Tx) error {
-	if _, err := tx.Exec(ctx, `select pg_notify($1, name) from outpost union all select pg_notify($1, '`+ServerToken+`')`, worklistChangedChannel); err != nil {
+	return noteAnnounced(ctx, tx, `select user_id::text, pg_notify($1, name)::text from outpost
+		union all select null, pg_notify($1, '`+ServerToken+`')::text`, worklistChangedChannel)
+}
+
+// noteAnnounced runs an announcement whose rows select each outpost's id
+// (null for the server) and notes each outpost as changed.
+func noteAnnounced(ctx context.Context, tx pgx.Tx, sql string, args ...any) error {
+	rows, err := tx.Query(ctx, sql, args...)
+	if err != nil {
 		return fmt.Errorf("storage: announce a worklist change: %w", err)
+	}
+	var ids []string
+	for rows.Next() {
+		var id *string
+		var notified *string
+		if err := rows.Scan(&id, &notified); err != nil {
+			rows.Close()
+			return fmt.Errorf("storage: announce a worklist change: %w", err)
+		}
+		if id != nil {
+			ids = append(ids, *id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("storage: announce a worklist change: %w", err)
+	}
+	for _, id := range ids {
+		noteChangeOn(tx, "outpost", id)
 	}
 	return nil
 }

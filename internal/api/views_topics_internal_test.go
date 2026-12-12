@@ -24,10 +24,13 @@ func TestParseTopics(t *testing.T) {
 	if err != nil || len(got) != 2 || got[0] != [2]string{"system", "hq-huddle"} || got[1] != [2]string{"component", "room-1.codec"} {
 		t.Fatalf("parseTopics = %v, %v", got, err)
 	}
+	if got, err := parseTopics("outpost:edge-hq-1"); err != nil || len(got) != 1 || got[0] != [2]string{"outpost", "edge-hq-1"} {
+		t.Fatalf("an outpost topic = %v, %v", got, err)
+	}
 	if got, err := parseTopics(" "); err != nil || got != nil {
 		t.Fatalf("no topics = %v, %v", got, err)
 	}
-	for _, bad := range []string{"system", "system:", "location:hq", "alarm:1", strings.Repeat("system:a,", viewMaxTopics) + "system:b"} {
+	for _, bad := range []string{"system", "system:", "location:hq", "alarm:1", "outpost", strings.Repeat("system:a,", viewMaxTopics) + "system:b"} {
 		if _, err := parseTopics(bad); err == nil {
 			t.Errorf("parseTopics(%q) admitted it", bad)
 		}
