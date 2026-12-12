@@ -85,6 +85,17 @@ func TestMeanCapacityAveragesOverTheSamplesThatCarryAFigure(t *testing.T) {
 	near(*m.LoadAvg1, 2)
 }
 
+func TestMeanCapacityAveragesMemory(t *testing.T) {
+	m := MeanCapacity([]CapacitySample{
+		{WorkingSetMiB: map[string]float64{"server": 100, "db": 200}, MemoryTotalMiB: 300},
+		{WorkingSetMiB: map[string]float64{"server": 140, "db": 200}, MemoryTotalMiB: 340},
+		{}, // a read whose containers could not be read counts for neither
+	})
+	if m.MemoryTotalMiB != 320 || m.WorkingSetMiB["server"] != 120 || m.WorkingSetMiB["db"] != 200 {
+		t.Fatalf("mean %+v", m)
+	}
+}
+
 func TestMeanCapacityOfNothing(t *testing.T) {
 	m := MeanCapacity(nil)
 	if m.Samples != 0 || m.EvaluationActual != nil || m.PipelinePredicted != nil || m.LoadAvg1 != nil {

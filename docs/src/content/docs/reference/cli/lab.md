@@ -59,7 +59,7 @@ The figure to read is the evaluation queue's actual utilization: the share of th
 | `--every` | duration | `30s` | the time between reads of the view in the window |
 | `--image` | string | (none) | the image a --systems lab runs; empty is this binary's own build |
 | `--json` | string | `lab-capacity.json` | write the figures here as JSON; empty writes none |
-| `--scenario` | string | `corporate` | the scale scenario a --systems lab runs (university for the capacity ladder) |
+| `--scenario` | string | `university` | the scale scenario a --systems lab runs |
 | `--systems` | int | `0` | bring up a throwaway lab of this many systems (0 is an install with none), read it and remove it; leave it out to read the scale lab already running |
 | `--warmup` | duration | `10m0s` | how long the lab runs before the window starts |
 | `--window` | duration | `30m0s` | the steady window the view is read across |

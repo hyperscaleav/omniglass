@@ -16,6 +16,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/lab"
 )
 
+// CapacityProject is the compose project a capacity lab runs in, apart from
+// the scale lab's, so a capacity run and a scale lab never find each other's
+// leftovers.
+const CapacityProject = "omniglass-capacity"
+
 // DefaultCapacityEvery is how often the capacity view is read in the window.
 const DefaultCapacityEvery = 30 * time.Second
 
@@ -53,12 +58,12 @@ func CapacitySamples(window, every time.Duration) int {
 // at its size, or for a size of 0 the empty install, on a free port, held
 // for the process pid.
 func capacityRunArgs(cfg CapacityConfig, ready string, pid int) []string {
-	args := []string{"lab", "run", "--port", "0", "--ready-file", ready, "--while-pid", strconv.Itoa(pid),
+	args := []string{"lab", "run", "--project", CapacityProject, "--port", "0", "--ready-file", ready, "--while-pid", strconv.Itoa(pid),
 		"--ready-timeout", cfg.ReadyTimeout.String()}
 	if cfg.Systems > 0 {
 		args = append(args, "--scenario", cfg.Scenario, "--systems", strconv.Itoa(cfg.Systems))
 	} else {
-		args = append(args, "--scenario", lab.EmptyScenario, "--ephemeral", "--project", lab.ScaleProject)
+		args = append(args, "--scenario", lab.EmptyScenario, "--ephemeral")
 	}
 	if cfg.Image != "" {
 		args = append(args, "--image", cfg.Image)
@@ -75,7 +80,7 @@ func MeasureCapacity(ctx context.Context, cfg CapacityConfig) (rep CapacityRepor
 	}
 	defer dc.Close()
 	h := &harness{
-		cfg:  Config{Project: lab.ScaleProject, Out: cfg.Out, LabLog: cfg.LabLog},
+		cfg:  Config{Project: capacityProject(cfg), Out: cfg.Out, LabLog: cfg.LabLog},
 		dc:   dc,
 		http: &http.Client{Timeout: 2 * time.Minute},
 	}
@@ -161,6 +166,7 @@ func (h *harness) measureCapacity(ctx context.Context, cfg CapacityConfig) (Capa
 			var s CapacitySample
 			if s, err = ParseCapacity(raw, time.Now().UTC()); err == nil {
 				s.LoadAvg1 = host.load()
+				s.WorkingSetMiB, s.MemoryTotalMiB = h.memoryMiB(ctx, l)
 				rep.Samples = append(rep.Samples, s)
 				h.say("sample %d/%d: evaluation actual %s, %.2f evaluations/s", i, n, shownPct(s.Queues, EvaluationQueue), s.EvaluationsPerSecond)
 				continue
@@ -264,4 +270,30 @@ func (r hostReader) load() *float64 {
 		return nil
 	}
 	return &l
+}
+
+// capacityProject is the project the run's lab is in: its own when it brings
+// one up, the scale lab's when it reads the one already running.
+func capacityProject(cfg CapacityConfig) string {
+	if cfg.Binary == "" {
+		return lab.ScaleProject
+	}
+	return CapacityProject
+}
+
+// memoryMiB is each lab container's working set in MiB and their sum; nil
+// when a container could not be read.
+func (h *harness) memoryMiB(ctx context.Context, l scaleLab) (map[string]float64, float64) {
+	use, err := h.readUsage(ctx, l)
+	if err != nil {
+		return nil, 0
+	}
+	out := map[string]float64{}
+	var total float64
+	for name, u := range use {
+		mib := float64(u.WorkingSetBytes()) / (1 << 20)
+		out[name] = mib
+		total += mib
+	}
+	return out, total
 }

@@ -9,7 +9,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/hyperscaleav/omniglass/internal/lab"
 	"github.com/hyperscaleav/omniglass/internal/labfootprint"
 )
 
@@ -115,7 +114,7 @@ func newLabCapacityCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.Int("systems", 0, "bring up a throwaway lab of this many systems (0 is an install with none), read it and remove it; leave it out to read the scale lab already running")
-	f.String("scenario", lab.MeasureScenario, "the scale scenario a --systems lab runs (university for the capacity ladder)")
+	f.String("scenario", "university", "the scale scenario a --systems lab runs")
 	f.String("image", "", "the image a --systems lab runs; empty is this binary's own build")
 	f.Duration("warmup", 10*time.Minute, "how long the lab runs before the window starts")
 	f.Duration("window", 30*time.Minute, "the steady window the view is read across")

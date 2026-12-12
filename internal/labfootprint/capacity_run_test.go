@@ -21,7 +21,7 @@ func TestCapacitySamples(t *testing.T) {
 func TestCapacityRunArgs(t *testing.T) {
 	cfg := CapacityConfig{Scenario: "university", Systems: 25, ReadyTimeout: time.Minute, Image: "img:x"}
 	got := strings.Join(capacityRunArgs(cfg, "/r", 7), " ")
-	for _, want := range []string{"--scenario university", "--systems 25", "--while-pid 7", "--image img:x", "--ready-file /r"} {
+	for _, want := range []string{"--scenario university", "--systems 25", "--while-pid 7", "--image img:x", "--ready-file /r", "--project " + CapacityProject} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q lacks %q", got, want)
 		}

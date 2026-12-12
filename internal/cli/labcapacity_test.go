@@ -15,7 +15,7 @@ func TestLabCapacityDefaults(t *testing.T) {
 	if o.attach {
 		t.Fatal("--systems 0 brings up an install with no systems; it is not an attach")
 	}
-	if o.scenario == "" {
+	if o.scenario != "university" {
 		t.Fatalf("scenario %q", o.scenario)
 	}
 	if o.warmup != 10*time.Minute || o.window != 30*time.Minute || o.every != 30*time.Second {

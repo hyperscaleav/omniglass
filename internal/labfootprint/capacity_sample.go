@@ -45,6 +45,11 @@ type CapacitySample struct {
 	// LoadAvg1 is the host's one minute load average at the read, nil when it
 	// is not readable.
 	LoadAvg1 *float64 `json:"host_load_avg_1m,omitempty"`
+	// WorkingSetMiB is each lab container's memory at the read (anonymous plus
+	// shared, as the scale measure counts it), MemoryTotalMiB their sum. Absent
+	// when the containers could not be read.
+	WorkingSetMiB  map[string]float64 `json:"container_working_set_mib,omitempty"`
+	MemoryTotalMiB float64            `json:"memory_total_mib,omitempty"`
 }
 
 // capacityRead is the part of the view's JSON this measurement reads.
@@ -111,14 +116,28 @@ type CapacityMean struct {
 	// SystemsCounted is the largest count the view gave in the window.
 	SystemsCounted int      `json:"systems_counted"`
 	LoadAvg1       *float64 `json:"host_load_avg_1m"`
+	// WorkingSetMiB is each container's mean memory and MemoryTotalMiB the
+	// mean of the totals, over the reads that carry them.
+	WorkingSetMiB  map[string]float64 `json:"container_working_set_mib,omitempty"`
+	MemoryTotalMiB float64            `json:"memory_total_mib,omitempty"`
 }
 
 // MeanCapacity averages samples.
 func MeanCapacity(samples []CapacitySample) CapacityMean {
 	m := CapacityMean{Samples: len(samples), Queues: map[string]float64{}, QueueSamples: map[string]int{}}
-	var evalSum, pipeSum, loadSum float64
-	var loads int
+	var evalSum, pipeSum, loadSum, memSum float64
+	var loads, mems int
+	sets := map[string]float64{}
+	setN := map[string]int{}
 	for _, s := range samples {
+		if len(s.WorkingSetMiB) > 0 {
+			memSum += s.MemoryTotalMiB
+			mems++
+		}
+		for c, v := range s.WorkingSetMiB {
+			sets[c] += v
+			setN[c]++
+		}
 		for q, u := range s.Queues {
 			m.Queues[q] += u
 			m.QueueSamples[q]++
@@ -150,6 +169,13 @@ func MeanCapacity(samples []CapacitySample) CapacityMean {
 	if loads > 0 {
 		l := loadSum / float64(loads)
 		m.LoadAvg1 = &l
+	}
+	if mems > 0 {
+		m.MemoryTotalMiB = memSum / float64(mems)
+		m.WorkingSetMiB = map[string]float64{}
+		for c, sum := range sets {
+			m.WorkingSetMiB[c] = sum / float64(setN[c])
+		}
 	}
 	return m
 }
@@ -328,6 +354,7 @@ func (r CapacityReport) Table() string {
 		fmt.Fprintf(&b, "  queue %-22s %s\n", q, pct(&v))
 	}
 	fmt.Fprintf(&b, "  host CPU steal               %s\n", pct(r.Host.CPUStealShare))
+	fmt.Fprintf(&b, "  containers memory            %.0f MiB\n", r.Mean.MemoryTotalMiB)
 	for _, s := range r.SystemsByStandard {
 		fmt.Fprintf(&b, "  standard %-19s %d systems\n", s.Standard, s.Systems)
 	}
