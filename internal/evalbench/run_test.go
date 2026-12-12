@@ -853,3 +853,45 @@ func TestSaturationDrivesTheQueuesAndReadsTheirMaxima(t *testing.T) {
 		}
 	}
 }
+
+// TestCapacityTakesAnEmptyFleetAndSmallSteps runs the capacity mode over an
+// idle baseline (0 systems: the server and its platform rules, no fleet) and a
+// small fleet. Every figure must be a number a report can write (no NaN, no
+// division by zero), and the empty step must run, keep up and name its
+// figures.
+func TestCapacityTakesAnEmptyFleetAndSmallSteps(t *testing.T) {
+	// Serial: a container and wall-clock runs.
+	if testing.Short() {
+		t.Skip("starts a Postgres container and runs on the wall clock")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cfg := DefaultConfig()
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 10, 8, 10
+	cfg.CapacitySteps = []int{0, 10}
+	cfg.SweepEvery, cfg.sustainCap, cfg.pastLag = 1, time.Second, true
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Stream.BurstUnits = 0
+	cfg.Candidates = []string{storage.EvaluatorNames()[1]}
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := json.Marshal(rep); err != nil {
+		t.Fatalf("the report does not marshal: %v", err)
+	}
+	if len(rep.Capacity) != 1 || len(rep.Capacity[0].Steps) != 2 {
+		t.Fatalf("capacity %+v, want one result with two steps", rep.Capacity)
+	}
+	empty, small := rep.Capacity[0].Steps[0], rep.Capacity[0].Steps[1]
+	if empty.Systems != 0 || empty.Failed != "" || empty.Units >= small.Units || empty.CalcTickLag.N == 0 || empty.TickBusyShare < 0 || empty.TickBusyShare > 1 {
+		t.Errorf("the empty step = %+v, want 0 systems and fewer units than the small fleet (the platform's own probes), its ticks measured, a busy share from 0 to 1", empty)
+	}
+	if !empty.KeptUp || empty.Burst != nil {
+		t.Errorf("the empty step kept up %v, burst %+v: want it to keep up with no burst", empty.KeptUp, empty.Burst)
+	}
+	if small.Systems != 10 || small.Failed != "" || small.Units == 0 || small.SamplesPerS <= 0 {
+		t.Errorf("the 10-system step = %+v", small)
+	}
+}

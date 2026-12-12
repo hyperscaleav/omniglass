@@ -345,14 +345,16 @@ func finishCapacity(res *CapacityResult) {
 	}
 }
 
-// validSteps refuses steps that are not strictly increasing positive sizes.
+// validSteps refuses steps that are not strictly increasing sizes of 0 or
+// more: a first step of 0 is the idle baseline, the server and its platform
+// rules with no fleet.
 func validSteps(steps []int) error {
 	if len(steps) == 0 {
 		return fmt.Errorf("capacity: no steps")
 	}
 	for i, s := range steps {
-		if s < 1 || (i > 0 && s <= steps[i-1]) {
-			return fmt.Errorf("capacity: steps %v: want strictly increasing fleet sizes", steps)
+		if s < 0 || (i > 0 && s <= steps[i-1]) {
+			return fmt.Errorf("capacity: steps %v: want strictly increasing fleet sizes of 0 or more", steps)
 		}
 	}
 	return nil

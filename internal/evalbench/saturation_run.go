@@ -25,6 +25,9 @@ func runSaturation(ctx context.Context, cfg Config, rep Report, db *database, ad
 	if err := validSteps(cfg.CapacitySteps); err != nil {
 		return Report{}, err
 	}
+	if cfg.CapacitySteps[0] < 1 {
+		return Report{}, fmt.Errorf("saturation: steps %v: a saturation run needs fleets of at least 1 system", cfg.CapacitySteps)
+	}
 	paces := slices.Clone(cfg.SaturatePaces)
 	for i, p := range paces {
 		if p <= 0 || (i > 0 && p <= paces[i-1]) {

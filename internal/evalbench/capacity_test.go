@@ -232,12 +232,12 @@ func TestStepsAndTheBottleneck(t *testing.T) {
 
 func TestValidSteps(t *testing.T) {
 	t.Parallel()
-	for _, ok := range [][]int{{3000}, {3000, 6000, 12000}} {
+	for _, ok := range [][]int{{3000}, {3000, 6000, 12000}, {0}, {0, 10, 25, 50}} {
 		if err := validSteps(ok); err != nil {
 			t.Errorf("%v: %v", ok, err)
 		}
 	}
-	for _, bad := range [][]int{nil, {0}, {6000, 3000}, {3000, 3000}, {-1, 5}} {
+	for _, bad := range [][]int{nil, {6000, 3000}, {0, 0}, {3000, 3000}, {-1, 5}} {
 		if err := validSteps(bad); err == nil {
 			t.Errorf("%v accepted", bad)
 		}
