@@ -1,0 +1,30 @@
+# An outpost's endpoints (#3579): open the headquarters outpost, read what is
+# down or stale first, group every endpoint it collects, then search to narrow
+# the list. A fresh lab plants a fault (the auditorium DSP unplugged), so the
+# outpost has a down endpoint to show; ready waits off camera for it.
+title: See an outpost's endpoints, problems first
+description: Open an outpost, read its down and stale endpoints first, group every endpoint it collects, and search to narrow the list.
+ready:
+  goto: /outposts?open=edge-hq
+  wait: { selector: '[data-testid=needs-attention] [data-testid=endpoint-row]', timeout: 150000 }
+steps:
+  - goto: /outposts
+    caption: The outposts. Each one collects from many endpoints.
+  - goto: /outposts?open=edge-hq
+    caption: Open the headquarters outpost.
+  - wait: { selector: '[data-testid=endpoint-summary]' }
+    caption: Each state has a count, and each count is a filter.
+    hold: 500
+  - wait: { selector: '[data-testid=needs-attention] [data-testid=endpoint-row]' }
+    caption: What is down or stale comes first, by system, with how long it has been down.
+    hold: 1000
+    poster: true
+  - select: { target: { role: combobox, name: Group by }, value: location }
+    caption: Below it, every endpoint. Group them by location.
+  - wait: { selector: '[data-testid=endpoint-groups] [data-testid=endpoint-group]' }
+    caption: One closed group per location, with how many are down.
+  - type: { target: { role: searchbox, name: Search endpoints }, text: camera }
+    caption: Search for the cameras to narrow the list.
+  - wait: { selector: '[data-testid=endpoint-groups][aria-busy=false] [data-testid=endpoint-group] button[aria-expanded=true]' }
+    caption: Only the groups with a camera are left, each open, so every match is in view.
+    hold: 1000
