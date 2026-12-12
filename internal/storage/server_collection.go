@@ -149,12 +149,14 @@ func collectorNameSQL(outpostCol, transportCol string) string {
 // announceTargetsSQL wraps a query that selects (outpost_id, transport) pairs,
 // the effective collector of each endpoint it names (read from
 // endpoint_placement), as the names a worklist change announces: each pair's
-// outpost, and the server token for a pair the server collects.
+// outpost, and the server token for a pair the server collects. Each row
+// selects the outpost's id (null for the server), so the writer can also note
+// the outpost as changed for a page following it (#3579).
 func announceTargetsSQL(pairs string) string {
 	return `with e(outpost_id, transport) as (` + pairs + `)
-		select pg_notify($1, n.name) from outpost n where n.user_id in (select outpost_id from e)
+		select n.user_id::text, pg_notify($1, n.name)::text from outpost n where n.user_id in (select outpost_id from e)
 		union all
-		select pg_notify($1, '` + ServerToken + `') where exists (select 1 from e where ` + serverCollectsSQL("outpost_id", "transport") + `)`
+		select null, pg_notify($1, '` + ServerToken + `')::text where exists (select 1 from e where ` + serverCollectsSQL("outpost_id", "transport") + `)`
 }
 
 // ServerCollectionEnabled reads the collection.server_enabled setting.

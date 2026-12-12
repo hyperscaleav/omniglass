@@ -630,6 +630,9 @@ func (UnimplementedGateway) ResolveTaskOwners(context.Context, string, []string)
 func (UnimplementedGateway) GetOutpost(context.Context, string, scope.Set) (*Outpost, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) ListOutpostEndpoints(context.Context, string, scope.Set, scope.Set) (*OutpostEndpoints, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) ListOutposts(context.Context, scope.Set) ([]Outpost, error) {
 	return nil, nil
 }

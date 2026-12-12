@@ -47,11 +47,20 @@ One stream carries up to 32 bindings, as server-sent events:
 - a `reset` names a binding whose cursor the tail no longer holds, and ends the stream, so its reader
   runs the history again.
 
-The same stream carries **changed notices** for the `topics` a watch names, a component or a system
-([ADR-2731](/developer/architecture/decisions/adr-2731/)).
-A write that moves one (a health recompute, which every alarm, slot and member change makes) lands a
-notice on the tail's change lane once its transaction commits, and a `changed` event names the topic,
-at most once each 250 ms per stream. It carries no data; the reader refetches the route it reads.
+The same stream carries **changed notices** for the `topics` a watch names
+([ADR-2731](/developer/architecture/decisions/adr-2731/)). A topic is `kind:ref`, one of three kinds:
+
+| Kind | Needs | A notice says |
+| --- | --- | --- |
+| `component:<ref>` | `component:read` | its health was worked out again (every alarm, slot and member change does that) |
+| `system:<ref>` | `system:read` | the same, for the system |
+| `outpost:<name>` | `outpost:read`, all-scope | an endpoint was created on it, deleted from it, or moved onto or off it; an endpoint's reachability changed; or the outpost itself changed (enrolled, its label, location or tags, the release it reports) |
+
+An outpost topic is never noted by a heartbeat or by an endpoint's last-seen stamp, and a reachability
+that did not change writes nothing, so steady collection sends no notice at all. Whether an endpoint is
+stale is time passing, not a write: the page works it out on its own clock.
+A write lands a notice on the tail's change lane once its transaction commits, and a `changed` event
+names the topic, at most once each 250 ms per stream. It carries no data; the reader refetches the route it reads.
 The topics resume from the stream's last event id (`topics_cursor`, or `Last-Event-ID`), and one the
 tail no longer holds is a `reset` with `topics: true`.
 A topic that does not resolve (its entity deleted, its name now shared by several, or out of the
@@ -104,9 +113,10 @@ owner outside it the same 404 as one that does not exist.
 
 ## Scope
 
-All three routes need `view:read`. `/views:run` and `/views:watch` also need, for each binding (and each topic),
-its kind's read (`component:read` or `system:read`) and resolve inside that read's
-[scope](/concepts/access/identity-access/); `/views/windowed-value` needs the read of its one owner's kind and
+All three routes need `view:read`. `/views:run` and `/views:watch` also need, for each binding and each
+component or system topic, its kind's read (`component:read` or `system:read`) and resolve inside that read's
+[scope](/concepts/access/identity-access/). An outpost topic needs `outpost:read` with an all scope, as an
+outpost is fleet-wide. `/views/windowed-value` needs the read of its one owner's kind and
 resolves that owner inside the same scope, an owner outside it the same 404. A filter
 selector resolves to the entities the caller can see; a literal ref outside the scope is the same 404
 as one that does not exist. A topic outside the scope is the same `gone` event as one that does not exist.

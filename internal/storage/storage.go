@@ -965,6 +965,7 @@ type Gateway interface {
 	// holds. Only the ids ResolveTaskOwners left out need asking about.
 	GoneTasks(ctx context.Context, taskIDs []string) (map[string]bool, error)
 	GetOutpost(ctx context.Context, name string, read scope.Set) (*Outpost, error)
+	ListOutpostEndpoints(ctx context.Context, name string, outpostRead, componentRead scope.Set) (*OutpostEndpoints, error)
 	ListOutposts(ctx context.Context, read scope.Set) ([]Outpost, error)
 
 	// The secret tier: a shape catalog, scoped CRUD, an audited reveal, and the

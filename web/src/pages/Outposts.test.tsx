@@ -2,8 +2,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within, cleanup } from "../testing/render";
 import Outposts from "./Outposts";
 import { type Outpost } from "../lib/outposts";
-import { type Task } from "../lib/tasks";
-import { type Endpoint } from "../lib/endpoints";
+import { type OutpostEndpoint } from "../lib/outpost_endpoints";
+import { idleWatch } from "../testing/idle_watch";
 import { type Location } from "../lib/locations";
 import { treeValue } from "../components/TreeSelect.testkit";
 import { type Me } from "../lib/auth";
@@ -34,8 +34,9 @@ const locSeed: Location[] = [
   { name: "hq", label: "HQ", location_type: "campus" } as Location,
   { name: "east", label: "East", location_type: "campus" } as Location,
 ];
-const taskSeed: Task[] = [{ id: "t-hq", endpoint_id: uuidFor("if-hq"), mode: "poll", enabled: true, outpost: "edge-hq" }];
-const ifaceSeed: Endpoint[] = [{ id: uuidFor("if-hq"), name: "disp-1-tcp", transport: "tcp", component: "disp-1", outpost: "edge-hq" }];
+const endpointSeed: OutpostEndpoint[] = [
+  { id: uuidFor("if-hq"), name: "tcp", label: "Display 1 LAN", transport: "tcp", component: "disp-1", component_id: uuidFor("disp-1"), component_label: "Display 1", task_enabled: true, reach: { value: "down", changed_at: ago(120_000) }, last_seen_at: ago(5_000) },
+];
 
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
 const reader: Me = { user: { id: "r", kind: "person" }, permissions: ["outpost:read"], grants: [] };
@@ -56,8 +57,11 @@ async function mount(me: Me, lateLocations = false, over: Table = {}) {
     "/outposts": { outposts: seed.map(wire) },
     "/locations": { locations: lateLocations ? [] : locSeed },
     "/location-types": { location_types: [] },
-    "/tasks": { tasks: taskSeed },
-    "/endpoints": { endpoints: ifaceSeed },
+    // The blade reads its own outpost's endpoints, live on the outpost's
+    // topic; never the fleet's tasks or endpoints (#3579), which no route
+    // here answers, so a read of either fails the test.
+    "/outposts/{name}/endpoints": (req: Req) => ({ outpost: req.params.name, fresh_for_seconds: 150, endpoints: req.params.name === "edge-hq" ? endpointSeed : [] }),
+    "/views:watch": idleWatch,
     // What an outpost's blade reads beside it.
     "/tags": { tags: [] },
     "/outposts/{name}:listTags": { tags: [] },
@@ -206,16 +210,19 @@ describe("Outposts page", () => {
     });
   });
 
-  it("folds the outpost's derived tasks into a read-only panel on the detail blade", async () => {
-    await mount(owner);
+  it("shows the outpost's own endpoints on the blade, problems first, without reading the fleet's tasks or endpoints", async () => {
+    const { server } = await mount(owner);
     fireEvent.click(screen.getByText("HQ Edge Outpost"));
     const blade = await screen.findByRole("dialog");
-    await within(blade).findByText("Tasks");
-    expect(await within(blade).findByText("disp-1-tcp")).toBeTruthy();
-    expect(within(blade).getByText("reachability")).toBeTruthy();
-    expect(within(blade).queryByText(/soon/i)).toBeNull(); // no "driver fn soon" chip (#2445)
-    expect(within(blade).getByText("enabled")).toBeTruthy();
-    expect(within(blade).queryByText("poll")).toBeNull(); // the mode mechanism is not shown
+    const attention = await within(blade).findByTestId("needs-attention");
+    expect(await within(attention).findByText("Display 1 LAN")).toBeTruthy();
+    expect(within(attention).getByText("down 2m ago")).toBeTruthy();
+    expect(server.callsTo("GET", "/outposts/edge-hq/endpoints")).toHaveLength(1);
+    expect(server.callsTo("GET", "/tasks")).toHaveLength(0);
+    expect(server.callsTo("GET", "/endpoints")).toHaveLength(0);
+    // The outpost's facts sit above, and the identity fields below.
+    expect(within(blade).getByText("Last heartbeat")).toBeTruthy();
+    expect(within(blade).getByText("Self-logs")).toBeTruthy();
   });
 
   it("re-enrolls from the kebab and reveals the token once, copying it and clearing on close", async () => {

@@ -12383,6 +12383,44 @@
         ],
         "type": "object"
       },
+      "ListOutpostEndpointsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ListOutpostEndpointsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "endpoints": {
+            "items": {
+              "$ref": "#/components/schemas/OutpostEndpointBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "fresh_for_seconds": {
+            "description": "How long an endpoint stays fresh after last_seen_at. Past it, its reachability is stale: the last one heard, not a live one. The console works this out on its own clock, so time passing needs no request",
+            "format": "int64",
+            "type": "integer"
+          },
+          "outpost": {
+            "description": "The outpost's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outpost",
+          "fresh_for_seconds",
+          "endpoints"
+        ],
+        "type": "object"
+      },
       "ListOutpostsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -14773,6 +14811,83 @@
         ],
         "type": "object"
       },
+      "OutpostEndpointBody": {
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "description": "The name of the component the endpoint belongs to; absent for one with none",
+            "type": "string"
+          },
+          "component_id": {
+            "description": "The component's uuid",
+            "type": "string"
+          },
+          "component_label": {
+            "description": "The component's label, else its name",
+            "type": "string"
+          },
+          "id": {
+            "description": "The endpoint's uuid",
+            "type": "string"
+          },
+          "label": {
+            "description": "The endpoint's label, when it has one",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "description": "When the endpoint last delivered anything, by the server's clock; absent until it first does. Older than fresh_for_seconds, its reachability is stale",
+            "format": "date-time",
+            "type": "string"
+          },
+          "location": {
+            "description": "The name of the component's location, when it is placed",
+            "type": "string"
+          },
+          "location_id": {
+            "description": "The location's uuid",
+            "type": "string"
+          },
+          "location_label": {
+            "description": "The location's label, else its name",
+            "type": "string"
+          },
+          "name": {
+            "description": "The endpoint's name on its component",
+            "type": "string"
+          },
+          "reach": {
+            "$ref": "#/components/schemas/OutpostReachBody",
+            "description": "The reachability and when it last changed; absent before the first probe lands"
+          },
+          "system": {
+            "description": "The name of the component's primary system, when it is a member of one",
+            "type": "string"
+          },
+          "system_id": {
+            "description": "The system's uuid",
+            "type": "string"
+          },
+          "system_label": {
+            "description": "The system's label, else its name",
+            "type": "string"
+          },
+          "task_enabled": {
+            "description": "Whether an enabled task collects the endpoint. False means the outpost does not probe it",
+            "type": "boolean"
+          },
+          "transport": {
+            "description": "How the endpoint is reached (icmp, tcp, http, ...)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "transport",
+          "task_enabled"
+        ],
+        "type": "object"
+      },
       "OutpostLogsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -14801,6 +14916,25 @@
         "required": [
           "outpost",
           "logs"
+        ],
+        "type": "object"
+      },
+      "OutpostReachBody": {
+        "additionalProperties": false,
+        "properties": {
+          "changed_at": {
+            "description": "When the reachability last changed. One is stored only on a change, so this is not how fresh it is: last_seen_at is",
+            "format": "date-time",
+            "type": "string"
+          },
+          "value": {
+            "description": "The latest reachability: up or down",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "changed_at"
         ],
         "type": "object"
       },
@@ -26062,7 +26196,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "The entity's kind: component or system",
+            "description": "The entity's kind: component, system or outpost",
             "type": "string"
           },
           "op": {
@@ -38766,6 +38900,48 @@
         "x-omniglass-permission": "outpost:update"
       }
     },
+    "/outposts/{name}/endpoints": {
+      "get": {
+        "description": "Lists the endpoints the outpost collects, each with its component, system, location, whether a task collects it, its reachability and when it last delivered anything, and how long an endpoint stays fresh. Rows are filtered by the caller's component read scope, as the endpoint list is. An outpost is fleet-wide, so this needs an all-scope outpost read; an outpost out of scope reads as one that does not exist (404). A page follows it live on the outpost:<name> topic of /views:watch. Gated by outpost:read.",
+        "operationId": "list-outpost-endpoints",
+        "parameters": [
+          {
+            "description": "The outpost's unique name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The outpost's unique name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListOutpostEndpointsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List an outpost's endpoints",
+        "x-omniglass-permission": "outpost:read"
+      }
+    },
     "/outposts/{name}/logs": {
       "get": {
         "description": "Returns the outpost's own recent operational log lines (the raw ingest lane of ADR-0066, owner-bound to the outpost), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400). Gated by outpost:read; an out-of-scope outpost is a non-disclosing 404.",
@@ -50544,7 +50720,7 @@
     },
     "/views:watch": {
       "get": {
-        "description": "Streams the rows that land for every binding, and a changed notice for every topic a write moved, as Server-Sent Events, one connection for all of them (ADR-1830, ADR-2731). Each binding resumes after its own cursor (the /views:run result's), so history and live rows meet with no gap and no duplicate. A rows event carries each binding's matching rows and has the cursor after them as its id; a mark event advances that position when nothing matched; a reconnecting EventSource sends it back as Last-Event-ID and every binding resumes from it or its own cursor, whichever is later. A reset event names bindings whose cursor the tail no longer holds (too old, or from before a server restart), and the stream ends: the client re-runs their history and reconnects. The tail is the ingest landing point of this server, not a poll; rows a calc or rule derives are not on it. Gated by view:read, with each binding's <kind>:read and scope as /views:run: the selector resolves once at connect, and the stream carries only rows of the entities it resolved to. A stream is bounded so that scope never goes stale: it ends at its lifetime (15 minutes, or duration_seconds) with its position, and on each 15 second heartbeat it rechecks its caller, ending once the session no longer resolves or the caller's grants changed; the client reconnects from its cursor, and the reconnect authenticates and resolves again. A topic (kind:ref, a component or a system) needs <kind>:read and resolves in scope at connect as a literal ref does, an out-of-scope one the same 404; a changed event names it when a write moved its state (its health recomputed, a slot or member changed), at most once each 250 milliseconds, and carries no data: the client refetches the route it reads. The topics resume after topics_cursor (else Last-Event-ID, else now); a position the tail no longer holds is a reset with topics set, and the client refetches what they show. An event bears the stream's position only once every changed notice before it has gone out, so a reconnect from any id misses no change. One user holds at most 16 watches open; past it the open is a 429. On server shutdown each stream ends with a final mark.",
+        "description": "Streams the rows that land for every binding, and a changed notice for every topic a write moved, as Server-Sent Events, one connection for all of them (ADR-1830, ADR-2731). Each binding resumes after its own cursor (the /views:run result's), so history and live rows meet with no gap and no duplicate. A rows event carries each binding's matching rows and has the cursor after them as its id; a mark event advances that position when nothing matched; a reconnecting EventSource sends it back as Last-Event-ID and every binding resumes from it or its own cursor, whichever is later. A reset event names bindings whose cursor the tail no longer holds (too old, or from before a server restart), and the stream ends: the client re-runs their history and reconnects. The tail is the ingest landing point of this server, not a poll; rows a calc or rule derives are not on it. Gated by view:read, with each binding's <kind>:read and scope as /views:run: the selector resolves once at connect, and the stream carries only rows of the entities it resolved to. A stream is bounded so that scope never goes stale: it ends at its lifetime (15 minutes, or duration_seconds) with its position, and on each 15 second heartbeat it rechecks its caller, ending once the session no longer resolves or the caller's grants changed; the client reconnects from its cursor, and the reconnect authenticates and resolves again. A topic (kind:ref, a component, a system or an outpost) needs <kind>:read and resolves in scope at connect as a literal ref does; one that does not resolve (absent, ambiguous or out of scope, the one answer) is dropped and named in a gone event, and the rest stay live. A changed event names a topic when a write moved its state (a component or a system: its health recomputed, a slot or member changed; an outpost: an endpoint created on, deleted from or moved onto or off it, the reachability of one of its endpoints changed, or the outpost itself changed; never a heartbeat or an endpoint's last-seen stamp), at most once each 250 milliseconds, and carries no data: the client refetches the route it reads. The topics resume after topics_cursor (else Last-Event-ID, else now); a position the tail no longer holds is a reset with topics set, and the client refetches what they show. An event bears the stream's position only once every changed notice before it has gone out, so a reconnect from any id misses no change. One user holds at most 16 watches open; past it the open is a 429. On server shutdown each stream ends with a final mark.",
         "operationId": "watch-views",
         "parameters": [
           {
@@ -50559,12 +50735,12 @@
             }
           },
           {
-            "description": "The entities whose changes the stream names, comma separated, each kind:ref (component or system, by name, uuid or dotted address; at most 32). A changed event says one moved: refetch its route. Give bindings, topics, or both",
+            "description": "The entities whose changes the stream names, comma separated, each kind:ref (a component or a system by name, uuid or dotted address, or an outpost by name; at most 32). A changed event says one moved: refetch its route. Give bindings, topics, or both",
             "explode": false,
             "in": "query",
             "name": "topics",
             "schema": {
-              "description": "The entities whose changes the stream names, comma separated, each kind:ref (component or system, by name, uuid or dotted address; at most 32). A changed event says one moved: refetch its route. Give bindings, topics, or both",
+              "description": "The entities whose changes the stream names, comma separated, each kind:ref (a component or a system by name, uuid or dotted address, or an outpost by name; at most 32). A changed event says one moved: refetch its route. Give bindings, topics, or both",
               "maxLength": 8192,
               "type": "string"
             }

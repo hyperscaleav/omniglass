@@ -1,6 +1,6 @@
 import { createIdentity } from "../lib/entities";
 import Page from "../components/Page";
-import { Show, For, createEffect, createMemo, createSignal } from "solid-js";
+import { Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import ModalDialog, { DialogHeading } from "../components/ui/ModalDialog";
 import { revalidated, useRead } from "../lib/read";
@@ -35,8 +35,8 @@ import {
 } from "../lib/outposts";
 import LocationSelect from "../components/LocationSelect";
 import FieldRow from "../components/FieldRow";
-import { tasksQuery } from "../lib/tasks";
-import { endpointsQuery } from "../lib/endpoints";
+import OutpostEndpoints from "../components/OutpostEndpoints";
+import { componentBlade } from "../components/EntityBlade";
 import { useMe, can } from "../lib/auth";
 import { describeError, rel } from "../lib/format";
 import { pushToast } from "../lib/toast";
@@ -46,13 +46,12 @@ import { confirmDelete } from "../lib/confirm";
 // Outposts: the collection-daemon inventory, a config over the shared FlatList (the
 // flat sibling of the inventory TreeList). A row per outpost with its liveness pill
 // (derived client-side from last_heartbeat_at against the server's down window),
-// a row opening the blade detail (facts + the derived Tasks panel + an Enroll /
-// Re-enroll action), and "New outpost" opening the create Drawer. Creating an outpost does
-// not enroll it: Enroll is a separate act on the blade (primary until the outpost is
-// enrolled) that mints a secret token shown ONCE in a modal; it is never cached or logged. The
-// tasks an outpost runs are DERIVED read-only plumbing, so they read as a panel on the
-// outpost, not a separate nav entry. Every gate is a UI hint; the server is the
-// authority.
+// a row opening the blade detail (facts, the outpost's endpoints with what is down
+// or stale first, and an Enroll / Re-enroll action), and "New outpost" opening the
+// create Drawer. Creating an outpost does not enroll it: Enroll is a separate act on
+// the blade (primary until the outpost is enrolled) that mints a secret token shown
+// ONCE in a modal; it is never cached or logged. Every gate is a UI hint; the server
+// is the authority.
 // Per-status pill class. up/down carry a soft hue; "never" (no heartbeat yet) is a
 // neutral state given a soft grey fill (a tint of the text color, so it reads as a
 // visible pill in both themes). The daisyUI neutral badge renders near-black against
@@ -130,9 +129,13 @@ export default function Outposts() {
   // The outpost blade closes over setEnrollResult so its Enroll action can hand the
   // minted token to the page-level show-once modal (the blade body only receives an
   // id, so the callback rides in on the catalog entry).
+  // It takes the wide panel: an endpoint row carries its label, component,
+  // place, transport and how long since it changed, which the narrow panel
+  // would truncate to nothing.
   const outpostBlade: BladeDef = {
     Title: (p) => <OutpostBladeTitle name={p.id} />,
     Body: (p) => <OutpostBladeBody name={p.id} onEnrolled={setEnrollResult} />,
+    width: "wide",
   };
 
   return (
@@ -149,7 +152,7 @@ export default function Outposts() {
           empty: "No outposts yet.",
           rowId: (n) => n.name,
           legacyParam: "n",
-          blades: { registry: { outpost: outpostBlade }, rootKind: "outpost" },
+          blades: { registry: { outpost: outpostBlade, component: componentBlade }, rootKind: "outpost" },
           create: {
             label: "New outpost",
             can: () => can(me.data, "outpost", "create"),
@@ -169,19 +172,17 @@ function OutpostBladeTitle(props: { name: string }): JSX.Element {
 }
 
 // OutpostBladeBody is the outpost's detail on the shared blade stack (same chrome and
-// footer action rail as the identity blades). It re-derives the outpost from the live
-// query by name (not a row snapshot), so a re-enroll (which flips enrolled / stamps
-// enrolled_at) reflects after the invalidate. An outpost has no editable fields, so no
-// pencil; the footer carries Enroll / Re-enroll as its one prominent action. The
-// Tasks panel lists the outpost's derived tasks (read-only): a task's outpost placement
-// projects from its interface, so it is read here, never authored.
+// footer action rail as the identity blades). It re-derives the outpost from the
+// outposts read by name (not a row snapshot), so a re-enroll (which flips enrolled /
+// stamps enrolled_at) reflects after the invalidate. The footer carries Enroll /
+// Re-enroll as its one prominent action. Below the outpost's facts sit its endpoints
+// (OutpostEndpoints): what is down or stale first, then every endpoint it collects,
+// grouped and searchable, read for this outpost alone and live on its topic.
 function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput) => void }): JSX.Element {
   const me = useMe();
   const edit = useBladeEdit();
   const blades = useBlades();
   const outposts = useRead(outpostsQuery);
-  const tasks = useRead(tasksQuery);
-  const interfaces = useRead(endpointsQuery);
   const n = createMemo(() => outposts.data?.find((x) => x.name === props.name) ?? null);
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -235,18 +236,6 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
       throw e; // keep the blade in edit mode on failure
     }
   }
-
-  // The outpost's derived tasks. A task has no name: it is a binding, a function running
-  // over an interface, so it reads as its interface (the anchor, resolved from the
-  // surrogate endpoint_id) plus the function it runs, never a redundant label. The
-  // function name arrives with device drivers, so today it reads as the built-in check
-  // with a provisional marker. Read-only: a task is derived, never authored here.
-  const ifaceName = (id: string) => interfaces.data?.find((i) => i.id === id)?.name ?? id;
-  const outpostTasks = createMemo(() =>
-    (tasks.data ?? [])
-      .filter((t) => t.outpost === props.name)
-      .map((t) => ({ id: t.id, iface: ifaceName(t.endpoint_id), enabled: t.enabled })),
-  );
 
   async function doEnroll() {
     const outpost = n();
@@ -320,6 +309,11 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
             <KVStacked label="Version" value={outpost().release_version ? <span class="font-data">{outpost().release_version}</span> : <span class="text-faint">unknown</span>} />
           </div>
 
+          {/* What the outpost collects, problems first (#3579): its own read,
+              live on the outpost's topic, waiting on nothing above. A row opens
+              its component's blade. */}
+          <OutpostEndpoints name={props.name} onOpen={(e) => e.component_id && blades.push({ kind: "component", id: e.component_id })} />
+
           <BladeField
             bind="label"
             placeholder={outpost().name}
@@ -362,31 +356,6 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
             canUpdate={edit.editing() && can(me.data, "outpost", "update")}
             canCreateKey={can(me.data, "tag", "create")}
           />
-
-          <div class="flex flex-col gap-1.5">
-            <div class="flex items-baseline gap-1.5">
-              <span class="eyebrow">Tasks</span>
-              <Show when={outpostTasks().length}><span class="text-xs text-faint">{outpostTasks().length}</span></Show>
-            </div>
-            <Show
-              when={outpostTasks().length}
-              fallback={<p class="text-xs text-faint">No tasks. A task derives when an interface placed on this outpost is created.</p>}
-            >
-              <div class="overflow-hidden rounded-box border border-base-300">
-                <For each={outpostTasks()} keyed={(t) => t.id}>
-                  {(row, i) => (
-                    <div class={["flex items-center gap-2 px-3 py-1.5 text-sm", { "border-t border-base-300": i() > 0 }]}>
-                      <span class="font-data text-base-content/80">{row().iface}</span>
-                      <span class="text-faint">/</span>
-                      <span class="text-faint">reachability</span>
-                      <span class="flex-1" />
-                      <span class={`badge badge-xs ${row().enabled ? "badge-soft badge-success" : "bg-base-content/10 text-base-content/70 border-transparent"}`}>{row().enabled ? "enabled" : "disabled"}</span>
-                    </div>
-                   )}
-                </For>
-              </div>
-            </Show>
-          </div>
 
           <OccurrenceList
             kind="logs"
