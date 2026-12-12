@@ -276,33 +276,33 @@ function Pipeline(props: { body: Capacity }) {
           <tbody>
             <tr data-testid="pipeline-workers">
               <th class="font-normal text-muted">Workers (W)</th>
-              <td class="font-data tnum">{fmtCount(p().workers)}</td>
+              <td class="font-data tnum whitespace-nowrap">{fmtCount(p().workers)}</td>
               <td class="text-xs text-faint">goroutines that run the rules at once</td>
             </tr>
             <tr data-testid="pipeline-target">
               <th class="font-normal text-muted">Target (u)</th>
-              <td class="font-data tnum">{pct(p().target)}</td>
+              <td class="font-data tnum whitespace-nowrap">{pct(p().target)}</td>
               <td class="text-xs text-faint">{p().target_measured ? "of each worker's second, the busiest the bench ran it on time" : "of each worker's second, a hand-picked fallback"}</td>
             </tr>
             <Show when={p().complete && p().cost_per_system_ms !== undefined}>
               <tr data-testid="pipeline-cost">
                 <th class="font-normal text-muted">Cost per system (c)</th>
-                <td class="font-data tnum">{fmtMs(p().cost_per_system_ms!)}</td>
+                <td class="font-data tnum whitespace-nowrap">{fmtMs(p().cost_per_system_ms!)}</td>
                 <td class="text-xs text-faint">a second: its evaluations, more for each that opens or clears a mark</td>
               </tr>
               <tr data-testid="pipeline-fixed">
                 <th class="font-normal text-muted">Fixed cost (F)</th>
-                <td class="font-data tnum">{fmtMs(p().fixed_ms!)}</td>
+                <td class="font-data tnum whitespace-nowrap">{fmtMs(p().fixed_ms!)}</td>
                 <td class="text-xs text-faint">a second, whatever the fleet</td>
               </tr>
               <tr data-testid="pipeline-not-split">
                 <th class="font-normal text-muted">Does not split</th>
-                <td class="font-data tnum">{fmtMs(p().fixed_not_split_ms!)}</td>
+                <td class="font-data tnum whitespace-nowrap">{fmtMs(p().fixed_not_split_ms!)}</td>
                 <td class="text-xs text-faint">a second of {notSplitText(p().not_split)}: every worker pays it</td>
               </tr>
               <tr data-testid="pipeline-systems">
                 <th class="font-normal text-muted">Holds</th>
-                <td class="font-data tnum">{fmtCount(p().systems ?? 0)}</td>
+                <td class="font-data tnum whitespace-nowrap">{fmtCount(p().systems ?? 0)}</td>
                 <td class="text-xs text-faint">systems at the target</td>
               </tr>
             </Show>
