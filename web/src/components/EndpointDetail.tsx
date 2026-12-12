@@ -110,7 +110,7 @@ export default function EndpointDetail(props: {
                 value={
                   e().placement ? (
                     <span>
-                      <CascadeSource class="font-data" source={placementSource(e().placement!)}>{collectorPhrase(e().placement!)}</CascadeSource>
+                      <CascadeSource class="font-data" data-testid="endpoint-collector" source={placementSource(e().placement!)}>{collectorPhrase(e().placement!)}</CascadeSource>
                       <Show when={held() && lastSeenAt(held()!)}>
                         {(ts) => <span class="text-[11px] text-faint"> · last checked {rel(ts(), now())}</span>}
                       </Show>
