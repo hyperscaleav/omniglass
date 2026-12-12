@@ -51,7 +51,10 @@ func run() error {
 		return errors.New("-repeats must be at least 1")
 	}
 	if *baseRep != "" || *headRep != "" {
-		return compareOnly(*base, *head, *baseRep, *headRep, *baseCor, *headCor, *outDir)
+		set := map[string]bool{}
+		flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
+		return compareOnly(reportLabel(*base, "base", set["base"]), reportLabel(*head, "head", set["head"]),
+			*baseRep, *headRep, *baseCor, *headCor, *outDir)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -151,6 +154,16 @@ func write(base, head perfab.Run, dir string) error {
 	fmt.Println(md)
 	fmt.Printf("report: %s\n", filepath.Join(dir, "report.md"))
 	return nil
+}
+
+// reportLabel names a side of a compare-only report: the ref given with -base
+// or -head, else the side itself, since saved reports carry no ref and the
+// flag's default would name a build that was never run.
+func reportLabel(ref, side string, set bool) string {
+	if set {
+		return ref
+	}
+	return side + " (from saved reports)"
 }
 
 // compareOnly rebuilds the report from raw bench reports already on disk.
