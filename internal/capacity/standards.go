@@ -14,6 +14,11 @@ import "math"
 type StandardMix struct {
 	Systems int
 	Load    SystemLoad
+	// Polls are the polls all those systems run, by transport, cadence and
+	// collector (MixPolls). A sample the load counts that no poll here
+	// carries (an operator's own estimate names none) is priced as one
+	// poll of no known transport.
+	Polls []PollLoad
 }
 
 // ratesWithStandards is one evaluation rate per system for mix.Systems
@@ -83,10 +88,20 @@ func WithStandards(v Volume, byStandard map[string]int, mix StandardMix, costs S
 			out.SystemsByType[StandardSystemsPrefix+name] += n
 		}
 	}
-	if positive(mix.Load.SamplesPerS) {
+	rest := mix.Load.SamplesPerS
+	for _, p := range mix.Polls {
+		if !positive(p.PollsPerS) || !positive(p.EverySeconds) {
+			continue
+		}
+		rest -= p.SamplesPerS
+		out.Polls = append(out.Polls, PollVolume{Driver: "standards", Task: "estimate/" + p.Transport, State: PollObserved,
+			SamplesPerPoll: p.SamplesPerS / p.PollsPerS, PollsPerSecond: p.PollsPerS,
+			Transport: p.Transport, EverySeconds: p.EverySeconds, Collector: p.Collector})
+	}
+	if rest > 1e-9*max(1, mix.Load.SamplesPerS) {
 		out.Polls = append(out.Polls, PollVolume{Driver: "standards", Task: "estimate", State: PollObserved,
-			SamplesPerPoll: mix.Load.SamplesPerS * ProductionPollSeconds / float64(mix.Systems),
-			PollsPerSecond: PollsAtCadence(mix.Systems, ProductionPollSeconds)})
+			SamplesPerPoll: rest * ProductionPollSeconds / float64(mix.Systems),
+			PollsPerSecond: PollsAtCadence(mix.Systems, ProductionPollSeconds), EverySeconds: ProductionPollSeconds})
 	}
 	out.EventLinesPerSecond += nonNegative(mix.Load.EventLinesPerS)
 	return out

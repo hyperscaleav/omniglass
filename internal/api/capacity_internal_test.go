@@ -201,3 +201,33 @@ func TestOperatorSetSpeedIsNotTimed(t *testing.T) {
 		t.Errorf("speed %+v, tracker %v: want the set 3 and no timing", d.Speed, hs)
 	}
 }
+
+// TestLiveReadingsCarryEachTasksTransportCadenceAndCollector: the forecast
+// prices a task by its transport's measured cost, holds it by its own cadence,
+// and charges the machine that collects it.
+func TestLiveReadingsCarryEachTasksTransportCadenceAndCollector(t *testing.T) {
+	t.Parallel()
+	in := &storage.CapacityInputs{
+		ReportSeconds: 60,
+		Figures: []storage.PlatformInstanceFigure{
+			{Key: writerclass.TaskPollSamples, Instance: "slow", Value: 10},
+			{Key: writerclass.TaskPollCount, Instance: "slow", Value: 1},
+			{Key: writerclass.TaskPollSamples, Instance: "bare", Value: 10},
+			{Key: writerclass.TaskPollCount, Instance: "bare", Value: 3},
+		},
+		PollTasks:        []string{"slow", "bare"},
+		TaskEverySeconds: map[string]float64{"slow": 300},
+		TaskCollection:   map[string]storage.TaskCollection{"slow": {Transport: "snmp", Collector: capacity.CollectorServer}},
+	}
+	_, polls := liveReadings(in)
+	got := map[string]capacity.PollVolume{}
+	for _, p := range polls {
+		got[p.Task] = p
+	}
+	if p := got["slow"]; p.Transport != "snmp" || p.Collector != capacity.CollectorServer || p.EverySeconds != 300 {
+		t.Errorf("slow task = %+v, want snmp on the server every 300 s", p)
+	}
+	if p := got["bare"]; p.Transport != "" || p.Collector != "" || math.Abs(p.PollsPerSecond*p.EverySeconds-1) > 1e-9 {
+		t.Errorf("task with no cadence or transport = %+v, want one task held", p)
+	}
+}

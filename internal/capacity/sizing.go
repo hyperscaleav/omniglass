@@ -149,7 +149,7 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 		case isEvaluationKind(o.Kind):
 			u.Operations[i].Kind = "evaluation:" + o.Kind
 		case strings.HasPrefix(o.Kind, "driver_poll/"):
-			u.Operations[i].Kind = "poll"
+			u.Operations[i].Kind = PollKindPrefix + strings.TrimPrefix(o.Kind, "driver_poll/")
 		case o.Kind == SampleLandingKind:
 			u.Operations[i].Kind = string(QueueIngest)
 		}

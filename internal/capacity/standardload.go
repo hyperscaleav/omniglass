@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -27,6 +28,110 @@ type StandardLoad struct {
 	// product as a change, nothing saying how often its values change.
 	ChangesUpperBound bool       `json:"changes_upper_bound,omitempty"`
 	Load              SystemLoad `json:"load"`
+	// Polls are the polls one system runs, by transport, cadence and
+	// collector: what prices their CPU and memory (PollLoadsOf).
+	Polls []PollLoad `json:"polls,omitempty"`
+}
+
+// PollLoad is the polls of one transport, cadence and collector that a load
+// runs: how many a second, and the samples a second they return.
+type PollLoad struct {
+	Transport    string  `json:"transport"`
+	Collector    string  `json:"collector,omitempty"`
+	EverySeconds float64 `json:"every_seconds"`
+	PollsPerS    float64 `json:"polls_per_s"`
+	SamplesPerS  float64 `json:"samples_per_s"`
+}
+
+// PollLoadsOf are the polls one system of a standard runs, from its facts:
+// each slot's driver polls, a slot filled Count times counted that many
+// times, summed by transport, cadence and collector. Their samples are the
+// keys each poll reports, as KeysFromPolls counts them.
+func PollLoadsOf(f StandardFacts) []PollLoad {
+	type key struct {
+		transport, collector string
+		every                float64
+	}
+	by := map[key]*PollLoad{}
+	var order []key
+	for _, s := range f.Slots {
+		n := float64(max(s.Count, 1))
+		for _, p := range s.Product.Polls {
+			if p.EverySeconds <= 0 {
+				continue
+			}
+			c := p.Collector
+			if c == CollectorOutpost {
+				c = ""
+			}
+			k := key{p.Transport, c, p.EverySeconds}
+			l, ok := by[k]
+			if !ok {
+				l = &PollLoad{Transport: k.transport, Collector: k.collector, EverySeconds: k.every}
+				by[k] = l
+				order = append(order, k)
+			}
+			l.PollsPerS += n / p.EverySeconds
+			l.SamplesPerS += n * float64(len(p.Keys)) / p.EverySeconds
+		}
+	}
+	out := make([]PollLoad, 0, len(order))
+	for _, k := range order {
+		out = append(out, *by[k])
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Transport != b.Transport {
+			return a.Transport < b.Transport
+		}
+		if a.Collector != b.Collector {
+			return a.Collector < b.Collector
+		}
+		return a.EverySeconds < b.EverySeconds
+	})
+	return out
+}
+
+// LoadOfFacts is a standard's estimated load and its polls, from its facts.
+func LoadOfFacts(f StandardFacts) StandardLoad {
+	l := LoadOf(ShapeOf(f))
+	l.Polls = PollLoadsOf(f)
+	return l
+}
+
+// MixPolls are the polls of a mix of standards, each by its count, from the
+// same estimates MixLoad reads (own wins over known). A standard with no
+// estimate adds none; MixLoad is what names it.
+func MixPolls(mix map[string]int, known, own []StandardLoad) []PollLoad {
+	by := map[string][]PollLoad{}
+	for _, s := range known {
+		by[s.Name] = s.Polls
+	}
+	for _, s := range own {
+		by[s.Name] = s.Polls
+	}
+	names := make([]string, 0, len(mix))
+	for n := range mix {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var out []PollLoad
+	for _, n := range names {
+		c := float64(max(mix[n], 0))
+		for _, p := range by[n] {
+			p.PollsPerS *= c
+			p.SamplesPerS *= c
+			if i := slices.IndexFunc(out, func(o PollLoad) bool {
+				return o.Transport == p.Transport && o.Collector == p.Collector && o.EverySeconds == p.EverySeconds
+			}); i >= 0 {
+				out[i].PollsPerS += p.PollsPerS
+				out[i].SamplesPerS += p.SamplesPerS
+			} else {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
 }
 
 // StandardLoadFile is docs/src/generated/standardloads.json: the lab

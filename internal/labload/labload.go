@@ -68,6 +68,24 @@ func Variants() (map[string]string, error) {
 	return out, nil
 }
 
+// PollLoads are the polls one system of each standard of the scenario runs,
+// by standard name (capacity.PollLoadsOf), from the same facts Shape reads.
+func PollLoads() (map[string][]capacity.PollLoad, error) {
+	m, err := scenario.Shipped(Scenario)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]capacity.PollLoad{}
+	for _, st := range m.Standards {
+		f, err := Facts(st.Name.Name)
+		if err != nil {
+			return nil, err
+		}
+		out[st.Name.Name] = capacity.PollLoadsOf(f)
+	}
+	return out, nil
+}
+
 // Shape is the shape of the standard ref names (a standard of the scenario,
 // or parent/variant): its facts read from the lab catalog, shaped by
 // capacity.ShapeOf as the server shapes a standard in its database. Its name

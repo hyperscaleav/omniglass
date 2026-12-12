@@ -3374,12 +3374,32 @@
       "CapacityPollInput": {
         "additionalProperties": false,
         "properties": {
+          "collector": {
+            "description": "Which machine collects the task, and so carries its CPU and memory; left out, an outpost",
+            "enum": [
+              "outpost",
+              "server"
+            ],
+            "examples": [
+              "server"
+            ],
+            "type": "string"
+          },
           "driver": {
             "description": "The driver the task belongs to",
             "examples": [
               "snmp-switch"
             ],
             "type": "string"
+          },
+          "every_seconds": {
+            "description": "The task's own cadence in seconds, which sets how many tasks the polls a second hold; left out, the 30 s production cadence",
+            "examples": [
+              300
+            ],
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
           },
           "polls_per_second": {
             "description": "Polls a second across every target of the task, 1 over the cadence times the targets",
@@ -3397,6 +3417,13 @@
             "description": "The driver task",
             "examples": [
               "status"
+            ],
+            "type": "string"
+          },
+          "transport": {
+            "description": "The transport the task runs on. It picks the task's measured CPU and memory; left out, the task is priced at the mean of the measured transports",
+            "examples": [
+              "snmp"
             ],
             "type": "string"
           }

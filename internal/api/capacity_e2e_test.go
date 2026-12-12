@@ -339,6 +339,11 @@ func sizeFleetRig(t *testing.T) (*platformViewRig, string) {
 		if in.TaskEverySeconds[tk.ID] <= 0 {
 			t.Errorf("driver task %s has no cadence in %v; spec %s", tk.ID, in.TaskEverySeconds, tk.Spec)
 		}
+		// And its transport and who collects it: no outpost holds these
+		// endpoints, so the server does.
+		if tc := in.TaskCollection[tk.ID]; tc.Transport != "snmp" || tc.Collector != "server" {
+			t.Errorf("driver task %s collection = %+v, want snmp collected by the server", tk.ID, tc)
+		}
 	}
 	if driven != 2 {
 		t.Errorf("driver tasks = %d, want one per endpoint", driven)

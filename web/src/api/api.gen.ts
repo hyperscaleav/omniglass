@@ -2383,9 +2383,27 @@ export type CapacityKindRatesInput = {
   system_event: number;
 };
 
+/**
+ * Which machine collects the task, and so carries its CPU and memory; left out, an outpost
+ */
+export type CapacityPollInputCollector = typeof CapacityPollInputCollector[keyof typeof CapacityPollInputCollector];
+
+
+export const CapacityPollInputCollector = {
+  outpost: 'outpost',
+  server: 'server',
+} as const;
+
 export type CapacityPollInput = {
+  /** Which machine collects the task, and so carries its CPU and memory; left out, an outpost */
+  collector?: CapacityPollInputCollector;
   /** The driver the task belongs to */
   driver: string;
+  /**
+     * The task's own cadence in seconds, which sets how many tasks the polls a second hold; left out, the 30 s production cadence
+     * @minimum 0
+     */
+  every_seconds?: number;
   /**
      * Polls a second across every target of the task, 1 over the cadence times the targets
      * @minimum 0
@@ -2398,6 +2416,8 @@ export type CapacityPollInput = {
   samples_per_poll: number;
   /** The driver task */
   task: string;
+  /** The transport the task runs on. It picks the task's measured CPU and memory; left out, the task is priced at the mean of the measured transports */
+  transport?: string;
 };
 
 /**
