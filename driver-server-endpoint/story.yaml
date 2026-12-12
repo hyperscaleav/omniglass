@@ -1,0 +1,35 @@
+title: A driver can say the server reads its endpoint
+description: Most endpoints are read by an outpost. A driver can say the server reads its endpoints instead, and every device that uses it follows.
+steps:
+  - goto: /components/hq-divisible-conference-1-main-display-1
+    caption: A display at headquarters. Its SNMP endpoint is read by the outpost edge-hq.
+  - wait: { selector: '[data-testid=via-snmp]:has-text("via edge-hq")' }
+    caption: That outpost comes from the location settings.
+  - cli:
+      run: >-
+        omniglass driver update local/boreal-edge-snmp --spec "$(omniglass driver get local/boreal-edge-snmp
+        | node -pe 'JSON.stringify({...JSON.parse(require("fs").readFileSync(0)).spec, collector: "server"})')"
+        | grep collector
+      shows: '"collector": "server"'
+    caption: Tell the SNMP driver that the server reads its endpoints.
+  - goto: /components/hq-divisible-conference-1-main-display-1
+    caption: Open the display again.
+  - wait: { selector: '[data-testid=via-snmp]:has-text("via the server")' }
+    caption: Now the server reads it. The web endpoint still uses the outpost.
+  - hover: '[data-testid=via-snmp]'
+    caption: Hover to see why.
+  - wait: { selector: '[role=tooltip]:has-text("Set by the driver")' }
+    caption: The driver set it, so every display on this driver follows.
+  - wait: { text: 'component reports down' }
+    caption: This lab display is on a network only the outpost reaches, so the server cannot read it. Use this only for an endpoint the server can reach.
+  - cli:
+      run: >-
+        omniglass driver update local/boreal-edge-snmp --spec "$(omniglass driver get local/boreal-edge-snmp
+        | node -pe 'JSON.stringify({...JSON.parse(require("fs").readFileSync(0)).spec, collector: "outpost"})')"
+        | grep collector
+      shows: '"collector": "outpost"'
+    caption: Set it back to outpost.
+  - goto: /components/hq-divisible-conference-1-main-display-1
+    caption: Open the display again.
+  - wait: { selector: '[data-testid=via-snmp]:has-text("via edge-hq")' }
+    caption: The outpost reads it again.
