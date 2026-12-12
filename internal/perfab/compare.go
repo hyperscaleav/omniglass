@@ -147,6 +147,9 @@ func samplesOf(st evalbench.CapacityStep) []sample {
 		add(g, p.Phase+" commit_ms", p.CommitMs)
 	}
 	add("process", "evaluator millicores", st.EvaluatorMillicores)
+	if st.PostgresMillicores != nil {
+		add("process", "postgres millicores", *st.PostgresMillicores)
+	}
 	add("memory", "evaluator heap peak bytes", st.EvaluatorHeapPeakBytes)
 	add("memory", "evaluator heap mean bytes", st.EvaluatorHeapMeanBytes)
 	opt := func(group, name string, v *float64) {
@@ -158,9 +161,6 @@ func samplesOf(st evalbench.CapacityStep) []sample {
 	opt("memory", "postgres memory mean bytes", st.PostgresMemMeanBytes)
 	opt("network", "net sent bytes per s", st.NetSentBytesPerS)
 	opt("network", "net received bytes per s", st.NetReceivedBytesPerS)
-	if st.PostgresMillicores != nil {
-		add("process", "postgres millicores", *st.PostgresMillicores)
-	}
 	if p := st.Pool; p != nil {
 		add("pool", "pool waited acquires", float64(p.Waited))
 		add("pool", "pool wait ms total", p.WaitMs)
