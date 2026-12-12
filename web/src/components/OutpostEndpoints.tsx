@@ -230,7 +230,7 @@ export default function OutpostEndpoints(props: {
                     onInput={(ev) => setTerm(ev.currentTarget.value)}
                   />
                 </label>
-                <label class="flex items-center gap-1.5 text-xs text-faint">
+                <label class="flex items-center gap-1.5 whitespace-nowrap text-xs text-faint">
                   Group by
                   <select class="select select-sm select-bordered" value={groupBy()} onChange={(ev) => setGroupBy(ev.currentTarget.value as GroupBy)} aria-label="Group by">
                     <For each={GROUP_BY}>{(o) => <option value={o.value}>{o.label}</option>}</For>
