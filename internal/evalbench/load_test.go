@@ -2,6 +2,7 @@ package evalbench
 
 import (
 	"context"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -251,6 +252,27 @@ func TestCapacityDialStepsTheLoad(t *testing.T) {
 			if ph.Commits == 0 || ph.CommitMs <= 0 {
 				t.Errorf("step %d: phase %s %d commits in %v ms, want its commits", i, phase, ph.Commits, ph.CommitMs)
 			}
+			// The statements by shape, the ten costliest and the rest, add up
+			// to the phase's statements and database time.
+			if len(ph.StatementShapes) == 0 || len(ph.StatementShapes) > 10 {
+				t.Errorf("step %d: phase %s has %d statement shapes, want 1 to 10", i, phase, len(ph.StatementShapes))
+			}
+			var n int64
+			var ms float64
+			for _, s := range ph.StatementShapes {
+				n += s.Count
+				ms += s.TotalMs
+				if s.Hash == "" || s.SQL == "" || res.StatementTexts[s.Hash] == "" {
+					t.Errorf("step %d: phase %s shape %+v, want a hash, its head and its text in the run's map", i, phase, s)
+				}
+			}
+			if r := ph.ShapesRest; r != nil {
+				n += r.Count
+				ms += r.TotalMs
+			}
+			if n != ph.Statements || math.Abs(ms-ph.DBMs) > 0.01*float64(len(ph.StatementShapes)+1) {
+				t.Errorf("step %d: phase %s shapes hold %d statements in %.2f ms, the phase %d in %.2f ms", i, phase, n, ms, ph.Statements, ph.DBMs)
+			}
 		}
 		var trans int64
 		for _, ph := range st.PipelinePhases {
@@ -260,6 +282,17 @@ func TestCapacityDialStepsTheLoad(t *testing.T) {
 		}
 		if trans == 0 {
 			t.Errorf("step %d: no transitions in any phase: %+v", i, st.PipelinePhases)
+		}
+	}
+	// Every step reports its pool, and what the database's sessions did (#3454).
+	for i, st := range res.Steps {
+		if st.Pool == nil || st.Pool.Acquires <= 0 || st.Pool.MaxConns <= 0 {
+			t.Errorf("step %d: pool %+v, want acquires over its window", i, st.Pool)
+		}
+		if st.DBWaits == nil || st.DBWaits.Samples <= 0 || st.DBWaits.ActiveSamples <= 0 || len(st.DBWaits.Waits) == 0 {
+			t.Errorf("step %d: db waits %+v, want samples of active sessions", i, st.DBWaits)
+		} else if st.DBWaits.WAL == nil || st.DBWaits.WAL.Records <= 0 || st.DBWaits.WAL.Bytes <= 0 {
+			t.Errorf("step %d: wal %+v, want the WAL the window wrote", i, st.DBWaits.WAL)
 		}
 	}
 	if len(res.Steps) == 2 && res.Steps[1].Units != res.Steps[0].Units {

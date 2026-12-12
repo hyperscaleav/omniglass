@@ -3,6 +3,7 @@ package evalbench
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -104,7 +105,11 @@ type CapacityStep struct {
 	// PipelinePhases are the step's pipeline phases and sweep (#3391), the
 	// figures the capacity model's pipeline formula is fitted from.
 	PipelinePhases []PipelinePhase `json:"pipeline_phases,omitempty"`
-	Unresolved     int             `json:"unresolved_outcomes"`
+	// Pool and DBWaits are the step's gateway pool and the database's sessions
+	// over its measured window (dbwindow.go).
+	Pool       *PoolFigures `json:"pool,omitempty"`
+	DBWaits    *DBWaits     `json:"db_waits,omitempty"`
+	Unresolved int          `json:"unresolved_outcomes"`
 	// DBMsPerS is each phase's database time per second of the run: how many
 	// connections' worth of Postgres each phase keeps busy.
 	DBMsPerS map[string]float64 `json:"db_ms_per_s"`
@@ -155,6 +160,9 @@ type CapacityResult struct {
 	// over fleet sizes.
 	Dial  string         `json:"dial,omitempty"`
 	Steps []CapacityStep `json:"steps"`
+	// StatementTexts is the whole text of each statement shape the steps'
+	// pipeline phases report, by the hash they carry: kept once for the run.
+	StatementTexts map[string]string `json:"statement_texts,omitempty"`
 	// FallsLateAt is the first step marked late and CannotKeepUpAt the
 	// first that did not keep up (markStep), 0 when none was: the two
 	// marked points of the run's curve (#3454).
@@ -256,7 +264,7 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config, heldBusy float64
 		WallSeconds: c.WallSeconds, CalcTickLag: c.CalcTickLag, SweepLag: steadySweepLag(c), Burst: c.SweepBurst, IngestStartLag: c.IngestStartLag,
 		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{},
 		ChangesPerS: c.ChangesPerS, WindowEvalsPerS: c.WindowEvalsPerS, EventLinesPerS: c.EventLinesPerS, BurstOutcomes: c.Burst, PerSystem: c.PerSystem,
-		PipelinePhases: c.PipelinePhases, Backlogs: c.Backlogs, Lateness: c.Lateness, Stages: c.Stages, DrainSeconds: c.DrainSeconds}
+		PipelinePhases: c.PipelinePhases, Pool: c.Pool, DBWaits: c.DBWaits, Backlogs: c.Backlogs, Lateness: c.Lateness, Stages: c.Stages, DrainSeconds: c.DrainSeconds}
 	st.WarmupSeconds, st.SteadySeconds = cfg.WarmupSeconds, c.WallSeconds
 	st.TickBusyShare, st.SweepBusyShare, st.TickBusyAfterS, st.SweepBusyAfterS = c.TickBusyShare, c.SweepBusyShare, c.TickBusyAfterS, c.SweepBusyAfterS
 	st.HostIsolation = c.HostIsolation
@@ -549,6 +557,10 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 			st.Value = step.value
 			cfg.logf("capacity: %s at %s: %s", name, stepName(cfg, step), st.Verdict)
 			results[i].Steps = append(results[i].Steps, st)
+			if len(c.StatementTexts) > 0 && results[i].StatementTexts == nil {
+				results[i].StatementTexts = map[string]string{}
+			}
+			maps.Copy(results[i].StatementTexts, c.StatementTexts)
 			active[i] = !stopsAt(st) || cfg.pastLag
 		}
 	}

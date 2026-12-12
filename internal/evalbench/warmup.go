@@ -40,11 +40,13 @@ type ledgerBase struct {
 	cls   [nKinds][nClasses][2]int64
 	apart [nApart][nKinds][nClasses]int64
 	pipe  map[string]pipeTally
+	// shapes are the statement shapes' counts (shapes.go).
+	shapes map[*shapeInfo][nPipe]shapeVals
 }
 
 // baseline reads l's counts.
 func (l *ledger) baseline() *ledgerBase {
-	base := &ledgerBase{pipe: map[string]pipeTally{}}
+	base := &ledgerBase{pipe: map[string]pipeTally{}, shapes: l.shapeBaseline()}
 	for p := range nPhases {
 		for k := range nKinds {
 			base.b[p][k] = l.b[p][k].vals()
@@ -78,6 +80,7 @@ func (l *ledger) subtract(base *ledgerBase) {
 	if base == nil {
 		return
 	}
+	l.shapeSubtract(base.shapes)
 	for p := range nPhases {
 		for k := range nKinds {
 			l.b[p][k].sub(base.b[p][k])
@@ -107,6 +110,8 @@ func (l *ledger) subtract(base *ledgerBase) {
 		t.nanos -= b.nanos
 		t.statements -= b.statements
 		t.dbNanos -= b.dbNanos
+		t.commits -= b.commits
+		t.commitNanos -= b.commitNanos
 		for k := range nKinds {
 			t.evals[k] -= b.evals[k]
 			t.trans[k] -= b.trans[k]

@@ -1820,6 +1820,9 @@ type PoolStat struct {
 	AcquireCount      int64
 	EmptyAcquireCount int64
 	EmptyAcquireWait  time.Duration
+	// AcquireDuration is the time every acquire took together, the ones that
+	// found a connection free too.
+	AcquireDuration time.Duration
 	// Releases and Held are the connections handed back and the time they
 	// were held, a running total: what the pool as a queue (#3281) reads
 	// its service time from. pgx counts acquires and the time they waited,
@@ -1839,6 +1842,7 @@ func (p *PG) PoolStat() PoolStat {
 		AcquireCount:      s.AcquireCount(),
 		EmptyAcquireCount: s.EmptyAcquireCount(),
 		EmptyAcquireWait:  s.EmptyAcquireWaitTime(),
+		AcquireDuration:   s.AcquireDuration(),
 		Releases:          p.held.releases.Load(),
 		Held:              time.Duration(p.held.nanos.Load()),
 	}

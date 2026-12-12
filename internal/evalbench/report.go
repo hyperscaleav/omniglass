@@ -128,6 +128,12 @@ type FleetReport struct {
 
 // Candidate is one evaluator's run.
 type Candidate struct {
+	// Pool and DBWaits are the gateway pools' and the database sessions'
+	// figures over the measured window (dbwindow.go); StatementTexts the
+	// whole text of each statement shape the pipeline phases report, by hash.
+	Pool           *PoolFigures      `json:"pool,omitempty"`
+	DBWaits        *DBWaits          `json:"db_waits,omitempty"`
+	StatementTexts map[string]string `json:"statement_texts,omitempty"`
 	// probes are the saturation mode's readings a second, not reported.
 	probes      []probePoint
 	Name        string  `json:"name"`

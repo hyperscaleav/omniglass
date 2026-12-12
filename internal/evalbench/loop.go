@@ -91,6 +91,9 @@ type loop struct {
 	steady   bool
 	base     *steadyBase
 	onSteady func(context.Context) error
+	// win reads the pools, the database's sessions and its WAL over the
+	// window (dbwindow.go).
+	win *windowMeter
 }
 
 // runCandidate runs one evaluator over the stream on the database at dsn
@@ -167,6 +170,11 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	}
 	l.res = newMeter(ctx, obs)
 	l.res.begin(ctx)
+	l.win = newWindowMeter(dsn, reps)
+	defer l.win.abandon()
+	if cfg.WarmupSeconds == 0 {
+		l.win.begin(ctx)
+	}
 	// With a warm-up, the readings above restart when the measured window
 	// begins (beginSteady).
 	l.onSteady = func(ctx context.Context) error {
@@ -181,6 +189,7 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 			return err
 		}
 		l.res.begin(ctx)
+		l.win.begin(ctx)
 		return nil
 	}
 	var wall, drain time.Duration
@@ -453,6 +462,7 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	wall := max(0, time.Since(l.winFrom))
 	l.winTo = l.winFrom.Add(wall)
 	l.hostTo = readHost()
+	l.c.Pool, l.c.DBWaits = l.win.end()
 	// The ticks run on, with no new samples, until every awaited outcome
 	// has come and the outbox is empty by a fresh count, or the drain's
 	// limit is reached.
@@ -623,6 +633,7 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 	wall := time.Since(l.winFrom)
 	l.winTo = l.winFrom.Add(wall)
 	l.hostTo = readHost()
+	l.c.Pool, l.c.DBWaits = l.win.end()
 	drainStart := time.Now()
 	for extra := 0; extra < l.cfg.DrainLimit && (l.out.len() > 0 || l.act.pending()); extra++ {
 		if err := step(false, nil); err != nil {
@@ -1103,6 +1114,7 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 		leds[i] = rp.led
 	}
 	c.PipelinePhases = pipelinePhases(leds)
+	c.StatementTexts = statementTexts(leds, c.PipelinePhases)
 	var tickSpans, sweepSpans [][]span
 	for _, led := range leds {
 		tickSpans, sweepSpans = append(tickSpans, led.passSpans(false)), append(sweepSpans, led.passSpans(true))

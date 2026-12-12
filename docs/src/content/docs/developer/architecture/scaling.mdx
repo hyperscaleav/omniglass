@@ -310,7 +310,24 @@ evaluations and transitions of each rule kind. It also reports the work behind t
 (`units`), the systems or series read (`visited`) and the ones the input check passed over (`skips`),
 the database statements and their time (`statements`, `db_ms`), and the commits among them and their
 time (`commits`, `commit_ms`). A commit is where a synchronous standby's round trip lands, so the
-commits are what changes on a host with a faster or slower standby. The capacity model fits each phase's fixed time a pass
+commits are what changes on a host with a faster or slower standby. Each phase also lists its
+`statement_shapes`: the ten statements that took the most database time, each with its count, total,
+mean and longest time, the rows it touched, a short head of its SQL and a short hash. The hash is the
+same for the same statement in every step, and the whole text is in the run's `statement_texts`, once.
+The statements left out are added up in `statement_shapes_rest`, so the shapes and the rest make the
+phase's `statements` and `db_ms`. Values are never kept, only the SQL with its placeholders.
+
+Each step also reports what the database was doing in the same measured window. `pool` is the
+gateway's connection pool: the connections taken (`acquires`), how many of them had to wait for a free
+one (`waited_acquires`), the time they took and waited (`acquire_ms`, `wait_ms`, and the mean of each),
+the most connections the pool opens and how many were in use on average. `db_waits` samples the
+database's sessions every 100 ms from a connection of its own and counts them by state. For the
+sessions running a statement, it gives the share that waited on each event (`waits`, the top ten), and
+`on_cpu` is a session that waited on nothing. Its `wal` is the whole database's WAL records and bytes
+over the window, and the time spent syncing it where the server keeps that. Together they say whether
+the time a phase spends in the database is the statements, the commits, a wait for a connection or a
+wait for the disk. The sessions counted are every client of the run's database, the bench's own
+landing connections too, and the WAL is not split by phase. The capacity model fits each phase's fixed time a pass
 and each kind's time an evaluation and a transition from them
 ([unit costs](/concepts/platform/capacity/#unit-costs)).
 

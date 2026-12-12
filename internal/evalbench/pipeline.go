@@ -43,6 +43,11 @@ type PipelinePhase struct {
 	// trip sets, read apart so a host with another round trip can be priced.
 	Commits  int64   `json:"commits,omitempty"`
 	CommitMs float64 `json:"commit_ms,omitempty"`
+	// StatementShapes are the ten statements that took the most database
+	// time in the phase, by shape (shapes.go): where the time went.
+	StatementShapes []StatementShape `json:"statement_shapes,omitempty"`
+	// ShapesRest is what the shapes past the ten took, when there were more.
+	ShapesRest *ShapeRest `json:"statement_shapes_rest,omitempty"`
 }
 
 // pipeTally is one phase's running totals.
@@ -77,6 +82,9 @@ func (l *ledger) timePhase(name string, p Phase) func() { return l.timePass(name
 // timePass is timePhase for a pass kicked outside any tick when kicked.
 func (l *ledger) timePass(name string, p Phase, kicked bool) func() {
 	start := time.Now()
+	if pi := pipeIndex(name); pi >= 0 {
+		l.active[p].Store(int32(pi) + 1)
+	}
 	var e0, t0, s0, d0, u0, v0, q0, c0, n0 [nKinds]int64
 	for k := range nKinds {
 		e0[k], t0[k] = l.b[p][k].evaluations.Load(), l.b[p][k].transitions.Load()
@@ -85,6 +93,7 @@ func (l *ledger) timePass(name string, p Phase, kicked bool) func() {
 		c0[k], n0[k] = l.b[p][k].commits.Load(), l.b[p][k].commitNanos.Load()
 	}
 	return func() {
+		l.active[p].Store(0)
 		end := time.Now()
 		took := end.Sub(start)
 		if pk, ok := passKindOf(name); ok && l.tl != nil {
@@ -161,6 +170,7 @@ func pipelinePhases(leds []*ledger) []PipelinePhase {
 			ph.Evaluations[string(kind)], ph.Transitions[string(kind)] = sum.evals[k], sum.trans[k]
 			ph.Units[string(kind)], ph.Visited[string(kind)], ph.Skips[string(kind)] = sum.units[k], sum.visited[k], sum.skips[k]
 		}
+		ph.StatementShapes, ph.ShapesRest = phaseShapes(leds, pipeIndex(name))
 		out = append(out, ph)
 	}
 	return out

@@ -70,9 +70,15 @@ type drainCall struct{ statements, nanos atomic.Int64 }
 
 type queryStart struct{}
 
-// commitStatement marks a statement's context as a transaction's commit, so
-// its end books it as one (TraceQueryEnd).
-type commitStatement struct{}
+// stmtStart is what a statement's start leaves on its context for its end:
+// when it began, whether it is a commit, and, when it ran inside a pipeline
+// phase, the phase (pi) and its shape.
+type stmtStart struct {
+	at     time.Time
+	sh     *shapeInfo
+	pi     int
+	commit bool
+}
 
 // housekeepingSQL is in the statement the system event pass's housekeeping
 // opens with (the reload of the keys the rules read): what marks a pass as
@@ -122,6 +128,11 @@ type ledger struct {
 	pipe pipeLedger
 	// tl is the replica's passes, for the outcome stages (stages.go).
 	tl *timeline
+	// shapes are the statements' shapes, and active the pipeline phase now
+	// running on each loop phase, 1 plus its index in pipePhases and 0 for
+	// none (shapes.go).
+	shapes shapeTable
+	active [nPhases]atomic.Int32
 }
 
 // The rules kept apart from a system's work.
@@ -213,21 +224,28 @@ func (l *ledger) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQu
 	if p == PhaseCalc && l.tl != nil && strings.Contains(d.SQL, housekeepingSQL) {
 		l.tl.keep.Store(true)
 	}
-	if strings.EqualFold(strings.TrimSpace(d.SQL), "commit") {
-		ctx = context.WithValue(ctx, commitStatement{}, true)
+	var st stmtStart
+	if a := l.active[p].Load(); a > 0 {
+		st.sh, st.pi = l.shapeOf(d.SQL), int(a)-1
+		st.commit = st.sh.commit
+	} else {
+		st.commit = strings.EqualFold(strings.TrimSpace(d.SQL), "commit")
 	}
-	return context.WithValue(ctx, queryStart{}, time.Now())
+	st.at = time.Now()
+	return context.WithValue(ctx, queryStart{}, st)
 }
 
-// TraceQueryEnd counts the statement and its time in its bucket.
-func (l *ledger) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
+// TraceQueryEnd counts the statement and its time in its bucket, and in its
+// shape when a pipeline phase ran it.
+func (l *ledger) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, e pgx.TraceQueryEndData) {
 	p, ok := phaseOf(ctx)
 	if !ok {
 		return
 	}
 	var took int64
-	if t, ok := ctx.Value(queryStart{}).(time.Time); ok {
-		took = int64(time.Since(t))
+	st, _ := ctx.Value(queryStart{}).(stmtStart)
+	if !st.at.IsZero() {
+		took = int64(time.Since(st.at))
 	}
 	if dc, ok := ctx.Value(drainCallKey{}).(*drainCall); ok {
 		dc.statements.Add(1)
@@ -242,9 +260,12 @@ func (l *ledger) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQuer
 	b := &l.b[p][ki]
 	b.statements.Add(1)
 	b.dbNanos.Add(took)
-	if ctx.Value(commitStatement{}) != nil {
+	if st.commit {
 		b.commits.Add(1)
 		b.commitNanos.Add(took)
+	}
+	if st.sh != nil {
+		l.bookShape(st.pi, st.sh, time.Duration(took), e.CommandTag.RowsAffected())
 	}
 }
 
