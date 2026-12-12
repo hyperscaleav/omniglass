@@ -175,6 +175,14 @@ func (h *harness) bringUpScale(ctx context.Context, cfg ScaleConfig) (func() err
 	if cfg.Systems <= 0 {
 		return nil, errors.New("bringing up a scale lab needs --systems")
 	}
+	return h.bringUpLab(ctx, cfg.Binary, cfg.Scenario, cfg.Systems, func(ready string, pid int) []string {
+		return scaleRunArgs(cfg, ready, pid)
+	})
+}
+
+// bringUpLab starts the `lab run` args builds, waits for its ready file, and
+// returns the function that stops it and checks nothing is left.
+func (h *harness) bringUpLab(ctx context.Context, binary, scenario string, systems int, args func(ready string, pid int) []string) (func() error, error) {
 	left, err := h.leftovers(ctx)
 	if err != nil {
 		return nil, err
@@ -187,9 +195,9 @@ func (h *harness) bringUpScale(ctx context.Context, cfg ScaleConfig) (func() err
 		return nil, err
 	}
 	ready := filepath.Join(dir, "lab.env")
-	h.say("bringing up the scale lab: %s at %d systems", cfg.Scenario, cfg.Systems)
-	cmd := exec.Command(cfg.Binary, scaleRunArgs(cfg, ready, os.Getpid())...)
-	cmd.Stdout, cmd.Stderr = cfg.LabLog, cfg.LabLog
+	h.say("bringing up the scale lab: %s at %d systems", scenario, systems)
+	cmd := exec.Command(binary, args(ready, os.Getpid())...)
+	cmd.Stdout, cmd.Stderr = h.cfg.LabLog, h.cfg.LabLog
 	if err := cmd.Start(); err != nil {
 		_ = os.RemoveAll(dir)
 		return nil, fmt.Errorf("start the lab: %w", err)
@@ -213,6 +221,12 @@ func (h *harness) bringUpScale(ctx context.Context, cfg ScaleConfig) (func() err
 
 // discoverScale finds the running scale lab's containers by label.
 func (h *harness) discoverScale(ctx context.Context) (scaleLab, error) {
+	return h.discoverLab(ctx, true)
+}
+
+// discoverLab finds the running lab's containers by label. A lab with no
+// systems has no outpost containers, so needOutposts is false for it.
+func (h *harness) discoverLab(ctx context.Context, needOutposts bool) (scaleLab, error) {
 	f := client.Filters{}
 	f.Add("label", lab.LabelComposeProject+"="+h.cfg.Project)
 	cs, err := h.dc.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: f})
@@ -240,7 +254,7 @@ func (h *harness) discoverScale(ctx context.Context) (scaleLab, error) {
 	switch {
 	case l.server == "" || l.db == "":
 		return scaleLab{}, fmt.Errorf("no scale lab is running (project %s has no server and database): start one with `omniglass lab run --scenario corporate --systems N`", h.cfg.Project)
-	case len(l.outposts) == 0:
+	case needOutposts && len(l.outposts) == 0:
 		return scaleLab{}, fmt.Errorf("project %s has no outpost containers: it is not a scale lab", h.cfg.Project)
 	}
 	return l, nil

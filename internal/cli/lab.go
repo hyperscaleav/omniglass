@@ -46,7 +46,7 @@ func newLabCmd(version, imageDigest string) *cobra.Command {
 		Use:   "lab",
 		Short: "A working omniglass on Docker, to learn on",
 	}
-	group.AddCommand(newLabRunCmd(version, imageDigest), newLabMeasureCmd(), newLabPerfCmd(), newLabSoakCmd(), newLabSeedCmd())
+	group.AddCommand(newLabRunCmd(version, imageDigest), newLabMeasureCmd(), newLabCapacityCmd(), newLabPerfCmd(), newLabSoakCmd(), newLabSeedCmd())
 	return group
 }
 

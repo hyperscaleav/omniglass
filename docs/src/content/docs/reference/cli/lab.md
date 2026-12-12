@@ -40,6 +40,30 @@ Example:
 omniglass lab calendar list
 ```
 
+### `omniglass lab capacity`
+
+Read the platform's own capacity view across a steady window of a scale lab: each queue's actual utilization, evaluations a second, the pipeline's predicted utilization, and the host's CPU steal and load
+
+```
+omniglass lab capacity [flags]
+```
+
+Brings up a throwaway lab of --systems systems of --scenario, waits --warmup, then reads GET /platform/capacity (the view behind Platform health, Capacity) every --every for --window, signed in as the lab's dev admin, and removes the lab. It writes one JSON file: every read, their average, and the lab's conditions (the image version, the size, the scenario, the systems per standard, the host's CPU steal share and load average).
+
+The figure to read is the evaluation queue's actual utilization: the share of the evaluation pipeline's worker time that was busy, the Actual bar on the page. A queue that reported nothing in a read is left out of that read, never counted as zero.
+
+--systems 0 is an install with no systems, only the platform's own rules. With no --systems it reads the scale lab already running.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--every` | duration | `30s` | the time between reads of the view in the window |
+| `--image` | string | (none) | the image a --systems lab runs; empty is this binary's own build |
+| `--json` | string | `lab-capacity.json` | write the figures here as JSON; empty writes none |
+| `--scenario` | string | `university` | the scale scenario a --systems lab runs |
+| `--systems` | int | `0` | bring up a throwaway lab of this many systems (0 is an install with none), read it and remove it; leave it out to read the scale lab already running |
+| `--warmup` | duration | `10m0s` | how long the lab runs before the window starts |
+| `--window` | duration | `30m0s` | the steady window the view is read across |
+
 ### `omniglass lab measure`
 
 Measure a running scale lab: rows a minute, growth, WAL a sample, CPU and memory, ingest lag, redeliveries, the busiest ingest lane's busy fraction, fleet view and system page times, the retention drain and each kind's delivery loss, once or sampled on an interval

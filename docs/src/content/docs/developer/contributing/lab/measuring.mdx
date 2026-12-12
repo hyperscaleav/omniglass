@@ -648,6 +648,51 @@ measures named drivers. A full sweep takes several hours, most of it in the wind
 poll every five minutes; run it on the host class the figures should describe. Every flag is in the
 [CLI reference](/reference/cli/lab/#omniglass-lab-perf-drivers).
 
+### Reading the platform's own capacity view
+
+`omniglass lab capacity` asks the platform what its capacity view says about a lab, the same view
+Platform health shows on its Capacity page. It does not read the bench's ledger. It reads the running
+server.
+
+```bash
+./bin/omniglass lab capacity --systems 50 --scenario university                   # warm up 10m, read for 30m
+./bin/omniglass lab capacity --systems 10 --warmup 1m --window 2m --json out.json # a short run
+./bin/omniglass lab capacity --systems 0                                          # an install with no systems
+./bin/omniglass lab capacity                                                      # reads the scale lab already running
+```
+
+With `--systems` it brings up a throwaway lab of that many systems of `--scenario` (`university` by
+default), in its own Docker project, `omniglass-capacity`, through the real
+outpost, drivers and simulators. It waits `--warmup`, then reads `GET /platform/capacity` every
+`--every` (30 seconds by default) until `--window` has passed, signed in as the lab's dev admin. Then it
+removes the lab. `--systems 0` is an install with no systems, only the platform's own rules, so it
+reads the idle server. With no `--systems` it reads the scale lab already running. `--image` names the
+image a brought-up lab runs.
+
+The figure to read is the evaluation queue's actual utilization, the Actual bar on the page. It is the
+share of the evaluation pipeline's worker time that was busy. A queue that reported nothing in a read is
+left out of that read. It is never counted as zero.
+
+The JSON (`--json`, `lab-capacity.json` by default) holds:
+
+- The conditions: `build` (the image version), `scenario`, `lab_scenario` (`empty` for a size of 0),
+  `systems`, `systems_in_database`, `systems_by_standard`, `sites`, `components`, `tasks`,
+  `warmup_seconds`, `window_seconds` and `sample_every_seconds`.
+- `mean`: the average over the reads. `evaluation_actual_utilization` is the evaluation queue, and
+  `queue_actual_utilization` is every queue, each with the number of reads it was in
+  (`queue_samples`). `evaluations_per_second` is the view's own figure.
+  `pipeline_predicted_utilization` is what the pipeline formula predicts for this fleet, and it is
+  null while the bench has not measured every part of the formula. `systems_counted` is the systems
+  the view priced. `container_working_set_mib` and `memory_total_mib` are the lab containers' memory,
+  averaged.
+- `host`: the CPU steal share and the one minute load average over the run, read from the machine the
+  lab ran on. They are null, with `not_read` saying why, when the lab's Docker is on another machine.
+- `samples`: every read, with the same fields. A read that failed is named in `read_errors` and left
+  out of the average.
+
+The run stops with an error if no read succeeded. It takes `--warmup` plus `--window` plus the
+time to bring the lab up and remove it.
+
 ## Sampling a scale lab over time
 
 One window says what a fleet costs now; whether growth, retention and vacuum keep up shows only over
