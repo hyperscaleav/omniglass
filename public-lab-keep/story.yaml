@@ -1,0 +1,7 @@
+title: A public demo that keeps its data
+description: lab run --public --keep keeps a public demo's data and history across restarts and upgrades, and still locks every start down to the guest.
+steps:
+  - cli: { run: "omniglass lab run --help | grep -F -- '--public['", shows: start over from the seed, lines: 6 }
+    caption: On its own, --public starts over from the seed on every start, so a demo's charts and alarm history reset each time.
+  - cli: { run: "omniglass lab run --help | grep -F -- '--keep['", shows: a kept public lab, lines: 6 }
+    caption: Now --public --keep keeps the data across restarts and upgrades. Every start still revokes earlier sessions and tokens, so the guest is the only way in.
