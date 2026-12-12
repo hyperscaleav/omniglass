@@ -128,9 +128,10 @@ export default function OutpostEndpoints(props: {
   const groups = createMemo(() => groupEndpoints(visible(), groupBy(), stateOf));
   // The full list starts with every group closed, and a group you open stays
   // open. A filter or a search opens every group it leaves, so what you asked
-  // for is in view, except a group you closed while narrowing. The two are
-  // kept apart, so a search never closes a group you had opened, and clearing
-  // it puts back the groups you had open.
+  // for is in view; a group you close while narrowed stays closed until the
+  // search or the filter changes. The two are kept apart, so a search never
+  // closes a group you had opened, and clearing it puts back the groups you
+  // had open.
   const narrowed = () => !!only() || !!searched().trim();
   const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set());
   const [closed, setClosed] = createSignal<ReadonlySet<string>>(new Set());
@@ -141,6 +142,15 @@ export default function OutpostEndpoints(props: {
     return next;
   };
   const toggle = (key: string) => (narrowed() ? setClosed((t) => flip(t, key)) : setOpened((t) => flip(t, key)));
+  // A new search or filter is a new ask: it opens every group it leaves.
+  const narrow = (s: EndpointState | null) => {
+    setClosed(new Set<string>());
+    setOnly(s);
+  };
+  const search = (q: string) => {
+    setClosed(new Set<string>());
+    setTerm(q);
+  };
   const [shown, setShown] = createSignal<Record<string, number>>({});
   const shownIn = (key: string) => shown()[key] ?? PAGE_ROWS;
 
@@ -159,12 +169,12 @@ export default function OutpostEndpoints(props: {
             <div class="flex flex-col gap-1.5">
               <span class="eyebrow">Endpoints</span>
               <div class="flex flex-wrap gap-1.5" role="group" aria-label="Filter endpoints by state" data-testid="endpoint-summary">
-                <Button size="xs" intent={only() === null ? "action" : "quiet"} pressed={only() === null} onClick={() => setOnly(null)}>
+                <Button size="xs" intent={only() === null ? "action" : "quiet"} pressed={only() === null} onClick={() => narrow(null)}>
                   <span class="tnum font-semibold">{counts().total}</span> total
                 </Button>
                 <For each={ENDPOINT_STATES}>
                   {(s) => (
-                    <Button size="xs" intent={only() === s ? "action" : "quiet"} pressed={only() === s} title={STATE_HINT[s]} onClick={() => setOnly(only() === s ? null : s)}>
+                    <Button size="xs" intent={only() === s ? "action" : "quiet"} pressed={only() === s} title={STATE_HINT[s]} onClick={() => narrow(only() === s ? null : s)}>
                       <span class={`badge badge-xs ${STATE_BADGE[s]}`}><span class="tnum">{counts()[s]}</span></span>
                       {STATE_LABEL[s]}
                     </Button>
@@ -217,7 +227,7 @@ export default function OutpostEndpoints(props: {
                 <span class="eyebrow">All endpoints</span>
                 <Show when={only()}>
                   {(s) => (
-                    <button type="button" class="badge badge-sm gap-1" onClick={() => setOnly(null)} aria-label={`Clear the ${STATE_LABEL[s()]} filter`}>
+                    <button type="button" class="badge badge-sm gap-1" onClick={() => narrow(null)} aria-label={`Clear the ${STATE_LABEL[s()]} filter`}>
                       {STATE_LABEL[s()]} only ✕
                     </button>
                   )}
@@ -231,7 +241,7 @@ export default function OutpostEndpoints(props: {
                     placeholder="Search endpoints"
                     aria-label="Search endpoints"
                     value={term()}
-                    onInput={(ev) => setTerm(ev.currentTarget.value)}
+                    onInput={(ev) => search(ev.currentTarget.value)}
                   />
                 </label>
                 <label class="flex items-center gap-1.5 whitespace-nowrap text-xs text-faint">

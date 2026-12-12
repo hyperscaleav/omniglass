@@ -162,6 +162,11 @@ describe("OutpostEndpoints", () => {
     await waitFor(() => expect(rowLabels(list)).toHaveLength(0));
     fireEvent.input(screen.getByLabelText("Search endpoints"), { target: { value: "" } });
     await waitFor(() => expect(rowLabels(list)).toHaveLength(2));
+    // A new search opens its groups again, the one closed under the last included.
+    fireEvent.click(within(list).getByText("Huddle 1"));
+    await waitFor(() => expect(rowLabels(list)).toHaveLength(0));
+    fireEvent.input(screen.getByLabelText("Search endpoints"), { target: { value: "display" } });
+    await waitFor(() => expect(rowLabels(list)).toEqual([expect.stringContaining("Display LAN")]));
   });
 
   it("groups by location or transport, each group with its count and down badge", async () => {
