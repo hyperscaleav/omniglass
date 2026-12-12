@@ -676,19 +676,18 @@ func attachEndpointPlacements(ctx context.Context, q querier, its ...*Endpoint) 
 	}
 	rows, err := q.Query(ctx, `
 		select p.endpoint_id::text, p.outpost_id::text, n.name, p.source_kind,
-			coalesce(p.source_component_id, p.source_location_id, dr.id)::text, coalesce(c.name, l.name, dr.name, ''),
-			coalesce(nullif(btrim(c.label), ''), nullif(btrim(l.label), ''), nullif(btrim(dr.label), ''), c.name, l.name, dr.name, '')
+			coalesce(p.source_component_id, p.source_location_id)::text, coalesce(c.name, l.name, ''),
+			coalesce(nullif(btrim(c.label), ''), nullif(btrim(l.label), ''), c.name, l.name, '')
 		from endpoint_placement_for($1::uuid[]) p
 		left join outpost n on n.user_id = p.outpost_id
 		left join component c on c.id = p.source_component_id
 		left join location l on l.id = p.source_location_id
-		left join endpoint pe on pe.id = p.endpoint_id and p.source_kind = 'driver'
-		left join driver dr on dr.id = pe.driver_id
 		`, ids)
 	if err != nil {
 		return fmt.Errorf("storage: read endpoint placement: %w", err)
 	}
 	defer rows.Close()
+	var byDriver []string
 	for rows.Next() {
 		var id string
 		var pl Placement
@@ -697,9 +696,33 @@ func attachEndpointPlacements(ctx context.Context, q querier, its ...*Endpoint) 
 		}
 		if it := byID[id]; it != nil {
 			it.Placement = &pl
+			if pl.SourceKind == PlacementDriver {
+				byDriver = append(byDriver, id)
+			}
 		}
 	}
-	return rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil || len(byDriver) == 0 {
+		return err
+	}
+	// A placement set by a driver names the driver. It is read in its own
+	// statement so the common read carries no join for it.
+	named, err := q.Query(ctx, `
+		select e.id::text, d.id::text, d.name, coalesce(nullif(btrim(d.label), ''), d.name)
+		from endpoint e join driver d on d.id = e.driver_id where e.id = any($1::uuid[])`, byDriver)
+	if err != nil {
+		return fmt.Errorf("storage: read the driver behind a placement: %w", err)
+	}
+	defer named.Close()
+	for named.Next() {
+		var id, driverID, name, label string
+		if err := named.Scan(&id, &driverID, &name, &label); err != nil {
+			return fmt.Errorf("storage: scan the driver behind a placement: %w", err)
+		}
+		pl := byID[id].Placement
+		pl.SourceID, pl.SourceName, pl.SourceLabel = &driverID, name, label
+	}
+	return named.Err()
 }
 
 // Collector is the outpost that collects the endpoint: its effective

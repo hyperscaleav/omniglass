@@ -18,9 +18,15 @@ returns table (endpoint_id uuid, outpost_id uuid, source_kind text, source_compo
 language plpgsql stable rows 100 set plan_cache_mode = force_generic_plan as $fn$
 #variable_conflict use_column
 declare
-    px_driver boolean := exists (select 1 from driver px_dd where px_dd.collector = 'server');
+    px_driver boolean;
+    px_bound boolean;
 begin
-    if not px_driver and not exists (select 1 from outpost_binding px_x where px_x.owner_kind in ('component', 'location')) then
+    -- One statement answers both gate questions, so the fast path pays for one
+    -- probe and not two.
+    select exists (select 1 from outpost_binding px_x where px_x.owner_kind in ('component', 'location')),
+           exists (select 1 from driver px_dd where px_dd.collector = 'server')
+      into px_bound, px_driver;
+    if not px_driver and not px_bound then
         if ids is null then
             return query
             select px_e.id,
