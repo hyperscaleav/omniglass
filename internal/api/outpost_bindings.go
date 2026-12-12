@@ -24,10 +24,10 @@ import (
 type placementBody struct {
 	Outpost     *string `json:"outpost,omitempty" doc:"The outpost that collects, by name. Absent when the server collects"`
 	OutpostID   *string `json:"outpost_id,omitempty" doc:"The collecting outpost's id; the stable form of outpost"`
-	Source      string  `json:"source" enum:"pin,component,location,platform,default" doc:"Where the answer came from: pin (the endpoint's own pin), component or location (a binding on that owner), platform (the platform binding), or default (nothing is bound, so the server collects)"`
-	SourceID    *string `json:"source_id,omitempty" doc:"The id of the component or location the binding sits on; absent for a pin, the platform and the default, and where the caller may not read that owner (the placement still applies)"`
-	SourceName  string  `json:"source_name,omitempty" doc:"The name of the component or location the binding sits on; absent where source_id is"`
-	SourceLabel string  `json:"source_label,omitempty" doc:"The label of that component or location, falling back to its name, for a console to show; absent where source_id is"`
+	Source      string  `json:"source" enum:"pin,driver,component,location,platform,default" doc:"Where the answer came from: pin (the endpoint's own pin), driver (the endpoint's driver says the server collects), component or location (a binding on that owner), platform (the platform binding), or default (nothing is bound, so the server collects)"`
+	SourceID    *string `json:"source_id,omitempty" doc:"The id of the component or location the binding sits on, or of the driver for source driver; absent for a pin, the platform and the default, and where the caller may not read that owner (the placement still applies)"`
+	SourceName  string  `json:"source_name,omitempty" doc:"The name of the component, location or driver the answer sits on; absent where source_id is"`
+	SourceLabel string  `json:"source_label,omitempty" doc:"The label of that component, location or driver, falling back to its name, for a console to show; absent where source_id is"`
 }
 
 func toPlacementBody(p *storage.Placement) *placementBody {

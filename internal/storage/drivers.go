@@ -2,8 +2,10 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
@@ -38,6 +40,11 @@ type DriverPatch struct {
 	Label   *string
 	Version *string
 	Spec    []byte
+	// Use is the caller's secret scopes. A spec edit that changes where the
+	// driver's endpoints are collected (its collector, #3555) sends their
+	// secrets to a new collector, which takes the right to bind them. The
+	// zero value binds nothing, so such an edit is refused.
+	Use SecretUse
 }
 
 const driverCols = `id, name, coalesce(label, ''), version, official, spec, created_at, updated_at, namespace`
@@ -67,14 +74,52 @@ func (p *PG) UpsertDriver(ctx context.Context, d Driver) error {
 	if err := p.validateDriverSpecIn(ctx, d.Spec, ns); err != nil {
 		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
 	}
+	return p.upsertDriver(ctx, d, false)
+}
+
+// upsertDriver writes a validated driver. lock takes the placement lock up
+// front; without it the write starts unlocked and restarts with it if, once it
+// holds the driver row, the collector it writes is not the one stored.
+func (p *PG) upsertDriver(ctx context.Context, d Driver, lock bool) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin upsert driver %q: %w", d.Name, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// A new collector moves the driver's endpoints (#3555), so that write holds
+	// the placement lock and announces whatever moved. A write that keeps the
+	// collector, which is every boot that changes nothing, takes no lock and
+	// reads no placement. The boot seed has no caller to hold secret:bind, so
+	// it asks no guard.
+	var existing, storedCollector *string
+	if err := tx.QueryRow(ctx, `select id::text, collector from driver where namespace = case when $2 then 'builtin' else 'local' end and name = $1`, d.Name, d.Official).Scan(&existing, &storedCollector); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+	}
+	var reachBefore *placementReachSet
+	if existing != nil && (lock || collectorOf(storedCollector) != specCollector(d.Spec)) {
+		if err := lockPlacementWrite(ctx, tx); err != nil {
+			return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+		}
+		if reachBefore, err = driverReach(ctx, tx, *existing); err != nil {
+			return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+		}
+	}
 	prior, err := priorDriverSpec(ctx, tx, `namespace = case when $2 then 'builtin' else 'local' end and name = $1`, d.Name, d.Official)
 	if err != nil {
 		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+	}
+	// The row is now locked, so its collector is current: another server may
+	// have changed it since the read above. A write that would change it
+	// without the placement lock starts again with the lock.
+	if existing != nil && reachBefore == nil {
+		var current *string
+		if err := tx.QueryRow(ctx, `select collector from driver where id = $1`, *existing).Scan(&current); err != nil {
+			return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+		}
+		if collectorOf(current) != specCollector(d.Spec) {
+			_ = tx.Rollback(ctx)
+			return p.upsertDriver(ctx, d, true)
+		}
 	}
 	var id string
 	err = tx.QueryRow(ctx, `
@@ -103,6 +148,18 @@ func (p *PG) UpsertDriver(ctx context.Context, d Driver) error {
 	}
 	if err := announceOutpostsOf(ctx, tx, driverSpecOutpostsSQL, id, prior); err != nil {
 		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+	}
+	if reachBefore != nil {
+		reachAfter, err := driverReach(ctx, tx, id)
+		if err != nil {
+			return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+		}
+		if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {
+			return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+		}
+		if err := auditDriverMoves(ctx, tx, id, d.Name, reachBefore, reachAfter); err != nil {
+			return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit upsert driver %q: %w", d.Name, err)
@@ -190,6 +247,14 @@ func (p *PG) UpdateDriver(ctx context.Context, actorID, id string, patch DriverP
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// A new spec can move the driver's endpoints (its collector, #3555): the
+	// edit holds the placement lock from before its first row lock, like every
+	// write that moves an endpoint.
+	if patch.Spec != nil {
+		if err := lockPlacementWrite(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 	if err := guardTypeMutable(ctx, tx, "driver", id); err != nil {
 		return nil, err
 	}
@@ -208,6 +273,12 @@ func (p *PG) UpdateDriver(ctx context.Context, actorID, id string, patch DriverP
 	prior, err := priorDriverSpec(ctx, tx, `id = (select id from `+refRows("driver", id)+` t where `+catalogRefCol(id)+` = $1)`, id)
 	if err != nil {
 		return nil, err
+	}
+	var reachBefore *placementReachSet
+	if patch.Spec != nil {
+		if reachBefore, err = driverReach(ctx, tx, driverRowID(ctx, tx, id)); err != nil {
+			return nil, err
+		}
 	}
 	setLabel, labelVal := labelPatch(patch.Label)
 	d, err := scanDriver(tx.QueryRow(ctx, `
@@ -237,6 +308,21 @@ func (p *PG) UpdateDriver(ctx context.Context, actorID, id string, patch DriverP
 	}
 	if err := announceOutpostsOf(ctx, tx, driverSpecOutpostsSQL, d.ID, prior); err != nil {
 		return nil, err
+	}
+	if reachBefore != nil {
+		reachAfter, err := driverReach(ctx, tx, d.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, patch.Use); err != nil {
+			return nil, err
+		}
+		if err := claimMovedSimAddresses(ctx, tx, reachBefore, reachAfter); err != nil {
+			return nil, err
+		}
+		if err := announceMoved(ctx, tx, reachBefore, reachAfter); err != nil {
+			return nil, err
+		}
 	}
 	after, err := catalogAuditImage(ctx, tx, "driver", id)
 	if err != nil {
@@ -318,4 +404,103 @@ func (p *PG) DriverStars(ctx context.Context, drivers []Driver) (map[string][]dr
 		out[d.ID] = sp.ResolveStars(cat)
 	}
 	return out, nil
+}
+
+// driverRowID is the uuid of the driver a reference names ("" when none, which
+// reads as no endpoints).
+func driverRowID(ctx context.Context, q querier, ref string) string {
+	var id string
+	_ = q.QueryRow(ctx, `select id::text from `+refRows("driver", ref)+` t where `+catalogRefCol(ref)+` = $1`, ref).Scan(&id)
+	return id
+}
+
+// driverReach reads the collectors of every endpoint attached through a
+// driver, so a spec write that changes where they are collected (#3555) can be
+// judged on what moved.
+func driverReach(ctx context.Context, tx pgx.Tx, driverID string) (*placementReachSet, error) {
+	if driverID == "" {
+		return placementReachOf(ctx, tx, nil)
+	}
+	rows, err := tx.Query(ctx, `select id::text from endpoint where driver_id = $1`, driverID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the endpoints a driver collects: %w", err)
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("storage: scan a driver's endpoint: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return placementReachOf(ctx, tx, ids)
+}
+
+// auditDriverMoves writes the one audit row a boot write of a driver owes when
+// its new spec moved endpoints to another collector (#3555). There is no caller
+// at boot, so the row is the system's (no actor). It names the driver, how many
+// endpoints moved, and from which collector to which. A write that moved
+// nothing writes nothing.
+func auditDriverMoves(ctx context.Context, tx pgx.Tx, driverID, name string, before, after *placementReachSet) error {
+	moved := before.movedTo(after)
+	if len(moved) == 0 {
+		return nil
+	}
+	collectorName := func(id *string) (string, error) {
+		if id == nil {
+			return "the server", nil
+		}
+		var n string
+		if err := tx.QueryRow(ctx, `select name from outpost where user_id = $1`, *id).Scan(&n); err != nil {
+			return "", fmt.Errorf("storage: name a collector: %w", err)
+		}
+		return n, nil
+	}
+	type leg struct{ from, to string }
+	counts := map[leg]int{}
+	for _, id := range moved {
+		from, err := collectorName(before.collector[id])
+		if err != nil {
+			return err
+		}
+		to, err := collectorName(after.collector[id])
+		if err != nil {
+			return err
+		}
+		counts[leg{from, to}]++
+	}
+	var moves []map[string]any
+	for l, n := range counts {
+		moves = append(moves, map[string]any{"from": l.from, "to": l.to, "endpoints": n})
+	}
+	sort.Slice(moves, func(i, j int) bool {
+		return fmt.Sprint(moves[i]["from"], moves[i]["to"]) < fmt.Sprint(moves[j]["from"], moves[j]["to"])
+	})
+	return writeAuditRes(ctx, tx, "", "move", "driver", driverID, nil,
+		map[string]any{"driver": name, "endpoints_moved": len(moved), "moves": moves})
+}
+
+// collectorOf is a stored driver.collector as the placement reads it: only
+// server sends endpoints to the server; absent and outpost both follow the
+// outpost settings.
+func collectorOf(c *string) string {
+	if c != nil && *c == driver.CollectorServer {
+		return driver.CollectorServer
+	}
+	return driver.CollectorOutpost
+}
+
+// specCollector is a spec's collector in the same terms (a spec that does not
+// parse reads as outpost; the validator has already refused it).
+func specCollector(spec []byte) string {
+	var s struct {
+		Collector string `json:"collector"`
+	}
+	_ = json.Unmarshal(spec, &s)
+	return collectorOf(&s.Collector)
 }

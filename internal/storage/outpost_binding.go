@@ -39,6 +39,7 @@ var (
 // Placement sources: where a collector answer came from.
 const (
 	PlacementPin       = "pin"
+	PlacementDriver    = "driver"
 	PlacementComponent = "component"
 	PlacementLocation  = "location"
 	PlacementPlatform  = "platform"
@@ -686,6 +687,7 @@ func attachEndpointPlacements(ctx context.Context, q querier, its ...*Endpoint) 
 		return fmt.Errorf("storage: read endpoint placement: %w", err)
 	}
 	defer rows.Close()
+	var byDriver []string
 	for rows.Next() {
 		var id string
 		var pl Placement
@@ -694,9 +696,33 @@ func attachEndpointPlacements(ctx context.Context, q querier, its ...*Endpoint) 
 		}
 		if it := byID[id]; it != nil {
 			it.Placement = &pl
+			if pl.SourceKind == PlacementDriver {
+				byDriver = append(byDriver, id)
+			}
 		}
 	}
-	return rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil || len(byDriver) == 0 {
+		return err
+	}
+	// A placement set by a driver names the driver. It is read in its own
+	// statement so the common read carries no join for it.
+	named, err := q.Query(ctx, `
+		select e.id::text, d.id::text, d.name, coalesce(nullif(btrim(d.label), ''), d.name)
+		from endpoint e join driver d on d.id = e.driver_id where e.id = any($1::uuid[])`, byDriver)
+	if err != nil {
+		return fmt.Errorf("storage: read the driver behind a placement: %w", err)
+	}
+	defer named.Close()
+	for named.Next() {
+		var id, driverID, name, label string
+		if err := named.Scan(&id, &driverID, &name, &label); err != nil {
+			return fmt.Errorf("storage: scan the driver behind a placement: %w", err)
+		}
+		pl := byID[id].Placement
+		pl.SourceID, pl.SourceName, pl.SourceLabel = &driverID, name, label
+	}
+	return named.Err()
 }
 
 // Collector is the outpost that collects the endpoint: its effective
@@ -709,14 +735,25 @@ func (e *Endpoint) Collector() *string {
 	return e.Outpost
 }
 
-// bindingCollector is the outpost the bindings give an endpoint that has no
-// pin of its own, on the component it will sit on (nil: no component, so only
-// the platform binding applies). Nil is the server. The sim address claim
-// reads it so an endpoint that inherits an outpost is checked against that
-// outpost's addresses.
-func bindingCollector(ctx context.Context, q querier, component *string) (*string, error) {
+// bindingCollector is the outpost the driver and the bindings give an endpoint
+// that has no pin of its own, on the component it will sit on (nil: no
+// component, so only the platform binding applies). driverID is the driver it
+// is attached through, if any: one that declares the server makes it the
+// server's whatever the bindings say (#3555). Nil is the server. The sim
+// address claim reads it so an endpoint that inherits an outpost is checked
+// against that outpost's addresses.
+func bindingCollector(ctx context.Context, q querier, component, driverID *string) (*string, error) {
 	var out *string
 	var err error
+	if driverID != nil {
+		var server bool
+		if err := q.QueryRow(ctx, `select exists (select 1 from driver where id = $1 and collector = 'server')`, *driverID).Scan(&server); err != nil {
+			return nil, fmt.Errorf("storage: read a driver's collector: %w", err)
+		}
+		if server {
+			return nil, nil
+		}
+	}
 	if component == nil {
 		err = q.QueryRow(ctx, `select outpost_id::text from outpost_binding where owner_kind = 'platform'`).Scan(&out)
 	} else {

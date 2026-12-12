@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { sourceHref, sourceParts, sourceWords } from "./cascade";
+import { uuidFor } from "./testids";
 
 describe("cascade source words", () => {
   it("says each kind in plain words", () => {
@@ -32,5 +33,10 @@ describe("cascade source words", () => {
     expect(sourceHref({ kind: "location" })).toBeUndefined();
     expect(sourceHref({ kind: "location", id: "abc", here: true })).toBeUndefined();
     expect(sourceHref({ kind: "platform" })).toBeUndefined();
+  });
+  it("names the driver when a driver set it", () => {
+    expect(sourceParts({ kind: "driver", id: uuidFor("kestrel-api"), name: "kestrel-api", label: "Kestrel API" })).toEqual({ before: "Set by the driver ", name: "Kestrel API" });
+    expect(sourceWords({ kind: "driver" })).toBe("Set by the driver");
+    expect(sourceHref({ kind: "driver", id: uuidFor("kestrel-api"), name: "kestrel-api" })).toContain("kestrel-api");
   });
 });

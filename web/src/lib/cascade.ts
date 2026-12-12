@@ -1,10 +1,11 @@
 import { withBase } from "./base";
+import { drawerHref } from "./drawer_address";
 
 // A cascaded value (an outpost, a variable, a secret, a setting) shows only the
 // value on the page. Where it was set is the tooltip. This is the one place the
 // words for that are written, so every surface says them the same way.
 
-export type CascadeKind = "pin" | "component" | "location" | "platform" | "default";
+export type CascadeKind = "pin" | "driver" | "component" | "location" | "platform" | "default";
 
 export type ResolvedSource = {
   kind: CascadeKind;
@@ -22,6 +23,8 @@ export function sourceParts(s: ResolvedSource): { before: string; name?: string 
   switch (s.kind) {
     case "pin":
       return { before: "Pinned on this endpoint" };
+    case "driver":
+      return owner ? { before: "Set by the driver ", name: owner } : { before: "Set by the driver" };
     case "platform":
       return { before: "Set for the whole platform" };
     case "component":
@@ -45,5 +48,6 @@ export function sourceHref(s: ResolvedSource): string | undefined {
   if (s.here || !s.id) return undefined;
   if (s.kind === "location") return withBase(`/locations/${s.id}`);
   if (s.kind === "component") return withBase(`/components/${s.id}`);
+  if (s.kind === "driver" && s.name) return withBase(drawerHref("driver", s.name));
   return undefined;
 }

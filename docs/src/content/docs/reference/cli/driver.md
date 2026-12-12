@@ -136,7 +136,7 @@ Update a driver
 omniglass driver update <id> [flags]
 ```
 
-Patches a custom driver's label or version. Official drivers are read-only (422). Gated by driver:update.
+Patches a custom driver's label, version or spec. Official drivers are read-only (422). A spec edit that changes the driver's collector moves its endpoints, and takes secret:bind on the secrets they carry (403 without it). Gated by driver:update.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

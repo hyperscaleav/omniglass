@@ -13,6 +13,8 @@ describe("placement words", () => {
     expect(sourceWords(placementSource({ source: "default" }))).toBe("The default");
     expect(sourceWords(placementSource({ source: "platform", outpost: "hq" }))).toBe("Set for the whole platform");
     expect(sourceWords(placementSource({ source: "pin", outpost: "hq" }))).toBe("Pinned on this endpoint");
+    expect(sourceWords(placementSource({ source: "driver", source_id: "d1", source_name: "kestrel-api", source_label: "Kestrel API" }))).toBe("Set by the driver Kestrel API");
+    expect(sourceWords(placementSource({ source: "driver" }))).toBe("Set by the driver");
   });
 
   it("says this owner when the binding is on the owner being read", () => {
