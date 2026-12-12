@@ -218,11 +218,14 @@ capacity model's target when no backlog grew, every outcome came, and its late o
 and a half times their reference, or past it only at a tick no busier than a step that held before it. `evalbench recheck report.json`
 holds a report's steps again by the rule as it stands, from what they recorded, and prints a line a
 step (`-write` saves what it finds); `evalbench merge` does the same to every run it merges.
-Each step also records the evaluator's Go heap in use (`evaluator_heap_peak_bytes` and `evaluator_heap_mean_bytes`, sampled once a second
-over the measured window), and, on the bench's own throwaway Postgres container, the server's memory (`postgres_mem_peak_bytes` and
-`postgres_mem_mean_bytes`: the container's anonymous plus shared memory, so the page cache is left out and shared buffers count once) and
+Each step also records the Go heap in use of the whole bench process (`evaluator_heap_peak_bytes` and `evaluator_heap_mean_bytes`, sampled
+once a second, no collection forced). The fleet and the stream generator live in that process beside the evaluator, so the figure
+compares two builds; it is not the evaluator's own memory. On the bench's own throwaway Postgres container it records the container's
+memory (`postgres_mem_peak_bytes` and `postgres_mem_mean_bytes`: anonymous plus shared memory, so the page cache is left out and shared
+buffers count once; the steps of one run share the container, so buffers filled by an earlier step are in a later step's figure) and
 the bytes between the evaluator and the server (`net_sent_bytes` and `net_received_bytes`, and the same a second as `net_sent_bytes_per_s`
-and `net_received_bytes_per_s`: every connection the bench holds to the server). The server's CPU is read from the container too, so
+and `net_received_bytes_per_s`: every connection the bench holds to the server). Memory, CPU and network all cover the same span: from the
+start of the measured window to the end of the drain after the stream, plus the second and a half the end waits for the server's counters. The server's CPU is read from the container too, so
 `postgres_millicores` is set on these runs. A run on a DSN leaves the server's memory and the network out.
 - `-scenario`: the lab scenario the fleet is built from, `corporate` by default or `university`.
 - `-standard`: every system in the fleet is one of this standard of the scenario. Name it alone (`training-room`) or as a size of its parent (`classroom/large`). With `-capacity-steps`, it shows how many of that standard one server holds.
@@ -231,21 +234,21 @@ and `net_received_bytes_per_s`: every connection the bench holds to the server).
 
 A change that claims to make evaluation faster or cheaper needs a before and an after, measured the same way.
 `make perf-ab BASE=<ref> PERF_HEAD=<ref>` does that. It builds the bench at each ref, runs each on its own
-throwaway Postgres at three fixed points, and writes a side-by-side report. It takes about 30 to 40 minutes.
+throwaway Postgres at three fixed points, and writes a side-by-side report. It takes about 2 to 3 hours with the default three repeats of each ref.
 
 - **The load is fixed in the repo** (`internal/perfab/points.go`): classroom systems of the university
   scenario's medium standard, at 100, 700 and 1500 systems, one replica, no burst. Each point has a 2-minute
   warm-up and a 5-minute steady window. The three sizes are a small fleet, a middle one and one near
   saturation.
 - **Each ref runs three times by default**, alternating (base, head, base, head, ...), so a slow drift of the host lands
-  on both. Three repeats of three points on both refs take about 3 hours, not 30 to 40 minutes. Fewer cannot see
-  small changes: with two repeats each side, the 99% interval on a difference is so wide (the t value is 63 for
-  one degree of freedom) that only a very large change clears it. Use `-repeats 2` for a quick read of a large
+  on both. Three repeats of three points on both refs take about 2 to 3 hours. Fewer cannot see
+  small changes: with two repeats each side, the 99% interval on a difference is so wide (the t value is between
+  about 10 and 63, depending on the Welch degrees of freedom) that only a very large change clears it. Use `-repeats 2` for a quick read of a large
   change, and the default for a claim of a small one.
 - **The report** (`bin/perf-ab/report.md`, with `comparison.json` and each run's raw bench JSON beside it)
   gives, per point: each queue's depth and delay, the calc tick, sweep and ingest lag (p50 and p99), tick
   and sweep busy share, each pipeline phase's time per pass, passes, statements, commits and database time,
-  the evaluator's and Postgres's CPU, their memory, the bytes sent and received between them, connection-pool
+  the evaluator's and Postgres's CPU, the memory of the bench process and of the Postgres container, the bytes sent and received between them, connection-pool
   waits, and the lateness of each rule kind.
 - **The noise test** sits next to every difference. Each figure's difference of means gets a 99% Welch t interval
   from the repeats' sample variances. A difference whose interval excludes zero is marked "outside noise"; one

@@ -156,15 +156,15 @@ func samplesOf(st evalbench.CapacityStep) []sample {
 	if st.PostgresMillicores != nil {
 		add("process", "postgres millicores", *st.PostgresMillicores)
 	}
-	add("memory", "evaluator heap peak bytes", st.EvaluatorHeapPeakBytes)
-	add("memory", "evaluator heap mean bytes", st.EvaluatorHeapMeanBytes)
+	add("memory", "bench process heap peak bytes", st.EvaluatorHeapPeakBytes)
+	add("memory", "bench process heap mean bytes", st.EvaluatorHeapMeanBytes)
 	opt := func(group, name string, v *float64) {
 		if v != nil {
 			add(group, name, *v)
 		}
 	}
-	opt("memory", "postgres memory peak bytes", st.PostgresMemPeakBytes)
-	opt("memory", "postgres memory mean bytes", st.PostgresMemMeanBytes)
+	opt("memory", "postgres container memory peak bytes", st.PostgresMemPeakBytes)
+	opt("memory", "postgres container memory mean bytes", st.PostgresMemMeanBytes)
 	opt("network", "net sent bytes per s", st.NetSentBytesPerS)
 	opt("network", "net received bytes per s", st.NetReceivedBytesPerS)
 	if p := st.Pool; p != nil {
@@ -198,6 +198,18 @@ func stepsOf(r evalbench.Report) map[int]evalbench.CapacityStep {
 	return m
 }
 
+// roundingTolerance is the relative size below which two means are the
+// same number: float rounding on a constant figure (a mean of three 0.1s
+// against a mean of two) is not a change, even with a zero interval.
+const roundingTolerance = 1e-9
+
+// outsideNoise is whether a difference passes its interval's half-width and
+// is more than rounding.
+func outsideNoise(diff, halfWidth, base, head float64) bool {
+	d := math.Abs(diff)
+	return d > halfWidth && d > roundingTolerance*math.Max(math.Abs(base), math.Abs(head))
+}
+
 func statOf(vs []float64) Stat {
 	s := Stat{N: len(vs), Min: math.Inf(1), Max: math.Inf(-1)}
 	for _, v := range vs {
@@ -224,6 +236,9 @@ type side struct {
 	held   bool
 	unres  int
 	n      int
+	// aborted are the repeats whose step was cut short (left out of every
+	// mean), heldN the repeats that held.
+	aborted, heldN int
 }
 
 func gather(run Run, systems int) side {
@@ -234,7 +249,14 @@ func gather(run Run, systems int) side {
 		if !ok {
 			continue
 		}
+		if st.Aborted != "" {
+			s.aborted++
+			continue
+		}
 		s.n++
+		if st.Held {
+			s.heldN++
+		}
 		s.held = s.held && st.Held
 		s.unres = max(s.unres, st.Unresolved)
 		for _, sm := range samplesOf(st) {
@@ -280,6 +302,17 @@ func Compare(base, head Run) (Result, error) {
 		if b.n != len(base.Repeats) || h.n != len(head.Repeats) {
 			p.Notes = append(p.Notes, fmt.Sprintf("some repeats did not reach this point: base %d of %d, head %d of %d", b.n, len(base.Repeats), h.n, len(head.Repeats)))
 		}
+		for _, sd := range []struct {
+			name string
+			s    side
+		}{{"base", b}, {"head", h}} {
+			if sd.s.aborted > 0 {
+				p.Notes = append(p.Notes, fmt.Sprintf("%s: %d repeat(s) of this point were cut short and are left out of every figure", sd.name, sd.s.aborted))
+			}
+			if sd.s.heldN != 0 && sd.s.heldN != sd.s.n {
+				p.Notes = append(p.Notes, fmt.Sprintf("%s: the point held in %d of %d repeats, so its figures mix held and not held runs", sd.name, sd.s.heldN, sd.s.n))
+			}
+		}
 		for _, sm := range b.order {
 			hv, ok := h.values[sm.name]
 			if !ok {
@@ -291,7 +324,7 @@ func Compare(base, head Run) (Result, error) {
 				f.Pct = f.Diff / f.Base.Mean * 100
 			}
 			f.Detectable, f.NoiseKnown = welchHalfWidth(f.Base, f.Head)
-			f.Outside = f.NoiseKnown && math.Abs(f.Diff) > f.Detectable
+			f.Outside = f.NoiseKnown && outsideNoise(f.Diff, f.Detectable, f.Base.Mean, f.Head.Mean)
 			if f.NoiseKnown {
 				res.Compared++
 			}

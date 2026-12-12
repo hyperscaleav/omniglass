@@ -515,9 +515,10 @@ eval-bench-merge:
 	go run ./cmd/evalbench merge $(EVAL_BENCH_MERGE_ARGS)
 
 # The before-and-after of a performance change (#3589): builds the bench at two
-# refs and runs each at the fixed points (internal/perfab/points.go), twice each
-# by default, then writes bin/perf-ab/report.md (side by side, with the noise
-# band beside each difference) and the raw JSON. About 30 to 40 minutes.
+# refs and runs each at the fixed points (internal/perfab/points.go), three times
+# each by default, then writes bin/perf-ab/report.md (side by side, with the
+# smallest detectable change beside each difference) and the raw JSON. About 2 to
+# 3 hours.
 #   make perf-ab BASE=origin/main PERF_HEAD=HEAD
 # PERF_AB_ARGS shortens a smoke run: "-repeats 1 -warmup 20s -duration 40s -steps 100".
 PERF_HEAD ?= HEAD

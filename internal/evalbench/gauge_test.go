@@ -42,3 +42,16 @@ func TestParseMemStatIsAnonPlusShmem(t *testing.T) {
 		t.Fatal("a stat with neither key parsed")
 	}
 }
+
+func TestNetDeltaNeedsBothReadings(t *testing.T) {
+	if s, g := netDelta(netReading{}, netReading{rx: 100, tx: 50, ok: true}); s != nil || g != nil {
+		t.Fatal("a missing start reading gave bytes since the container began")
+	}
+	if s, g := netDelta(netReading{rx: 1, tx: 1, ok: true}, netReading{}); s != nil || g != nil {
+		t.Fatal("a missing end reading gave bytes")
+	}
+	s, g := netDelta(netReading{rx: 10, tx: 4, ok: true}, netReading{rx: 110, tx: 54, ok: true})
+	if s == nil || g == nil || *s != 100 || *g != 50 {
+		t.Fatalf("%v %v", s, g)
+	}
+}

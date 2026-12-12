@@ -33,15 +33,22 @@ type Resources struct {
 	PostgresCPUMs  *float64 `json:"postgres_cpu_ms,omitempty"`
 	IOReadBytes    *float64 `json:"io_read_bytes,omitempty"`
 	IOWriteBytes   *float64 `json:"io_write_bytes,omitempty"`
-	// EvaluatorHeapPeakBytes and EvaluatorHeapMeanBytes are this process's Go
-	// heap in use (heap objects plus the free space inside in-use spans),
-	// sampled once a second over the measured window.
+	// EvaluatorHeapPeakBytes and EvaluatorHeapMeanBytes are this whole
+	// process's Go heap in use (heap objects plus the free space inside
+	// in-use spans), sampled once a second, with no forced collection. The
+	// process is the bench: the fleet and the stream generator are in it
+	// beside the evaluator, so the figure compares two builds and is not the
+	// evaluator's own memory. Like the CPU, network and Postgres memory, it
+	// covers the measured window from its start (after the warm-up) to the
+	// end of the drain that follows the stream, and the 1.5 s the end waits.
 	EvaluatorHeapPeakBytes float64 `json:"evaluator_heap_peak_bytes,omitempty"`
 	EvaluatorHeapMeanBytes float64 `json:"evaluator_heap_mean_bytes,omitempty"`
 	// PostgresMemPeakBytes and PostgresMemMeanBytes are the server
 	// container's anonymous plus shared memory (its cgroup's anon and shmem,
 	// so page cache is left out and shared buffers count once), sampled
-	// every two seconds. NetSentBytes is what the container received, and
+	// every two seconds over the same span. It is the container's, which
+	// the steps of one run share: shared buffers fill as the run goes on, so
+	// a later step's figure carries the earlier steps' pages. NetSentBytes is what the container received, and
 	// NetReceivedBytes what it sent, over the window, as the evaluator saw
 	// them: every connection the bench holds to the server, so the
 	// evaluator's pool, the ingest, the action worker and the bench's own
@@ -124,6 +131,29 @@ func heapInUse() float64 {
 		}
 	}
 	return v
+}
+
+// netReading is the container's byte counters at one moment; ok is false
+// when they could not be read.
+type netReading struct {
+	rx, tx uint64
+	ok     bool
+}
+
+func (c containerReader) netReading() netReading {
+	rx, tx, ok := c.net()
+	return netReading{rx, tx, ok}
+}
+
+// netDelta is the bytes the container received (sent by the evaluator's
+// side) and sent (received by it) between two readings, nil unless both
+// were read: a counter alone is bytes since the container began.
+func netDelta(from, to netReading) (sent, got *float64) {
+	if !from.ok || !to.ok {
+		return nil, nil
+	}
+	s, g := float64(to.rx-from.rx), float64(to.tx-from.tx)
+	return &s, &g
 }
 
 // containerReader reads a Postgres container's memory and network from the
@@ -367,7 +397,7 @@ type meter struct {
 	// box reads the server container's memory and network, when the bench
 	// started it and can see it (serverPID is its postmaster's host pid).
 	box          *containerReader
-	rx0, tx0     uint64
+	net0         netReading
 	stopSampling func() gauge2
 }
 
@@ -428,9 +458,18 @@ func (m *meter) begin(ctx context.Context) {
 		m.stopSampling()
 	}
 	if m.box != nil {
-		m.rx0, m.tx0, _ = m.box.net()
+		m.net0 = m.box.netReading()
 	}
 	m.sample()
+}
+
+// stop ends the sampler if it is running, so a run that returns early
+// leaks no goroutine.
+func (m *meter) stop() {
+	if m.stopSampling != nil {
+		m.stopSampling()
+		m.stopSampling = nil
+	}
 }
 
 // end takes the closing readings and returns the run's. The statistics
@@ -459,10 +498,7 @@ func (m *meter) end(ctx context.Context) *Resources {
 			peak, mean = round2(peak), round2(mean)
 			r.PostgresMemPeakBytes, r.PostgresMemMeanBytes = &peak, &mean
 		}
-		if rx, tx, ok := m.box.net(); ok {
-			sent, got := float64(rx-m.rx0), float64(tx-m.tx0)
-			r.NetSentBytes, r.NetReceivedBytes = &sent, &got
-		}
+		r.NetSentBytes, r.NetReceivedBytes = netDelta(m.net0, m.box.netReading())
 	}
 	if m.io0 != nil {
 		if io1 := readIO(ctx, m.conn); io1 != nil {

@@ -112,11 +112,11 @@ func TestMemoryAndNetworkAreCompared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, n := range []string{"evaluator heap peak bytes", "evaluator heap mean bytes", "postgres memory peak bytes", "net sent bytes per s", "net received bytes per s"} {
+	for _, n := range []string{"bench process heap peak bytes", "bench process heap mean bytes", "postgres container memory peak bytes", "net sent bytes per s", "net received bytes per s"} {
 		find(t, res.Points[0], n)
 	}
 	for _, f := range res.Points[0].Figures {
-		if f.Name == "postgres memory mean bytes" {
+		if f.Name == "postgres container memory mean bytes" {
 			t.Fatal("a figure the bench did not read was compared")
 		}
 	}
@@ -216,5 +216,48 @@ func TestThirtyPercentShiftWithLowSpreadIsFlagged(t *testing.T) {
 	f := find(t, res.Points[0], "calc tick lag p99 ms")
 	if !f.Outside || f.Diff > -29 {
 		t.Fatalf("%+v", f)
+	}
+}
+
+func TestRoundingOnConstantFiguresIsNotAChange(t *testing.T) {
+	// A constant 0.1 averaged over three repeats and over two differs by
+	// float rounding alone.
+	a, b := statOf([]float64{0.1, 0.1, 0.1}), statOf([]float64{0.1, 0.1})
+	hw, ok := welchHalfWidth(a, b)
+	if !ok {
+		t.Fatalf("hw %v ok %v", hw, ok)
+	}
+	if outsideNoise(b.Mean-a.Mean, hw, a.Mean, b.Mean) {
+		t.Fatal("float rounding was flagged")
+	}
+	if !outsideNoise(0.01, 0, 0.1, 0.11) {
+		t.Fatal("a real difference between constant figures was not flagged")
+	}
+}
+
+func TestNumKeepsSmallDifferencesVisible(t *testing.T) {
+	for in, want := range map[float64]string{0.00001234: "1.23e-05", 0.0123: "0.0123", 5.5: "5.50", 1234: "1234"} {
+		if got := num(in); got != want {
+			t.Errorf("num(%v) = %q want %q", in, got, want)
+		}
+	}
+}
+
+func TestAbortedStepsAreLeftOutWithANote(t *testing.T) {
+	cut := stepOf(700, 9999, 0.9, 9999)
+	cut.Aborted = "ingest fell behind"
+	cut.Held = false
+	base := Run{Ref: "b", Repeats: []evalbench.Report{reportOf(stepOf(700, 100, 0.3, 450)), reportOf(cut), reportOf(stepOf(700, 102, 0.3, 452))}}
+	head := Run{Ref: "h", Repeats: []evalbench.Report{reportOf(stepOf(700, 100, 0.3, 450)), reportOf(stepOf(700, 101, 0.3, 451))}}
+	res, err := Compare(base, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := find(t, res.Points[0], "calc tick lag p99 ms")
+	if f.Base.N != 2 || f.Base.Mean != 101 {
+		t.Fatalf("aborted step was averaged in: %+v", f.Base)
+	}
+	if len(res.Points[0].Notes) == 0 {
+		t.Fatal("no note about the aborted repeat")
 	}
 }

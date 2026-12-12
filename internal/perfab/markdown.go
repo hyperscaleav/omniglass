@@ -64,7 +64,7 @@ func num(v float64) string {
 	case v >= 1 || v <= -1:
 		return fmt.Sprintf("%.2f", v)
 	}
-	return fmt.Sprintf("%.4f", v)
+	return fmt.Sprintf("%.3g", v)
 }
 
 func signed(v float64) string {

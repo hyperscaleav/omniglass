@@ -35,7 +35,7 @@ func run() error {
 	var (
 		base    = flag.String("base", "origin/main", "git ref of the build to compare against")
 		head    = flag.String("head", "HEAD", "git ref of the build under test")
-		repeats = flag.Int("repeats", perfab.DefaultRepeats, "runs of each ref; the spread between them is the noise band (1: no band)")
+		repeats = flag.Int("repeats", perfab.DefaultRepeats, "runs of each ref; the spread between them gives the noise interval (1: none)")
 		warmup  = flag.Duration("warmup", perfab.Warmup, "unmeasured warm-up of each point (shorten for a smoke run)")
 		steady  = flag.Duration("duration", perfab.Steady, "measured window of each point (shorten for a smoke run)")
 		points  = flag.String("steps", perfab.PointsArg(perfab.Points), "fleet sizes in systems, comma-separated, ascending (the fixed points; change only to smoke-test)")
@@ -66,22 +66,22 @@ func run() error {
 		return err
 	}
 	bins := map[string]string{}
-	for _, label := range []string{"base", "head"} {
-		ref := *base
-		if label == "head" {
-			ref = *head
-		}
-		bin, err := build(ctx, ref, label, absOut)
-		if err != nil {
-			return err
-		}
-		bins[label] = bin
-	}
+	// Registered before the builds, so a binary is removed on every exit.
 	defer func() {
 		for _, bin := range bins {
 			_ = os.Remove(bin)
 		}
 	}()
+	for _, label := range []string{"base", "head"} {
+		ref := *base
+		if label == "head" {
+			ref = *head
+		}
+		bins[label] = filepath.Join(absOut, "evalbench-"+label+"-"+strconv.FormatInt(time.Now().Unix(), 10))
+		if err := build(ctx, ref, bins[label]); err != nil {
+			return err
+		}
+	}
 	runs := map[string]*perfab.Run{"base": {Ref: *base}, "head": {Ref: *head}}
 	for i := 1; i <= *repeats; i++ {
 		for _, label := range []string{"base", "head"} {
@@ -93,10 +93,17 @@ func run() error {
 				"-warmup", warmup.String(), "-duration", steady.String(),
 				"-capacity-steps", *points, "-out", raw,
 			}
+			// A file left by an earlier invocation must never be read as this run's.
+			if err := os.Remove(raw); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 			cmd := exec.CommandContext(ctx, bins[label], args...)
 			cmd.Env = append(os.Environ(), "TESTCONTAINERS_RYUK_DISABLED=true")
 			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 			runErr := cmd.Run()
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			rep, readErr := evalbench.ReadReport(raw)
 			if readErr != nil {
 				return errors.Join(fmt.Errorf("%s run %d wrote no report", label, i), runErr, readErr)
@@ -118,10 +125,17 @@ func run() error {
 				"-duration", perfab.CorrectnessDuration.String(),
 				"-candidates", "per-mark-serial,production", "-out", raw,
 			}
+			if err := os.Remove(raw); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 			cmd := exec.CommandContext(ctx, bins[label], args...)
 			cmd.Env = append(os.Environ(), "TESTCONTAINERS_RYUK_DISABLED=true")
 			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-			if err := cmd.Run(); err != nil {
+			err := cmd.Run()
+			if cerr := ctx.Err(); cerr != nil {
+				return cerr
+			}
+			if err != nil {
 				return fmt.Errorf("%s correctness run: %w", label, err)
 			}
 			rep, err := evalbench.ReadReport(raw)
@@ -207,27 +221,33 @@ func compareOnly(base, head, baseRep, headRep, baseCor, headCor, out string) err
 	return write(b, h, abs)
 }
 
-// build checks ref out into a throwaway worktree, builds that tree's bench
-// into out, and removes the worktree again (never forced: a dirty one stays
-// and is named).
-func build(ctx context.Context, ref, label, out string) (string, error) {
-	tree, err := os.MkdirTemp("", "perf-ab-"+label+"-")
+// build checks ref out into a throwaway worktree and builds that tree's bench
+// to bin. The worktree is removed on every exit, interrupts included (never
+// forced: a dirty one stays and is named).
+func build(ctx context.Context, ref, bin string) error {
+	tree, err := os.MkdirTemp("", "perf-ab-")
 	if err != nil {
-		return "", err
+		return err
 	}
+	added := false
+	defer func() {
+		bg := context.Background()
+		if added {
+			if err := sh(bg, "", "git", "worktree", "remove", tree); err != nil {
+				fmt.Fprintf(os.Stderr, "could not remove the worktree %s: %v\n", tree, err)
+			}
+			return
+		}
+		_ = os.Remove(tree) // the empty directory, when the checkout never happened
+	}()
 	if err := sh(ctx, "", "git", "worktree", "add", "--detach", tree, ref); err != nil {
-		return "", fmt.Errorf("check out %s: %w", ref, err)
+		return fmt.Errorf("check out %s: %w", ref, err)
 	}
-	bin := filepath.Join(out, "evalbench-"+label+"-"+strconv.FormatInt(time.Now().Unix(), 10))
-	buildErr := sh(ctx, tree, "go", "build", "-o", bin, "./cmd/evalbench")
-	rmErr := sh(ctx, "", "git", "worktree", "remove", tree)
-	if buildErr != nil {
-		return "", fmt.Errorf("build the bench at %s: %w", ref, buildErr)
+	added = true
+	if err := sh(ctx, tree, "go", "build", "-o", bin, "./cmd/evalbench"); err != nil {
+		return fmt.Errorf("build the bench at %s: %w", ref, err)
 	}
-	if rmErr != nil {
-		fmt.Fprintf(os.Stderr, "could not remove the worktree %s: %v\n", tree, rmErr)
-	}
-	return bin, nil
+	return nil
 }
 
 func sh(ctx context.Context, dir, name string, args ...string) error {
