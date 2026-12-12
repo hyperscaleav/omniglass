@@ -12,4 +12,16 @@ steps:
   - click: '[role=tooltip] a'
     caption: The name is a link. Follow it.
   - wait: { selector: 'h1:has-text("Headquarters"), h2:has-text("Headquarters")' }
-    caption: Here is Headquarters, where the outpost is set for everything under it.
+    caption: Here is Headquarters. Its outpost reads everything under it.
+  - hover: '[data-testid=placement-phrase]'
+    caption: Hover it here too.
+  - wait: { selector: '[role=tooltip]:has-text("Set at this location")' }
+    caption: This is where it was set.
+  - goto: /components/hq-divisible-conference-1-main-display-1?tab=configure
+    caption: Back to the display, to open one of its endpoints.
+  - click: '[aria-label^="Manage"] >> nth=0'
+    caption: Open the endpoint.
+  - hover: '[data-testid=endpoint-collector]'
+    caption: Hover the outpost on the endpoint.
+  - wait: { selector: '[role=tooltip]:has-text("Set at Headquarters")' }
+    caption: The same tip, the same words, everywhere.
