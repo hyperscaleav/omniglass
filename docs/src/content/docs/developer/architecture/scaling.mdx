@@ -221,6 +221,35 @@ step (`-write` saves what it finds); `evalbench merge` does the same to every ru
 - `-scenario`: the lab scenario the fleet is built from, `corporate` by default or `university`.
 - `-standard`: every system in the fleet is one of this standard of the scenario. Name it alone (`training-room`) or as a size of its parent (`classroom/large`). With `-capacity-steps`, it shows how many of that standard one server holds.
 
+### Comparing two builds
+
+A change that claims to make evaluation faster or cheaper needs a before and an after, measured the same way.
+`make perf-ab BASE=<ref> HEAD=<ref>` does that. It builds the bench at each ref, runs each on its own
+throwaway Postgres at three fixed points, and writes a side-by-side report. It takes about 30 to 40 minutes.
+
+- **The load is fixed in the repo** (`internal/perfab/points.go`): classroom systems of the university
+  scenario's medium standard, at 100, 700 and 1500 systems, one replica, no burst. Each point has a 2-minute
+  warm-up and a 5-minute steady window. The three sizes are a small fleet, a middle one and one near
+  saturation.
+- **Each ref runs twice by default**, alternating (base, head, base, head), so a slow drift of the host lands
+  on both.
+- **The report** (`bin/perf-ab/report.md`, with `comparison.json` and each run's raw bench JSON beside it)
+  gives, per point: each queue's depth and delay, the calc tick, sweep and ingest lag (p50 and p99), tick
+  and sweep busy share, each pipeline phase's time per pass, passes, statements, commits and database time,
+  the evaluator's and Postgres's CPU, connection-pool waits, and the lateness of each rule kind.
+- **The noise band** sits next to every difference. It is the larger of the two refs' spreads between their
+  repeats (largest minus smallest). A difference inside the band reads as no change; one past it is marked
+  "outside noise". With `-repeats 1` there is no band, so nothing is marked. Two repeats is a coarse band;
+  raise `-repeats` for a tighter one.
+- **Reference evaluator.** A capacity run does not carry a comparison with the reference evaluator, so the
+  report says so and shows the unresolved-outcome counts instead. It does not claim a match.
+- **The bench's per-statement accounting stays on.** It costs about 169 ns a statement, which is about 0.03%
+  of a statement.
+
+To try the command quickly, shorten the windows: `make perf-ab BASE=HEAD HEAD=HEAD
+PERF_AB_ARGS="-repeats 1 -warmup 20s -duration 40s -steps 100"`. A shortened run is a smoke test, not a
+measurement. Both refs must be committed, and both must carry the bench's `-warmup` and `-capacity-steps` flags.
+
 ### How much work each system makes
 
 More systems is not the only way to load a server. A busy system makes more work than a quiet one. The

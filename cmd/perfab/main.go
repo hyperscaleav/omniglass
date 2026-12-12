@@ -1,0 +1,147 @@
+// Command perfab is `make perf-ab` (#3589): it builds the evaluation bench at
+// two git refs, runs each at the fixed points of internal/perfab on a
+// throwaway local Postgres, and writes a side-by-side report (markdown) and
+// the raw bench JSON. Runs alternate between the refs (base, head, base, head)
+// so a slow drift of the host falls on both. A diagnostic, never a gate.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/evalbench"
+	"github.com/hyperscaleav/omniglass/internal/perfab"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "perf-ab:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	var (
+		base    = flag.String("base", "origin/main", "git ref of the build to compare against")
+		head    = flag.String("head", "HEAD", "git ref of the build under test")
+		repeats = flag.Int("repeats", perfab.DefaultRepeats, "runs of each ref; the spread between them is the noise band (1: no band)")
+		warmup  = flag.Duration("warmup", perfab.Warmup, "unmeasured warm-up of each point (shorten for a smoke run)")
+		steady  = flag.Duration("duration", perfab.Steady, "measured window of each point (shorten for a smoke run)")
+		points  = flag.String("steps", perfab.PointsArg(perfab.Points), "fleet sizes in systems, comma-separated, ascending (the fixed points; change only to smoke-test)")
+		outDir  = flag.String("out", "bin/perf-ab", "directory for the report and the raw JSON")
+	)
+	flag.Parse()
+	if *repeats < 1 {
+		return errors.New("-repeats must be at least 1")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := os.MkdirAll(*outDir, 0o755); err != nil {
+		return err
+	}
+	absOut, err := filepath.Abs(*outDir)
+	if err != nil {
+		return err
+	}
+	bins := map[string]string{}
+	for _, label := range []string{"base", "head"} {
+		ref := *base
+		if label == "head" {
+			ref = *head
+		}
+		bin, err := build(ctx, ref, label, absOut)
+		if err != nil {
+			return err
+		}
+		bins[label] = bin
+	}
+	defer func() {
+		for _, bin := range bins {
+			_ = os.Remove(bin)
+		}
+	}()
+	runs := map[string]*perfab.Run{"base": {Ref: *base}, "head": {Ref: *head}}
+	for i := 1; i <= *repeats; i++ {
+		for _, label := range []string{"base", "head"} {
+			raw := filepath.Join(absOut, fmt.Sprintf("%s-%d.json", label, i))
+			fmt.Printf("run %d of %d: %s (%s)\n", i, *repeats, label, runs[label].Ref)
+			args := []string{
+				"-scenario", perfab.Scenario, "-standard", perfab.Standard,
+				"-candidates", "production", "-replicas", "1", "-burst", "0",
+				"-warmup", warmup.String(), "-duration", steady.String(),
+				"-capacity-steps", *points, "-out", raw,
+			}
+			cmd := exec.CommandContext(ctx, bins[label], args...)
+			cmd.Env = append(os.Environ(), "TESTCONTAINERS_RYUK_DISABLED=true")
+			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+			runErr := cmd.Run()
+			rep, readErr := evalbench.ReadReport(raw)
+			if readErr != nil {
+				return errors.Join(fmt.Errorf("%s run %d wrote no report", label, i), runErr, readErr)
+			}
+			if runErr != nil {
+				// The bench writes what finished, then exits non-zero: keep it.
+				fmt.Fprintf(os.Stderr, "%s run %d ended with an error (its finished points are kept): %v\n", label, i, runErr)
+			}
+			runs[label].Repeats = append(runs[label].Repeats, rep)
+		}
+	}
+	res, err := perfab.Compare(*runs["base"], *runs["head"])
+	if err != nil {
+		return err
+	}
+	md := perfab.Markdown(res)
+	if err := os.WriteFile(filepath.Join(absOut, "report.md"), []byte(md), 0o644); err != nil {
+		return err
+	}
+	js, err := json.MarshalIndent(res, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(absOut, "comparison.json"), append(js, '\n'), 0o644); err != nil {
+		return err
+	}
+	fmt.Println(md)
+	fmt.Printf("report: %s\nraw bench JSON: %s/{base,head}-N.json\n", filepath.Join(absOut, "report.md"), absOut)
+	return nil
+}
+
+// build checks ref out into a throwaway worktree, builds that tree's bench
+// into out, and removes the worktree again (never forced: a dirty one stays
+// and is named).
+func build(ctx context.Context, ref, label, out string) (string, error) {
+	tree, err := os.MkdirTemp("", "perf-ab-"+label+"-")
+	if err != nil {
+		return "", err
+	}
+	if err := sh(ctx, "", "git", "worktree", "add", "--detach", tree, ref); err != nil {
+		return "", fmt.Errorf("check out %s: %w", ref, err)
+	}
+	bin := filepath.Join(out, "evalbench-"+label+"-"+strconv.FormatInt(time.Now().Unix(), 10))
+	buildErr := sh(ctx, tree, "go", "build", "-o", bin, "./cmd/evalbench")
+	rmErr := sh(ctx, "", "git", "worktree", "remove", tree)
+	if buildErr != nil {
+		return "", fmt.Errorf("build the bench at %s: %w", ref, buildErr)
+	}
+	if rmErr != nil {
+		fmt.Fprintf(os.Stderr, "could not remove the worktree %s: %v\n", tree, rmErr)
+	}
+	return bin, nil
+}
+
+func sh(ctx context.Context, dir, name string, args ...string) error {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	return cmd.Run()
+}
