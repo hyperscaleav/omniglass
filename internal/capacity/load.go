@@ -232,7 +232,7 @@ type StandardShape struct {
 // together, so each member marks the system at the rate of its
 // fastest-changing read key. A system calc rule costs one on
 // each change of any key it reads on any of its slots; a system rule that
-// reads a window, one on each sample. A read of a slot s does not fill adds
+// reads a window, one on each sample of each member of the slot. A read of a slot s does not fill adds
 // nothing.
 func EstimateStandard(s StandardShape) SystemLoad {
 	var out SystemLoad
@@ -257,9 +257,21 @@ func EstimateStandard(s StandardShape) SystemLoad {
 	fills := 0
 	read := map[string][]string{}
 	for _, r := range s.Rules {
-		if r.Calc || r.Window {
+		if r.Calc {
+			// ShapeOf already names a calc rule's reads by fill.
 			for _, rd := range r.Reads {
-				out = out.Add(ruleLoad(r.Calc, r.Window, true, bySlot[rd.Slot][rd.Key]))
+				out = out.Add(ruleLoad(true, r.Window, true, bySlot[rd.Slot][rd.Key]))
+			}
+			continue
+		}
+		if r.Window {
+			// A window rule names its slot; each copy samples on its own.
+			for _, rd := range r.Reads {
+				for _, f := range s.Slots {
+					if slotOf(f.Slot) == slotOf(rd.Slot) {
+						out = out.Add(ruleLoad(false, true, true, bySlot[f.Slot][rd.Key]))
+					}
+				}
 			}
 			continue
 		}

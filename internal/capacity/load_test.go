@@ -94,6 +94,20 @@ func TestEstimateStandardCountsEachCopyAndEachFill(t *testing.T) {
 	}
 }
 
+// A system rule that reads a window is named by its slot, as an operator
+// writes it; each copy of that slot samples on its own, so each copy counts.
+func TestEstimateStandardCountsAWindowOnEachCopy(t *testing.T) {
+	t.Parallel()
+	display := ProductLoad{Product: "panel", Keys: []KeyRate{{Key: "power", SamplesPerS: 1.0 / 30, ChangesPerS: 1.0 / 60}}}
+	s := StandardShape{Name: "two-displays", Slots: []SlotFill{
+		{Slot: "display", Product: display},
+		{Slot: "display#2", Product: display},
+	}, Rules: []SystemRule{{Name: "warming", Window: true, Reads: []SlotRead{{"display", "power"}}}}}
+	if g, w := EstimateStandard(s).WindowEvalsPerS, 2.0/30; !near(g, w) {
+		t.Errorf("%v window evaluations a second, want %v", g, w)
+	}
+}
+
 func TestMixLoadSumsAMix(t *testing.T) {
 	t.Parallel()
 	one := EstimateStandard(twoSlotStandard())
