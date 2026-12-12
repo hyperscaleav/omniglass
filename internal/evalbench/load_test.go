@@ -246,6 +246,11 @@ func TestCapacityDialStepsTheLoad(t *testing.T) {
 			if ph.Statements == 0 || ph.DBMs <= 0 {
 				t.Errorf("step %d: phase %s %d statements in %v ms, want its database work", i, phase, ph.Statements, ph.DBMs)
 			}
+			// A phase that evaluated commits what it wrote: the commits and
+			// their time, where the wait on the standby lands (#3454).
+			if ph.Commits == 0 || ph.CommitMs <= 0 {
+				t.Errorf("step %d: phase %s %d commits in %v ms, want its commits", i, phase, ph.Commits, ph.CommitMs)
+			}
 		}
 		var trans int64
 		for _, ph := range st.PipelinePhases {

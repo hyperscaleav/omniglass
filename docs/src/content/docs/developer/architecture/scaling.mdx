@@ -306,7 +306,11 @@ run on the bench is heavier than the real system it stands for, never lighter.
 
 Each capacity step also reports `pipeline_phases`: for the production evaluator's event pass, calc
 drain and system pass, and for the sweep, how many passes ran, their time together, and the
-evaluations and transitions of each rule kind. The capacity model fits each phase's fixed time a pass
+evaluations and transitions of each rule kind. It also reports the work behind that time: the batches
+(`units`), the systems or series read (`visited`) and the ones the input check passed over (`skips`),
+the database statements and their time (`statements`, `db_ms`), and the commits among them and their
+time (`commits`, `commit_ms`). A commit is where a synchronous standby's round trip lands, so the
+commits are what changes on a host with a faster or slower standby. The capacity model fits each phase's fixed time a pass
 and each kind's time an evaluation and a transition from them
 ([unit costs](/concepts/platform/capacity/#unit-costs)).
 

@@ -70,6 +70,10 @@ type drainCall struct{ statements, nanos atomic.Int64 }
 
 type queryStart struct{}
 
+// commitStatement marks a statement's context as a transaction's commit, so
+// its end books it as one (TraceQueryEnd).
+type commitStatement struct{}
+
 // housekeepingSQL is in the statement the system event pass's housekeeping
 // opens with (the reload of the keys the rules read): what marks a pass as
 // one that housekept.
@@ -81,6 +85,9 @@ type bucket struct {
 	calls, evaluations, transitions atomic.Int64
 	skips, visited                  atomic.Int64
 	evalNanos                       atomic.Int64
+	// commits and commitNanos are the statements that committed a
+	// transaction and their time: where a synchronous standby's wait lands.
+	commits, commitNanos atomic.Int64
 }
 
 // add adds o's totals to b.
@@ -93,6 +100,8 @@ func (b *bucket) add(o *bucket) {
 	b.skips.Add(o.skips.Load())
 	b.visited.Add(o.visited.Load())
 	b.evalNanos.Add(o.evalNanos.Load())
+	b.commits.Add(o.commits.Load())
+	b.commitNanos.Add(o.commitNanos.Load())
 }
 
 // ledger is a run's accounting: a tracer for the gateway's pool and an
@@ -204,6 +213,9 @@ func (l *ledger) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQu
 	if p == PhaseCalc && l.tl != nil && strings.Contains(d.SQL, housekeepingSQL) {
 		l.tl.keep.Store(true)
 	}
+	if strings.EqualFold(strings.TrimSpace(d.SQL), "commit") {
+		ctx = context.WithValue(ctx, commitStatement{}, true)
+	}
 	return context.WithValue(ctx, queryStart{}, time.Now())
 }
 
@@ -230,6 +242,10 @@ func (l *ledger) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQuer
 	b := &l.b[p][ki]
 	b.statements.Add(1)
 	b.dbNanos.Add(took)
+	if ctx.Value(commitStatement{}) != nil {
+		b.commits.Add(1)
+		b.commitNanos.Add(took)
+	}
 }
 
 // bookDrain books one call of the outbox worker: its statements to a

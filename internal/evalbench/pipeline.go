@@ -38,6 +38,11 @@ type PipelinePhase struct {
 	// time, every kind's and those of no kind (the due read, the clock).
 	Statements int64   `json:"statements,omitempty"`
 	DBMs       float64 `json:"db_ms,omitempty"`
+	// Commits and CommitMs are the statements among them that committed a
+	// transaction, and their time: the part a synchronous standby's round
+	// trip sets, read apart so a host with another round trip can be priced.
+	Commits  int64   `json:"commits,omitempty"`
+	CommitMs float64 `json:"commit_ms,omitempty"`
 }
 
 // pipeTally is one phase's running totals.
@@ -49,6 +54,7 @@ type pipeTally struct {
 	evals, trans          [nKinds]int64
 	units, visited, skips [nKinds]int64
 	statements, dbNanos   int64
+	commits, commitNanos  int64
 }
 
 // pipePhases are the phases in the order a report lists them.
@@ -71,11 +77,12 @@ func (l *ledger) timePhase(name string, p Phase) func() { return l.timePass(name
 // timePass is timePhase for a pass kicked outside any tick when kicked.
 func (l *ledger) timePass(name string, p Phase, kicked bool) func() {
 	start := time.Now()
-	var e0, t0, s0, d0, u0, v0, q0 [nKinds]int64
+	var e0, t0, s0, d0, u0, v0, q0, c0, n0 [nKinds]int64
 	for k := range nKinds {
 		e0[k], t0[k] = l.b[p][k].evaluations.Load(), l.b[p][k].transitions.Load()
 		s0[k], d0[k] = l.b[p][k].skips.Load(), l.b[p][k].dbNanos.Load()
 		u0[k], v0[k], q0[k] = l.b[p][k].calls.Load(), l.b[p][k].visited.Load(), l.b[p][k].statements.Load()
+		c0[k], n0[k] = l.b[p][k].commits.Load(), l.b[p][k].commitNanos.Load()
 	}
 	return func() {
 		end := time.Now()
@@ -110,6 +117,8 @@ func (l *ledger) timePass(name string, p Phase, kicked bool) func() {
 			t.skips[k] += l.b[p][k].skips.Load() - s0[k]
 			t.statements += l.b[p][k].statements.Load() - q0[k]
 			t.dbNanos += l.b[p][k].dbNanos.Load() - d0[k]
+			t.commits += l.b[p][k].commits.Load() - c0[k]
+			t.commitNanos += l.b[p][k].commitNanos.Load() - n0[k]
 		}
 	}
 }
@@ -127,6 +136,8 @@ func pipelinePhases(leds []*ledger) []PipelinePhase {
 				sum.nanos += t.nanos
 				sum.statements += t.statements
 				sum.dbNanos += t.dbNanos
+				sum.commits += t.commits
+				sum.commitNanos += t.commitNanos
 				for k := range nKinds {
 					sum.evals[k] += t.evals[k]
 					sum.trans[k] += t.trans[k]
@@ -143,7 +154,8 @@ func pipelinePhases(leds []*ledger) []PipelinePhase {
 		ph := PipelinePhase{Phase: name, Passes: sum.passes, WallMs: millis(time.Duration(sum.nanos)),
 			Evaluations: map[string]int64{}, Transitions: map[string]int64{},
 			Units: map[string]int64{}, Visited: map[string]int64{}, Skips: map[string]int64{},
-			Statements: sum.statements, DBMs: millis(time.Duration(sum.dbNanos))}
+			Statements: sum.statements, DBMs: millis(time.Duration(sum.dbNanos)),
+			Commits: sum.commits, CommitMs: millis(time.Duration(sum.commitNanos))}
 		for _, kind := range storage.EvalKinds() {
 			k := kindIndex(kind)
 			ph.Evaluations[string(kind)], ph.Transitions[string(kind)] = sum.evals[k], sum.trans[k]
