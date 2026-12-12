@@ -27,6 +27,9 @@ type TaskCadence struct {
 	// LowerBound marks a task whose Samples is only what its spec declares,
 	// a table poll's rows not known: the real figure is at least this.
 	LowerBound bool
+	// Transport and Collector are the driver's: they price the task.
+	Transport string
+	Collector string
 }
 
 // DriverDelta is the load of attaching a driver to one component: each of the
@@ -41,7 +44,8 @@ func DriverDelta(driver string, tasks []TaskCadence) Volume {
 			continue
 		}
 		v.Polls = append(v.Polls, PollVolume{Driver: driver, Task: t.Task, SamplesPerPoll: t.Samples,
-			PollsPerSecond: PollsAtCadence(1, t.EverySeconds), State: PollObserved})
+			PollsPerSecond: PollsAtCadence(1, t.EverySeconds), State: PollObserved,
+			Transport: t.Transport, EverySeconds: t.EverySeconds, Collector: t.Collector})
 	}
 	return v
 }

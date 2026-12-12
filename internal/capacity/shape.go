@@ -20,6 +20,11 @@ import (
 type PollFacts struct {
 	EverySeconds float64
 	Keys         []string
+	// Transport and Collector are the driver's: the transport its polls run
+	// on, and who collects them (CollectorOutpost, or CollectorServer for a
+	// driver that declares it). They price the polls (PollLoadsOf).
+	Transport string
+	Collector string
 }
 
 // ProductFacts is what one product reports. ChangesKnown is false when
@@ -124,7 +129,7 @@ func PollsOfDriver(sp *driver.Spec) []PollFacts {
 		if every <= 0 {
 			continue
 		}
-		pf := PollFacts{EverySeconds: every}
+		pf := PollFacts{EverySeconds: every, Transport: sp.Transport, Collector: sp.Collector}
 		for _, e := range p.Emits {
 			if e.Name == "" || e.Log != nil || e.Message != nil {
 				continue

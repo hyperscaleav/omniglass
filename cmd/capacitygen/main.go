@@ -71,8 +71,12 @@ func main() {
 	if err != nil {
 		log.Fatalf("capacitygen: %v", err)
 	}
+	pollLoads, err := labload.PollLoads()
+	if err != nil {
+		log.Fatalf("capacitygen: %v", err)
+	}
 	share := capacity.SizingFromFile(f).Pipeline.TransitionShare
-	loads, err := GenerateStandardLoads(labload.Scenario, shapes, variants, labload.References, share, benchTransitionShares(in.EvalBench, labload.Scenario))
+	loads, err := GenerateStandardLoads(labload.Scenario, shapes, variants, labload.References, share, benchTransitionShares(in.EvalBench, labload.Scenario), pollLoads)
 	if err != nil {
 		log.Fatalf("capacitygen: %v", err)
 	}

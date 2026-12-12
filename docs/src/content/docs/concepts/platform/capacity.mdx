@@ -433,8 +433,22 @@ Each role's size is its **idle footprint** (what it holds before any load) plus 
   bytes the disk grows by a day at first. The metric and property lanes are what their tables grew by over the bench's
   stream. A short run closes no hour of trends, so the bench folds the run's samples into hourly trends
   the way the compaction does, reads the bytes a trend row takes, and undoes the fold.
-- **Outpost memory**: the memory one driver task holds, from the driver costs, times the tasks. A task
-  polls once each cadence, so the tasks are the polls a second times 30 seconds, the production cadence.
+- **Collection**: each poll task is priced by its own transport, not by an average of them. Its CPU is
+  the measured cost of one poll on that transport (an SNMP poll takes less than an HTTPS poll), times
+  the polls a second. Its memory is the measured memory of one driver task on that transport, times the
+  tasks held. A task polls once each cadence, so the tasks held are the polls a second times the task's
+  own cadence: a task that polls every 5 minutes holds its memory as much as one that polls every 30
+  seconds. The measured CPU of a poll does not depend on the interval, so a cadence with no row of its
+  own takes its transport's figure. A transport with no measured row reads *not yet calibrated* and
+  names the transport; it is never priced at another transport's figure. A task whose transport is not
+  known (a what-if that names none) is priced at the mean of the measured ones, and a task with no
+  cadence at the 30 second production cadence.
+- **Where collection lands**: on the machine that collects the task. An endpoint no outpost holds is
+  collected by the server (while server collection is on), so its polls add to the server's cores and
+  its driver tasks to the server's memory, and the outpost's figures fall by the same amount. A driver
+  that declares `collector: server` puts its endpoints there. A standard's estimate carries each of its
+  drivers' polls by transport, cadence and collector, so two standards with different drivers size
+  differently, and a what-if poll can name its `transport`, `every_seconds` and `collector`.
 
 A figure whose source has not been measured reads *not yet calibrated* and names the bench run that
 fills it.

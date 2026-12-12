@@ -119,9 +119,7 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	missing := func(name string) { f.NotYetCalibrated = append(f.NotYetCalibrated, name) }
 
 	samples := 0.0
-	pollsPerSecond := 0.0
 	for _, p := range volumes.Polls {
-		pollsPerSecond += nonNegative(p.PollsPerSecond)
 		if s, ok := p.SamplesPerSecond(); ok {
 			samples += nonNegative(s)
 		} else {
@@ -424,6 +422,9 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 			cores[qq] *= cpuFactor
 		}
 	}
+	// The server runs the polls of the endpoints it collects itself: their
+	// CPU is the server's, beside the queues'.
+	col := collectionOf(volumes.Polls, costs)
 	serverOK := true
 	for _, qq := range []Queue{QueueIngest, QueueEvaluation, QueueCalcTick} {
 		if _, ok := busy[qq]; !ok {
@@ -431,6 +432,7 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 		}
 		f.ServerCPUCores += cores[qq]
 	}
+	f.ServerCPUCores += col.server.cores
 	// The server's CPU is a resource: the cores the load's measured CPU
 	// takes against the cores the server has; 100 percent is every core
 	// busy. Its items are cores' worth of work a second.
@@ -504,13 +506,16 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 		}
 	}
 
-	f.Roles = roles(&f, volumes, costs, dep, samples, pollsPerSecond, serverOK, busy)
+	f.Roles = roles(&f, volumes, costs, dep, samples, col, serverOK, busy)
 	f.Plan = PlanFor(f.Queues, cores[QueueIngest], cores[QueueEvaluation]+cores[QueueCalcTick], busy[QueueDatabasePool], dep)
 	// The sizing table reads the plan: each server's cores once the ingest
 	// is split between the servers it names.
 	for i := range f.Roles {
 		if f.Roles[i].Role == RoleServer && serverOK {
 			f.Roles[i].Cores = f.Plan.ServerCores
+			if col.server.cores > 0 {
+				f.Roles[i].Cores += int(math.Ceil(col.server.cores/CPUTargetUtilization - 1e-9))
+			}
 		}
 	}
 	return f
@@ -586,7 +591,7 @@ func evaluationsLabel(s EvaluationSource) string {
 	return UpperBoundLabel
 }
 
-func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, samples, pollsPerSecond float64, serverOK bool, busy map[Queue]float64) []RoleSize {
+func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, samples float64, col collection, serverOK bool, busy map[Queue]float64) []RoleSize {
 	missing := func(name string) { f.NotYetCalibrated = append(f.NotYetCalibrated, name) }
 	bindings := float64(systemCount(v)) * float64(max(v.Standards, 0))
 
@@ -623,23 +628,25 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, samples, po
 		ramGap = true
 	}
 
-	// Outpost RAM: a driver task's memory times the tasks run. A task polls
-	// once a cadence, so the tasks are the polls a second times the cadence,
-	// the ruled production basis (ProductionPollSeconds); the memory is the
-	// mean of the measured driver tasks, as the poll's CPU is.
-	outpostRAM, outpostRAMGap := int64(0), false
-	if len(taskRows) == 0 {
+	// Collection RAM: a driver task's memory, by its transport, times the
+	// tasks held (the polls a second times the task's own cadence), on the
+	// machine that runs it. The outpost's is the default; the server holds
+	// those of the endpoints it collects itself.
+	outpostRAMGap := false
+	if !col.anyRAM {
 		missing(RoleOutpost + ":ram:" + strings.TrimSuffix(DriverTaskEntity, "/"))
 		outpostRAMGap = true
-	} else {
-		perTask := 0.0
-		for _, e := range taskRows {
-			perTask += e.RAMBytes
-		}
-		perTask /= float64(len(taskRows))
-		tasks := math.Round(pollsPerSecond * ProductionPollSeconds)
-		outpostRAM = int64(math.Ceil(perTask * tasks))
 	}
+	for _, t := range col.outpost.noRAM {
+		missing(RoleOutpost + ":ram:" + DriverTaskEntity + transportName(t))
+		outpostRAMGap = true
+	}
+	for _, t := range col.server.noRAM {
+		missing(RoleServer + ":ram:" + DriverTaskEntity + transportName(t))
+		ramGap = true
+	}
+	ram += col.server.ramBytes
+	outpostRAM := col.outpost.ramBytes
 
 	// Database disk: per lane, the bytes one landed sample keeps there for a
 	// day, times the samples landed a day, times the lane's retention days.
@@ -671,14 +678,17 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, samples, po
 		laneDisk = append(laneDisk, LaneDisk{Lane: lane, Days: days, BytesPerDay: int64(math.Ceil(perDay)), Bytes: held})
 	}
 
-	outpostBusy, outpostOK := 0.0, false
-	if poll := rows(costs.UnitCosts, exact("poll")); len(poll) > 0 {
-		outpostBusy = pollsPerSecond * mean(poll, func(o OperationCost) float64 { return o.Millicores }) / 1000
-		outpostOK = true
-	}
-	if !outpostOK {
+	outpostOK := col.anyCPU && len(col.outpost.noCPU) == 0
+	if !col.anyCPU {
 		missing(RoleOutpost + ":cores")
 	}
+	for _, t := range col.outpost.noCPU {
+		missing(RoleOutpost + ":cores:" + transportName(t))
+	}
+	for _, t := range col.server.noCPU {
+		missing(RoleServer + ":cores:" + transportName(t))
+	}
+	serverOK = serverOK && len(col.server.noCPU) == 0
 
 	state := func(ok bool) FigureState {
 		if ok {
@@ -688,9 +698,9 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, samples, po
 	}
 	_, dbOK := busy[QueueDatabasePool]
 	out := []RoleSize{
-		{Role: RoleServer, Cores: coresFor(f.ServerCPUCores), RAMBytes: ram, CoresState: state(serverOK)},
+		{Role: RoleServer, Cores: coresFor(f.ServerCPUCores), RAMBytes: ram, CoresState: state(serverOK), CollectionCores: col.server.cores, CollectionRAMBytes: col.server.ramBytes},
 		{Role: RoleDatabase, Cores: coresFor(busy[QueueDatabasePool]), DiskBytes: disk, CoresState: state(dbOK), DiskLanes: laneDisk},
-		{Role: RoleOutpost, Cores: coresFor(outpostBusy), RAMBytes: outpostRAM, CoresState: state(outpostOK)},
+		{Role: RoleOutpost, Cores: coresFor(col.outpost.cores), RAMBytes: outpostRAM, CoresState: state(outpostOK), CollectionCores: col.outpost.cores, CollectionRAMBytes: col.outpost.ramBytes},
 	}
 	for i := range out {
 		r := &out[i]
@@ -714,6 +724,14 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, samples, po
 		r.DiskState = figureState(ok, r.Role == RoleDatabase, diskGap, base.DiskBytes)
 	}
 	return out
+}
+
+// transportName is a transport as a not-calibrated entry names it.
+func transportName(t string) string {
+	if t == "" {
+		return "unknown"
+	}
+	return t
 }
 
 // DriverTaskEntity is the prefix of a driver task's memory row
