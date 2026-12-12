@@ -74,6 +74,13 @@ func (p *PG) UpsertDriver(ctx context.Context, d Driver) error {
 	if err := p.validateDriverSpecIn(ctx, d.Spec, ns); err != nil {
 		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
 	}
+	return p.upsertDriver(ctx, d, false)
+}
+
+// upsertDriver writes a validated driver. lock takes the placement lock up
+// front; without it the write starts unlocked and restarts with it if, once it
+// holds the driver row, the collector it writes is not the one stored.
+func (p *PG) upsertDriver(ctx context.Context, d Driver, lock bool) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin upsert driver %q: %w", d.Name, err)
@@ -89,7 +96,7 @@ func (p *PG) UpsertDriver(ctx context.Context, d Driver) error {
 		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
 	}
 	var reachBefore *placementReachSet
-	if existing != nil && collectorOf(storedCollector) != specCollector(d.Spec) {
+	if existing != nil && (lock || collectorOf(storedCollector) != specCollector(d.Spec)) {
 		if err := lockPlacementWrite(ctx, tx); err != nil {
 			return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
 		}
@@ -100,6 +107,19 @@ func (p *PG) UpsertDriver(ctx context.Context, d Driver) error {
 	prior, err := priorDriverSpec(ctx, tx, `namespace = case when $2 then 'builtin' else 'local' end and name = $1`, d.Name, d.Official)
 	if err != nil {
 		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+	}
+	// The row is now locked, so its collector is current: another server may
+	// have changed it since the read above. A write that would change it
+	// without the placement lock starts again with the lock.
+	if existing != nil && reachBefore == nil {
+		var current *string
+		if err := tx.QueryRow(ctx, `select collector from driver where id = $1`, *existing).Scan(&current); err != nil {
+			return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+		}
+		if collectorOf(current) != specCollector(d.Spec) {
+			_ = tx.Rollback(ctx)
+			return p.upsertDriver(ctx, d, true)
+		}
 	}
 	var id string
 	err = tx.QueryRow(ctx, `

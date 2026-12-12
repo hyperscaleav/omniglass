@@ -29,7 +29,7 @@ refs: [3555, 3514, 3553, 3511]
     `placement/write` lock before any row lock, reads the collectors of the driver's endpoints before
     and after, and runs the same secret guard, sim address claim and worklist announcement as a binding
     write. Without `secret:bind` on a moved secret, the whole edit is refused (403) and nothing
-    changes. A boot write that keeps the collector, which is nearly every boot, takes no lock and reads no placement. The boot seed's write of a shipped driver whose collector changed still moves the endpoints, since
+    changes. A boot write that keeps the collector, which is nearly every boot, takes no lock and reads no placement. It checks again once it holds the driver row, since another server may have changed the collector meanwhile, and starts over with the lock if its write would change it. The boot seed's write of a shipped driver whose collector changed still moves the endpoints, since
     no caller exists to hold the right, and writes one audit row (verb `move`, resource `driver`, no
     actor) in the same transaction. The row names the driver, how many endpoints moved, and from which
     collector to which. The server already holds every secret, and taking a release is the operator's

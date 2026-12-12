@@ -279,3 +279,73 @@ func TestAnUnchangedBootWriteTakesNoPlacementLock(t *testing.T) {
 		t.Fatalf("an upsert that keeps the collector waited on the placement lock: %v", err)
 	}
 }
+
+// A boot write that read the collector as unchanged must not change it after
+// all (#3555). Here another server commits a new collector while this write
+// waits on the driver row: the write still lands its own collector, but under
+// the placement lock, so the move is announced and audited like any other.
+func TestABootWriteRacingACollectorChangeStillTakesTheLock(t *testing.T) {
+	t.Parallel()
+	r := newServerDriverRig(t)
+	ctx := context.Background()
+	other, err := r.conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Rollback(ctx) }()
+	if _, err := other.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('placement/write', 0))`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Exec(ctx, `update driver set spec = $1 where id = $2`, serverDriverSpec(), r.drv.ID); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- r.gw.UpsertDriver(ctx, storage.Driver{Name: "snmp-scalar", Label: "SNMP Scalar", Version: "1.0.0", Spec: []byte(snmpSpec)})
+	}()
+	// Let the write read the old collector and queue behind the row.
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		var waiting bool
+		if err := other.QueryRow(ctx, `select exists (select 1 from pg_stat_activity
+			where pid <> pg_backend_pid() and datname = current_database() and wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("the boot write finished without waiting on the driver row: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			var rows []string
+			rs, _ := other.Query(ctx, `select coalesce(wait_event_type,'') || '/' || coalesce(wait_event,'') || ' ' || left(regexp_replace(query, '\s+', ' ', 'g'), 80) from pg_stat_activity where pid <> pg_backend_pid() and state <> 'idle'`)
+			for rs.Next() {
+				var s string
+				_ = rs.Scan(&s)
+				rows = append(rows, s)
+			}
+			rs.Close()
+			t.Fatalf("the boot write never queued behind the driver row: %v", rows)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := other.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !r.heldBy(t, "edge-a") {
+		t.Fatal("the boot write's collector did not land")
+	}
+	var n int
+	if err := r.conn.QueryRow(ctx, `select count(*) from audit_log where verb = 'move' and resource = 'driver' and resource_id = $1`, r.drv.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("move rows = %d, want 1: the write changed the collector without the placement lock", n)
+	}
+}
