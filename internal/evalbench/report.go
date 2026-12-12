@@ -163,6 +163,14 @@ type Candidate struct {
 	// PipelinePhases are the pipeline's phases and the sweep over the run
 	// (#3391): passes, wall time and evaluations and transitions by kind.
 	PipelinePhases []PipelinePhase `json:"pipeline_phases,omitempty"`
+	// TickBusyShare and SweepBusyShare are the share of the measured window
+	// (WallSeconds) the tick's phases and the sweep were busy, on the busiest
+	// replica: never over 1. TickBusyAfterS and SweepBusyAfterS are the
+	// seconds the same passes ran on after the window, in the drain.
+	TickBusyShare   float64 `json:"tick_busy_share"`
+	SweepBusyShare  float64 `json:"sweep_busy_share"`
+	TickBusyAfterS  float64 `json:"tick_busy_after_s"`
+	SweepBusyAfterS float64 `json:"sweep_busy_after_s"`
 	// Backlogs are the pipeline's and ingest's backlogs over the stream,
 	// read once a second on a capacity step, the burst left out; Lateness
 	// is each kind's outcomes past their rules' sustains, against their

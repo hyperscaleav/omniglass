@@ -44,14 +44,20 @@ type CapacityStep struct {
 	Verdict string `json:"verdict"`
 	// Backlogs and Lateness are what the verdict read; DrainSeconds is the
 	// wall time the ticks ran on after the stream for the outcomes, and
-	// TickBusyShare and SweepBusyShare the share of the stream's seconds
-	// the pipeline's tick (its three phases) and the sweep were busy.
+	// TickBusyShare and SweepBusyShare the share of the measured window
+	// the pipeline's tick (its three phases) and the sweep were busy, on the
+	// busiest replica: between 0 and 1. The seconds those passes ran on after
+	// the window, in the drain, are TickBusyAfterS and SweepBusyAfterS, kept
+	// out of the shares.
 	Backlogs       []StepBacklog  `json:"backlogs,omitempty"`
 	Lateness       []KindLateness `json:"lateness,omitempty"`
 	Stages         *StageReport   `json:"stages,omitempty"`
 	DrainSeconds   float64        `json:"drain_seconds"`
 	TickBusyShare  float64        `json:"tick_busy_share"`
 	SweepBusyShare float64        `json:"sweep_busy_share"`
+	// TickBusyAfterS and SweepBusyAfterS: see above.
+	TickBusyAfterS  float64 `json:"tick_busy_after_s"`
+	SweepBusyAfterS float64 `json:"sweep_busy_after_s"`
 	// BusiestHeldTickShare is the busiest tick of the steps that held
 	// before this one in the same run, 0 when none did: outcomes past their
 	// limit fail the step only at a busier tick (lateFails).
@@ -242,7 +248,7 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config, heldBusy float64
 		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{},
 		ChangesPerS: c.ChangesPerS, WindowEvalsPerS: c.WindowEvalsPerS, EventLinesPerS: c.EventLinesPerS, BurstOutcomes: c.Burst, PerSystem: c.PerSystem,
 		PipelinePhases: c.PipelinePhases, Backlogs: c.Backlogs, Lateness: c.Lateness, Stages: c.Stages, DrainSeconds: c.DrainSeconds}
-	st.TickBusyShare, st.SweepBusyShare = busyShares(c.PipelinePhases, cfg.SimSeconds)
+	st.TickBusyShare, st.SweepBusyShare, st.TickBusyAfterS, st.SweepBusyAfterS = c.TickBusyShare, c.SweepBusyShare, c.TickBusyAfterS, c.SweepBusyAfterS
 	st.BusiestHeldTickShare = heldBusy
 	f := factsOf(st)
 	held, why := stepVerdict(f)
@@ -265,22 +271,6 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config, heldBusy float64
 		st.Verdict = why.reason
 	}
 	return st
-}
-
-// busyShares are the share of a stream of seconds seconds the pipeline's
-// tick (its event pass, calc drain and system pass) and the sweep were busy.
-func busyShares(phases []PipelinePhase, seconds int) (tick, sweep float64) {
-	if seconds < 1 {
-		return 0, 0
-	}
-	for _, p := range phases {
-		if p.Phase == capacity.PhaseSweep {
-			sweep += p.WallMs
-		} else {
-			tick += p.WallMs
-		}
-	}
-	return round4(tick / 1000 / float64(seconds)), round4(sweep / 1000 / float64(seconds))
 }
 
 // bottleneckOf is what gave out at a step that did not hold (stepVerdict):

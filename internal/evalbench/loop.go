@@ -78,6 +78,9 @@ type loop struct {
 	probes   []probePoint
 	// start is the wall clock's start of the stream, the probes' zero.
 	start time.Time
+	// winFrom and winTo are the measured window: the stream's wall time. The
+	// passes that ran on after winTo are the drain's (busyOf).
+	winFrom, winTo time.Time
 }
 
 // runCandidate runs one evaluator over the stream on the database at dsn
@@ -393,6 +396,7 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	}()
 	ingestWG.Wait()
 	wall := time.Since(start)
+	l.winFrom, l.winTo = start, start.Add(wall)
 	// The ticks run on, with no new samples, until every awaited outcome
 	// has come and the outbox is empty by a fresh count, or the drain's
 	// limit is reached.
@@ -549,6 +553,7 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 		}
 	}
 	wall := time.Since(wallStart)
+	l.winFrom, l.winTo = wallStart, wallStart.Add(wall)
 	drainStart := time.Now()
 	for extra := 0; extra < l.cfg.DrainLimit && (l.out.len() > 0 || l.act.pending()); extra++ {
 		if err := step(false, nil); err != nil {
@@ -1028,6 +1033,12 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 		leds[i] = rp.led
 	}
 	c.PipelinePhases = pipelinePhases(leds)
+	var tickSpans, sweepSpans [][]span
+	for _, led := range leds {
+		tickSpans, sweepSpans = append(tickSpans, led.passSpans(false)), append(sweepSpans, led.passSpans(true))
+	}
+	b := busyOf(tickSpans, sweepSpans, l.winFrom, l.winTo)
+	c.TickBusyShare, c.SweepBusyShare, c.TickBusyAfterS, c.SweepBusyAfterS = b.Tick, b.Sweep, b.TickAfterS, b.SweepAfterS
 	l.out.mu.Lock()
 	late := map[storage.EvalKind][]time.Duration{}
 	for k, v := range l.out.late {

@@ -42,6 +42,9 @@ type PipelinePhase struct {
 
 // pipeTally is one phase's running totals.
 type pipeTally struct {
+	// spans are when each pass ran, to count the busy time that falls inside
+	// a window (busyOf).
+	spans                 []span
 	passes, nanos         int64
 	evals, trans          [nKinds]int64
 	units, visited, skips [nKinds]int64
@@ -98,6 +101,7 @@ func (l *ledger) timePass(name string, p Phase, kicked bool) func() {
 		}
 		t.passes++
 		t.nanos += int64(took)
+		t.spans = append(t.spans, span{start, end})
 		for k := range nKinds {
 			t.evals[k] += l.b[p][k].evaluations.Load() - e0[k]
 			t.trans[k] += l.b[p][k].transitions.Load() - t0[k]
@@ -148,4 +152,80 @@ func pipelinePhases(leds []*ledger) []PipelinePhase {
 		out = append(out, ph)
 	}
 	return out
+}
+
+// span is when one pass ran.
+type span struct{ start, end time.Time }
+
+// within is how much of s lies in the window from to to.
+func (s span) within(from, to time.Time) time.Duration {
+	lo, hi := s.start, s.end
+	if lo.Before(from) {
+		lo = from
+	}
+	if hi.After(to) {
+		hi = to
+	}
+	return max(0, hi.Sub(lo))
+}
+
+// after is how much of s runs on past t.
+func (s span) after(t time.Time) time.Duration {
+	lo := s.start
+	if lo.Before(t) {
+		lo = t
+	}
+	return max(0, s.end.Sub(lo))
+}
+
+// passSpans are the spans of the replica's passes, the tick's phases (its
+// event pass, calc drain and system pass) or the sweep's.
+func (l *ledger) passSpans(sweep bool) []span {
+	l.pipe.mu.Lock()
+	defer l.pipe.mu.Unlock()
+	var out []span
+	for name, t := range l.pipe.by {
+		if (name == capacity.PhaseSweep) == sweep {
+			out = append(out, t.spans...)
+		}
+	}
+	return out
+}
+
+// Busy is how busy the pipeline's worker was over a run's measured window,
+// and what ran on after it.
+type Busy struct {
+	// Tick and Sweep are the share of the window the tick (its three phases)
+	// and the sweep were busy, on the busiest replica: between 0 and 1.
+	Tick  float64
+	Sweep float64
+	// TickAfterS and SweepAfterS are the seconds the same passes ran on
+	// after the window's end (the drain), kept out of the shares.
+	TickAfterS  float64
+	SweepAfterS float64
+}
+
+// busyOf is the busy time of each replica's passes (spans by replica) over
+// the window from to to: the shares are the time inside the window over its
+// length, so they never pass 1, and the time after it is reported apart.
+func busyOf(tick, sweep [][]span, from, to time.Time) Busy {
+	var b Busy
+	win := to.Sub(from)
+	one := func(reps [][]span) (share, afterS float64) {
+		for _, spans := range reps {
+			var in, after time.Duration
+			for _, s := range spans {
+				in += s.within(from, to)
+				after += s.after(to)
+			}
+			if win > 0 {
+				share = max(share, float64(in)/float64(win))
+			}
+			afterS = max(afterS, after.Seconds())
+		}
+		return round4(min(share, 1)), round2(afterS)
+	}
+	b.Tick, b.TickAfterS = one(tick)
+	b.Sweep, b.SweepAfterS = one(sweep)
+	return b
 }

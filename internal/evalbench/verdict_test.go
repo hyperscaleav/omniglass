@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -152,16 +151,10 @@ func TestOutcomeLatenessLessTheSustain(t *testing.T) {
 	}
 }
 
-// The busy shares are the tick's phases' time, and the sweep's, over the
-// stream's seconds; the burst's span is its second until its outcomes or its
-// outbox drained, a second after.
-func TestBusySharesAndTheBurstSpan(t *testing.T) {
+// The burst's span is its second until its outcomes or its outbox drained, a
+// second after.
+func TestTheBurstSpan(t *testing.T) {
 	t.Parallel()
-	ph := []PipelinePhase{{Phase: storage.PipelineEventPass, WallMs: 60000}, {Phase: storage.PipelineCalcDrain, WallMs: 30000},
-		{Phase: storage.PipelineSystemPass, WallMs: 90000}, {Phase: capacity.PhaseSweep, WallMs: 12000}}
-	if tick, sweep := busyShares(ph, 600); tick != 0.3 || sweep != 0.02 {
-		t.Errorf("busy %v / %v, want 0.3 and 0.02", tick, sweep)
-	}
 	sc := StreamConfig{BurstUnits: 10, BurstAt: 300}
 	if from, to := burstSpan(sc, &BurstFigures{AtS: 300, DrainMs: 4000}, &SweepBurst{DrainS: 9}); from != 300 || to != 310 {
 		t.Errorf("burst span %v to %v, want 300 to 310", from, to)
