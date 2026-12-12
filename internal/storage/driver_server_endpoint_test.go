@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -252,5 +253,29 @@ func TestABootWriteThatMovesEndpointsIsAudited(t *testing.T) {
 	up(serverDriverSpec())
 	if count() != 1 {
 		t.Fatal("an unchanged write added a row")
+	}
+}
+
+// A boot write that leaves a driver's collector alone takes no placement lock
+// and reads none of its endpoints' placements (#3555): every driver is
+// rewritten on every boot, so a boot that changes nothing must not queue
+// behind a placement write once per driver.
+func TestAnUnchangedBootWriteTakesNoPlacementLock(t *testing.T) {
+	t.Parallel()
+	r := newServerDriverRig(t)
+	ctx := context.Background()
+	holder, err := r.conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := holder.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('placement/write', 0))`); err != nil {
+		t.Fatal(err)
+	}
+	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	// A new version with the same collector: the row changes, the placement does not.
+	if err := r.gw.UpsertDriver(wctx, storage.Driver{Name: "snmp-scalar", Label: "SNMP Scalar", Version: "1.0.1", Spec: []byte(snmpSpec)}); err != nil {
+		t.Fatalf("an upsert that keeps the collector waited on the placement lock: %v", err)
 	}
 }
