@@ -6,12 +6,12 @@ import (
 )
 
 // Markdown renders the comparison: a table a point, each figure with the base
-// and head means, the difference and the noise band beside it.
+// and head means, the difference and the smallest change the run could detect beside it.
 func Markdown(r Result) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Performance comparison\n\nBase `%s`, head `%s`, %d repeat(s) each.\n\n", r.Base, r.Head, r.Repeats)
-	fmt.Fprintf(&b, "Noise band: the larger spread (largest minus smallest repeat) of the two refs. A difference past its band is marked outside noise; one inside it reads as no change. With one repeat there is no band and nothing is marked.\n\n")
-	fmt.Fprintf(&b, "Figures outside noise: %d.\n\n", r.OutsideNoise())
+	fmt.Fprintf(&b, "Noise: each difference has a 99%% Welch t interval from the repeats. A difference whose interval excludes zero is marked outside noise; otherwise it reads as no change. \"Smallest detectable\" is the interval's half-width: the smallest change this run could tell from no change. With one repeat on either side there is no interval and nothing is marked.\n\n")
+	fmt.Fprintf(&b, "Figures outside noise: %d of %d compared. At 99%% about %.1f are expected by chance alone when nothing changed.\n\n", r.OutsideNoise(), r.Compared, r.ExpectedByChance)
 	fmt.Fprintf(&b, "Reference evaluator: %s\n\n", r.ReferenceCheck)
 	for _, m := range r.ReferenceMatch {
 		fmt.Fprintf(&b, "- `%s`: %s", m.Ref, m.Result)
@@ -32,7 +32,7 @@ func Markdown(r Result) string {
 		if len(p.Figures) == 0 {
 			continue
 		}
-		b.WriteString("| Figure | Base | Head | Difference | Noise band | |\n|---|---:|---:|---:|---:|---|\n")
+		b.WriteString("| Figure | Base | Head | Difference | Smallest detectable | |\n|---|---:|---:|---:|---:|---|\n")
 		group := ""
 		for _, f := range p.Figures {
 			if f.Group != group {
@@ -41,7 +41,7 @@ func Markdown(r Result) string {
 			}
 			band, mark := "n/a (one repeat)", ""
 			if f.NoiseKnown {
-				band = num(f.Noise)
+				band = num(f.Detectable)
 				if f.Outside {
 					mark = "outside noise"
 				} else {

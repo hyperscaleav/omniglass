@@ -160,3 +160,61 @@ func TestNoRepeatsIsAnError(t *testing.T) {
 		t.Fatal("want an error with no results")
 	}
 }
+
+func TestTQuantileMatchesTable(t *testing.T) {
+	// Two-sided 99% critical values of Student's t (p = 0.995).
+	for _, c := range []struct{ df, want float64 }{{1, 63.657}, {2, 9.925}, {4, 4.604}, {10, 3.169}, {30, 2.750}, {120, 2.617}, {1e6, 2.576}} {
+		if got := tQuantile(0.995, c.df); got < c.want-0.002 || got > c.want+0.002 {
+			t.Errorf("df %v: got %.4f want %.3f", c.df, got, c.want)
+		}
+	}
+	// 95%, df 5: 2.571.
+	if got := tQuantile(0.975, 5); got < 2.569 || got > 2.573 {
+		t.Errorf("95%% df 5: %.4f", got)
+	}
+}
+
+func TestWelchHalfWidth(t *testing.T) {
+	a, b := statOf([]float64{100, 108, 95}), statOf([]float64{104, 97, 110})
+	hw, ok := welchHalfWidth(a, b)
+	if !ok || hw < 20 || hw > 30 {
+		t.Fatalf("half-width %v ok %v", hw, ok)
+	}
+	if _, ok := welchHalfWidth(statOf([]float64{1}), b); ok {
+		t.Fatal("one repeat gave an interval")
+	}
+}
+
+func runOf(ref string, db ...float64) Run {
+	r := Run{Ref: ref}
+	for _, v := range db {
+		r.Repeats = append(r.Repeats, reportOf(stepOf(700, v, 0.3, v*4)))
+	}
+	return r
+}
+
+func TestSameDistributionFlagsNothing(t *testing.T) {
+	// Both refs drawn from the same values, with a realistic spread of
+	// about 7 percent.
+	res, err := Compare(runOf("a", 100, 108, 95), runOf("a", 104, 97, 110))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := res.OutsideNoise(); n != 0 {
+		t.Fatalf("%d figures flagged for the same distribution", n)
+	}
+	if res.Compared == 0 || res.ExpectedByChance != float64(res.Compared)*0.01 {
+		t.Fatalf("compared %d expected %v", res.Compared, res.ExpectedByChance)
+	}
+}
+
+func TestThirtyPercentShiftWithLowSpreadIsFlagged(t *testing.T) {
+	res, err := Compare(runOf("a", 100, 101, 99), runOf("b", 70, 71, 69))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := find(t, res.Points[0], "calc tick lag p99 ms")
+	if !f.Outside || f.Diff > -29 {
+		t.Fatalf("%+v", f)
+	}
+}

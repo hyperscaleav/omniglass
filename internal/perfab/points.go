@@ -17,9 +17,9 @@ const (
 	// Warmup runs the stream unmeasured; Steady is the measured window.
 	Warmup = 2 * time.Minute
 	Steady = 5 * time.Minute
-	// DefaultRepeats runs of each ref; two is the least that gives a noise
-	// band.
-	DefaultRepeats = 2
+	// DefaultRepeats runs of each ref; two is the least that gives an
+	// interval, three a usable one.
+	DefaultRepeats = 3
 )
 
 // Points are the fleet sizes, in systems: a small fleet, a middle one, and

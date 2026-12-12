@@ -237,17 +237,23 @@ throwaway Postgres at three fixed points, and writes a side-by-side report. It t
   scenario's medium standard, at 100, 700 and 1500 systems, one replica, no burst. Each point has a 2-minute
   warm-up and a 5-minute steady window. The three sizes are a small fleet, a middle one and one near
   saturation.
-- **Each ref runs twice by default**, alternating (base, head, base, head), so a slow drift of the host lands
-  on both.
+- **Each ref runs three times by default**, alternating (base, head, base, head, ...), so a slow drift of the host lands
+  on both. Three repeats of three points on both refs take about 3 hours, not 30 to 40 minutes. Fewer cannot see
+  small changes: with two repeats each side, the 99% interval on a difference is so wide (the t value is 63 for
+  one degree of freedom) that only a very large change clears it. Use `-repeats 2` for a quick read of a large
+  change, and the default for a claim of a small one.
 - **The report** (`bin/perf-ab/report.md`, with `comparison.json` and each run's raw bench JSON beside it)
   gives, per point: each queue's depth and delay, the calc tick, sweep and ingest lag (p50 and p99), tick
   and sweep busy share, each pipeline phase's time per pass, passes, statements, commits and database time,
   the evaluator's and Postgres's CPU, their memory, the bytes sent and received between them, connection-pool
   waits, and the lateness of each rule kind.
-- **The noise band** sits next to every difference. It is the larger of the two refs' spreads between their
-  repeats (largest minus smallest). A difference inside the band reads as no change; one past it is marked
-  "outside noise". With `-repeats 1` there is no band, so nothing is marked. Two repeats is a coarse band;
-  raise `-repeats` for a tighter one.
+- **The noise test** sits next to every difference. Each figure's difference of means gets a 99% Welch t interval
+  from the repeats' sample variances. A difference whose interval excludes zero is marked "outside noise"; one
+  whose interval includes zero reads as no change. The report also shows each interval's half-width as the
+  "smallest detectable" change, so a reader can see what this run could have seen. With `-repeats 1` there is
+  no interval, so nothing is marked. At 99%, about 1 figure in 100 is flagged by chance when nothing changed,
+  so the report prints the expected count of chance flags beside the real count: 2 flagged out of 240 compared
+  is about what chance gives, and 20 is not.
 - **Reference evaluator.** A capacity run does not carry a comparison with the reference evaluator, so each
   ref also gets one short correctness run (the simulated clock, 100 systems, two simulated minutes, about a
   minute), and the report shows match, mismatch or void for each. `-correctness=false` skips it, and then the
@@ -257,7 +263,9 @@ throwaway Postgres at three fixed points, and writes a side-by-side report. It t
 
 To try the command quickly, shorten the windows: `make perf-ab BASE=HEAD PERF_HEAD=HEAD
 PERF_AB_ARGS="-repeats 1 -warmup 20s -duration 40s -steps 100"`. A shortened run is a smoke test, not a
-measurement. Both refs must be committed, and both must carry the bench's `-warmup` and `-capacity-steps` flags.
+measurement. To rebuild a report from raw files already on disk, run nothing and compare them:
+`go run ./cmd/perfab -base-reports base-1.json,base-2.json -head-reports head-1.json,head-2.json`
+(`-base-correctness` and `-head-correctness` add the correctness reports). Both refs must be committed, and both must carry the bench's `-warmup` and `-capacity-steps` flags.
 
 ### How much work each system makes
 

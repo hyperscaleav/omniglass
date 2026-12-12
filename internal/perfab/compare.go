@@ -3,13 +3,15 @@
 // of the parsed bench reports, so it is tested without a bench or a database;
 // cmd/perfab builds the refs, runs the bench and calls it.
 //
-// Noise. Each ref is run Repeats times. The spread of a figure across one
-// ref's repeats (largest minus smallest) is that ref's run-to-run noise, and
-// the band beside a difference is the larger of the two refs' spreads. A
-// difference larger than its band is "outside noise"; a smaller one reads as
-// no change. With one repeat there is no spread, so no band is known and no
-// figure is called outside noise: the report says so. Two repeats is a coarse
-// band, not a confidence interval; raise Repeats for a tighter read.
+// Noise. Each ref is run Repeats times. For each figure the difference of the
+// two refs' means gets a 99% Welch t interval from the repeats' sample
+// variances. A difference whose interval excludes zero is "outside noise";
+// otherwise it reads as no change. The interval's half-width is also shown,
+// as the smallest change this run could detect. With one repeat on either
+// side there is no variance, so no interval and no figure is flagged. At 99%,
+// about 1 figure in 100 is flagged by chance when nothing changed, so the
+// report states that expected count beside the real one. Few repeats give a
+// wide interval: a small change needs more of them to be seen.
 package perfab
 
 import (
@@ -43,10 +45,9 @@ type Stat struct {
 	Mean float64 `json:"mean"`
 	Min  float64 `json:"min"`
 	Max  float64 `json:"max"`
+	// Var is the sample variance across the repeats (0 with one).
+	Var float64 `json:"var"`
 }
-
-// Spread is the largest repeat minus the smallest.
-func (s Stat) Spread() float64 { return s.Max - s.Min }
 
 // Figure is one number compared at one point.
 type Figure struct {
@@ -58,10 +59,11 @@ type Figure struct {
 	// base is 0).
 	Diff float64 `json:"diff"`
 	Pct  float64 `json:"pct"`
-	// Noise is the band: the larger of the two refs' spreads. NoiseKnown is
-	// false when no ref had two repeats. Outside is true only when the band
-	// is known and Diff is larger than it.
-	Noise      float64 `json:"noise"`
+	// Detectable is the half-width of the 99% Welch interval on Diff: the
+	// smallest change this run could tell from no change. NoiseKnown is
+	// false unless both refs had two repeats. Outside is true only when
+	// the interval is known and excludes zero.
+	Detectable float64 `json:"detectable"`
 	NoiseKnown bool    `json:"noise_known"`
 	Outside    bool    `json:"outside_noise"`
 }
@@ -81,10 +83,14 @@ type Point struct {
 
 // Result is the whole comparison.
 type Result struct {
-	Base    string  `json:"base"`
-	Head    string  `json:"head"`
-	Repeats int     `json:"repeats"`
-	Points  []Point `json:"points"`
+	Base    string `json:"base"`
+	Head    string `json:"head"`
+	Repeats int    `json:"repeats"`
+	// Compared is how many figures had an interval, and ExpectedByChance
+	// how many of them 99% intervals flag by chance when nothing changed.
+	Compared         int     `json:"compared"`
+	ExpectedByChance float64 `json:"expected_by_chance"`
+	Points           []Point `json:"points"`
 	// ReferenceCheck says what the bench reports about the outcomes matching
 	// the reference evaluator.
 	ReferenceCheck string `json:"reference_check"`
@@ -202,6 +208,12 @@ func statOf(vs []float64) Stat {
 	if len(vs) > 0 {
 		s.Mean /= float64(len(vs))
 	}
+	if len(vs) > 1 {
+		for _, v := range vs {
+			s.Var += (v - s.Mean) * (v - s.Mean)
+		}
+		s.Var /= float64(len(vs) - 1)
+	}
 	return s
 }
 
@@ -278,13 +290,16 @@ func Compare(base, head Run) (Result, error) {
 			if f.Base.Mean != 0 {
 				f.Pct = f.Diff / f.Base.Mean * 100
 			}
-			f.NoiseKnown = f.Base.N > 1 || f.Head.N > 1
-			f.Noise = math.Max(f.Base.Spread(), f.Head.Spread())
-			f.Outside = f.NoiseKnown && math.Abs(f.Diff) > f.Noise
+			f.Detectable, f.NoiseKnown = welchHalfWidth(f.Base, f.Head)
+			f.Outside = f.NoiseKnown && math.Abs(f.Diff) > f.Detectable
+			if f.NoiseKnown {
+				res.Compared++
+			}
 			p.Figures = append(p.Figures, f)
 		}
 		res.Points = append(res.Points, p)
 	}
+	res.ExpectedByChance = float64(res.Compared) * ChanceShare
 	res.ReferenceMatch = append(referenceMatches(base), referenceMatches(head)...)
 	res.ReferenceCheck = referenceCheck(res.ReferenceMatch)
 	return res, nil

@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -39,11 +40,18 @@ func run() error {
 		steady  = flag.Duration("duration", perfab.Steady, "measured window of each point (shorten for a smoke run)")
 		points  = flag.String("steps", perfab.PointsArg(perfab.Points), "fleet sizes in systems, comma-separated, ascending (the fixed points; change only to smoke-test)")
 		correct = flag.Bool("correctness", true, "also run the bench once a ref on the simulated clock at the small point, to check production's outcomes against the reference evaluator (about a minute a ref)")
+		baseRep = flag.String("base-reports", "", "compare only: comma-separated raw bench reports of the base ref; with -head-reports, rebuilds the report from them and runs nothing")
+		headRep = flag.String("head-reports", "", "compare only: comma-separated raw bench reports of the head ref")
+		baseCor = flag.String("base-correctness", "", "compare only: the base ref's correctness report, optional")
+		headCor = flag.String("head-correctness", "", "compare only: the head ref's correctness report, optional")
 		outDir  = flag.String("out", "bin/perf-ab", "directory for the report and the raw JSON")
 	)
 	flag.Parse()
 	if *repeats < 1 {
 		return errors.New("-repeats must be at least 1")
+	}
+	if *baseRep != "" || *headRep != "" {
+		return compareOnly(*base, *head, *baseRep, *headRep, *baseCor, *headCor, *outDir)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -120,24 +128,70 @@ func run() error {
 			runs[label].Correctness = append(runs[label].Correctness, rep)
 		}
 	}
-	res, err := perfab.Compare(*runs["base"], *runs["head"])
+	return write(*runs["base"], *runs["head"], absOut)
+}
+
+// write compares the two runs and writes the report and its JSON into dir.
+func write(base, head perfab.Run, dir string) error {
+	res, err := perfab.Compare(base, head)
 	if err != nil {
 		return err
 	}
 	md := perfab.Markdown(res)
-	if err := os.WriteFile(filepath.Join(absOut, "report.md"), []byte(md), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "report.md"), []byte(md), 0o644); err != nil {
 		return err
 	}
 	js, err := json.MarshalIndent(res, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(absOut, "comparison.json"), append(js, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "comparison.json"), append(js, '\n'), 0o644); err != nil {
 		return err
 	}
 	fmt.Println(md)
-	fmt.Printf("report: %s\nraw bench JSON: %s/{base,head}-N.json\n", filepath.Join(absOut, "report.md"), absOut)
+	fmt.Printf("report: %s\n", filepath.Join(dir, "report.md"))
 	return nil
+}
+
+// compareOnly rebuilds the report from raw bench reports already on disk.
+func compareOnly(base, head, baseRep, headRep, baseCor, headCor, out string) error {
+	load := func(ref, list, cor string) (perfab.Run, error) {
+		r := perfab.Run{Ref: ref}
+		for _, p := range strings.Split(list, ",") {
+			rep, err := evalbench.ReadReport(strings.TrimSpace(p))
+			if err != nil {
+				return r, err
+			}
+			r.Repeats = append(r.Repeats, rep)
+		}
+		if cor != "" {
+			rep, err := evalbench.ReadReport(cor)
+			if err != nil {
+				return r, err
+			}
+			r.Correctness = append(r.Correctness, rep)
+		}
+		return r, nil
+	}
+	if baseRep == "" || headRep == "" {
+		return errors.New("-base-reports and -head-reports go together")
+	}
+	b, err := load(base, baseRep, baseCor)
+	if err != nil {
+		return err
+	}
+	h, err := load(head, headRep, headCor)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		return err
+	}
+	abs, err := filepath.Abs(out)
+	if err != nil {
+		return err
+	}
+	return write(b, h, abs)
 }
 
 // build checks ref out into a throwaway worktree, builds that tree's bench
