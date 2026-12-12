@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,9 +87,13 @@ type outpostEndpointsWire struct {
 	Outpost         string `json:"outpost"`
 	FreshForSeconds int    `json:"fresh_for_seconds"`
 	Endpoints       []struct {
-		ID          string `json:"id"`
-		Component   string `json:"component"`
-		TaskEnabled bool   `json:"task_enabled"`
+		ID          string  `json:"id"`
+		Component   string  `json:"component"`
+		System      *string `json:"system"`
+		SystemID    *string `json:"system_id"`
+		Location    *string `json:"location"`
+		LocationID  *string `json:"location_id"`
+		TaskEnabled bool    `json:"task_enabled"`
 		Reach       *struct {
 			Value string `json:"value"`
 		} `json:"reach"`
@@ -252,4 +257,53 @@ func TestOutpostTopicNamesWhatChangesTheDetail(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.until(t, "the new release's change", isOutpost)
+}
+
+// A row names its component's system and location only when its reader could
+// open them (#3040): a reader scoped to codec-a alone, who may read outposts,
+// sees codec-a's endpoint without the system it belongs to or the location it
+// sits in, while the owner sees both.
+func TestOutpostEndpointsNameOnlyWhatTheReaderCanOpen(t *testing.T) {
+	t.Parallel()
+	r := newOutpostRig(t)
+	if _, err := r.conn.Exec(r.ctx, `insert into role (name, official, permissions, inherits) values ('fleet-outposts', false, $1, '{}')`,
+		[]string{"outpost:read"}); err != nil {
+		t.Fatal(err)
+	}
+	r.c.do(r.ownerTok, http.MethodPost, "/systems", map[string]any{"name": "zq-sys", "location": "loc-a"}, http.StatusCreated)
+	r.c.do(r.ownerTok, http.MethodPut, "/systems/zq-sys/members/codec-a", nil, http.StatusNoContent)
+
+	rowA := func(w outpostEndpointsWire) (sys, loc *string) {
+		t.Helper()
+		for _, e := range w.Endpoints {
+			if e.ID == r.epAID {
+				if (e.System == nil) != (e.SystemID == nil) || (e.Location == nil) != (e.LocationID == nil) {
+					t.Fatalf("codec-a's row names half a related row: %+v", e)
+				}
+				return e.System, e.Location
+			}
+		}
+		t.Fatalf("codec-a's endpoint missing from %+v", w.Endpoints)
+		return nil, nil
+	}
+	sys, loc := rowA(decode[outpostEndpointsWire](t, r.c.do(r.ownerTok, http.MethodGet, "/outposts/edge-1/endpoints", nil, http.StatusOK)))
+	if sys == nil || *sys != "zq-sys" || loc == nil || *loc != "loc-a" {
+		t.Fatalf("the owner's codec-a row names system %v and location %v, want zq-sys in loc-a", sys, loc)
+	}
+
+	codecOnly := userWithGrants(t, r.ctx, r.dsn, "codec-a-outposts", []grant{
+		{role: "viewer", scopeKind: "component", scopeID: r.codecA},
+		{role: "fleet-outposts", scopeKind: "all"},
+	})
+	body := r.c.do(codecOnly, http.MethodGet, "/outposts/edge-1/endpoints", nil, http.StatusOK)
+	narrow := decode[outpostEndpointsWire](t, body)
+	if len(narrow.Endpoints) != 1 {
+		t.Fatalf("a codec-a reader's read: %+v, want codec-a's endpoint alone", narrow.Endpoints)
+	}
+	if sys, loc := rowA(narrow); sys != nil || loc != nil {
+		t.Fatalf("a codec-a reader's row names system %v and location %v, want neither", sys, loc)
+	}
+	if strings.Contains(string(body), "zq-sys") || strings.Contains(string(body), "loc-a") {
+		t.Fatalf("a codec-a reader's read names a row it cannot open: %s", body)
+	}
 }

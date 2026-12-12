@@ -230,8 +230,25 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		out := &listOutpostEndpointsOutput{}
 		out.Body.Outpost = in.Name
 		out.Body.FreshForSeconds = int(storage.EndpointFreshFor.Seconds())
+		// A row names its component's system and location only when the
+		// caller could open them (#3040): the rows are filtered by component
+		// scope, which can be narrower than the system or location tier.
+		refs := make([]relatedRef, 0, 2*len(list.Endpoints))
+		for _, e := range list.Endpoints {
+			refs = append(refs, relatedRef{"system", e.SystemID}, relatedRef{"location", e.LocationID})
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, refs)
+		if err != nil {
+			return nil, err
+		}
 		out.Body.Endpoints = make([]outpostEndpointBody, 0, len(list.Endpoints))
 		for _, e := range list.Endpoints {
+			if !rel.admits("system", e.SystemID) {
+				e.SystemID, e.System, e.SystemLabel = nil, nil, nil
+			}
+			if !rel.admits("location", e.LocationID) {
+				e.LocationID, e.Location, e.LocationLabel = nil, nil, nil
+			}
 			out.Body.Endpoints = append(out.Body.Endpoints, toOutpostEndpointBody(e))
 		}
 		return out, nil

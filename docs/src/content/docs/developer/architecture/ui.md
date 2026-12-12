@@ -63,8 +63,8 @@ Metadata) beside the routed page, and an overview at `/catalog` with a card per 
 ([ADR-0083](/developer/architecture/decisions/adr-0083/)).
 The rule its grouping teaches: Telemetry is what you receive, Actions is what you send or run.
 
-Endpoints and tasks are not sidebar entries: an endpoint is a panel on its component, a task a panel on
-its outpost.
+Endpoints and tasks are not sidebar entries: an endpoint is a panel on its component and is listed on
+its outpost's detail, and a task has no console panel of its own.
 
 ## Explore and the detail views
 
