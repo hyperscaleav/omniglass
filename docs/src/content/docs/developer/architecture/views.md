@@ -113,9 +113,10 @@ owner outside it the same 404 as one that does not exist.
 
 ## Scope
 
-All three routes need `view:read`. `/views:run` and `/views:watch` also need, for each binding (and each topic),
-its kind's read (`component:read` or `system:read`) and resolve inside that read's
-[scope](/concepts/access/identity-access/); `/views/windowed-value` needs the read of its one owner's kind and
+All three routes need `view:read`. `/views:run` and `/views:watch` also need, for each binding and each
+component or system topic, its kind's read (`component:read` or `system:read`) and resolve inside that read's
+[scope](/concepts/access/identity-access/). An outpost topic needs `outpost:read` with an all scope, as an
+outpost is fleet-wide. `/views/windowed-value` needs the read of its one owner's kind and
 resolves that owner inside the same scope, an owner outside it the same 404. A filter
 selector resolves to the entities the caller can see; a literal ref outside the scope is the same 404
 as one that does not exist. A topic outside the scope is the same `gone` event as one that does not exist.

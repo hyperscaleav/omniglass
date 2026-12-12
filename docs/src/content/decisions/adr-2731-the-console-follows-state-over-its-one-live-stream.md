@@ -13,8 +13,8 @@ refs: [2731, 2724, 1830, 2732, 3579]
   multiplexed stream, carrying only ingest rows.
 - **Decision:**
   1. **One stream per tab, widened, not a second one.** `/views:watch` takes `topics` (comma separated
-     `kind:ref`, a component or a system, at most 32) beside `bindings`, and either alone is a valid
-     watch. A `changed` event names a topic a write moved:
+     `kind:ref`, a component, a system or, since point 12, an outpost, at most 32) beside `bindings`,
+     and either alone is a valid watch. A `changed` event names a topic a write moved:
      `{"topic":"system:<ref>","kind":"system","id":"<uuid>","op":"update","v":<seq>}`. It carries no data:
      the client refetches through the typed route it already reads, so authorization, redaction and the
      response's shape stay on that route. `/live` was not added: the watch already had the cursor, the
