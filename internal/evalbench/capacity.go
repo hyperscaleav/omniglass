@@ -58,6 +58,10 @@ type CapacityStep struct {
 	// TickBusyAfterS and SweepBusyAfterS: see above.
 	TickBusyAfterS  float64 `json:"tick_busy_after_s"`
 	SweepBusyAfterS float64 `json:"sweep_busy_after_s"`
+	// HostIsolation is the host's CPU steal share and its 1-minute load at
+	// the start and end of the measured window; left out where /proc is not
+	// readable.
+	HostIsolation
 	// BusiestHeldTickShare is the busiest tick of the steps that held
 	// before this one in the same run, 0 when none did: outcomes past their
 	// limit fail the step only at a busier tick (lateFails).
@@ -249,6 +253,7 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config, heldBusy float64
 		ChangesPerS: c.ChangesPerS, WindowEvalsPerS: c.WindowEvalsPerS, EventLinesPerS: c.EventLinesPerS, BurstOutcomes: c.Burst, PerSystem: c.PerSystem,
 		PipelinePhases: c.PipelinePhases, Backlogs: c.Backlogs, Lateness: c.Lateness, Stages: c.Stages, DrainSeconds: c.DrainSeconds}
 	st.TickBusyShare, st.SweepBusyShare, st.TickBusyAfterS, st.SweepBusyAfterS = c.TickBusyShare, c.SweepBusyShare, c.TickBusyAfterS, c.SweepBusyAfterS
+	st.HostIsolation = c.HostIsolation
 	st.BusiestHeldTickShare = heldBusy
 	f := factsOf(st)
 	held, why := stepVerdict(f)

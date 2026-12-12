@@ -81,6 +81,9 @@ type loop struct {
 	// winFrom and winTo are the measured window: the stream's wall time. The
 	// passes that ran on after winTo are the drain's (busyOf).
 	winFrom, winTo time.Time
+	// hostFrom and hostTo are the host as read at the window's start and end
+	// (HostIsolation).
+	hostFrom, hostTo hostSample
 }
 
 // runCandidate runs one evaluator over the stream on the database at dsn
@@ -366,6 +369,9 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 					return
 				}
 			}
+			if wsec == 0 {
+				l.hostFrom = readHost()
+			}
 			late := time.Since(due)
 			l.late(PhaseIngest, late)
 			if cfg := l.cfg; cfg.AbortLate > 0 && late > cfg.AbortLate {
@@ -397,6 +403,7 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	ingestWG.Wait()
 	wall := time.Since(start)
 	l.winFrom, l.winTo = start, start.Add(wall)
+	l.hostTo = readHost()
 	// The ticks run on, with no new samples, until every awaited outcome
 	// has come and the outbox is empty by a fresh count, or the drain's
 	// limit is reached.
@@ -504,6 +511,7 @@ func drainWait(ctx context.Context, limit, poll time.Duration, busy func() bool,
 func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, time.Duration, error) {
 	simStart := time.Now().UTC().Truncate(time.Second).Add(time.Second)
 	wallStart := time.Now()
+	l.hostFrom = readHost()
 	sec := 0
 	step := func(paced bool, samples func() []Sample) error {
 		now, err := l.simClock(ctx, simStart, sec, wallStart, paced)
@@ -554,6 +562,7 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 	}
 	wall := time.Since(wallStart)
 	l.winFrom, l.winTo = wallStart, wallStart.Add(wall)
+	l.hostTo = readHost()
 	drainStart := time.Now()
 	for extra := 0; extra < l.cfg.DrainLimit && (l.out.len() > 0 || l.act.pending()); extra++ {
 		if err := step(false, nil); err != nil {
@@ -1039,6 +1048,7 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 	}
 	b := busyOf(tickSpans, sweepSpans, l.winFrom, l.winTo)
 	c.TickBusyShare, c.SweepBusyShare, c.TickBusyAfterS, c.SweepBusyAfterS = b.Tick, b.Sweep, b.TickAfterS, b.SweepAfterS
+	c.HostIsolation = isolationOf(l.hostFrom, l.hostTo)
 	l.out.mu.Lock()
 	late := map[storage.EvalKind][]time.Duration{}
 	for k, v := range l.out.late {

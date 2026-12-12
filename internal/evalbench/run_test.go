@@ -888,6 +888,9 @@ func TestCapacityTakesAnEmptyFleetAndSmallSteps(t *testing.T) {
 	if empty.Systems != 0 || empty.Failed != "" || empty.Units >= small.Units || empty.CalcTickLag.N == 0 || empty.TickBusyShare < 0 || empty.TickBusyShare > 1 {
 		t.Errorf("the empty step = %+v, want 0 systems and fewer units than the small fleet (the platform's own probes), its ticks measured, a busy share from 0 to 1", empty)
 	}
+	if _, err := os.Stat("/proc/loadavg"); err == nil && (empty.StealShare == nil || empty.Load1Start == nil || empty.Load1End == nil) {
+		t.Errorf("the empty step has no host isolation: %+v", empty.HostIsolation)
+	}
 	if !empty.KeptUp || empty.Burst != nil {
 		t.Errorf("the empty step kept up %v, burst %+v: want it to keep up with no burst", empty.KeptUp, empty.Burst)
 	}

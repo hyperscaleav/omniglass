@@ -171,6 +171,8 @@ type Candidate struct {
 	SweepBusyShare  float64 `json:"sweep_busy_share"`
 	TickBusyAfterS  float64 `json:"tick_busy_after_s"`
 	SweepBusyAfterS float64 `json:"sweep_busy_after_s"`
+	// HostIsolation is the host's steal share and load over the window.
+	HostIsolation
 	// Backlogs are the pipeline's and ingest's backlogs over the stream,
 	// read once a second on a capacity step, the burst left out; Lateness
 	// is each kind's outcomes past their rules' sustains, against their
