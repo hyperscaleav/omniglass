@@ -1,0 +1,11 @@
+title: Home and Explore count the same systems
+description: Home's Systems tile no longer counts the platform system that Explore leaves out.
+steps:
+  - goto: /
+    caption: Home counts the systems in your scope.
+  - wait: { text: in your scope }
+    caption: The Systems tile shows its count.
+  - goto: /explore
+    caption: Explore counts the same systems.
+  - wait: { text: systems }
+    caption: The two counts now match.
