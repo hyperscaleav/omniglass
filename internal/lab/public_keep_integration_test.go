@@ -165,7 +165,10 @@ func TestIntegrationKeptPublicLabSurvivesAnUpgrade(t *testing.T) {
 		t.Fatalf("the previous release's lab collected %d series and %d samples, want some to keep", series, samples)
 	}
 	first := stop()
-	if !strings.Contains(first, "--public --keep") {
+	// Run without --keep, the first lab still keeps its volumes, and its stop
+	// line (printed after teardown, not the ready banner) names the restart
+	// that brings it back kept: --public --keep.
+	if !strings.Contains(first, "--public --keep` picks up where you left off") {
 		t.Errorf("the previous release's stop line does not say how to keep it:\n%s", first)
 	}
 
