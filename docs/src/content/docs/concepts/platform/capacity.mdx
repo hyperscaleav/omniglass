@@ -343,6 +343,6 @@ listed under [Limits today](/developer/architecture/scaling/#limits-today) in sc
   (*not proven: the forecast has not passed its accuracy check*) in place of its forecast, headroom,
   where it fills and where it falls late. The systems one server holds, the server's cores in the plan
   and the sizing table, and the plan's evaluation gap are left out the same way. No forecast alarm opens
-  for it and a write is not warned or refused on it. Its actual utilization, backlog, target, saturation
+  for it, one already open is closed with that reason on the next forecast pass, and a write is not warned or refused on it. Its actual utilization, backlog, target, saturation
   alarm and the plan's system count limit stand, and every other queue is as before. Tracked in
   [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).

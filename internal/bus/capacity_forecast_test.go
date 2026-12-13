@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
@@ -140,5 +141,59 @@ func TestCapacityForecastWritesFromTheHistory(t *testing.T) {
 	}
 	if days < 4.9 || days > 5.1 {
 		t.Errorf("saturation days = %v, want about 5 (0.1 a day from 0.5)", days)
+	}
+}
+
+// TestForecastPassClosesAnOpenEvaluationForecastAlarm (#3613): an evaluation
+// queue-forecast-high alarm that is open when the forecast is hidden would
+// stay open for good, since nothing writes that figure now. The forecast pass
+// closes it with a stated reason and leaves another queue's alarm open.
+func TestForecastPassClosesAnOpenEvaluationForecastAlarm(t *testing.T) {
+	f := newTickFixture(t)
+	id, err := f.gw.EnsureServerComponent(f.ctx, "forecast-hidden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.srv.platformComponentID = id
+	now := time.Now().UTC()
+	if err := f.gw.RecordPlatformMetrics(f.ctx, []storage.PlatformMetric{
+		{ComponentID: id, Key: writerclass.QueueForecastUtilization, Instance: "evaluation", Value: 0.9, TS: now},
+		{ComponentID: id, Key: writerclass.QueueForecastUtilization, Instance: "ingest", Value: 0.9, TS: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.SweepEventRules(f.ctx, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	state := func(instance string) (open bool, reason string) {
+		t.Helper()
+		var cleared *time.Time
+		var why *string
+		if err := conn.QueryRow(f.ctx, `select a.cleared_at, a.cleared_reason from alarm a
+			where a.component_id = $1 and a.dedup_key like 'rule:%:'||$2
+			order by a.raised_at desc limit 1`, id, instance).Scan(&cleared, &why); err != nil {
+			t.Fatalf("read the %s alarm: %v", instance, err)
+		}
+		if why != nil {
+			reason = *why
+		}
+		return cleared == nil, reason
+	}
+	if open, _ := state("evaluation"); !open {
+		t.Fatal("fixture: the evaluation forecast alarm did not open")
+	}
+	if err := f.srv.recordQueueForecast(f.ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	if open, reason := state("evaluation"); open || reason != capacity.ForecastNotProven {
+		t.Errorf("evaluation alarm open=%v reason=%q, want it closed with %q", open, reason, capacity.ForecastNotProven)
+	}
+	if open, _ := state("ingest"); !open {
+		t.Error("the ingest forecast alarm was closed, want it left open")
 	}
 }
