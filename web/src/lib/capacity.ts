@@ -364,11 +364,15 @@ export function costHostsText(hosts: readonly { name: string; same_as_this_host:
 export function planText(p: CapacityPlanBody): string {
   const servers = p.servers === 1 ? "1 server" : `${fmtCount(p.servers)} servers`;
   const each = p.servers === 1 ? "" : " each";
-  let s = `Run ${servers} with ${fmtCount(p.server_cores)} ${p.server_cores === 1 ? "core" : "cores"}${each}`;
+  // Server cores the server leaves out (they lean on a forecast that is not
+  // proven) are not given as a number; its reason follows the sentence.
+  const cores = p.server_cores_reason ? "" : ` with ${fmtCount(p.server_cores)} ${p.server_cores === 1 ? "core" : "cores"}${each}`;
+  let s = `Run ${servers}${cores}`;
   if (p.database_cores > 0) {
-    s += `, and a database with ${fmtCount(p.database_cores)} ${p.database_cores === 1 ? "core" : "cores"} and a pool of ${fmtCount(p.database_pool_per_server)} connections per server`;
+    s += `${cores ? "," : ""} and a database with ${fmtCount(p.database_cores)} ${p.database_cores === 1 ? "core" : "cores"} and a pool of ${fmtCount(p.database_pool_per_server)} connections per server`;
   }
-  return `${s}.`;
+  s += ".";
+  return p.server_cores_reason ? `${s} Server cores are ${p.server_cores_reason}.` : s;
 }
 
 // gapText names a queue more servers cannot bring under its target, the workers it

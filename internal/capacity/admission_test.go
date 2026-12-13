@@ -30,7 +30,7 @@ func TestAdmitTable(t *testing.T) {
 		{name: "small write warns nothing", delta: load(10)},
 		{name: "a write past 80 percent warns the queue it loads", delta: load(6000), wantWarn: []Queue{QueueDatabasePool}},
 		{name: "an empty limit never refuses a saturating write", delta: load(60000),
-			wantWarn: []Queue{QueueIngest, QueueEvaluation, QueueDatabasePool, QueueServerCPU}},
+			wantWarn: []Queue{QueueIngest, QueueDatabasePool, QueueServerCPU}},
 		{name: "a limit above the projection does not refuse", delta: load(6000),
 			limit: PlanLimit{MaxUtilization: map[Queue]float64{QueueDatabasePool: 0.99}}, wantWarn: []Queue{QueueDatabasePool}},
 		{name: "a limit below the projection refuses naming the queue", delta: load(6000),
@@ -139,22 +139,12 @@ func TestDeltas(t *testing.T) {
 func TestBindDeltaLoadsTheCalcTick(t *testing.T) {
 	base := vol(230, 10, 12)
 	a := Admit(base, BindDelta(200), fullCosts(), deployment(), nil, PlanLimit{})
-	var imp QueueImpact
-	for _, i := range a.Impacts {
-		imp = i
+	// 200 rules at 10 ms every 30 s load the pipeline's workers and their
+	// CPU. The pipeline's own forecast is hidden until proven (#3613), so the
+	// write reports the CPU alone.
+	if len(a.Impacts) != 1 || a.Impacts[0].Queue != QueueServerCPU || a.Impacts[0].After <= a.Impacts[0].Before {
+		t.Errorf("impacts = %+v, want the CPU alone, up", a.Impacts)
 	}
-	// 200 rules at 10 ms every 30 s over 8 workers, on the pipeline's
-	// workers (the calc tick is read through the pipeline), and their CPU.
-	var pipe QueueImpact
-	for _, i := range a.Impacts {
-		if i.Queue == QueueEvaluation {
-			pipe = i
-		}
-	}
-	if len(a.Impacts) != 2 || !near(pipe.After-pipe.Before, 200/30.0*0.010/8) {
-		t.Errorf("impacts = %+v, want the pipeline up by 200 calc rules, and the CPU", a.Impacts)
-	}
-	_ = imp
 	if got := Admit(base, BindDelta(-3), fullCosts(), deployment(), nil, PlanLimit{}); len(got.Impacts) != 0 {
 		t.Errorf("a negative bind moved %+v", got.Impacts)
 	}
@@ -191,5 +181,30 @@ func TestScaleDeltaMultipliesPolls(t *testing.T) {
 	}
 	if len(ScaleDelta(DriverDelta("sw", []TaskCadence{{Task: "up", Samples: 2, EverySeconds: 30}}), 0).Polls) != 0 {
 		t.Error("zero components still add polls")
+	}
+}
+
+// The evaluation queue's forecast is hidden (#3613), so a write neither warns
+// on it nor is refused by a utilization limit on it; the system count limit
+// and every other queue's forecast stand.
+func TestAdmitIgnoresTheHiddenEvaluationForecast(t *testing.T) {
+	limit := PlanLimit{MaxUtilization: map[Queue]float64{QueueEvaluation: 0.01}, MaxSystems: 3100}
+	a := Admit(benchVolume(3000), benchVolume(8000), unitCosts(), planDep(), nil, limit)
+	for _, w := range a.Warnings {
+		if w.Queue == QueueEvaluation {
+			t.Errorf("warned on the hidden evaluation forecast: %+v", w)
+		}
+	}
+	for _, i := range a.Impacts {
+		if i.Queue == QueueEvaluation {
+			t.Errorf("reported the hidden evaluation forecast as an impact: %+v", i)
+		}
+	}
+	if a.Refusal == nil || a.Refusal.Reason != RefusedSystems {
+		t.Fatalf("refusal = %+v, want the system count limit, not the evaluation queue's", a.Refusal)
+	}
+	b := Admit(benchVolume(3000), benchVolume(8000), unitCosts(), planDep(), nil, PlanLimit{MaxUtilization: map[Queue]float64{QueueEvaluation: 0.01}})
+	if b.Refusal != nil {
+		t.Errorf("refused on the hidden evaluation forecast: %+v", *b.Refusal)
 	}
 }

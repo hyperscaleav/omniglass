@@ -243,7 +243,8 @@ One server writes `queue-forecast-utilization` and `queue-saturation-days` for e
 component: the one holding the forecast job's lease, every five minutes. Two seeded platform rules read
 them, raising one alarm per queue:
 
-- `queue-forecast-high` fires when the forecast reaches the `capacity-forecast-threshold` variable (80
+- `queue-forecast-high` (not for the evaluation queue, whose forecast is hidden until it is proven, see
+  [Limits today](#limits-today)) fires when the forecast reaches the `capacity-forecast-threshold` variable (80
   percent by default) and clears 5 points under it. The one variable applies to every queue, the
   pipeline's included, so it does not follow each queue's measured target; the page and the plan warn
   at the target. To have the alarm warn earlier, lower the variable, which moves it for every queue.
@@ -267,7 +268,9 @@ bound.
 The **plan limit** is the instance setting `capacity.plan_limit`, empty by default. Set, a write that
 would push a queue past its `max_utilization`, or the install past `max_systems`, is refused with a 409
 `PlanLimitRefusal` naming the limit, the queue and what the write would have brought it to; nothing is
-written. A queue with no forecast neither warns nor refuses. See
+written. A queue with no forecast neither warns nor refuses: that includes the evaluation queue, whose forecast
+is hidden until it is proven (see [Limits today](#limits-today)), so a `max_utilization` set for it
+refuses nothing. `max_systems` is not affected. See
 [the plan limit](/admin-guide/values/settings/#the-plan-limit).
 
 Your own access comes first. The write is tried, then undone, before the check, so a write you may
@@ -331,3 +334,15 @@ fills it.
 All of it is read through `GET /platform/capacity` and `POST /platform/capacity:size`, gated by
 `platform:read`, or `omniglass platform capacity get` and `size`. What the model does not yet cover is
 listed under [Limits today](/developer/architecture/scaling/#limits-today) in scaling.
+
+## Limits today
+
+- **The evaluation forecast is hidden until it is proven.** A review found that a forecast of the rule
+  evaluation worker built from unit costs can be 3 to 5 times wrong on a small fleet, and none has
+  passed an accuracy check yet. Until one does, the evaluation queue's row carries the reason
+  (*not proven: the forecast has not passed its accuracy check*) in place of its forecast, headroom,
+  where it fills and where it falls late. The systems one server holds, the server's cores in the plan
+  and the sizing table, and the plan's evaluation gap are left out the same way. No forecast alarm opens
+  for it and a write is not warned or refused on it. Its actual utilization, backlog, target, saturation
+  alarm and the plan's system count limit stand, and every other queue is as before. Tracked in
+  [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).

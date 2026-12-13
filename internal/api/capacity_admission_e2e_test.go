@@ -253,3 +253,44 @@ func TestAdmissionStandardBind(t *testing.T) {
 func jsonUnmarshal(b []byte, v any) error { return json.Unmarshal(b, v) }
 
 func nowUTC() time.Time { return time.Now().UTC().Truncate(time.Second) }
+
+// TestAdmissionDoesNotWarnOrRefuseOnTheHiddenEvaluationForecast (#3613): the
+// evaluation queue's forecast has not passed its accuracy check, so a write
+// that would push it past its scale point does not warn on it, and a
+// utilization limit on that queue does not refuse. The system count limit and
+// every other queue's warning stand.
+func TestAdmissionDoesNotWarnOrRefuseOnTheHiddenEvaluationForecast(t *testing.T) {
+	t.Parallel()
+	costs := calibratedCosts()
+	costs.Operations = append(costs.Operations, capacity.OperationCost{Kind: "evaluation:threshold", Millicores: 600000, WallMs: 600000, State: capacity.Calibrated})
+	costs.Rates = capacity.EvaluationRates{PerSystem: 1000, From: capacity.EvaluationsBench}
+	r := newAdmissionRig(t, api.WithCapacityCosts(costs), api.WithCapacityDeployment(calibratedDeployment()))
+	r.c.do(r.owner, http.MethodPatch, "/settings/capacity", map[string]any{"plan_limit": map[string]any{"max_utilization": map[string]any{"evaluation": 0.01}}}, http.StatusOK)
+
+	got := decode[warnedWire](t, r.create(t, "sys-a", http.StatusCreated))
+	if len(got.Warnings) == 0 {
+		t.Fatal("no warning at all: the rig no longer saturates a queue, so the check proves nothing")
+	}
+	for _, w := range got.Warnings {
+		if w.Queue == "evaluation" {
+			t.Errorf("warned on the hidden evaluation forecast: %+v", w)
+		}
+	}
+
+	// The count limit still refuses.
+	in, err := r.gw.CapacityInputs(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := 0
+	for _, n := range in.SystemsByType {
+		held += n
+	}
+	r.c.do(r.owner, http.MethodPatch, "/settings/capacity", map[string]any{"plan_limit": map[string]any{"max_utilization": nil, "max_systems": held}}, http.StatusOK)
+	over := decode[struct {
+		Limit string `json:"limit"`
+	}](t, r.create(t, "sys-b", http.StatusConflict))
+	if over.Limit != "max_systems" {
+		t.Errorf("limit = %q, want max_systems", over.Limit)
+	}
+}

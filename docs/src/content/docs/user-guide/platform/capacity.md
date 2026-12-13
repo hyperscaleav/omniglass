@@ -53,6 +53,10 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
   An empty list takes no space. **Not yet calibrated** groups the missing figures in words (queue
   costs, server memory, database disk, idle footprint); **Exact keys** opens the names the API uses.
 
+The evaluation queue shows its actual bar and a reason in place of the forecast bar, its headroom and
+its limit line, and the sizing table reads *Not proven* for the server's cores. See [Limits
+today](#limits-today).
+
 A forecast well above its actual means the configured volumes have grown past what has landed yet. An
 actual above its forecast means load the configuration does not explain.
 
@@ -106,3 +110,12 @@ omniglass variable update capacity-saturation-horizon-days --value 14
 by default). It is one line for every queue, while the page warns each queue at its own target; lower
 the variable to have the alarm warn earlier, for every queue. `capacity-saturation-horizon-days` is how near a projected saturation raises **Queue
 saturating** (7 by default).
+
+## Limits today
+
+- **The evaluation forecast is hidden until it is proven.** A forecast of the rule evaluation worker
+  can be several times wrong on a small fleet, and none has passed its accuracy check yet. The
+  evaluation queue shows its measured load and its backlog, and *not proven: the forecast has not passed
+  its accuracy check* where the forecast would be. The systems one server holds and the server's cores
+  are left out, no **Queue forecast high** alarm opens for it, and a write is not warned or refused on
+  it. Every other queue is unchanged. Tracked in [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).

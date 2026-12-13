@@ -57,6 +57,39 @@ func TestQueueForecastRowsWriteUnarmedQueuesNoSaturation(t *testing.T) {
 	}
 }
 
+// The evaluation queue's forecast is hidden until proven (#3613): no forecast
+// figure is written for it or its kinds, so its forecast alarm cannot open. Its
+// saturation days, from measured daily utilization, are still written, and so
+// is every other queue's forecast.
+func TestQueueForecastRowsLeaveOutTheEvaluationForecast(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	day := func(n int, u float64) storage.QueueDay {
+		return storage.QueueDay{Day: now.Truncate(24*time.Hour).AddDate(0, 0, -n), Utilization: u}
+	}
+	climbing := []storage.QueueDay{day(3, 0.3), day(2, 0.4), day(1, 0.5), day(0, 0.9)}
+	rows := queueForecastRows("c1", storage.QueueForecastInputs{Queues: []storage.QueueHistory{
+		{Queue: "evaluation", Latest: 0.9, Days: climbing},
+		{Queue: "evaluation:threshold", Latest: 0.9, Days: climbing},
+		{Queue: "calc_tick", Latest: 0.9, Days: climbing},
+	}}, now)
+	got := map[string]float64{}
+	for _, r := range rows {
+		got[r.Key+"/"+r.Instance] = r.Value
+	}
+	for _, inst := range []string{"evaluation", "evaluation:threshold"} {
+		if v, ok := got[writerclass.QueueForecastUtilization+"/"+inst]; ok {
+			t.Errorf("%s forecast written (%v), want none while it is hidden", inst, v)
+		}
+		if _, ok := got[writerclass.QueueSaturationDays+"/"+inst]; !ok {
+			t.Errorf("%s saturation days left out, want them kept", inst)
+		}
+	}
+	if got[writerclass.QueueForecastUtilization+"/calc_tick"] != 0.9 {
+		t.Errorf("calc_tick forecast = %v, want 0.9 unchanged", got[writerclass.QueueForecastUtilization+"/calc_tick"])
+	}
+}
+
 // TestCapacityForecastWritesFromTheHistory runs the job's pass against the
 // database: a queue's utilization history of three days and the poll tasks'
 // cadence become the forecast and the saturation days on the server's

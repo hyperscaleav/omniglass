@@ -139,8 +139,9 @@ A write over the limit is a `409` problem of type `plan-limit-exceeded` that nam
 and what the write would have brought it to, and nothing is written. A write that does not raise a queue
 is never held against it, however loaded it already is. A limit on a queue the model does not forecast
 refuses nothing: the outbox has no forecast yet ([#3411](https://github.com/hyperscaleav/omniglass/issues/3411)),
-and the calc tick is counted in the rule evaluation pipeline once the bench has measured the pipeline's
-maximum, so set `evaluation` for it.
+and the calc tick is counted in the rule evaluation pipeline. The evaluation queue's own forecast is
+hidden until it is proven ([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)), so a
+`max_utilization` set for `evaluation` refuses nothing for now.
 
 Every write that adds load is checked the same way: creating a system (one, a batch, or a simulated
 one), binding a standard to a system, attaching a driver to a component, and setting a driver on a
@@ -164,4 +165,7 @@ access. The setting is empty by default. It is a platform setting, changed with 
   forecast yet, so it neither warns nor counts against `max_utilization`; the capacity page lists it as
   not yet calibrated ([#3411](https://github.com/hyperscaleav/omniglass/issues/3411)). `max_systems`
   needs no calibration.
+- **The plan limit does not check the evaluation queue.** Its forecast is hidden until it passes its
+  accuracy check, so it neither warns nor counts against `max_utilization`
+  ([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)). `max_systems` is unchanged.
 - **Events, closed alarms and the audit log are never pruned.** Each is kept indefinitely; there is no window for events, closed alarms or the audit log. Tracked in [#1159](https://github.com/hyperscaleav/omniglass/issues/1159), [#1339](https://github.com/hyperscaleav/omniglass/issues/1339), and [#1340](https://github.com/hyperscaleav/omniglass/issues/1340).

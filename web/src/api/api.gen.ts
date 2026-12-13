@@ -1990,8 +1990,10 @@ export type CapacityPlanBody = {
      * @nullable
      */
   gaps: CapacityGapBody[] | null;
-  /** Cores each server needs: its share of the ingest plus the evaluation pipeline, which one server runs whole */
+  /** Cores each server needs: its share of the ingest plus the evaluation pipeline, which one server runs whole. 0 when server_cores_reason is set */
   server_cores: number;
+  /** Why server_cores is left out: it leans on the evaluation forecast, which has not passed its accuracy check (#3612). Absent when it is shown */
+  server_cores_reason?: string;
   /** Servers that carry the ingest under its target; at least 1 */
   servers: number;
 };
@@ -2051,6 +2053,8 @@ export type CapacityQueueBody = {
   counted_in?: string;
   /** The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue */
   forecast_utilization?: number;
+  /** Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. Today only the evaluation queue's, until its forecast passes its accuracy check (#3612); its actual utilization, backlog and target still stand. Absent when the forecast is shown */
+  forecast_withheld?: string;
   /** True when full_at_systems is the largest fleet the bench has measured, not where the queue reaches 100 percent: it keeps up at least that far, and nothing larger is claimed */
   full_at_least: boolean;
   /** The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there */
@@ -2080,7 +2084,7 @@ export type CapacityQueueBody = {
 };
 
 /**
- * calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it
+ * calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_proven: it leans on the evaluation forecast, which has not passed its accuracy check, so cores is 0 and cores_reason says why. not_used: the role never needs it
  */
 export type CapacityRoleBodyCoresState = typeof CapacityRoleBodyCoresState[keyof typeof CapacityRoleBodyCoresState];
 
@@ -2088,6 +2092,7 @@ export type CapacityRoleBodyCoresState = typeof CapacityRoleBodyCoresState[keyof
 export const CapacityRoleBodyCoresState = {
   calibrated: 'calibrated',
   not_yet_calibrated: 'not_yet_calibrated',
+  not_proven: 'not_proven',
   not_used: 'not_used',
 } as const;
 
@@ -2141,7 +2146,9 @@ export const CapacityRoleBodyRole = {
 export type CapacityRoleBody = {
   /** Cores to run the forecast load: an estimate, the CPU the unit costs say it takes over a hand-picked 70 percent, since no bench run measures the most work a core completes yet (listed in estimated); read it only when cores_state is calibrated */
   cores: number;
-  /** calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it */
+  /** Why the cores are left out, when cores_state is not_proven */
+  cores_reason?: string;
+  /** calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_proven: it leans on the evaluation forecast, which has not passed its accuracy check, so cores is 0 and cores_reason says why. not_used: the role never needs it */
   cores_state: CapacityRoleBodyCoresState;
   /** Disk in bytes: the role's base footprint plus retained samples; read it only when disk_state is calibrated */
   disk_bytes: number;
@@ -2229,7 +2236,7 @@ export type CapacityBody = {
      * @nullable
      */
   roles: CapacityRoleBody[] | null;
-  /** How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) */
+  /** How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) and while the evaluation forecast is not proven (forecast_withheld on the evaluation queue) */
   systems_per_server?: number;
   /** True when systems_per_server is the largest fleet the bench has measured: one server holds at least that many, and no larger fleet is claimed */
   systems_per_server_at_least: boolean;
@@ -25077,7 +25084,7 @@ export const getGetPlatformCapacityUrl = () => {
 }
 
 /**
- * Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
+ * Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The evaluation queue's forecast has not passed its accuracy check (#3612), so its row carries forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, the systems one server holds and the server cores that lean on it are left out, and it is never the bottleneck by that forecast; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
  * @summary Read how much load Omniglass has and how much it can take
  */
 export const getPlatformCapacity = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformCapacityResponse> => {
