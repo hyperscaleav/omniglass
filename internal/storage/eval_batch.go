@@ -593,6 +593,39 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 	return nil
 }
 
+// systemPrintSQL is the statement systemPrints runs ($1 the systems, $2 now):
+// each eligible system's raw fingerprint. The newest value of a member's key
+// is read one series at a time through property_series_idx (the key's
+// instances walked by a skip scan, then the newest row of each), so what it
+// reads grows with the series a system has, never with their history (#3591).
+// Sorting the history of every series for its newest row cost more as history
+// grew, and the print skipped almost nothing.
+const systemPrintSQL = `select s.id::text, coalesce(s.standard_id::text, '') || '|' ||
+		(select coalesce(string_agg(r.id::text || ':' || r.version || ':' || r.updated_at::text, ',' order by r.id), '') from system_event_rule r) || '|' ||
+		(select coalesce(string_agg(b.id::text || ':' || b.updated_at::text, ',' order by b.id), '') from system_event_rule_binding b
+			where b.system_id = s.id or b.standard_id = s.standard_id) || '|' ||
+		coalesce((select string_agg(a.slot_id::text || '=' || a.component_id::text || '/' || k.name || '/' || i.instance || '=' || coalesce(x.v, ''), ','
+				order by a.slot_id, a.component_id, k.name, i.instance)
+			from system_slot_assignment a
+			cross join (select t.id, t.name from property_type_in_effect() t where t.name in (select key from system_event_rule_read)) k
+			cross join lateral (
+				with recursive i(instance) as (
+					(select p.instance from property p where p.component_id = a.component_id and p.property_type_id = k.id order by p.instance limit 1)
+					union all
+					select (select p.instance from property p where p.component_id = a.component_id and p.property_type_id = k.id and p.instance > i.instance order by p.instance limit 1)
+					from i where i.instance is not null)
+				select instance from i where instance is not null) i
+			cross join lateral (
+				select p.value #>> '{}' as v from property p
+				where p.component_id = a.component_id and p.property_type_id = k.id and p.instance = i.instance
+				order by p.ts desc, p.id desc limit 1) x
+			where a.system_id = s.id), '')
+	from system s
+	where s.id = any($1::uuid[])
+	  and not exists (select 1 from system_event_rule_state st where st.system_id = s.id and (st.due_at is null or st.due_at <= $2))
+	  and not exists (select 1 from system_event_rule_firing f where f.system_id = s.id)
+	  and not exists (select 1 from system_event_rule_due d where d.system_id = s.id)`
+
 // systemPrints fingerprints each system the skip may pass over: what its
 // rules read (each slot member's newest value of every key a system event
 // rule reads, by member, key and instance), its standard, and the rules'
@@ -605,23 +638,13 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 // in the fingerprint, one statement for the batch and none while no rule reads
 // a variable.
 func systemPrints(ctx context.Context, tx pgx.Tx, p *PG, ids []string, now time.Time, variables []string) (map[string]string, error) {
-	rows, err := tx.Query(ctx, `select s.id::text, coalesce(s.standard_id::text, '') || '|' ||
-			(select coalesce(string_agg(r.id::text || ':' || r.version || ':' || r.updated_at::text, ',' order by r.id), '') from system_event_rule r) || '|' ||
-			(select coalesce(string_agg(b.id::text || ':' || b.updated_at::text, ',' order by b.id), '') from system_event_rule_binding b
-				where b.system_id = s.id or b.standard_id = s.standard_id) || '|' ||
-			coalesce((select string_agg(a.slot_id::text || '=' || x.component_id::text || '/' || x.key || '/' || x.instance || '=' || coalesce(x.v, ''), ','
-					order by a.slot_id, x.component_id, x.key, x.instance)
-				from system_slot_assignment a cross join lateral (
-					select distinct on (t.name, p.instance) p.component_id, t.name as key, p.instance, p.value #>> '{}' as v
-					from property p join property_type_in_effect() t on t.id = p.property_type_id
-					where p.component_id = a.component_id and t.name in (select key from system_event_rule_read)
-					order by t.name, p.instance, p.ts desc, p.id desc) x
-				where a.system_id = s.id), '')
-		from system s
-		where s.id = any($1::uuid[])
-		  and not exists (select 1 from system_event_rule_state st where st.system_id = s.id and (st.due_at is null or st.due_at <= $2))
-		  and not exists (select 1 from system_event_rule_firing f where f.system_id = s.id)
-		  and not exists (select 1 from system_event_rule_due d where d.system_id = s.id)`, ids, now)
+	// Postgres prices the skip scan far above what it costs and, with its
+	// default on, compiles the statement to match: more time than the read
+	// itself. The batch's statements are short reads, so none is compiled.
+	if _, err := tx.Exec(ctx, `set local jit = off`); err != nil {
+		return nil, fmt.Errorf("storage: system fingerprints: %w", err)
+	}
+	rows, err := tx.Query(ctx, systemPrintSQL, ids, now)
 	if err != nil {
 		return nil, fmt.Errorf("storage: system fingerprints: %w", err)
 	}
