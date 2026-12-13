@@ -558,7 +558,7 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	prints, err := systemPrints(ctx, tx, ids, now, e.p.standardKeys.variables())
+	prints, err := systemPrints(ctx, tx, e.p, ids, now, e.p.standardKeys.variables())
 	if err != nil {
 		return err
 	}
@@ -604,7 +604,7 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 // What the rules read of the variables, resolved down each system's cascade, is
 // in the fingerprint, one statement for the batch and none while no rule reads
 // a variable.
-func systemPrints(ctx context.Context, tx pgx.Tx, ids []string, now time.Time, variables []string) (map[string]string, error) {
+func systemPrints(ctx context.Context, tx pgx.Tx, p *PG, ids []string, now time.Time, variables []string) (map[string]string, error) {
 	rows, err := tx.Query(ctx, `select s.id::text, coalesce(s.standard_id::text, '') || '|' ||
 			(select coalesce(string_agg(r.id::text || ':' || r.version || ':' || r.updated_at::text, ',' order by r.id), '') from system_event_rule r) || '|' ||
 			(select coalesce(string_agg(b.id::text || ':' || b.updated_at::text, ',' order by b.id), '') from system_event_rule_binding b
@@ -645,9 +645,62 @@ func systemPrints(ctx context.Context, tx pgx.Tx, ids []string, now time.Time, v
 			return nil, err
 		}
 	}
+	mets, err := metricPrints(ctx, tx, p, slices.Collect(maps.Keys(raws)), slices.Collect(maps.Keys(p.standardKeys.reads())))
+	if err != nil {
+		return nil, err
+	}
 	out := make(map[string]string, len(raws))
 	for id, raw := range raws {
-		out[id] = ownerPrint(raw + "|" + vars[id])
+		out[id] = ownerPrint(raw + "|" + vars[id] + "|" + mets[id])
+	}
+	return out, nil
+}
+
+// metricPrints is, for each system, its members' newest value of each key a
+// rule reads that is a live metric, by member, key and instance, for a
+// fingerprint to hold: a metric crossing a threshold moves no property, and
+// its mark must not be passed over (#3608). Read the way the evaluation reads
+// metrics (addMetricMemberValues), one statement for the batch; a key that
+// is no metric reads nothing.
+func metricPrints(ctx context.Context, tx pgx.Tx, p *PG, systems, keys []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(systems) == 0 || len(keys) == 0 {
+		return out, nil
+	}
+	rows, err := tx.Query(ctx, `select system_id::text, component_id::text from system_slot_assignment where system_id = any($1::uuid[])`, systems)
+	if err != nil {
+		return nil, fmt.Errorf("storage: system fingerprint members: %w", err)
+	}
+	members := map[string][]string{}
+	var comps []string
+	for rows.Next() {
+		var sys, comp string
+		if err := rows.Scan(&sys, &comp); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		members[sys] = append(members[sys], comp)
+		comps = append(comps, comp)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	values := map[string]map[string]map[string]string{}
+	if err := p.addMetricMemberValues(ctx, tx, values, comps, keys); err != nil {
+		return nil, err
+	}
+	for sys, cs := range members {
+		slices.Sort(cs)
+		var b strings.Builder
+		for _, c := range slices.Compact(cs) {
+			for _, k := range slices.Sorted(maps.Keys(values[c])) {
+				for _, inst := range slices.Sorted(maps.Keys(values[c][k])) {
+					b.WriteString(c + "/" + k + "/" + inst + "=" + values[c][k][inst] + ",")
+				}
+			}
+		}
+		out[sys] = b.String()
 	}
 	return out, nil
 }
