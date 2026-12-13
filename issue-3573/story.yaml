@@ -1,0 +1,9 @@
+title: See where a system's history begins
+description: Open a young system's Timeline on a long range and read the striped stretch as before recording.
+steps:
+  - goto: /systems/hq-huddle-room-1?tab=timeline
+    caption: Huddle 1's Timeline, on the last 24 hours.
+  - wait: { selector: '[data-testid=timeline-history-begins]' }
+    caption: The stripes on every lane are the time before anything was recorded. The axis says when history begins.
+    poster: true
+    hold: 2500
