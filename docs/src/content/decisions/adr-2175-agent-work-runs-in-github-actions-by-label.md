@@ -38,4 +38,4 @@ refs: [2175]
   and it would not keep comments out of the model); the official Claude App as identity (it holds
   Workflows write).
 - **Amended (#2182):** both main rulesets now require the `agent-review` check, see
-  [ADR-2182](/architecture/decisions/adr-2182/).
+  [ADR-2182](/developer/architecture/decisions/adr-2182/).
