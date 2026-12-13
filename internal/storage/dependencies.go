@@ -157,6 +157,22 @@ const dependencyFrom = ` from component_dependency d
 	join component dc on dc.id = d.component_id
 	join component uc on uc.id = d.upstream_id`
 
+// listEdgesFrom is dependencyFrom over the stored edges and the feed edges
+// this component's identity bindings read as (#3565, ADR-3556): a binding
+// owned by a component is the cloud component that names it, upstream of it.
+// One feed edge a pair however many bindings it has; its id is its first
+// binding's. Derived here, never stored.
+const listEdgesFrom = ` from (
+		select id, component_id, upstream_id, kind, outlet, port, signal, created_at from component_dependency
+		where component_id = $1 or upstream_id = $1
+		union all
+		select (array_agg(b.id order by b.created_at, b.id))[1], b.component_id, b.conduit_id, '` + DependencyFeed + `', null::text, null::text, null::text, min(b.created_at)
+		from identity_binding b where b.owner_kind = 'component' and (b.component_id = $1 or b.conduit_id = $1)
+		group by b.component_id, b.conduit_id
+	) d
+	join component dc on dc.id = d.component_id
+	join component uc on uc.id = d.upstream_id`
+
 func scanDependency(row pgx.Row) (*ComponentDependency, error) {
 	var d ComponentDependency
 	if err := row.Scan(&d.ID, &d.ComponentID, &d.ComponentName, &d.UpstreamID, &d.UpstreamName, &d.Kind, &d.Outlet, &d.Port, &d.Role, &d.CreatedAt); err != nil {
@@ -340,7 +356,7 @@ func (p *PG) ListComponentDependencies(ctx context.Context, component string, re
 	cf := newNamedReadFilter(componentTable, read, 2, "vis_comp")
 	args := append([]any{c.ID}, cf.Args...)
 	rows, err := p.pool.Query(ctx, joinReadFilters(cf)+`select `+dependencyCols+`, `+
-		cf.Pred(`case when d.component_id = $1 then d.upstream_id else d.component_id end`)+dependencyFrom+`
+		cf.Pred(`case when d.component_id = $1 then d.upstream_id else d.component_id end`)+listEdgesFrom+`
 		where d.component_id = $1 or d.upstream_id = $1
 		order by d.kind, uc.name, dc.name`, args...)
 	if err != nil {

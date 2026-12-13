@@ -17,8 +17,13 @@ import { query } from "@solidjs/router";
 export type Dependency = ComponentDependencyBody;
 export type Dependencies = ListComponentDependenciesOutputBody;
 export type DependencyKind = Dependency["kind"];
+// The kinds a person records. A feed edge (#3565) is read from an identity
+// binding, never stored: it is listed, never added or removed here.
+export type StoredDependencyKind = Exclude<DependencyKind, "feed">;
 
-export const DEPENDENCY_KINDS: { kind: DependencyKind; label: string; hint: string }[] = [
+export const FEED_KIND = { kind: "feed" as const, label: "Feed", hint: "A cloud component that names this device through an identity binding. It is read from that binding, not stored: when the cloud is in outage this device's alarms read as consequences of it, and removing the binding removes this edge." };
+
+export const DEPENDENCY_KINDS: { kind: StoredDependencyKind; label: string; hint: string }[] = [
   { kind: "power", label: "Power", hint: "Fed from one of the upstream's outlets, so cycling that outlet holds this component." },
   { kind: "host", label: "Host", hint: "Hosted by the upstream, so a reboot of the upstream holds this component's endpoints too." },
   { kind: "path", label: "Path", hint: "Reached through the upstream (a gateway, or the network switch it is plugged into, at a port), so while the upstream's gate is closed this component's in-band endpoints are held, and a port the switch reports down explains it being dark." },
@@ -36,7 +41,7 @@ export const SIGNAL_ROLES: { role: SignalRole; label: string }[] = [
 ];
 
 export function kindLabel(k: string): string {
-  const hit = DEPENDENCY_KINDS.find((d) => d.kind === k);
+  const hit = [...DEPENDENCY_KINDS, FEED_KIND].find((d) => d.kind === k);
   return hit ? hit.label : k;
 }
 
@@ -48,7 +53,7 @@ export async function listDependencies(component: string): Promise<Dependencies>
 
 export const dependenciesQuery = query(listDependencies, "component-dependencies");
 
-export async function addDependency(component: string, upstream: string, kind: DependencyKind, outlet?: string, port?: string, role?: SignalRole): Promise<Dependency> {
+export async function addDependency(component: string, upstream: string, kind: StoredDependencyKind, outlet?: string, port?: string, role?: SignalRole): Promise<Dependency> {
   const { data, error } = await api.POST("/components/{name}/dependencies", {
     params: { path: { name: component } },
     body: {
@@ -63,7 +68,7 @@ export async function addDependency(component: string, upstream: string, kind: D
   return data as Dependency;
 }
 
-export async function removeDependency(component: string, kind: DependencyKind, upstream: string): Promise<void> {
+export async function removeDependency(component: string, kind: StoredDependencyKind, upstream: string): Promise<void> {
   const { error } = await api.DELETE("/components/{name}/dependencies/{kind}/{upstream}", {
     params: { path: { name: component, kind, upstream } },
   });

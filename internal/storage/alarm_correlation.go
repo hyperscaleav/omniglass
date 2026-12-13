@@ -28,16 +28,27 @@ import (
 // primitive, consequenceSuppression), and the console groups it under the
 // root.
 
+// dependencyEdgesSQL is every dependency edge, as a table expression with the
+// columns component_id, upstream_id, kind, port: the stored edges and, derived
+// when read, a feed edge for each identity binding owned by a component (the
+// cloud component that names it is its upstream, #3565, ADR-3556). Nothing is
+// copied, so a binding removed is an edge gone.
+const dependencyEdgesSQL = `(
+	select component_id, upstream_id, kind, port from component_dependency
+	union all
+	select component_id, conduit_id, '` + DependencyFeed + `', null::text from identity_binding where owner_kind = 'component'
+)`
+
 // correlationEdgesSQL reads every edge reachable upward from component $1,
 // over every kind; the union keeps a cycle finite.
 const correlationEdgesSQL = `
 	with recursive up(id) as (
 		select $1::uuid
 		union
-		select d.upstream_id from component_dependency d join up on d.component_id = up.id
+		select d.upstream_id from ` + dependencyEdgesSQL + ` d join up on d.component_id = up.id
 	)
 	select d.component_id::text, d.upstream_id::text, d.kind, coalesce(d.port, '')
-	from component_dependency d join up on d.component_id = up.id`
+	from ` + dependencyEdgesSQL + ` d join up on d.component_id = up.id`
 
 // correlationAlarmsSQL reads the open alarms of components $1 that may
 // explain others: each with its rule key when it is a port's link alarm (a
@@ -145,7 +156,7 @@ func adoptDependentsTx(ctx context.Context, tx pgx.Tx, componentID, port string)
 		with recursive down(id, depth) as (
 			select $1::uuid, 0
 			union
-			select d.component_id, down.depth + 1 from component_dependency d join down on d.upstream_id = down.id
+			select d.component_id, down.depth + 1 from `+dependencyEdgesSQL+` d join down on d.upstream_id = down.id
 			where down.depth < 64 and ($2 = '' or down.depth > 0 or d.port = $2)
 		), near as (select id, min(depth) as depth from down where id <> $1::uuid group by id)
 		select a.id::text, a.component_id::text, coalesce(a.root_alarm_id::text, '')

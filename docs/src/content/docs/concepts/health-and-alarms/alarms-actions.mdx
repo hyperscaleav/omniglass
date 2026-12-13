@@ -680,7 +680,7 @@ When a parent fails, Omniglass shows one outage, not a storm (#2895,
 [ADR-2895](/developer/architecture/decisions/adr-2895/)).
 The [dependency graph](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)
 is what makes it automatic: an alarm on a component whose upstream is in outage, along any kind of
-edge (`power`, `host`, `path` or `signal`) and transitively, is **consequential**, linked to its
+edge (`power`, `host`, `path`, `signal` or the derived `feed`) and transitively, is **consequential**, linked to its
 **root alarm**. A down network switch raises its own alarm, and the reachability alarms of the
 displays, decoders and codecs reached through it are its consequences; a down video server explains
 its decoders' "no signal", though their polls are not held (a `signal` edge holds nothing).
@@ -706,6 +706,17 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   a port already dark raises the alarm after the sustain, and removing the last one clears it. The
   match is exact: an edge's port must be spelled as the switch names it (`ge2`, its `ifName`), the
   spelling a discovery proposal carries.
+- **A cloud's outage explains the devices it feeds**
+  ([#3565](https://github.com/hyperscaleav/omniglass/issues/3565),
+  [ADR-3556](/developer/architecture/decisions/adr-3556/)). An
+  [identity binding](/concepts/collection/) whose owner is a component says a cloud component names
+  that device, so correlation reads it as a `feed` edge: the cloud is upstream of the device. When the
+  cloud's alarm is an outage, the alarms of every device it feeds are its consequences, the same as
+  for any edge, with nothing held (a `feed` edge holds nothing). The edge is read from the binding when
+  correlation runs and when a component's Upstream list is read. It is never stored, so it cannot
+  drift: remove the binding and the edge is gone at once. A `feed` edge is not created or removed
+  through the dependency routes; the binding is the only way. A room that owns a binding is not
+  explained this way, because correlation judges the alarms of components.
 - **It is judged when the alarm opens, and when an outage opens above it.** The rule is "an outage on
   the parent when the child's alarm opens, or opened while it is open", with no time window: when an
   alarm that can explain others opens, every open alarm downstream of its component is judged again.

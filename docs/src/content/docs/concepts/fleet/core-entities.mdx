@@ -335,6 +335,8 @@ component whose upstream is in outage, along any edge and transitively, is a con
 outage ([ADR-2895](/developer/architecture/decisions/adr-2895/)).
 A `signal` edge exists for that alone: the role words the explanation, and every role behaves the same.
 
+A fifth kind, `feed`, is never stored. An [identity binding](/concepts/collection/#identity-binding-a-conduits-identity-tied-to-its-owner) owned by a component reads as a `feed` edge when the lists and correlation run: the cloud component that names the device is its upstream. It holds nothing, cannot be added or removed here, and goes when the binding does ([ADR-3556](/developer/architecture/decisions/adr-3556/)).
+
 <SchemaTable table="component_dependency" notes={{ component_id: 'The dependent', upstream_id: 'What it depends on', outlet: 'The upstream outlet that feeds it; power edges only', port: "The upstream's port it is plugged into; path edges only, optional", signal: 'What flows from the upstream, the edge\'s role (media, audio or control); signal edges only, required there' }} />
 
 ### Proposed dependencies: discovery proposes, an operator decides

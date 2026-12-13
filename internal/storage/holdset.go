@@ -29,6 +29,12 @@ const (
 	DependencySignal = "signal"
 )
 
+// DependencyFeed (#3565, ADR-3556) is never stored. An identity binding whose
+// owner is a component reads as this edge when it is asked for: the cloud
+// component that names the device is upstream of it. It holds nothing; it
+// exists so the cloud's outage explains the device's alarms.
+const DependencyFeed = "feed"
+
 // The roles a signal edge carries (#3099): what flows from the upstream, for
 // the explanation's wording only; every role behaves the same.
 const (

@@ -259,6 +259,14 @@ describe("DependenciesPanel", () => {
     expect(within(q.getByTestId("dep-upstream")).getByText(/Signal · media/)).toBeTruthy();
   });
 
+  it("shows a feed edge from a cloud and offers no remove: the binding is the link (#3565)", async () => {
+    const feed = edge("bar-a", "switch-1", "feed");
+    const q = await mount({ deps: { ...trio, upstreams: [feed] } });
+    const up = within(q.getByTestId("dep-upstream"));
+    expect(up.getByText("Feed")).toBeTruthy();
+    expect(up.queryByRole("button", { name: /Remove/ })).toBeNull();
+  });
+
   it("adds a signal edge naming its role, and offers neither outlet nor port", async () => {
     const q = await mount({
       routes: () => ({ "POST /components/{name}/dependencies": reply({ ...edge("bar-a", "switch-1", "signal"), role: "audio" }, 201) }),

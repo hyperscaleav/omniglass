@@ -33,7 +33,7 @@ type NonReadonly<T> = [T] extends [UnionToIntersection<T>] ? {
 } : DistributeReadOnlyOverUnions<T>;
 
 /**
- * How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing)
+ * How it depends: feed (read from an identity binding, never stored: the cloud component that names the device is upstream of it, and its outage explains the device's alarms; it cannot be created or deleted here, remove the binding instead), power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing)
  */
 export type ComponentDependencyBodyKind = typeof ComponentDependencyBodyKind[keyof typeof ComponentDependencyBodyKind];
 
@@ -43,6 +43,7 @@ export const ComponentDependencyBodyKind = {
   host: 'host',
   path: 'path',
   signal: 'signal',
+  feed: 'feed',
 } as const;
 
 /**
@@ -78,7 +79,7 @@ export type ComponentDependencyBody = {
   component_id: string;
   /** When the edge was recorded */
   created_at: string;
-  /** How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing) */
+  /** How it depends: feed (read from an identity binding, never stored: the cloud component that names the device is upstream of it, and its outage explains the device's alarms; it cannot be created or deleted here, remove the binding instead), power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing) */
   kind: ComponentDependencyBodyKind;
   /** The upstream's outlet that feeds the component; set on a power edge only */
   outlet?: string;
@@ -17216,7 +17217,7 @@ export const getListComponentDependenciesUrl = (name: string,) => {
 }
 
 /**
- * This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it), path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it) or signal (its function depends on it, with the role of what flows: media, audio or control). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed; a signal edge holds nothing. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
+ * This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind feed (a cloud component upstream of a device that an identity binding names, derived from the binding and never stored; its outage explains the device's alarms, it holds nothing), power (fed from an outlet of the upstream), host (hosted by it), path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it) or signal (its function depends on it, with the role of what flows: media, audio or control). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed; a signal edge holds nothing. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
  * @summary List what a component depends on and what depends on it
  */
 export const listComponentDependencies = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentDependenciesResponse> => {

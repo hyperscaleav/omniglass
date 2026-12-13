@@ -380,3 +380,73 @@ func TestADeliveryThatRootsARaiseRecordsTheComponentImpacted(t *testing.T) {
 		t.Errorf("display-1's recorded health = %q root %q, want impacted by %s", cause, rootRec, root)
 	}
 }
+
+// A cloud outage explains the alarms of the devices it feeds (#3565,
+// ADR-3556): an identity binding whose owner is a component reads as a feed
+// edge, the cloud upstream of the device. Nothing is stored, so removing the
+// binding removes the edge at once.
+func TestACloudOutageExplainsTheAlarmsOfTheDevicesItFeeds(t *testing.T) {
+	t.Parallel()
+	f := newCorrFixture(t)
+	sc := storage.IdentityBindingScopes{ComponentRead: f.all, ComponentUpdate: f.all, SystemRead: f.all, SystemUpdate: f.all}
+	bind := func() {
+		t.Helper()
+		if _, err := f.gw.PutIdentityBinding(f.ctx, "", "server-1", "ucc-device-id", "R-1", storage.IdentityBindingOwner{Kind: "component", Name: "display-1"}, sc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bind()
+	// Opened before the outage: adoption roots it. Opened after: judged at raise.
+	early := f.raise(t, "display-1", "high", "no-data")
+	cloud := f.raise(t, "server-1", "disaster", "down")
+	if a := f.alarm(t, "display-1", early.ID); a.RootAlarmID != cloud.ID {
+		t.Fatalf("an alarm open before the cloud's outage = root %q, want the cloud's %s", a.RootAlarmID, cloud.ID)
+	}
+	late := f.raise(t, "display-1", "high", "other")
+	if a := f.alarm(t, "display-1", late.ID); a.RootAlarmID != cloud.ID {
+		t.Errorf("an alarm opened during the cloud's outage = root %q, want the cloud's %s", a.RootAlarmID, cloud.ID)
+	}
+	// The Upstream list shows the cloud as a feed; the cloud lists the device.
+	l, err := f.gw.ListComponentDependencies(f.ctx, "display-1", f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feeds := 0
+	for _, d := range l.Upstreams {
+		if d.Kind == storage.DependencyFeed && d.UpstreamName == "server-1" {
+			feeds++
+		}
+	}
+	if feeds != 1 {
+		t.Errorf("display-1's upstreams = %+v, want one feed edge from server-1", l.Upstreams)
+	}
+	cl, err := f.gw.ListComponentDependencies(f.ctx, "server-1", f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, d := range cl.Dependents {
+		found = found || (d.Kind == storage.DependencyFeed && d.ComponentName == "display-1")
+	}
+	if !found {
+		t.Errorf("server-1's dependents = %+v, want display-1 as a feed", cl.Dependents)
+	}
+	// Removing the binding removes the edge at once: a new alarm is its own root.
+	if err := f.gw.DeleteIdentityBinding(f.ctx, "", "server-1", "ucc-device-id", "R-1", sc); err != nil {
+		t.Fatal(err)
+	}
+	if l, err = f.gw.ListComponentDependencies(f.ctx, "display-1", f.all); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range l.Upstreams {
+		if d.Kind == storage.DependencyFeed {
+			t.Errorf("after the binding was removed, upstreams still list %+v", d)
+		}
+	}
+	if a := f.alarm(t, "display-2", f.raise(t, "display-2", "high", "x").ID); a.Consequential() {
+		t.Errorf("an unfed device's alarm = root %q, want a root", a.RootAlarmID)
+	}
+	if a := f.alarm(t, "display-1", f.raise(t, "display-1", "high", "after").ID); a.RootAlarmID == cloud.ID {
+		t.Errorf("an alarm after the binding was removed is still rooted in the cloud")
+	}
+}

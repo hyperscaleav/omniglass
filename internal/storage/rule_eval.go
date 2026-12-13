@@ -1223,7 +1223,7 @@ func (p *PG) dependencyComponents(ctx context.Context, dues []dueStreak) (map[st
 		comps = append(comps, d.component)
 	}
 	rows, err := p.pool.Query(ctx, `select distinct c::text from unnest($1::uuid[]) as t(c)
-		where exists (select 1 from component_dependency d where d.component_id = t.c or d.upstream_id = t.c)`, distinctIDs(comps))
+		where exists (select 1 from `+dependencyEdgesSQL+` d where d.component_id = t.c or d.upstream_id = t.c)`, distinctIDs(comps))
 	if err != nil {
 		return nil, fmt.Errorf("storage: dependency edges of %d components: %w", len(comps), err)
 	}

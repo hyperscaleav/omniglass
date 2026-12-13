@@ -16,6 +16,7 @@ import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import {
   DEPENDENCY_KINDS,
+  FEED_KIND,
   SIGNAL_ROLES,
   acceptProposal,
   addDependency,
@@ -36,6 +37,7 @@ import {
   type Dependency,
   type Dependent,
   type DependencyKind,
+  type StoredDependencyKind,
   type Proposal,
   type SignalRole,
 } from "../lib/dependencies";
@@ -92,7 +94,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   const [adding, setAdding] = createSignal(false);
   const [query, setQuery] = createSignal("");
   const [picked, setPicked] = createSignal("");
-  const [kind, setKind] = createSignal<DependencyKind>("power");
+  const [kind, setKind] = createSignal<StoredDependencyKind>("power");
   const [outlet, setOutlet] = createSignal("");
   const [port, setPort] = createSignal("");
   const [role, setRole] = createSignal<SignalRole>("media");
@@ -142,6 +144,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
     setBusy(true);
     setRemoveRefusal(null);
     try {
+      if (d.kind === "feed") return;
       await removeDependency(props.component, d.kind, d.upstream_id);
       setRemoving(null);
       await refresh();
@@ -179,7 +182,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   const shown = () => !!failure() || props.canUpdate || upstreams().length + dependents().length + hidden() + proposals().length > 0;
 
   const KindBadge = (p: { kind: DependencyKind; outlet?: string; port?: string; role?: string }) => (
-    <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm font-data" content={DEPENDENCY_KINDS.find((k) => k.kind === p.kind)?.hint}>
+    <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm font-data" content={[...DEPENDENCY_KINDS, FEED_KIND].find((k) => k.kind === p.kind)?.hint}>
       {kindLabel(p.kind)}
       <Show when={p.outlet}> · outlet {p.outlet}</Show>
       <Show when={p.port}> · port {p.port}</Show>
@@ -227,7 +230,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
         <Tooltip as="span" tabIndex={0} data-testid="dep-holding" class="badge badge-error badge-sm badge-outline" content="This upstream's gate is closed on this component's endpoints, so they are held until it opens.">holding this</Tooltip>
       </Show>
       <HealthBadge health={healthOf(p.d.upstream_id)} size="sm" />
-      <Show when={props.canUpdate}>
+      <Show when={props.canUpdate && p.d.kind !== "feed"}>
         <Button square size="xs" icon={X} label={`Remove ${labelOf(p.d.upstream_id, p.d.upstream)} as ${p.d.kind} upstream`} title="Remove" disabled={busy()} onClick={() => { setRemoveRefusal(null); setRemoving(p.d); }} />
       </Show>
     </li>
@@ -289,7 +292,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
                 <option value="">{choices().length === 0 ? "No component matches" : `Pick a component (${choices().length})…`}</option>
                 <For each={choices()}>{(c) => <option value={c.id}>{entityLabel(c)}</option>}</For>
               </select>
-              <select class="select select-bordered select-sm" aria-label="Dependency kind" value={kind()} onChange={(e) => setKind(e.currentTarget.value as DependencyKind)}>
+              <select class="select select-bordered select-sm" aria-label="Dependency kind" value={kind()} onChange={(e) => setKind(e.currentTarget.value as StoredDependencyKind)}>
                 <For each={DEPENDENCY_KINDS}>{(k) => <option value={k.kind}>{k.label}</option>}</For>
               </select>
               <Show when={kind() === "power"}>

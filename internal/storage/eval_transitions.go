@@ -238,7 +238,7 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compEdg
 			comps = append(comps, e.compID)
 		}
 		var edge bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from component_dependency d where d.component_id = any($1::uuid[]) or d.upstream_id = any($1::uuid[]))`, comps).Scan(&edge); err != nil {
+		if err := tx.QueryRow(ctx, `select exists (select 1 from `+dependencyEdgesSQL+` d where d.component_id = any($1::uuid[]) or d.upstream_id = any($1::uuid[]))`, comps).Scan(&edge); err != nil {
 			return fmt.Errorf("storage: dependency edges of the batch's components: %w", err)
 		}
 		if edge {
