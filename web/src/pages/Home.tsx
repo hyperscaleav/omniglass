@@ -5,6 +5,8 @@ import { useNavigate } from "../lib/base";
 import Page from "../components/Page";
 import { fleetViewQuery } from "../lib/fleet";
 import { locationsQuery } from "../lib/locations";
+import { systemsQuery } from "../lib/systems";
+import { withoutPlatform } from "../lib/outline";
 import { outpostsQuery } from "../lib/outposts";
 import { can, canFleet, useMe } from "../lib/auth";
 import { HEALTH_HUE, healthOf } from "../lib/health";
@@ -24,6 +26,9 @@ export default function Home() {
   // that reaches the whole fleet (#3449), so a read held at some locations
   // neither asks for it nor shows the tile.
   const readsOutposts = () => canFleet(me.data, "outpost", "read");
+  // The Systems tile counts what Explore counts: the platform system has its own tile.
+  const systemRows = useRead(systemsQuery, () => can(me.data, "system", "read") && ([] as const));
+  const systemCount = () => (fleet.data ? withoutPlatform(fleet.data.systems ?? [], systemRows.data ?? []).length : undefined);
   const readsPlatform = () => can(me.data, "platform", "read");
   // The Outposts tile counts the outposts list, which the outpost read opens.
   const outposts = useRead(outpostsQuery, () => readsOutposts() && ([] as const));
@@ -74,7 +79,7 @@ export default function Home() {
           <Stat
             label="Systems"
             testid="home-systems"
-            {...countOf(fleet.isError, fleet.data && (fleet.data.systems ?? []).length, "in your scope")}
+            {...countOf(fleet.isError, systemCount(), "in your scope")}
             onClick={() => navigate("/systems")}
           />
         </Loading>
