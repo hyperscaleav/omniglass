@@ -196,7 +196,7 @@ func TestIntegrationLabOnARealDaemon(t *testing.T) {
 	}
 
 	lab, _ := up(cfg(os.Getpid(), self))
-	client, err := runner(eng, io.Discard, host).signIn(ctx, lab.BaseURL)
+	client, err := runner(eng, io.Discard, host).signIn(ctx, lab.BaseURL, false, LoginUser, LoginPassword)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +493,7 @@ func TestIntegrationLabOnARealDaemon(t *testing.T) {
 	if !strings.Contains(outText, "cleanup") {
 		t.Fatalf("the second run did not reap the killed one:\n%s", outText)
 	}
-	client, err = runner(eng, io.Discard, host).signIn(ctx, lab.BaseURL)
+	client, err = runner(eng, io.Discard, host).signIn(ctx, lab.BaseURL, false, LoginUser, LoginPassword)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -506,7 +506,7 @@ func TestIntegrationLabOnARealDaemon(t *testing.T) {
 	fresh := cfg(os.Getpid(), self)
 	fresh.Fresh = true
 	lab, _ = up(fresh)
-	client, err = runner(eng, io.Discard, host).signIn(ctx, lab.BaseURL)
+	client, err = runner(eng, io.Discard, host).signIn(ctx, lab.BaseURL, false, LoginUser, LoginPassword)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -281,7 +281,8 @@ command itself; here is when you would reach for each:
   your network. It exposes the well-known login with it, and the lab says so.
 - `--fresh` starts over from the seed, removing the lab's data first.
 - `--public` makes the lab a public demo: visitors sign in as the read-only guest and every other
-  login is disabled ([running the public demo](#running-the-public-demo)).
+  login is disabled ([running the public demo](#running-the-public-demo)). Add `--keep` to keep its
+  data across restarts and upgrades ([keeping a public demo's data](#keeping-a-public-demos-data)).
 - `--scenario` picks another world for the lab's first run: a scale lab scenario
   (`corporate`, the default, or [`university`](/developer/contributing/lab/scale/#the-university-scenario-and-the-campus-scene)) or `empty`, a fresh install with nothing beyond the boot seed (the
   [seed-dev reference](/reference/cli/seed-dev/#omniglass-seed-dev) lists them). **Breaking:** the names the
@@ -392,7 +393,8 @@ to name an image with `--image`, which runs it with the usual warning.
 
 `--public` turns a lab into one you can put in front of strangers: everyone signs in with one
 published login that reads everything and changes nothing. The world the demo runs is the
-university with its campus scene, one instance, reset every night by a fresh run:
+university with its campus scene, one instance. By default each run starts it over from the seed;
+`--keep` keeps its data instead ([below](#keeping-a-public-demos-data)):
 
 ```bash
 omniglass lab run --scenario university --public --listen 0.0.0.0
@@ -409,9 +411,10 @@ What `--public` changes:
 - **It renders as the showcase.** `--public` implies `--presentation showcase` (no lab banner, no
   simulator surfaces), so a visitor sees what a real install looks like; name `--presentation lab`
   to keep the lab's own surfaces.
-- **It starts over every run.** `--public` implies `--fresh`, and its seed refuses a database that
-  holds data, so no password, session or token an earlier run handed out survives into it. A
-  `--ready-file` carries a guest session started through guest sign-in as `LAB_TOKEN`, since a
+- **It starts over every run, unless kept.** `--public` implies `--fresh`, and its seed refuses a
+  database that holds data, naming `--keep` and `--fresh`, so no password, session or token an
+  earlier run handed out survives into it. `--public --keep` keeps the data instead
+  ([keeping a public demo's data](#keeping-a-public-demos-data)). A `--ready-file` carries a guest session started through guest sign-in as `LAB_TOKEN`, since a
   guest mints no token.
 - **Omnibot plays its recording.** A public lab refuses `--omnibot-key-env`, and its server does not
   take the shell's `OMNIGLASS_SETTING__ASSISTANT__` variables (the lab names the ones it dropped), so
@@ -419,8 +422,39 @@ What `--public` changes:
 - **No single sign-on.** `--sso` is refused: its demo person signs in with a password of its own.
 
 The lab says once it is ready that the console is published beyond loopback and that anyone who can
-reach it signs in as the guest. Where it is published, behind what, and how it is reset are the
-host's, kept outside this repository.
+reach it signs in as the guest. Where it is published, behind what, and how it is reset or upgraded
+are the host's, kept outside this repository; the next section is what the lab itself does on each
+start.
+
+### Keeping a public demo's data
+
+A public demo that starts over every run only shows history back to its last start. Add `--keep`
+and it runs on one database for as long as you like, so its timelines, alarm history and fleet
+build up over weeks:
+
+```bash
+omniglass lab run --scenario university --public --keep --listen 0.0.0.0
+```
+
+Every start of a kept public lab locks it down again, exactly as a fresh one is locked down:
+
+- guest sign-in is turned on, and every person, the owner `dev` and the scene's people included,
+  gets a new random password nobody is shown;
+- every session and token issued before this start is revoked, so a visitor's session from
+  yesterday, or a token minted while the lab was someone's own, no longer works;
+- omnibot goes back to its recording, even if a model was set up while the lab was not public.
+
+Its data lives in the lab's two Docker volumes, the database and the data directory, which a stop
+keeps. They survive a restart of the lab and of the host. When it stops, the lab prints the command
+that brings it back (`omniglass lab run --scenario university --public --keep`); run without
+`--public`, it would sign its owner in again.
+
+**Upgrading it.** Install the newer release's `omniglass` and run the same command. The lab's seed
+step runs `migrate` on the kept database before the server starts, keeps the plan the lab was
+seeded with (a different `--scenario`, `--systems` or `--scene` is refused, naming `--fresh`), and
+adds only what is missing instead of seeding again, so the fleet, telemetry and alarm history carry
+across. `--image` runs a particular image the same way. To go back to a fresh demo, stop it and run
+it once with `--fresh`.
 
 ## Why Docker is required
 

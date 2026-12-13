@@ -143,12 +143,23 @@ func (p *PG) memberValues(ctx context.Context, q txQuerier, componentIDs []strin
 // so a batch reads every rule's keys of every member in one statement each.
 func (p *PG) memberValuesOf(ctx context.Context, q txQuerier, componentIDs, props, metrics []string) (map[string]map[string]map[string]string, error) {
 	out, err := propertyMemberValues(ctx, q, componentIDs, props)
-	if err != nil || len(metrics) == 0 || len(componentIDs) == 0 {
+	if err != nil {
 		return out, err
+	}
+	return out, p.addMetricMemberValues(ctx, q, out, componentIDs, metrics)
+}
+
+// addMetricMemberValues adds to out (component, key, instance, value) the
+// newest value of each live metric series of the keys given, for the components
+// given: the read the rules' evaluation and the skip's fingerprint share, so
+// what the skip sees is what a rule reads (#3608).
+func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[string]map[string]map[string]string, componentIDs, metrics []string) error {
+	if len(metrics) == 0 || len(componentIDs) == 0 {
+		return nil
 	}
 	days, err := p.metricLane(ctx, q)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rows, err := q.Query(ctx, `
 		select distinct on (s.owner_id, t.name, s.instance) s.owner_id::text, t.name, s.instance, n.value::text, n.ts
@@ -158,14 +169,14 @@ func (p *PG) memberValuesOf(ctx context.Context, q txQuerier, componentIDs, prop
 		  and `+liveInstanceSQL("s.instance", "s.source", "s.source_conduit_id", "'component'", "s.owner_id", "$3::text[]", "t.name", "$4::text[]")+`
 		order by s.owner_id, t.name, s.instance, n.ts desc`, componentIDs, metrics, transportNames(), nativeKeys())
 	if err != nil {
-		return nil, fmt.Errorf("storage: member metric values: %w", err)
+		return fmt.Errorf("storage: member metric values: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var comp, key, inst, v string
 		var at time.Time
 		if err := rows.Scan(&comp, &key, &inst, &v, &at); err != nil {
-			return nil, fmt.Errorf("storage: scan member metric value: %w", err)
+			return fmt.Errorf("storage: scan member metric value: %w", err)
 		}
 		streakWritesFrom(ctx).noteMember(comp, at)
 		if out[comp] == nil {
@@ -176,7 +187,7 @@ func (p *PG) memberValuesOf(ctx context.Context, q txQuerier, componentIDs, prop
 		}
 		out[comp][key][inst] = v
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
 func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys []string) (map[string]map[string]map[string]string, error) {
