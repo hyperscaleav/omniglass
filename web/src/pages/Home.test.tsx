@@ -43,11 +43,18 @@ const outpostRows: Outpost[] = ["edge-a", "edge-b"].map((name) => ({ name, enrol
 
 // A refused platform view (null) mounts on the production retry default, so
 // only the tile's own retry policy can surface the refusal promptly.
+let extraSystems: { id: string; name: string; system_type: string }[] = [];
+// A held /systems answer: while set, mount does not wait for the page to settle.
+let systemsGate: Promise<void> | null = null;
 async function mount(me: Me, platform: PlatformView | null = view, fleetData: FleetView | null = fleet(4)) {
   const server = serve({
     "/auth/me": me,
     "/locations": { locations: [] },
     "/outposts": { outposts: outpostRows },
+    "/systems": async () => {
+      if (systemsGate) await systemsGate;
+      return { systems: extraSystems, total: extraSystems.length };
+    },
     "/views/fleet": fleetData ?? reply({ title: "Boom", status: 500 }, 500),
     "/views/platform": platform ?? reply({ title: "Forbidden", status: 403, detail: "forbidden" }, 403),
   });
@@ -60,7 +67,7 @@ async function mount(me: Me, platform: PlatformView | null = view, fleetData: Fl
     return <Home />;
   };
   render(() => <Probe />);
-  await server.settle();
+  if (!systemsGate) await server.settle();
   return { server, path: () => path(), search: () => search() };
 }
 
@@ -116,10 +123,48 @@ describe("Home count tiles", () => {
     expect(server.calls.filter((c) => c.path.includes("/outposts"))).toEqual([]);
   });
 
+  // The platform system has its own tile and Explore leaves it out, so the
+  // two pages must count the same set (#3575).
+  it("leaves the platform system out of the Systems count, as Explore does", async () => {
+    const f = fleet(0);
+    f.systems = [...(f.systems ?? []), { id: uuidFor("platform"), name: "platform", label: "", health: "healthy", dots: [] }];
+    extraSystems = [{ id: uuidFor("platform"), name: "platform", system_type: "platform" }];
+    try {
+      await mount(meWith(["location:read", "system:read"]), view, f);
+      await waitFor(() => expect(screen.getByTestId("home-systems")).toHaveTextContent("3"));
+      expect(screen.getByTestId("home-systems")).not.toHaveTextContent("4");
+    } finally {
+      extraSystems = [];
+    }
+  });
+
+  // The count must not read 4 and then fall to 3: until the systems list
+  // answers, the tile shows no number.
+  it("shows no Systems count until the systems list has answered", async () => {
+    const f = fleet(0);
+    f.systems = [...(f.systems ?? []), { id: uuidFor("platform"), name: "platform", label: "", health: "healthy", dots: [] }];
+    extraSystems = [{ id: uuidFor("platform"), name: "platform", system_type: "platform" }];
+    let release!: () => void;
+    systemsGate = new Promise<void>((r) => (release = r));
+    try {
+      const { server } = await mount(meWith(["location:read", "system:read"]), view, f);
+      await waitFor(() => expect(server.calls.some((c) => c.path.includes("/views/fleet"))).toBe(true));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.getByTestId("home-systems")).not.toHaveTextContent(/[34]/);
+      release();
+      await waitFor(() => expect(screen.getByTestId("home-systems")).toHaveTextContent("3"));
+    } finally {
+      release();
+      systemsGate = null;
+      extraSystems = [];
+    }
+  });
+
+  // Explore leaves the platform system out, so the tile's link matches its count.
   it("opens the Systems and Outposts lists on click", async () => {
     const { path } = await mount(meWith(["location:read", "outpost:read"]));
     fireEvent.click(await screen.findByRole("button", { name: /Systems/ }));
-    await waitFor(() => expect(path()).toBe("/systems"));
+    await waitFor(() => expect(path()).toBe("/explore"));
     fireEvent.click(await screen.findByRole("button", { name: /Outposts/ }));
     await waitFor(() => expect(path()).toBe("/outposts"));
   });

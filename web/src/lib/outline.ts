@@ -113,10 +113,16 @@ export const NO_COMPONENTS = "no components yet";
 // for Explore to ask an operator to fill (#2989); its own page is Platform.
 const PLATFORM_SYSTEM_TYPE = "platform";
 
+// withoutPlatform drops the platform system from the fleet view's systems, so
+// every count of "systems" (Explore's header, Home's tile) is the same set.
+export function withoutPlatform<T extends { id: string }>(fleetSystems: T[], systems: { id: string; system_type?: string }[]): T[] {
+  const platformIds = new Set(systems.filter((s) => s.system_type === PLATFORM_SYSTEM_TYPE).map((s) => s.id));
+  return fleetSystems.filter((s) => !platformIds.has(s.id));
+}
+
 export function buildOutline(input: OutlineInput): Outline {
   const locations = input.view.locations ?? [];
-  const platformIds = new Set(input.systems.filter((s) => s.system_type === PLATFORM_SYSTEM_TYPE).map((s) => s.id));
-  const fleetSystems = (input.view.systems ?? []).filter((s) => !platformIds.has(s.id));
+  const fleetSystems = withoutPlatform(input.view.systems ?? [], input.systems);
   const typeOf = new Map(input.types.map((t) => [t.name, t] as const));
   const standardOf = new Map(input.systems.map((s) => [s.id, s.standard ?? ""] as const));
   const componentOf = new Map(input.components.map((c) => [c.id, c] as const));
