@@ -20,6 +20,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
+	"github.com/hyperscaleav/omniglass/internal/timingbench"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 	"github.com/jackc/pgx/v5"
 	"github.com/nats-io/nats.go"
@@ -382,6 +383,8 @@ func TestIngestFootprint(t *testing.T) {
 // The run in #3382 did, and its window put rows in two day partitions. The
 // window must still sit in one.
 func TestIngestFootprintJustBeforeMidnight(t *testing.T) {
+	// Nightly (#3493): what it does depends on the time of day it runs.
+	timingbench.Require(t)
 	midnight := time.Now().UTC().Truncate(24 * time.Hour)
 	// The window starts at that midnight (footprintStart), and a sample more
 	// than 23 hours old makes the landing check it against its series' window,

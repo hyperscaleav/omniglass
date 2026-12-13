@@ -1,0 +1,72 @@
+name: timing-bench
+
+# The timing benches (#3493): capacity runs on the wall clock, a fleet pulling
+# its worklists all at once, the footprint check that depends on the time of
+# day. Their results say as much about the host as about the code, so they run
+# nightly (make test-timing) and block no merge. The PR gate (test.yml) skips
+# them and keeps the checks that do not depend on speed.
+#
+# The runner is the repo variable TIMING_BENCH_RUNNER (a runner label), for
+# pointing the run at a dedicated or self-hosted machine; unset, it runs on a
+# shared GitHub runner. Only the clock and a maintainer start this workflow, so
+# no pull request's code reaches that machine.
+
+on:
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: timing-bench
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    runs-on: ${{ vars.TIMING_BENCH_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # shell: bash turns pipefail on, so tee does not hide a failed bench.
+      - name: Run the timing benches (make test-timing)
+        shell: bash
+        run: make test-timing 2>&1 | tee "${RUNNER_TEMP}/timing-bench.log"
+
+      - name: Post the results to the job summary
+        if: always()
+        run: bash scripts/timing-bench-report.sh summary "${RUNNER_TEMP}/timing-bench.log" >> "$GITHUB_STEP_SUMMARY"
+
+  # A failed night opens an issue, or comments on the open one. A job of its
+  # own, so the token that can write issues never reaches the bench's runner.
+  # always() and a result check, not failure(): a job stopped by its time limit
+  # reports cancelled.
+  report:
+    needs: bench
+    if: always() && needs.bench.result != 'success' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open or update the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.bench.result }}
+        run: bash scripts/timing-bench-report.sh issue "$URL" "$GITHUB_SHA" "$RESULT"
