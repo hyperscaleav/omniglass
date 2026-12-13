@@ -55,6 +55,15 @@ describe("foldTrends", () => {
     expect(propertyTrend(t, "video-input", "")).toHaveLength(2);
     expect(metricTrend(undefined, "cpu", "")).toBeUndefined();
   });
+  it("prefers the series that holds samples over an empty owner-level one (#3574)", () => {
+    const empty = [b(0, null), b(1, null)];
+    const held = [b(0, 4), b(1, 5)];
+    const m = { from: T0, to: T0 + 3600_000, stepMs: 60_000, metrics: { [seriesId("audio-level", "")]: empty, [seriesId("audio-level", "snmp")]: held }, properties: { [seriesId("mute", "")]: [], [seriesId("mute", "tcp")]: [{ from: T0, to: T0 + 60_000, value: "false" }] } } as never;
+    expect(metricTrend(m, "audio-level", "")).toBe(held);
+    expect(propertyTrend(m, "mute", "")).toHaveLength(1);
+    const item = { key: "audio-level", lane: "metric", instance: "", unit: "dBFS" } as never;
+    expect(itemTrend(m, item)?.kind).toBe("spark");
+  });
 });
 
 describe("row trends", () => {
