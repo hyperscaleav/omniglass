@@ -6,7 +6,7 @@ description: "The CI gates on every PR and the release cut from main by merging 
 `make test` is the local gate (the [test-driven](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/test-driven.md) doctrine says
 validate locally, do not lean on CI). CI is the backstop, and release-please cuts each
 release from `main`.
-Fourteen workflows carry it: `test`, `pr-title`, `image`, `docs-shots`, `gen-drift`,
+Fifteen workflows carry it: `test`, `timing-bench`, `pr-title`, `image`, `docs-shots`, `gen-drift`,
 `docs-build`, `migrations`, `preview-comment`, `pr-body`, `regression-test`, `demo-prune`, `release-please`, `release`, and `goreleaser`.
 The three agent workflows (`agent-build`, `agent-review`, `agent-fix`) run Claude Code agents
 on GitHub-hosted runners and have a page of their own, [Agents in CI](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/agents-in-ci.md).
@@ -69,6 +69,32 @@ demo or a story: a person records a story locally, an agent in its own run (#336
 issue (label or Bug type) without changing a test or carrying a reasoned `regression-test: none (<reason>)` line.
 **`demo-prune.yml`** deletes an evidence ref 30 days after its
 PR closes.
+
+## Nightly: the timing benches
+
+Some tests say as much about the host as about the code: the capacity runs on the wall clock, a
+1,000-system fleet pulling its worklists all at once, and the ingest footprint run just before
+midnight. A slow shared runner fails them whatever the change says, so they are not in the PR gate
+or in `make test` (#3493). Each calls `timingbench.Require`, which skips it unless
+`OMNIGLASS_TIMING_BENCH` is set, and is named in the Makefile's `TIMING_BENCHES`
+(`scripts/timing_bench_test.go` fails when the two differ).
+
+**`timing-bench.yml`** runs `make test-timing` once a night and on manual dispatch, and never on a
+change, so it blocks no merge. The results are in the job summary. A night that fails on `main`
+opens the issue "ci: nightly timing benches failed", or comments on it while it is open. It runs on
+the runner named by the repo variable `TIMING_BENCH_RUNNER`, and on a shared GitHub runner while
+that is unset. Run `make test-timing` by hand after a change to evaluation, ingest or the worklist,
+since nothing else will before the night does.
+
+What stays in the PR gate, and what only runs at night:
+
+- **Worklists:** every outpost of the 1,000-system fleet still pulls, one at a time, and the size
+  cap on the HQ worklist is held. Pulling all at once is nightly.
+- **Ingest footprint:** `TestIngestFootprint` and its counts still gate. The just-before-midnight
+  run is nightly.
+- **Capacity:** the pure rules (when a step holds, the bottleneck, fleet growth plans, a queue's
+  maximum) and the capacity forecast still gate. The end-to-end capacity and saturation runs,
+  including growing a fleet in a real database, are **nightly only**.
 
 ## Fast iteration on a PR
 

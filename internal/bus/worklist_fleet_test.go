@@ -10,6 +10,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/timingbench"
 	"github.com/nats-io/nats.go"
 )
 
@@ -25,11 +26,25 @@ const fleetWireCap = 512 * 1024
 // pulls queue past their budget (#1717).
 const fleetBudget = 30 * time.Second
 
-// Every outpost of the 1,000-system corporate lab pulls its worklist at once,
-// over the real bus and the bounded responder: each pull is answered, none
-// queues past its budget, and HQ's (over 800 components) is gzipped under half
-// of max payload (#1577).
+// Every outpost of the 1,000-system corporate lab pulls its worklist over the
+// real bus and the bounded responder, one after another: each pull is
+// answered, and HQ's (over 800 components) is gzipped under half of max
+// payload (#1577). Nothing here depends on how fast the host is, so it is the
+// PR gate's half of the fleet test (#3493).
+func TestEveryOutpostOfAThousandSystemFleetIsServedItsWorklist(t *testing.T) {
+	pullFleetWorklists(t, false)
+}
+
+// The same fleet pulls all at once: none queues past its budget behind the
+// bounded workers. How long the wave takes is the host's to say, so it runs
+// nightly (#3493).
 func TestAFleetOfOutpostsPullingAtOnceIsServedByTheBoundedResponder(t *testing.T) {
+	timingbench.Require(t)
+	pullFleetWorklists(t, true)
+}
+
+func pullFleetWorklists(t *testing.T, atOnce bool) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("seeds the 1,000-system corporate lab")
 	}
@@ -71,28 +86,36 @@ func TestAFleetOfOutpostsPullingAtOnceIsServedByTheBoundedResponder(t *testing.T
 		start = make(chan struct{})
 		wg    sync.WaitGroup
 	)
-	for name, nc := range conns {
-		wg.Go(func() {
-			req := nats.NewMsg(collection.WorklistSubject(name))
-			req.Header.Set(collection.WorklistTimeoutHeader, fleetBudget.String())
-			<-start
-			msg, err := nc.RequestMsg(req, fleetBudget)
-			p := pulled{err: err}
-			if err == nil {
-				p.wire = len(msg.Data)
-				var wl collection.WorklistReply
-				wl, p.err = collection.DecodeWorklistReply(msg.Header, msg.Data)
-				p.tasks = len(wl.Tasks)
-			}
-			mu.Lock()
-			got[name] = p
-			mu.Unlock()
-		})
+	pull := func(name string, nc *nats.Conn) {
+		req := nats.NewMsg(collection.WorklistSubject(name))
+		req.Header.Set(collection.WorklistTimeoutHeader, fleetBudget.String())
+		<-start
+		msg, err := nc.RequestMsg(req, fleetBudget)
+		p := pulled{err: err}
+		if err == nil {
+			p.wire = len(msg.Data)
+			var wl collection.WorklistReply
+			wl, p.err = collection.DecodeWorklistReply(msg.Header, msg.Data)
+			p.tasks = len(wl.Tasks)
+		}
+		mu.Lock()
+		got[name] = p
+		mu.Unlock()
 	}
 	began := time.Now()
-	close(start)
-	wg.Wait()
-	t.Logf("%d outposts pulled at once with %d workers in %s", len(conns), srv.worklistWorkers, time.Since(began))
+	if atOnce {
+		for name, nc := range conns {
+			wg.Go(func() { pull(name, nc) })
+		}
+		close(start)
+		wg.Wait()
+	} else {
+		close(start)
+		for name, nc := range conns {
+			pull(name, nc)
+		}
+	}
+	t.Logf("%d outposts pulled (at once: %v) with %d workers in %s", len(conns), atOnce, srv.worklistWorkers, time.Since(began))
 
 	for _, s := range plan.Sites {
 		name := outpostOf(s.Name)

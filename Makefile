@@ -3,7 +3,7 @@
 # #1193). Production deploy is BYO Postgres; tests use ephemeral testcontainer
 # Postgres.
 
-.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus
+.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus test-timing
 
 # The bare `make` (#1196) needs only Docker. From one Dockerfile and one tree
 # it builds the image and exports this machine's own binary to
@@ -405,6 +405,27 @@ test-go-shards-check:
 # noise everybody scrolled past (#252).
 test-web:
 	cd web && pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run test
+
+# The timing benches (#3493): tests whose result depends on how fast the host
+# is, so they stay out of the PR gate and of make test. Each calls
+# timingbench.Require, which skips it unless OMNIGLASS_TIMING_BENCH is set.
+# The nightly timing-bench workflow runs this target; run it by hand on a quiet
+# machine after a change to evaluation, ingest or the worklist. -p 1 keeps the
+# two packages from timing each other. scripts/timing_bench_test.go holds both
+# lists to the tests that call Require.
+TIMING_BENCHES = \
+	TestAFleetOfOutpostsPullingAtOnceIsServedByTheBoundedResponder \
+	TestIngestFootprintJustBeforeMidnight \
+	TestCapacityStepsGrowTheFleet \
+	TestCapacityStopsAtTheFirstStepThatLags \
+	TestCapacityStepThatFailsKeepsTheStepsBefore \
+	TestSaturationDrivesTheQueuesAndReadsTheirMaxima
+TIMING_PKGS = ./internal/bus/ ./internal/evalbench/
+TIMING_EMPTY :=
+TIMING_SPACE := $(TIMING_EMPTY) $(TIMING_EMPTY)
+test-timing:
+	OMNIGLASS_TIMING_BENCH=1 TESTCONTAINERS_RYUK_DISABLED=true go test -v -count=1 -p 1 -timeout $(GO_TEST_TIMEOUT) \
+		-run '^($(subst $(TIMING_SPACE),|,$(strip $(TIMING_BENCHES))))$$' $(TIMING_PKGS)
 
 # Fast iteration: unit/pure tests only. -short skips anything that needs a
 # Postgres container or builds the binary.

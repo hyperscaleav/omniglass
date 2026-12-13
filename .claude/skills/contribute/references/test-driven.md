@@ -274,6 +274,13 @@ Three rules, and an assertion that breaks one of them is worse than none:
    rather than a copy maintained beside it; a copy is exactly what stops failing when the
    original changes.
 
+### Timing benches run nightly
+
+A test whose pass depends on how fast the host is does not go in the gate. Make it deterministic;
+if timing is the point, call `timingbench.Require(t)`, add its name to the Makefile's
+`TIMING_BENCHES` (and its package to `TIMING_PKGS`), and leave a check that does not depend on
+speed in the gate where one exists ([release CI](release-ci.md#nightly-the-timing-benches)).
+
 ### Counting what ingest costs
 
 `TestIngestFootprint` (`internal/bus/footprint_test.go`) holds what one outpost batch costs the

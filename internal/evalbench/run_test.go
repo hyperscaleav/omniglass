@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/timingbench"
 )
 
 // TestRunIsDeterministicEndToEnd runs the reference over a tiny corporate fleet
@@ -609,6 +610,7 @@ func checkNewFigures(t *testing.T, rep Report, c Candidate) {
 // tick at 20 systems on every run, and a retry did not help (#3460). The stop
 // rule itself is TestCapacityStopsAtTheFirstStepThatLags.
 func TestCapacityStepsGrowTheFleet(t *testing.T) {
+	timingbench.Require(t)
 	// Serial: a container and two wall-clock runs.
 	if testing.Short() {
 		t.Skip("starts a Postgres container and runs on the wall clock")
@@ -683,6 +685,7 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 // first step does not hold, nothing held, the bottleneck is the sweep at that
 // size, and the run does not go on to the next size.
 func TestCapacityStopsAtTheFirstStepThatLags(t *testing.T) {
+	timingbench.Require(t)
 	// Serial: a container and a wall-clock run.
 	if testing.Short() {
 		t.Skip("starts a Postgres container and runs on the wall clock")
@@ -714,6 +717,7 @@ func TestCapacityStopsAtTheFirstStepThatLags(t *testing.T) {
 // second step fails, and the report still carries the first step, the failed
 // one with its error, and the omission, alongside the error.
 func TestCapacityStepThatFailsKeepsTheStepsBefore(t *testing.T) {
+	timingbench.Require(t)
 	// Serial: a container and a wall-clock run.
 	if testing.Short() {
 		t.Skip("starts a Postgres container and runs on the wall clock")
@@ -783,6 +787,7 @@ func checkFootprint(t *testing.T, c Candidate, systems int) {
 // reports each queue's maximum with its unit, and the run records its
 // host's timing loop for the model's per-core speed.
 func TestSaturationDrivesTheQueuesAndReadsTheirMaxima(t *testing.T) {
+	timingbench.Require(t)
 	// Serial: a container and wall-clock runs.
 	if testing.Short() {
 		t.Skip("starts a Postgres container and runs on the wall clock")
