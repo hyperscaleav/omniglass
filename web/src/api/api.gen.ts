@@ -6331,6 +6331,8 @@ export type IdentityBindingBody = {
   created_at: string;
   /** The match key: a registered property type naming what kind of identity the value is (e.g. ucc-room-id) */
   key: string;
+  /** When the conduit last named this identity in a batch it sent. Absent until it has. Recorded at most every few seconds, so it can lag a little */
+  last_named_at?: string;
   /** The owner's uuid, the address to navigate by */
   owner_id: string;
   /** What kind of owner the identity names: a component or a system */

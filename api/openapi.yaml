@@ -7900,6 +7900,10 @@ components:
         key:
           description: "The match key: a registered property type naming what kind of identity the value is (e.g. ucc-room-id)"
           type: string
+        last_named_at:
+          description: When the conduit last named this identity in a batch it sent. Absent until it has. Recorded at most every few seconds, so it can lag a little
+          format: date-time
+          type: string
         owner_id:
           description: The owner's uuid, the address to navigate by
           type: string

@@ -255,6 +255,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"notification":                      {Shape: ShapeIDOnly, Reason: "one message on its way, keyed by its uuid (the Idempotency-Key a receiver sees); nothing addresses it by name"},
 	"webhook_token":                     {Shape: ShapeIDOnly, Reason: "a webhook endpoint's token binding, keyed by the endpoint's uuid and found by the token's digest; nothing addresses it by name"},
 	"unclaimed_source":                  {Shape: ShapeIDOnly, Reason: "a sender no endpoint claims, one row per listener host, transport and source address; read as a list, never addressed by name"},
+	"identity_binding_live":             {Shape: ShapeIDOnly, Reason: "when a cloud last named a binding, keyed by the binding's uuid; nothing addresses it by name"},
 	"identity_binding":                  {Shape: ShapeIDOnly, Reason: "a conduit's identity tied to its owner, addressed by its conduit, match key and value; nothing names it"},
 	"property_observed":                 {Shape: ShapeIDOnly, Reason: "when a property series last observed its value (#3091), keyed by owner, type, instance, provenance and observer as the transition guard's series is; nothing addresses it by name"},
 	"table_read":                        {Shape: ShapeIDOnly, Reason: "when a table an endpoint's poll reads was last read whole (#2886), keyed by the endpoint's uuid and its poll's function; nothing addresses it by name"},

@@ -260,6 +260,12 @@
       "labelled": false
     },
     {
+      "table": "identity_binding_live",
+      "shape": "id only",
+      "reason": "when a cloud last named a binding, keyed by the binding's uuid; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "impersonation_session",
       "shape": "id only",
       "labelled": false

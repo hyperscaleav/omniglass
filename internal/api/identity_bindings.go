@@ -15,20 +15,21 @@ import (
 // component's reported value under a match key, tied to the one system or
 // component it names (#1385, ADR-1282).
 type identityBindingBody struct {
-	Conduit   string    `json:"conduit" doc:"Name of the conduit component: the component whose endpoint reports the identity, the path rather than the owner"`
-	ConduitID string    `json:"conduit_id" doc:"The conduit component's uuid"`
-	Key       string    `json:"key" doc:"The match key: a registered property type naming what kind of identity the value is (e.g. ucc-room-id)"`
-	Value     string    `json:"value" doc:"The identity value the conduit reports (e.g. the id a UCC service gives one of the rooms it reports on)"`
-	OwnerKind string    `json:"owner_kind" enum:"component,system" doc:"What kind of owner the identity names: a component or a system"`
-	OwnerName string    `json:"owner_name" doc:"Name of the owner the identity's values land on"`
-	OwnerID   string    `json:"owner_id" doc:"The owner's uuid, the address to navigate by"`
-	CreatedAt time.Time `json:"created_at" doc:"When the binding was made"`
+	Conduit     string     `json:"conduit" doc:"Name of the conduit component: the component whose endpoint reports the identity, the path rather than the owner"`
+	ConduitID   string     `json:"conduit_id" doc:"The conduit component's uuid"`
+	Key         string     `json:"key" doc:"The match key: a registered property type naming what kind of identity the value is (e.g. ucc-room-id)"`
+	Value       string     `json:"value" doc:"The identity value the conduit reports (e.g. the id a UCC service gives one of the rooms it reports on)"`
+	OwnerKind   string     `json:"owner_kind" enum:"component,system" doc:"What kind of owner the identity names: a component or a system"`
+	OwnerName   string     `json:"owner_name" doc:"Name of the owner the identity's values land on"`
+	OwnerID     string     `json:"owner_id" doc:"The owner's uuid, the address to navigate by"`
+	CreatedAt   time.Time  `json:"created_at" doc:"When the binding was made"`
+	LastNamedAt *time.Time `json:"last_named_at,omitempty" doc:"When the conduit last named this identity in a batch it sent. Absent until it has. Recorded at most every few seconds, so it can lag a little"`
 }
 
 func toIdentityBindingBody(b storage.IdentityBinding) identityBindingBody {
 	return identityBindingBody{
 		Conduit: b.ConduitName, ConduitID: b.ConduitID, Key: b.Key, Value: b.Value,
-		OwnerKind: b.OwnerKind, OwnerName: b.OwnerName, OwnerID: b.OwnerID, CreatedAt: b.CreatedAt,
+		OwnerKind: b.OwnerKind, OwnerName: b.OwnerName, OwnerID: b.OwnerID, CreatedAt: b.CreatedAt, LastNamedAt: b.LastNamedAt,
 	}
 }
 

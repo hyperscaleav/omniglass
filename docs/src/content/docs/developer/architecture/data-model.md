@@ -676,6 +676,10 @@ collection: {
     property_type_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  identity_binding_live: {
+    shape: sql_table
+    binding_id: uuid {constraint: primary_key}
+  }
   lease: {
     shape: sql_table
     name: text {constraint: primary_key}
@@ -884,6 +888,7 @@ collection.identity_binding.component_id -> fleet.component.id
 collection.identity_binding.conduit_id -> fleet.component.id
 collection.identity_binding.property_type_id -> telemetry.property_type.id
 collection.identity_binding.system_id -> fleet.system.id
+collection.identity_binding_live.binding_id -> collection.identity_binding.id
 collection.outpost.location_id -> fleet.location.id
 collection.outpost.platform_component_id -> fleet.component.id
 collection.outpost.user_id -> identity.users.id

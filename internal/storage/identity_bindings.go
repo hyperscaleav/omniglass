@@ -67,6 +67,9 @@ type IdentityBinding struct {
 	OwnerID   string
 	OwnerName string
 	CreatedAt time.Time
+	// LastNamedAt is when the conduit last named this identity in a batch,
+	// nil until it has (#3563). Coalesced, so it may lag by a few seconds.
+	LastNamedAt *time.Time
 }
 
 // IdentityBindingList is a conduit's bindings as the caller may see them:
@@ -115,17 +118,18 @@ func (b *IdentityBinding) audit() identityBindingAudit {
 }
 
 const identityBindingCols = `b.id, b.conduit_id, c.name, pt.name, b.value, b.owner_kind,
-	coalesce(b.component_id, b.system_id), coalesce(oc.name, os.name), b.created_at`
+	coalesce(b.component_id, b.system_id), coalesce(oc.name, os.name), b.created_at, bl.last_named_at`
 
 const identityBindingFrom = ` from identity_binding b
 	join component c on c.id = b.conduit_id
 	join property_type pt on pt.id = b.property_type_id
 	left join component oc on oc.id = b.component_id
-	left join system os on os.id = b.system_id`
+	left join system os on os.id = b.system_id
+	left join identity_binding_live bl on bl.binding_id = b.id`
 
 func scanIdentityBinding(row pgx.Row, extra ...any) (*IdentityBinding, error) {
 	var b IdentityBinding
-	dest := append([]any{&b.ID, &b.ConduitID, &b.ConduitName, &b.Key, &b.Value, &b.OwnerKind, &b.OwnerID, &b.OwnerName, &b.CreatedAt}, extra...)
+	dest := append([]any{&b.ID, &b.ConduitID, &b.ConduitName, &b.Key, &b.Value, &b.OwnerKind, &b.OwnerID, &b.OwnerName, &b.CreatedAt, &b.LastNamedAt}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err
 	}

@@ -252,3 +252,85 @@ func TestAStaleFlagOnAFannedRowIsHeldToTheCatalog(t *testing.T) {
 		t.Errorf("a fanned bare fan-in marked %d calc rules pending, want 1", n)
 	}
 }
+
+// TestAnIdentityNamedInABatchStampsItsBindingOncePerWindow (#3563): a batch
+// that names a bound identity records when, on the binding's read; a second
+// batch inside the stamp window writes nothing; an unbound identity stamps
+// nothing; and a device fed only through a binding reads observed.
+func TestAnIdentityNamedInABatchStampsItsBindingOncePerWindow(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanFixture(t)
+	all := scope.Set{All: true}
+	zrA, zrZ := storage.IdentityKey{Key: "ucc-room-id", Value: "zr-a"}, storage.IdentityKey{Key: "ucc-room-id", Value: "zr-z"}
+	read := func() *time.Time {
+		t.Helper()
+		l, err := f.gw.ListIdentityBindings(f.ctx, "disp-1", all, all)
+		if err != nil || len(l.Bindings) != 1 {
+			t.Fatalf("list: %v %+v", err, l)
+		}
+		return l.Bindings[0].LastNamedAt
+	}
+	if read() != nil {
+		t.Fatal("a binding never named reads a last-named time")
+	}
+	resolve := func(ids ...storage.IdentityKey) {
+		t.Helper()
+		if _, err := f.gw.ResolveIdentityBindings(f.ctx, map[string][]storage.IdentityKey{f.conduit: ids}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resolve(zrZ)
+	if read() != nil {
+		t.Fatal("naming an unbound identity stamped a binding")
+	}
+	resolve(zrA)
+	first := read()
+	if first == nil {
+		t.Fatal("a batch naming a bound identity left no last-named time")
+	}
+	resolve(zrA)
+	if second := read(); !second.Equal(*first) {
+		t.Fatalf("a second batch inside the window rewrote the stamp: %v then %v", first, second)
+	}
+	if _, err := f.conn.Exec(f.ctx, `update identity_binding_live set last_named_at = last_named_at - interval '1 minute'`); err != nil {
+		t.Fatal(err)
+	}
+	resolve(zrA)
+	if third := read(); !third.After(first.Add(-time.Minute)) || third.Equal(first.Add(-time.Minute)) {
+		t.Fatalf("a batch after the window did not restamp: %v", third)
+	}
+}
+
+// A device with no endpoints of its own, fed through a binding, reads observed
+// once its cloud names it, and unknown before (#3563).
+func TestADeviceFedOnlyByABindingReadsObserved(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanFixture(t)
+	all := scope.Set{All: true}
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "disp-1", "ucc-room-id", "dev-1", storage.IdentityBindingOwner{Kind: "component", Name: "codec-1"}, sc); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := f.conn.QueryRow(f.ctx, `select id::text from component where name = 'codec-1'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := f.gw.ComponentHealth(f.ctx, id); err != nil || h != "unknown" {
+		t.Fatalf("before it is named: %q, %v; want unknown", h, err)
+	}
+	if _, err := f.gw.ResolveIdentityBindings(f.ctx, map[string][]storage.IdentityKey{f.conduit: {{Key: "ucc-room-id", Value: "dev-1"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := f.gw.ComponentHealth(f.ctx, id); err != nil || h != "healthy" {
+		t.Fatalf("after it is named: %q, %v; want healthy (observed)", h, err)
+	}
+}

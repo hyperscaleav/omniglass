@@ -539,6 +539,16 @@ the bindings are read from the cloud's side: list the cloud component's identity
 device among the owners. A device's own page does not list the clouds that feed it yet
 ([#1396](https://github.com/hyperscaleav/omniglass/issues/1396)).
 
+Each binding records **when its cloud last named it** (`last_named_at` on the binding reads). Ingest
+stamps it with the server's clock as it resolves a batch, the same coalesced stamp an endpoint's last-seen
+time uses: a binding stamped in the last few seconds is left alone, so the stamp costs one statement per
+batch and never a write per sample. The stamp counts as the owner being observed, so a device fed only
+through a cloud reads healthy rather than unknown once its cloud has named it. On a 3,000-device bench
+(one cloud, one batch naming all of them) a batch inside the window pays nothing measurable for the
+stamp; the worst case, all 3,000 restamped at once, added about 350 ms to a batch that resolves in about
+800 ms (`BenchmarkResolveIdentityBindings`, a 4-core CI-class host). Nothing alarms when a feed goes
+quiet yet ([#3564](https://github.com/hyperscaleav/omniglass/issues/3564)).
+
 A binding has two ends, so it **costs a write on both**:
 `component:update` on the conduit and the owner's update (`component:update`, or `system:update`). One
 end alone would let a user scoped to a system pull a conduit it cannot read onto its system, or a user

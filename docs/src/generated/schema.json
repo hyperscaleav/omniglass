@@ -1042,6 +1042,23 @@
      }
     ]
    },
+   "identity_binding_live": {
+    "columns": [
+     {
+      "name": "binding_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "identity_binding.id"
+     },
+     {
+      "name": "last_named_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ]
+   },
    "lease": {
     "columns": [
      {
