@@ -3,6 +3,7 @@ package driver
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Star is one starred key resolved for a reader (#3069): the key, and the lane
@@ -89,6 +90,37 @@ func (s *Spec) ResolveStars(r KeyResolver) []Star {
 			continue
 		}
 		out = append(out, Star{Key: key, Lane: lane, Namespace: ns})
+	}
+	return out
+}
+
+// PolledStarIntervals is how often each starred key is due (#3564): the
+// shortest schedule of the polls that emit it. A key only a listener emits is
+// pushed to us, has no due time, and is left out, so it is never missing on
+// its own. Pure.
+func (s *Spec) PolledStarIntervals() map[string]time.Duration {
+	out := map[string]time.Duration{}
+	starred := map[string]bool{}
+	for _, k := range s.Stars {
+		starred[k] = true
+	}
+	for _, p := range s.Polls {
+		every := p.Schedule.Interval()
+		if every <= 0 {
+			continue
+		}
+		for _, em := range p.Emits {
+			if em.Log != nil || em.Name == "" {
+				continue
+			}
+			bare, _, err := SplitEmitName(em.Name)
+			if err != nil || !starred[bare] {
+				continue
+			}
+			if cur, ok := out[bare]; !ok || every < cur {
+				out[bare] = every
+			}
+		}
 	}
 	return out
 }

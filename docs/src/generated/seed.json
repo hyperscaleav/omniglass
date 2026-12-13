@@ -857,6 +857,12 @@
    "description": "Seconds since the outpost's last heartbeat reached the server (since its enrollment, before its first), written by the server every platform tick; keeps growing while the outpost is silent."
   },
   {
+   "name": "value-missing",
+   "data_type": "int",
+   "label": "Value Missing",
+   "description": "Whether a starred value is overdue, written by the server on the component that owns it, with the value's own key as the instance. 1 is missing, 0 is fresh. A value is missing once more than the missing-data intervals (three by default) of its driver's poll have passed with no sample. A value a device pushes has no due time and is never written."
+  },
+  {
    "name": "release-skew",
    "data_type": "int",
    "label": "Release Skew",
@@ -6208,6 +6214,17 @@
    "sample_key": "release-skew",
    "fire": "value == 1",
    "clear": "value != 1",
+   "severity": "warning",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "starred-value-missing",
+   "label": "Starred value missing",
+   "description": "A value the driver marks as worth seeing at a glance has not been read for several of its poll intervals, so what the console shows is out of date. Off until alarm-on-missing-value is set to 1 where it should alarm.",
+   "sample_key": "value-missing",
+   "fire": "value == 1 \u0026\u0026 var[\"alarm-on-missing-value\"] == 1",
+   "clear": "value == 0 || var[\"alarm-on-missing-value\"] != 1",
    "severity": "warning",
    "fire_event_type": "rule-fired",
    "clear_event_type": "rule-cleared"

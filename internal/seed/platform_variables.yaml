@@ -12,3 +12,16 @@ variables:
     label: Capacity saturation horizon (days)
     value_type: float
     value: 7
+  # Missing data (#3564, ADR-3556). A starred value its driver polls reads
+  # missing once more than this many poll intervals pass with no sample. The
+  # shipped starred-value-missing rule raises an alarm only where
+  # alarm-on-missing-value reads 1: 0 here, so a fresh install raises none.
+  # Write 1 at a location, a system or a component to turn it on under it.
+  - name: missing-value-intervals
+    label: Missing value intervals
+    value_type: float
+    value: 3
+  - name: alarm-on-missing-value
+    label: Alarm on missing value
+    value_type: float
+    value: 0

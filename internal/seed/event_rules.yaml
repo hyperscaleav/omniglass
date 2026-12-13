@@ -191,6 +191,25 @@ rules:
     severity: warning
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
+  # A starred value gone quiet (#3564, ADR-3556): the server writes
+  # value-missing as 1 for a starred value its driver polls once more than the
+  # missing-value-intervals (three) of that poll have passed with no sample,
+  # and as 0 when it reads again. One alarm per value (its key, and its
+  # instance when it has one). It alarms only where the alarm-on-missing-value
+  # variable reads 1, and that is 0 on a fresh install: whether a value should
+  # be arriving is a site's choice, and a device switched off on purpose would
+  # page. Set it to 1 at a location, a system or a component to turn it on
+  # under it. It clears when the value reads again, or the variable goes back
+  # to 0.
+  - name: starred-value-missing
+    label: Starred value missing
+    description: A value the driver marks as worth seeing at a glance has not been read for several of its poll intervals, so what the console shows is out of date. Off until alarm-on-missing-value is set to 1 where it should alarm.
+    sample_key: value-missing
+    fire_criteria: { expr: 'value == 1 && var["alarm-on-missing-value"] == 1' }
+    clear_criteria: { expr: 'value == 0 || var["alarm-on-missing-value"] != 1' }
+    severity: warning
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
   # A server whose event rule sweep has stopped (#1986): the sweep settles
   # sustained streaks and wakes silent ones, so a stalled one leaves rules
   # that need time unable to fire or clear. rule-sweep-age is the seconds since

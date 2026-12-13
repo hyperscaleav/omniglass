@@ -1161,6 +1161,9 @@ type Gateway interface {
 	// it last spoke, the check-in age's input (#1625).
 	OutpostCheckins(ctx context.Context) ([]OutpostCheckin, error)
 	PlatformMetricInstancesAt(ctx context.Context, componentID, key string, value float64) ([]string, error)
+	// RecordMissingValues writes each polled, starred value's value-missing
+	// reading at now (#3564).
+	RecordMissingValues(ctx context.Context, now time.Time) error
 	// QueueForecastInputs reads what the capacity forecast job needs from the
 	// platform metric history and the task table (#3281).
 	QueueForecastInputs(ctx context.Context, now time.Time) (QueueForecastInputs, error)

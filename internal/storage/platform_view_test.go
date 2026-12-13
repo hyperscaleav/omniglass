@@ -797,6 +797,8 @@ const (
 // each with its reason. A key leaves this list by joining a panel.
 var platformKeysOffPage = map[string]string{
 	writerclass.Health: offVerdict,
+	// A reading about a device's own value, not about the platform (#3564).
+	writerclass.ValueMissing: "a device value's freshness, shown on the device, not a platform gauge",
 	// The Outposts page already shows each outpost's release and its mark.
 	writerclass.ReleaseSkew: offOutpostDetail,
 

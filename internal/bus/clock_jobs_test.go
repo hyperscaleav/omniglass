@@ -265,3 +265,18 @@ func TestSwitchPortDiscoveryRunsOnTheClock(t *testing.T) {
 	st := &discoveryCountStore{}
 	runsOnTheClock(t, st, "switch-port-discovery", func() bool { return st.passes.Load() > 0 })
 }
+
+type missingValuesStore struct {
+	fakeStore
+	passes atomic.Int64
+}
+
+func (m *missingValuesStore) RecordMissingValues(context.Context, time.Time) error {
+	m.passes.Add(1)
+	return nil
+}
+
+func TestMissingValuesRunOnTheClock(t *testing.T) {
+	st := &missingValuesStore{}
+	runsOnTheClock(t, st, "missing-values", func() bool { return st.passes.Load() > 0 })
+}

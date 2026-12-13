@@ -145,6 +145,14 @@ func pointReports(ctx context.Context, q querier, pt resolvedPoint, key string) 
 		}
 		return ok, nil
 	}
+	// value-missing is the server's reading of a starred value its driver
+	// polls (#3564): a component reports it when a driver of its endpoints
+	// stars a key; a product does through productKeysSQL.
+	if key == writerclass.ValueMissing && pt.kind == bindComponent {
+		if ok, err := reportsValueMissing(ctx, q, pt); err != nil || ok {
+			return ok, err
+		}
+	}
 	ok, err := fitsProduct(ctx, q, pt.productID, key)
 	if err != nil || ok || pt.kind != bindComponent {
 		return ok, err
@@ -188,6 +196,8 @@ func productKeysSQL() string {
 	return `select pk.key, false from ` + platformReported() + ` where pk.namespace = p.namespace and pk.product = p.name
 		union all select t.name, false from product_property pp join property_type t on t.id = pp.property_type_id where pp.product_id = p.id
 		union all select t.name, false from product_metric pm join metric_type t on t.id = pm.metric_type_id where pm.product_id = p.id
+		union all select 'value-missing', false from driver d
+			where d.id = p.driver_id and jsonb_array_length(coalesce(d.spec->'stars', '[]'::jsonb)) > 0
 		union all select e->>'name', true from driver d
 			cross join lateral jsonb_array_elements(coalesce(d.spec->'polls', '[]'::jsonb) || coalesce(d.spec->'listeners', '[]'::jsonb)) f
 			cross join lateral jsonb_array_elements(coalesce(f->'emits', '[]'::jsonb)) e
@@ -320,4 +330,16 @@ func holdOverrideToMemberRead(ctx context.Context, q querier, standard bool, sys
 		return forbidden
 	}
 	return nil
+}
+
+// reportsValueMissing is whether a component has an endpoint whose driver
+// stars a value (#3564): the server writes value-missing for exactly those.
+func reportsValueMissing(ctx context.Context, q querier, pt resolvedPoint) (bool, error) {
+	var ok bool
+	if err := q.QueryRow(ctx, `select exists (select 1 from endpoint e join driver d on d.id = e.driver_id
+		where e.component = $1::uuid and jsonb_array_length(coalesce(d.spec->'stars', '[]'::jsonb)) > 0)`,
+		pt.componentID).Scan(&ok); err != nil {
+		return false, fmt.Errorf("storage: whether %s reports %q: %w", pt.display, writerclass.ValueMissing, err)
+	}
+	return ok, nil
 }

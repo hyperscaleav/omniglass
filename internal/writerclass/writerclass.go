@@ -110,7 +110,11 @@ const (
 // itself, on its own platform component. The process-* keys are generic: any
 // Omniglass process reports them of itself.
 const (
-	CheckinAge            = "checkin-age"
+	CheckinAge = "checkin-age"
+	// ValueMissing is written by the server on any component (#3564): 1 for
+	// a starred value that is overdue, 0 for one that is not, the value's
+	// own key as the instance.
+	ValueMissing          = "value-missing"
 	ReleaseSkew           = "release-skew"
 	RuleSweepAge          = "rule-sweep-age"
 	WorklistTaskCount     = "worklist-task-count"
@@ -375,6 +379,7 @@ var platform = map[string]string{
 	WebhookPostCount:      "the webhook receiver",
 	WebhookRefusalCount:   "the webhook receiver",
 	CheckinAge:            "the server's check-in timer",
+	ValueMissing:          "the server's missing-data timer",
 	ReleaseSkew:           "the server's check-in timer",
 	RuleSweepAge:          "the server's sweep age timer (a server's own, and each peer's)",
 	WorklistTaskCount:     outpostSelfWriter,
@@ -552,7 +557,7 @@ func ServerComponentKeys() []string {
 		switch by {
 		case processSelfWriter, deliveryWriter:
 			return true
-		case "the health rollup", "the webhook receiver":
+		case "the health rollup", "the webhook receiver", "the server's missing-data timer":
 			return false
 		}
 		return !onOutpost(by)

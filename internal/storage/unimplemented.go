@@ -948,6 +948,8 @@ func (UnimplementedGateway) QueueForecastInputs(context.Context, time.Time) (Que
 	return QueueForecastInputs{}, nil
 }
 
+func (UnimplementedGateway) RecordMissingValues(context.Context, time.Time) error { return nil }
+
 func (UnimplementedGateway) SeedPlatformVariable(context.Context, string, string, string, json.RawMessage) error {
 	return nil
 }
