@@ -9,7 +9,9 @@ name: timing-bench
 # The runner is the repo variable TIMING_BENCH_RUNNER (a runner label), for
 # pointing the run at a dedicated or self-hosted machine; unset, it runs on a
 # shared GitHub runner. Only the clock and a maintainer start this workflow, so
-# no pull request's code reaches that machine.
+# it never runs a pull request's code. That says nothing about other workflows:
+# this repo is public, so before registering a self-hosted runner, limit it to
+# this workflow (a runner group), or a fork's pull request could ask for it.
 
 on:
   schedule:
