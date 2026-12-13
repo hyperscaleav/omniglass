@@ -3,7 +3,7 @@
 # #1193). Production deploy is BYO Postgres; tests use ephemeral testcontainer
 # Postgres.
 
-.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus
+.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge perf-ab build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus
 
 # The bare `make` (#1196) needs only Docker. From one Dockerfile and one tree
 # it builds the image and exports this machine's own binary to
@@ -513,6 +513,17 @@ eval-bench:
 
 eval-bench-merge:
 	go run ./cmd/evalbench merge $(EVAL_BENCH_MERGE_ARGS)
+
+# The before-and-after of a performance change (#3589): builds the bench at two
+# refs and runs each at the fixed points (internal/perfab/points.go), three times
+# each by default, then writes bin/perf-ab/report.md (side by side, with the
+# smallest detectable change beside each difference) and the raw JSON. About 2 to
+# 3 hours.
+#   make perf-ab BASE=origin/main PERF_HEAD=HEAD
+# PERF_AB_ARGS shortens a smoke run: "-repeats 1 -warmup 20s -duration 40s -steps 100".
+PERF_HEAD ?= HEAD
+perf-ab:
+	go run ./cmd/perfab -base "$(BASE)" -head "$(PERF_HEAD)" $(PERF_AB_ARGS)
 
 # The tests that need NET_ADMIN (impairments rewrite the firewall and tc of the
 # network they run in) run in a container of their own, never on the host:

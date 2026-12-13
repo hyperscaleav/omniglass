@@ -57,6 +57,18 @@ func startContainer(ctx context.Context) (*database, error) {
 	return db, nil
 }
 
+// hostPID is the postmaster's pid as this host sees it, 0 when unknown.
+func (d *database) hostPID(ctx context.Context) int {
+	if d.container == nil {
+		return 0
+	}
+	in, err := d.container.Inspect(ctx)
+	if err != nil || in.State == nil {
+		return 0
+	}
+	return in.State.Pid
+}
+
 func (d *database) stop() {
 	if d.container != nil {
 		_ = testcontainers.TerminateContainer(d.container)

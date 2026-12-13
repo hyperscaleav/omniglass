@@ -118,7 +118,21 @@ type CapacityStep struct {
 	// are not visible to the bench.
 	EvaluatorMillicores float64  `json:"evaluator_millicores"`
 	PostgresMillicores  *float64 `json:"postgres_millicores,omitempty"`
-	Aborted             string   `json:"aborted,omitempty"`
+	// EvaluatorHeapPeakBytes and EvaluatorHeapMeanBytes are the evaluator's
+	// Go heap in use over the window; PostgresMem* the server container's
+	// anonymous plus shared memory; NetSent* and NetReceived* the bytes the
+	// evaluator's side sent to and received from the server, in all and a
+	// second. The server's and the network's are nil on a DSN run. See
+	// Resources.
+	EvaluatorHeapPeakBytes float64  `json:"evaluator_heap_peak_bytes,omitempty"`
+	EvaluatorHeapMeanBytes float64  `json:"evaluator_heap_mean_bytes,omitempty"`
+	PostgresMemPeakBytes   *float64 `json:"postgres_mem_peak_bytes,omitempty"`
+	PostgresMemMeanBytes   *float64 `json:"postgres_mem_mean_bytes,omitempty"`
+	NetSentBytes           *float64 `json:"net_sent_bytes,omitempty"`
+	NetReceivedBytes       *float64 `json:"net_received_bytes,omitempty"`
+	NetSentBytesPerS       *float64 `json:"net_sent_bytes_per_s,omitempty"`
+	NetReceivedBytesPerS   *float64 `json:"net_received_bytes_per_s,omitempty"`
+	Aborted                string   `json:"aborted,omitempty"`
 	// Queues are the step as each queue saw it: its arrival and its p99
 	// delay against its deadline (see StepQueue).
 	Queues []StepQueue `json:"queues,omitempty"`
@@ -285,6 +299,10 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config, heldBusy float64
 	}
 	if r := c.Resources; r != nil {
 		st.EvaluatorMillicores, st.PostgresMillicores = r.EvaluatorMillicores(), r.PostgresMillicores()
+		st.EvaluatorHeapPeakBytes, st.EvaluatorHeapMeanBytes = r.EvaluatorHeapPeakBytes, r.EvaluatorHeapMeanBytes
+		st.PostgresMemPeakBytes, st.PostgresMemMeanBytes = r.PostgresMemPeakBytes, r.PostgresMemMeanBytes
+		st.NetSentBytes, st.NetReceivedBytes = r.NetSentBytes, r.NetReceivedBytes
+		st.NetSentBytesPerS, st.NetReceivedBytesPerS = perSecond(r.NetSentBytes, r.Seconds), perSecond(r.NetReceivedBytes, r.Seconds)
 	}
 	if !held {
 		st.Verdict = why.reason
@@ -633,4 +651,13 @@ func growFleet(ctx context.Context, cfg Config, rep *Report, db *database, admin
 		return nil, "", err
 	}
 	return fleet, fleetDB, nil
+}
+
+// perSecond is v over seconds, nil when v was not read.
+func perSecond(v *float64, seconds float64) *float64 {
+	if v == nil || seconds <= 0 {
+		return nil
+	}
+	r := round2(*v / seconds)
+	return &r
 }
