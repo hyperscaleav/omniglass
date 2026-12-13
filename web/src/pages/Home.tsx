@@ -27,8 +27,14 @@ export default function Home() {
   // neither asks for it nor shows the tile.
   const readsOutposts = () => canFleet(me.data, "outpost", "read");
   // The Systems tile counts what Explore counts: the platform system has its own tile.
-  const systemRows = useRead(systemsQuery, () => can(me.data, "system", "read") && ([] as const));
-  const systemCount = () => (fleet.data ? withoutPlatform(fleet.data.systems ?? [], systemRows.data ?? []).length : undefined);
+  // Until the systems list answers, the count stays unknown: a number that
+  // later drops by one would be wrong at first paint.
+  const readsSystems = () => can(me.data, "system", "read");
+  const systemRows = useRead(systemsQuery, () => readsSystems() && ([] as const));
+  const systemCount = () => {
+    if (!fleet.data || (readsSystems() && !systemRows.data && !systemRows.error)) return undefined;
+    return withoutPlatform(fleet.data.systems ?? [], systemRows.data ?? []).length;
+  };
   const readsPlatform = () => can(me.data, "platform", "read");
   // The Outposts tile counts the outposts list, which the outpost read opens.
   const outposts = useRead(outpostsQuery, () => readsOutposts() && ([] as const));
@@ -80,7 +86,7 @@ export default function Home() {
             label="Systems"
             testid="home-systems"
             {...countOf(fleet.isError, systemCount(), "in your scope")}
-            onClick={() => navigate("/systems")}
+            onClick={() => navigate("/explore")}
           />
         </Loading>
         <Show when={readsOutposts()}>
