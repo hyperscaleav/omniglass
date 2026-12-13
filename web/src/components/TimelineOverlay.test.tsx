@@ -17,6 +17,7 @@ const starred = { properties: [] as string[], metrics: [] as string[] };
 // The owner's starred keys, as the page hands them to the overlay (#3161).
 const starredProp = () => [...starred.properties.map((key) => ({ key, lane: "property" as const })), ...starred.metrics.map((key) => ({ key, lane: "metric" as const }))];
 beforeEach(() => {
+  firstRecorded = undefined;
   starred.properties = ["endpoint-reachable", "power"];
   starred.metrics = [];
 });
@@ -33,6 +34,8 @@ const ago = (m: number) => agoMs(m * MIN);
 
 type Read = { path: string; search: URLSearchParams; body?: { bindings: { primitive: string; from?: string; to?: string; keys?: string[] }[] } };
 
+// When the stubbed component's health was first recorded; unset reads as long ago.
+let firstRecorded: string | undefined;
 function stub(reads: Read[], permissions: string[] = ["*:*"]) {
   const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
   vi.stubGlobal(
@@ -44,7 +47,7 @@ function stub(reads: Read[], permissions: string[] = ["*:*"]) {
       const body = req.method === "POST" ? await req.clone().json() : undefined;
       reads.push({ path, search: u.searchParams, body });
       if (path === "/components/disp/health")
-        return json({ owner: "disp", owner_kind: "component", health: "healthy", carried_in: "healthy", slots: [], systems: [], transitions: [{ ts: ago(40), health: "outage" }, { ts: ago(26), health: "healthy" }] });
+        return json({ owner: "disp", owner_kind: "component", health: "healthy", carried_in: "healthy", first_recorded_at: firstRecorded, slots: [], systems: [], transitions: [{ ts: ago(40), health: "outage" }, { ts: ago(26), health: "healthy" }] });
       if (path === "/components/disp/alarms")
         return json({
           component: "disp",
@@ -174,6 +177,32 @@ describe("TimelineOverlay", () => {
     expect(readout).toContain("health outage");
     expect(readout).toContain("reachability-lost raised for 14m");
     expect(readout).toContain("power off");
+  });
+
+  // #3573: the blank before an owner's first record is "before recording".
+  it("shades the time before the first record, marks it, and says so under the cursor", async () => {
+    firstRecorded = ago(30);
+    stub([]);
+    const cursor = mount(() => hour);
+    const bands = await screen.findAllByTestId("timeline-history-band");
+    // Every lane shows it, from the window's start to the first record (a third of the way in).
+    expect(bands.length).toBeGreaterThan(1);
+    expect(bands[0].getAttribute("width")).toBe(String(Math.round(640 / 2)));
+    expect(screen.getByTestId("timeline-history-begins").textContent).toMatch(/^History begins /);
+    cursor.set(now - 50 * MIN);
+    await waitFor(() => expect(screen.getByTestId("timeline-readout").textContent).toContain("before this component's history began"));
+    expect(screen.getByTestId("timeline-readout").textContent).not.toContain("no alarm raised");
+    cursor.set(now - 10 * MIN);
+    await waitFor(() => expect(screen.getByTestId("timeline-readout").textContent).not.toContain("history began"));
+  });
+
+  it("draws no band when the range starts after the first record", async () => {
+    firstRecorded = ago(90);
+    stub([]);
+    mount(() => hour);
+    await screen.findByTestId("timeline-alarm-span");
+    expect(screen.queryByTestId("timeline-history-band")).toBeNull();
+    expect(screen.queryByTestId("timeline-history-begins")).toBeNull();
   });
 
   it("reads a preset through now, so what happened seconds ago is on it", async () => {

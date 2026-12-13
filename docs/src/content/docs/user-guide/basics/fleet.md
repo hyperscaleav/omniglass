@@ -300,6 +300,13 @@ raised, each property's value and each metric's reading). The time range on the 
 changing it reads them all again. A read that stops at its cap says so on its lane rather than
 dropping rows silently.
 
+When the owner was first recorded after the range opens (a new lab on a 24-hour range), the time
+before that is shaded with stripes on every lane, with a line and "History begins ..." on the axis. The
+stripes mean nothing was recorded yet, not that data went missing. Point at them and the line on the
+Health header says "before this system's history began". A member lane marks its own first record, so
+a component added later shows its own start inside an older system. A range that opens after the first
+record draws no stripes.
+
 ## Configure
 
 Editing lives on the detail view (#800): the **Configure** tab carries its actions at the right end of the tab rail (**Edit** and a **⋯** menu holding **Delete**, or **Cancel** and **Save** while editing), so the action is reachable without scrolling past the sections. It renders for anyone holding an
@@ -582,5 +589,6 @@ An out-of-scope root is absent.
 
 ## Limits today
 
+- **Only the Timeline marks where history begins.** The Telemetry trend cells and the value drawer's plot do not draw the stripes yet, and the range picker gives no hint. Tracked in [#3596](https://github.com/hyperscaleav/omniglass/issues/3596).
 - **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **A system's At a glance can trail its values.** The system's cards re-read when the system's health is recomputed (as a member's health is), not when a value changes, so on a system page left open a value can lag its owner's own page and come to read as stale. Open the member for its current values. Tracked in [#2781](https://github.com/hyperscaleav/omniglass/issues/2781).
