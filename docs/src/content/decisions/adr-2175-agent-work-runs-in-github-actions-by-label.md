@@ -37,3 +37,5 @@ refs: [2175]
   hardware); triggering on board moves (Actions cannot listen for them, so it would mean polling,
   and it would not keep comments out of the model); the official Claude App as identity (it holds
   Workflows write).
+- **Amended (#2182):** both main rulesets now require the `agent-review` check, see
+  [ADR-2182](/architecture/decisions/adr-2182/).
