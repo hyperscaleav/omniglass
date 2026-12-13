@@ -20,6 +20,7 @@ func scaleServer(t *testing.T, sites map[string][]string, silent, down map[strin
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/healthz", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("POST /api/v1/auth/login", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("POST /api/v1/auth/guest", func(http.ResponseWriter, *http.Request) {}) // a public lab's sign-in
 	mux.HandleFunc("GET /api/v1/outposts/{name}/simulation", func(w http.ResponseWriter, r *http.Request) {
 		outpost := r.PathValue("name")
 		comps, ok := sites[outpost]
@@ -279,5 +280,33 @@ func TestScaleRunKeptStopsKeepingTheDataAndNamesItsRestart(t *testing.T) {
 		if !strings.Contains(out.String(), line) {
 			t.Errorf("output lacks %q:\n%s", line, out.String())
 		}
+	}
+}
+
+// A public lab run without --keep (#3577) still keeps its volumes when it
+// stops, so its stop line (printed after teardown, not the ready banner) names
+// the command that brings it back kept and locked down: --public --keep. The
+// upgrade test leans on this line from its first, non-kept run.
+func TestPublicRunNotKeptStopLineNamesThePublicKeepRestart(t *testing.T) {
+	srv := scaleServer(t, testSites, nil, nil)
+	eng := newFakeEngine(strings.TrimPrefix(srv.URL, "http://"))
+	var out syncBuffer
+	cfg := scaleConfig()
+	cfg.Ephemeral, cfg.Hold = false, true
+	cfg.Public, cfg.PublicKeep = true, false
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { _, err := testRunner(eng, &out).Run(ctx, cfg); done <- err }()
+	waitHolding(t, &out)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("a stopped public lab: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "unless --keep keeps it") {
+		t.Errorf("the banner of a public lab run without --keep does not say --keep keeps it:\n%s", out.String())
+	}
+	restart := "omniglass lab run --scenario corporate --systems 20 --public --keep"
+	if line := "so `" + restart + "` picks up where you left off"; !strings.Contains(out.String(), line) {
+		t.Errorf("output lacks %q:\n%s", line, out.String())
 	}
 }
