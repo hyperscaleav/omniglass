@@ -1,0 +1,18 @@
+title: The evaluation forecast is hidden until it is proven
+description: The Capacity page shows the evaluation queue's measured load and says why its forecast is left out, while another queue keeps its forecast.
+steps:
+  - goto: /platform/capacity
+    caption: Open Capacity.
+  - wait: { selector: '[data-testid=queue][data-queue=evaluation] [data-testid=forecast-withheld]', timeout: 30000 }
+    caption: The evaluation queue shows its measured load, and says why there is no forecast.
+  - click: { role: button, name: What if }
+    caption: Ask a what if.
+  - select: { target: 'select[aria-label="System type"]', value: meeting }
+    caption: Pick a system type.
+  - type: { target: 'input[aria-label="Count"]', text: '500' }
+    caption: Size 500 of them.
+  - click: { role: button, name: Size it }
+    caption: Size it.
+  - wait: { selector: '[data-testid=whatif-result] [data-testid=queue][data-queue=evaluation] [data-testid=forecast-withheld]', timeout: 30000 }
+    caption: The what if gives the same reason, and no systems-per-server guess. Other queues keep their forecast.
+    poster: true
