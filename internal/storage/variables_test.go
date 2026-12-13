@@ -274,5 +274,6 @@ func pickVarWinner(t *testing.T, resolved []storage.ResolvedVariable) *storage.R
 
 // seededVariables is the platform variables the boot seed ships for the
 // official rules to read (platform_variables.yaml, #3281): the capacity
-// forecast threshold and the saturation horizon.
-const seededVariables = 2
+// forecast threshold and the saturation horizon, and the two for missing
+// data (#3564).
+const seededVariables = 4

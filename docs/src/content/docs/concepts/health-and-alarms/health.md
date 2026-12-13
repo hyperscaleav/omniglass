@@ -323,8 +323,31 @@ system and location detail views. Healthy reads green, and a muted green in the 
 reads as the grey of an unknown health
 ([ADR-0154](/developer/architecture/decisions/adr-0154/)).
 
+## Missing data
+
+A value can go quiet without anything failing. A device stops answering, and its last reading stays on
+screen looking fine. Omniglass has one idea for this: a value that is **overdue reads missing**.
+
+- **Due.** A value is due as often as the driver polls it. A value that only arrives by push, a
+  listener's, has no due time and is never missing on its own.
+- **Overdue.** A value is missing once more than `missing-value-intervals` of its poll have passed with
+  no sample. The count is a platform variable, three by default.
+- **Written by the server.** Every 30 seconds the server writes a `value-missing` reading on the
+  component that owns each starred value a driver polls: 1 when it is missing, 0 when it is not, the
+  value's key (and its instance) as the instance. A rule tests it like any other reading, so missing
+  data is something a rule can act on, and it shows in the same history.
+- **No alarm by default.** The shipped rule `starred-value-missing` raises a warning for a missing
+  starred value, but only where the `alarm-on-missing-value` variable reads 1. It reads 0 on a fresh
+  install. Set it to 1 at a location, a system or a component to turn the alarm on under it; set it back
+  to 0 and the alarm clears. Whether a device should be arriving is a site's choice, so a quiet value
+  never alarms until a person says it should.
+
 ## Limits today
 
+- **Missing data covers polled, starred values only.** A value fed through a cloud does not read missing
+  when the cloud stops naming its device, since the binding does not yet record when it was last named
+  ([#3563](https://github.com/hyperscaleav/omniglass/issues/3563)). A value no driver stars is not
+  judged. The cost of the check on the evaluation bench is not yet measured.
 - **Stale and unmeasured members.** A stale or never-measured member does not show in its system's health: `unknown` is a reading on the component's own reads and never enters the rollup. Tracked in [#2608](https://github.com/hyperscaleav/omniglass/issues/2608).
 - **No event rules on a system's own samples.** A system event rule raises on a system from its members' readings; an event rule over a system-owned sample (a system calc output crossing a threshold) is not built, and no alarm is owned by a location. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **No fleet top, service levels or KPIs.** The rollup ends at a top location. There is no `global` owner, no service level target (SLO, SLA) and no KPI set; availability over a window is a system rule's fold of experienced availability, with no attributable availability or minutes lost by root. Tracked in [#2607](https://github.com/hyperscaleav/omniglass/issues/2607).

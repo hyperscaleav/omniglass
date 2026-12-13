@@ -52,6 +52,7 @@ server running it, so it runs on every server by design.
 | orphan flush | 1 min | per-server loop | writes the orphaned-batch counts this server saw on each outpost row |
 | rule reconcile | 1 min | clock | event rule state against the newest samples, healing a rare race, read from marks kept in Postgres so a survivor resumes where the holder stopped, reading at most a fixed span of ids a pass and catching up over several; it runs when due, not at every boot |
 | check-in age | 15 s | clock | every claimed outpost's `checkin-age` |
+| missing values | 30 s | clock | every polled, starred value's `value-missing` |
 | command queue health | 15 s | clock | the fleet's command queue health, on each outpost's platform component |
 | receipt prune | 1 h | clock | telemetry receipts older than a day |
 | sample retention | 1 h, or 1 min while a lane is behind | clock | samples past their retention window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |

@@ -85,6 +85,14 @@ and a room that runs warm sets `max-temperature` at its own location and changes
   the component or system for a binding to one. A preview of such criteria evaluates only what you may read
   the variables of.
 
+## Testing for missing data
+
+A criterion cannot see a sample that never arrived, so the server writes the absence as a reading:
+`value-missing`, 1 for a starred value that is overdue and 0 for one that is not
+([missing data](/concepts/health-and-alarms/health/#missing-data)). A rule reads it like any key, and
+the shipped `starred-value-missing` rule shows the shape: `value == 1 && var["alarm-on-missing-value"] == 1`
+to fire, so the alarm is off wherever the variable is not 1.
+
 ## Compiling once
 
 An expression compiles against its site's declaration. A name outside it, a result of the wrong type,
