@@ -84,9 +84,13 @@ func TestPacedStreamStepsThePaceASecond(t *testing.T) {
 	}
 }
 
+// A step's queues carry each one's delay against its deadline, reported,
+// and whether it kept up under the step's verdict.
 func TestStepQueuesReadEachQueuesDelayAgainstItsDeadline(t *testing.T) {
 	c := Candidate{EvalsPerS: 93, SamplesPerS: 2191, CalcTickLag: Latency{P99Ms: 820}, SweepLag: Latency{P99Ms: 5222}, IngestStartLag: Latency{P99Ms: 12}}
-	qs := stepQueues(c, Config{CalcEvery: 1, SweepEvery: 5})
+	// The pipeline's backlog grew: it did not keep up, whatever its delay.
+	f := stepFacts{backlogs: []StepBacklog{{Queue: QueueEvaluation, Grew: true}, {Queue: QueueIngest}}}
+	qs := stepQueues(c, Config{CalcEvery: 1, SweepEvery: 5}, f)
 	var pipe, ing StepQueue
 	for _, q := range qs {
 		switch q.Queue {

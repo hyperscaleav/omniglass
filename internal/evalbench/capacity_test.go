@@ -156,99 +156,88 @@ func TestWindowCostsSplitAKindByWallShare(t *testing.T) {
 	}
 }
 
-// The stop rule: a step holds when no phase's p99 lag passes its tick and it
-// was not cut short; the phase furthest past its tick is what lagged.
-func TestStepHeldRule(t *testing.T) {
-	t.Parallel()
-	calc := func(p99 float64) phaseLag { return phaseLag{"calc_tick", ms(p99), time.Second} }
-	sweep := func(p99 float64) phaseLag { return phaseLag{"sweep", ms(p99), 5 * time.Second} }
-	ingest := func(p99 float64) phaseLag { return phaseLag{"ingest", ms(p99), time.Second} }
-	for _, c := range []struct {
-		name    string
-		lags    []phaseLag
-		aborted string
-		held    bool
-		phase   string
-	}{
-		{"everything inside its tick", []phaseLag{calc(900), sweep(4900), ingest(20)}, "", true, ""},
-		{"exactly one tick holds", []phaseLag{calc(1000), sweep(5000), ingest(1000)}, "", true, ""},
-		{"the calc tick passes one tick", []phaseLag{calc(1200), sweep(100), ingest(0)}, "", false, "calc_tick"},
-		{"the sweep passes its own tick, not the calc's", []phaseLag{calc(100), sweep(5200), ingest(0)}, "", false, "sweep"},
-		{"ingest behind its schedule", []phaseLag{calc(100), sweep(100), ingest(1500)}, "", false, "ingest"},
-		{"the furthest past its tick lagged first", []phaseLag{calc(1100), sweep(9000), ingest(1500)}, "", false, "sweep"},
-		{"a stream cut short does not hold", []phaseLag{calc(100), sweep(100), ingest(100)}, "ingest 40 s behind", false, ""},
-	} {
-		held, worst := stepHeld(c.lags, c.aborted, nil)
-		if held != c.held || worst.phase != c.phase {
-			t.Errorf("%s: held %v, phase %q; want %v, %q", c.name, held, worst.phase, c.held, c.phase)
-		}
-	}
-}
-
-// A candidate's run becomes a step by its p99s against the cadences, with its
-// database time per second by phase and its CPU in millicores; the bottleneck is
-// the first step that did not hold.
+// A candidate's run becomes a step by its backlogs and its outcomes'
+// lateness, with its database time per second by phase and its CPU in
+// millicores; its ticks' p99s are carried, not read by the verdict. The
+// bottleneck is the first step that did not hold.
 func TestStepsAndTheBottleneck(t *testing.T) {
 	t.Parallel()
 	cfg := DefaultConfig()
 	fleet := &Fleet{Units: make([]Unit, 3), Series: make([]Series, 4)}
-	pg := 0.25
-	run := func(calcP99, sweepP99, ingestP99 float64) Candidate {
-		return Candidate{Name: "production", WallSeconds: 60, DrainSeconds: 0, EvalsPerS: 50, CalcTickLag: Latency{N: 60, P99Ms: calcP99}, SweepLag: Latency{N: 12, P99Ms: sweepP99},
-			IngestStartLag: Latency{N: 60, P99Ms: ingestP99}, Phases: []PhaseCost{{Phase: "ingest", DBMs: 3000}, {Phase: "calc_tick", DBMs: 30000}, {Phase: "sweep", DBMs: 600}},
-			Resources: &Resources{Seconds: 60, EvaluatorCPUMs: 6000, PostgresCPUMs: &[]float64{15000}[0]}}
+	held := []StepBacklog{{Queue: QueueEvaluation, SlopePerS: 0.1, SpanS: 600, Allowed: 200}, {Queue: QueueIngest, SpanS: 600, Allowed: 500}}
+	run := func(calcP99 float64, backlogs []StepBacklog, lateP99 float64) Candidate {
+		return Candidate{Name: "production", WallSeconds: 60, DrainSeconds: 0, EvalsPerS: 50, CalcTickLag: Latency{N: 60, P99Ms: calcP99}, SweepLag: Latency{N: 12, P99Ms: 900},
+			IngestStartLag: Latency{N: 60, P99Ms: 5}, Phases: []PhaseCost{{Phase: "ingest", DBMs: 3000}, {Phase: "calc_tick", DBMs: 30000}, {Phase: "sweep", DBMs: 600}},
+			Resources: &Resources{Seconds: 60, EvaluatorCPUMs: 6000, PostgresCPUMs: &[]float64{15000}[0]}, Backlogs: backlogs,
+			Lateness: latenessOf(map[storage.EvalKind][]time.Duration{storage.EvalSystemCalc: {ms(lateP99)}}, nil, 1, 5)}
 	}
-	_ = pg
-	good, bad := run(300, 900, 5), run(1800, 2000, 40)
-	g := stepOf(3000, fleet, good, cfg)
-	b := stepOf(6000, fleet, bad, cfg)
-	if !g.Held || g.Verdict != "held" || g.Units != 3 || g.Series != 4 || g.EvaluatorMillicores != 100 || g.PostgresMillicores == nil || *g.PostgresMillicores != 250 {
+	// A slow calc tick alone is a tail, not a queue that cannot keep up.
+	good := run(1800, held, 300)
+	grown := append([]StepBacklog{}, held...)
+	grown[0] = StepBacklog{Queue: QueueEvaluation, Start: 10, End: 1810, SlopePerS: 3, SpanS: 600, Allowed: 200, Grew: true}
+	bad := run(300, grown, 300)
+	g := stepOf(3000, fleet, good, cfg, 0)
+	b := stepOf(6000, fleet, bad, cfg, 0)
+	if !g.Held || g.Verdict != "held" || g.Units != 3 || g.Series != 4 || g.EvaluatorMillicores != 100 || g.PostgresMillicores == nil || *g.PostgresMillicores != 250 ||
+		g.CalcTickLag.P99Ms != 1800 || len(g.Backlogs) != 2 || len(g.Lateness) != 4 {
 		t.Errorf("held step = %+v", g)
 	}
 	if g.DBMsPerS["calc_tick"] != 500 || g.DBMsPerS["ingest"] != 50 || g.DBMsPerS["sweep"] != 10 {
 		t.Errorf("database ms per second = %v, want calc 500, ingest 50, sweep 10", g.DBMsPerS)
 	}
-	if b.Held || !strings.Contains(b.Verdict, "calc_tick") {
-		t.Errorf("lagged step = %+v, want the calc tick named", b)
+	if b.Held || !strings.Contains(b.Verdict, "evaluation backlog grew") {
+		t.Errorf("a grown step = %+v, want the evaluation backlog named", b)
+	}
+	for _, q := range b.Queues {
+		if q.Met != (q.Queue == QueueIngest) {
+			t.Errorf("queue %+v on the grown step: want only ingest kept up", q)
+		}
 	}
 	res := &CapacityResult{Candidate: "production", Replicas: 1, Steps: []CapacityStep{g, b}}
-	finishCapacity(res, cfg, map[int]Candidate{3000: good, 6000: bad})
-	if res.LargestHeld != 3000 || res.Next == nil || res.Next.Systems != 6000 || res.Next.Phase != "calc_tick" || res.Next.LagRatio != 1.8 ||
-		res.Next.PhaseDBMsPerS != 500 || res.Next.TotalDBMsPerS != 560 || res.Next.EvaluatorMillicores != 100 {
-		t.Errorf("result = %+v next %+v, want 3,000 held, the calc tick at 1.8 ticks and 500 of 560 database ms/s at 6,000", res, res.Next)
+	finishCapacity(res)
+	if res.LargestHeld != 3000 || res.Next == nil || res.Next.Systems != 6000 || res.Next.Phase != QueueEvaluation || res.Next.LagRatio != 9 ||
+		res.Next.TotalDBMsPerS != 560 || res.Next.EvaluatorMillicores != 100 {
+		t.Errorf("result = %+v next %+v, want 3,000 held, the evaluation backlog at 9 times what holds", res, res.Next)
+	}
+	// Outcomes past one and a half times their limit fail a step, named by
+	// kind, however idle its tick.
+	late := run(300, held, 4800)
+	ls := stepOf(4500, fleet, late, cfg, 0)
+	if bn := bottleneckOf(ls); ls.Held || bn.Phase != string(storage.EvalSystemCalc) || bn.LagRatio != 1.6 {
+		t.Errorf("a late step = %+v, bottleneck %+v; want system_calc 1.6 times its 3 s limit", ls, bn)
 	}
 	// Every step held: the ceiling is above the steps, there is no bottleneck.
 	all := &CapacityResult{Steps: []CapacityStep{g}}
-	finishCapacity(all, cfg, map[int]Candidate{3000: good})
+	finishCapacity(all)
 	if all.LargestHeld != 3000 || all.Next != nil {
 		t.Errorf("all held = %+v next %+v", all, all.Next)
 	}
 	// The first step failing: nothing held.
 	none := &CapacityResult{Steps: []CapacityStep{b}}
-	finishCapacity(none, cfg, map[int]Candidate{6000: bad})
+	finishCapacity(none)
 	if none.LargestHeld != 0 || none.Next == nil || none.Next.Systems != 6000 {
 		t.Errorf("none held = %+v next %+v", none, none.Next)
 	}
 	// A stream cut short is ingest falling behind.
 	cut := good
 	cut.Aborted = "ingest started 40 s behind"
-	cs := stepOf(9000, fleet, cut, cfg)
+	cs := stepOf(9000, fleet, cut, cfg, 0)
 	if cs.Held || cs.Verdict != cut.Aborted {
 		t.Errorf("a cut-short step = %+v", cs)
 	}
-	if bn := bottleneckOf(cs, cfg, cut); bn.Phase != "ingest" {
+	if bn := bottleneckOf(cs); bn.Phase != "ingest" {
 		t.Errorf("bottleneck of a cut-short stream = %+v, want ingest", bn)
 	}
 }
 
 func TestValidSteps(t *testing.T) {
 	t.Parallel()
-	for _, ok := range [][]int{{3000}, {3000, 6000, 12000}} {
+	for _, ok := range [][]int{{3000}, {3000, 6000, 12000}, {0}, {0, 10, 25, 50}} {
 		if err := validSteps(ok); err != nil {
 			t.Errorf("%v: %v", ok, err)
 		}
 	}
-	for _, bad := range [][]int{nil, {0}, {6000, 3000}, {3000, 3000}, {-1, 5}} {
+	for _, bad := range [][]int{nil, {6000, 3000}, {0, 0}, {3000, 3000}, {-1, 5}} {
 		if err := validSteps(bad); err == nil {
 			t.Errorf("%v accepted", bad)
 		}
@@ -324,7 +313,7 @@ func TestGrowChunksStayWithinTheMaximum(t *testing.T) {
 func TestFailedStepIsNotABottleneck(t *testing.T) {
 	t.Parallel()
 	res := &CapacityResult{Steps: []CapacityStep{{Systems: 3000, Held: true}, {Systems: 6000, Verdict: "failed", Failed: "boom"}}}
-	finishCapacity(res, Config{}, nil)
+	finishCapacity(res)
 	if res.LargestHeld != 3000 || res.Next != nil {
 		t.Errorf("largest %d, bottleneck %+v, want 3000 and none", res.LargestHeld, res.Next)
 	}
@@ -435,31 +424,10 @@ func TestCapacityVerdictLeavesTheBurstOut(t *testing.T) {
 	if len(steady) != 54 || Summarize(steady).MaxMs != 430 {
 		t.Fatalf("steady = %d sweeps, max %v ms; want 54 of 430 ms", len(steady), Summarize(steady).MaxMs)
 	}
-	sweepLag := func(d []time.Duration) phaseLag { return phaseLag{"sweep", ms(Summarize(d).P99Ms), 5 * time.Second} }
-	all := make([]time.Duration, len(sweeps))
-	for i, s := range sweeps {
-		all[i] = s.took
-	}
-	if held, _ := stepHeld([]phaseLag{sweepLag(all)}, "", nil); held {
-		t.Fatal("every sweep read together held, want the burst's 5,036 ms sweep to pass the tick")
-	}
-	if held, worst := stepHeld([]phaseLag{sweepLag(steady)}, "", sb); !held {
-		t.Fatalf("the steady sweeps with a drained burst: lagged %+v, want held", worst)
-	}
-	// A burst that never drained runs to the run's end and does not hold.
+	// A burst that never drained runs to the run's end.
 	_, open := splitBurst(sweeps, burst, Backlog{PeakDepth: 400, PeakAtS: 21, DrainS: 60})
 	if open.Drained || open.Sweeps != 48 {
 		t.Fatalf("an undrained burst = %+v, want every sweep from its start, not drained", open)
-	}
-	if held, _ := stepHeld([]phaseLag{sweepLag(steady)}, "", open); held {
-		t.Fatal("a burst whose queue never drained held, want not held")
-	}
-	// A slow sweep outside the burst is the steady state's and lags.
-	slow := append([]timedPass{}, sweeps...)
-	slow[2].took = ms(5200)
-	steady, _ = splitBurst(slow, burst, drained)
-	if held, worst := stepHeld([]phaseLag{sweepLag(steady)}, "", sb); held || worst.phase != "sweep" {
-		t.Fatalf("a slow steady sweep: held %v, %+v; want the sweep lagged", held, worst)
 	}
 	// No burst: every sweep is the steady state's.
 	if steady, sb := splitBurst(sweeps, time.Time{}, Backlog{}); sb != nil || len(steady) != 60 {
@@ -469,15 +437,15 @@ func TestCapacityVerdictLeavesTheBurstOut(t *testing.T) {
 	cfg, fleet := DefaultConfig(), &Fleet{}
 	steadyLag := Latency{N: 54, P50Ms: 430, P99Ms: 430, MaxMs: 430}
 	c := Candidate{CalcTickLag: Latency{N: 60, P99Ms: 300}, SweepLag: Latency{N: 60, P99Ms: 5036, MaxMs: 5036}, SteadySweepLag: &steadyLag, SweepBurst: sb}
-	if st := stepOf(6000, fleet, c, cfg); !st.Held || st.SweepLag.P99Ms != 430 || st.Burst == nil || st.Burst.SweepMaxMs != 5036 {
+	if st := stepOf(6000, fleet, c, cfg, 0); !st.Held || st.SweepLag.P99Ms != 430 || st.Burst == nil || st.Burst.SweepMaxMs != 5036 {
 		t.Errorf("a step with a drained burst = %+v burst %+v, want held on the steady 430 ms with the burst apart", st, st.Burst)
 	}
 	c.SweepBurst = open
-	st := stepOf(6000, fleet, c, cfg)
+	st := stepOf(6000, fleet, c, cfg, 0)
 	if st.Held || !strings.Contains(st.Verdict, "burst") {
 		t.Errorf("a step whose burst never drained = %+v, want not held, the burst named", st)
 	}
-	if bn := bottleneckOf(st, cfg, c); bn.Phase != PhaseDrain.String() {
+	if bn := bottleneckOf(st); bn.Phase != PhaseDrain.String() {
 		t.Errorf("bottleneck of an undrained burst = %+v, want the outbox drain", bn)
 	}
 }

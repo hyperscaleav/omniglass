@@ -1241,6 +1241,7 @@ func (p *PG) dependencyComponents(ctx context.Context, dues []dueStreak) (map[st
 // sweepStreakBatch is one batch of sweepStreaksBatched, in one transaction.
 func (p *PG) sweepStreakBatch(ctx context.Context, dues []dueStreak) error {
 	ctx, done := beginEval(ctx, EvalComponentEvent)
+	evalVisited(ctx, len(dues))
 	defer done()
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -1351,6 +1352,7 @@ type dueStreak struct {
 // due, for the first sweep after the hold ends.
 func (p *PG) sweepStreak(ctx context.Context, d dueStreak) error {
 	ctx, done := beginEval(ctx, EvalComponentEvent)
+	evalVisited(ctx, 1)
 	defer done()
 	evalRuleCountedOn(ctx, d.rule.ID, d.rule.SampleKey)
 	tx, err := p.pool.Begin(ctx)

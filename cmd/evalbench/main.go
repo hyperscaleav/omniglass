@@ -34,7 +34,8 @@ func run() error {
 	var (
 		systems    = flag.Int("systems", d.Systems, "corporate systems in the fleet")
 		clock      = flag.String("clock", d.Clock, "wall (a measurement, at the real cadence) or sim (a simulated clock the database reads; for development, its report is not a measurement)")
-		duration   = flag.Duration("duration", time.Duration(d.SimSeconds)*time.Second, "how long the stream runs, on the run's clock")
+		warmup     = flag.Duration("warmup", 0, "run the stream this long before the measured window, unmeasured: every rate, share and count of a run covers the steady window after it (-duration), not the warm-up (0: measure from the start)")
+		duration   = flag.Duration("duration", time.Duration(d.SimSeconds)*time.Second, "how long the measured stream runs, on the run's clock (after -warmup)")
 		speed      = flag.Float64("speed", d.Speed, "on -clock sim, simulated seconds per wall second (0: as fast as the database allows)")
 		batch      = flag.Int("batch", d.BatchRows, "samples per ingest batch (a unit's samples are never split)")
 		seed       = flag.Uint64("seed", d.Stream.Seed, "the stream's seed; one seed is one input")
@@ -47,7 +48,7 @@ func run() error {
 		actions    = flag.Bool("actions", d.Actions, "bind the action rules (a webhook to a receiver the bench starts, and a person's inbox) and drive the outbox worker; -actions=false runs the same fleet without them, to read their effect on the evaluators")
 		burst      = flag.Int("burst", d.Stream.BurstUnits, "faultable units the stream faults at once, midway through the stream, to fill the outbox (0: no burst)")
 		candidates = flag.String("candidates", "", "comma-separated evaluators to run (default all)")
-		steps      = flag.String("capacity-steps", "", "capacity mode: comma-separated fleet sizes, ascending (3000,6000,12000): each is run on the wall clock until a size does not hold one tick; reports the largest that held and the bottleneck at the next (needs -clock wall)")
+		steps      = flag.String("capacity-steps", "", "capacity mode: comma-separated fleet sizes, ascending (0,3000,6000,12000; a first 0 is the idle step, the server with no fleet): each is run on the wall clock until a size does not keep up; reports the largest that held and what gave out at the next (needs -clock wall)")
 		paces      = flag.String("saturate-paces", "", "saturation mode: comma-separated paces, ascending (1,1.5,2,3,4,6,8): at each fleet size of -capacity-steps (or -systems), the stream runs at each pace (its seconds a wall second) on a fresh copy of the fleet, ingest on the server's landing slots, until the pipeline's and ingest's backlogs have both grown; reports each queue's measured maximum (needs -clock wall)")
 		satSecs    = flag.Duration("saturate-seconds", 120*time.Second, "saturation mode: how long each pace runs")
 		landing    = flag.Int("landing-slots", 0, "capacity mode: batches each replica lands at once (0: the server's count)")
@@ -59,6 +60,7 @@ func run() error {
 	flag.Parse()
 	cfg := d
 	cfg.Systems, cfg.Clock, cfg.SimSeconds, cfg.Speed, cfg.BatchRows = *systems, *clock, int(duration.Seconds()), *speed, *batch
+	cfg.WarmupSeconds = int(warmup.Seconds())
 	cfg.EvalBatch, cfg.Replicas, cfg.DropWakes = *evalBatch, *replicas, *dropWakes
 	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds()), BurstUnits: *burst}
 	cfg.Actions = *actions
@@ -126,7 +128,7 @@ func run() error {
 		}
 	}
 	for _, r := range rep.Capacity {
-		fmt.Printf("%s on %d replica(s): largest fleet that held one tick: %d systems\n", r.Candidate, r.Replicas, r.LargestHeld)
+		fmt.Printf("%s on %d replica(s): largest fleet that held: %d systems\n", r.Candidate, r.Replicas, r.LargestHeld)
 		for _, st := range r.Steps {
 			if st.Failed != "" {
 				fmt.Printf("  %6d systems: failed: %s\n", st.Systems, st.Failed)
@@ -134,6 +136,10 @@ func run() error {
 			}
 			fmt.Printf("  %6d systems: %s; calc p99 %.0f ms, steady sweep p99 %.0f ms, ingest start p99 %.0f ms, %.0f evaluations/s, evaluator %.0f millicores\n",
 				st.Systems, st.Verdict, st.CalcTickLag.P99Ms, st.SweepLag.P99Ms, st.IngestStartLag.P99Ms, st.EvalsPerS, st.EvaluatorMillicores)
+			for _, p := range st.PipelinePhases {
+				fmt.Printf("          %s: %d passes, %.0f ms; %d statements, %.0f database ms; %d commits, %.0f commit ms\n",
+					p.Phase, p.Passes, p.WallMs, p.Statements, p.DBMs, p.Commits, p.CommitMs)
+			}
 			if b := st.Burst; b != nil {
 				drain := fmt.Sprintf("its queue drained in %.0f s", b.DrainS)
 				if !b.Drained {
@@ -143,7 +149,7 @@ func run() error {
 			}
 		}
 		if b := r.Next; b != nil {
-			fmt.Printf("  bottleneck at %d systems: %s (%.2f of its tick), %.0f of %.0f database ms/s\n", b.Systems, b.Phase, b.LagRatio, b.PhaseDBMsPerS, b.TotalDBMsPerS)
+			fmt.Printf("  bottleneck at %d systems: %s (%.2f of its limit), %.0f of %.0f database ms/s\n", b.Systems, b.Phase, b.LagRatio, b.PhaseDBMsPerS, b.TotalDBMsPerS)
 		}
 	}
 	for _, c := range rep.Candidates {

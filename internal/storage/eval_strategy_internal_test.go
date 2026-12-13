@@ -91,3 +91,21 @@ func TestAPlatformKeysEvaluationIsCountedAsThePlatformsOwn(t *testing.T) {
 		t.Fatalf("reported %+v, want 2 evaluations, 1 of them the platform's own", got)
 	}
 }
+
+// An evaluation counts the owners it read as visits, whether it evaluated
+// them or passed them over; with no account on the context the count goes
+// nowhere.
+func TestEvalVisitsAreCountedOnTheEvaluationsAccount(t *testing.T) {
+	t.Parallel()
+	var got costs
+	ctx, done := beginEval(WithEvalAccount(context.Background(), &got), EvalSystemEvent)
+	evalVisited(ctx, 5)
+	evalVisited(ctx, 2)
+	evalCounted(ctx)
+	evalSkipped(ctx)
+	done()
+	if len(got) != 1 || got[0].Visited != 7 || got[0].Evaluations != 1 || got[0].Skips != 1 {
+		t.Fatalf("reported %+v, want one cost of 7 visits, 1 evaluation and 1 skip", got)
+	}
+	evalVisited(context.Background(), 3) // no account: nothing to count on, and no panic
+}

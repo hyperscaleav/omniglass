@@ -63,12 +63,29 @@ type loop struct {
 	ingestLate []time.Duration
 	aborted    string
 	res        *meter
+	// burstChanges are the samples that changed in the burst's second.
+	burstChanges int
 	// act is the action rules' state (#3354); nil with actions off.
 	act *actionRun
 	// enqueued is the samples handed to the landing slots, and probes the
 	// saturation mode's readings a second (Config.probe).
 	enqueued atomic.Int64
 	probes   []probePoint
+	// start is the wall clock's start of the stream, the probes' zero.
+	start time.Time
+	// winFrom and winTo are the measured window: the stream's wall time. The
+	// passes that ran on after winTo are the drain's (busyOf).
+	winFrom, winTo time.Time
+	// hostFrom and hostTo are the host as read at the window's start and end
+	// (HostIsolation).
+	hostFrom, hostTo hostSample
+	// steady is whether the measured window has begun (beginSteady), base
+	// the counts the warm-up left, and onSteady the readings the run
+	// restarts when it begins.
+	steadyMu sync.Mutex
+	steady   bool
+	base     *steadyBase
+	onSteady func(context.Context) error
 }
 
 // runCandidate runs one evaluator over the stream on the database at dsn
@@ -145,6 +162,22 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	}
 	l.res = newMeter(ctx, obs)
 	l.res.begin(ctx)
+	// With a warm-up, the readings above restart when the measured window
+	// begins (beginSteady).
+	l.onSteady = func(ctx context.Context) error {
+		var err error
+		if stat {
+			_, _ = obs.Exec(ctx, `select pg_stat_statements_reset()`)
+		}
+		if w0, err = walPosition(ctx, obs); err != nil {
+			return err
+		}
+		if sizes0, metricID0, err = readLaneSizes(ctx, obs); err != nil {
+			return err
+		}
+		l.res.begin(ctx)
+		return nil
+	}
 	var wall, drain time.Duration
 	if cfg.Clock == ClockWall {
 		wall, drain, err = l.runConcurrent(ctx, dsn, stream)
@@ -208,24 +241,39 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	}
 	stop := make(chan struct{})
 	start := time.Now().Truncate(time.Second).Add(time.Second)
-	ticker := func(p Phase, every int, pass func(context.Context) error) {
-		defer wg.Done()
-		time.Sleep(time.Until(start))
-		t := time.NewTicker(time.Duration(every) * time.Second)
-		defer t.Stop()
-		for {
+	l.start = start
+	warm := time.Duration(l.cfg.WarmupSeconds) * time.Second
+	l.winFrom = start.Add(warm)
+	if warm > 0 {
+		// The measured window begins when the warm-up ends.
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
 			select {
+			case <-time.After(time.Until(l.winFrom)):
 			case <-stop:
 				return
 			case <-ctx.Done():
 				return
-			case tick := <-t.C:
-				l.late(p, time.Since(tick))
-				if err := pass(ctx); err != nil {
-					fail(err)
-					return
-				}
 			}
+			if err := l.beginSteady(ctx); err != nil {
+				fail(err)
+			}
+		}()
+	}
+	// ticker runs pass on phase p's ticker, and kicked (when kicks is not
+	// nil) on each kick between ticks, on one goroutine.
+	ticker := func(p Phase, every int, pass func(context.Context, time.Time) error, kicks <-chan struct{}, kicked func(context.Context) error) {
+		defer wg.Done()
+		time.Sleep(time.Until(start))
+		t := time.NewTicker(time.Duration(every) * time.Second)
+		defer t.Stop()
+		tick := func(ctx context.Context, at time.Time) error {
+			l.late(p, time.Since(at))
+			return pass(ctx, at)
+		}
+		if err := passLoop(ctx, stop, t.C, kicks, tick, kicked); err != nil {
+			fail(err)
 		}
 	}
 	// Each replica: its calc tick, its sweep, and its share of ingest (the
@@ -255,13 +303,22 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	for r := range n {
 		if l.act != nil {
 			wg.Add(1)
-			go ticker(PhaseDrain, int(notifier.TickEvery.Seconds()), func(ctx context.Context) error { return l.drainPass(ctx, r) })
+			go ticker(PhaseDrain, int(notifier.TickEvery.Seconds()), func(ctx context.Context, _ time.Time) error { return l.drainPass(ctx, r) }, nil, nil)
 		}
 		wg.Add(2)
-		go ticker(PhaseCalc, l.cfg.CalcEvery, func(ctx context.Context) error { return l.calcPass(ctx, r, conns[r][PhaseCalc]) })
-		go ticker(PhaseSweep, l.cfg.SweepEvery, func(ctx context.Context) error {
+		// The production candidate's landings kick its event pass, which the
+		// server runs at once on its calc tick goroutine (bus.Server's
+		// startCalcTick): so does the bench.
+		var kicks <-chan struct{}
+		if l.name == kickedCandidate {
+			kicks = l.reps[r].gw.EventKicks()
+		}
+		go ticker(PhaseCalc, l.cfg.CalcEvery, func(ctx context.Context, _ time.Time) error {
+			return l.calcPass(ctx, r, conns[r][PhaseCalc])
+		}, kicks, func(ctx context.Context) error { return l.kickedEventPass(ctx, r, conns[r][PhaseCalc]) })
+		go ticker(PhaseSweep, l.cfg.SweepEvery, func(ctx context.Context, _ time.Time) error {
 			return l.sweepPass(ctx, r, conns[r][PhaseSweep], time.Now().UTC()) // the server sweeps at its clock's now
-		})
+		}, nil, nil)
 		// The saturation mode hands every batch to the slots at once and
 		// counts the ones not yet landed as ingest's backlog, so the
 		// stream never waits on a slot; otherwise a slot that falls behind
@@ -295,7 +352,7 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 			}()
 		}
 	}
-	if l.cfg.probe {
+	if l.cfg.probe || l.cfg.probeBacklog {
 		pc, err := pgx.Connect(ctx, dsn)
 		if err != nil {
 			return 0, 0, err
@@ -333,7 +390,7 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 			}
 		}()
 		next := 0
-		for wsec := 0; wsec < l.cfg.SimSeconds; wsec++ {
+		for wsec := 0; wsec < l.streamSeconds(); wsec++ {
 			due := start.Add(time.Duration(wsec) * time.Second)
 			if d := time.Until(due); d > 0 {
 				select {
@@ -341,6 +398,9 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 				case <-ctx.Done():
 					return
 				}
+			}
+			if wsec == 0 && l.cfg.WarmupSeconds == 0 {
+				l.hostFrom = readHost()
 			}
 			late := time.Since(due)
 			l.late(PhaseIngest, late)
@@ -367,7 +427,16 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 		}
 	}()
 	ingestWG.Wait()
-	wall := time.Since(start)
+	// A stream cut short before its warm-up ended has no window: it begins
+	// and ends now, and its figures are empty.
+	if warm > 0 {
+		if err := l.beginSteady(ctx); err != nil {
+			fail(err)
+		}
+	}
+	wall := max(0, time.Since(l.winFrom))
+	l.winTo = l.winFrom.Add(wall)
+	l.hostTo = readHost()
 	// The ticks run on, with no new samples, until every awaited outcome
 	// has come and the outbox is empty by a fresh count, or the drain's
 	// limit is reached.
@@ -396,6 +465,58 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 		return 0, 0, firstErr
 	}
 	return wall, time.Since(drainStart), ctx.Err()
+}
+
+// streamSeconds is how long the stream runs: the warm-up and the measured
+// window.
+func (l *loop) streamSeconds() int { return l.cfg.WarmupSeconds + l.cfg.SimSeconds }
+
+// kickedCandidate is the candidate whose landings kick its event pass (the
+// pipeline, as the server drives it).
+const kickedCandidate = "production"
+
+// passLoop runs onTick on each of ticks and onKick on each of kicks (nil:
+// none), one at a time, until stop closes or ctx ends; a kick waiting when
+// the loop comes round runs before a tick. It returns the first error.
+func passLoop(ctx context.Context, stop <-chan struct{}, ticks <-chan time.Time, kicks <-chan struct{},
+	onTick func(context.Context, time.Time) error, onKick func(context.Context) error) error {
+	for {
+		select {
+		case <-kicks:
+			if err := onKick(ctx); err != nil {
+				return err
+			}
+			continue
+		default:
+		}
+		select {
+		case <-stop:
+			return nil
+		case <-ctx.Done():
+			return nil
+		case <-kicks:
+			if err := onKick(ctx); err != nil {
+				return err
+			}
+		case at := <-ticks:
+			if err := onTick(ctx, at); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// kickedEventPass is one event pass a landing's kick asked for, on replica
+// r's calc loop between ticks, recorded as a pass outside any tick.
+func (l *loop) kickedEventPass(ctx context.Context, r int, obs *pgx.Conn) error {
+	_, end, err := l.phaseOn(ctx, r, PhaseCalc, func(ctx context.Context) error {
+		defer l.reps[r].led.timePhase(storage.PipelineEventPass, PhaseCalc)()
+		return l.reps[r].gw.EventTick(ctx)
+	})
+	if err != nil {
+		return err
+	}
+	return l.out.observe(ctx, obs, end)
 }
 
 // drainWait waits, every poll and up to limit, while busy says awaited work
@@ -427,8 +548,16 @@ func drainWait(ctx context.Context, limit, poll time.Duration, busy func() bool,
 func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, time.Duration, error) {
 	simStart := time.Now().UTC().Truncate(time.Second).Add(time.Second)
 	wallStart := time.Now()
+	l.hostFrom = readHost()
 	sec := 0
+	l.winFrom = wallStart
 	step := func(paced bool, samples func() []Sample) error {
+		if samples != nil && l.cfg.WarmupSeconds > 0 && sec == l.cfg.WarmupSeconds {
+			l.winFrom = time.Now()
+			if err := l.beginSteady(ctx); err != nil {
+				return err
+			}
+		}
 		now, err := l.simClock(ctx, simStart, sec, wallStart, paced)
 		if err != nil {
 			return err
@@ -464,13 +593,15 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 		sec++
 		return nil
 	}
-	for sec < l.cfg.SimSeconds {
+	for sec < l.streamSeconds() {
 		s := sec
 		if err := step(true, func() []Sample { return stream.Step(s) }); err != nil {
 			return 0, 0, err
 		}
 	}
-	wall := time.Since(wallStart)
+	wall := time.Since(l.winFrom)
+	l.winTo = l.winFrom.Add(wall)
+	l.hostTo = readHost()
 	drainStart := time.Now()
 	for extra := 0; extra < l.cfg.DrainLimit && (l.out.len() > 0 || l.act.pending()); extra++ {
 		if err := step(false, nil); err != nil {
@@ -575,14 +706,25 @@ func (l *loop) landOne(ctx context.Context, r int, obs *pgx.Conn, sec int, now t
 	l.c.Samples += int64(len(b))
 	l.c.Refused += len(res.Refused)
 	l.mu.Unlock()
-	changed := map[int]int{}
+	changed := map[int]Sample{}
 	for _, s := range b {
 		if s.Changed {
-			changed[s.Unit] = s.Level
+			changed[s.Unit] = s
 		}
 	}
-	for u, lvl := range changed {
-		for _, e := range expectationsOf(l.fleet, l.fleet.Units[u], lvl, end) {
+	burst := l.cfg.Stream.BurstUnits > 0 && sec == l.cfg.Stream.BurstAt
+	if burst {
+		l.mu.Lock()
+		for _, s := range b {
+			if s.Changed {
+				l.burstChanges++
+			}
+		}
+		l.mu.Unlock()
+	}
+	for u, s := range changed {
+		for _, e := range expectationsOf(l.fleet, l.fleet.Units[u], s.Level, end) {
+			e.burst, e.unit, e.level, e.sec = burst, u, s.Level, sec
 			l.out.expect(e)
 		}
 	}
@@ -613,7 +755,10 @@ func (l *loop) calcPass(ctx context.Context, r int, obs *pgx.Conn) error {
 
 // sweepPass is one rule sweep at now, timed against its cadence.
 func (l *loop) sweepPass(ctx context.Context, r int, obs *pgx.Conn, now time.Time) error {
-	start, end, err := l.phaseOn(ctx, r, PhaseSweep, func(ctx context.Context) error { return l.reps[r].ev.Sweep(ctx, now) })
+	start, end, err := l.phaseOn(ctx, r, PhaseSweep, func(ctx context.Context) error {
+		defer l.reps[r].led.timePhase(pipelineSweep, PhaseSweep)()
+		return l.reps[r].ev.Sweep(ctx, now)
+	})
 	if err != nil {
 		return err
 	}
@@ -667,11 +812,16 @@ var phaseKinds = [nPhases][]storage.EvalKind{
 
 // finish rolls the run's figures up into the candidate.
 func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error {
+	l.settleBase()
 	c := &l.c
 	c.WallSeconds = round2(wall.Seconds())
 	c.Ingest, c.CalcTickLag, c.SweepLag = Summarize(l.ingest), Summarize(l.calcLag), Summarize(l.sweepLag)
 	c.OverBudget, c.SweepOverBudget, c.CalcDepthMax = l.calcOver, l.sweepOver, l.calcDepthMax
 	c.SamplesPerS = rate(c.Samples, wall)
+	if l.cfg.Stream.BurstUnits > 0 {
+		c.Burst = &BurstFigures{AtS: l.cfg.Stream.BurstAt, Changes: l.burstChanges, Outcomes: l.out.burstN,
+			DrainMs: round2(float64(l.out.burstDrain) / float64(time.Millisecond)), Unresolved: l.out.burstUnresolved()}
+	}
 	for p := range nPhases {
 		if b := l.behind[p]; round2(b.Seconds()) > 0 {
 			if c.BehindPhases == nil {
@@ -686,6 +836,9 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 		}
 	}
 	unresolved := l.out.unresolved()
+	for _, line := range awaitedLines(l.fleet, l.out.awaited()) {
+		l.cfg.logf("candidate %s: never reached: %s", l.name, line)
+	}
 	for _, k := range storage.EvalKinds() {
 		c.Outcome = append(c.Outcome, KindOutcome{Kind: k, Latency: Summarize(l.out.latency[k]), Unresolved: unresolved[k], Superseded: l.out.superseded[k]})
 	}
@@ -773,6 +926,29 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 		c.Phases = append(c.Phases, pc)
 	}
 	c.EvalsPerS = rate(evals, wall)
+	leds := make([]*ledger, len(l.reps))
+	for i, rp := range l.reps {
+		leds[i] = rp.led
+	}
+	c.PipelinePhases = pipelinePhases(leds)
+	var tickSpans, sweepSpans [][]span
+	for _, led := range leds {
+		tickSpans, sweepSpans = append(tickSpans, led.passSpans(false)), append(sweepSpans, led.passSpans(true))
+	}
+	b := busyOf(tickSpans, sweepSpans, l.winFrom, l.winTo)
+	c.TickBusyShare, c.SweepBusyShare, c.TickBusyAfterS, c.SweepBusyAfterS = b.Tick, b.Sweep, b.TickAfterS, b.SweepAfterS
+	c.HostIsolation = isolationOf(l.hostFrom, l.hostTo)
+	l.out.mu.Lock()
+	late := map[storage.EvalKind][]time.Duration{}
+	for k, v := range l.out.late {
+		late[k] = append([]time.Duration(nil), v...)
+	}
+	l.out.mu.Unlock()
+	c.Lateness = latenessOf(late, unresolved, l.cfg.CalcEvery, l.cfg.SweepEvery)
+	if l.cfg.probeBacklog {
+		from, to := burstSpan(l.cfg.Stream, c.Burst, c.SweepBurst)
+		c.Backlogs = stepBacklogs(l.probes, from, to)
+	}
 	c.Own = ownFigures(statsOf(l.reps), l.primed, c.Batches)
 	if c.Digest, err = readDigest(ctx, l.obs); err != nil {
 		return err
