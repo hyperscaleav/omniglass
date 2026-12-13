@@ -446,6 +446,12 @@
       "labelled": true
     },
     {
+      "table": "product_cloud_feed",
+      "shape": "id only",
+      "reason": "a cloud driver that feeds a product, with the match key it names the product's devices by (#3562); addressed by its product and driver",
+      "labelled": false
+    },
+    {
       "table": "product_metric",
       "shape": "id only",
       "labelled": false

@@ -218,7 +218,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"outpost_log":                {Shape: ShapeIDOnly},
 	"users":                      {Shape: ShapeIDOnly}, "user_grant": {Shape: ShapeIDOnly},
 	"user_group_member": {Shape: ShapeIDOnly}, "user_group_idp_mapping": {Shape: ShapeIDOnly},
-	"product_metric": {Shape: ShapeIDOnly}, "product_property": {Shape: ShapeIDOnly},
+	"product_cloud_feed": {Shape: ShapeIDOnly, Reason: "a cloud driver that feeds a product, with the match key it names the product's devices by (#3562); addressed by its product and driver"}, "product_metric": {Shape: ShapeIDOnly}, "product_property": {Shape: ShapeIDOnly},
 	"property":        {Shape: ShapeIDOnly},
 	"retired_sample":  {Shape: ShapeIDOnly, Reason: "a retired sample or event row kept for audit (ADR-1100), keyed by its lane and the row's own id; nothing addresses it by name"},
 	"setting_binding": {Shape: ShapeIDOnly}, "standard_metric": {Shape: ShapeIDOnly},

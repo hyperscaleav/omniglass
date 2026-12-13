@@ -1053,6 +1053,10 @@ type Gateway interface {
 	// declared numerics from the property store), so EffectiveMetrics resolves
 	// each contract line against the series' latest observed or calculated
 	// sample, defaulting until one arrives.
+	// ListProductCloudFeeds is the clouds that feed a product, each a cloud driver and the match key it names the product's devices by (#3562).
+	ListProductCloudFeeds(ctx context.Context, productID string) ([]ProductCloudFeed, error)
+	SetProductCloudFeed(ctx context.Context, actorID, productID, driver, matchKey string) (*ProductCloudFeed, error)
+	DeleteProductCloudFeed(ctx context.Context, actorID, productID, driver string) error
 	ListProductMetrics(ctx context.Context, productID string) ([]ProductMetric, error)
 	UpsertProductMetric(ctx context.Context, productID string, spec ProductMetricSpec) error
 	SetProductMetric(ctx context.Context, actorID, productID string, spec ProductMetricSpec) (*ProductMetric, error)

@@ -804,6 +804,15 @@ func (UnimplementedGateway) ClearProperty(context.Context, string, string, strin
 func (UnimplementedGateway) EffectiveProperties(context.Context, string, string, scope.Set) ([]EffectiveProperty, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) ListProductCloudFeeds(context.Context, string) ([]ProductCloudFeed, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) SetProductCloudFeed(context.Context, string, string, string, string) (*ProductCloudFeed, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) DeleteProductCloudFeed(context.Context, string, string, string) error {
+	return nil
+}
 func (UnimplementedGateway) ListProductMetrics(context.Context, string) ([]ProductMetric, error) {
 	return nil, nil
 }

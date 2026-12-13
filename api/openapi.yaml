@@ -9331,6 +9331,25 @@ components:
       required:
         - action_rules
       type: object
+    ListProductCloudFeedsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListProductCloudFeedsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        cloud_feeds:
+          items:
+            $ref: "#/components/schemas/ProductCloudFeedBody"
+          type:
+            - array
+            - "null"
+      required:
+        - cloud_feeds
+      type: object
     ListProductMetricsOutputBody:
       additionalProperties: false
       properties:
@@ -12763,6 +12782,30 @@ components:
         - namespace
         - official
       type: object
+    ProductCloudFeedBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ProductCloudFeedBody.json
+          format: uri
+          readOnly: true
+          type: string
+        driver:
+          description: The cloud driver's name
+          type: string
+        driver_id:
+          description: The cloud driver's uuid, the stable form of driver
+          type: string
+        match_key:
+          description: The property type the cloud names a device by, for example ucc-device-id
+          type: string
+      required:
+        - driver
+        - driver_id
+        - match_key
+      type: object
     ProductMetricBody:
       additionalProperties: false
       properties:
@@ -15074,6 +15117,23 @@ components:
         server_collects:
           description: true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both
           type: boolean
+      type: object
+    SetProductCloudFeedInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/SetProductCloudFeedInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        match_key:
+          description: The property type the cloud names a device of this product by, for example ucc-device-id; it must be a registered property type
+          minLength: 1
+          type: string
+      required:
+        - match_key
       type: object
     SetProductMetricInputBody:
       additionalProperties: false
@@ -28533,6 +28593,130 @@ paths:
       summary: List the calc rules bound to a product
       x-omniglass-mcp: {}
       x-omniglass-permission: product:read
+  /products/{namespace}/{id}/cloud-feeds:
+    get:
+      description: Lists the cloud drivers that feed the product beside its own driver, each with the match key the cloud names the product's devices by, ordered by driver name. Gated by product:read.
+      operationId: list-product-cloud-feeds
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The product, by name or uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The product, by name or uuid
+            examples:
+              - boreal-edge-55
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListProductCloudFeedsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List the clouds that feed a product
+      x-omniglass-permission: product:read
+  /products/{namespace}/{id}/cloud-feeds/{driver}:
+    delete:
+      description: "Removes one cloud from the product's feeds. Devices already linked to that cloud keep their link. A cloud that does not feed the product is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed."
+      operationId: delete-product-cloud-feed
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The product, by name or uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The product, by name or uuid
+            examples:
+              - boreal-edge-55
+            type: string
+        - description: The cloud driver, by name or uuid
+          in: path
+          name: driver
+          required: true
+          schema:
+            description: The cloud driver, by name or uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Take a cloud off a product's feeds
+      x-omniglass-permission: product:delete
+      x-removal: hard
+    put:
+      description: Says a cloud driver also feeds the product, and the match key the cloud names its devices by, or revises the key of a feed already there (the line is addressed by driver, so the write is idempotent). Official products are read-only (422); an unknown product is a 404, and an unknown driver or a match key that is no registered property type is a 422. Gated by product:update.
+      operationId: set-product-cloud-feed
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The product, by name or uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The product, by name or uuid
+            examples:
+              - boreal-edge-55
+            type: string
+        - description: The cloud driver, by name or uuid
+          in: path
+          name: driver
+          required: true
+          schema:
+            description: The cloud driver, by name or uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetProductCloudFeedInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductCloudFeedBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Name a cloud that feeds a product
+      x-omniglass-permission: product:update
   /products/{namespace}/{id}/event-rules:
     get:
       description: "Lists every rule bound to the product as its product binding makes it: each overridable field's value, and whether it is inherited from the rule or overridden by the binding. Gated by product:read."

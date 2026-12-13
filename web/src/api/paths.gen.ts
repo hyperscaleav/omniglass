@@ -2454,6 +2454,34 @@ export interface paths {
       error: og.listProductCalcRulesResponseError["data"];
     };
   };
+  "/products/{namespace}/{id}/cloud-feeds": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listProductCloudFeedsResponseSuccess["data"];
+      error: og.listProductCloudFeedsResponseError["data"];
+    };
+  };
+  "/products/{namespace}/{id}/cloud-feeds/{driver}": {
+    put: {
+      path: { "namespace": string; "id": string; "driver": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.setProductCloudFeed>[3]>;
+      bodyRequired: true;
+      data: og.setProductCloudFeedResponseSuccess["data"];
+      error: og.setProductCloudFeedResponseError["data"];
+    };
+    delete: {
+      path: { "namespace": string; "id": string; "driver": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteProductCloudFeedResponseSuccess["data"];
+      error: og.deleteProductCloudFeedResponseError["data"];
+    };
+  };
   "/products/{namespace}/{id}/event-rules": {
     get: {
       path: { "namespace": string; "id": string };

@@ -56,6 +56,17 @@ model.
   resolve against the vendor / driver / product catalogs; an unknown reference is refused (422). These
   three are nulled if their target is deleted, not blocked: removing a vendor clears the product's
   vendor pointer rather than blocking the vendor delete.
+- **Cloud feeds** say which clouds also feed the product. The product's own **driver** collects from
+  the device. A **cloud driver** runs on one cloud component and names many devices at once, each by
+  an ID in that cloud. A feed names the cloud driver and the **match key** the cloud names the
+  product's devices by: a registered property type such as `ucc-device-id`. A product has one feed
+  per cloud driver. List them with `GET /products/{namespace}/{id}/cloud-feeds`
+  (`omniglass product cloud-feed list`), name one with `PUT .../cloud-feeds/{driver}` (needs
+  `product:update`) and take one off with `DELETE` (needs `product:delete`). An unknown driver or a
+  match key that is no registered property type is refused (422), and an official product is
+  read-only. A feed only records where the product's data comes from. The link from a device to
+  its cloud is still its [identity binding](/concepts/collection/#shared-api-collection-one-component-many-owners)
+  ([ADR-3556](/developer/architecture/decisions/adr-3556/)).
 - **Variants** use **parent product**: a specific SKU that inherits from a base product points at it
   with `parent_product_id` (a trim or regional variant of the same model). A product with no parent is
   a base product.

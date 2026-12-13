@@ -23,7 +23,7 @@ var Subsystems = []Cluster{
 		"endpoint", "endpoint_live",
 	}},
 	{Name: "catalog", Tables: []string{
-		"vendor", "product", "product_property", "product_metric",
+		"vendor", "product", "product_property", "product_metric", "product_cloud_feed",
 		"component_type", "system_type", "driver", "standard", "standard_property", "standard_metric",
 		// catalog_shadow holds an operator's version of a shipped catalog row
 		// (#655, ADR-0095). It sits with the catalog because component_type is

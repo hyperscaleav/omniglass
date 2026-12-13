@@ -7359,6 +7359,24 @@ export type ListPersonalRulesOutputBody = {
   action_rules: PersonalRuleBody[] | null;
 };
 
+export type ProductCloudFeedBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The cloud driver's name */
+  driver: string;
+  /** The cloud driver's uuid, the stable form of driver */
+  driver_id: string;
+  /** The property type the cloud names a device by, for example ucc-device-id */
+  match_key: string;
+};
+
+export type ListProductCloudFeedsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  cloud_feeds: ProductCloudFeedBody[] | null;
+};
+
 export type ProductMetricBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -10801,6 +10819,16 @@ export type SetOutpostBindingBody = {
   outpost?: string;
   /** true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both */
   server_collects?: boolean;
+};
+
+export type SetProductCloudFeedInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The property type the cloud names a device of this product by, for example ucc-device-id; it must be a registered property type
+     * @minLength 1
+     */
+  match_key: string;
 };
 
 export type SetProductMetricInputBody = {
@@ -25177,6 +25205,149 @@ export const listProductCalcRules = async (namespace: string,
     method: 'GET'
 
 
+  }
+);}
+
+
+
+export type listProductCloudFeedsResponse200 = {
+  data: ListProductCloudFeedsOutputBody
+  status: 200
+}
+
+export type listProductCloudFeedsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listProductCloudFeedsResponseSuccess = (listProductCloudFeedsResponse200) & {
+  headers: Headers;
+};
+export type listProductCloudFeedsResponseError = (listProductCloudFeedsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listProductCloudFeedsResponse = (listProductCloudFeedsResponseSuccess | listProductCloudFeedsResponseError)
+
+export const getListProductCloudFeedsUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/products/${namespace}/${id}/cloud-feeds`
+}
+
+/**
+ * Lists the cloud drivers that feed the product beside its own driver, each with the match key the cloud names the product's devices by, ordered by driver name. Gated by product:read.
+ * @summary List the clouds that feed a product
+ */
+export const listProductCloudFeeds = async (namespace: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<listProductCloudFeedsResponse> => {
+
+  return ogFetch<listProductCloudFeedsResponse>(getListProductCloudFeedsUrl(namespace,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type deleteProductCloudFeedResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteProductCloudFeedResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteProductCloudFeedResponseSuccess = (deleteProductCloudFeedResponse204) & {
+  headers: Headers;
+};
+export type deleteProductCloudFeedResponseError = (deleteProductCloudFeedResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteProductCloudFeedResponse = (deleteProductCloudFeedResponseSuccess | deleteProductCloudFeedResponseError)
+
+export const getDeleteProductCloudFeedUrl = (namespace: string,
+    id: string,
+    driver: string,) => {
+
+
+
+
+  return `/products/${namespace}/${id}/cloud-feeds/${driver}`
+}
+
+/**
+ * Removes one cloud from the product's feeds. Devices already linked to that cloud keep their link. A cloud that does not feed the product is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed.
+ * @summary Take a cloud off a product's feeds
+ */
+export const deleteProductCloudFeed = async (namespace: string,
+    id: string,
+    driver: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteProductCloudFeedResponse> => {
+
+  return ogFetch<deleteProductCloudFeedResponse>(getDeleteProductCloudFeedUrl(namespace,id,driver),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type setProductCloudFeedResponse200 = {
+  data: ProductCloudFeedBody
+  status: 200
+}
+
+export type setProductCloudFeedResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type setProductCloudFeedResponseSuccess = (setProductCloudFeedResponse200) & {
+  headers: Headers;
+};
+export type setProductCloudFeedResponseError = (setProductCloudFeedResponseDefault) & {
+  headers: Headers;
+};
+
+export type setProductCloudFeedResponse = (setProductCloudFeedResponseSuccess | setProductCloudFeedResponseError)
+
+export const getSetProductCloudFeedUrl = (namespace: string,
+    id: string,
+    driver: string,) => {
+
+
+
+
+  return `/products/${namespace}/${id}/cloud-feeds/${driver}`
+}
+
+/**
+ * Says a cloud driver also feeds the product, and the match key the cloud names its devices by, or revises the key of a feed already there (the line is addressed by driver, so the write is idempotent). Official products are read-only (422); an unknown product is a 404, and an unknown driver or a match key that is no registered property type is a 422. Gated by product:update.
+ * @summary Name a cloud that feeds a product
+ */
+export const setProductCloudFeed = async (namespace: string,
+    id: string,
+    driver: string,
+    setProductCloudFeedInputBody: NonReadonly<SetProductCloudFeedInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setProductCloudFeedResponse> => {
+
+  return ogFetch<setProductCloudFeedResponse>(getSetProductCloudFeedUrl(namespace,id,driver),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(setProductCloudFeedInputBody)
   }
 );}
 

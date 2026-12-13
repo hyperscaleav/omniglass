@@ -573,6 +573,13 @@ change is audited naming both ends.
   }}
 />
 
+**A product says which clouds feed it.** A product lists its own driver, which collects from the
+device, and any **cloud feeds**: a cloud driver that also feeds it, with the match key that cloud
+names the product's devices by (for example `ucc-device-id`). The feed is a statement of where the
+data comes from, so nobody has to just know that a device is also fed by a cloud. It routes nothing
+itself: the identity binding stays the one link between a cloud component and a device. See
+[products](/admin-guide/catalog/products/) for how to set the feeds.
+
 A binding declared once at a location or a system, binding every member below it, is not built on
 purpose: it would widen who can place a value on an owner without the conduit end's consent
 (ADR-1282, point 8).
@@ -614,6 +621,7 @@ the list is on [transports](/concepts/collection/transports/). The physical layo
 
 ## Limits today
 
+- **A device is not yet linked at create.** A product's cloud feeds are recorded, but creating a device does not yet ask which cloud component feeds it, a binding cannot be saved without its cloud ID, and the product and device pages do not yet show the feeds. Tracked in [#3562](https://github.com/hyperscaleav/omniglass/issues/3562).
 - **Fixed transforms.** A spec cannot compute with an expression, guard a function or share functions across drivers. Tracked in [#1331](https://github.com/hyperscaleav/omniglass/issues/1331).
 - **No cadence cascade.** A poll's interval is its driver spec's and every endpoint shares one report window, so an operator cannot override a cadence per entity. Tracked in [#1373](https://github.com/hyperscaleav/omniglass/issues/1373).
 - **No discovery rule.** A conduit's unbound identities are not turned into proposed bindings or candidate entities automatically, so onboarding a platform that reports many rooms means mapping each by hand. Tracked in [#1395](https://github.com/hyperscaleav/omniglass/issues/1395).

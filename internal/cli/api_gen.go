@@ -7813,6 +7813,83 @@ func generatedCommands() []*cobra.Command {
 			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "cloud-feed",
+				Short: "Commands for the cloud-feed resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "delete <id> <driver>",
+						Short:   "Take a cloud off a product's feeds",
+						Long:    "Removes one cloud from the product's feeds. Devices already linked to that cloud keep their link. A cloud that does not feed the product is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed.",
+						Example: "  omniglass product cloud-feed delete boreal-edge-55 <driver>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "products", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/products/%s/%s/cloud-feeds/%s", ns0, key0, pathSegment(args[1]))
+							return runAPICommand(cmd, "DELETE", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <id>",
+						Short:   "List the clouds that feed a product",
+						Long:    "Lists the cloud drivers that feed the product beside its own driver, each with the match key the cloud names the product's devices by, ordered by driver name. Gated by product:read.",
+						Example: "  omniglass product cloud-feed list boreal-edge-55",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "products", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/products/%s/%s/cloud-feeds", ns0, key0)
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fMatchKey string
+					cmd := &cobra.Command{
+						Use:     "update <id> <driver>",
+						Short:   "Name a cloud that feeds a product",
+						Long:    "Says a cloud driver also feeds the product, and the match key the cloud names its devices by, or revises the key of a feed already there (the line is addressed by driver, so the write is idempotent). Official products are read-only (422); an unknown product is a 404, and an unknown driver or a match key that is no registered property type is a 422. Gated by product:update.",
+						Example: "  omniglass product cloud-feed update boreal-edge-55 <driver> --match-key match_key",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "products", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/products/%s/%s/cloud-feeds/%s", ns0, key0, pathSegment(args[1]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("match-key") {
+								body["match_key"] = fMatchKey
+							}
+							return runAPICommand(cmd, "PUT", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fMatchKey, "match-key", "", "The property type the cloud names a device of this product by, for example ucc-device-id; it must be a registered property type")
+					_ = cmd.MarkFlagRequired("match-key")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fComponentType string
 				var fDriverId string

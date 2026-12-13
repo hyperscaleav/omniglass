@@ -220,6 +220,13 @@ catalog: {
     parent_product_id: uuid {constraint: foreign_key}
     vendor_id: uuid {constraint: foreign_key}
   }
+  product_cloud_feed: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    driver_id: uuid {constraint: foreign_key}
+    product_id: uuid {constraint: foreign_key}
+    property_type_id: uuid {constraint: foreign_key}
+  }
   product_metric: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -869,6 +876,9 @@ catalog.product.component_type_id -> catalog.component_type.id
 catalog.product.driver_id -> catalog.driver.id
 catalog.product.parent_product_id -> catalog.product.id
 catalog.product.vendor_id -> catalog.vendor.id
+catalog.product_cloud_feed.driver_id -> catalog.driver.id
+catalog.product_cloud_feed.product_id -> catalog.product.id
+catalog.product_cloud_feed.property_type_id -> telemetry.property_type.id
 catalog.product_metric.metric_type_id -> telemetry.metric_type.id
 catalog.product_metric.product_id -> catalog.product.id
 catalog.product_property.product_id -> catalog.product.id
