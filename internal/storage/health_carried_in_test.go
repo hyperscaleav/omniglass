@@ -10,7 +10,7 @@ import (
 
 // #2735: the default window carries in the health in force at its start, as an
 // explicit since does, so a reader (the console's Uptime) never takes the first
-// edge inside the window for the health that held before it.
+// transition inside the window for the health that held before it.
 func TestTheDefaultWindowCarriesInTheHealthBeforeIt(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)

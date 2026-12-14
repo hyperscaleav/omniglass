@@ -110,7 +110,7 @@ func TestAnOutageRecordsItsDependentsImpactedTheMomentItOpens(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The raise marks bar-1 rather than wait on its health locks while it
-	// holds its alarm row; the sweep records the edge.
+	// holds its alarm row; the sweep records the transition.
 	if err := f.gw.SweepEventRules(ctx, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestAnOutageRecordsItsDependentsImpactedTheMomentItOpens(t *testing.T) {
 	}
 	last := sys.Transitions[len(sys.Transitions)-1]
 	if last.Cause != "impacted" || last.RootAlarmID != root.ID {
-		t.Errorf("hq-huddle's last recorded edge = %+v, want impacted by the switch from the sweep after its raise", last)
+		t.Errorf("hq-huddle's last recorded transition = %+v, want impacted by the switch from the sweep after its raise", last)
 	}
 }
 

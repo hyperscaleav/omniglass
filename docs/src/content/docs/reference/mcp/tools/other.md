@@ -135,7 +135,7 @@ Renders the type's subject and text (or a draft of either, sent in the body) aga
 | `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 | `subject` | string | no | A draft subject to render instead of the stored one, so an editor previews before it saves |
 | `text` | string | no | A draft text to render instead of the stored one |
-| `transition` | string | no | The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise) |
+| `transition` | string | no | The transition to render for; absent reads the alarm's own state (cleared when it is, raised otherwise) |
 
 ## `list-notification`
 

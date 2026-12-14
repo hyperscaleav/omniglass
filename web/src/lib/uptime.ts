@@ -15,9 +15,9 @@ export const UPTIME_KPI_RANGE = { kind: "preset", preset: "30d" } as const satis
 export const RANGE_30D_MS = 30 * 24 * 3600_000;
 
 export type UptimeInput = {
-  // The recorded edges inside the range, oldest first.
+  // The recorded transitions inside the range, oldest first.
   transitions: { ts: string; health: string }[];
-  // The current health (fills the window when no edge falls inside it).
+  // The current health (fills the window when no transition falls inside it).
   health?: string | null;
   // The health in force when the range opened (the read's carried_in).
   carriedIn?: string | null;
@@ -47,11 +47,11 @@ export function uptimeOver(i: UptimeInput): UptimeResult {
   const rangeStart = bounds.from;
   // A custom range that ended before now is measured to its end.
   const end = Math.min(bounds.to, i.now);
-  const edges = [...i.transitions]
+  const transitions = [...i.transitions]
     .map((t) => ({ at: Date.parse(t.ts), value: t.health }))
     .filter((e) => e.at <= end)
     .sort((a, b) => a.at - b.at);
-  const recorded = i.firstRecordedAt ? Date.parse(i.firstRecordedAt) : edges.length ? edges[0].at : NaN;
+  const recorded = i.firstRecordedAt ? Date.parse(i.firstRecordedAt) : transitions.length ? transitions[0].at : NaN;
   // A custom range that closed before the first record holds nothing, though
   // health was recorded after it.
   if (range.kind === "absolute" && end < i.now && !Number.isNaN(recorded) && recorded >= end) return EMPTY_RANGE;
@@ -60,10 +60,10 @@ export function uptimeOver(i: UptimeInput): UptimeResult {
   const total = end - from;
   if (total <= 0) return { ...NONE, from };
 
-  // The value in force at the window's left edge: the last edge at or before it,
-  // else carried_in (the range opened mid-life), else the first edge's own value.
-  const before = edges.filter((e) => e.at <= from);
-  const inside = edges.filter((e) => e.at > from);
+  // The value in force at the window's left edge: the last transition at or before it,
+  // else carried_in (the range opened mid-life), else the first transition's own value.
+  const before = transitions.filter((e) => e.at <= from);
+  const inside = transitions.filter((e) => e.at > from);
   const opening = before.length ? before[before.length - 1].value : i.carriedIn ?? inside[0]?.value ?? i.health ?? null;
   if (opening === null) return { ...NONE, from };
 

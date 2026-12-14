@@ -228,7 +228,7 @@ describe("a property with instances", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("snaps the cursor to an edge and names it", async () => {
+  it("snaps the cursor to a transition and names it", async () => {
     await mount(outlets, undefined, d());
     fireEvent.keyDown(await screen.findByTestId("plot-lanes"), { key: "ArrowRight" });
     expect(screen.getByTestId("plot-cursor-label").textContent).toMatch(/ · Outlet 4: off → on$/);

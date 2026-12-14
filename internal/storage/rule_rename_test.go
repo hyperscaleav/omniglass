@@ -27,7 +27,7 @@ const ruleDedupKeyVersion = "20261021050000"
 // bounded grant is forbidden.
 func TestRuleRename(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	r.rule(storage.EventRuleSpec{Name: "before", Severity: "high", ClearEventType: "rule-cleared"})
 	id := r.ruleID()
 	r.observe("tcp", "down")
@@ -83,11 +83,11 @@ func TestRuleRename(t *testing.T) {
 		t.Fatalf("the original alarm cleared = %s, want true", got)
 	}
 	evs := r.events()
-	if len(evs) != 1 || evs[0].key != "rule-cleared" || edgeStr(evs[0].ruleID) != id || edgeStr(evs[0].alarmID) != alarm {
+	if len(evs) != 1 || evs[0].key != "rule-cleared" || transitionStr(evs[0].ruleID) != id || transitionStr(evs[0].alarmID) != alarm {
 		t.Fatalf("events under the new name: %+v; want the clear event, by the rule's uuid, carrying the alarm", evs)
 	}
 	r.name = "before"
-	if evs := r.events(); len(evs) != 1 || evs[0].key != "rule-fired" || edgeStr(evs[0].ruleID) != id {
+	if evs := r.events(); len(evs) != 1 || evs[0].key != "rule-fired" || transitionStr(evs[0].ruleID) != id {
 		t.Fatalf("events under the old name: %+v; want the fire event, its historical name kept", evs)
 	}
 	r.name = "after"
@@ -120,7 +120,7 @@ func TestRuleRename(t *testing.T) {
 // streak waiting out its sustain keeps running.
 func TestRuleRenameKeepsStreaks(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	r.rule(storage.EventRuleSpec{Name: "slow", Severity: "high", FireSustain: time.Hour})
 	r.observe("tcp", "down")
 	streak := func() string {
@@ -207,7 +207,7 @@ func TestRuleDedupKeyMigration(t *testing.T) {
 // firing row, a recovery still clears it. A disable clears one too.
 func TestRuleLegacyKeyAlarmIsTheRules(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	r.rule(storage.EventRuleSpec{Name: "legacy", Severity: "high", ClearEventType: "rule-cleared"})
 	legacy := func(instance string, firing bool) string {
 		t.Helper()
@@ -247,7 +247,7 @@ func TestRuleLegacyKeyAlarmIsTheRules(t *testing.T) {
 	}
 	r.observe("tcp:2", "up")
 	evs := r.events()
-	if !cleared(a) || openCount() != 0 || len(evs) != 1 || evs[0].key != "rule-cleared" || edgeStr(evs[0].alarmID) != a {
+	if !cleared(a) || openCount() != 0 || len(evs) != 1 || evs[0].key != "rule-cleared" || transitionStr(evs[0].alarmID) != a {
 		t.Fatalf("the recovery: cleared %v, %d open, events %+v; want the legacy alarm cleared by the clear event", cleared(a), openCount(), evs)
 	}
 
@@ -282,7 +282,7 @@ func TestRuleLegacyKeyAlarmIsTheRules(t *testing.T) {
 // in for, or be cleared as, a rule's firing.
 func TestHandRaiseRefusesARuleKey(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	for _, key := range []string{"rule:x", "rule:"} {
 		if _, err := r.f.gw.RaiseAlarm(r.ctx, "", "bar-1", storage.AlarmSpec{Severity: "high", Message: "m", DedupKey: key}); !errors.Is(err, storage.ErrAlarmInvalid) {
 			t.Fatalf("a hand raise keyed %q: %v, want ErrAlarmInvalid", key, err)

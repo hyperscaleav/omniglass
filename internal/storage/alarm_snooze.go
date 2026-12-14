@@ -13,7 +13,7 @@ import (
 // Snooze (#1318, ADR-1318): a fact about an ALARM, by the
 // (component, dedup_key) identity of ADR-0075, set from any row of that
 // alarm and lasting until a deadline. Not a fact about one alarm row: a
-// row has only two edges, and by the time an operator sees a raised alarm its
+// row has only two transitions, and by the time an operator sees a raised alarm its
 // raise has gone out, so a snooze on that row could only ever hold back its
 // clear. A flapping alarm opens a new row on every re-raise, and the
 // snooze on the alarm covers each of them until the deadline.
@@ -99,7 +99,7 @@ func readAlarmTx(ctx context.Context, q querier, o snoozeOwner, alarmID string) 
 // now, setting the deadline or replacing it (shorter or longer), and audits
 // the call on that alarm with the deadline before (null when none was in
 // force) and after. It queues nothing: a snooze is an operator act, not an alarm
-// edge. A d outside [SnoozeMin, SnoozeMax] is ErrSnoozeDuration.
+// transition. A d outside [SnoozeMin, SnoozeMax] is ErrSnoozeDuration.
 func (p *PG) SnoozeAlarm(ctx context.Context, actorID, componentName, alarmID string, d time.Duration) (*Alarm, error) {
 	if d < SnoozeMin || d > SnoozeMax {
 		return nil, ErrSnoozeDuration

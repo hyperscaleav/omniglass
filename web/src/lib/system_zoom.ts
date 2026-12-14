@@ -360,11 +360,11 @@ export function nestUnderRoots(rows: AlarmRow[]): AlarmRow[] {
   return out;
 }
 
-// The header's since-when (#785): the last recorded edge and its age. Null
+// The header's since-when (#785): the last recorded transition and its age. Null
 // when nothing was ever recorded, and the header then says nothing rather
 // than inventing a duration.
-// A change of cause at one health is an edge too (#3102): the since-when is
-// the first edge of the current run of the same health, not the last edge.
+// A change of cause at one health is a transition too (#3102): the since-when is
+// the first transition of the current run of the same health, not the last transition.
 export function sinceOf(health: FleetHealth, now: number): { ts: string; ms: number } | null {
   const t = health.transitions ?? [];
   if (t.length === 0) return null;

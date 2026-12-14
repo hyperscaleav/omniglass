@@ -12,27 +12,27 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
-// ruleEvent is one event a rule derived, as the edge tests read it.
+// ruleEvent is one event a rule derived, as the transition tests read it.
 type ruleEvent struct {
 	key, instance, origin, message, sourceRule string
 	alarmID, ruleID                            *string
 	attrs                                      map[string]any
 }
 
-// edgeRig is the health fixture with a rule-under-test on bar-1 and the
-// helpers the edge tests drive and read it with. The official reachability
+// transitionRig is the health fixture with a rule-under-test on bar-1 and the
+// helpers the transition tests drive and read it with. The official reachability
 // rule reads the same key and is disabled, so only the rule under test acts.
-type edgeRig struct {
+type transitionRig struct {
 	f    *healthFixture
 	ctx  context.Context
 	t    *testing.T
 	name string
 }
 
-func newEdgeRig(t *testing.T) *edgeRig {
+func newTransitionRig(t *testing.T) *transitionRig {
 	t.Helper()
 	f := newHealthFixture(t)
-	r := &edgeRig{f: f, ctx: context.Background(), t: t}
+	r := &transitionRig{f: f, ctx: context.Background(), t: t}
 	off := false
 	if _, err := f.conn.Exec(r.ctx, `update component_event_rule set enabled = $1 where name = 'reachability-lost'`, off); err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func newEdgeRig(t *testing.T) *edgeRig {
 	return r
 }
 
-func (r *edgeRig) rule(spec storage.EventRuleSpec) {
+func (r *transitionRig) rule(spec storage.EventRuleSpec) {
 	r.t.Helper()
 	spec.SampleKey = "endpoint-reachable"
 	spec.Fire = criteria("eq", "down")
@@ -55,7 +55,7 @@ func (r *edgeRig) rule(spec storage.EventRuleSpec) {
 	r.name = spec.Name
 }
 
-func (r *edgeRig) observe(instance, v string) {
+func (r *transitionRig) observe(instance, v string) {
 	r.t.Helper()
 	if err := insertProperties(r.ctx, r.f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "bar-1",
 		Key: "endpoint-reachable", Instance: instance, Value: v, TS: time.Now()}}); err != nil {
@@ -63,7 +63,7 @@ func (r *edgeRig) observe(instance, v string) {
 	}
 }
 
-func (r *edgeRig) patch(p storage.EventRulePatch) {
+func (r *transitionRig) patch(p storage.EventRulePatch) {
 	r.t.Helper()
 	if _, err := r.f.gw.UpdateEventRule(r.ctx, "", r.name, p, r.f.all); err != nil {
 		r.t.Fatal(err)
@@ -72,7 +72,7 @@ func (r *edgeRig) patch(p storage.EventRulePatch) {
 
 // events reads the events the rule derived (by its name, which survives
 // the rule's delete), oldest first.
-func (r *edgeRig) events() []ruleEvent {
+func (r *transitionRig) events() []ruleEvent {
 	r.t.Helper()
 	rows, err := r.f.conn.Query(r.ctx, `select t.name, e.instance, e.origin, e.message, coalesce(e.source_rule, ''),
 		e.alarm_id::text, e.derived_by_rule_id::text, e.attributes
@@ -98,7 +98,7 @@ func (r *edgeRig) events() []ruleEvent {
 }
 
 // openAlarm is the rule's open alarm id on an instance, "" when none.
-func (r *edgeRig) openAlarm(instance string) string {
+func (r *transitionRig) openAlarm(instance string) string {
 	r.t.Helper()
 	var id string
 	err := r.f.conn.QueryRow(r.ctx, `select coalesce((select a.id::text from alarm a join component_event_rule er on er.id = a.raised_by_rule_id
@@ -109,13 +109,13 @@ func (r *edgeRig) openAlarm(instance string) string {
 	return id
 }
 
-func (r *edgeRig) firings() int {
+func (r *transitionRig) firings() int {
 	r.t.Helper()
 	return count(r.t, r.f.conn, `select count(*) from component_event_rule_firing c join component_event_rule e on e.id = c.rule_id where e.name = '`+r.name+`'`)
 }
 
 // editor bootstraps a named user (root) to act as a rule's editor.
-func (r *edgeRig) editor() string {
+func (r *transitionRig) editor() string {
 	r.t.Helper()
 	zeros := make([]byte, 32)
 	if _, err := r.f.gw.BootstrapOwner(r.ctx, storage.OwnerSpec{Username: "root", SecretHash: zeros, Prefix: "root0000"}); err != nil {
@@ -128,12 +128,12 @@ func (r *edgeRig) editor() string {
 	return p.ID
 }
 
-func (r *edgeRig) ruleID() string {
+func (r *transitionRig) ruleID() string {
 	r.t.Helper()
 	return scalar(r.t, r.f.conn, `select id::text from component_event_rule where name = '`+r.name+`'`)
 }
 
-func edgeStr(p *string) string {
+func transitionStr(p *string) string {
 	if p == nil {
 		return "<nil>"
 	}
@@ -147,7 +147,7 @@ func edgeStr(p *string) string {
 // a redelivered sample, write nothing more.
 func TestRuleEdgeEventsCarryTheAlarm(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	r.rule(storage.EventRuleSpec{Name: "edge", Severity: "high", Message: "bar unreachable", ClearEventType: "rule-cleared"})
 	id := r.ruleID()
 
@@ -158,10 +158,10 @@ func TestRuleEdgeEventsCarryTheAlarm(t *testing.T) {
 		t.Fatalf("after down: alarm %q, events %+v; want an open alarm and one fire event", alarm, evs)
 	}
 	e := evs[0]
-	if e.key != "rule-fired" || e.instance != "tcp" || e.origin != "derived" || edgeStr(e.alarmID) != alarm ||
-		edgeStr(e.ruleID) != id || e.message != "bar unreachable" || e.attrs["key"] != "endpoint-reachable" || e.attrs["value"] != "down" {
+	if e.key != "rule-fired" || e.instance != "tcp" || e.origin != "derived" || transitionStr(e.alarmID) != alarm ||
+		transitionStr(e.ruleID) != id || e.message != "bar unreachable" || e.attrs["key"] != "endpoint-reachable" || e.attrs["value"] != "down" {
 		t.Fatalf("fire event = %+v (alarm %s, rule %s), want rule-fired on tcp, derived, carrying both, with the message, key and value",
-			e, edgeStr(e.alarmID), edgeStr(e.ruleID))
+			e, transitionStr(e.alarmID), transitionStr(e.ruleID))
 	}
 	if r.firings() != 1 {
 		t.Fatalf("firings = %d, want 1 in force", r.firings())
@@ -174,7 +174,7 @@ func TestRuleEdgeEventsCarryTheAlarm(t *testing.T) {
 
 	r.observe("tcp", "up")
 	evs = r.events()
-	if len(evs) != 2 || evs[1].key != "rule-cleared" || edgeStr(evs[1].alarmID) != alarm || evs[1].attrs["value"] != "up" {
+	if len(evs) != 2 || evs[1].key != "rule-cleared" || transitionStr(evs[1].alarmID) != alarm || evs[1].attrs["value"] != "up" {
 		t.Fatalf("after up: events %+v, want a clear event carrying alarm %s", evs, alarm)
 	}
 	if r.openAlarm("tcp") != "" || r.firings() != 0 {
@@ -191,7 +191,7 @@ func TestRuleEdgeEventsCarryTheAlarm(t *testing.T) {
 // and its firing still ends.
 func TestRuleEdgeInformationalAndNoClearType(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	r.rule(storage.EventRuleSpec{Name: "note", ClearEventType: "rule-cleared"})
 	r.observe("tcp", "down")
 	r.observe("tcp", "up")
@@ -203,13 +203,13 @@ func TestRuleEdgeInformationalAndNoClearType(t *testing.T) {
 		t.Fatalf("an informational rule left %d alarms, want none", n)
 	}
 
-	r2 := &edgeRig{f: r.f, ctx: r.ctx, t: t}
+	r2 := &transitionRig{f: r.f, ctx: r.ctx, t: t}
 	r2.rule(storage.EventRuleSpec{Name: "no-clear", Severity: "high"})
 	r2.observe("icmp", "down")
 	alarm := r2.openAlarm("icmp")
 	r2.observe("icmp", "up")
 	evs = r2.events()
-	if alarm == "" || len(evs) != 1 || edgeStr(evs[0].alarmID) != alarm {
+	if alarm == "" || len(evs) != 1 || transitionStr(evs[0].alarmID) != alarm {
 		t.Fatalf("no-clear-type events = %+v (alarm %q), want the fire event alone, carrying the alarm", evs, alarm)
 	}
 	if r2.openAlarm("icmp") != "" || r2.firings() != 0 {
@@ -224,7 +224,7 @@ func TestRuleEdgeInformationalAndNoClearType(t *testing.T) {
 // leaving no streak behind.
 func TestRuleEdgeSweepPrimeReconcile(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	r.observe("tcp", "down") // before the rule exists: priming finds it
 	r.rule(storage.EventRuleSpec{Name: "slow", FireSustain: 10 * time.Second, ClearEventType: "rule-cleared"})
 	if n := len(r.events()); n != 0 {
@@ -254,7 +254,7 @@ func TestRuleEdgeSweepPrimeReconcile(t *testing.T) {
 
 	// Priming on create: a rule with no sustain created while the series reads
 	// down fires at once.
-	r2 := &edgeRig{f: r.f, ctx: r.ctx, t: t}
+	r2 := &transitionRig{f: r.f, ctx: r.ctx, t: t}
 	r2.rule(storage.EventRuleSpec{Name: "primed"})
 	if evs := r2.events(); len(evs) != 1 || evs[0].instance != "tcp" {
 		t.Fatalf("a rule created over a down series wrote %+v, want one fire event on tcp", evs)
@@ -268,7 +268,7 @@ func TestRuleEdgeSweepPrimeReconcile(t *testing.T) {
 // rows, naming the editor.
 func TestRuleEdgeSeverityToggle(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	editor := r.editor()
 	r.rule(storage.EventRuleSpec{Name: "toggle", ClearEventType: "rule-cleared"})
 	r.observe("tcp", "down")
@@ -306,7 +306,7 @@ func TestRuleEdgeSeverityToggle(t *testing.T) {
 // severity reaches it, so no alarm is raised and resolved in one write.
 func TestRuleEdgeMaterialEditPrimesBeforeSeverity(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	r.rule(storage.EventRuleSpec{Name: "reword", ClearEventType: "rule-cleared"})
 	r.observe("tcp", "down")
 	fire := criteria("eq", "gone")
@@ -322,10 +322,10 @@ func TestRuleEdgeMaterialEditPrimesBeforeSeverity(t *testing.T) {
 // A hand clear of a rule's alarm holds while the firing does: on a
 // polled input that keeps reporting down, the alarm stays cleared and
 // nothing is written, the firing row and its events untouched; it
-// reopens only on the next new edge, after the firing ends and returns.
+// reopens only on the next new transition, after the firing ends and returns.
 func TestRuleEdgeHandClearHolds(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	r.rule(storage.EventRuleSpec{Name: "polled", Severity: "high", ClearEventType: "rule-cleared"})
 	r.observe("tcp", "down")
 	alarm := r.openAlarm("tcp")
@@ -343,7 +343,7 @@ func TestRuleEdgeHandClearHolds(t *testing.T) {
 	r.observe("tcp", "down")
 	evs := r.events()
 	again := r.openAlarm("tcp")
-	if again == "" || again == alarm || len(evs) != 3 || evs[1].key != "rule-cleared" || evs[1].alarmID != nil || edgeStr(evs[2].alarmID) != again {
+	if again == "" || again == alarm || len(evs) != 3 || evs[1].key != "rule-cleared" || evs[1].alarmID != nil || transitionStr(evs[2].alarmID) != again {
 		t.Fatalf("after the firing returned: alarm %q, events %+v; want the end (carrying no alarm), then a new alarm with its fire event", again, evs)
 	}
 }
@@ -354,7 +354,7 @@ func TestRuleEdgeHandClearHolds(t *testing.T) {
 // since no firing row ended.
 func TestRuleEdgeOrphanAlarmIsInForce(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	r.rule(storage.EventRuleSpec{Name: "orphan", Severity: "high", ClearEventType: "rule-cleared"})
 	mustExec(t, r.f.conn, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id)
 		values ((select id from component where name = 'bar-1'), 'high', 'old', 'rule:' || (select id::text from component_event_rule where name = 'orphan') || ':tcp',
@@ -390,7 +390,7 @@ func TestRuleEdgeOrphanAlarmIsInForce(t *testing.T) {
 // their clear events, carrying the alarms they resolve.
 func TestRuleEdgeSettlePathsEndFirings(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	r.rule(storage.EventRuleSpec{Name: "settle", Severity: "high", ClearEventType: "rule-cleared"})
 	end := func(what string, act func(), wantEvents int) {
 		t.Helper()
@@ -403,7 +403,7 @@ func TestRuleEdgeSettlePathsEndFirings(t *testing.T) {
 			t.Fatalf("%s: no events at all", what)
 		}
 		last := evs[len(evs)-1]
-		if alarm == "" || len(evs) != wantEvents || last.key != "rule-cleared" || edgeStr(last.alarmID) != alarm || r.firings() != 0 || r.openAlarm("tcp") != "" {
+		if alarm == "" || len(evs) != wantEvents || last.key != "rule-cleared" || transitionStr(last.alarmID) != alarm || r.firings() != 0 || r.openAlarm("tcp") != "" {
 			t.Fatalf("%s: events %+v, alarm %q; want the firing ended with a clear event carrying it", what, evs, alarm)
 		}
 	}
@@ -477,7 +477,7 @@ func TestRuleFiringBackfill(t *testing.T) {
 // firing reads one in force and no open alarm.
 func TestRuleFiringRead(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	r.rule(storage.EventRuleSpec{Name: "watching"})
 	r.observe("tcp", "down")
 	none := scope.Set{}
@@ -509,7 +509,7 @@ func TestRuleFiringRead(t *testing.T) {
 	}
 }
 
-func mustList(t *testing.T, r *edgeRig) []storage.EventRule {
+func mustList(t *testing.T, r *transitionRig) []storage.EventRule {
 	t.Helper()
 	list, err := r.f.gw.ListEventRules(r.ctx, r.f.all)
 	if err != nil {

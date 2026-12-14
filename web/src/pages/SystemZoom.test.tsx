@@ -263,7 +263,7 @@ describe("the system zoom", () => {
 
 
   // #785: the header answers since-when, the alarms lead, the history strip renders.
-  it("the header names the last edge and its age; slot arithmetic leads only while something is missing", async () => {
+  it("the header names the last transition and its age; slot arithmetic leads only while something is missing", async () => {
     await mount();
     const header = screen.getByTestId("system-header");
     expect(within(header).getByText(/since/)).toBeTruthy();
@@ -589,7 +589,7 @@ describe("the map tab (#791)", () => {
   // position anchors at its icon's left, a right-edge one at its right, and one
   // near the bottom puts its label above the icon, so the marker stays inside
   // the box. One in the open stays centred under its point, label below.
-  it("anchors an edge marker inward and keeps an open one centred", async () => {
+  it("anchors a transition marker inward and keeps an open one centred", async () => {
     const EDGES = [{
       ...MAPPED[0],
       map: { aspect: 1.5, positions: [
@@ -627,7 +627,7 @@ describe("the name-shaped address (#759's rule)", () => {
 });
 
 // Uptime is Overview's since #3097 retired the Activity tab: the availability
-// KPI over a fixed 30 days (#795, #2607) with the strip of recorded edges
+// KPI over a fixed 30 days (#795, #2607) with the strip of recorded transitions
 // behind it. The stretch list, raise markers and "Other alarms" went with
 // Activity; the Timeline's Health and Alarms lanes draw that record over the
 // page's range (#2425).
@@ -644,7 +644,7 @@ describe("Overview's Uptime (#795, #3097)", () => {
     vi.useRealTimers();
   });
 
-  it("leads with the 30-day uptime beside the strip of recorded edges, on Overview", async () => {
+  it("leads with the 30-day uptime beside the strip of recorded transitions, on Overview", async () => {
     await mount();
     const uptime = screen.getByTestId("uptime-kpi");
     expect(uptime.textContent).toMatch(/\d+(\.\d)?%/);
@@ -684,7 +684,7 @@ describe("Overview's Uptime (#795, #3097)", () => {
       expect(card().textContent).not.toContain("of the last 30 days");
     });
 
-    it("a first-recorded owner with no edge in the range still reads 100%", async () => {
+    it("a first-recorded owner with no transition in the range still reads 100%", async () => {
       await mount(undefined, young({}));
       expect(card().textContent).toContain("100%");
     });
@@ -708,7 +708,7 @@ describe("Overview's Uptime (#795, #3097)", () => {
 
   // The Uptime reads a coarse clock so a second's tick does not redraw it
   // (#940), but a coarse "now" must never fall behind the report's own last
-  // edge: a stretch that opened seconds ago would have a negative length.
+  // transition: a stretch that opened seconds ago would have a negative length.
   it("draws a stretch that opened seconds ago, ongoing, on the strip", async () => {
     vi.setSystemTime(new Date("2026-08-20T16:00:40Z"));
     const fresh = { ...health, transitions: [{ ts: "2026-08-01T09:00:00Z", health: "healthy" }, { ts: "2026-08-20T16:00:30Z", health: "degraded" }] } as unknown as FleetHealth;

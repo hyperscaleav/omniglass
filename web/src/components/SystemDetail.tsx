@@ -644,7 +644,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                           now={kpiNow()}
                           from={kpiNow() - UPTIME_WINDOW_MS}
                           carriedIn={health.data?.carried_in}
-                          window="the recorded edges over the last 30 days"
+                          window="the recorded transitions over the last 30 days"
                           transitions={health.data?.transitions ?? []}
                           health={health.data?.health}
                         />

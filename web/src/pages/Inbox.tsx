@@ -15,7 +15,7 @@ import { useNavigate, withBase } from "../lib/base";
 // The console inbox (#1355, epic #1341): the notifications addressed to the
 // signed-in person on the inbox channel, newest first. Each entry says what
 // happened (its rendered subject), on which component (a link to that
-// component's Timeline, where the alarm sits), which edge (raised or cleared)
+// component's Timeline, where the alarm sits), which transition (raised or cleared)
 // and when, and whether it has been read. One entry or all of them can be
 // marked read; either refreshes the bell in the top bar, which shares this
 // page's cache prefix. The page reads only what the server lets the caller

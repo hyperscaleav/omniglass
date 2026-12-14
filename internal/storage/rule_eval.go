@@ -531,7 +531,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 // or break a fire streak first asks whether another observer still fires
 // (or holds), and the worse of the two acts. Nil when action already
 // reduces every observer (decideObservers).
-func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, action rules.Action, now time.Time, s edgeSample, others func() (rules.Action, error)) error {
+func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, action rules.Action, now time.Time, s transitionSample, others func() (rules.Action, error)) error {
 	lock := ruleSeriesLockKey(r.ID, comp.ID, instance)
 	if w := streakWritesFrom(ctx); w == nil || !w.locked[lock] {
 		if err := lockAdvisory(ctx, tx, lock); err != nil {
@@ -925,19 +925,19 @@ func (p *PG) primeSeries(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwn
 	return p.stepRule(ctx, tx, r, &o.comp, instance, action, now, sampled(value), nil)
 }
 
-// edgeSample is the sample that moved a rule across an edge, which its
+// transitionSample is the sample that moved a rule across a transition, which its
 // event records; a settle path (a disable, a narrowing) moves one with no
 // sample, and its event carries none.
-type edgeSample struct {
+type transitionSample struct {
 	value any
 	ok    bool
 }
 
-func sampled(v any) edgeSample { return edgeSample{value: v, ok: true} }
+func sampled(v any) transitionSample { return transitionSample{value: v, ok: true} }
 
-// applyRule acts on an edge that took effect: a fire starts the rule's
+// applyRule acts on a transition that took effect: a fire starts the rule's
 // firing, a clear ends it.
-func (p *PG) applyRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, effect rules.Action, s edgeSample) error {
+func (p *PG) applyRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, effect rules.Action, s transitionSample) error {
 	switch effect {
 	case rules.Fire:
 		return p.startFiring(ctx, tx, r, comp, instance, s)
@@ -950,11 +950,11 @@ func (p *PG) applyRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compon
 // startFiring fires a rule on a component and
 // instance (#949): the firing row, the alarm when the rule raises one,
 // and the fire event carrying it, all in the caller's transaction. A
-// firing already there writes nothing, so an edge writes its event
+// firing already there writes nothing, so a transition writes its event
 // once whatever path reaches it.
-func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, s edgeSample) error {
+func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, s transitionSample) error {
 	if tb := transitionsFrom(ctx); tb != nil {
-		tb.comp = append(tb.comp, compEdge{fire: true, r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s})
+		tb.comp = append(tb.comp, compTransition{fire: true, r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s})
 		return nil
 	}
 	tag, err := tx.Exec(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since)
@@ -997,9 +997,9 @@ func (p *PG) raiseRuleAlarm(ctx context.Context, tx pgx.Tx, actorID string, r Ev
 // deleted: an alarm open with no row (raised by an older binary, which wrote
 // no fire event either; firingInForce counts it as in force) is resolved
 // with no event, so its episode never has an end without a start.
-func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string, s edgeSample, cause clearCause) error {
+func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string, s transitionSample, cause clearCause) error {
 	if tb := transitionsFrom(ctx); tb != nil && actorID == "" {
-		tb.comp = append(tb.comp, compEdge{r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s, cause: cause})
+		tb.comp = append(tb.comp, compTransition{r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s, cause: cause})
 		return nil
 	}
 	tag, err := tx.Exec(ctx, `delete from component_event_rule_firing where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
@@ -1028,7 +1028,7 @@ func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRu
 	return err
 }
 
-// writeRuleEvent records one of a rule's edges as an event (#949): derived,
+// writeRuleEvent records one of a rule's transitions as an event (#949): derived,
 // naming the rule (by id, and by name and version, which outlive it), on the
 // series' component and instance, carrying the alarm the same transaction
 // opened or resolved ("" for none), with the rule's message and the sample's
@@ -1036,7 +1036,7 @@ func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRu
 // #2888) carries the cause's reason as an attribute and its sentence as the
 // message: the evaluator's clear writes no audit row (#3357), so the event is
 // where the alarm's timeline reads why it ended.
-func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType string, comp *Component, instance, alarmID string, s edgeSample, cause clearCause) error {
+func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType string, comp *Component, instance, alarmID string, s transitionSample, cause clearCause) error {
 	// An event rule's event, held to the event type's writer class
 	// (ADR-0161): a rule stored before its fire type was refused at write
 	// still cannot write an outpost's collection-failed.
@@ -1180,7 +1180,7 @@ func (p *PG) sweepStreaksSerially(ctx context.Context, dues []dueStreak) {
 // (#3440): the batch's rule rows FOR SHARE in id order, then its series locks
 // in key order, each in one statement (the order the pipeline's batches take
 // them in), then each streak claimed and judged, and the batch's transitions
-// written set-based (flushComponentEdges), their health and notifications
+// written set-based (flushComponentTransitions), their health and notifications
 // once for the batch, before one commit. A batch that fails is rolled back
 // whole and its streaks acted on one transaction each, as before.
 func (p *PG) sweepStreaksBatched(ctx context.Context, dues []dueStreak) {
@@ -1216,7 +1216,7 @@ func (p *PG) sweepStreaksBatched(ctx context.Context, dues []dueStreak) {
 }
 
 // dependencyComponents is which of the dues' components have a dependency
-// edge, either end, in one statement.
+// transition, either end, in one statement.
 func (p *PG) dependencyComponents(ctx context.Context, dues []dueStreak) (map[string]bool, error) {
 	comps := make([]string, 0, len(dues))
 	for _, d := range dues {
@@ -1273,7 +1273,7 @@ func (p *PG) sweepStreakBatch(ctx context.Context, dues []dueStreak) error {
 			return err
 		}
 	}
-	if err := p.flushComponentEdges(hctx, tx, tb.comp); err != nil {
+	if err := p.flushComponentTransitions(hctx, tx, tb.comp); err != nil {
 		return err
 	}
 	if err := deferred.flush(ctx, p, tx); err != nil {
@@ -1528,7 +1528,7 @@ func (p *PG) endFiringsOn(ctx context.Context, tx pgx.Tx, actorID string, r Even
 		if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, c.component, c.instance)); err != nil {
 			return err
 		}
-		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, c.instance, edgeSample{}, clearCause{}); err != nil {
+		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, c.instance, transitionSample{}, clearCause{}); err != nil {
 			return err
 		}
 	}
@@ -2282,7 +2282,7 @@ func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r Eve
 			}
 		}
 		p.evalMoved(tx, evalMove{released: []seriesMark{{lane: r.SampleLane, component: o.comp.ID, key: r.SampleKey, instance: instance}}})
-		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, instance, edgeSample{}, cause); err != nil {
+		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, instance, transitionSample{}, cause); err != nil {
 			return false, err
 		}
 		if _, err := tx.Exec(ctx, `delete from component_event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,

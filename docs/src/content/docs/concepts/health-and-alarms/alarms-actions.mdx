@@ -75,7 +75,7 @@ alarm's instance ended (a rule with no clear event type reads its clear from the
 `cleared_reason` instead); its **audit rows**, which are people's acts (an acknowledge, snooze or
 manual clear, a hand raise, a rule edit that turned a severity on or off, naming the editor) and the
 platform's hold and resume as its instance went missing and returned; and the **notifications** it
-caused, each after the edge that queued it. At one instant an event sorts before the audit row it
+caused, each after the transition that queued it. At one instant an event sorts before the audit row it
 caused, since both share the transaction's clock. The read is two
 bounded statements over the component the route already resolved, never a read per entry; a component
 outside the caller's read scope is the same non-disclosing 404 an unknown one is.
@@ -91,7 +91,7 @@ says what each tells an operator).
 `POST /components/{name}/alarms/{id}:acknowledge` records it, gated `alarm:acknowledge` (held by
 `operator` and above, #728) and resolved on the component tier from that permission itself, not from
 `component:update`: a responder may hold one without the other. It recomputes no health, since the
-health history is edges only. It is idempotent: the first sighting is the one that matters (time to
+health history is transitions only. It is idempotent: the first sighting is the one that matters (time to
 acknowledge), so a second writes no second audit row. Un-acknowledging is not a verb; if it ever
 matters it is a second verb and a second decision.
 
@@ -187,7 +187,7 @@ A rule is **firing** on a component and instance while it holds a row in `compon
 or not it raises an alarm; each such stretch is one **firing**. When a rule fires it writes the firing,
 opens its alarm when it has a severity, and writes its **fire event**; when it clears it deletes the
 firing, resolves the alarm, and writes its **clear event** if it names one.
-Each happens once per edge, never per sample, in one transaction with the alarm transition and the health
+Each happens once per transition, never per sample, in one transaction with the alarm transition and the health
 recompute.
 
 - **The alarm is optional.** A rule with no severity is informational and raises none.
@@ -247,7 +247,7 @@ for is judged by that observer instead, and an instance still missing on another
 hold. A static instance or a plain value is never missing, so only a table's rows are held.
 
 **A hand clear leaves the firing.** Firing is the firing row, not the alarm, so the next alarm opens only
-on the next new edge, the same manual close a Zabbix trigger allows
+on the next new transition, the same manual close a Zabbix trigger allows
 ([rules](/admin-guide/automation/rules/#firing-and-what-a-rule-writes)).
 
 **A rule's name is renameable; everything refers to its uuid**
@@ -273,7 +273,7 @@ a variable, or holds a streak on the series; a sample older than its series' new
 A wake that reaches its pass after a newer sample of the series landed is still evaluated, on that newest sample: the
 newer one may carry the same value, and then it wrote no mark of its own (#3476).
 
-**Sustains** hold an edge until it has lasted: `fire_sustain` before firing, `clear_sustain` before
+**Sustains** hold a transition until it has lasted: `fire_sustain` before firing, `clear_sustain` before
 clearing, both defaulting to `0s` and set independently. A sample pointing at an action starts or continues a
 **streak**, stored per rule, component and instance in `component_event_rule_state` so it survives a restart; a
 sample pointing nowhere, at an action already taken, or that the rule cannot evaluate breaks it. Once a
@@ -597,7 +597,7 @@ and what it queued before still delivers ([say when](/admin-guide/automation/not
 `when` is the **action** site of the [expression engine](/concepts/rules/expressions/): its bindings are
 the alarm facts in snake_case (`component`, `location`, `severity`, `message`, `rule`, ...), plus
 `severity_rank` (so `severity_rank >= 40` is `high` and above) and `platform`. An empty `when` always
-holds. Acknowledgement and snooze never notify, since an operator act is not an alarm's edge; a clear
+holds. Acknowledgement and snooze never notify, since an operator act is not an alarm's transition; a clear
 is, whoever records it. One message per transition per rule per target: no grouping and no digest.
 
 ### Delivery: the `notification` row

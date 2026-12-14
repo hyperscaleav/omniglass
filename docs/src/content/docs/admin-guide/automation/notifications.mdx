@@ -87,7 +87,7 @@ the targets to send to, and optionally a notification type.
 ::screenshot{#action-rule-new}
 
 The rule's panel shows what it sends and to whom, and its **recent notifications**: each message's
-component, edge, target and how its delivery stands (on its way, sent, failed with the reason, or
+component, transition, target and how its delivery stands (on its way, sent, failed with the reason, or
 snoozed with the reason),
 picked from the newest 500 notifications you can see. **Disable** pauses the rule and **Enable**
 resumes it. From the CLI:
@@ -164,7 +164,7 @@ omniglass notification-target create --name site-admins --kind role --role admin
 **Omniglass's own alarms already reach somebody.** A fresh install ships the `platform-alarms-to-admins`
 rule (`when: platform`, true on a server's or an outpost's own alarms) sending to two role targets,
 `platform-admins` and `platform-owners` (owner does not inherit admin, and the first user is an owner),
-on the inbox. They are marked **official**: their role and channels, and the rule's edges and `when`,
+on the inbox. They are marked **official**: their role and channels, and the rule's transitions and `when`,
 are put back on every start and read-only, and none of them can be deleted. Their **Disable** is yours
 and survives a restart, as do a target's label and any target you add to the rule:
 
@@ -212,7 +212,7 @@ period of a few intervals.
 
 ## Reading a delivery
 
-Every notification joins its alarm's timeline after the edge that queued it, as a status row rather
+Every notification joins its alarm's timeline after the transition that queued it, as a status row rather
 than a sentence: its target, a status pill, and the **action rule** that queued it.
 
 ```

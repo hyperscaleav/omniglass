@@ -329,7 +329,7 @@ A component is a piece of a system, so its view opens with its **location card**
 whether the location is the component's own (**set here**) or its system's standing in for one
 it does not have (**from its system**). A component placed somewhere you cannot read shows no
 location card at all, rather than its system's in its place. Then the component card: the health and since when
-(a component has no recorded edges, so since-when is what took it down: the worst active
+(a component has no recorded transitions, so since-when is what took it down: the worst active
 alarm and its age), its product, and its four tabs: **Overview**, **Telemetry**, **Timeline** and
 **Configure**.
 

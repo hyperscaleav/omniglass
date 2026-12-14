@@ -378,7 +378,7 @@
    "name": "health",
    "data_type": "string",
    "label": "Health",
-   "description": "The rolled-up health for a component, system, or location, worst-wins over its inputs (a component's active alarms, a system's slots, the systems under a location). Recorded transition-only, so the series is the edges: when it broke and when it came back, not a sample per check. incomplete ranks between healthy and degraded and means a commissioning gap: a slot short because its hardware was never installed, which no alarm will ever fire for."
+   "description": "The rolled-up health for a component, system, or location, worst-wins over its inputs (a component's active alarms, a system's slots, the systems under a location). Recorded transition-only, so the series is the transitions: when it broke and when it came back, not a sample per check. incomplete ranks between healthy and degraded and means a commissioning gap: a slot short because its hardware was never installed, which no alarm will ever fire for."
   },
   {
    "name": "server-version",
@@ -2006,7 +2006,7 @@
   {
    "name": "rule-fired",
    "label": "Rule Fired",
-   "description": "An event rule fired on a component and endpoint, or a system event rule on a system: the generic fire event for a rule that needs no semantic type of its own. Written once at the edge, after the rule's fire sustain, never per sample while the rule stays fired."
+   "description": "An event rule fired on a component and endpoint, or a system event rule on a system: the generic fire event for a rule that needs no semantic type of its own. Written once at the transition, after the rule's fire sustain, never per sample while the rule stays fired."
   },
   {
    "name": "rule-cleared",

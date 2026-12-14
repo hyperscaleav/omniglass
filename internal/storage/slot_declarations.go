@@ -562,7 +562,7 @@ func (p *PG) DeleteSystemSlot(ctx context.Context, actorID, ownerKind, ownerID, 
 		return err
 	}
 	// Withdrawing a slot can only improve a system: the impaired slot it was
-	// contributing is gone. Recompute so the recovery is recorded as an edge.
+	// contributing is gone. Recompute so the recovery is recorded as a transition.
 	// ownerArg, not ownerID; see SetSystemSlot's comment on the same shape.
 	affected, err := p.systemsForSlotOwner(ctx, tx, ownerKind, ownerArg)
 	if err != nil {

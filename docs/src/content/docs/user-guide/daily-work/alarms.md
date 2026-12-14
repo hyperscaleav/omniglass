@@ -31,7 +31,7 @@ own as telemetry lands: such an alarm says **by rule** and the rule's name, and 
 when the rule clears (the official reachability rule does this for every endpoint that stops
 answering). You acknowledge it like any other. Clearing it by hand works too, and **a hand clear of a
 rule's alarm holds until the rule clears and fires again**, whatever the input: a rule acts on
-edges, not on each sample, so a metric still reading over its threshold on every poll does
+transitions, not on each sample, so a metric still reading over its threshold on every poll does
 not reopen it. The rule still counts itself as firing there (the firing and the events it wrote
 are untouched); once the value recovers the rule clears, and if it fires again later it raises
 a new alarm. Fix the fault rather than clearing its alarm.
@@ -287,8 +287,8 @@ reads **incomplete** as an empty slot, a down occupant keeps its seat and reads 
 declared.
 
 **The History strip is the answer to "since when".** It is the same shape as the reachability
-availability strip: one segment per stretch the entity held a health, drawn from the **recorded edges**
-over the page's time range (the last 24 hours unless you pick another). It is not a sample and not a redraw of what somebody happened to look at; each edge
+availability strip: one segment per stretch the entity held a health, drawn from the **recorded transitions**
+over the page's time range (the last 24 hours unless you pick another). It is not a sample and not a redraw of what somebody happened to look at; each transition
 was written at the moment the fleet changed, by the write that changed it. That is what makes "it broke
 Friday at 18:40 and came back Monday at 09:15" answerable on Tuesday.
 
@@ -314,7 +314,7 @@ Once, in order, on a real system:
 6. **Clear the alarm** once it is fixed. The system returns to **healthy** in the same transaction, and the
    alarm row stays in the component's history.
 7. **Read the history afterwards.** The transition strip now shows the exact stretch the system was
-   degraded, with the edge at the moment the alarm went up rather than the moment you opened this page.
+   degraded, with the transition at the moment the alarm went up rather than the moment you opened this page.
    That is the whole point: come back in three weeks and the answer is still exact.
 
 An alarm storm behind one dead switch already pages once: the alarms of everything that depends on the

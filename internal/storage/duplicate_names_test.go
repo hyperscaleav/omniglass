@@ -603,7 +603,7 @@ func TestResolveTagsSurvivesDuplicateSystemNames(t *testing.T) {
 // entirely independent of which id conformingSystems fed the recompute, so a
 // conformingSystems that returned the WRONG system's id would still leave
 // sysB's live-computed Slots/Verdict looking correct (empty) while silently
-// recording a health edge onto it. Only the recorded transitions would catch
+// recording a health transition onto it. Only the recorded transitions would catch
 // that.
 func TestStandardOwnedSlotDeclarationSurvivesDuplicateSystemNames(t *testing.T) {
 	t.Parallel()
@@ -654,7 +654,7 @@ func TestStandardOwnedSlotDeclarationSurvivesDuplicateSystemNames(t *testing.T) 
 	// recordHealth actually wrote for sysA's own id. rep.Slots above says
 	// nothing about which id the write landed on; this does.
 	if n := len(repA.Transitions); n == 0 {
-		t.Fatalf("sysA transitions = %+v, want at least one recorded edge", repA.Transitions)
+		t.Fatalf("sysA transitions = %+v, want at least one recorded transition", repA.Transitions)
 	} else if last := repA.Transitions[n-1]; last.Value != "incomplete" {
 		t.Fatalf("sysA latest transition = %+v, want incomplete (an unstaffed quorum-1 slot)", last)
 	}
@@ -682,7 +682,7 @@ func TestStandardOwnedSlotDeclarationSurvivesDuplicateSystemNames(t *testing.T) 
 		t.Fatalf("sysA slots after withdraw = %+v, want none", repA2.Slots)
 	}
 	if n := len(repA2.Transitions); n == 0 {
-		t.Fatalf("sysA transitions after withdraw = %+v, want at least one recorded edge", repA2.Transitions)
+		t.Fatalf("sysA transitions after withdraw = %+v, want at least one recorded transition", repA2.Transitions)
 	} else if last := repA2.Transitions[n-1]; last.Value != "healthy" {
 		t.Fatalf("sysA latest transition after withdraw = %+v, want healthy (the recorded recovery)", last)
 	}

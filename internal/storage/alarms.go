@@ -478,7 +478,7 @@ func (p *PG) ClearAlarm(ctx context.Context, actorID, componentName, alarmID str
 	if err := p.RecomputeHealth(ctx, tx, component.ID); err != nil {
 		return err
 	}
-	// A clear is the alarm's edge whoever records it (decision 6 of
+	// A clear is the alarm's transition whoever records it (decision 6 of
 	// #618), so a hand clear notifies as a rule's does.
 	if err := p.queueNotificationsTx(ctx, tx, component.ID, alarmID, TransitionCleared); err != nil {
 		return err

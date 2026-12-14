@@ -639,9 +639,9 @@ describe("the page's range and the current report (#2741, #3097)", () => {
     await waitFor(() => expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 7 days"));
   });
 
-  // The header's since-when is the current report's last edge, whatever
+  // The header's since-when is the current report's last transition, whatever
   // range the picker holds: an outage that began 3 h ago still reads "since
-  // then, 3h" with range=1h, though no edge falls inside that hour.
+  // then, 3h" with range=1h, though no transition falls inside that hour.
   it("the header's since-when reads the current report, not the range", async () => {
     const opened = NOW - 3 * HOUR;
     const bare = { ...hourly, carried_in: undefined, transitions: [{ ts: iso(NOW - 40 * 24 * HOUR), health: "healthy" }, { ts: iso(opened), health: "outage" }] };

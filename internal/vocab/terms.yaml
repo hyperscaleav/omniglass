@@ -662,6 +662,14 @@ terms:
     definition: The health of a system that cannot do its job.
     audience: operator
     health: outage
+  - word: transition
+    plural: transitions
+    definition: One moment an alarm, a rule or a health state turned, such as a system going from healthy to degraded, recorded on the timeline.
+    audience: operator
+    retired:
+      - word: recorded edge
+        pattern: '(?i)\brecorded edges (?:over|inside)\b|\*\*recorded edges\*\*|\bfrom the recorded edges\b|\b(?:alarm|fire|clear|healthy) edges?\b|\balarm''?s edge\b|\bafter the edge that (?:queued|caused)\b|\bacts on edges\b|\bis edges only\b|\bedges of an alarm (?:send|tell)\b|\bThe edge (?:to render|judged|it was rendered|a notification)\b|\bPreviewEdge\w*|\bedges\W+it would have written\b|\bpast edges \(and\b|\ba recovery is an edge\b|\bWhich edge to render\b|\bWhen that edge happened\b|\bwhat it was from this edge\b|\bsat under from this edge\b|\bon the edge only\b|\bonce per edge\b|\bchanges at each edge\b|\bacts? on \W*edges\b|\bacting on edges\b|\bhold an edge\b|\bnext new edge\b|\baccurate to the edge\b|\bno recorded edges\b|\bits edge lands\b|\bstamp the edge\b|\bthe edge at the moment\b|\bseries is the edges\b|\bseries and edges\b|\bnamed edges\b|\breachability edges\b|\breal edges on the lab\b'
+        origin: ADR-3624
 
 # Collections and console entries that name no product noun: a page, a mechanism
 # or a stub, each with why. The coverage guards accept these and nothing else.
