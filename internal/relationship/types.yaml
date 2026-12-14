@@ -1,0 +1,47 @@
+# The relationship type catalog (#3624): every fact about a type is a column
+# on its relationship_type row, written by the boot seed on every start. The
+# table has no operator write path, so the seed holds it to exactly this list
+# and deletes a row that drops out. Behaviors are a closed set the code owns
+# (behaviors.go); a type that only recombines them is a row here plus its own
+# <type>_relationship table, and a type that needs a new behavior needs code.
+#
+# Each phase of #3624 adds the types it builds. Phase 0 builds observation.
+#
+# Fields:
+#   name                  the type, and the prefix of its table (<name>_relationship)
+#   upstream_verb         how the upstream reads ("observes")
+#   downstream_verb       how the downstream reads ("observed by")
+#   upstream_kinds        what the upstream end may be: component, system
+#   downstream_kinds      what the downstream end may be
+#   upstream_instances    the row nouns an upstream instance names (a driver's `instances:`)
+#   downstream_instances  the row nouns a downstream instance names
+#   per_upstream_instance how many live downstreams one upstream instance may have (none: no limit)
+#   per_downstream        how many live upstreams one downstream may have (none: no limit)
+#   extra_columns         the type's own columns beyond every table's
+#   upstream_permission   what the writer needs on the upstream, beyond update on the downstream: read or update
+#   on_delete             per end, what deleting that end does: removed, refused_while_filling or refused
+#   quorum_allowed        whether a relationship may join a quorum group
+#   fills_slots           whether a system slot can be filled through it
+#   proposals             whether discovery may propose one
+#   freshness             when a downstream counts as fresh again after its upstream recovers
+#   behaviors             what the type passes on, each a behavior and its parameters
+relationship_types:
+  - name: observation
+    upstream_verb: observes
+    downstream_verb: observed by
+    upstream_kinds: [component]
+    downstream_kinds: [component, system]
+    upstream_instances: [records, card-slots]
+    downstream_instances: []
+    per_upstream_instance: 1
+    extra_columns: [key, value]
+    upstream_permission: update
+    on_delete: { upstream: refused_while_filling, downstream: removed }
+    quorum_allowed: false
+    fills_slots: true
+    proposals: true
+    freshness: observer_record
+    behaviors:
+      - name: explains
+        scopes: [routed_values, slot_fill]
+      - name: routes_values

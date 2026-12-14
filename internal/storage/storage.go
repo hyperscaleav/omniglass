@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/egress"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -804,6 +805,16 @@ type Gateway interface {
 	// on each conduit against that conduit's bindings, every conduit in one
 	// read (#1282, #1582), in system mode.
 	ResolveIdentityBindings(ctx context.Context, ids map[string][]IdentityKey) (map[string]*IdentityResolution, error)
+	// Relationships (#3632, Epic #3624): the relationship type catalog the
+	// boot seed reconciles and the API lists, and the relationships made,
+	// listed, ended and purged. Phase 0 builds the observation type.
+	ReconcileRelationshipTypes(ctx context.Context, types []relationship.Type) error
+	ListRelationshipTypes(ctx context.Context) ([]relationship.Type, error)
+	CreateRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error)
+	ListRelationships(ctx context.Context, f RelationshipFilter, sc RelationshipScopes) (*RelationshipList, error)
+	ListSystemRelationships(ctx context.Context, system string, sc RelationshipScopes) (*RelationshipList, error)
+	EndRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error
+	PurgeRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error
 	// ComponentHealth is one component's own verdict, by its id, from its
 	// active alarms: what a component's view reads without the fleet (#934).
 	ComponentHealth(ctx context.Context, componentID string) (string, error)
