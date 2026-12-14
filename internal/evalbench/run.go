@@ -58,6 +58,12 @@ type Config struct {
 	// as a variant of its parent (classroom/large); Run sets it to the
 	// standard it resolves to.
 	Standard string
+	// FaultRate and ChurnRate are the two dials of a standard run (#3618),
+	// plain multipliers on the product-rate stream, 0 meaning 1. FaultRate
+	// multiplies how often devices go into and out of a fault, which moves
+	// the alarms; ChurnRate multiplies how often values change without a
+	// fault, which moves the evaluations they set off and nothing else.
+	FaultRate, ChurnRate float64
 	// SourceRoot is the source tree the run's build record reads (ReadBuild);
 	// empty finds the tree the process runs in.
 	SourceRoot string
@@ -158,6 +164,8 @@ func DefaultConfig() Config {
 		Stream: StreamConfig{Seed: 3340, Cadence: 30, ChangeEvery: 600, BurstUnits: 200}}
 }
 
+func oneOrUnset(r float64) bool { return r == 0 || r == 1 }
+
 // fleet is the fleet c names once Run has resolved it (fleetOf).
 func (c Config) fleet() fleetOf { return fleetOf{Scenario: c.Scenario, Standard: c.Standard} }
 
@@ -203,6 +211,13 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		return Report{}, err
 	}
 	cfg.Scenario, cfg.Standard = named.Scenario, named.Standard
+	if cfg.FaultRate < 0 || cfg.ChurnRate < 0 {
+		return Report{}, errors.New("evalbench: -fault-rate and -churn-rate are multipliers, 0 or more")
+	}
+	if cfg.Standard == "" && (!oneOrUnset(cfg.FaultRate) || !oneOrUnset(cfg.ChurnRate)) {
+		return Report{}, errors.New("evalbench: -fault-rate and -churn-rate scale a standard run's rates: name one with -standard")
+	}
+	cfg.Stream.FaultRate = cfg.FaultRate
 	switch cfg.Clock {
 	case ClockWall:
 		cfg.Speed = 1
@@ -238,7 +253,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		Build:         ReadBuild(cfg.SourceRoot),
 		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, WarmupSeconds: cfg.WarmupSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
 			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Actions: cfg.Actions, Connection: conn, Candidates: names,
-			DrainLimitS: cfg.DrainLimit, Scenario: cfg.Scenario, Standard: cfg.Standard},
+			DrainLimitS: cfg.DrainLimit, Scenario: cfg.Scenario, Standard: cfg.Standard, ChurnRate: cfg.ChurnRate},
 		Accounting:  measureOverhead(100000),
 		NotMeasured: notMeasured(),
 	}
@@ -293,7 +308,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if !rep.Measurement {
 		rep.NotMeasured = append([]Omission{{"Anything, on this report", "it ran on the simulated clock (-clock sim), which shadows the database's time functions and so changes what it measures; only a wall-clock report is a measurement, and the docs refuse to render this one"}}, rep.NotMeasured...)
 	}
-	rep.Fleet.Units, rep.Fleet.Series = len(fleet.Units), len(fleet.Series)
+	rep.Fleet.Units, rep.Fleet.Series, rep.Fleet.Members = len(fleet.Units), len(fleet.Series), fleet.Members
 	rep.Fleet.BoundOwners, rep.Fleet.Driven, rep.Fleet.Undriven = fleet.BoundOwners, fleet.Driven, fleet.Undriven
 	rep.EntityRAM = storage.MeasureEntityRAM(entityCount(fleet))
 	cfg.logf("fleet: %d units, %d series; bound owners %v; fault hold %d s (longest sustain %.0f s)",

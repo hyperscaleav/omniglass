@@ -1,6 +1,7 @@
 package evalbench
 
 import (
+	"math"
 	"math/rand/v2"
 	"slices"
 )
@@ -34,7 +35,13 @@ type StreamConfig struct {
 	// alarms and action rows, in one second. Zero scripts no burst. Their
 	// samples land that second, and each recovers as any fault does.
 	BurstUnits int `json:"burst_units,omitempty"`
-	BurstAt    int `json:"burst_at_s,omitempty"`
+	// FaultRate multiplies how often a unit is scripted into a fault (and so
+	// out of it, FaultHold later): 2 doubles the fault toggles, which move the
+	// alarms (#3618). 0 and 1 leave the stream as it was. A unit cannot
+	// fault more often than once a sample, so a rate past the point where
+	// every sample would fault changes nothing more.
+	FaultRate float64 `json:"fault_rate,omitempty"`
+	BurstAt   int     `json:"burst_at_s,omitempty"`
 }
 
 // Sample is one series sampled at one second: its level, and whether that
@@ -101,7 +108,7 @@ func (s *Stream) Step(sec int) []Sample {
 		// One draw per second, used only on the unit's phase second: a draw
 		// there moves it once in ChangeEvery seconds on average. A unit that
 		// churns draws its churn too, every second.
-		draw := s.rng.IntN(max(1, s.cfg.ChangeEvery/every))
+		draw := s.rng.IntN(s.faultSpan(every))
 		churn := u.Churn > 0 && s.rng.Float64() < u.Churn
 		if s.phase(ui, u)%every != sec%every {
 			continue
@@ -136,6 +143,16 @@ func (s *Stream) Step(sec int) []Sample {
 		}
 	}
 	return out
+}
+
+// faultSpan is how many samples of a unit, on average, between its scripted
+// faults: ChangeEvery over its poll, divided by the fault rate when it is set.
+func (s *Stream) faultSpan(every int) int {
+	span := max(1, s.cfg.ChangeEvery/every)
+	if r := s.cfg.FaultRate; r > 0 && r != 1 {
+		span = max(1, int(math.Round(float64(span)/r)))
+	}
+	return span
 }
 
 // every is unit u's seconds between samples: its own (its product's poll,

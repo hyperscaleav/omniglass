@@ -314,5 +314,33 @@ func standardProducts(cfg Config) (map[string]labload.ProductLoad, error) {
 	if cfg.Standard == "" {
 		return nil, nil
 	}
-	return labload.ProductLoads()
+	products, err := labload.ProductLoads()
+	if err != nil {
+		return nil, err
+	}
+	return scaleChurn(products, cfg.ChurnRate), nil
+}
+
+// scaleChurn is products with each key's value changes multiplied by rate
+// (the churn dial, #3618), 0 and 1 meaning no change. A key is sampled at
+// least as often as it changes, so a key that already changed on every
+// sample is polled faster, to rate times as often, rather than capped: the
+// churn dial moves the changes, and a sample of a key that changes is
+// the cheapest way to carry one.
+func scaleChurn(products map[string]labload.ProductLoad, rate float64) map[string]labload.ProductLoad {
+	if rate <= 0 || rate == 1 {
+		return products
+	}
+	out := make(map[string]labload.ProductLoad, len(products))
+	for name, p := range products {
+		keys := make([]labload.KeyRate, len(p.Keys))
+		for i, k := range p.Keys {
+			k.ChangesPerS *= rate
+			k.SamplesPerS = max(k.SamplesPerS, k.ChangesPerS)
+			keys[i] = k
+		}
+		p.Keys = keys
+		out[name] = p
+	}
+	return out
 }

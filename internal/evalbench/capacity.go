@@ -44,11 +44,16 @@ type CapacityStep struct {
 	// busiest replica: between 0 and 1. The seconds those passes ran on after
 	// the window, in the drain, are TickBusyAfterS and SweepBusyAfterS, kept
 	// out of the shares.
-	Backlogs       []StepBacklog  `json:"backlogs,omitempty"`
-	Lateness       []KindLateness `json:"lateness,omitempty"`
-	DrainSeconds   float64        `json:"drain_seconds"`
-	TickBusyShare  float64        `json:"tick_busy_share"`
-	SweepBusyShare float64        `json:"sweep_busy_share"`
+	Backlogs []StepBacklog `json:"backlogs,omitempty"`
+	// AlarmChanges are the alarms each rule opened and cleared in the
+	// step's measured window, and Members the members of the fleet's
+	// systems (#3618).
+	AlarmChanges   []RuleChanges    `json:"alarm_changes_by_rule,omitempty"`
+	Members        MembersPerSystem `json:"members_per_system"`
+	Lateness       []KindLateness   `json:"lateness,omitempty"`
+	DrainSeconds   float64          `json:"drain_seconds"`
+	TickBusyShare  float64          `json:"tick_busy_share"`
+	SweepBusyShare float64          `json:"sweep_busy_share"`
 	// TickBusyAfterS and SweepBusyAfterS: see above.
 	TickBusyAfterS  float64 `json:"tick_busy_after_s"`
 	SweepBusyAfterS float64 `json:"sweep_busy_after_s"`
@@ -141,6 +146,10 @@ type CapacityResult struct {
 	CannotKeepUpAt int `json:"cannot_keep_up_at_systems,omitempty"`
 	// LargestHeld is the largest step that held, 0 when the first did not.
 	LargestHeld int `json:"largest_held_systems"`
+	// StopsHoldingAt is the first step that did not hold (a step that
+	// failed to run is not one): the run's upper limit. It is null when
+	// every step held, so the ceiling is above the steps given (#3618).
+	StopsHoldingAt *int `json:"stops_holding_at_systems"`
 	// Next is the step after the largest held that did not hold, nil when
 	// every step held (the ceiling is above the steps given).
 	Next *Bottleneck `json:"bottleneck,omitempty"`
@@ -230,7 +239,7 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config, heldBusy float64
 	st := CapacityStep{Systems: systems, Units: len(fleet.Units), Series: len(fleet.Series), Verdict: "held",
 		WallSeconds: c.WallSeconds, CalcTickLag: c.CalcTickLag, SweepLag: steadySweepLag(c), Burst: c.SweepBurst, IngestStartLag: c.IngestStartLag,
 		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{},
-		BurstOutcomes: c.Burst, PipelinePhases: c.PipelinePhases, Backlogs: c.Backlogs, Lateness: c.Lateness, DrainSeconds: c.DrainSeconds}
+		BurstOutcomes: c.Burst, PipelinePhases: c.PipelinePhases, AlarmChanges: c.AlarmChanges, Members: fleet.Members, Backlogs: c.Backlogs, Lateness: c.Lateness, DrainSeconds: c.DrainSeconds}
 	st.WarmupSeconds = cfg.WarmupSeconds
 	st.TickBusyShare, st.SweepBusyShare, st.TickBusyAfterS, st.SweepBusyAfterS = c.TickBusyShare, c.SweepBusyShare, c.TickBusyAfterS, c.SweepBusyAfterS
 	st.HostIsolation = c.HostIsolation
@@ -326,6 +335,8 @@ func finishCapacity(res *CapacityResult) {
 		}
 		if res.Next == nil {
 			res.Next = bottleneckOf(st)
+			n := st.Systems
+			res.StopsHoldingAt = &n
 		}
 	}
 }
@@ -430,7 +441,7 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 		stepCfg.DrainLimit = max(cfg.DrainLimit, 2*stepCfg.Stream.FaultHold)
 		rep.Settings.Systems, rep.Settings.Stream, rep.Settings.DrainLimitS = size, stepCfg.Stream, stepCfg.DrainLimit
 		rep.Settings.LongestSustainS = fleet.LongestSustain
-		rep.Fleet.Units, rep.Fleet.Series = len(fleet.Units), len(fleet.Series)
+		rep.Fleet.Units, rep.Fleet.Series, rep.Fleet.Members = len(fleet.Units), len(fleet.Series), fleet.Members
 		rep.Fleet.BoundOwners, rep.Fleet.Driven, rep.Fleet.Undriven = fleet.BoundOwners, fleet.Driven, fleet.Undriven
 		for i, name := range names {
 			if !active[i] {

@@ -59,6 +59,8 @@ type Fleet struct {
 	// rule id, a binding's override where it is longer: an outcome's
 	// lateness is its latency less its sustain.
 	Sustains map[string][2]float64
+	// Members is the members of the fleet's systems (#3618).
+	Members MembersPerSystem
 }
 
 // Unit is one thing the script moves. Levels is how many values its series
@@ -168,6 +170,9 @@ func discover(ctx context.Context, conn *pgx.Conn) (*Fleet, error) {
 	}
 	var err error
 	if f.RuleClasses, err = readRuleClasses(ctx, conn); err != nil {
+		return nil, err
+	}
+	if f.Members, err = readMembers(ctx, conn); err != nil {
 		return nil, err
 	}
 	if f.Sustains, err = readSustains(ctx, conn); err != nil {

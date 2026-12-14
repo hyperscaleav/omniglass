@@ -154,6 +154,9 @@ func (l *loop) beginSteady(ctx context.Context) error {
 	l.primed = statsOf(l.reps)
 	l.mu.Unlock()
 	l.out.reset()
+	if err := l.obs.QueryRow(ctx, `select now()`).Scan(&l.winDB); err != nil {
+		return err
+	}
 	if l.act != nil {
 		if err := l.act.beginSteady(ctx, l.obs); err != nil {
 			return err

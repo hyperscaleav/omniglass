@@ -86,7 +86,10 @@ type Settings struct {
 	Scenario string `json:"scenario,omitempty"`
 	// Standard is the one standard every system of the fleet was made of,
 	// empty for the scenario's mix (#3618).
-	Standard  string  `json:"standard,omitempty"`
+	Standard string `json:"standard,omitempty"`
+	// ChurnRate is the churn dial of a standard run (the fault dial is
+	// Stream.FaultRate); omitted when 0 or 1, the rates as they are.
+	ChurnRate float64 `json:"churn_rate,omitempty"`
 	Replicas  int     `json:"replicas"`
 	EvalBatch int     `json:"eval_batch"`
 	DropWakes float64 `json:"drop_wakes_percent"`
@@ -108,9 +111,11 @@ type Settings struct {
 
 // FleetReport is the fleet the run seeded and what it drives.
 type FleetReport struct {
-	Seed        FleetSeed                     `json:"seed"`
-	Units       int                           `json:"units"`
-	Series      int                           `json:"series"`
+	Seed   FleetSeed `json:"seed"`
+	Units  int       `json:"units"`
+	Series int       `json:"series"`
+	// Members is the members of the fleet's systems (#3618).
+	Members     MembersPerSystem              `json:"members_per_system"`
 	BoundOwners map[storage.EvalKind]int      `json:"bound_owners"`
 	Driven      map[storage.EvalKind][]string `json:"driven_rules"`
 	Undriven    []Omission                    `json:"undriven_rules"`
@@ -140,8 +145,11 @@ type Candidate struct {
 	Refused      int                `json:"refused_groups"`
 	SamplesPerS  float64            `json:"samples_per_s"`
 	// Burst is a scripted burst as the outcomes saw it, on a run with one.
-	Burst     *BurstFigures `json:"burst,omitempty"`
-	EvalsPerS float64       `json:"evaluations_per_s"`
+	Burst *BurstFigures `json:"burst,omitempty"`
+	// AlarmChanges are the alarms each rule opened and cleared in the
+	// measured window, by rule (#3618).
+	AlarmChanges []RuleChanges `json:"alarm_changes_by_rule,omitempty"`
+	EvalsPerS    float64       `json:"evaluations_per_s"`
 	// PipelinePhases are the pipeline's phases and the sweep over the run:
 	// passes, wall time, and their counts by kind.
 	PipelinePhases []PipelinePhase `json:"pipeline_phases,omitempty"`
