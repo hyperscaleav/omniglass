@@ -61,18 +61,21 @@ type capacityWire struct {
 	EvaluationsPerSecond      float64  `json:"evaluations_per_second"`
 	EvaluationsPerSecondLabel string   `json:"evaluations_per_second_label"`
 	Ceiling                   struct {
-		Withheld bool   `json:"withheld"`
-		Message  string `json:"message"`
+		Withheld           bool     `json:"withheld"`
+		Message            string   `json:"message"`
+		ReferencePerSecond *float64 `json:"reference_per_second"`
 	} `json:"ceiling"`
 	Basis      string `json:"basis"`
 	BasisLabel string `json:"basis_label"`
 	Plan       struct {
-		Servers           int    `json:"servers"`
-		ServerCores       int    `json:"server_cores"`
-		ServerCoresReason string `json:"server_cores_reason"`
-		DatabaseCores     int    `json:"database_cores"`
-		Fits              bool   `json:"fits"`
-		Gaps              []struct {
+		Servers             int    `json:"servers"`
+		ServerCores         int    `json:"server_cores"`
+		ServerCoresReason   string `json:"server_cores_reason"`
+		DatabaseCores       int    `json:"database_cores"`
+		DatabaseCoresReason string `json:"database_cores_reason"`
+		DatabasePool        int    `json:"database_pool_per_server"`
+		Fits                bool   `json:"fits"`
+		Gaps                []struct {
 			Queue string `json:"queue"`
 			Why   string `json:"why"`
 		} `json:"gaps"`
@@ -352,6 +355,12 @@ func assertEvaluationForecastHidden(t *testing.T, w capacityWire) {
 	t.Helper()
 	found := false
 	for _, q := range w.Queues {
+		if q.Queue == "database_pool" || q.Queue == "server_cpu" {
+			if q.ForecastWithheld != capacity.ForecastNotProven || q.ForecastUtilization != nil || q.Headroom != nil || q.ScaleAction != "none" || q.Bottleneck {
+				t.Errorf("%s still carries its forecast: %+v", q.Queue, q)
+			}
+			continue
+		}
 		if q.Queue != "evaluation" {
 			continue
 		}
@@ -383,8 +392,14 @@ func assertEvaluationForecastHidden(t *testing.T, w capacityWire) {
 	if w.Plan.ServerCores != 0 || w.Plan.ServerCoresReason != capacity.ForecastNotProven {
 		t.Errorf("plan server cores = %d (%q), want withheld with the reason", w.Plan.ServerCores, w.Plan.ServerCoresReason)
 	}
+	if w.Ceiling.ReferencePerSecond != nil {
+		t.Errorf("ceiling still carries the calibrated reference %v", *w.Ceiling.ReferencePerSecond)
+	}
+	if w.Plan.DatabaseCores != 0 || w.Plan.DatabasePool != 0 || w.Plan.DatabaseCoresReason != capacity.ForecastNotProven {
+		t.Errorf("plan database = %d cores, pool %d (%q), want left out with the reason", w.Plan.DatabaseCores, w.Plan.DatabasePool, w.Plan.DatabaseCoresReason)
+	}
 	for _, r := range w.Roles {
-		if r.Role == "server" && r.CoresState != "not_proven" || r.Role == "server" && r.CoresReason != capacity.ForecastNotProven {
+		if (r.Role == "server" || r.Role == "database") && (r.CoresState != "not_proven" || r.CoresReason != capacity.ForecastNotProven) {
 			t.Errorf("server role = %+v, want its cores not proven with the reason", r)
 		}
 	}

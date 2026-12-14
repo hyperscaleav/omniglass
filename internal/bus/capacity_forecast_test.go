@@ -73,12 +73,14 @@ func TestQueueForecastRowsLeaveOutTheEvaluationForecast(t *testing.T) {
 		{Queue: "evaluation", Latest: 0.9, Days: climbing},
 		{Queue: "evaluation:threshold", Latest: 0.9, Days: climbing},
 		{Queue: "calc_tick", Latest: 0.9, Days: climbing},
+		{Queue: "database_pool", Latest: 0.9, Days: climbing},
+		{Queue: "server_cpu", Latest: 0.9, Days: climbing},
 	}}, now)
 	got := map[string]float64{}
 	for _, r := range rows {
 		got[r.Key+"/"+r.Instance] = r.Value
 	}
-	for _, inst := range []string{"evaluation", "evaluation:threshold"} {
+	for _, inst := range []string{"evaluation", "evaluation:threshold", "database_pool", "server_cpu"} {
 		if v, ok := got[writerclass.QueueForecastUtilization+"/"+inst]; ok {
 			t.Errorf("%s forecast written (%v), want none while it is hidden", inst, v)
 		}
@@ -159,6 +161,8 @@ func TestForecastPassClosesAnOpenEvaluationForecastAlarm(t *testing.T) {
 	if err := f.gw.RecordPlatformMetrics(f.ctx, []storage.PlatformMetric{
 		{ComponentID: id, Key: writerclass.QueueForecastUtilization, Instance: "evaluation", Value: 0.9, TS: now},
 		{ComponentID: id, Key: writerclass.QueueForecastUtilization, Instance: "ingest", Value: 0.9, TS: now},
+		{ComponentID: id, Key: writerclass.QueueForecastUtilization, Instance: "database_pool", Value: 0.9, TS: now},
+		{ComponentID: id, Key: writerclass.QueueForecastUtilization, Instance: "server_cpu", Value: 0.9, TS: now},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +196,11 @@ func TestForecastPassClosesAnOpenEvaluationForecastAlarm(t *testing.T) {
 	}
 	if open, reason := state("evaluation"); open || reason != capacity.ForecastNotProven {
 		t.Errorf("evaluation alarm open=%v reason=%q, want it closed with %q", open, reason, capacity.ForecastNotProven)
+	}
+	for _, inst := range []string{"database_pool", "server_cpu"} {
+		if open, reason := state(inst); open || reason != capacity.ForecastNotProven {
+			t.Errorf("%s alarm open=%v reason=%q, want it closed with %q", inst, open, reason, capacity.ForecastNotProven)
+		}
 	}
 	if open, _ := state("ingest"); !open {
 		t.Error("the ingest forecast alarm was closed, want it left open")

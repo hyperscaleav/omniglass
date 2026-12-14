@@ -372,7 +372,9 @@ export function planText(p: CapacityPlanBody): string {
     s += `${cores ? "," : ""} and a database with ${fmtCount(p.database_cores)} ${p.database_cores === 1 ? "core" : "cores"} and a pool of ${fmtCount(p.database_pool_per_server)} connections per server`;
   }
   s += ".";
-  return p.server_cores_reason ? `${s} Server cores are ${p.server_cores_reason}.` : s;
+  if (p.server_cores_reason) s += ` Server cores are ${p.server_cores_reason}.`;
+  if (p.database_cores_reason) s += ` Database cores are ${p.database_cores_reason}.`;
+  return s;
 }
 
 // gapText names a queue more servers cannot bring under its target, the workers it

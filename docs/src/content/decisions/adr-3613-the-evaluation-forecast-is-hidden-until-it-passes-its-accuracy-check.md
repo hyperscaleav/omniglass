@@ -2,7 +2,7 @@
 title: "The evaluation forecast is hidden until it passes its accuracy check"
 date: 2026-12-13
 status: Accepted
-summary: "The capacity page shows only measured figures for the rule evaluation queue: its forecast, where it fills and falls late, the systems one server holds, the server cores that lean on it, its forecast alarm and its admission warning are left out, each with the reason, until a model passes the gate in #3612"
+summary: "The capacity page shows only measured figures for the rule evaluation queue, the database pool and the server CPU, which lean on the same unproven costs: their forecasts, where it fills and falls late, the systems one server holds, the server and database cores that lean on them, the calibrated reference ceiling, their forecast alarms and its admission warning are left out, each with the reason, until a model passes the gate in #3612"
 refs: [3613, 3612, 3281]
 ---
 
@@ -28,7 +28,13 @@ refs: [3613, 3612, 3281]
   - **The model still prices the queue.** The bench reads that price to check it. Only what a reader
     sees is changed (`capacity.Proven`), so the gate in #3612 can compare the forecast with a run and
     lift this by removing one call.
-  - **Other queues are untouched.**
+  - **The database pool and the server CPU are hidden with it** (Fred, on #3613). Both lean on the
+    evaluation unit costs. The database's cores and each server's pool come from the database's time a
+    second, which is priced from the evaluation rate, so they are left out too, as is the calibrated
+    reference ceiling, which is the evaluations a second at which the bottleneck fills. The live ceiling,
+    from a measured utilization, stays. An evaluation, database pool or server CPU forecast alarm
+    already open is closed on the next forecast pass, with the reason, and kept as history.
+  - **The ingest queue, the calc tick and the sweep keep their forecasts.**
 - **Rejected:**
   - Showing the forecast with a warning beside it: the figure still gets read, and copied into a plan.
   - Scaling the forecast by a guessed correction: it would be a second unproven number.

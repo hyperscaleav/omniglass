@@ -17,7 +17,7 @@ func warned(a Admission, q Queue) bool {
 }
 
 func TestAdmitTable(t *testing.T) {
-	base := vol(230, 10, 12) // 920 samples/s: database pool at about 0.1265
+	base := vol(230, 10, 12) // 920 samples/s: ingest at about 0.046
 	cases := []struct {
 		name        string
 		delta       Volume
@@ -28,17 +28,17 @@ func TestAdmitTable(t *testing.T) {
 		wantRefuse  *Refusal
 	}{
 		{name: "small write warns nothing", delta: load(10)},
-		{name: "a write past 80 percent warns the queue it loads", delta: load(6000), wantWarn: []Queue{QueueDatabasePool}},
+		{name: "a write past 80 percent warns the queue it loads", delta: load(18000), wantWarn: []Queue{QueueIngest}},
 		{name: "an empty limit never refuses a saturating write", delta: load(60000),
-			wantWarn: []Queue{QueueIngest, QueueDatabasePool, QueueServerCPU}},
-		{name: "a limit above the projection does not refuse", delta: load(6000),
-			limit: PlanLimit{MaxUtilization: map[Queue]float64{QueueDatabasePool: 0.99}}, wantWarn: []Queue{QueueDatabasePool}},
-		{name: "a limit below the projection refuses naming the queue", delta: load(6000),
-			limit:      PlanLimit{MaxUtilization: map[Queue]float64{QueueDatabasePool: 0.9}},
-			wantWarn:   []Queue{QueueDatabasePool},
-			wantRefuse: &Refusal{Reason: RefusedUtilization, Queue: QueueDatabasePool, Limit: 0.9}},
-		{name: "a limit on a queue the write does not load does not refuse", delta: load(6000),
-			limit: PlanLimit{MaxUtilization: map[Queue]float64{QueueCalcTick: 0.0001}}, wantWarn: []Queue{QueueDatabasePool}},
+			wantWarn: []Queue{QueueIngest}},
+		{name: "a limit above the projection does not refuse", delta: load(18000),
+			limit: PlanLimit{MaxUtilization: map[Queue]float64{QueueIngest: 0.99}}, wantWarn: []Queue{QueueIngest}},
+		{name: "a limit below the projection refuses naming the queue", delta: load(18000),
+			limit:      PlanLimit{MaxUtilization: map[Queue]float64{QueueIngest: 0.9}},
+			wantWarn:   []Queue{QueueIngest},
+			wantRefuse: &Refusal{Reason: RefusedUtilization, Queue: QueueIngest, Limit: 0.9}},
+		{name: "a limit on a queue the write does not load does not refuse", delta: load(18000),
+			limit: PlanLimit{MaxUtilization: map[Queue]float64{QueueCalcTick: 0.0001}}, wantWarn: []Queue{QueueIngest}},
 		{name: "a system past max_systems refuses", delta: Volume{SystemsByType: map[string]int{"video_conference": 1}},
 			limit:      PlanLimit{MaxSystems: 230},
 			wantRefuse: &Refusal{Reason: RefusedSystems, Limit: 230}},
@@ -46,9 +46,9 @@ func TestAdmitTable(t *testing.T) {
 			limit: PlanLimit{MaxSystems: 231}},
 		{name: "a write that adds no system never trips max_systems", delta: load(1), limit: PlanLimit{MaxSystems: 1}},
 		{name: "an uncalibrated deployment warns and refuses nothing on utilization", delta: load(60000), costs: SizingCosts{},
-			limit: PlanLimit{MaxUtilization: map[Queue]float64{QueueDatabasePool: 0.01, QueueIngest: 0.01}}},
-		{name: "a calibration factor scales the projection", delta: load(2000), calibration: map[Queue]float64{QueueDatabasePool: 4},
-			wantWarn: []Queue{QueueDatabasePool}},
+			limit: PlanLimit{MaxUtilization: map[Queue]float64{QueueIngest: 0.01}}},
+		{name: "a calibration factor scales the projection", delta: load(5000), calibration: map[Queue]float64{QueueIngest: 4},
+			wantWarn: []Queue{QueueIngest}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -87,17 +87,17 @@ func TestAdmitTable(t *testing.T) {
 
 func TestAdmitReportsBeforeAndAfterPerQueue(t *testing.T) {
 	base := vol(230, 10, 12)
-	a := Admit(base, load(6000), fullCosts(), deployment(), nil, PlanLimit{})
-	want := Model(AddVolumes(base, load(6000)), fullCosts(), deployment(), nil)
+	a := Admit(base, load(18000), fullCosts(), deployment(), nil, PlanLimit{})
+	want := Model(AddVolumes(base, load(18000)), fullCosts(), deployment(), nil)
 	before := Model(base, fullCosts(), deployment(), nil)
 	var got QueueImpact
 	for _, i := range a.Impacts {
-		if i.Queue == QueueDatabasePool {
+		if i.Queue == QueueIngest {
 			got = i
 		}
 	}
-	if !near(got.Before, q(before, QueueDatabasePool).Forecast) || !near(got.After, q(want, QueueDatabasePool).Forecast) {
-		t.Errorf("database impact = %+v, want %v to %v", got, q(before, QueueDatabasePool).Forecast, q(want, QueueDatabasePool).Forecast)
+	if !near(got.Before, q(before, QueueIngest).Forecast) || !near(got.After, q(want, QueueIngest).Forecast) {
+		t.Errorf("database impact = %+v, want %v to %v", got, q(before, QueueIngest).Forecast, q(want, QueueIngest).Forecast)
 	}
 	for _, i := range a.Impacts {
 		if i.Queue == QueueOutbox {
@@ -107,7 +107,7 @@ func TestAdmitReportsBeforeAndAfterPerQueue(t *testing.T) {
 }
 
 func TestAdmitDoesNotMutateItsInputs(t *testing.T) {
-	base, delta := vol(230, 10, 12), load(6000)
+	base, delta := vol(230, 10, 12), load(18000)
 	Admit(base, delta, fullCosts(), deployment(), nil, PlanLimit{MaxSystems: 1})
 	if base.SystemsByType["video_conference"] != 230 || len(base.Polls) != 1 || len(delta.Polls) != 1 {
 		t.Error("inputs mutated")
@@ -139,11 +139,11 @@ func TestDeltas(t *testing.T) {
 func TestBindDeltaLoadsTheCalcTick(t *testing.T) {
 	base := vol(230, 10, 12)
 	a := Admit(base, BindDelta(200), fullCosts(), deployment(), nil, PlanLimit{})
-	// 200 rules at 10 ms every 30 s load the pipeline's workers and their
-	// CPU. The pipeline's own forecast is hidden until proven (#3613), so the
-	// write reports the CPU alone.
-	if len(a.Impacts) != 1 || a.Impacts[0].Queue != QueueServerCPU || a.Impacts[0].After <= a.Impacts[0].Before {
-		t.Errorf("impacts = %+v, want the CPU alone, up", a.Impacts)
+	// 200 rules at 10 ms every 30 s load the pipeline's workers and the
+	// server's CPU. Both forecasts are hidden until proven (#3613), so the
+	// write reports no impact on a queue whose forecast is shown.
+	if len(a.Impacts) != 0 {
+		t.Errorf("impacts = %+v, want none: the queues it loads have no shown forecast", a.Impacts)
 	}
 	if got := Admit(base, BindDelta(-3), fullCosts(), deployment(), nil, PlanLimit{}); len(got.Impacts) != 0 {
 		t.Errorf("a negative bind moved %+v", got.Impacts)
@@ -165,11 +165,11 @@ func TestDriverDeltaCarriesALowerBound(t *testing.T) {
 	if DriverDelta("sw", []TaskCadence{{Task: "up", Samples: 2, EverySeconds: 30}}).LowerBound {
 		t.Error("a scalar poll is marked a lower bound")
 	}
-	a := Admit(vol(230, 10, 12), AddVolumes(d, load(6000)), fullCosts(), deployment(), nil, PlanLimit{})
+	a := Admit(vol(230, 10, 12), AddVolumes(d, load(18000)), fullCosts(), deployment(), nil, PlanLimit{})
 	if !a.LowerBound {
 		t.Error("the verdict does not carry the delta's lower bound")
 	}
-	if Admit(vol(230, 10, 12), load(6000), fullCosts(), deployment(), nil, PlanLimit{}).LowerBound {
+	if Admit(vol(230, 10, 12), load(18000), fullCosts(), deployment(), nil, PlanLimit{}).LowerBound {
 		t.Error("an exact delta is read as a lower bound")
 	}
 }

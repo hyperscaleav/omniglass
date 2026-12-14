@@ -54,7 +54,7 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
   costs, server memory, database disk, idle footprint); **Exact keys** opens the names the API uses.
 
 The evaluation queue shows its actual bar and a reason in place of the forecast bar, its headroom and
-its limit line, and the sizing table reads *Not proven* for the server's cores. See [Limits
+its limit line, and the sizing table reads *Not proven* for the server's and the database's cores. See [Limits
 today](#limits-today).
 
 A forecast well above its actual means the configured volumes have grown past what has landed yet. An
@@ -113,9 +113,12 @@ saturating** (7 by default).
 
 ## Limits today
 
-- **The evaluation forecast is hidden until it is proven.** A forecast of the rule evaluation worker
+- **Three forecasts are hidden until they are proven.** A forecast of the rule evaluation worker
   can be several times wrong on a small fleet, and none has passed its accuracy check yet. The
-  evaluation queue shows its measured load and its backlog, and *not proven: the forecast has not passed
-  its accuracy check* where the forecast would be. The systems one server holds and the server's cores
-  are left out, no **Queue forecast high** alarm opens for it, and a write is not warned or refused on
-  it. Every other queue is unchanged. Tracked in [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).
+  database pool and the server CPU lean on the same costs, so they are hidden too. Those queues show
+  their measured load and backlog, and *not proven: the forecast has not passed its accuracy check*
+  where the forecast would be. The systems one server holds, the server's and the database's cores,
+  and the calibrated reference under the ceiling are left out. No **Queue forecast high** alarm opens
+  for them, one already open is closed, and a write is not warned or refused on them. The ingest queue,
+  the calc tick and the sweep keep their forecasts. Tracked in
+  [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).

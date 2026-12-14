@@ -34,7 +34,7 @@ func TestProvenHidesTheEvaluationForecastAndSaysWhy(t *testing.T) {
 
 func TestProvenLeavesOtherQueuesAlone(t *testing.T) {
 	raw, f := provenView(t)
-	for _, name := range []Queue{QueueIngest, QueueCalcTick, QueueSweep, QueueDatabasePool, QueueServerCPU} {
+	for _, name := range []Queue{QueueIngest, QueueCalcTick, QueueSweep} {
 		a, b := q(raw, name), q(f, name)
 		b.Bottleneck, a.Bottleneck = false, false
 		if a != b {
@@ -85,8 +85,49 @@ func TestProvenPlanDropsTheEvaluationGapAndTheServerCores(t *testing.T) {
 	if r.CoresState != FigureNotProven || r.Cores != 0 || r.CoresReason != ForecastNotProven {
 		t.Errorf("server role cores = %+v, want not proven with the reason", r)
 	}
-	if d := roleOf(f, RoleDatabase); d.CoresState != FigureCalibrated {
-		t.Errorf("database cores state = %s, want unchanged", d.CoresState)
+	if d := roleOf(f, RoleDatabase); d.CoresState != FigureNotProven || d.Cores != 0 || d.CoresReason != ForecastNotProven {
+		t.Errorf("database role cores = %+v, want not proven with the reason: they come from the database pool's time, which leans on the evaluation costs", d)
+	}
+	if f.Plan.DatabaseCores != 0 || f.Plan.DatabasePoolPerServer != 0 || f.Plan.DatabaseWithheld != ForecastNotProven {
+		t.Errorf("plan database = %d cores, pool %d (%q), want both left out with the reason", f.Plan.DatabaseCores, f.Plan.DatabasePoolPerServer, f.Plan.DatabaseWithheld)
+	}
+	if o := roleOf(f, RoleOutpost); o.CoresState == FigureNotProven {
+		t.Error("outpost cores were withheld; they do not lean on the evaluation costs")
+	}
+}
+
+// The database pool and the server CPU lean on the evaluation unit costs too
+// (Fred's ruling on #3613), so they are hidden the same way.
+func TestProvenHidesTheDatabasePoolAndServerCPUForecasts(t *testing.T) {
+	raw, f := provenView(t)
+	for _, name := range []Queue{QueueDatabasePool, QueueServerCPU} {
+		before := q(raw, name)
+		if !before.Calibrated || before.Forecast <= 0 {
+			t.Fatalf("fixture: raw %s should be priced, got %+v", name, before)
+		}
+		got := q(f, name)
+		if got.Withheld != ForecastNotProven || got.Action != ScaleNone || got.Bottleneck || got.FullAtSystems != 0 || got.LateAtSystems != 0 {
+			t.Errorf("%s = %+v, want withheld with no action, bottleneck, full-at or late-at", name, got)
+		}
+		if !ForecastWithheld(name) {
+			t.Errorf("ForecastWithheld(%s) = false", name)
+		}
+	}
+}
+
+// The calibrated reference ceiling is the evaluations a second at which the
+// bottleneck fills, from its forecast: left out with the forecasts.
+func TestProvenLeavesOutTheCalibratedReferenceCeiling(t *testing.T) {
+	raw, f := provenView(t)
+	if raw.EvaluationsPerSecondCeiling <= 0 {
+		t.Fatal("fixture: the raw model should give a reference ceiling")
+	}
+	if f.EvaluationsPerSecondCeiling != 0 {
+		t.Errorf("reference ceiling = %v, want none", f.EvaluationsPerSecondCeiling)
+	}
+	v := BuildView(nil, benchVolume(12000), unitCosts(), planDep())
+	if v.Ceiling.HasReference {
+		t.Errorf("view ceiling still carries a reference: %+v", v.Ceiling)
 	}
 }
 
@@ -112,8 +153,8 @@ func TestProvenIsANoOpWhenTheEvaluationQueueIsNotPriced(t *testing.T) {
 
 func TestForecastWithheldNamesTheEvaluationQueueAndItsKinds(t *testing.T) {
 	for q, want := range map[Queue]bool{
-		QueueEvaluation: true, EvaluationQueue("threshold"): true,
-		QueueIngest: false, QueueCalcTick: false, QueueSweep: false, QueueOutbox: false, QueueDatabasePool: false,
+		QueueEvaluation: true, EvaluationQueue("threshold"): true, QueueDatabasePool: true, QueueServerCPU: true,
+		QueueIngest: false, QueueCalcTick: false, QueueSweep: false, QueueOutbox: false,
 	} {
 		if got := ForecastWithheld(q); got != want {
 			t.Errorf("ForecastWithheld(%s) = %v, want %v", q, got, want)

@@ -116,6 +116,27 @@ describe("PlatformCapacity page", () => {
     expect(within(row("ingest")).getByTestId("forecast-value")).toHaveTextContent("85%");
   });
 
+  it("shows the database pool and the server CPU the same way, and no calibrated reference (#3613)", async () => {
+    const why = "not proven: the forecast has not passed its accuracy check";
+    const hidden = (queue: string, actual: number) => ({ queue, bottleneck: false, calibrated: true, actual_utilization: actual, forecast_withheld: why, scale_action: "none" as const, target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false });
+    await mount({
+      ...live,
+      ceiling: { bottleneck: "ingest", withheld: true, message: "not enough load" },
+      queues: [...live.queues!, hidden("database_pool", 0.2), hidden("server_cpu", 0.3)],
+      roles: [{ role: "database", cores: 0, cores_state: "not_proven", cores_reason: why, ram_bytes: 0, ram_state: "not_used", disk_bytes: 0, disk_state: "not_used" }],
+      plan: { servers: 1, server_cores: 2, database_cores: 0, database_cores_reason: why, database_pool_per_server: 0, fits: true, gaps: [] },
+    });
+    for (const name of ["database_pool", "server_cpu"]) {
+      expect(within(row(name)).getByTestId("actual-value")).toBeInTheDocument();
+      expect(within(row(name)).getByTestId("forecast-withheld")).toHaveTextContent(why);
+      expect(within(row(name)).queryByTestId("forecast")).toBeNull();
+    }
+    expect(screen.queryByTestId("ceiling-reference")).toBeNull();
+    const database = within(screen.getAllByTestId("role").find((r) => r.dataset.role === "database")!);
+    expect(database.getByTestId("role-not-proven")).toHaveTextContent("Not proven");
+    expect(screen.getByTestId("plan")).toHaveTextContent(`Database cores are ${why}.`);
+  });
+
   it("says why the server's cores are left out, in the plan and the sizing table (#3613)", async () => {
     await mount({
       ...live,

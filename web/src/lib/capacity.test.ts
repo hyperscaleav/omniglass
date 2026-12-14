@@ -69,6 +69,14 @@ describe("fmtCores", () => {
 });
 
 describe("planText", () => {
+  it("leaves out a database that is not proven and says why", () => {
+    const why = "not proven: the forecast has not passed its accuracy check";
+    expect(planText({ servers: 1, server_cores: 4, database_cores: 0, database_cores_reason: why, database_pool_per_server: 0, fits: true, gaps: [] }))
+      .toBe(`Run 1 server with 4 cores. Database cores are ${why}.`);
+    expect(planText({ servers: 1, server_cores: 0, server_cores_reason: why, database_cores: 0, database_cores_reason: why, database_pool_per_server: 0, fits: true, gaps: [] }))
+      .toBe(`Run 1 server. Server cores are ${why}. Database cores are ${why}.`);
+  });
+
   it("leaves out server cores that are not proven and says why", () => {
     expect(planText({ servers: 2, server_cores: 0, server_cores_reason: "not proven: the forecast has not passed its accuracy check", database_cores: 0, database_pool_per_server: 4, fits: true, gaps: [] }))
       .toBe("Run 2 servers. Server cores are not proven: the forecast has not passed its accuracy check.");

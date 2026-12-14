@@ -25,6 +25,10 @@ type Plan struct {
 	// DatabaseCores is the database host's cores for its time a second at
 	// CPUTargetUtilization (an estimate); 0 while the database costs are not measured.
 	DatabaseCores int
+	// DatabaseWithheld is the reason DatabaseCores and DatabasePoolPerServer
+	// are left out (0), empty when they are shown: the database's time leans
+	// on the evaluation costs, whose forecast is not proven (see Proven).
+	DatabaseWithheld string
 	// DatabasePoolPerServer is the connections each server's pool opens, so
 	// the servers together can keep every database core busy: at least the
 	// deployment's own pool.
