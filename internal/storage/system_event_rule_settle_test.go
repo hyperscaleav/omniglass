@@ -59,7 +59,7 @@ func TestEditingASystemEventRuleEvaluatesAgainInPlace(t *testing.T) {
 		t.Fatalf("after a level change, open = %q, want %q kept at the level it was raised at", got, raised)
 	}
 	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired +alarm" {
-		t.Fatalf("events = %s, want the one fire edge", got)
+		t.Fatalf("events = %s, want the one fire transition", got)
 	}
 	edit(storage.SystemEventRuleSpec{FireCriteria: sp(`slot.projection["signal-state"] == "flicker"`), ClearCriteria: sp(darkFire)})
 	f.sweep(t)
@@ -72,7 +72,7 @@ func TestEditingASystemEventRuleEvaluatesAgainInPlace(t *testing.T) {
 }
 
 // A severity turned off resolves the open alarm and keeps the firing; turned
-// back on, the firing opens its alarm again; neither writes an edge, as on
+// back on, the firing opens its alarm again; neither writes a transition, as on
 // the component tier.
 func TestASystemEventRuleSeverityTurnedOffAndOnCarriesToItsFirings(t *testing.T) {
 	t.Parallel()
@@ -96,7 +96,7 @@ func TestASystemEventRuleSeverityTurnedOffAndOnCarriesToItsFirings(t *testing.T)
 		}
 	}
 	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired +alarm" {
-		t.Fatalf("events = %s, want the one fire edge", got)
+		t.Fatalf("events = %s, want the one fire transition", got)
 	}
 }
 
@@ -118,7 +118,7 @@ func TestEditingASystemBindingOverrideEvaluatesAgainInPlace(t *testing.T) {
 		t.Fatalf("after an override that still holds, open = %q, want %q kept", got, raised)
 	}
 	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired +alarm" {
-		t.Fatalf("events = %s, want the one fire edge", got)
+		t.Fatalf("events = %s, want the one fire transition", got)
 	}
 }
 
@@ -167,7 +167,7 @@ func TestAnEditTurningSeverityOnEvaluatesBeforeItRaises(t *testing.T) {
 	f.report(t, f.projectorN, "signal-state", "absent")
 	f.sweep(t)
 	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired" {
-		t.Fatalf("events = %s, want the fire edge with no alarm", got)
+		t.Fatalf("events = %s, want the fire transition with no alarm", got)
 	}
 	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all, Severity: sp("high"),
 		FireCriteria: sp(`slot.projection["signal-state"] == "flicker"`), ClearCriteria: sp(darkFire)}, f.all); err != nil {
@@ -178,7 +178,7 @@ func TestAnEditTurningSeverityOnEvaluatesBeforeItRaises(t *testing.T) {
 		t.Fatalf("the edit raised %d alarms for a firing its criteria no longer hold", len(n))
 	}
 	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired,rule-cleared" {
-		t.Fatalf("events = %s, want the fire edge and its clear", got)
+		t.Fatalf("events = %s, want the fire transition and its clear", got)
 	}
 }
 

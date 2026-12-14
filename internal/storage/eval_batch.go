@@ -418,7 +418,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 					settled[m] = steps > 0 && !pending
 				}
 			}
-			if err := e.p.flushComponentEdges(hctx, tx, tb.comp); err != nil {
+			if err := e.p.flushComponentTransitions(hctx, tx, tb.comp); err != nil {
 				return err
 			}
 			if err := deferred.flush(ctx, e.p, tx); err != nil {

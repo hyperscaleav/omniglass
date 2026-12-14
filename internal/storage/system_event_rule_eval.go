@@ -1000,7 +1000,7 @@ func streakDueAt(s rules.Streak, fireSustain, clearSustain time.Duration) time.T
 // severity, and its fire event written owned by the system, naming the alarm.
 func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *SystemEventRule, identity string, slots []AlarmSlot, b slotFill) error {
 	if tb := transitionsFrom(ctx); tb != nil {
-		tb.sys = append(tb.sys, sysEdge{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b)})
+		tb.sys = append(tb.sys, sysTransition{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b)})
 		return nil
 	}
 	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity) values ($1::uuid, $2::uuid, $3)
@@ -1031,7 +1031,7 @@ func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *Sys
 	return admittedEvent(writeSystemRuleEvent(ctx, tx, r, r.FireEventType, sys.ID, alarmID, &b, ""))
 }
 
-// admittedEvent lets a rule's edge stand when the event type it names is one
+// admittedEvent lets a rule's transition stand when the event type it names is one
 // the writer ruling now refuses (ADR-1100): the firing and the alarm still
 // move, writing no event, so the rule can be released or deleted.
 func admittedEvent(err error) error {
@@ -1050,7 +1050,7 @@ func admittedEvent(err error) error {
 // is the fill the clear read, nil for a release.
 func (p *PG) endSystemFiring(ctx context.Context, tx pgx.Tx, actorID string, r *SystemEventRule, sys ownerRef, identity, alarmID string, firing bool, b *slotFill, reason, why string) error {
 	if tb := transitionsFrom(ctx); tb != nil && actorID == "" {
-		tb.sys = append(tb.sys, sysEdge{r: r, sys: sys.ID, identity: identity, alarmID: alarmID, firing: firing, reason: reason, why: why, members: memberNames(b)})
+		tb.sys = append(tb.sys, sysTransition{r: r, sys: sys.ID, identity: identity, alarmID: alarmID, firing: firing, reason: reason, why: why, members: memberNames(b)})
 		return nil
 	}
 	if firing {
@@ -1093,7 +1093,7 @@ func memberNames(b *slotFill) map[string]string {
 	return out
 }
 
-// writeSystemRuleEvent records one of a rule's edges as an event owned by the
+// writeSystemRuleEvent records one of a rule's transitions as an event owned by the
 // system: derived, naming the rule (by name, and by id in its attributes,
 // which outlive a rename), carrying the alarm the same transaction opened or
 // resolved ("" for none), with the rule's message and, for a fill read, each

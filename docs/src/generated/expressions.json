@@ -53,7 +53,7 @@
       {
        "name": "transition",
        "type": "string",
-       "doc": "The edge: raised or cleared"
+       "doc": "The transition: raised or cleared"
       },
       {
        "name": "raised_at",

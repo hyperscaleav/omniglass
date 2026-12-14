@@ -100,7 +100,7 @@ Renders the type's subject and text (or a draft of either, sent in the body) aga
 | `--component` | string | (none) | The component the alarm is on, by name or dotted address |
 | `--subject` | string | (none) | A draft subject to render instead of the stored one, so an editor previews before it saves |
 | `--text` | string | (none) | A draft text to render instead of the stored one |
-| `--transition` | string | (none) | The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise) |
+| `--transition` | string | (none) | The transition to render for; absent reads the alarm's own state (cleared when it is, raised otherwise) |
 
 Example:
 

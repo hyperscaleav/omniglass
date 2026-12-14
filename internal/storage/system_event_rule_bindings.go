@@ -545,7 +545,7 @@ func (p *PG) settleSystemBindingWrite(ctx context.Context, tx pgx.Tx, actorID st
 // rule: the firings were about other members); where its severity turned
 // off, each alarm it holds open resolves and the firing stays, and where it
 // turned on, each firing is evaluated first (one no longer held clears) and
-// each left opens its alarm, neither writing an edge; a change from one level to another
+// each left opens its alarm, neither writing a transition; a change from one level to another
 // leaves an open alarm at the level it was raised at. Every system is then
 // marked due, durably, so the next tick evaluates it under the rule as it
 // now applies: a firing whose condition still holds is kept, one that no

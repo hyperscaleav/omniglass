@@ -81,7 +81,7 @@ func (f *healthFixture) assertTransitionOnly(t *testing.T, ctx context.Context) 
 	for i := 1; i < len(all); i++ {
 		if all[i] == all[i-1] {
 			t.Errorf("%s/%s recorded %q twice in a row: health is transition-only, "+
-				"a second identical value is a sample, not an edge (series %v)",
+				"a second identical value is a sample, not a transition (series %v)",
 				all[i].kind, all[i].owner, all[i].value, f.healthSeries(t, ctx, all[i].kind, all[i].owner))
 		}
 	}
@@ -347,7 +347,7 @@ func TestHealthRecordsEveryRealChange(t *testing.T) {
 	}
 	f.mustAgreeWithRecord(t, ctx, "hq-boardroom", "degraded")
 
-	// Clearing it puts the system back, and the whole series is still edges only.
+	// Clearing it puts the system back, and the whole series is still transitions only.
 	if err := f.gw.ClearAlarm(ctx, "", "bar-a", alarm.ID); err != nil {
 		t.Fatalf("clear alarm: %v", err)
 	}
@@ -671,7 +671,7 @@ func TestHealthInvariantAcrossEveryTrigger(t *testing.T) {
 
 // A delete is a health event for everything upstream of the deleted row, and the
 // record has to show it. Removing the system that was dragging a location down
-// improves that location, which is an edge exactly as real as the failure that
+// improves that location, which is a transition exactly as real as the failure that
 // caused it: an operator reading the location's history has to see the recovery,
 // not a verdict frozen at the moment its worst system was deleted.
 func TestHealthRecordsDeleteRipple(t *testing.T) {
@@ -697,7 +697,7 @@ func TestHealthRecordsDeleteRipple(t *testing.T) {
 	}
 	if _, v := f.recorded(t, ctx, "location", "hq-r1"); v != "healthy" {
 		t.Errorf("room after its broken system was deleted = %q, want healthy: "+
-			"the delete improved the location and that edge went unrecorded (series %v)",
+			"the delete improved the location and that transition went unrecorded (series %v)",
 			v, f.healthSeries(t, ctx, "location", "hq-r1"))
 	}
 	f.assertTransitionOnly(t, ctx)

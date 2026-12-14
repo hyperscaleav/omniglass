@@ -25,7 +25,7 @@ type notificationBody struct {
 	ComponentID   string         `json:"component_id" doc:"The component's uuid; empty for a system's alarm"`
 	System        string         `json:"system,omitempty" doc:"The system a system's alarm is on, by name (a system event rule's evaluation over its slots); absent for a component's alarm"`
 	SystemID      string         `json:"system_id,omitempty" doc:"That system's uuid"`
-	Transition    string         `json:"transition" enum:"raised,cleared" doc:"The alarm edge it is about"`
+	Transition    string         `json:"transition" enum:"raised,cleared" doc:"The alarm transition it is about"`
 	ActionRule    string         `json:"action_rule" doc:"The action rule that queued it, by name (kept after the rule is deleted)"`
 	Type          string         `json:"notification_type" doc:"The notification type that rendered it, by name"`
 	Target        string         `json:"target" doc:"The target it goes to, by name: a webhook, or the group or person target it reached its recipient through"`

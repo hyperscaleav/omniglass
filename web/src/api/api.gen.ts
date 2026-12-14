@@ -829,7 +829,7 @@ export type AlarmTimelineEntryBody = {
   rule?: string;
   /** The target a notification goes to, by name */
   target?: string;
-  /** The alarm edge a notification is about: raised or cleared */
+  /** The alarm transition a notification is about: raised or cleared */
   transition?: string;
   /** The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage) */
   what: string;
@@ -6082,7 +6082,7 @@ export type HealthSystemBody = {
 };
 
 /**
- * Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were
+ * Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were
  */
 export type HealthTransitionBodyCause = typeof HealthTransitionBodyCause[keyof typeof HealthTransitionBodyCause];
 
@@ -6093,10 +6093,10 @@ export const HealthTransitionBodyCause = {
 } as const;
 
 export type HealthTransitionBody = {
-  /** Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were */
+  /** Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were */
   cause?: HealthTransitionBodyCause;
   health: string;
-  /** The earliest root alarm the owner sat under from this edge, impacted or mixed; absent for none, and when its component is outside the caller's component:read */
+  /** The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none, and when its component is outside the caller's component:read */
   root_alarm?: AlarmRootBody;
   ts: string;
 };
@@ -6109,7 +6109,7 @@ export type FleetHealthOutputBody = {
      * @nullable
      */
   alarms?: AlarmBody[] | null;
-  /** The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it */
+  /** The health in force when the range opened: the last recorded transition before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it */
   carried_in?: string;
   /** Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102) */
   cause?: FleetHealthOutputBodyCause;
@@ -6139,7 +6139,7 @@ export type FleetHealthOutputBody = {
      */
   systems: HealthSystemBody[] | null;
   /**
-     * The recorded edges over the window, oldest first: one entry per change, never a sample
+     * The recorded transitions over the window, oldest first: one entry per change, never a sample
      * @nullable
      */
   transitions: HealthTransitionBody[] | null;
@@ -6757,7 +6757,7 @@ export const NotificationBodyStatus = {
 } as const;
 
 /**
- * The alarm edge it is about
+ * The alarm transition it is about
  */
 export type NotificationBodyTransition = typeof NotificationBodyTransition[keyof typeof NotificationBodyTransition];
 
@@ -6818,7 +6818,7 @@ export type NotificationBody = {
   target: string;
   /** The rendered text */
   text: string;
-  /** The alarm edge it is about */
+  /** The alarm transition it is about */
   transition: NotificationBodyTransition;
 };
 
@@ -9288,39 +9288,34 @@ export type PreviewDriverOutputBody = {
   target: string;
 };
 
+export type PreviewSeriesBody = {
+  /** The sample instance (an endpoint); absent for the component's own series */
+  instance?: string;
+  /** When the window's fire transition brought it into force; absent when it was in force before the window */
+  since?: string;
+};
+
 /**
- * Which edge
+ * Which transition
  */
-export type PreviewEdgeBodyKind = typeof PreviewEdgeBodyKind[keyof typeof PreviewEdgeBodyKind];
+export type PreviewTransitionBodyKind = typeof PreviewTransitionBodyKind[keyof typeof PreviewTransitionBodyKind];
 
 
-export const PreviewEdgeBodyKind = {
+export const PreviewTransitionBodyKind = {
   fire: 'fire',
   clear: 'clear',
 } as const;
 
-export type PreviewEdgeBody = {
+export type PreviewTransitionBody = {
   /** The sample that moved it */
   at: string;
   /** The sample instance (an endpoint) */
   instance?: string;
-  /** Which edge */
-  kind: PreviewEdgeBodyKind;
-};
-
-export type PreviewSeriesBody = {
-  /** The sample instance (an endpoint); absent for the component's own series */
-  instance?: string;
-  /** When the window's fire edge brought it into force; absent when it was in force before the window */
-  since?: string;
+  /** Which transition */
+  kind: PreviewTransitionBodyKind;
 };
 
 export type PreviewEventOwnerBody = {
-  /**
-     * The edges it would have written on them over the last 24 hours, in series and time order
-     * @nullable
-     */
-  edges: PreviewEdgeBody[] | null;
   /** Whether every series of the component was evaluated; false when a cap stopped the preview first */
   evaluated: boolean;
   /**
@@ -9333,10 +9328,15 @@ export type PreviewEventOwnerBody = {
   /** The component's uuid */
   owner_id: string;
   /**
-     * Its series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without an edge
+     * Its series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without a transition
      * @nullable
      */
   state_unknown: PreviewSeriesBody[] | null;
+  /**
+     * The transitions it would have written on them over the last 24 hours, in series and time order
+     * @nullable
+     */
+  transitions: PreviewTransitionBody[] | null;
 };
 
 export type PreviewEventRuleInputBody = {
@@ -9381,7 +9381,7 @@ export type PreviewEventRuleOutputBody = {
 };
 
 /**
- * The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise)
+ * The transition to render for; absent reads the alarm's own state (cleared when it is, raised otherwise)
  */
 export type PreviewNotificationTypeInputBodyTransition = typeof PreviewNotificationTypeInputBodyTransition[keyof typeof PreviewNotificationTypeInputBodyTransition];
 
@@ -9405,12 +9405,12 @@ export type PreviewNotificationTypeInputBody = {
   subject?: string;
   /** A draft text to render instead of the stored one */
   text?: string;
-  /** The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise) */
+  /** The transition to render for; absent reads the alarm's own state (cleared when it is, raised otherwise) */
   transition?: PreviewNotificationTypeInputBodyTransition;
 };
 
 /**
- * The edge it was rendered for
+ * The transition it was rendered for
  */
 export type PreviewNotificationTypeOutputBodyTransition = typeof PreviewNotificationTypeOutputBodyTransition[keyof typeof PreviewNotificationTypeOutputBodyTransition];
 
@@ -9432,7 +9432,7 @@ export type PreviewNotificationTypeOutputBody = {
   subject: string;
   /** The rendered text, as a delivery would carry it */
   text: string;
-  /** The edge it was rendered for */
+  /** The transition it was rendered for */
   transition: PreviewNotificationTypeOutputBodyTransition;
 };
 
@@ -10278,7 +10278,7 @@ export type RolesOutputBody = {
 };
 
 /**
- * The edge judged
+ * The transition judged
  */
 export type RuleMatchBodyTransition = typeof RuleMatchBodyTransition[keyof typeof RuleMatchBodyTransition];
 
@@ -10291,7 +10291,7 @@ export const RuleMatchBodyTransition = {
 export type RuleMatchBody = {
   /** The alarm's uuid */
   alarm: string;
-  /** When that edge happened */
+  /** When that transition happened */
   at: string;
   /** The alarm's component, by name */
   component: string;
@@ -10301,7 +10301,7 @@ export type RuleMatchBody = {
   matched: boolean;
   message: string;
   severity: string;
-  /** The edge judged */
+  /** The transition judged */
   transition: RuleMatchBodyTransition;
 };
 
@@ -17643,7 +17643,7 @@ export const getGetComponentHealthUrl = (name: string,
 }
 
 /**
- * The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded edges that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded transitions that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary Read a component's health
  */
 export const getComponentHealth = async (name: string,
@@ -20554,7 +20554,7 @@ export const getPreviewEventRuleUrl = () => {
 }
 
 /**
- * Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.
+ * Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the transitions it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.
  * @summary Preview an event rule
  */
 export const previewEventRule = async (previewEventRuleInputBody: NonReadonly<PreviewEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewEventRuleResponse> => {
@@ -22077,7 +22077,7 @@ export const getGetLocationHealthUrl = (name: string,
 }
 
 /**
- * The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
+ * The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded transitions inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
  * @summary Read a location's health
  */
 export const getLocationHealth = async (name: string,
@@ -29496,7 +29496,7 @@ export const getGetSystemHealthUrl = (name: string,
 }
 
 /**
- * The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded edges inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary Read a system's health
  */
 export const getSystemHealth = async (name: string,

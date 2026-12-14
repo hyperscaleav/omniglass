@@ -189,7 +189,7 @@ func slotPlan(t *testing.T, gw storage.Gateway, tag string, n int, product strin
 // TestCreatePlanRecordsOneHealthEdgePerOwner: a plan's system, staffed slot by
 // slot inside one transaction, records its final verdict once, and so does
 // each location above it. The intermediate impaired state (the system born
-// with every slot empty, then each slot filled) is an edge no reader could
+// with every slot empty, then each slot filled) is a transition no reader could
 // have observed, because the write is atomic; recording it put a phantom
 // outage in every composite's history (#915).
 func TestCreatePlanRecordsOneHealthEdgePerOwner(t *testing.T) {
@@ -218,12 +218,12 @@ func TestCreatePlanRecordsOneHealthEdgePerOwner(t *testing.T) {
 	}
 	for _, o := range owners {
 		if n := series(o.col, o.id); n != 1 {
-			t.Errorf("%s %s recorded %d health edges, want 1 (the final verdict)", o.kind, o.id, n)
+			t.Errorf("%s %s recorded %d health transitions, want 1 (the final verdict)", o.kind, o.id, n)
 		}
 	}
 	for _, c := range made.Systems[0].Components {
 		if n := series("component_id", c.ID); n != 1 {
-			t.Errorf("component %s recorded %d health edges, want 1", c.ID, n)
+			t.Errorf("component %s recorded %d health transitions, want 1", c.ID, n)
 		}
 	}
 

@@ -1152,10 +1152,10 @@ type Gateway interface {
 	// platform components, written by the process (#1625).
 	RecordPlatformMetrics(ctx context.Context, rows []PlatformMetric) error
 	// LandSeededHealth and LandSeededAlarms land a throwaway lab's seeded
-	// past (#2727): health edges and alarms raised and cleared at past times,
+	// past (#2727): health transitions and alarms raised and cleared at past times,
 	// labelled with the seed's source, each its own sentinel (a second landing
 	// writes nothing). A lab's only; the lab plan refuses them outside one.
-	LandSeededHealth(ctx context.Context, source string, edges []SeededHealthEdge) (int, error)
+	LandSeededHealth(ctx context.Context, source string, transitions []SeededHealthTransition) (int, error)
 	LandSeededAlarms(ctx context.Context, source string, alarms []SeededAlarm) (int, error)
 	// OutpostCheckins reads every claimed outpost's platform component and the time
 	// it last spoke, the check-in age's input (#1625).
@@ -1315,8 +1315,8 @@ type Gateway interface {
 
 	// The health tier. An alarm impairs its component wholesale (#626); the
 	// rollup turns each occupant's own verdict into a system and location verdict
-	// and RECORDS every change as a transition, so the history is edges and only
-	// edges. The recompute itself is not on this interface: it runs inside the
+	// and RECORDS every change as a transition, so the history is transitions and only
+	// transitions. The recompute itself is not on this interface: it runs inside the
 	// transaction of the write that triggered it, never as a call of its own.
 	RaiseAlarm(ctx context.Context, actorID, componentName string, spec AlarmSpec) (*Alarm, error)
 	ClearAlarm(ctx context.Context, actorID, componentName, alarmID string) error

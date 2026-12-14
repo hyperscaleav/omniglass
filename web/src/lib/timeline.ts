@@ -1,49 +1,49 @@
-// The timeline primitive: turning recorded state EDGES into the spans a strip
+// The timeline primitive: turning recorded state transitions into the spans a strip
 // renders. Availability (an interface up or down) and health (a system healthy,
 // degraded, or in outage) are the same shape underneath: a list of the moments a
-// value CHANGED, never a sample, so the stretch between two edges is exactly how
+// value CHANGED, never a sample, so the stretch between two transitions is exactly how
 // long that state lasted. Keeping the derivation here means the reachability strip
 // and the health strip speak one idiom and cannot drift apart.
 
-// One recorded edge: the moment the value became this.
-export type Edge<T extends string = string> = { ts: string; value: T };
+// One recorded transition: the moment the value became this.
+export type Transition<T extends string = string> = { ts: string; value: T };
 
 // A span is one contiguous stretch in a single state: its share of the window
 // (0..1, so a strip renders it as a flex weight) and the wall-clock bounds it
 // covers, which is what "how long did this last" reads from.
 export type Span<T extends string = string> = { value: T; weight: number; from: number; to: number };
 
-// spans builds the strip from the edges over a window ending at now. Each edge
-// opens a span that runs to the next edge (or to now for the last one), weighted by
-// its duration. With no edges the current value (when there is one) fills the whole
+// spans builds the strip from the transitions over a window ending at now. Each transition
+// opens a span that runs to the next transition (or to now for the last one), weighted by
+// its duration. With no transitions the current value (when there is one) fills the whole
 // strip; its bounds collapse to now rather than inventing a duration nobody
 // recorded.
-export function spans<T extends string>(edges: Edge<T>[], current: T | null, now: number = Date.now()): Span<T>[] {
-  if (edges.length === 0) {
+export function spans<T extends string>(transitions: Transition<T>[], current: T | null, now: number = Date.now()): Span<T>[] {
+  if (transitions.length === 0) {
     return current ? [{ value: current, weight: 1, from: now, to: now }] : [];
   }
-  const start = new Date(edges[0].ts).getTime();
+  const start = new Date(transitions[0].ts).getTime();
   const total = Math.max(now - start, 1);
   const out: Span<T>[] = [];
-  for (let i = 0; i < edges.length; i++) {
-    const from = new Date(edges[i].ts).getTime();
-    const to = i + 1 < edges.length ? new Date(edges[i + 1].ts).getTime() : now;
+  for (let i = 0; i < transitions.length; i++) {
+    const from = new Date(transitions[i].ts).getTime();
+    const to = i + 1 < transitions.length ? new Date(transitions[i + 1].ts).getTime() : now;
     const weight = Math.max(to - from, 0) / total;
-    if (weight > 0) out.push({ value: edges[i].value, weight, from, to });
+    if (weight > 0) out.push({ value: transitions[i].value, weight, from, to });
   }
   return out;
 }
 
-// withCarriedIn opens a window's edges at its start (#2741): the value in
-// force when the window opened (a read's carried_in) becomes an edge at
-// `from`, ahead of the first edge inside it, so the strip begins where the
+// withCarriedIn opens a window's transitions at its start (#2741): the value in
+// force when the window opened (a read's carried_in) becomes a transition at
+// `from`, ahead of the first transition inside it, so the strip begins where the
 // range does rather than at the first change. With nothing carried in (the
-// owner is younger than the window) or an edge already at the start, the
-// edges are returned as they are.
-export function withCarriedIn<T extends string>(edges: Edge<T>[], carriedIn: T | null | undefined, from: number | undefined): Edge<T>[] {
-  if (!carriedIn || from === undefined) return edges;
-  if (edges.length && Date.parse(edges[0].ts) <= from) return edges;
-  return [{ ts: new Date(from).toISOString(), value: carriedIn }, ...edges];
+// owner is younger than the window) or a transition already at the start, the
+// transitions are returned as they are.
+export function withCarriedIn<T extends string>(transitions: Transition<T>[], carriedIn: T | null | undefined, from: number | undefined): Transition<T>[] {
+  if (!carriedIn || from === undefined) return transitions;
+  if (transitions.length && Date.parse(transitions[0].ts) <= from) return transitions;
+  return [{ ts: new Date(from).toISOString(), value: carriedIn }, ...transitions];
 }
 
 // share is the fraction of the window spent in the states the predicate accepts, as

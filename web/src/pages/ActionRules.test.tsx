@@ -79,7 +79,7 @@ describe("ActionRules", () => {
     window.history.pushState({}, "", "/");
   });
 
-  it("lists each rule: its edges, its when, where it sends and its status", async () => {
+  it("lists each rule: its transitions, its when, where it sends and its status", async () => {
     await mount();
     expect(screen.getByText("Page ops")).toBeTruthy();
     expect(screen.getByText("severity_rank >= 40")).toBeTruthy();

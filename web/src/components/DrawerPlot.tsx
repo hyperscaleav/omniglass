@@ -2,7 +2,7 @@ import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { niceTicks, timeStep, timeTickLabel, timeTicks } from "../lib/axis";
 import type { Cursor } from "../lib/cursor";
-import { cursorText, snapCursor, stepCursor, transitionEdges } from "../lib/plot_cursor";
+import { cursorText, snapCursor, stepCursor, laneTransitions } from "../lib/plot_cursor";
 import { stateFill } from "../lib/state_palette";
 import type { ValueSpan } from "../lib/timeline_lanes";
 import { shareOverTime, trendBuckets, type EnvelopePoint } from "../lib/trends";
@@ -22,9 +22,9 @@ import type { ColorOf } from "./TelemetryTrend";
 // Pointing at it, or dragging across it, moves the drawer's cursor, which
 // every plot in the drawer shares. A metric's cursor snaps to the nearest
 // sample, a property's to the nearest transition within 8px, and its label
-// on the time axis says the exact time and names the edge ("05:59:42 PM ·
-// Outlet 4: off → on"). Focused, the arrows step sample by sample or edge by
-// edge, Home and End jump to the ends, Escape clears it. Pointing at an
+// on the time axis says the exact time and names the transition ("05:59:42 PM ·
+// Outlet 4: off → on"). Focused, the arrows step sample by sample or transition by
+// transition, Home and End jump to the ends, Escape clears it. Pointing at an
 // instance's line or lane highlights it (the drawer highlights the same
 // instance in its table) and dims the rest.
 
@@ -91,7 +91,7 @@ export default function DrawerPlot(p: {
   const tTicks = createMemo(() => timeTicks(p.from, p.to, maxTicks()));
 
   // ---- what the cursor snaps to
-  const edges = createMemo(() => (p.mode === "lines" ? [] : transitionEdges(lanes(), p.mode === "lanes")));
+  const transitions = createMemo(() => (p.mode === "lines" ? [] : laneTransitions(lanes(), p.mode === "lanes")));
   const samples = createMemo(() => {
     const ls = p.lines ?? [];
     const pick = p.highlight && ls.some((l) => l.id === p.highlight) ? ls.filter((l) => l.id === p.highlight) : ls;
@@ -100,7 +100,7 @@ export default function DrawerPlot(p: {
     if (!ts.size) for (const b of p.envelope ?? []) ts.add(b.t);
     return [...ts].sort((a, b) => a - b);
   });
-  const targets = () => (p.mode === "lines" ? samples() : edges().map((e) => e.t));
+  const targets = () => (p.mode === "lines" ? samples() : transitions().map((e) => e.t));
   const snap = (t: number) => (p.mode === "lines" ? snapCursor(targets(), t) : snapCursor(targets(), t, (SNAP_PX / inner()) * span()));
   const move = (e: PointerEvent) => {
     const r = (e.currentTarget as SVGElement).getBoundingClientRect();
@@ -126,7 +126,7 @@ export default function DrawerPlot(p: {
   };
   const text = () => {
     const t = cur();
-    return t === undefined ? "" : cursorText(t, edges().find((e) => e.t === t));
+    return t === undefined ? "" : cursorText(t, transitions().find((e) => e.t === t));
   };
   // The cursor label's box on the axis; a tick label under it steps aside.
   const labelBox = () => {
@@ -156,7 +156,7 @@ export default function DrawerPlot(p: {
   const share = createMemo(() => (p.mode === "lanes" ? shareOverTime(lanes().map((l) => l.spans), { from: p.from, to: p.to }, trendBuckets(inner()), order).buckets : []));
 
   const describe = () =>
-    `${p.label} over the range${text() ? `; cursor at ${text()}` : ""}. Arrow keys step ${p.mode === "lines" ? "sample by sample" : "edge by edge"}; Home and End jump to the ends.`;
+    `${p.label} over the range${text() ? `; cursor at ${text()}` : ""}. Arrow keys step ${p.mode === "lines" ? "sample by sample" : "transition by transition"}; Home and End jump to the ends.`;
 
   return (
     <div ref={measure} class="w-full">

@@ -276,7 +276,7 @@ closing closes the dialog first and clears the address after. Every chart in it 
 `components/DrawerPlot.tsx`: lines (a metric, each instance, or a median over a band), a strip (a
 property) or swimlanes (a property's instances under an **All** share row), over a time axis and,
 for a metric, a value axis on nice steps (`lib/axis.ts`). Its cursor snaps to samples and to
-transition edges and names the edge (`lib/plot_cursor.ts`); a drawer passes one cursor to every
+transitions and names the transition (`lib/plot_cursor.ts`); a drawer passes one cursor to every
 chart in it. The drawer draws a steady value in its own colour: only the list draws it grey. The Timeline's Properties lane draws every band in the same palette, so a value is one colour in the list, the drawer and the Timeline.
 Spacing in the drawer: 20px from the actions to the chart, 12px from the axis to the legend, 16px to
 the next section.

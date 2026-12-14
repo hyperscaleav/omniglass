@@ -52,11 +52,11 @@ import Truncate from "../components/ui/Truncate";
 const HINTS = {
   page: "Rules you write for yourself: when an alarm you can see is raised or cleared and the rule's when holds, you are told on the channels you pick. You are only ever told about alarms on components you can read.",
   list: "You are only ever told about alarms on components you can read, judged at the moment the alarm moves, before the when runs.",
-  on: "Which edges of an alarm tell you: when it is raised, when it clears, or both.",
+  on: "Which transitions of an alarm tell you: when it is raised, when it clears, or both.",
   when: "A predicate over the alarm's facts (component, location, severity_rank, message, rule and more). Empty always holds: every alarm you can see tells you.",
   channels: "Inbox puts an entry in your console inbox (the bell in the top bar). Email sends to the address in your directory entry.",
   enabled: "A paused subscription queues nothing; resuming it tells you from the next transition on, never about what it missed.",
-  test: "Judges this draft against your most recent alarms on components you can read, each edge the draft fires on. It writes and sends nothing.",
+  test: "Judges this draft against your most recent alarms on components you can read, each transition the draft fires on. It writes and sends nothing.",
   noEmail: "You have no email in the directory, so email would reach no one. An administrator sets it.",
 };
 
@@ -413,7 +413,7 @@ function SubscriptionForm(p: {
 }
 
 // The teaching surface: run the draft against your own recent alarms and see,
-// alarm by alarm and edge by edge, whether it would have told you.
+// alarm by alarm and transition by transition, whether it would have told you.
 function TestPanel(p: { on: Transition[]; when: string; ready: boolean }): JSX.Element {
   const [matches, setMatches] = createSignal<RuleMatch[] | null>(null);
   const [tested, setTested] = createSignal<string | null>(null);
