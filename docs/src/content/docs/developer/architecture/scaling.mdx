@@ -270,13 +270,6 @@ two:
 
 <EvalBench part="capacity" />
 
-How each resource and the lateness rise with the fleet, from the production evaluator's capacity runs
-on one replica that read the backlogs. The tick's and the sweep's busy share is the time they worked
-over the measured window; a backlog a second is how fast the queue's waiting work grew (near 0 while it
-keeps up); lateness is past the rule's sustain:
-
-<EvalBench part="curve" />
-
 Wake-ups lost on purpose, p50 / p99 in ms:
 
 <EvalBench part="drops" />
