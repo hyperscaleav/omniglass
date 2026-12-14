@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -344,8 +345,19 @@ func validSteps(steps []int) error {
 	return nil
 }
 
-// fleetDBFor is the database holding the fleet of size systems.
-func fleetDBFor(systems int) string { return fmt.Sprintf("evalbench_fleet_%d", systems) }
+// fleetDBFor is the database holding the fleet of size systems of fleet's
+// scenario, of one standard when it names one. The corporate scenario's
+// keep the names they had before a run could name another.
+func fleetDBFor(systems int, fleet fleetOf) string {
+	name := fmt.Sprintf("evalbench_fleet_%d", systems)
+	if fleet.Scenario != "" && fleet.Scenario != Scenario {
+		name = fmt.Sprintf("evalbench_fleet_%s_%d", strings.ReplaceAll(fleet.Scenario, "-", "_"), systems)
+	}
+	if fleet.Standard == "" {
+		return name
+	}
+	return name + "_" + strings.ReplaceAll(fleet.Standard, "-", "_")
+}
 
 // capacityLandingSlots is how many batches a capacity step lands at once on
 // each replica (#3560): the count the run names (Config.LandingSlots, the
@@ -481,7 +493,7 @@ func databaseSystems(ctx context.Context, admin *pgx.Conn, db *database, name st
 // at that size, or the one before (prev) copied and grown by the difference
 // (prepare), never reseeded from zero. It records the seed on rep.
 func growFleet(ctx context.Context, cfg Config, rep *Report, db *database, admin *pgx.Conn, size int, prev string) (*Fleet, string, error) {
-	fleetDB := fleetDBFor(size)
+	fleetDB := fleetDBFor(size, cfg.fleet())
 	have, err := databaseSystems(ctx, admin, db, fleetDB)
 	if err != nil {
 		return nil, "", err
@@ -495,8 +507,8 @@ func growFleet(ctx context.Context, cfg Config, rep *Report, db *database, admin
 	if err != nil {
 		return nil, "", err
 	}
-	cfg.logf("fleet: %d systems in %s (grown from %s)", size, fleetDB, orNone(prev))
-	if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, size); err != nil {
+	cfg.logf("fleet: %d %s systems in %s (grown from %s, standard %s)", size, cfg.Scenario, fleetDB, orNone(prev), orNone(cfg.Standard))
+	if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, size, cfg.fleet()); err != nil {
 		return nil, "", err
 	}
 	if rep.Fleet.Seed.Systems != size {
@@ -510,7 +522,7 @@ func growFleet(ctx context.Context, cfg Config, rep *Report, db *database, admin
 			return nil, "", err
 		}
 	}
-	fleet, err := discoverAt(ctx, fleetDSN)
+	fleet, err := discoverFor(ctx, fleetDSN, cfg)
 	if err != nil {
 		return nil, "", err
 	}

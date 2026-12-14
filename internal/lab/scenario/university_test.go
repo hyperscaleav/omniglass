@@ -32,10 +32,10 @@ func resolveUniversity(t *testing.T, size int) *Plan {
 	return p
 }
 
-// teaching is the standards a university teaches in (#3052): the small and
-// medium classrooms,
-// the lecture hall, the active-learning room and the hybrid seminar room.
-var teaching = map[string]bool{"small-classroom": true, "medium-classroom": true, "lecture-hall": true, "training-room": true, "mr75": true}
+// teaching is the standards a university teaches in (#3052): the classroom's
+// small, medium and large variants, the lecture hall, the active-learning room
+// and the hybrid seminar room.
+var teaching = map[string]bool{"small-classroom": true, "medium-classroom": true, "large-classroom": true, "lecture-hall": true, "training-room": true, "mr75": true}
 
 func TestUniversityValidates(t *testing.T) {
 	m, cat := university(t)
@@ -423,11 +423,14 @@ func shippedText(t *testing.T, name string) string {
 	return string(b)
 }
 
-// A university's classrooms come in tiers by seats (#3052, the architect's
-// refinement): the small classroom a flat panel and touch control, the medium
-// one the projection room; together they are the bulk of the teaching spaces
-// at every size, the medium the most common.
-func TestUniversityClassroomsComeInSmallAndMediumTiers(t *testing.T) {
+// A university's classroom is one design in three sizes (#3052, #3391, the
+// architect's rulings): small, medium and large are variants of the classroom
+// standard, differing in the numbers. The small classroom is a flat panel and
+// touch control; the medium one the projection room with two ceiling speakers
+// and one wireless microphone; the large one the same chain with four speakers
+// and two wireless microphones. Together they are the bulk of the teaching
+// spaces at every size, the medium the most common.
+func TestUniversityClassroomIsOneStandardInThreeSizes(t *testing.T) {
 	staffs := func(p *Plan, std string) map[string]int {
 		for _, sys := range p.allSystems() {
 			if sys.Standard == std {
@@ -449,14 +452,26 @@ func TestUniversityClassroomsComeInSmallAndMediumTiers(t *testing.T) {
 	if got := staffs(p, "medium-classroom"); !reflect.DeepEqual(got, want) {
 		t.Errorf("a medium classroom staffs %v, want %v", got, want)
 	}
+	large := map[string]int{"projection": 1, "podium-mic": 1, "instructor-mic": 2, "speakers": 4, "amplifier": 1,
+		"video-switcher": 1, "control-system": 1, "touch-control": 1, "lectern-pc": 1, "document-camera": 1}
+	if got := staffs(resolveUniversity(t, 300), "large-classroom"); !reflect.DeepEqual(got, large) {
+		t.Errorf("a large classroom staffs %v, want %v", got, large)
+	}
+	_, cat := university(t)
+	for _, v := range []string{"small-classroom", "medium-classroom", "large-classroom"} {
+		if st, ok := cat.Standard(v); !ok || st.Parent != "classroom" {
+			t.Errorf("%s is not a variant of the classroom standard", v)
+		}
+	}
 	for _, size := range []int{20, 300, 1000} {
 		q := resolveUniversity(t, size)
-		taught, small, medium := 0, countOf(q.Totals.Standards, "small-classroom"), countOf(q.Totals.Standards, "medium-classroom")
+		small, medium, large := countOf(q.Totals.Standards, "small-classroom"), countOf(q.Totals.Standards, "medium-classroom"), countOf(q.Totals.Standards, "large-classroom")
+		taught := 0
 		for std := range teaching {
 			taught += countOf(q.Totals.Standards, std)
 		}
-		if 2*(small+medium) <= taught || medium <= small {
-			t.Errorf("at %d systems %d small and %d medium classrooms of %d teaching spaces, want the classrooms the bulk and the medium the most", size, small, medium, taught)
+		if 2*(small+medium+large) <= taught {
+			t.Errorf("at %d systems %d small, %d medium and %d large classrooms of %d teaching spaces, want the classrooms the bulk", size, small, medium, large, taught)
 		}
 		for std := range teaching {
 			if std != "medium-classroom" && countOf(q.Totals.Standards, std) >= medium {
@@ -476,6 +491,7 @@ func TestUniversityTeachingGearFollowsTheTiers(t *testing.T) {
 	want := map[string][]string{
 		"small-classroom":  {"document-camera", "lectern-pc"},
 		"medium-classroom": {"document-camera", "lectern-pc"},
+		"large-classroom":  {"document-camera", "lectern-pc"},
 		"lecture-hall":     {"assistive-listening", "capture-appliance", "document-camera", "lectern-pc"},
 	}
 	gear := map[string]bool{"lectern-pc": true, "document-camera": true, "capture-appliance": true, "assistive-listening": true}

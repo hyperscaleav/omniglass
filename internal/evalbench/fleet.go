@@ -20,9 +20,45 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
-// Scenario is the shipped scenario the fleet is resolved from: the corporate
-// shapes, as the scale lab seeds them.
+// Scenario is the shipped scenario the fleet is resolved from by default:
+// the corporate shapes, as the scale lab seeds them. A run may name another
+// (Config.Scenario), the university whose standards are the reference set
+// (#3618).
 const Scenario = "corporate"
+
+// fleetOf is what a fleet is made of: the scenario it is resolved from, and
+// the one standard every system is made, when set.
+type fleetOf struct {
+	Scenario string
+	Standard string
+}
+
+// fleetOf is the fleet c names: its scenario (Scenario when unset) and its
+// standard resolved against the scenario's manifest, named alone or as a
+// variant of its parent (classroom/large is the university's
+// large-classroom). An unknown scenario or a standard it does not build is
+// refused.
+func (c Config) fleetOf() (fleetOf, error) {
+	f := fleetOf{Scenario: c.Scenario}
+	if f.Scenario == "" {
+		f.Scenario = Scenario
+	}
+	m, err := scenario.Shipped(f.Scenario)
+	if err != nil {
+		return fleetOf{}, fmt.Errorf("evalbench: %w", err)
+	}
+	if c.Standard == "" {
+		return f, nil
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		return fleetOf{}, err
+	}
+	if f.Standard, err = m.StandardRef(cat, c.Standard); err != nil {
+		return fleetOf{}, fmt.Errorf("evalbench: -standard: %w", err)
+	}
+	return f, nil
+}
 
 // secretOption is the static key the bench's gateways seal with; the fleet
 // holds no secret a run reads back, so any fixed key does.
@@ -48,7 +84,7 @@ type FleetSeed struct {
 // rules (system calc) and binds them; the boot seed's official component
 // event rules bind to the lab's products; the bench adds its component calc
 // rules (seedBenchCalcRules).
-func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
+func prepare(ctx context.Context, dsn string, systems int, fleet fleetOf) (FleetSeed, error) {
 	start := time.Now()
 	if err := migrate.Run(dsn); err != nil {
 		return FleetSeed{}, fmt.Errorf("evalbench: migrate: %w", err)
@@ -69,8 +105,10 @@ func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
 		return FleetSeed{}, err
 	}
 	if have >= systems {
-		if err := seedWindowCalcRules(ctx, gw, dsn); err != nil {
-			return FleetSeed{}, err
+		if fleet.Standard == "" {
+			if err := seedWindowCalcRules(ctx, gw, dsn); err != nil {
+				return FleetSeed{}, err
+			}
 		}
 		if err := seedProbeLane(ctx, gw, dsn); err != nil {
 			return FleetSeed{}, err
@@ -83,7 +121,13 @@ func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
 	// difference grows in chunks, each under its own prefix.
 	var locations, components int
 	for _, n := range growChunks(systems-have, scenarioMax) {
-		plan, err := corporatePlan(n)
+		var plan *scenario.Plan
+		var err error
+		if fleet.Standard != "" {
+			plan, err = standardPlan(fleet.Scenario, fleet.Standard, n)
+		} else {
+			plan, err = scenarioPlan(fleet.Scenario, n)
+		}
 		if err != nil {
 			return FleetSeed{}, fmt.Errorf("evalbench: grow the fleet from %d to %d systems: %w", have, systems, err)
 		}
@@ -98,11 +142,16 @@ func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
 		components += res.Components
 		have += n
 	}
-	if err := seedBenchCalcRules(ctx, gw, dsn); err != nil {
-		return FleetSeed{}, err
-	}
-	if err := seedWindowCalcRules(ctx, gw, dsn); err != nil {
-		return FleetSeed{}, err
+	// A fleet of one standard runs only the rules its standard and products
+	// bind, as a real system does: the bench's own peak and window rules are
+	// for the scenario's mix, to give the component calc tier owners.
+	if fleet.Standard == "" {
+		if err := seedBenchCalcRules(ctx, gw, dsn); err != nil {
+			return FleetSeed{}, err
+		}
+		if err := seedWindowCalcRules(ctx, gw, dsn); err != nil {
+			return FleetSeed{}, err
+		}
 	}
 	if err := seedProbeLane(ctx, gw, dsn); err != nil {
 		return FleetSeed{}, err
@@ -134,6 +183,98 @@ func growChunks(diff, limit int) []int {
 		}
 	}
 	return out
+}
+
+// standardPlan is a plan of exactly n systems of standard in scenarioName:
+// the scenario's own plan at n when it holds a system of the standard to
+// copy, else at the smallest size that does (the scenario's mix puts the
+// rarer standards only in larger plans, and has a smallest size), with every
+// system made one of the standard (oneStandard) and the plan cut back to n
+// systems (trimSystems).
+func standardPlan(scenarioName, standard string, n int) (*scenario.Plan, error) {
+	if scenarioName == "" {
+		scenarioName = Scenario
+	}
+	m, err := scenario.Shipped(scenarioName)
+	if err != nil {
+		return nil, err
+	}
+	var last error
+	for _, size := range []int{max(n, scenario.MinSystems(m)), 50, 250, 1000, 10000} {
+		if size < n || size < scenario.MinSystems(m) {
+			continue
+		}
+		p, err := scenarioPlan(scenarioName, size)
+		if err != nil {
+			return nil, err
+		}
+		q, err := oneStandard(p, standard)
+		if err != nil {
+			last = err
+			continue
+		}
+		return trimSystems(q, n), nil
+	}
+	return nil, last
+}
+
+// trimSystems is a copy of p cut to its first n systems, in site order. A site
+// left with none is dropped, and the pushers go: a fleet of one standard
+// holds that standard's systems and nothing else (no booking service, no
+// token pusher), so what it costs is the standard's. The totals left are the
+// system counts.
+func trimSystems(p *scenario.Plan, n int) *scenario.Plan {
+	out := *p
+	out.Archetypes, out.Pushers, out.Sites = nil, nil, nil
+	left := n
+	for _, site := range p.Sites {
+		if left <= 0 {
+			break
+		}
+		k := min(left, len(site.Systems))
+		if k == 0 {
+			continue
+		}
+		site.Systems = append([]scenario.SystemPlan(nil), site.Systems[:k]...)
+		site.Pushers = nil
+		site.Totals = scenario.Totals{Systems: k}
+		out.Sites = append(out.Sites, site)
+		left -= k
+	}
+	out.Size, out.Totals = n-left, scenario.Totals{Systems: n - left}
+	return &out
+}
+
+// oneStandard is a copy of p with every system made one of standard: its
+// standard, system type, components and slots those of the plan's first
+// system of that standard, its name and place its own. A plan with no system
+// of the standard is refused.
+func oneStandard(p *scenario.Plan, standard string) (*scenario.Plan, error) {
+	var model *scenario.SystemPlan
+	for i := range p.Sites {
+		for j := range p.Sites[i].Systems {
+			if model == nil && p.Sites[i].Systems[j].Standard == standard {
+				model = &p.Sites[i].Systems[j]
+			}
+		}
+	}
+	if model == nil {
+		return nil, fmt.Errorf("evalbench: the %s plan at %d systems holds no system of standard %q to make a fleet of", p.Scenario, p.Size, standard)
+	}
+	m := *model
+	out := *p
+	out.Sites = make([]scenario.SitePlan, len(p.Sites))
+	for i, site := range p.Sites {
+		site.Systems = append([]scenario.SystemPlan(nil), site.Systems...)
+		for j := range site.Systems {
+			sys := &site.Systems[j]
+			sys.Standard, sys.SystemType = m.Standard, m.SystemType
+			sys.Components = append([]scenario.Count(nil), m.Components...)
+			sys.Slots = append([]scenario.SlotFill(nil), m.Slots...)
+		}
+		out.Sites[i] = site
+	}
+	return &out, nil
 }
 
 // growPlan is a copy of p with prefix on every name a location, system,
@@ -402,9 +543,13 @@ func countSystems(ctx context.Context, dsn string) (int, error) {
 	return n, err
 }
 
-// corporatePlan resolves the corporate scenario at systems systems.
-func corporatePlan(systems int) (*scenario.Plan, error) {
-	m, err := scenario.Shipped(Scenario)
+// scenarioPlan resolves the shipped scenario name (Scenario when empty) at
+// systems systems.
+func scenarioPlan(name string, systems int) (*scenario.Plan, error) {
+	if name == "" {
+		name = Scenario
+	}
+	m, err := scenario.Shipped(name)
 	if err != nil {
 		return nil, err
 	}

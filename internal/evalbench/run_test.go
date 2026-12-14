@@ -681,7 +681,7 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 		if visits <= 0 || commits <= 0 || commitMs <= 0 || commitMs > st.PipelinePhases[0].DBMs+st.PipelinePhases[1].DBMs+st.PipelinePhases[2].DBMs+st.PipelinePhases[3].DBMs {
 			t.Errorf("step %d: %d visits, %d commits in %.1f ms; want each counted, the commit time inside the database time", i, visits, commits, commitMs)
 		}
-		conn, err := pgx.Connect(ctx, strings.Replace(db.dsn, "/evalbench?", "/"+fleetDBFor(size)+"?", 1))
+		conn, err := pgx.Connect(ctx, strings.Replace(db.dsn, "/evalbench?", "/"+fleetDBFor(size, fleetOf{})+"?", 1))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -902,6 +902,9 @@ func TestCapacityTakesAnEmptyFleetAndSmallSteps(t *testing.T) {
 	}
 	if _, err := json.Marshal(rep); err != nil {
 		t.Fatalf("the report does not marshal: %v", err)
+	}
+	if len(rep.Build.EvaluatorHash) != 64 || rep.Build.Commit == "" {
+		t.Errorf("the run's build record is %+v, want the commit and the evaluator's hash", rep.Build)
 	}
 	if len(rep.Capacity) != 1 || len(rep.Capacity[0].Steps) != 2 {
 		t.Fatalf("capacity %+v, want one result with two steps", rep.Capacity)

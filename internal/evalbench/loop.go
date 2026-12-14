@@ -723,7 +723,7 @@ func (l *loop) landOne(ctx context.Context, r int, obs *pgx.Conn, sec int, now t
 		l.mu.Unlock()
 	}
 	for u, s := range changed {
-		for _, e := range expectationsOf(l.fleet, l.fleet.Units[u], s.Level, end) {
+		for _, e := range expectationsOf(l.fleet, l.fleet.Units[u], s.Level, s.Churn, end) {
 			e.burst, e.unit, e.level, e.sec = burst, u, s.Level, sec
 			l.out.expect(e)
 		}

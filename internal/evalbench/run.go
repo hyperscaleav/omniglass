@@ -48,6 +48,19 @@ const (
 // Config is one run's knobs.
 type Config struct {
 	Systems int
+	// Scenario is the shipped scenario the fleet is resolved from; empty is
+	// Scenario (corporate). The university's standards are the reference set
+	// (#3618).
+	Scenario string
+	// Standard, when set, makes every system of the fleet one of this
+	// standard of the scenario (#3618), each device driven at its product's
+	// rates: how many of it one server holds. It names the standard alone or
+	// as a variant of its parent (classroom/large); Run sets it to the
+	// standard it resolves to.
+	Standard string
+	// SourceRoot is the source tree the run's build record reads (ReadBuild);
+	// empty finds the tree the process runs in.
+	SourceRoot string
 	// Clock is ClockWall or ClockSim.
 	Clock string
 	// WarmupSeconds is how long the stream runs before the measured window
@@ -145,6 +158,9 @@ func DefaultConfig() Config {
 		Stream: StreamConfig{Seed: 3340, Cadence: 30, ChangeEvery: 600, BurstUnits: 200}}
 }
 
+// fleet is the fleet c names once Run has resolved it (fleetOf).
+func (c Config) fleet() fleetOf { return fleetOf{Scenario: c.Scenario, Standard: c.Standard} }
+
 func (c Config) logf(format string, a ...any) {
 	if c.Log != nil {
 		fmt.Fprintf(c.Log, format+"\n", a...)
@@ -182,6 +198,11 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if cfg.Replicas > 1 && cfg.Clock != ClockWall {
 		return Report{}, fmt.Errorf("evalbench: %d replicas need the wall clock", cfg.Replicas)
 	}
+	named, err := cfg.fleetOf()
+	if err != nil {
+		return Report{}, err
+	}
+	cfg.Scenario, cfg.Standard = named.Scenario, named.Standard
 	switch cfg.Clock {
 	case ClockWall:
 		cfg.Speed = 1
@@ -214,9 +235,10 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		Host:          Host{Host: statebench.ReadHost()},
 		Measurement:   cfg.Clock == ClockWall,
 		DigestVersion: DigestVersion,
+		Build:         ReadBuild(cfg.SourceRoot),
 		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, WarmupSeconds: cfg.WarmupSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
 			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Actions: cfg.Actions, Connection: conn, Candidates: names,
-			DrainLimitS: cfg.DrainLimit},
+			DrainLimitS: cfg.DrainLimit, Scenario: cfg.Scenario, Standard: cfg.Standard},
 		Accounting:  measureOverhead(100000),
 		NotMeasured: notMeasured(),
 	}
@@ -241,7 +263,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if len(cfg.CapacitySteps) > 0 {
 		return runCapacity(ctx, cfg, rep, db, admin, names)
 	}
-	fleetDB := fleetDBFor(cfg.Systems)
+	fleetDB := fleetDBFor(cfg.Systems, cfg.fleet())
 	if err := ensureDatabase(ctx, admin, fleetDB, ""); err != nil {
 		return Report{}, err
 	}
@@ -249,8 +271,8 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	cfg.logf("fleet: %d corporate systems in %s", cfg.Systems, fleetDB)
-	if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, cfg.Systems); err != nil {
+	cfg.logf("fleet: %d %s systems in %s (standard %s)", cfg.Systems, cfg.Scenario, fleetDB, orNone(cfg.Standard))
+	if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, cfg.Systems, cfg.fleet()); err != nil {
 		return Report{}, err
 	}
 	cfg.logf("fleet: ready in %.1f s (reused %v)", rep.Fleet.Seed.Seconds, rep.Fleet.Seed.Reused)
@@ -259,7 +281,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			return Report{}, err
 		}
 	}
-	fleet, err := discoverAt(ctx, fleetDSN)
+	fleet, err := discoverFor(ctx, fleetDSN, cfg)
 	if err != nil {
 		return Report{}, err
 	}
@@ -390,6 +412,25 @@ func notMeasured() []Omission {
 		{"Delivery latency's start", "an action row is stamped when its alarm transition's transaction began (the database's now), so the latency from the alarm to the receiver includes that transaction's own duration; the database's clock is read against this process's before the run, so a database on another host is corrected for its skew to about the round trip"},
 		{"Outpost-probe and platform keys", "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"},
 	}
+}
+
+// discoverFor discovers the fleet at dsn as cfg's run drives it: on a
+// standard run, each component at its product's rates (#3618).
+func discoverFor(ctx context.Context, dsn string, cfg Config) (*Fleet, error) {
+	products, err := standardProducts(cfg)
+	if err != nil {
+		return nil, err
+	}
+	c, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = c.Close(ctx) }()
+	f, err := discover(ctx, c)
+	if err != nil || products == nil {
+		return f, err
+	}
+	return f, driveAtProductRates(ctx, c, f, products)
 }
 
 // discoverAt discovers the fleet in the database at dsn.

@@ -143,10 +143,10 @@ func TestOutcomeLatenessLessTheSustain(t *testing.T) {
 	}
 	f := &Fleet{Sustains: map[string][2]float64{"r": {15, 30}}}
 	u := Unit{Firing: []firingExpect{{Kind: storage.EvalComponentEvent, Rule: "r", Want: []int{0, 1}}}}
-	if es := expectationsOf(f, u, 1, at); len(es) != 1 || es[0].sustain != 15*time.Second {
+	if es := expectationsOf(f, u, 1, false, at); len(es) != 1 || es[0].sustain != 15*time.Second {
 		t.Fatalf("a fire expectation %+v, want the fire sustain", es)
 	}
-	if es := expectationsOf(f, u, 0, at); len(es) != 1 || es[0].sustain != 30*time.Second {
+	if es := expectationsOf(f, u, 0, false, at); len(es) != 1 || es[0].sustain != 30*time.Second {
 		t.Fatalf("a clear expectation %+v, want the clear sustain", es)
 	}
 }

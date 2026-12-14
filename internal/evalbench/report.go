@@ -20,11 +20,14 @@ type Report struct {
 	Measurement bool `json:"measurement"`
 	// DigestVersion is what the candidates' digests cover (DigestVersion);
 	// digests of two versions are never compared.
-	DigestVersion int         `json:"digest_version"`
-	Host          Host        `json:"host"`
-	Settings      Settings    `json:"settings"`
-	Fleet         FleetReport `json:"fleet"`
-	Candidates    []Candidate `json:"candidates"`
+	DigestVersion int `json:"digest_version"`
+	// Build is the build that measured the run: the commit and a hash of
+	// the evaluator's source (#3618).
+	Build      Build       `json:"build"`
+	Host       Host        `json:"host"`
+	Settings   Settings    `json:"settings"`
+	Fleet      FleetReport `json:"fleet"`
+	Candidates []Candidate `json:"candidates"`
 	// EntityRAM is the heap per entry of each structure the production
 	// evaluator holds, built at the fleet's scale in this process.
 	EntityRAM []storage.EntityRAM `json:"entity_ram,omitempty"`
@@ -78,9 +81,15 @@ type Settings struct {
 	CalcEvery       int          `json:"calc_tick_every_s"`
 	SweepEvery      int          `json:"sweep_every_s"`
 	Stream          StreamConfig `json:"stream"`
-	Replicas        int          `json:"replicas"`
-	EvalBatch       int          `json:"eval_batch"`
-	DropWakes       float64      `json:"drop_wakes_percent"`
+	// Scenario is the shipped scenario the fleet was resolved from; a run
+	// that names none ran the corporate one (#3618).
+	Scenario string `json:"scenario,omitempty"`
+	// Standard is the one standard every system of the fleet was made of,
+	// empty for the scenario's mix (#3618).
+	Standard  string  `json:"standard,omitempty"`
+	Replicas  int     `json:"replicas"`
+	EvalBatch int     `json:"eval_batch"`
+	DropWakes float64 `json:"drop_wakes_percent"`
 	// Actions is whether the action rules were bound and the outbox worker
 	// driven (#3354).
 	Actions     bool     `json:"actions"`
