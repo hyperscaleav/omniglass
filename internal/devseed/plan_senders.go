@@ -9,6 +9,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/sim/component"
@@ -195,6 +196,12 @@ type serviceRow struct {
 // where the seed is told.
 var componentKeys = map[string]bool{"ucc-device-id": true}
 
+// observedKeys are the room keys a service's records reach their system by
+// through an observation relationship (#3632) in place of an identity
+// binding: the meeting platform's room record. Every other room key still
+// binds (phase 1 of #3624 moves the rest).
+var observedKeys = map[string]bool{"ucc-room-id": true}
+
 // seedPlanServices binds each polled service's ids as an installer would, on
 // the match key each of its drivers' polls names (ADR-1282): a room id (the
 // system's name, the id the simulator's world gives the room) to its system,
@@ -209,6 +216,7 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 	}
 	all := scope.Set{All: true}
 	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	rsc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
 	drivers := map[string]string{}
 	for _, p := range fleetProducts() {
 		drivers[p.Name] = p.Driver
@@ -251,6 +259,12 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 				if !ok {
 					return 0, fmt.Errorf("devseed: service %s covers system %q, which the plan does not seed", c.Key, sys)
 				}
+				if observedKeys[key] {
+					if err := seedObservation(ctx, gw, actorID, compIDs[sr.Comp], key, sys, rsc); err != nil {
+						return 0, fmt.Errorf("devseed: observe %s %s=%s on its system: %w", c.Key, key, sys, err)
+					}
+					continue
+				}
 				if _, err := gw.PutIdentityBinding(ctx, actorID, compIDs[sr.Comp], key, sys, storage.IdentityBindingOwner{Kind: "system", Name: id}, sc); err != nil {
 					return 0, fmt.Errorf("devseed: bind %s %s=%s to its system: %w", c.Key, key, sys, err)
 				}
@@ -258,4 +272,20 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 		}
 	}
 	return len(rows.Services), nil
+}
+
+// seedObservation makes the observation relationship by which a service's
+// room record (key=value, the system's name) lands on the system of that
+// name, made by the seed so it writes no audit row. A re-seed finds the record
+// already observed and keeps it; a lab seeded before #3632 finds the record
+// bound and keeps that binding, since a record is held by one or the other.
+func seedObservation(ctx context.Context, gw storage.Gateway, actorID, upstream, key, sys string, sc storage.RelationshipScopes) error {
+	_, err := gw.CreateRelationship(ctx, actorID, storage.RelationshipSpec{
+		Type: relationship.TypeObservation, UpstreamKind: relationship.KindComponent, Upstream: upstream,
+		DownstreamKind: relationship.KindSystem, Downstream: sys, Key: key, Value: sys, By: relationship.BySeed,
+	}, sc)
+	if errors.Is(err, storage.ErrRelationshipRecordTaken) || errors.Is(err, storage.ErrRelationshipIdentityBound) {
+		return nil
+	}
+	return err
 }
