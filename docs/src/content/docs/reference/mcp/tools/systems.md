@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-20 tools.
+21 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -30,6 +30,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-system-metric-series`](#list-system-metric-series) | Read one metric series' samples | `system:read` | read-only, idempotent |
 | [`list-system-properties`](#list-system-properties) | List a system's properties and where each stands | `system:read` | read-only, idempotent |
 | [`list-system-property-series`](#list-system-property-series) | Read one property series' change history | `system:read` | read-only, idempotent |
+| [`list-system-relationships`](#list-system-relationships) | List a system's relationships | `system:read` | read-only, idempotent |
 | [`list-system-system-calc-rules`](#list-system-system-calc-rules) | List the system calc rules bound to a system | `system:read` | read-only, idempotent |
 | [`list-system-system-event-rules`](#list-system-system-event-rules) | List the system event rules bound to a system | `system:read` | read-only, idempotent |
 | [`batch-create-systems`](#batch-create-systems) | Create many systems in one write | `system:create` | adds |
@@ -332,6 +333,21 @@ The change history behind the effective value for one property series, newest fi
 | `name` | string | yes | The owner's name or uuid |
 | `property` | string | yes | The property_type name of the series |
 | `resolution` | integer | no | The bucket width in seconds, at most 30 days. Set, the read answers with every regular bucket of the window (buckets) instead of raw rows; unset, the raw samples. A window of more than 5000 buckets is refused |
+
+## `list-system-relationships`
+
+List a system's relationships
+
+This system's live relationships, such as the services that observe it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by system:read; a system outside it is a non-disclosing 404.
+
+- Route: `GET /api/v1/systems/{name}/relationships`
+- Gate: `system:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | Name of the system, or a dotted address (e.g. hq.west.level-2.boardroom-a.$sys.av) |
 
 ## `list-system-system-calc-rules`
 

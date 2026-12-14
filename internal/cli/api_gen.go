@@ -8443,6 +8443,179 @@ func generatedCommands() []*cobra.Command {
 	}())
 	roots = append(roots, func() *cobra.Command {
 		parent := &cobra.Command{
+			Use:   "relationship",
+			Short: "Commands for the relationship resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fDownstream string
+				var fDownstreamKind string
+				var fKey string
+				var fType string
+				var fUpstream string
+				var fUpstreamInstance string
+				var fUpstreamKind string
+				var fValue string
+				cmd := &cobra.Command{
+					Use:     "create",
+					Short:   "Make a relationship",
+					Long:    "Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on the system. One record has one subject: a record that already has a live observation relationship on this service is a 409, and so is one an identity binding already routes. An observation relationship to a component is a 422 until the component's Relationships panel ships. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship lets go of its record's row in the service's unbound list.",
+					Example: "  omniglass relationship create --downstream downstream --downstream-kind downstream_kind --type type --upstream upstream",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/relationships")
+						body := map[string]any{}
+						if cmd.Flags().Changed("downstream") {
+							body["downstream"] = fDownstream
+						}
+						if cmd.Flags().Changed("downstream-kind") {
+							body["downstream_kind"] = fDownstreamKind
+						}
+						if cmd.Flags().Changed("key") {
+							body["key"] = fKey
+						}
+						if cmd.Flags().Changed("type") {
+							body["type"] = fType
+						}
+						if cmd.Flags().Changed("upstream") {
+							body["upstream"] = fUpstream
+						}
+						if cmd.Flags().Changed("upstream-instance") {
+							body["upstream_instance"] = fUpstreamInstance
+						}
+						if cmd.Flags().Changed("upstream-kind") {
+							body["upstream_kind"] = fUpstreamKind
+						}
+						if cmd.Flags().Changed("value") {
+							body["value"] = fValue
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fDownstream, "downstream", "", "Name, uuid or dotted address of the downstream: for an observation, the system the record describes")
+				_ = cmd.MarkFlagRequired("downstream")
+				cmd.Flags().StringVar(&fDownstreamKind, "downstream-kind", "", "What kind of thing the downstream is; an observation points to a system for now")
+				_ = cmd.MarkFlagRequired("downstream-kind")
+				cmd.Flags().StringVar(&fKey, "key", "", "For an observation, the record's key: a registered property type naming what kind of id the value is")
+				cmd.Flags().StringVar(&fType, "type", "", "The relationship type; observation is the one that can be made today")
+				_ = cmd.MarkFlagRequired("type")
+				cmd.Flags().StringVar(&fUpstream, "upstream", "", "Name, uuid or dotted address of the upstream: for an observation, the service component that reports the record")
+				_ = cmd.MarkFlagRequired("upstream")
+				cmd.Flags().StringVar(&fUpstreamInstance, "upstream-instance", "", "The row of the upstream it is on: for an observation, the record, which is its value (the default when omitted)")
+				cmd.Flags().StringVar(&fUpstreamKind, "upstream-kind", "", "What kind of thing the upstream is; component when omitted")
+				cmd.Flags().StringVar(&fValue, "value", "", "For an observation, the record's value: the service's own id for the system, 1 to 256 characters")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "delete <id>",
+					Short:   "End a relationship",
+					Long:    "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.",
+					Example: "  omniglass relationship delete <id>",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/relationships/%s", pathSegment(args[0]))
+						return runAPICommand(cmd, "DELETE", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var qType string
+				var qUpstreamKind string
+				var qUpstream string
+				var qDownstreamKind string
+				var qDownstream string
+				cmd := &cobra.Command{
+					Use:     "list",
+					Short:   "List relationships",
+					Long:    "The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+					Example: "  omniglass relationship list",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/relationships")
+						q := url.Values{}
+						if cmd.Flags().Changed("type") {
+							q.Set("type", fmt.Sprintf("%v", qType))
+						}
+						if cmd.Flags().Changed("upstream-kind") {
+							q.Set("upstream_kind", fmt.Sprintf("%v", qUpstreamKind))
+						}
+						if cmd.Flags().Changed("upstream") {
+							q.Set("upstream", fmt.Sprintf("%v", qUpstream))
+						}
+						if cmd.Flags().Changed("downstream-kind") {
+							q.Set("downstream_kind", fmt.Sprintf("%v", qDownstreamKind))
+						}
+						if cmd.Flags().Changed("downstream") {
+							q.Set("downstream", fmt.Sprintf("%v", qDownstream))
+						}
+						if enc := q.Encode(); enc != "" {
+							path += "?" + enc
+						}
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				cmd.Flags().StringVar(&qType, "type", "", "Only relationships of this type, such as observation")
+				cmd.Flags().StringVar(&qUpstreamKind, "upstream-kind", "", "The kind of the upstream named in upstream")
+				cmd.Flags().StringVar(&qUpstream, "upstream", "", "Only relationships whose upstream is this component or system (by name, uuid or dotted address; set upstream_kind too)")
+				cmd.Flags().StringVar(&qDownstreamKind, "downstream-kind", "", "The kind of the downstream named in downstream")
+				cmd.Flags().StringVar(&qDownstream, "downstream", "", "Only relationships whose downstream is this component or system (by name, uuid or dotted address; set downstream_kind too)")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "purge <id>",
+					Short:   "Purge an ended relationship",
+					Long:    "Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.",
+					Example: "  omniglass relationship purge <id>",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/relationships/%s:purge", pathSegment(args[0]))
+						return runAPICommand(cmd, "POST", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
+			Use:   "relationship-type",
+			Short: "Commands for the relationship-type resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "list",
+					Short:   "List relationship types",
+					Long:    "Lists every relationship type: its verbs, which kinds its ends may be, its instances, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.",
+					Example: "  omniglass relationship-type list",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/relationship-types")
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
 			Use:   "role",
 			Short: "Commands for the role resource",
 		}
@@ -10570,6 +10743,30 @@ func generatedCommands() []*cobra.Command {
 				return cmd
 			}()
 			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "relationship",
+				Short: "Commands for the relationship resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "List a system's relationships",
+						Long:    "This system's live relationships, such as the services that observe it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by system:read; a system outside it is a non-disclosing 404.\n\nArguments:\n  <name>  Name of the system, or a dotted address (e.g. hq.west.level-2.boardroom-a.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass system relationship list av",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/systems/%s/relationships", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {

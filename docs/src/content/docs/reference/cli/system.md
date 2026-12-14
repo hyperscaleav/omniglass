@@ -658,6 +658,29 @@ Example:
 omniglass system recomputeLabels
 ```
 
+### `omniglass system relationship`
+
+Commands for the relationship resource
+
+#### `omniglass system relationship list`
+
+List a system's relationships
+
+```
+omniglass system relationship list <name>
+```
+
+This system's live relationships, such as the services that observe it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by system:read; a system outside it is a non-disclosing 404.
+
+Arguments:
+  <name>  Name of the system, or a dotted address (e.g. hq.west.level-2.boardroom-a.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system relationship list av
+```
+
 ### `omniglass system removeTag`
 
 Remove a tag value from a system

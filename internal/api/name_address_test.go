@@ -59,6 +59,8 @@ var referenceFields = map[string]string{
 	"point_id": "point_name",
 	// A dependency edge's upstream component (#1648), by name beside its uuid.
 	"upstream_id": "upstream",
+	// A relationship's downstream (#3632), by name beside its uuid.
+	"downstream_id": "downstream",
 	// A person target's group or person (#1341), by name beside its uuid.
 	"user_group_id": "user_group",
 	// An action rule's notification type (#618), by name beside its uuid.
