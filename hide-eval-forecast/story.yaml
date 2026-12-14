@@ -14,5 +14,5 @@ steps:
   - click: { role: button, name: Size it }
     caption: Size it.
   - wait: { selector: '[data-testid=whatif-result] [data-testid=queue][data-queue=evaluation] [data-testid=forecast-withheld]', timeout: 30000 }
-    caption: The what if gives the same reason, and no systems-per-server guess. Other queues keep their forecast.
+    caption: The what if gives the same reason. The database and server forecasts are hidden too. Ingest keeps its forecast.
     poster: true
