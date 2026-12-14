@@ -304,7 +304,9 @@ func busiestHeld(steps []CapacityStep) float64 {
 }
 
 // finishCapacity sets a result's largest held size and its bottleneck from
-// its steps.
+// its steps. A late step does not stop the run, so a larger step after it may
+// hold again; the largest held is the largest below the first step that did
+// not hold, so it never reads above the step that gave out.
 func finishCapacity(res *CapacityResult) {
 	for _, st := range res.Steps {
 		if st.Failed != "" {
@@ -317,7 +319,9 @@ func finishCapacity(res *CapacityResult) {
 			res.CannotKeepUpAt = st.Systems
 		}
 		if st.Held {
-			res.LargestHeld = max(res.LargestHeld, st.Systems)
+			if res.Next == nil {
+				res.LargestHeld = max(res.LargestHeld, st.Systems)
+			}
 			continue
 		}
 		if res.Next == nil {

@@ -206,6 +206,18 @@ func TestStepsAndTheBottleneck(t *testing.T) {
 	if bn := bottleneckOf(ls); ls.Held || bn.Phase != string(storage.EvalSystemCalc) || bn.LagRatio != 1.6 {
 		t.Errorf("a late step = %+v, bottleneck %+v; want system_calc 1.6 times its 3 s limit", ls, bn)
 	}
+	// A late step no longer stops the run, so a larger step after it may hold
+	// again. The largest held is still the largest below the first step that
+	// did not hold, so it never reads above the step that gave out.
+	ls.Systems = 4500
+	again := g
+	again.Systems = 9000
+	gap := &CapacityResult{Steps: []CapacityStep{g, ls, again}}
+	finishCapacity(gap)
+	if gap.LargestHeld != 3000 || gap.Next == nil || gap.Next.Systems != 4500 || gap.FallsLateAt != 4500 {
+		t.Errorf("held, late, held = largest %d next %+v late at %d; want 3,000 held, 4,500 gave out and fell late",
+			gap.LargestHeld, gap.Next, gap.FallsLateAt)
+	}
 	// Every step held: the ceiling is above the steps, there is no bottleneck.
 	all := &CapacityResult{Steps: []CapacityStep{g}}
 	finishCapacity(all)
