@@ -2189,7 +2189,7 @@ export type CapacityBody = {
   estimated: string[] | null;
   /** The rule evaluations a second the forecast counts: what the evaluation pipeline runs once it skips the rules whose inputs did not change, not the samples that land */
   evaluations_per_second: number;
-  /** Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all) */
+  /** Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), projected from this install's rate per system (a what-if for a fleet other than this install's), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all) */
   evaluations_per_second_label: string;
   /**
      * Queues whose backlog is growing now: not keeping up on this machine, whatever the forecast says
