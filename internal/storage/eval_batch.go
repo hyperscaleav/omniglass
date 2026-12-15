@@ -1391,9 +1391,10 @@ func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states
 
 // markSystemValueReaders marks due, durably, each system given whose bound
 // rules read the key written beside it on the system itself (#3655): a value
-// a system calc rule just wrote. The skip's fingerprint reads no system
-// value, so the mark is durable.
-func (p *PG) markSystemValueReaders(ctx context.Context, tx pgx.Tx, systems, keys []string) error {
+// a system calc rule just wrote, or a sample pushed or fanned onto the
+// system. The skip's fingerprint reads no system value, so the mark is
+// durable.
+func (p *PG) markSystemValueReaders(ctx context.Context, tx txQuerier, systems, keys []string) error {
 	if len(systems) == 0 {
 		return nil
 	}

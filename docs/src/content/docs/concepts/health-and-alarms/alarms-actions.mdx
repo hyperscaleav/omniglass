@@ -439,8 +439,9 @@ the model: a namespaced catalog entry, bound where it applies, overridden per bi
   saying whether it reads one slot, every slot through `each`, or the system), as do a membership,
   declaration or standard change and every rule or binding write. Some changes leave a durable mark
   (`system_event_rule_due`) so they are never skipped: a member's alarm that moves it into or out of
-  outage, a severity level whose effect changes, a slot assignment or override, and a calc rule's output
-  written on the system; the evaluation tick
+  outage, a severity level whose effect changes, a slot assignment or override, and a value written on
+  the system itself (a calc rule's output, or a sample pushed or fanned onto it) of a key a rule reads
+  as `system["<key>"]`; the evaluation tick
   (every second) evaluates the marked systems in batches, each once however many samples marked it. A
   streak waiting out its sustain carries the time it runs out, so a hold that ends with no further
   sample fires on the first tick after it: the outcome lands within the hold plus one tick, and a system

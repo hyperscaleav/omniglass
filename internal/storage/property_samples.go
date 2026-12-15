@@ -330,6 +330,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	}
 	var sampledComps, sampledKeys []string
 	var sampledIDs []int64
+	var ownSystems, ownKeys []string
 	var reachComps, reachNames []string
 	for i, ev := range evs {
 		if carried[propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)] > 1 {
@@ -344,6 +345,9 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		if ev.OwnerKind == "component" && ev.judgedBare() {
 			sampledComps, sampledKeys = append(sampledComps, arcs[i]), append(sampledKeys, ev.Key)
 			sampledIDs = append(sampledIDs, landedID[i])
+		}
+		if ev.OwnerKind == "system" && ev.judgedBare() {
+			ownSystems, ownKeys = append(ownSystems, arcs[i]), append(ownKeys, ev.Key)
 		}
 		if ev.OwnerKind == "component" && ev.Key == probekeys.EndpointReachable && ev.judgedBare() {
 			reachComps, reachNames = append(reachComps, arcs[i]), append(reachNames, ev.Instance)
@@ -371,6 +375,9 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	}
 	// A member's changed value of a key a standard rule reads marks its
 	// system due (#3207); an unchanged one moves no rule.
+	if err := p.noteSystemSampledDue(ctx, tx, ownSystems, ownKeys); err != nil {
+		return 0, err
+	}
 	if err := p.noteSampledDue(ctx, tx, sampledComps, sampledKeys, sampledIDs); err != nil {
 		return 0, err
 	}

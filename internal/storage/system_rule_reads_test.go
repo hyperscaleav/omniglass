@@ -322,3 +322,45 @@ func TestTurningAPlatformRuleOffForOneSystemHoldsUpNoOther(t *testing.T) {
 }
 
 func boolp(b bool) *bool { return &b }
+
+// A sample pushed onto a system itself, a metric or a property, marks due,
+// durably, the systems whose rules read that key as system["<key>"], and the
+// rule's alarm opens on the next sweep (#3655 review): the skip's
+// fingerprint holds no system value, so a mark held only in memory could be
+// passed over.
+func TestASamplePushedToASystemWakesARuleReadingIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		fire string
+		push func(f *sysAlarmFixture) error
+	}{
+		"metric": {`system["occupancy-count"] > 30`, func(f *sysAlarmFixture) error {
+			return f.gw.InsertMetricSamples(f.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "system", OwnerID: f.sysID,
+				Key: "occupancy-count", Value: 40, Source: "test", TS: time.Now().UTC()}})
+		}},
+		"property": {`system["occupancy-state"] == "occupied"`, func(f *sysAlarmFixture) error {
+			return f.gw.InsertPropertySamples(f.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: f.sysID,
+				Key: "occupancy-state", Value: "occupied", Source: "test", TS: time.Now().UTC()}})
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newRuleFixture(t)
+			f.rule(t, "full", c.fire, "")
+			f.sweep(t)
+			if open := f.open(t); len(open) != 0 {
+				t.Fatalf("open = %+v before any sample, want none", open)
+			}
+			if err := c.push(f); err != nil {
+				t.Fatal(err)
+			}
+			if due := f.rows(t, `select system_id::text from system_event_rule_due`); len(due) != 1 || due[0] != f.sysID {
+				t.Fatalf("a sample on room-101 left due marks %v, want room-101's", due)
+			}
+			f.sweep(t)
+			if open := f.open(t); len(open) != 1 {
+				t.Fatalf("open = %+v after the sample, want the rule's alarm", open)
+			}
+		})
+	}
+}

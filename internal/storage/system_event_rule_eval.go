@@ -60,6 +60,32 @@ func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ..
 	return nil
 }
 
+// noteSystemSampledDue marks due the systems that just took a sample of
+// their own (pushed, or fanned from a conduit) of a key a system rule reads
+// on its system, as system["<key>"] (#3655 review). A batch with no key any
+// system rule reads costs no statement; one with such a key writes durable
+// marks (markSystemValueReaders), since the skip's fingerprint holds no
+// system value and would pass over a mark held in memory.
+func (p *PG) noteSystemSampledDue(ctx context.Context, q txQuerier, systemIDs, keys []string) error {
+	if len(systemIDs) == 0 {
+		return nil
+	}
+	read := p.standardKeys.reads()
+	if read == nil {
+		if _, err := p.refreshStandardKeys(ctx, q); err != nil {
+			return err
+		}
+		read = p.standardKeys.reads()
+	}
+	var systems, ks []string
+	for i, k := range keys {
+		if read[k] {
+			systems, ks = append(systems, systemIDs[i]), append(ks, k)
+		}
+	}
+	return p.markSystemValueReaders(ctx, q, systems, ks)
+}
+
 // noteSampledDue marks, once the batch commits, the systems whose standard
 // rules read a key a member just reported. The hot path writes nothing: a
 // batch with no key any standard rule reads (the process's key set,

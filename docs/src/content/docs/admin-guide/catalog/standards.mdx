@@ -276,7 +276,8 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   the members' names and `.impact` what losing the slot costs (`outage`, `degraded` or `none`).
 - `system["<key>"]` is the system's **own** current value of a key, such as a
   [calc rule's](/concepts/rules/calculations/) output on the system: `system["avg-temperature"] > 30`
-  says the lecture hall is too hot. A new output marks every system rule that reads it due at once. A
+  says the lecture hall is too hot. A new output, or a sample pushed or fanned onto the system, marks
+  every system rule that reads it due at once. A
   rule may not read a value that is made from `health`, through any chain of calc rules; that is
   refused at save, and so is a later calc edit that would make such a value.
 - A **per-slot** rule (`per_slot: true`) checks each slot on its own, read through `each`: the same
