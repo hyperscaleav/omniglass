@@ -629,3 +629,27 @@ func TestAgentReviewerInputNamesTheFilesLeftOut(t *testing.T) {
 		t.Error("the left-out file's contents leaked into the reviewer's input")
 	}
 }
+
+// The list is capped like the posted review's, so a PR that leaves out
+// thousands of generated files cannot push a part past its budget.
+func TestAgentReviewerLeftOutListIsCapped(t *testing.T) {
+	dir, diff, _ := prRepo(t, map[string]string{"internal/x.go": "package x\n"})
+	tmp := t.TempDir()
+	shrunk, left, parts := filepath.Join(tmp, "s.diff"), filepath.Join(tmp, "left.json"), filepath.Join(tmp, "parts")
+	if said, code := reviewIn(t, dir, "", "shrink", diff, shrunk, left); code != 0 {
+		t.Fatalf("shrink exit %d: %s", code, said)
+	}
+	limit, _ := reviewIn(t, dir, "", "budget")
+	if said, code := reviewIn(t, dir, "", "split", shrunk, "", left, parts, limit); code != 0 {
+		t.Fatalf("split exit %d: %s", code, said)
+	}
+	var files []string
+	for i := 0; i < 250; i++ {
+		files = append(files, fmt.Sprintf(`{"path":"docs/src/generated/f%03d.json","added":1,"removed":0}`, i))
+	}
+	os.WriteFile(filepath.Join(parts, "oneshot.left-out.json"), []byte("["+strings.Join(files, ",")+"]"), 0o644)
+	_, pr := buildContext(t, dir, filepath.Join(parts, "oneshot.diff"), filepath.Join(parts, "oneshot.open.json"))
+	if !strings.Contains(pr, "f199.json") || strings.Contains(pr, "f200.json") || !strings.Contains(pr, "and 50 more") {
+		t.Errorf("want the first 200 files and \"and 50 more\":\n%s", pr)
+	}
+}

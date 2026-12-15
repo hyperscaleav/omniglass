@@ -698,7 +698,10 @@ BRIEF
       leftnote=${difffile%.diff}.left-out.json
       if [ -s "$leftnote" ] && [ "$(jq 'length' "$leftnote" 2>/dev/null || echo 0)" -gt 0 ]; then
         printf '\n## Files in the PR that are not shown to you\n\nThese files are changed in the PR but are generated or media, so their diffs are not shown here. Do not report them as missing, stale or not regenerated: they are in the PR. Their contents are not shown, so do not judge them.\n\n'
-        jq -r '.[] | "- \(.path) (+\(.added) -\(.removed))"' "$leftnote"
+        # Capped like the posted review's list, so a PR with thousands of
+        # generated files cannot push a part past its budget.
+        jq -r '.[:200][] | "- \(.path) (+\(.added) -\(.removed))"' "$leftnote"
+        jq -r 'if length > 200 then "- and \(length - 200) more" else empty end' "$leftnote"
       fi
       if [ ${#left[@]} -gt 0 ]; then
         printf '\nLeft out for size (the diff above still has their changes): %s\n' "${left[*]}"
