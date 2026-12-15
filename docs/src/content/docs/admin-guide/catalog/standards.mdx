@@ -230,10 +230,12 @@ truth, a worn lamp or a due filter.
 
 **A rule is a catalog entry, bound where it applies.** A system event rule lives in its own catalog
 (`/system-event-rules`, in the `local` namespace for yours), written once, and applies where it is
-**bound**: to a **standard** (every system built to it) or to one **system**. One rule bound to three
-standards evaluates on all their rooms without a copy. A system reached both through its standard and
-through a binding of its own evaluates the rule once and opens one alarm. Every rule kind binds this
-way ([ADR-3224](/developer/architecture/decisions/adr-3224/)).
+**bound**: to the **platform** (every system), to a **standard** (every system built to it) or to one
+**system**. One rule bound to three standards evaluates on all their systems without a copy. A system
+reached at more than one level evaluates the rule once and opens one alarm. A system built to no
+standard can carry a rule of its own, bound to it, that reads its own slots. Binding a rule at the
+platform, or overriding it there, needs the same fleet-wide grants a standard binding needs. Every
+rule kind binds this way ([ADR-3224](/developer/architecture/decisions/adr-3224/)).
 
 A rule is shaped like an event rule: a **fire criteria**, an optional **clear criteria** (absent, it
 clears on the negation of fire), fire and clear **sustains**, a **fire event type** (required;
@@ -265,12 +267,33 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   [#3294](https://github.com/hyperscaleav/omniglass/issues/3294)), and a write of the variable, or a move
   of the system, marks the systems it changes due at once
   ([reading a variable](/concepts/rules/expressions/#reading-a-variable)).
+- `slot.<name>.members` is the slot's members as a list, for a rule about the slot as a whole. Each
+  member reads its own values by name inside a list function, `#["temperature"]`, and `.satisfying` says whether it counts
+  toward the slot (it has no open outage alarm). Fold the list with the list functions:
+  `sum(slot.sensors.members, #["temperature"]) / len(slot.sensors.members) > 30` is the average of the
+  slot's sensors, and `count(slot.mics.members, !.satisfying) > 1` fires when more than one microphone has failed.
+  `slot.<name>.satisfying` is how many members count, `.quorum` how many the slot needs, `.assigned_to`
+  the members' names and `.impact` what losing the slot costs (`outage`, `degraded` or `none`).
+- `system["<key>"]` is the system's **own** current value of a key, such as a
+  [calc rule's](/concepts/rules/calculations/) output on the system: `system["avg-temperature"] > 30`
+  says the lecture hall is too hot. A new output, or a sample pushed or fanned onto the system, marks
+  every system rule that reads it due at once. A
+  rule may not read a value that is made from `health`, through any chain of calc rules; that is
+  refused at save, and so is a later calc edit that would make such a value.
+- A **per-slot** rule (`per_slot: true`) checks each slot on its own, read through `each`: the same
+  fields as a slot read whole, plus `each.name`. `any(each.members, #["power-state"] == "off")` fires
+  once for every slot with a member switched off, each with its own alarm naming that slot. It visits
+  only slots on the active choice that have a member, and a new value on any slot's member wakes it.
+- `health` is never an input, read through any of these forms. A rule that reads it is refused at save
+  and in preview: a system's health is made from its rules, so a rule reading it would loop.
 - A rule is **compiled at save** against the slots it names and the catalog: a key the catalog does not
   hold (`signal_state` for `signal-state` included) is refused naming the field, line and column. A
   rule that reads no slot is refused too. The rule records the **slots** it reads.
 - **A binding must fit.** Binding a rule to a standard that does not declare every slot it reads (for a
-  system, the system's own standard) is refused with a 422 naming the slot. An edit to a bound rule is
-  held to its bindings the same way, and refused naming the binding.
+  system, the slots it has, from its standard or its own) is refused with a 422 naming the slot. No slot
+  is on every system, so criteria in force at the platform may read only `each` and `system`, and one
+  that names a slot is refused. An edit to a bound rule is held to its bindings the same way, and
+  refused naming the binding.
 - **An edit evaluates again in place**, as an event rule's does on components. Editing a rule's
   criteria, severity or sustains, or a binding's override of them, keeps an alarm whose condition still
   holds open (the same alarm, its acknowledgement kept, no second fire event) and clears one whose
@@ -283,10 +306,13 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
 - **What it writes.** When a rule fires on a system it writes its fire event owned by the system (read
   on the system's events, `GET /systems/{name}/events`), and when it clears its clear event; with a
   severity it also opens the system's alarm while it is fired, the events naming the alarm. A rule with
-  no severity writes its events alone.
+  no severity writes its events alone. The alarm names each slot it read; for a slot read whole, it names
+  the members that did not count toward the slot when it fired, or the slot alone when all of them did.
+  A per-slot rule opens one alarm for each slot it fires on.
 - A rule that reads an **empty slot**, a slot on the **choice not taken**, a declaration left unset, a
-  key the member has not reported, or an instance it indexes that the member does not report (the output
-  a route names) **does not apply**: it neither fires nor clears. An instance is named by a constant or
+  key the member has not reported (for a slot read whole, a key any member has not reported), a key the
+  system has no value of, or an instance it indexes that the member does not report (the output a route
+  names) **does not apply**: it neither fires nor clears. An instance is named by a constant or
   by a slot's route, `[slot.projection.route_instance]`. A rule a later slot withdrawal breaks on a
   standard reads why there (`criteria_error` on the standard's rules, with the criteria, line and column), evaluates nothing there, and can
   still be disabled or deleted.
@@ -296,7 +322,8 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
 
 **Overrides.** A binding may override the rule where it binds: whether it is **enabled**, its
 **severity**, its **criteria** and its **sustains**. The most specific binding wins, field by field: a
-system's own binding over its standard's, its standard's over the rule. A system's override changes
+system's own binding over its standard's, its standard's over the platform's, the platform's over the
+rule. Turning a platform rule off for one system holds up no other system's rule round. A system's override changes
 that system alone; the standard's other rooms are untouched. An overriding criteria is held to the
 standard as the rule is. A binding change evaluates again in place, as an edit does: what still holds
 on a system is kept, and every system the binding reaches is evaluated again; only a binding that

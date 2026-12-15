@@ -5273,15 +5273,13 @@
       "name": "alarm_id",
       "type": "uuid",
       "nullable": false,
-      "pk": true,
       "fk": true,
       "fk_target": "alarm.id"
      },
      {
       "name": "slot_name",
       "type": "text",
-      "nullable": false,
-      "pk": true
+      "nullable": false
      },
      {
       "name": "component_id",
@@ -5289,6 +5287,13 @@
       "nullable": true,
       "fk": true,
       "fk_target": "component.id"
+     },
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
      }
     ]
    },
@@ -9357,6 +9362,12 @@
       "type": "integer",
       "nullable": false,
       "default": "1"
+     },
+     {
+      "name": "per_slot",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ],
     "checks": [
@@ -9468,6 +9479,12 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "platform",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ],
     "checks": [
@@ -9481,10 +9498,14 @@
      },
      {
       "name": "system_event_rule_binding_point_check",
-      "expr": "CHECK ((num_nonnulls(standard_id, system_id) = 1))"
+      "expr": "CHECK (((num_nonnulls(standard_id, system_id) + (platform)::integer) = 1))"
      }
     ],
     "uniques": [
+     {
+      "name": "system_event_rule_binding_platform_key",
+      "definition": "CREATE UNIQUE INDEX system_event_rule_binding_platform_key ON public.system_event_rule_binding USING btree (rule_id) WHERE platform"
+     },
      {
       "name": "system_event_rule_binding_standard_key",
       "definition": "CREATE UNIQUE INDEX system_event_rule_binding_standard_key ON public.system_event_rule_binding USING btree (rule_id, standard_id) WHERE (standard_id IS NOT NULL)"
@@ -9576,12 +9597,24 @@
       "nullable": true,
       "fk": true,
       "fk_target": "system_event_rule_binding.id"
+     },
+     {
+      "name": "reach",
+      "type": "text",
+      "nullable": false,
+      "default": "'slot'::text"
+     }
+    ],
+    "checks": [
+     {
+      "name": "system_event_rule_read_reach_check",
+      "expr": "CHECK (((reach = ANY (ARRAY['slot'::text, 'each'::text, 'system'::text])) AND ((reach = 'slot'::text) = (slot_name \u003c\u003e ''::text))))"
      }
     ],
     "uniques": [
      {
-      "name": "system_event_rule_read_entry_key",
-      "definition": "CREATE UNIQUE INDEX system_event_rule_read_entry_key ON public.system_event_rule_read USING btree (rule_id, binding_id, slot_name, key) NULLS NOT DISTINCT"
+      "name": "system_event_rule_read_reach_key",
+      "definition": "CREATE UNIQUE INDEX system_event_rule_read_reach_key ON public.system_event_rule_read USING btree (rule_id, binding_id, reach, slot_name, key) NULLS NOT DISTINCT"
      }
     ]
    },

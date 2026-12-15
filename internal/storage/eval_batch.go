@@ -606,7 +606,7 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 const systemPrintSQL = `select s.id::text, coalesce(s.standard_id::text, '') || '|' ||
 		(select coalesce(string_agg(r.id::text || ':' || r.version || ':' || r.updated_at::text, ',' order by r.id), '') from system_event_rule r) || '|' ||
 		(select coalesce(string_agg(b.id::text || ':' || b.updated_at::text, ',' order by b.id), '') from system_event_rule_binding b
-			where b.system_id = s.id or b.standard_id = s.standard_id) || '|' ||
+			where b.platform or b.system_id = s.id or b.standard_id = s.standard_id) || '|' ||
 		coalesce((select string_agg(a.slot_id::text || '=' || a.component_id::text || '/' || k.name || '/' || i.instance || '=' || coalesce(x.v, ''), ','
 				order by a.slot_id, a.component_id, k.name, i.instance)
 			from system_slot_assignment a
@@ -1373,12 +1373,43 @@ func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states
 		writes[l] = append(writes[l], MetricSampleWrite{OwnerKind: owner.kind, OwnerID: owner.id, Key: s.e.OutputKey,
 			Value: out.value.(float64), Source: calcSource, TS: time.Now().UTC()})
 	}
+	var owners, keys []string
 	for _, l := range order {
 		w := calcWriter(&sampleLineage{ruleID: l.id, ruleName: l.name, version: l.version})
 		if err := p.writeMetricSamples(ctx, tx, w, writes[l]); err != nil {
 			return err
 		}
+		for _, x := range writes[l] {
+			owners, keys = append(owners, x.OwnerID), append(keys, x.Key)
+		}
 	}
+	if t.kind == rules.OwnerSystem {
+		return p.markSystemValueReaders(ctx, tx, owners, keys)
+	}
+	return nil
+}
+
+// markSystemValueReaders marks due, durably, each system given whose bound
+// rules read the key written beside it on the system itself (#3655): a value
+// a system calc rule just wrote, or a sample pushed or fanned onto the
+// system. The skip's fingerprint reads no system value, so the mark is
+// durable.
+func (p *PG) markSystemValueReaders(ctx context.Context, tx txQuerier, systems, keys []string) error {
+	if len(systems) == 0 {
+		return nil
+	}
+	tag, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id)
+		select distinct s.id from unnest($1::uuid[], $2::text[]) as w(system_id, key)
+		join system s on s.id = w.system_id
+		join system_event_rule_read rr on rr.reach = 'system' and rr.key = w.key
+		join system_event_rule_binding b on b.rule_id = rr.rule_id and `+bindingReachesSQL("b", "s")+`
+			and (rr.binding_id is null or rr.binding_id = b.id)
+		order by s.id
+		on conflict (system_id) do nothing`, systems, keys)
+	if err != nil {
+		return fmt.Errorf("storage: mark the systems whose rules read a value written on them: %w", err)
+	}
+	standardRuleMarks.Add(tag.RowsAffected())
 	return nil
 }
 

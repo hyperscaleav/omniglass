@@ -81,13 +81,13 @@ type systemEventRuleBindingBody struct {
 	ID                string              `json:"id" doc:"The binding's uuid"`
 	Rule              string              `json:"rule" doc:"The rule it binds, by name"`
 	RuleNamespace     string              `json:"rule_namespace" doc:"The rule's namespace"`
-	Point             string              `json:"point" enum:"standard,system" doc:"What the binding names: a standard (every system built to it) or a system"`
+	Point             string              `json:"point" enum:"platform,standard,system" doc:"What the binding names: the platform (every system), a standard (every system built to it) or a system"`
 	Standard          string              `json:"standard,omitempty" doc:"The standard, by name, when the point is a standard"`
 	StandardNamespace string              `json:"standard_namespace,omitempty" doc:"The standard's namespace, when the point is a standard"`
 	System            string              `json:"system,omitempty" doc:"The system, by name, when the point is a system"`
-	PointID           string              `json:"point_id" doc:"The point's uuid (a standard's or a system's). Two systems may share a name, so a client matches a point by this"`
-	PointName         string              `json:"point_name" doc:"The point, by name"`
-	Address           string              `json:"address" doc:"The binding's address in the bindings routes: its point and name (standard:<name>, system:<name>)"`
+	PointID           string              `json:"point_id" doc:"The point's uuid (a standard's or a system's; empty for the platform). Two systems may share a name, so a client matches a point by this"`
+	PointName         string              `json:"point_name" doc:"The point, by name (platform for the platform)"`
+	Address           string              `json:"address" doc:"The binding's address in the bindings routes: platform, or its point and name (standard:<name>, system:<name>)"`
 	Official          bool                `json:"official" doc:"Shipped with the platform: it takes overrides, and is disabled rather than deleted"`
 	Overrides         systemOverridesBody `json:"overrides" doc:"What the binding overrides of its rule; an absent field inherits"`
 	CreatedAt         time.Time           `json:"created_at"`
@@ -101,9 +101,12 @@ func toSystemEventRuleBindingBody(b *storage.SystemEventRuleBinding) systemEvent
 		Overrides: systemOverridesBody{Enabled: o.Enabled, Severity: o.Severity, FireCriteria: exprBody(o.FireCriteria), ClearCriteria: exprBody(o.ClearCriteria),
 			FireSustain: durationText(o.FireSustain), ClearSustain: durationText(o.ClearSustain)},
 		CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt}
-	if b.Point == "system" {
+	switch b.Point {
+	case "platform":
+		out.Address, out.PointName = "platform", "platform"
+	case "system":
 		out.Address, out.PointID, out.PointName = "system:"+b.System, b.SystemID, b.System
-	} else {
+	default:
 		out.Address, out.PointID, out.PointName = "standard:"+b.Standard, b.StandardID, b.Standard
 	}
 	return out
@@ -128,13 +131,14 @@ type systemEventRuleBindingOutput struct{ Body systemEventRuleBindingBody }
 
 type systemEventRuleBindingPathInput struct {
 	Name    string `path:"name" doc:"The rule's name" example:"no-picture-main-display"`
-	Binding string `path:"binding" example:"standard:meeting-room" doc:"The binding, by its point (standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them"`
+	Binding string `path:"binding" example:"standard:meeting-room" doc:"The binding, by its point (platform, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them"`
 }
 
 type createSystemEventRuleBindingInput struct {
 	Name string `path:"name" doc:"The rule's name" example:"no-picture-main-display"`
 	Body struct {
-		Standard      string     `json:"standard,omitempty" required:"false" doc:"Bind every system built to this standard, by name or uuid; give exactly one of standard and system"`
+		Platform      bool       `json:"platform,omitempty" required:"false" doc:"Bind every system, now and later; give exactly one of platform, standard and system. Criteria in force at the platform read only each and system, since no slot is on every system"`
+		Standard      string     `json:"standard,omitempty" required:"false" doc:"Bind every system built to this standard, by name or uuid; give exactly one of platform, standard and system"`
 		System        string     `json:"system,omitempty" required:"false" doc:"Bind this system, by name"`
 		Enabled       *bool      `json:"enabled,omitempty" required:"false" doc:"Override whether the rule evaluates here"`
 		Severity      *string    `json:"severity,omitempty" required:"false" doc:"Override the severity level the system's alarm opens at here, by name"`
@@ -147,7 +151,7 @@ type createSystemEventRuleBindingInput struct {
 
 type updateSystemEventRuleBindingInput struct {
 	Name    string `path:"name" doc:"The rule's name" example:"no-picture-main-display"`
-	Binding string `path:"binding" example:"standard:meeting-room" doc:"The binding, by its point (standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them"`
+	Binding string `path:"binding" example:"standard:meeting-room" doc:"The binding, by its point (platform, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them"`
 	Body    struct {
 		Enabled       *bool      `json:"enabled,omitempty" required:"false" nullable:"true" doc:"Whether the rule evaluates here; null inherits again"`
 		Severity      *string    `json:"severity,omitempty" required:"false" nullable:"true" doc:"The severity level the system's alarm opens at here, by name; null inherits again"`
@@ -176,8 +180,8 @@ type effectiveSystemEventRuleBody struct {
 	Message        string                        `json:"message,omitempty"`
 	Explains       []string                      `json:"explains"`
 	Reads          []systemEventRuleReadBody     `json:"reads" doc:"The keys the rule's own criteria read on each slot"`
-	Fields         map[string]effectiveFieldBody `json:"fields" doc:"Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by the binding at that point (standard, system)"`
-	BoundVia       []string                      `json:"bound_via" doc:"The points binding the rule here: standard, system"`
+	Fields         map[string]effectiveFieldBody `json:"fields" doc:"Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by the binding at that point (platform, standard, system)"`
+	BoundVia       []string                      `json:"bound_via" doc:"The points binding the rule here: platform, standard, system"`
 	CriteriaError  *criteriaErrorBody            `json:"criteria_error,omitempty" required:"false" doc:"Why the criteria in force here do not compile against the standard (a slot it reads withdrawn), with the criteria, line and column when it has them; absent when they compile. While present the rule evaluates nothing here"`
 	HereBindingID  string                        `json:"here_binding_id,omitempty" doc:"The binding at the point read (the standard, or the system), when the rule has one there: the binding an override here writes to"`
 	HereOfficial   bool                          `json:"here_binding_official,omitempty" doc:"The binding at the point read ships with the platform: overridden, never removed"`
@@ -217,6 +221,15 @@ func (a *authenticator) systemBindingGate(ctx context.Context, point string) err
 	if !a.allows(ctx, "rule", "read") {
 		return huma.Error403Forbidden("binding a system event rule takes rule:read")
 	}
+	// A platform binding reaches every system, now and later: system:update
+	// on an all-scope grant (the Gateway also holds it to an all-scope
+	// component:read).
+	if point == "platform" {
+		if !a.scopeFor(ctx, "system", "update").All {
+			return huma.Error403Forbidden("binding a system event rule at the platform reaches every system, so it takes system:update on an all-scope grant")
+		}
+		return nil
+	}
 	if !a.allows(ctx, point, "update") {
 		return huma.Error403Forbidden("binding a system event rule to a " + point + " takes " + point + ":update")
 	}
@@ -242,7 +255,7 @@ func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw sto
 		Method:      http.MethodGet,
 		Path:        "/system-event-rules/{namespace}/{name}/bindings",
 		Summary:     "List a system event rule's bindings",
-		Description: "Lists where a rule is bound: its standard bindings (every system built to the standard) and its system bindings on systems the caller may read, each with its overrides. Gated by rule:read.",
+		Description: "Lists where a rule is bound: its platform binding (every system), its standard bindings (every system built to the standard) and its system bindings on systems the caller may read, each with its overrides. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *systemEventRuleNameInput) (*listSystemEventRuleBindingsOutput, error) {
 		bs, err := gw.ListSystemEventRuleBindings(ctx, in.Name, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
@@ -259,11 +272,14 @@ func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw sto
 		Path:          "/system-event-rules/{namespace}/{name}/bindings",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Bind a system event rule",
-		Description:   "Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.",
+		Description:   "Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes system:update and component:read on an all-scope grant. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.",
 	}, []string{"system", "update"}, []string{"standard", "update"}), func(ctx context.Context, in *createSystemEventRuleBindingInput) (*systemEventRuleBindingOutput, error) {
 		b := in.Body
 		point := "standard"
-		if b.System != "" {
+		switch {
+		case b.Platform:
+			point = "platform"
+		case b.System != "":
 			point = "system"
 		}
 		if err := a.systemBindingGate(ctx, point); err != nil {
@@ -278,7 +294,7 @@ func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw sto
 			return nil, err
 		}
 		created, err := gw.CreateSystemEventRuleBinding(ctx, actorID(ctx), in.Name, storage.SystemEventRuleBindingSpec{
-			Standard: b.Standard, System: b.System,
+			Platform: b.Platform, Standard: b.Standard, System: b.System,
 			Overrides: storage.SystemEventRuleOverrides{Enabled: b.Enabled, Severity: b.Severity, FireCriteria: exprOf(b.FireCriteria),
 				ClearCriteria: exprOf(b.ClearCriteria), FireSustain: fire, ClearSustain: clear},
 			VariableRead: a.scopeFor(ctx, "variable", "read"),

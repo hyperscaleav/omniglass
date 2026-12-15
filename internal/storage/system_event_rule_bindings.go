@@ -16,18 +16,19 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
-// SystemEventRuleBinding binds a system event rule to one point (#3253): a
-// standard (every system built to it) or a system. The rule applies on a
-// system a binding reaches, and a binding may override the rule's enabled,
-// severity, criteria and sustains there; the most specific wins, field by
-// field (the system's own, then its standard's, then the rule). A system
-// reached through both evaluates the rule once and raises one alarm.
+// SystemEventRuleBinding binds a system event rule to one point (#3253): the
+// platform (every system, #3655), a standard (every system built to it) or a
+// system. The rule applies on a system a binding reaches, and a binding may
+// override the rule's enabled, severity, criteria and sustains there; the
+// most specific wins, field by field (the system's own, then its standard's,
+// then the platform's, then the rule). A system reached through several
+// evaluates the rule once and raises one alarm.
 type SystemEventRuleBinding struct {
 	ID            string
 	RuleID        string
 	Rule          string
 	RuleNamespace string
-	// Point is which of Standard and System the binding names.
+	// Point is which the binding names: the platform, a standard or a system.
 	Point             string
 	StandardID        string
 	Standard          string
@@ -53,9 +54,10 @@ type SystemEventRuleOverrides struct {
 	ClearSustain  *time.Duration
 }
 
-// SystemEventRuleBindingSpec is a binding to make: exactly one of Standard
-// (a name or uuid) and System (a name), and any overrides.
+// SystemEventRuleBindingSpec is a binding to make: exactly one of Platform,
+// Standard (a name or uuid) and System (a name), and any overrides.
 type SystemEventRuleBindingSpec struct {
+	Platform  bool
 	Standard  string
 	System    string
 	Overrides SystemEventRuleOverrides
@@ -81,9 +83,17 @@ type SystemEventRuleBindingPatch struct {
 
 // The points a system event rule is bound at.
 const (
+	bindPlatform = "platform"
 	bindStandard = "standard"
 	bindSystem   = "system"
 )
+
+// bindingReachesSQL is the predicate that a system event rule binding (alias
+// b) reaches a system (alias s): bound at the platform, at the system's
+// standard, or at the system itself.
+func bindingReachesSQL(b, s string) string {
+	return fmt.Sprintf(`(%[1]s.platform or %[1]s.system_id = %[2]s.id or %[1]s.standard_id = %[2]s.standard_id)`, b, s)
+}
 
 // System event rule binding sentinels. ErrSystemEventRuleBindingUnfit wraps
 // a message naming the slot the standard does not declare.
@@ -118,7 +128,8 @@ type systemBindingRow struct {
 	Official          bool
 }
 
-const systemBindingRowCols = `b.id::text, b.rule_id::text, case when b.system_id is not null then 'system' else 'standard' end,
+const systemBindingRowCols = `b.id::text, b.rule_id::text,
+	case when b.system_id is not null then 'system' when b.standard_id is not null then 'standard' else 'platform' end,
 	b.updated_at, b.enabled, b.severity, b.fire_criteria, b.clear_criteria,
 	(extract(epoch from b.fire_sustain) * 1000000)::bigint, (extract(epoch from b.clear_sustain) * 1000000)::bigint, b.official`
 
@@ -127,12 +138,13 @@ func scanSystemBindingRow(row pgx.CollectableRow) (systemBindingRow, error) {
 	return b, row.Scan(&b.ID, &b.RuleID, &b.Level, &b.At, &b.Enabled, &b.Severity, &b.Fire, &b.Clear, &b.FireUs, &b.ClearUs, &b.Official)
 }
 
-// systemBindingsReaching is the bindings reaching a system (its own, and its
-// standard's), of rule ("" for every rule), by rule, most specific first.
+// systemBindingsReaching is the bindings reaching a system (its own, its
+// standard's and the platform's), of rule ("" for every rule), by rule, most
+// specific first.
 func systemBindingsReaching(ctx context.Context, q querier, systemID, rule string) (map[string][]systemBindingRow, error) {
 	rows, err := q.Query(ctx, `select `+systemBindingRowCols+` from system_event_rule_binding b join system s on s.id = $1::uuid
-		where (b.system_id = s.id or b.standard_id = s.standard_id) and ($2 = '' or b.rule_id::text = $2)
-		order by b.rule_id, b.system_id is null`, systemID, rule)
+		where (b.platform or b.system_id = s.id or b.standard_id = s.standard_id) and ($2 = '' or b.rule_id::text = $2)
+		order by b.rule_id, b.system_id is null, b.standard_id is null`, systemID, rule)
 	if err != nil {
 		return nil, fmt.Errorf("storage: bindings reaching system %s: %w", systemID, err)
 	}
@@ -148,15 +160,18 @@ func systemBindingsReaching(ctx context.Context, q querier, systemID, rule strin
 }
 
 // levelsOf is a rule's bindings reaching one system as the merge's levels,
-// most specific first: the system's own, then its standard's, nil when
-// absent.
+// most specific first: the system's own, then its standard's, then the
+// platform's, nil when absent.
 func levelsOf(rows []systemBindingRow) []*systemBindingRow {
-	levels := make([]*systemBindingRow, 2)
+	levels := make([]*systemBindingRow, 3)
 	for i := range rows {
-		if rows[i].Level == bindSystem {
+		switch rows[i].Level {
+		case bindSystem:
 			levels[0] = &rows[i]
-		} else {
+		case bindStandard:
 			levels[1] = &rows[i]
+		default:
+			levels[2] = &rows[i]
 		}
 	}
 	return levels
@@ -234,34 +249,41 @@ const systemBindingSelect = `select b.id::text, b.rule_id::text, r.name, r.names
 	coalesce(b.system_id::text, ''), coalesce(sy.name, ''),
 	b.enabled, b.severity, b.fire_criteria, b.clear_criteria,
 	(extract(epoch from b.fire_sustain) * 1000000)::bigint, (extract(epoch from b.clear_sustain) * 1000000)::bigint,
-	b.official, b.created_at, b.updated_at
+	b.official, b.created_at, b.updated_at, b.platform
 	from system_event_rule_binding b join system_event_rule r on r.id = b.rule_id
 	left join standard st on st.id = b.standard_id left join system sy on sy.id = b.system_id`
 
 func scanSystemBinding(row pgx.Row) (SystemEventRuleBinding, error) {
 	var b SystemEventRuleBinding
 	var fire, clear *int64
+	var platform bool
 	if err := row.Scan(&b.ID, &b.RuleID, &b.Rule, &b.RuleNamespace, &b.StandardID, &b.Standard, &b.StandardNamespace,
 		&b.SystemID, &b.System, &b.Overrides.Enabled, &b.Overrides.Severity, &b.Overrides.FireCriteria, &b.Overrides.ClearCriteria,
-		&fire, &clear, &b.Official, &b.CreatedAt, &b.UpdatedAt); err != nil {
+		&fire, &clear, &b.Official, &b.CreatedAt, &b.UpdatedAt, &platform); err != nil {
 		return b, err
 	}
-	b.Point = bindStandard
-	if b.SystemID != "" {
+	switch {
+	case platform:
+		b.Point = bindPlatform
+	case b.SystemID != "":
 		b.Point = bindSystem
+	default:
+		b.Point = bindStandard
 	}
 	b.Overrides.FireSustain, b.Overrides.ClearSustain = microsDuration(fire), microsDuration(clear)
 	return b, nil
 }
 
 // resolveSystemBinding finds one of a rule's bindings by ref: its uuid, or
-// its point written <point>:<name> (standard:<name or uuid>, system:<name>).
-// A system binding on a system outside read reads as not found.
+// its point written <point>:<name> (standard:<name or uuid>, system:<name>),
+// or platform. A system binding on a system outside read reads as not found.
 func resolveSystemBinding(ctx context.Context, q querier, ruleID, ref string, read scope.Set) (SystemEventRuleBinding, error) {
 	var where string
 	var arg any = ref
 	kind, name, pointed := strings.Cut(ref, ":")
 	switch {
+	case ref == bindPlatform:
+		where = `b.platform and $2::text <> ''`
 	case !pointed:
 		if !isUUID(ref) {
 			return SystemEventRuleBinding{}, ErrSystemEventRuleBindingNotFound
@@ -375,16 +397,21 @@ func lockStandardRows(ctx context.Context, tx pgx.Tx, mode string, ids ...string
 	return nil
 }
 
-// lockEventSystemPoint is lockSystemPoint for a system event rule, whose
-// criteria read slots a standard declares: a system built to no standard has
-// none for a rule to read (ErrSystemEventRuleBindingUnfit).
-func lockEventSystemPoint(ctx context.Context, tx pgx.Tx, standard, system string, read, action scope.Set) (systemPoint, error) {
-	pt, err := lockSystemPoint(ctx, tx, standard, system, read, action, systemEventBindingErrs)
-	if err == nil && pt.kind == bindSystem && pt.standardID == "" {
-		return pt, fmt.Errorf("%w: %s is built to no standard, so it has no slots for a system event rule to read",
-			ErrSystemEventRuleBindingUnfit, pt.display)
+// lockEventSystemPoint is lockSystemPoint for a system event rule, which may
+// also bind at the platform (#3655): every system, now and later, so it takes
+// an all-scope grant (ErrSystemEventRuleForbidden) and locks no point row. A
+// system built to no standard is a point too: its rule reads its own slots.
+func lockEventSystemPoint(ctx context.Context, tx pgx.Tx, platform bool, standard, system string, read, action scope.Set) (systemPoint, error) {
+	if !platform {
+		return lockSystemPoint(ctx, tx, standard, system, read, action, systemEventBindingErrs)
 	}
-	return pt, err
+	if standard != "" || system != "" {
+		return systemPoint{}, invalidSystemBinding("a binding names exactly one of the platform, a standard and a system")
+	}
+	if !action.All {
+		return systemPoint{}, ErrSystemEventRuleForbidden
+	}
+	return systemPoint{kind: bindPlatform, display: "the platform"}, nil
 }
 
 // prepareSystemOverrides checks a binding's overrides on their own: each
@@ -426,23 +453,48 @@ func missingSlot(named, declared []string) string {
 	return ""
 }
 
-// fitSystemRule holds criteria to a standard: the standard must declare every
-// slot they read (else ErrSystemEventRuleBindingUnfit naming the slot), and
-// they must compile against it. display names the standard in a refusal.
-func fitSystemRule(ctx context.Context, q querier, standardID, display, fire, clear string) (*rules.StandardEvaluator, error) {
+// pointEnvSpec is what criteria compile against at a point: a standard's
+// slots, a system's (its standard's and its own), or, at the platform, none,
+// since no slot is on every system.
+func pointEnvSpec(ctx context.Context, q querier, pt systemPoint) (rules.StandardEnvSpec, error) {
+	switch pt.kind {
+	case bindPlatform:
+		return catalogEnvSpec(ctx, q, []string{})
+	case bindStandard:
+		return standardEnvSpec(ctx, q, pt.standardID)
+	}
+	return systemEnvSpec(ctx, q, pt.systemID)
+}
+
+// fitSystemRule holds criteria to a point: the point must have every slot
+// they read (else ErrSystemEventRuleBindingUnfit naming the slot; at the
+// platform, any slot, since no slot is on every system), they must compile
+// there, and they must read no health. display names the point in a refusal.
+func fitSystemRule(ctx context.Context, q querier, pt systemPoint, ruleID, name, fire, clear string, perSlot bool) (*rules.StandardEvaluator, error) {
 	named, err := rules.SlotsNamed(fire, clear)
 	if err != nil {
 		return nil, criteriaRefusal(ErrSystemEventRuleBindingInvalid, err)
 	}
-	spec, err := standardEnvSpec(ctx, q, standardID)
+	if pt.kind == bindPlatform && len(named) > 0 {
+		return nil, fmt.Errorf("%w: the rule reads slot %q, and no slot is on every system; criteria in force at the platform read only each and system",
+			ErrSystemEventRuleBindingUnfit, named[0])
+	}
+	spec, err := pointEnvSpec(ctx, q, pt)
 	if err != nil {
 		return nil, err
 	}
 	if m := missingSlot(named, spec.Slots); m != "" {
-		return nil, fmt.Errorf("%w: %s does not declare slot %q, which the rule reads", ErrSystemEventRuleBindingUnfit, display, m)
+		return nil, fmt.Errorf("%w: %s does not declare slot %q, which the rule reads", ErrSystemEventRuleBindingUnfit, pt.display, m)
 	}
+	spec.PerSlot = perSlot
 	j, err := rules.CompileStandard(spec, fire, clear)
-	return j, criteriaRefusal(ErrSystemEventRuleBindingInvalid, err)
+	if err != nil {
+		return j, criteriaRefusal(ErrSystemEventRuleBindingInvalid, err)
+	}
+	if err := refuseHealthRead(ErrSystemEventRuleBindingInvalid, j); err != nil {
+		return j, err
+	}
+	return j, refuseHealthFold(ctx, q, ErrSystemEventRuleBindingInvalid, ruleID, name, j)
 }
 
 // standardDisplay names the standard a system point is held to.
@@ -457,7 +509,9 @@ func standardDisplay(ctx context.Context, q querier, standardID, system string) 
 // holdCriteriaToMemberRead holds overriding criteria to the members they read
 // (holdOverrideToMemberRead): those filling the slots the criteria name
 // (ErrSystemEventRuleCriteriaForbidden).
-func holdCriteriaToMemberRead(ctx context.Context, q querier, pt systemPoint, ov SystemEventRuleOverrides, compRead scope.Set) error {
+// A per-slot rule reads every slot's members, so its criteria are held to
+// every slot.
+func holdCriteriaToMemberRead(ctx context.Context, q querier, pt systemPoint, ov SystemEventRuleOverrides, perSlot bool, compRead scope.Set) error {
 	if ov.FireCriteria == nil && ov.ClearCriteria == nil {
 		return nil
 	}
@@ -468,7 +522,10 @@ func holdCriteriaToMemberRead(ctx context.Context, q querier, pt systemPoint, ov
 	if slots == nil {
 		slots = []string{}
 	}
-	return holdOverrideToMemberRead(ctx, q, pt.kind == bindStandard, pt.systemID, slots, compRead, ErrSystemEventRuleCriteriaForbidden)
+	if perSlot {
+		slots = nil
+	}
+	return holdOverrideToMemberRead(ctx, q, pt.kind != bindSystem, pt.systemID, slots, compRead, ErrSystemEventRuleCriteriaForbidden)
 }
 
 // systemsReached is the systems a point reaches, in id order.
@@ -476,7 +533,7 @@ func systemsReached(ctx context.Context, q querier, pt systemPoint) ([]string, e
 	if pt.kind == bindSystem {
 		return []string{pt.systemID}, nil
 	}
-	rows, err := q.Query(ctx, `select id::text from system where standard_id = $1::uuid order by id`, pt.standardID)
+	rows, err := q.Query(ctx, `select id::text from system where $1::text = '' or standard_id = $1::uuid order by id`, pt.standardID)
 	if err != nil {
 		return nil, fmt.Errorf("storage: systems of a standard: %w", err)
 	}
@@ -498,7 +555,7 @@ func ruleFingerprints(ctx context.Context, q querier, r SystemEventRule, systems
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `select s.id::text, `+systemBindingRowCols+` from system s
-		join system_event_rule_binding b on b.rule_id = $1::uuid and (b.system_id = s.id or b.standard_id = s.standard_id)
+		join system_event_rule_binding b on b.rule_id = $1::uuid and (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 		where s.id = any($2::uuid[]) order by s.id, b.system_id is null`, r.ID, systems)
 	if err != nil {
 		return nil, fmt.Errorf("storage: a rule's bindings on its systems: %w", err)
@@ -551,7 +608,29 @@ func (p *PG) settleSystemBindingWrite(ctx context.Context, tx pgx.Tx, actorID st
 // now applies: a firing whose condition still holds is kept, one that no
 // longer holds clears as resolved. The caller holds the rule's evaluating
 // lock exclusive.
+//
+// The marks are written first, before any clear takes a health lock: a
+// member going into or out of outage marks its system and then takes the
+// system's health lock (staffedMarkingOutageFlips), so a settle that took
+// the lock first and marked after would deadlock with it (#3655 review).
+// The clears' health recomputes are deferred to one at the end, over every
+// system the settle touched, so the health locks are taken once, in the one
+// global order, never a later system's after an earlier one's locations
+// (#3489): a platform binding reaches every system.
 func (p *PG) settleSystemRule(ctx context.Context, tx pgx.Tx, actorID string, systems []string, before, after map[string]effectiveAt, why string) error {
+	if len(systems) == 0 {
+		return nil
+	}
+	tag, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) select unnest($1::uuid[]) on conflict (system_id) do nothing`, systems)
+	if err != nil {
+		return fmt.Errorf("storage: mark a rule's systems due: %w", err)
+	}
+	standardRuleMarks.Add(tag.RowsAffected())
+	outer := ctx
+	var deferred *healthDeferral
+	if d := deferredHealthFrom(ctx); d == nil || d.flushed {
+		ctx, deferred = deferHealth(ctx)
+	}
 	for _, s := range systems {
 		b, a := before[s], after[s]
 		r := a.rule
@@ -596,35 +675,20 @@ func (p *PG) settleSystemRule(ctx context.Context, tx pgx.Tx, actorID string, sy
 			}
 		}
 	}
-	if len(systems) == 0 {
-		return nil
+	if deferred != nil {
+		return deferred.flush(outer, p, tx)
 	}
-	tag, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) select unnest($1::uuid[]) on conflict (system_id) do nothing`, systems)
-	if err != nil {
-		return fmt.Errorf("storage: mark a rule's systems due: %w", err)
-	}
-	standardRuleMarks.Add(tag.RowsAffected())
 	return nil
 }
 
-// compileOn compiles a rule's criteria against a system's standard: nil when
-// the system has no standard or they do not compile there (the rule
-// evaluates nothing on it).
+// compileOn compiles a rule's criteria against a system's slots: nil when
+// they do not compile there (the rule evaluates nothing on it).
 func compileOn(ctx context.Context, q querier, systemID string, r SystemEventRule) (*rules.StandardEvaluator, error) {
-	var std *string
-	if err := q.QueryRow(ctx, `select standard_id::text from system where id = $1::uuid`, systemID).Scan(&std); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("storage: standard of %s: %w", systemID, err)
-	}
-	if std == nil {
-		return nil, nil
-	}
-	spec, err := standardEnvSpec(ctx, q, *std)
+	spec, err := systemEnvSpec(ctx, q, systemID)
 	if err != nil {
 		return nil, err
 	}
+	spec.PerSlot = r.PerSlot
 	j, err := rules.CompileStandard(spec, r.FireCriteria, r.ClearCriteria)
 	if err != nil {
 		return nil, nil
@@ -670,6 +734,17 @@ func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r System
 	if err != nil {
 		return err
 	}
+	er := []evaluatedRule{{r, j}}
+	if readsWhole(er) {
+		if err := markSatisfying(ctx, tx, slots); err != nil {
+			return err
+		}
+	}
+	props, metrics := systemKeysRead(er)
+	own, err := p.systemOwnValues(ctx, tx, []string{systemID}, props, metrics)
+	if err != nil {
+		return err
+	}
 	var vars map[string]float64
 	if len(j.Variables()) > 0 {
 		if vars, err = ownerVariables(ctx, tx, "", systemID); err != nil {
@@ -682,8 +757,8 @@ func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r System
 	}
 	informational := r
 	informational.Severity = prior.Severity
-	er := evaluatedRule{informational, j}
-	for _, b := range fillsOf(j, slots, values) {
+	held1 := evaluatedRule{informational, j}
+	for _, b := range fillsOf(j, slots, values, own[systemID]) {
 		if len(b.members) < len(j.SlotsRead()) || b.missing != "" {
 			continue
 		}
@@ -692,11 +767,11 @@ func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r System
 		if !ok || !h.firing || h.alarmID != "" {
 			continue
 		}
-		action, _, err := j.Decide(b.values, vars)
+		action, _, err := j.DecideFill(b.fill, vars)
 		if err != nil {
 			continue
 		}
-		if err := p.stepStandardRule(ctx, tx, ownerRef{ID: systemID}, er, b, identity, h, action, now); err != nil {
+		if err := p.stepStandardRule(ctx, tx, ownerRef{ID: systemID}, held1, b, identity, h, action, now); err != nil {
 			return err
 		}
 	}
@@ -746,7 +821,11 @@ func (p *PG) settleSystemSeverity(ctx context.Context, tx pgx.Tx, actorID string
 
 // identitySlots reads a fill's identity (slot=member,...) back into the
 // alarm slots it names.
+// A per-slot fill's identity names its slot alone.
 func identitySlots(identity string) []AlarmSlot {
+	if slot, ok := strings.CutPrefix(identity, perSlotIdentity); ok {
+		return []AlarmSlot{{Slot: slot}}
+	}
 	var out []AlarmSlot
 	for _, part := range strings.Split(identity, ",") {
 		if slot, comp, ok := strings.Cut(part, "="); ok {
@@ -754,6 +833,58 @@ func identitySlots(identity string) []AlarmSlot {
 		}
 	}
 	return out
+}
+
+// systemRuleBindingsLockKey is a rule's bindings lock (#3655): every write
+// of one of the rule's bindings takes it exclusive, at level 1 of
+// evaluateSystemRules' lock order, right after its point's rows, so whether
+// the rule is bound at the platform holds still for the write.
+func systemRuleBindingsLockKey(ruleID string) string { return "system-event-rule-bindings:" + ruleID }
+
+// lockRuleForBindingWrite takes a rule for a write of one of its bindings at
+// pt, after the point's rows: its bindings lock, then either its evaluating
+// lock exclusive and its row FOR UPDATE, or, for a standard or system
+// binding of a rule bound at the platform, the evaluating lock of each
+// system the binding reaches, in id order, and its row FOR KEY SHARE. A rule
+// bound at the platform is held shared by every system's evaluation, so
+// taking it exclusive to change one system's or one standard's binding would
+// hold up the rule rounds of every system (#3655); the systems' locks keep
+// out only the evaluations the write changes.
+func (p *PG) lockRuleForBindingWrite(ctx context.Context, tx pgx.Tx, ruleID string, pt systemPoint) (*SystemEventRule, error) {
+	if err := lockAdvisory(ctx, tx, systemRuleBindingsLockKey(ruleID)); err != nil {
+		return nil, err
+	}
+	narrow := false
+	if pt.kind != bindPlatform && !p.wideBindingWrites {
+		if err := tx.QueryRow(ctx, `select exists (select 1 from system_event_rule_binding where rule_id = $1::uuid and platform)`,
+			ruleID).Scan(&narrow); err != nil {
+			return nil, fmt.Errorf("storage: is rule %s bound at the platform: %w", ruleID, err)
+		}
+	}
+	if !narrow {
+		r, err := lockSystemEventRule(ctx, tx, ruleID)
+		if err == nil && p.bindingWriteHook != nil {
+			err = p.bindingWriteHook(ruleID)
+		}
+		return r, err
+	}
+	systems, err := systemsReached(ctx, tx, pt)
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]string, len(systems))
+	for i, id := range systems {
+		keys[i] = standardRulesSystemLockKey(id)
+	}
+	// The keys sort as the systems' ids do (a common prefix).
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(k, 0)) from unnest($1::text[]) as k`, keys); err != nil {
+		return nil, fmt.Errorf("storage: lock %d systems for a binding write: %w", len(systems), err)
+	}
+	r, err := getSystemEventRuleLocked(ctx, tx, ruleID, " for key share")
+	if err == nil && p.bindingWriteHook != nil {
+		err = p.bindingWriteHook(ruleID)
+	}
+	return r, err
 }
 
 func mapSystemBindingWriteErr(err error) error {
@@ -767,10 +898,23 @@ func mapSystemBindingWriteErr(err error) error {
 	return fmt.Errorf("storage: write system event rule binding: %w", err)
 }
 
-// standardBindingOf is the rule's binding to a standard, nil when none.
+// standardBindingOf is the rule's binding to a standard ("" for the
+// platform's), nil when none.
 func standardBindingOf(ctx context.Context, q querier, ruleID, standardID string) (*systemBindingRow, error) {
-	rows, err := q.Query(ctx, `select `+systemBindingRowCols+` from system_event_rule_binding b where b.rule_id = $1::uuid and b.standard_id = $2::uuid`,
-		ruleID, standardID)
+	if standardID == "" {
+		return nil, nil
+	}
+	return bindingRowWhere(ctx, q, `b.rule_id = $1::uuid and b.standard_id = $2::uuid`, ruleID, standardID)
+}
+
+// platformBindingOf is the rule's binding at the platform, nil when none.
+func platformBindingOf(ctx context.Context, q querier, ruleID string) (*systemBindingRow, error) {
+	return bindingRowWhere(ctx, q, `b.rule_id = $1::uuid and b.platform`, ruleID)
+}
+
+// bindingRowWhere is the one binding where holds, nil when none.
+func bindingRowWhere(ctx context.Context, q querier, where string, args ...any) (*systemBindingRow, error) {
+	rows, err := q.Query(ctx, `select `+systemBindingRowCols+` from system_event_rule_binding b where `+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: a rule's standard binding: %w", err)
 	}
@@ -782,22 +926,29 @@ func standardBindingOf(ctx context.Context, q querier, ruleID, standardID string
 }
 
 // fitBinding holds a binding to its point: the criteria in force where it
-// binds (its own overrides, else the standard binding's for a system's, else
-// the rule's) must fit the standard. It returns the evaluator of the
-// binding's own overriding criteria (nil when it overrides none): its rows in
-// the read index.
+// binds (its own overrides, else those of the levels above it: a system's
+// standard's binding, then the platform's, else the rule's) must fit there
+// (fitSystemRule). It returns the evaluator of the binding's own overriding
+// criteria (nil when it overrides none): its rows in the read index.
 func fitBinding(ctx context.Context, q querier, r SystemEventRule, pt systemPoint, bindingID string, ov SystemEventRuleOverrides) (*rules.StandardEvaluator, error) {
 	own := &systemBindingRow{ID: bindingID, Level: pt.kind, Fire: ov.FireCriteria, Clear: ov.ClearCriteria}
-	levels := []*systemBindingRow{nil, own}
-	if pt.kind == bindSystem {
-		std, err := standardBindingOf(ctx, q, r.ID, pt.standardID)
+	levels := []*systemBindingRow{nil, nil, own}
+	if pt.kind != bindPlatform {
+		plat, err := platformBindingOf(ctx, q, r.ID)
 		if err != nil {
 			return nil, err
 		}
-		levels = []*systemBindingRow{own, std}
+		levels = []*systemBindingRow{nil, own, plat}
+		if pt.kind == bindSystem {
+			std, err := standardBindingOf(ctx, q, r.ID, pt.standardID)
+			if err != nil {
+				return nil, err
+			}
+			levels = []*systemBindingRow{own, std, plat}
+		}
 	}
 	e, _ := effectiveSystemRule(r, levels)
-	j, err := fitSystemRule(ctx, q, pt.standardID, pt.display, e.FireCriteria, e.ClearCriteria)
+	j, err := fitSystemRule(ctx, q, pt, r.ID, r.Name, e.FireCriteria, e.ClearCriteria, r.PerSlot)
 	if err != nil {
 		return nil, err
 	}
@@ -849,16 +1000,25 @@ func (p *PG) CreateSystemEventRuleBinding(ctx context.Context, actorID, rule str
 
 func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule string, spec SystemEventRuleBindingSpec, read, action, compRead scope.Set) (*SystemEventRuleBinding, error) {
 	// The names its override reads (rule_variables.go), then the point's
-	// rows, then the rule (its evaluating lock, then its row), the lock order
+	// rows, then the rule (lockRuleForBindingWrite), the lock order
 	// evaluateSystemRules documents; bindings are read after.
 	if err := lockVariableNames(ctx, tx, overrideValue("", spec.Overrides.FireCriteria), overrideValue("", spec.Overrides.ClearCriteria)); err != nil {
 		return nil, err
 	}
-	pt, err := lockEventSystemPoint(ctx, tx, spec.Standard, spec.System, read, action)
+	pt, err := lockEventSystemPoint(ctx, tx, spec.Platform, spec.Standard, spec.System, read, action)
 	if err != nil {
 		return nil, err
 	}
-	r, err := lockSystemEventRule(ctx, tx, rule)
+	// A platform binding reads every member of every system, now and later:
+	// an all-scope component read too.
+	if pt.kind == bindPlatform && !compRead.All {
+		return nil, ErrSystemEventRuleCriteriaForbidden
+	}
+	ruleID, err := ruleIDOf(ctx, tx, rule)
+	if err != nil {
+		return nil, err
+	}
+	r, err := p.lockRuleForBindingWrite(ctx, tx, ruleID, pt)
 	if err != nil {
 		return nil, err
 	}
@@ -866,7 +1026,7 @@ func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule
 	if err := prepareSystemOverrides(ctx, tx, ov); err != nil {
 		return nil, err
 	}
-	if err := holdCriteriaToMemberRead(ctx, tx, pt, ov, compRead); err != nil {
+	if err := holdCriteriaToMemberRead(ctx, tx, pt, ov, r.PerSlot, compRead); err != nil {
 		return nil, err
 	}
 	j, err := fitBinding(ctx, tx, *r, pt, "", ov)
@@ -885,17 +1045,18 @@ func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule
 		return nil, err
 	}
 	var standardID, systemID any
-	if pt.kind == bindStandard {
+	switch pt.kind {
+	case bindStandard:
 		standardID = pt.standardID
-	} else {
+	case bindSystem:
 		systemID = pt.systemID
 	}
 	var id string
 	if err := tx.QueryRow(ctx, `insert into system_event_rule_binding (rule_id, standard_id, system_id,
-			enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain)
-		values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, make_interval(secs => $8::float8 / 1000000), make_interval(secs => $9::float8 / 1000000))
+			enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain, platform)
+		values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, make_interval(secs => $8::float8 / 1000000), make_interval(secs => $9::float8 / 1000000), $10)
 		returning id::text`,
-		append([]any{r.ID, standardID, systemID}, systemOverrideArgs(ov)...)...).Scan(&id); err != nil {
+		append(append([]any{r.ID, standardID, systemID}, systemOverrideArgs(ov)...), pt.kind == bindPlatform)...).Scan(&id); err != nil {
 		return nil, mapSystemBindingWriteErr(err)
 	}
 	if j != nil {
@@ -918,11 +1079,12 @@ func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule
 
 // lockSystemBindingForWrite resolves a binding of a rule (both by ref) for a
 // write in the lock order evaluateSystemRules documents: the binding's point
-// rows (read unlocked first to learn which), then the rule, then the binding
-// read again and its row. A standard binding takes an all-scope grant; a
-// system binding the caller's update scope on the system
-// (ErrSystemForbidden when it is readable but not writable).
-func lockSystemBindingForWrite(ctx context.Context, tx pgx.Tx, rule, ref string, read, action scope.Set) (*SystemEventRule, SystemEventRuleBinding, systemPoint, error) {
+// rows (read unlocked first to learn which), then the rule
+// (lockRuleForBindingWrite), then the binding read again and its row. A
+// platform or standard binding takes an all-scope grant; a system binding
+// the caller's update scope on the system (ErrSystemForbidden when it is
+// readable but not writable).
+func (p *PG) lockSystemBindingForWrite(ctx context.Context, tx pgx.Tx, rule, ref string, read, action scope.Set) (*SystemEventRule, SystemEventRuleBinding, systemPoint, error) {
 	ruleID, err := ruleIDOf(ctx, tx, rule)
 	if err != nil {
 		return nil, SystemEventRuleBinding{}, systemPoint{}, err
@@ -931,11 +1093,13 @@ func lockSystemBindingForWrite(ctx context.Context, tx pgx.Tx, rule, ref string,
 	if err != nil {
 		return nil, pre, systemPoint{}, err
 	}
-	if pre.Point == bindStandard && !action.All {
+	if pre.Point != bindSystem && !action.All {
 		return nil, pre, systemPoint{}, ErrSystemEventRuleForbidden
 	}
 	var pt systemPoint
-	if pre.Point == bindStandard {
+	if pre.Point == bindPlatform {
+		pt = systemPoint{kind: bindPlatform, display: "the platform"}
+	} else if pre.Point == bindStandard {
 		if err := lockStandardRows(ctx, tx, "update", pre.StandardID); err != nil {
 			return nil, pre, pt, err
 		}
@@ -963,7 +1127,7 @@ func lockSystemBindingForWrite(ctx context.Context, tx pgx.Tx, rule, ref string,
 			}
 		}
 	}
-	r, err := lockSystemEventRule(ctx, tx, ruleID)
+	r, err := p.lockRuleForBindingWrite(ctx, tx, ruleID, pt)
 	if err != nil {
 		return nil, pre, pt, err
 	}
@@ -993,7 +1157,7 @@ func (p *PG) UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, bi
 	if err := lockVariableNames(ctx, tx, overrideValue("", patch.FireCriteria.Value), overrideValue("", patch.ClearCriteria.Value)); err != nil {
 		return nil, err
 	}
-	r, old, pt, err := lockSystemBindingForWrite(ctx, tx, rule, binding, read, action)
+	r, old, pt, err := p.lockSystemBindingForWrite(ctx, tx, rule, binding, read, action)
 	if err != nil {
 		return nil, err
 	}
@@ -1013,10 +1177,6 @@ func (p *PG) UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, bi
 	criteria := patch.FireCriteria.Set || patch.ClearCriteria.Set
 	var j *rules.StandardEvaluator
 	if criteria {
-		if pt.standardID == "" {
-			return nil, fmt.Errorf("%w: %s is built to no standard, so it has no slots for a system event rule to read",
-				ErrSystemEventRuleBindingUnfit, pt.display)
-		}
 		set := SystemEventRuleOverrides{}
 		if patch.FireCriteria.Set {
 			set.FireCriteria = ov.FireCriteria
@@ -1024,7 +1184,7 @@ func (p *PG) UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, bi
 		if patch.ClearCriteria.Set {
 			set.ClearCriteria = ov.ClearCriteria
 		}
-		if err := holdCriteriaToMemberRead(ctx, tx, pt, set, compRead); err != nil {
+		if err := holdCriteriaToMemberRead(ctx, tx, pt, set, r.PerSlot, compRead); err != nil {
 			return nil, err
 		}
 		if j, err = fitBinding(ctx, tx, *r, pt, old.ID, ov); err != nil {
@@ -1083,7 +1243,7 @@ func (p *PG) DeleteSystemEventRuleBinding(ctx context.Context, actorID, rule, bi
 		return fmt.Errorf("storage: begin delete system event rule binding: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	r, old, pt, err := lockSystemBindingForWrite(ctx, tx, rule, binding, read, action)
+	r, old, pt, err := p.lockSystemBindingForWrite(ctx, tx, rule, binding, read, action)
 	if err != nil {
 		return err
 	}
@@ -1131,15 +1291,13 @@ func refitSystemRuleBindings(ctx context.Context, tx pgx.Tx, r SystemEventRule) 
 	}
 	u := unfitBindings{sentinel: ErrSystemEventRuleInvalid}
 	for _, b := range bs {
-		std, binding, ownerKind := b.StandardID, "standard "+b.Standard, ""
-		if b.Point == bindSystem {
+		pt := systemPoint{kind: b.Point, standardID: b.StandardID, systemID: b.SystemID}
+		binding, ownerKind := "standard "+b.Standard, ""
+		switch b.Point {
+		case bindSystem:
 			binding, ownerKind = "system "+b.System, "system"
-			if err := tx.QueryRow(ctx, `select coalesce(standard_id::text, '') from system where id = $1::uuid`, b.SystemID).Scan(&std); err != nil {
-				return fmt.Errorf("storage: standard of system %s: %w", b.System, err)
-			}
-			if std == "" {
-				continue
-			}
+		case bindPlatform:
+			binding = "the platform"
 		}
 		fire := overrideValue(r.FireCriteria, b.Overrides.FireCriteria)
 		clear := overrideValue(r.ClearCriteria, b.Overrides.ClearCriteria)
@@ -1148,18 +1306,19 @@ func refitSystemRuleBindings(ctx context.Context, tx pgx.Tx, r SystemEventRule) 
 			u.add(binding, ownerKind, b.SystemID, err)
 			continue
 		}
-		declared, err := standardSlots(ctx, tx, std)
-		if err != nil {
-			return err
-		}
-		if m := missingSlot(named, declared); m != "" {
-			u.add(binding, ownerKind, b.SystemID, fmt.Errorf("the standard there does not declare slot %q", m))
+		if b.Point == bindPlatform && len(named) > 0 {
+			u.add(binding, ownerKind, b.SystemID, fmt.Errorf("the criteria read slot %q, and no slot is on every system", named[0]))
 			continue
 		}
-		spec, err := catalogEnvSpec(ctx, tx, declared)
+		spec, err := pointEnvSpec(ctx, tx, pt)
 		if err != nil {
 			return err
 		}
+		if m := missingSlot(named, spec.Slots); m != "" {
+			u.add(binding, ownerKind, b.SystemID, fmt.Errorf("there is no slot %q there", m))
+			continue
+		}
+		spec.PerSlot = r.PerSlot
 		if _, err := rules.CompileStandard(spec, fire, clear); err != nil {
 			u.add(binding, ownerKind, b.SystemID, err)
 		}
@@ -1200,25 +1359,15 @@ func systemRulesByID(ctx context.Context, q querier, ids []string) ([]SystemEven
 }
 
 // effectiveOn merges each rule's levels and compiles the merged criteria
-// against the standard (none when standardID is ""), naming where each field
-// came from.
-func effectiveOn(ctx context.Context, q querier, standardID string, rs []SystemEventRule, by map[string][]systemBindingRow, here string) ([]EffectiveSystemEventRule, error) {
+// against the point's slots (spec), naming where each field came from.
+func effectiveOn(spec rules.StandardEnvSpec, rs []SystemEventRule, by map[string][]systemBindingRow, here string) ([]EffectiveSystemEventRule, error) {
 	out := []EffectiveSystemEventRule{}
-	var spec *rules.StandardEnvSpec
-	if standardID != "" {
-		s, err := standardEnvSpec(ctx, q, standardID)
-		if err != nil {
-			return nil, err
-		}
-		spec = &s
-	}
 	for _, r := range rs {
 		levels := levelsOf(by[r.ID])
 		e, _ := effectiveSystemRule(r, levels)
 		e.CriteriaError = nil
-		if spec == nil {
-			e.CriteriaError = &CriteriaFault{Message: "the system is built to no standard, so the rule has no slots to read"}
-		} else if _, err := rules.CompileStandard(*spec, e.FireCriteria, e.ClearCriteria); err != nil {
+		spec.PerSlot = e.PerSlot
+		if _, err := rules.CompileStandard(spec, e.FireCriteria, e.ClearCriteria); err != nil {
 			e.CriteriaError = criteriaFault(err)
 		}
 		var via []string
@@ -1246,15 +1395,16 @@ func boundSystemRuleIDs(by map[string][]systemBindingRow) []string {
 	return ids
 }
 
-// EffectiveSystemEventRulesForStandard is every rule bound to a standard, as
-// its standard binding makes it, compiled against the standard. A catalog
-// read, like the standard: no scope.
+// EffectiveSystemEventRulesForStandard is every rule bound to a standard, or
+// at the platform, as those bindings make it, compiled against the standard.
+// A catalog read, like the standard: no scope.
 func (p *PG) EffectiveSystemEventRulesForStandard(ctx context.Context, standard string) ([]EffectiveSystemEventRule, error) {
 	stdID, _, err := standardRef(ctx, p.pool, standard)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := p.pool.Query(ctx, `select `+systemBindingRowCols+` from system_event_rule_binding b where b.standard_id = $1::uuid`, stdID)
+	rows, err := p.pool.Query(ctx, `select `+systemBindingRowCols+` from system_event_rule_binding b where b.standard_id = $1::uuid or b.platform
+		order by b.rule_id, b.standard_id is null`, stdID)
 	if err != nil {
 		return nil, fmt.Errorf("storage: standard %s bindings: %w", standard, err)
 	}
@@ -1270,12 +1420,17 @@ func (p *PG) EffectiveSystemEventRulesForStandard(ctx context.Context, standard 
 	if err != nil {
 		return nil, err
 	}
-	return effectiveOn(ctx, p.pool, stdID, rs, by, bindStandard)
+	spec, err := standardEnvSpec(ctx, p.pool, stdID)
+	if err != nil {
+		return nil, err
+	}
+	return effectiveOn(spec, rs, by, bindStandard)
 }
 
 // EffectiveSystemEventRulesForSystem is every rule bound to a system (its
-// own binding, or its standard's), as those bindings make it, compiled
-// against its standard; the system addressed by name within the read scope.
+// own binding, its standard's, or the platform's), as those bindings make
+// it, compiled against its slots; the system addressed by name within the
+// read scope.
 func (p *PG) EffectiveSystemEventRulesForSystem(ctx context.Context, system string, read scope.Set) ([]EffectiveSystemEventRule, error) {
 	tx, err := p.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -1294,9 +1449,9 @@ func (p *PG) EffectiveSystemEventRulesForSystem(ctx context.Context, system stri
 	if err != nil {
 		return nil, err
 	}
-	std := ""
-	if s.StandardID != nil {
-		std = *s.StandardID
+	spec, err := systemEnvSpec(ctx, tx, s.ID)
+	if err != nil {
+		return nil, err
 	}
-	return effectiveOn(ctx, tx, std, rs, by, bindSystem)
+	return effectiveOn(spec, rs, by, bindSystem)
 }

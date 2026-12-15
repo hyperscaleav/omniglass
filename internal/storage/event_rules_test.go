@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -246,5 +247,34 @@ func TestOfficialEventRules(t *testing.T) {
 	}
 	if mine, err := gw.GetEventRule(ctx, "mine", all); err != nil || mine.Official || mine.Version != created.Version || mine.UpdatedAt != created.UpdatedAt {
 		t.Fatalf("the operator's rule after the seed = %+v (err %v), want it untouched", mine, err)
+	}
+}
+
+// A component event rule refuses health as its sample key, at save and at
+// preview (#3593): an alarm moves health, so the rule could never clear.
+func TestEventRuleRefusesHealthAsAnInput(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	_, err = gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "health-loop", SampleKey: "health",
+		Fire: criteria("eq", "critical")}, all)
+	if !errors.Is(err, storage.ErrEventRuleInvalid) || !strings.Contains(err.Error(), "health may not be an input") ||
+		!strings.Contains(err.Error(), "computed from alarms") {
+		t.Fatalf("save err = %v, want the health refusal", err)
+	}
+	_, err = gw.PreviewEventRule(ctx, storage.RulePreviewSpec{SampleKey: "health", Fire: criteria("eq", "critical")}, all)
+	if !errors.Is(err, storage.ErrEventRuleInvalid) || !strings.Contains(err.Error(), "health may not be an input") {
+		t.Fatalf("preview err = %v, want the health refusal", err)
 	}
 }

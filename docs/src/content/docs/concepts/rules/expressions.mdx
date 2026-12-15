@@ -39,6 +39,16 @@ the builtins it admits, and its run budget. The table below is generated from th
   number, and `slot["control-system"]["selected-source"]["out1"]` for one instance. A slot the standard
   does not declare, or a key the catalog does not hold, fails the compile with its line and column, so
   the table describes it rather than listing it. It reads the system's variables through `var` too.
+
+  A slot also reads **whole**: `slot.<name>.members` is the list of its members, each reading its own
+  values by name inside a list function (`#["temperature"]`) and `.satisfying`,
+  whether it counts toward the slot. Beside it are `slot.<name>.satisfying` (how many count), `.quorum`
+  (how many the slot needs), `.assigned_to` (the members' names) and `.impact`. The list functions fold
+  it: `sum(slot.sensors.members, #["temperature"]) / len(slot.sensors.members)` is an average, and
+  `count(slot.mics.members, !.satisfying)` counts failed members. A **per-slot** rule reads the slot it
+  is checking as `each`, with the same fields and `each.name`, and fires once for each slot.
+  `system["<key>"]` is the system's own current value of a key, such as a calc rule's output on it.
+  `health` is refused through every one of these reads, at save and in preview.
 - **action**: an [action rule's](/concepts/health-and-alarms/alarms-actions/#the-action_rule-when-a-message-is-sent)
   `when`, over one alarm transition: the alarm facts a notification renders, in snake_case, plus the
   severity's rank. A test holds the two to one declaration, so a predicate and a message see the same

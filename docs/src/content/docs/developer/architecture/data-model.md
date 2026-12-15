@@ -290,8 +290,8 @@ telemetry: {
   }
   alarm_slot: {
     shape: sql_table
-    alarm_id: uuid {constraint: primary_key}
-    slot_name: text {constraint: primary_key}
+    id: uuid {constraint: primary_key}
+    alarm_id: uuid {constraint: foreign_key}
     component_id: uuid {constraint: foreign_key}
   }
   alarm_snooze: {

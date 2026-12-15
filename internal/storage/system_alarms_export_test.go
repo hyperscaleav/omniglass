@@ -172,3 +172,11 @@ func (p *PG) ExportFallbackAfterClaim(ctx context.Context) (int, error) {
 	s, _, _, err := e.fallback(ctx, tx, heldKeys{all: true}, make([]calcClaim, 10), errors.New("poisoned batch"))
 	return s, err
 }
+
+// ExportSetBindingWriteHook runs h in a system event rule binding's write
+// once it holds its rule (#3655); an error fails the write.
+func (p *PG) ExportSetBindingWriteHook(h func(ruleID string) error) { p.bindingWriteHook = h }
+
+// ExportSetWideBindingWrites makes a binding write on a rule bound at the
+// platform take the rule's evaluating lock exclusive, as before #3655.
+func (p *PG) ExportSetWideBindingWrites(wide bool) { p.wideBindingWrites = wide }

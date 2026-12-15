@@ -175,7 +175,7 @@ func (p *PG) attachAlarmSlots(ctx context.Context, q querier, alarms []Alarm, co
 			coalesce(case when c.id is not null and `+cf.Pred("c.id")+` then c.name end, '')
 		from alarm_slot s left join component c on c.id = s.component_id
 		where s.alarm_id = any($1::uuid[])
-		order by s.alarm_id, s.slot_name`, args...)
+		order by s.alarm_id, s.slot_name, s.id`, args...)
 	if err != nil {
 		return fmt.Errorf("storage: read alarm slots: %w", err)
 	}

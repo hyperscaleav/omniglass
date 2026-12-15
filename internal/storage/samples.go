@@ -533,11 +533,14 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 	if err := insert(once); err != nil {
 		return err
 	}
-	var sampledComps, sampledKeys []string
+	var sampledComps, sampledKeys, ownSystems, ownKeys []string
 	for i, ev := range evs {
 		ts := stamps[i]
 		if ev.OwnerKind == "component" && ev.judgedBare() {
 			sampledComps, sampledKeys = append(sampledComps, arcs[i]), append(sampledKeys, ev.Key)
+		}
+		if ev.OwnerKind == "system" && ev.judgedBare() {
+			ownSystems, ownKeys = append(ownSystems, arcs[i]), append(ownKeys, ev.Key)
 		}
 		if carried[metricSeriesKey(ev, arcs[i])] > 1 {
 			if err := insert([]int{i}); err != nil {
@@ -557,6 +560,10 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 	// A member's sample of a key a standard rule reads marks its system due
 	// (#3207), once however many land before the sweep.
 	if err := p.noteSampledDue(ctx, tx, sampledComps, sampledKeys, nil); err != nil {
+		return err
+	}
+	// A sample on a system itself marks the rules reading it there (#3655).
+	if err := p.noteSystemSampledDue(ctx, tx, ownSystems, ownKeys); err != nil {
 		return err
 	}
 	if len(late.series) > 0 {

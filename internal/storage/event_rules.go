@@ -343,7 +343,14 @@ func resolveRuleEventTypes(ctx context.Context, q querier, r *EventRule) error {
 	return nil
 }
 
+// healthInputRefusal is why an event rule may not read health. The calc rules
+// say the same (ErrCalcRuleInvalid), so one reason reads the same everywhere.
+const healthInputRefusal = healthKey + " may not be an input: it is computed from alarms, so a rule reading it could feed back through its own alarm"
+
 func resolveRuleLane(ctx context.Context, q querier, r *EventRule) error {
+	if r.SampleKey == healthKey {
+		return invalidRule("sample key %q: %s", r.SampleKey, healthInputRefusal)
+	}
 	// The lane is the one the ingest catalog resolves the name to (#1307,
 	// #1432): the search path, local then builtin. A shipped rule resolves inside builtin
 	// (resolveIn), the catalog it shipped against.

@@ -188,3 +188,22 @@ func TestARuleBrokenByASlotWithdrawalCanBeDisabled(t *testing.T) {
 		t.Fatalf("disabling a broken rule = %v, want it disabled", err)
 	}
 }
+
+// An alarm moves health, so a rule reading it could feed back through its own
+// alarm: a system event rule refuses a slot read of health at save and at
+// preview (#3593), with the calc rules' reason.
+func TestASystemEventRuleRefusesHealthAsAnInput(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	const reads = `slot.projection["health"] == "critical"`
+	_, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "health-loop",
+		FireEventType: sp("rule-fired"), FireCriteria: sp(reads)}, f.all)
+	if !errors.Is(err, storage.ErrSystemEventRuleInvalid) || !strings.Contains(err.Error(), "health may not be an input") ||
+		!strings.Contains(err.Error(), "computed from alarms") {
+		t.Fatalf("save err = %v, want the health refusal", err)
+	}
+	_, err = f.gw.PreviewSystemEventRule(f.ctx, storage.SystemEventRulePreviewSpec{System: "room-101", FireCriteria: sp(reads)}, f.all, f.all, f.all)
+	if !errors.Is(err, storage.ErrSystemEventRuleInvalid) || !strings.Contains(err.Error(), "health may not be an input") {
+		t.Fatalf("preview err = %v, want the health refusal", err)
+	}
+}
