@@ -15,9 +15,17 @@ import (
 // due before that.
 func (f *sysAlarmFixture) upgraded(t *testing.T) {
 	t.Helper()
-	f.exec(t, `insert into system_health_switch (mode, slot_rules_bound_at) values ('slots', clock_timestamp())`)
+	f.slotsMode(t, `clock_timestamp()`)
 	f.exec(t, `insert into system_event_rule_due (system_id, marked_at) values ($1::uuid, clock_timestamp() - interval '1 minute')
 		on conflict (system_id) do update set marked_at = excluded.marked_at`, f.sysID)
+}
+
+// slotsMode sets the switch back to slots, the slot rules bound at boundAt
+// (SQL, "null" for not yet), and has the gateway read it again.
+func (f *sysAlarmFixture) slotsMode(t *testing.T, boundAt string) {
+	t.Helper()
+	f.exec(t, `update system_health_switch set mode = 'slots', switched_at = null, slot_rules_bound_at = `+boundAt)
+	f.gw.ExportForgetHealthSwitch()
 }
 
 // exec runs one statement on the fixture's database.
@@ -43,12 +51,12 @@ func (f *sysAlarmFixture) switchMode(t *testing.T) string {
 	return got[0]
 }
 
-// A fresh install starts switched: no row, so health comes from alarms.
+// A fresh install starts switched, so health comes from alarms.
 func TestAFreshInstallStartsSwitched(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
-	if got := f.switchMode(t); got != "" {
-		t.Fatalf("switch on a fresh install = %q, want no row", got)
+	if got := f.switchMode(t); got != "alarms" {
+		t.Fatalf("switch on a fresh install = %q, want alarms", got)
 	}
 }
 
@@ -91,7 +99,7 @@ func TestANewerMarkDoesNotHoldTheSwitchUp(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
 	f.sweep(t)
-	f.exec(t, `insert into system_health_switch (mode, slot_rules_bound_at) values ('slots', clock_timestamp() - interval '1 minute')`)
+	f.slotsMode(t, `clock_timestamp() - interval '1 minute'`)
 	f.exec(t, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do update set marked_at = clock_timestamp()`, f.sysID)
 	if err := f.gw.SwitchHealthWhenDrained(f.ctx); err != nil {
 		t.Fatal(err)
@@ -108,7 +116,7 @@ func TestANewerMarkDoesNotHoldTheSwitchUp(t *testing.T) {
 func TestTheSwitchWaitsForTheSlotRulesToBeBound(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
-	f.exec(t, `insert into system_health_switch (mode) values ('slots')`)
+	f.slotsMode(t, `null`)
 	if err := f.gw.SwitchHealthWhenDrained(f.ctx); err != nil {
 		t.Fatal(err)
 	}

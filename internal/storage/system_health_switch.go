@@ -116,10 +116,7 @@ func (p *PG) SwitchHealthWhenDrained(ctx context.Context) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 	var mode string
 	err = tx.QueryRow(ctx, `select mode from system_health_switch`).Scan(&mode)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if mode == "alarms" {
+	if errors.Is(err, pgx.ErrNoRows) || mode == "alarms" {
 		p.healthSwitched.Store(true)
 		return nil
 	}

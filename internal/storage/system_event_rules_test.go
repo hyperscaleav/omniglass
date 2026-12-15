@@ -100,13 +100,13 @@ func TestASystemEventRuleIsACatalogEntryBoundToAStandard(t *testing.T) {
 		FireCriteria: sp(noPictureFire)}, scope.Set{}); !errors.Is(err, storage.ErrSystemEventRuleForbidden) {
 		t.Fatalf("a rule written without an all-scope grant = %v, want forbidden", err)
 	}
-	if got, err := f.gw.EffectiveSystemEventRulesForStandard(f.ctx, "classroom-std"); err != nil || len(got) != 0 {
+	if got, err := local(f.gw.EffectiveSystemEventRulesForStandard(f.ctx, "classroom-std")); err != nil || len(got) != 0 {
 		t.Fatalf("an unbound rule reads on the standard: %+v, %v", got, err)
 	}
 	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "no-picture", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"}, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	got, err := f.gw.EffectiveSystemEventRulesForStandard(f.ctx, "classroom-std")
+	got, err := local(f.gw.EffectiveSystemEventRulesForStandard(f.ctx, "classroom-std"))
 	if err != nil || len(got) != 1 || got[0].Rule.ClearCriteria != noPictureClear || got[0].Fields["severity"].From != "rule" || got[0].BoundVia[0] != "standard" {
 		t.Fatalf("effective rules = %+v, %v", got, err)
 	}
@@ -176,7 +176,7 @@ func TestARuleBrokenByASlotWithdrawalCanBeDisabled(t *testing.T) {
 	if err := f.gw.DeleteSystemSlot(f.ctx, "", "standard", "classroom-std", "control-system"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := f.gw.EffectiveSystemEventRulesForStandard(f.ctx, "classroom-std")
+	got, err := local(f.gw.EffectiveSystemEventRulesForStandard(f.ctx, "classroom-std"))
 	if err != nil {
 		t.Fatal(err)
 	}

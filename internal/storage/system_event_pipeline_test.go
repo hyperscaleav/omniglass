@@ -140,9 +140,10 @@ func statementsPerSystem(t *testing.T, readsVariable bool) {
 	r.tick(t)
 	stmts := r.counter.Summary()
 	after, _ := r.acct.counts()
-	// Each system's rule is evaluated once per projector in its slot.
-	if fills := after - before; fills != systems*2 {
-		t.Fatalf("the tick evaluated %d fills, want %d", fills, systems*2)
+	// Each system's rule is evaluated once per projector in its slot, and
+	// the two shipped slot rules once each on its slot (#3656).
+	if fills := after - before; fills != systems*2+systems*2 {
+		t.Fatalf("the tick evaluated %d fills, want %d", fills, systems*2+systems*2)
 	}
 	per := float64(len(stmts)) / float64(systems)
 	t.Logf("%d statements for %d systems (%.2f each)", len(stmts), systems, per)
@@ -441,8 +442,10 @@ func TestTheSystemEventPassRunsOnATickWhoseCalcDrainSpendsItsBudget(t *testing.T
 	if d.Served != 1 || d.Depth != 5 {
 		t.Fatalf("the first tick served %d calc marks and left %d, want 1 and 5: the budget did not end the drain", d.Served, d.Depth)
 	}
-	if got, _ := sys.counts(); got != 6 {
-		t.Fatalf("the tick evaluated %d system fills, want 6: the calc drain held the system event pass back", got)
+	// Three systems, two projectors each, and the two shipped slot rules
+	// once each on every system's slot (#3656).
+	if got, _ := sys.counts(); got != 12 {
+		t.Fatalf("the tick evaluated %d system fills, want 12: the calc drain held the system event pass back", got)
 	}
 	if got := r.openAlarms(t); got != 6 {
 		t.Fatalf("%d alarms open after the tick, want 6", got)

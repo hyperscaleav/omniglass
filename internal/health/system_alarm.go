@@ -21,6 +21,8 @@ type SystemAlarm struct {
 	// system, a member of it, a system inside it at any depth, or a member
 	// of one of those.
 	RootOutside bool
+	// Slots is the slots the alarm names (alarm_slot), for the reason.
+	Slots []string
 }
 
 // alarmsValue is the worst its system alarms make a system on their own.

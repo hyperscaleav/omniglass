@@ -169,3 +169,33 @@ func TestAnEmptySlotReadsIncompleteAndOpensNoAlarm(t *testing.T) {
 		t.Fatalf("after mics' impact override to none, health %s (%q), want healthy", rep.Verdict, rep.Reason)
 	}
 }
+
+// local leaves out the shipped rules bound at the platform, which every
+// standard and system lists beside its own (#3656).
+func local(rs []storage.EffectiveSystemEventRule, err error) ([]storage.EffectiveSystemEventRule, error) {
+	var out []storage.EffectiveSystemEventRule
+	for _, r := range rs {
+		if r.Rule.Namespace != storage.NamespaceBuiltin {
+			out = append(out, r)
+		}
+	}
+	return out, err
+}
+
+// A standard lists the shipped slot rules among its rules, bound at the
+// platform: they are its health model.
+func TestAStandardListsTheShippedSlotRules(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	got, err := f.gw.EffectiveSystemEventRulesForStandard(f.ctx, "classroom-std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, r := range got {
+		names = append(names, r.Rule.Name+"@"+strings.Join(r.BoundVia, ","))
+	}
+	if want := "slot-degraded@platform,slot-outage@platform"; strings.Join(names, ",") != want {
+		t.Fatalf("classroom-std lists %v, want %s", names, want)
+	}
+}

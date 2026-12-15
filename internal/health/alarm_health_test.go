@@ -98,11 +98,15 @@ func TestSystemCauseFromAlarms(t *testing.T) {
 func TestSystemReasonFromAlarms(t *testing.T) {
 	t.Parallel()
 	got := health.SystemReasonFromAlarms([]health.SystemAlarm{
-		{ID: "b", Effect: "outage", Since: since(3), Message: "Slot display is down"},
+		{ID: "b", Effect: "outage", Since: since(3), Message: "A slot has fewer working members than it needs", Slots: []string{"display"}},
 		{ID: "a", Effect: "degraded", Since: since(1), Message: "Too warm"},
 	}, []health.Slot{{Name: "mic", Quorum: 1, Impact: "degraded"}}, nil)
-	if got != "alarm Slot display is down" {
-		t.Errorf("reason = %q, want the outage alarm holding the system", got)
+	if got != "alarm on slot display: A slot has fewer working members than it needs" {
+		t.Errorf("reason = %q, want the outage alarm holding the system, with its slot", got)
+	}
+	got = health.SystemReasonFromAlarms([]health.SystemAlarm{{ID: "a", Effect: "degraded", Since: since(1), Message: "Too warm"}}, nil, nil)
+	if got != "alarm: Too warm" {
+		t.Errorf("reason = %q, want the alarm holding the system", got)
 	}
 	got = health.SystemReasonFromAlarms(nil, []health.Slot{{Name: "mic", Quorum: 2, Impact: "degraded"}}, nil)
 	if !strings.HasPrefix(got, "slot mic is short 2") {

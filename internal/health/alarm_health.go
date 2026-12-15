@@ -111,7 +111,11 @@ func SystemCauseFromAlarms(alarms []SystemAlarm) Cause {
 // so the two cannot disagree. Pure.
 func SystemReasonFromAlarms(alarms []SystemAlarm, unconditional []Slot, choices []Choice) string {
 	if hold := holding(alarms); len(hold) > 0 {
-		return "alarm " + earliestOpened(hold).Message
+		a := earliestOpened(hold)
+		if len(a.Slots) > 0 {
+			return "alarm on slot " + strings.Join(a.Slots, ", ") + ": " + a.Message
+		}
+		return "alarm: " + a.Message
 	}
 	var parts []string
 	for _, r := range countingSlots(unconditional, choices) {

@@ -5,9 +5,9 @@
 -- on every system a slot can move: the switch row is written in mode
 -- 'slots', and each such system (one with a slot whose impact is not none)
 -- is marked due, durably. A server flips the row once those marks drain. An
--- install with no system yet starts switched (no row).
+-- install with no system yet starts switched.
 INSERT INTO public.system_health_switch (mode)
-SELECT 'slots' WHERE EXISTS (SELECT 1 FROM public.system)
+SELECT CASE WHEN EXISTS (SELECT 1 FROM public.system) THEN 'slots' ELSE 'alarms' END
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.system_event_rule_due (system_id)

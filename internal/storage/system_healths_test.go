@@ -96,6 +96,10 @@ func TestSystemHealthsAgreeWithTheReport(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	verdictFleet(t, gw, 7)
+	// The slot rules raise the systems' alarms on the tick (#3656).
+	if _, err := gw.CalcTick(ctx); err != nil {
+		t.Fatalf("tick: %v", err)
+	}
 	all := scope.Set{All: true}
 
 	bulk, err := gw.SystemHealths(ctx, all)

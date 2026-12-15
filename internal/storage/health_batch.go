@@ -171,7 +171,8 @@ func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string, fromA
 		select a.system_id::text, a.id::text, a.raised_at, l.health_effect, a.message,
 			coalesce(case when a.promoted_at is null then a.root_alarm_id::text end, ''), r.raised_at,
 			r.id is not null and not exists (select 1 from inside i where i.top = a.system_id
-				and (r.system_id = i.id or r.component_id in (select m.component_id from system_member m where m.system_id = i.id)))
+				and (r.system_id = i.id or r.component_id in (select m.component_id from system_member m where m.system_id = i.id))),
+			coalesce((select array_agg(distinct x.slot_name order by x.slot_name) from alarm_slot x where x.alarm_id = a.id), '{}')
 		from alarm a join severity_level l on l.name = a.severity
 		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null
 		where a.system_id = any($1::uuid[]) and a.cleared_at is null
@@ -185,7 +186,7 @@ func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string, fromA
 		var id string
 		var a health.SystemAlarm
 		var since *time.Time
-		if err := rows.Scan(&id, &a.ID, &a.Since, &a.Effect, &a.Message, &a.Root, &since, &a.RootOutside); err != nil {
+		if err := rows.Scan(&id, &a.ID, &a.Since, &a.Effect, &a.Message, &a.Root, &since, &a.RootOutside, &a.Slots); err != nil {
 			return nil, fmt.Errorf("storage: scan system alarms: %w", err)
 		}
 		if since != nil {
@@ -208,6 +209,10 @@ func (p *PG) systemHealthFromAlarms(ctx context.Context, q txQuerier) (bool, err
 	var mode string
 	if err := q.QueryRow(ctx, `select coalesce((select mode from system_health_switch), 'alarms')`).Scan(&mode); err != nil {
 		return false, fmt.Errorf("storage: read the health switch: %w", err)
+	}
+	if mode == "alarms" {
+		// The switch never goes back: later recomputes skip the read.
+		p.healthSwitched.Store(true)
 	}
 	return mode == "alarms", nil
 }

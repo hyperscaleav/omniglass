@@ -180,3 +180,7 @@ func (p *PG) ExportSetBindingWriteHook(h func(ruleID string) error) { p.bindingW
 // ExportSetWideBindingWrites makes a binding write on a rule bound at the
 // platform take the rule's evaluating lock exclusive, as before #3655.
 func (p *PG) ExportSetWideBindingWrites(wide bool) { p.wideBindingWrites = wide }
+
+// ExportForgetHealthSwitch has the gateway read the health switch again, for
+// a test that sets it back to slots.
+func (p *PG) ExportForgetHealthSwitch() { p.healthSwitched.Store(false) }
