@@ -53,8 +53,13 @@ func queueForecastRows(componentID string, in storage.QueueForecastInputs, now t
 	}
 	var rows []storage.PlatformMetric
 	for _, f := range capacity.ForecastQueues(hist, pollVolumes(in.Tasks), in.IngestSamplesPerSecond) {
-		rows = append(rows, storage.PlatformMetric{ComponentID: componentID, Key: writerclass.QueueForecastUtilization,
-			Instance: string(f.Queue), Value: f.Utilization, TS: now})
+		// The evaluation queue's forecast is hidden until it is proven
+		// (#3613), so the forecast alarm has nothing to fire on; its
+		// saturation days come from measured daily utilization and stay.
+		if !capacity.ForecastWithheld(f.Queue) {
+			rows = append(rows, storage.PlatformMetric{ComponentID: componentID, Key: writerclass.QueueForecastUtilization,
+				Instance: string(f.Queue), Value: f.Utilization, TS: now})
+		}
 		if f.Trend.Armed {
 			rows = append(rows, storage.PlatformMetric{ComponentID: componentID, Key: writerclass.QueueSaturationDays,
 				Instance: string(f.Queue), Value: capacity.SaturationDaysValue(f.Trend), TS: now})
@@ -70,11 +75,29 @@ type queueForecastReader interface {
 	QueueForecastInputs(ctx context.Context, now time.Time) (storage.QueueForecastInputs, error)
 }
 
+// forecastAlarmEnder closes the forecast alarms of queues whose forecast is no
+// longer written (#3613). Asked of the store, as the reader above is.
+type forecastAlarmEnder interface {
+	EndQueueForecastAlarms(ctx context.Context, rule string, ends func(instance string) bool, reason, message string) error
+}
+
+// queueForecastRule is the seeded rule that alarms on a queue's forecast.
+const queueForecastRule = "queue-forecast-high"
+
 // recordQueueForecast computes the forecast from the platform metric history
 // and writes it on the server's platform component.
 func (s *Server) recordQueueForecast(ctx context.Context, now time.Time) error {
 	if s.platformComponentID == "" {
 		return nil
+	}
+	// An evaluation forecast alarm opened before the forecast was hidden
+	// would never clear, since its figure is no longer written: close it,
+	// saying why. The alarm stays as history.
+	if e, ok := s.store.(forecastAlarmEnder); ok {
+		if err := e.EndQueueForecastAlarms(ctx, queueForecastRule, func(i string) bool { return capacity.ForecastWithheld(capacity.Queue(i)) },
+			capacity.ForecastNotProven, "the queue's forecast is hidden until it is proven"); err != nil {
+			return err
+		}
 	}
 	reader, ok := s.store.(queueForecastReader)
 	if !ok {

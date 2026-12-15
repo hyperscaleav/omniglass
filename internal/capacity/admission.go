@@ -74,10 +74,11 @@ type Admission struct {
 // (QueueResult.ScaleAt: its measured target, or the fallback's threshold) or more; a configured limit refuses when the write raises a queue past its
 // MaxUtilization, or the systems past MaxSystems. A write that does not
 // raise a queue is never held against it, however loaded it already is, and
-// an uncalibrated queue has no forecast to warn or refuse on.
+// an uncalibrated queue, or one whose forecast is hidden until proven
+// (the evaluation queue, see Proven), has no forecast to warn or refuse on.
 func Admit(volumes, delta Volume, costs SizingCosts, dep Deployment, calibration map[Queue]float64, limit PlanLimit) Admission {
-	before := Model(volumes, costs, dep, calibration)
-	after := WhatIf(volumes, delta, costs, dep, calibration)
+	before := Proven(Model(volumes, costs, dep, calibration))
+	after := Proven(WhatIf(volumes, delta, costs, dep, calibration))
 	a := Admission{LowerBound: delta.LowerBound}
 	prior := map[Queue]QueueResult{}
 	for _, r := range before.Queues {
@@ -85,7 +86,7 @@ func Admit(volumes, delta Volume, costs SizingCosts, dep Deployment, calibration
 	}
 	for _, r := range after.Queues {
 		b := prior[r.Queue]
-		if !r.Calibrated || !b.Calibrated || r.CountedIn != "" || r.Forecast <= b.Forecast {
+		if !r.Calibrated || !b.Calibrated || r.Withheld != "" || r.CountedIn != "" || r.Forecast <= b.Forecast {
 			continue
 		}
 		imp := QueueImpact{Queue: r.Queue, Before: b.Forecast, After: r.Forecast}

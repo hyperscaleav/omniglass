@@ -73,6 +73,10 @@ type QueueResult struct {
 	Action     ScaleAction
 	// Calibrated is false when the forecast leans on a Missing unit cost.
 	Calibrated bool
+	// Withheld is the reason this queue's forecast is left out of what a
+	// reader sees, empty when it is shown (see Proven). The figures that come
+	// from the forecast are zero then.
+	Withheld string
 }
 
 // FigureState says whether a sizing figure can be read as a measurement.
@@ -84,6 +88,9 @@ const (
 	// FigureNotYetCalibrated: a cost it leans on has no measurement, so the
 	// number beside it is not a size.
 	FigureNotYetCalibrated FigureState = "not_yet_calibrated"
+	// FigureNotProven: the figure leans on a forecast that has not passed its
+	// accuracy check, so it is left out (see Proven).
+	FigureNotProven FigureState = "not_proven"
 	// FigureNotUsed: the role never needs this figure (its base is zero and
 	// nothing the model counts lands on it).
 	FigureNotUsed FigureState = "not_used"
@@ -97,8 +104,11 @@ type RoleSize struct {
 	RAMBytes   int64
 	DiskBytes  int64
 	CoresState FigureState
-	RAMState   FigureState
-	DiskState  FigureState
+	// CoresReason says why the cores are left out, when CoresState is
+	// FigureNotProven.
+	CoresReason string
+	RAMState    FigureState
+	DiskState   FigureState
 	// DiskLanes is the database's disk lane by lane: the days each keeps
 	// and the bytes it holds once full. Empty for a role with no lanes.
 	DiskLanes []LaneDisk

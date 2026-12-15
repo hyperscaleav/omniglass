@@ -1411,6 +1411,11 @@ func (p *PG) streakStillHolds(ctx context.Context, tx pgx.Tx, r EventRule, d due
 // narrowed lets go of what it no longer watches, and a component that left
 // a rule's selection lets go of what the rule held on it.
 func (p *PG) clearRuleAlarms(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, on string, keep func(*ruleOwner, string) (bool, error)) error {
+	return p.clearRuleAlarmsWith(ctx, tx, actorID, r, on, keep, clearCause{})
+}
+
+// clearRuleAlarmsWith is clearRuleAlarms with the cause each clear carries.
+func (p *PG) clearRuleAlarmsWith(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, on string, keep func(*ruleOwner, string) (bool, error), cause clearCause) error {
 	rows, err := tx.Query(ctx, `select component_id::text, dedup_key from alarm where raised_by_rule_id = $1 and cleared_at is null
 		and ($2::uuid is null or component_id = $2::uuid)`, r.ID, nullIfEmpty(on))
 	if err != nil {
@@ -1446,7 +1451,7 @@ func (p *PG) clearRuleAlarms(ctx context.Context, tx pgx.Tx, actorID string, r E
 				continue
 			}
 		}
-		if _, err := p.clearAlarmByDedupTx(ctx, tx, actorID, &o.comp, a.dedup, &id, clearCause{}); err != nil {
+		if _, err := p.clearAlarmByDedupTx(ctx, tx, actorID, &o.comp, a.dedup, &id, cause); err != nil {
 			return err
 		}
 	}
@@ -1466,6 +1471,12 @@ func (p *PG) endRuleFirings(ctx context.Context, tx pgx.Tx, actorID string, r Ev
 // endFiringsOn is endRuleFirings on one component when on is set ("" for
 // every component).
 func (p *PG) endFiringsOn(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, on string, keep func(*ruleOwner, string) (bool, error)) error {
+	return p.endFiringsWith(ctx, tx, actorID, r, on, keep, clearCause{})
+}
+
+// endFiringsWith is endFiringsOn with the cause each end carries: its reason
+// is kept on the cleared alarm and its sentence on the clear event.
+func (p *PG) endFiringsWith(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, on string, keep func(*ruleOwner, string) (bool, error), cause clearCause) error {
 	conds, err := ruleFirings(ctx, tx, r, on)
 	if err != nil {
 		return err
@@ -1488,11 +1499,11 @@ func (p *PG) endFiringsOn(ctx context.Context, tx pgx.Tx, actorID string, r Even
 		if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, c.component, c.instance)); err != nil {
 			return err
 		}
-		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, c.instance, transitionSample{}, clearCause{}); err != nil {
+		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, c.instance, transitionSample{}, cause); err != nil {
 			return err
 		}
 	}
-	return p.clearRuleAlarms(ctx, tx, actorID, r, on, keep)
+	return p.clearRuleAlarmsWith(ctx, tx, actorID, r, on, keep, cause)
 }
 
 // ruleFiring is one firing a rule holds.

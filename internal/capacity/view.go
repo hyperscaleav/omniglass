@@ -49,6 +49,9 @@ type ViewQueue struct {
 	// BacklogPerSecond is how fast it grew.
 	BacklogGrowing   bool
 	BacklogPerSecond float64
+	// Withheld is why the queue's forecast and the figures that come from it
+	// are left out (see QueueResult.Withheld); empty when they are shown.
+	Withheld string
 }
 
 // View is what GET /platform/capacity serves.
@@ -232,7 +235,7 @@ func BuildViewWith(live []QueueReading, volumes Volume, costs SizingCosts, dep D
 	}
 
 	factors := calibrationsOf(byQueue, costs)
-	f := Model(volumes, costs, dep, factors)
+	f := Proven(Model(volumes, costs, dep, factors))
 
 	v := View{
 		NotMeasured:             NotMeasured(),
@@ -252,7 +255,7 @@ func BuildViewWith(live []QueueReading, volumes Volume, costs SizingCosts, dep D
 		vq := ViewQueue{Queue: mq.Queue, Forecast: mq.Forecast, Headroom: mq.Headroom,
 			Bottleneck: mq.Bottleneck, Action: mq.Action, Calibrated: mq.Calibrated,
 			Basis: mq.Basis, MaxPerSecond: mq.MaxPerSecond, MaxMeasured: mq.MaxMeasured, Target: mq.Target, TargetMeasured: mq.TargetMeasured,
-			ScaleAt: mq.ScaleAt, FullAtSystems: mq.FullAtSystems, LateAtSystems: mq.LateAtSystems, FullAtLeast: mq.FullAtLeast, LateAtLeast: mq.LateAtLeast, LateCause: mq.LateCause, CountedIn: mq.CountedIn}
+			ScaleAt: mq.ScaleAt, FullAtSystems: mq.FullAtSystems, LateAtSystems: mq.LateAtSystems, FullAtLeast: mq.FullAtLeast, LateAtLeast: mq.LateAtLeast, LateCause: mq.LateCause, CountedIn: mq.CountedIn, Withheld: mq.Withheld}
 		if r, ok := byQueue[mq.Queue]; ok {
 			vq.Actual, vq.HasActual = finite(r.Utilization()), true
 		}
