@@ -656,6 +656,9 @@ type Gateway interface {
 	EventRuleState(ctx context.Context, name string, visible scope.Set) (*EventRuleLive, error)
 	// UpsertEventRule installs an official rule from the boot seed.
 	UpsertEventRule(ctx context.Context, spec EventRuleSpec) error
+	// UpsertOfficialSystemEventRules installs the official system event
+	// rules from the boot seed and binds each at the platform (#3656).
+	UpsertOfficialSystemEventRules(ctx context.Context, specs []SystemEventRuleSpec) error
 	// SweepEventRules acts on every rule streak held for its sustain at now.
 	SweepEventRules(ctx context.Context, now time.Time) error
 	// ReconcileEventRules re-judges the newest sample of every series that

@@ -1377,6 +1377,9 @@ func (UnimplementedGateway) ComponentInstances(context.Context, string, string, 
 	return nil, nil
 }
 func (UnimplementedGateway) UpsertEventRule(context.Context, EventRuleSpec) error { return nil }
+func (UnimplementedGateway) UpsertOfficialSystemEventRules(context.Context, []SystemEventRuleSpec) error {
+	return nil
+}
 func (UnimplementedGateway) ResolveSampleKey(context.Context, string) (SampleKeyRef, error) {
 	return SampleKeyRef{}, ErrSampleKeyNotFound
 }

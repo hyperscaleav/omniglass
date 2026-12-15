@@ -1,0 +1,31 @@
+# The official system event rules (#3656, ADR-3331). Authoritative: the boot
+# seed upserts these on every start, read-only to operators, and binds each at
+# the platform, so it applies to every system. A standard or a system turns
+# one off or changes it through a binding override, as with any shipped rule.
+# A rule is spelled as POST /system-event-rules takes it: fire_criteria and
+# clear_criteria are {expr} objects (no clear criteria clears on the negation
+# of fire), and per_slot runs it once for each slot, read as each.
+rules:
+  # A slot whose impact is outage and that has fewer working members than
+  # its quorum, with at least one member put in that is not working (an open
+  # outage-level alarm), opens one alarm on the system. A slot short only of
+  # parts never put in opens none: that reads incomplete instead.
+  - name: slot-outage
+    label: Slot down
+    description: A slot that takes its system down has fewer working members than it needs, and one put in is failing.
+    per_slot: true
+    fire_criteria: { expr: 'each.impact == "outage" && each.satisfying < each.quorum && len(each.assigned_to) > each.satisfying' }
+    severity: high
+    message: A slot has fewer working members than it needs
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+  # The same, for a slot whose impact is degraded.
+  - name: slot-degraded
+    label: Slot degraded
+    description: A slot that degrades its system has fewer working members than it needs, and one put in is failing.
+    per_slot: true
+    fire_criteria: { expr: 'each.impact == "degraded" && each.satisfying < each.quorum && len(each.assigned_to) > each.satisfying' }
+    severity: warning
+    message: A slot has fewer working members than it needs
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
