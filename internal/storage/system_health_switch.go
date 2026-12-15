@@ -143,6 +143,9 @@ func (p *PG) SwitchHealthWhenDrained(ctx context.Context) error {
 	if err := p.recomputeChain(ctx, tx, nil, systems, nil); err != nil {
 		return err
 	}
+	if p.switchFailAfterRecompute != nil {
+		return p.switchFailAfterRecompute
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit the health switch: %w", err)
 	}

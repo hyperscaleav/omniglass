@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -122,5 +123,31 @@ func TestTheSwitchWaitsForTheSlotRulesToBeBound(t *testing.T) {
 	}
 	if got := f.switchMode(t); got != "slots" {
 		t.Fatalf("switch before the rules were bound = %q, want slots", got)
+	}
+}
+
+// A flip that fails after its recompute leaves the gateway counting slots,
+// as the database still says, and the next tick flips (#3656).
+func TestAFailedFlipDoesNotLatchTheSwitch(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.sweep(t)
+	f.slotsMode(t, `clock_timestamp()`)
+	f.gw.ExportFailTheSwitchAfterItsRecompute(errors.New("the commit failed"))
+	if err := f.gw.SwitchHealthWhenDrained(f.ctx); err == nil {
+		t.Fatal("a flip made to fail = nil, want its error")
+	}
+	if got := f.switchMode(t); got != "slots" {
+		t.Fatalf("switch after a failed flip = %q, want slots", got)
+	}
+	if f.gw.ExportHealthSwitched() {
+		t.Fatal("the gateway holds health from alarms after a flip that did not commit")
+	}
+	f.gw.ExportFailTheSwitchAfterItsRecompute(nil)
+	if err := f.gw.SwitchHealthWhenDrained(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.switchMode(t); got != "alarms" || !f.gw.ExportHealthSwitched() {
+		t.Fatalf("switch on the next tick = %q (held %v), want alarms", got, f.gw.ExportHealthSwitched())
 	}
 }

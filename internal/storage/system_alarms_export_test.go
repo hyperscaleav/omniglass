@@ -184,3 +184,11 @@ func (p *PG) ExportSetWideBindingWrites(wide bool) { p.wideBindingWrites = wide 
 // ExportForgetHealthSwitch has the gateway read the health switch again, for
 // a test that sets it back to slots.
 func (p *PG) ExportForgetHealthSwitch() { p.healthSwitched.Store(false) }
+
+// ExportHealthSwitched reports whether the gateway holds health as coming
+// from alarms alone, without reading the switch.
+func (p *PG) ExportHealthSwitched() bool { return p.healthSwitched.Load() }
+
+// ExportFailTheSwitchAfterItsRecompute makes the next flips fail after their
+// recompute, before their commit, until called again with nil.
+func (p *PG) ExportFailTheSwitchAfterItsRecompute(err error) { p.switchFailAfterRecompute = err }

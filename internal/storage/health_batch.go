@@ -210,11 +210,20 @@ func (p *PG) systemHealthFromAlarms(ctx context.Context, q txQuerier) (bool, err
 	if err := q.QueryRow(ctx, `select coalesce((select mode from system_health_switch), 'alarms')`).Scan(&mode); err != nil {
 		return false, fmt.Errorf("storage: read the health switch: %w", err)
 	}
-	if mode == "alarms" {
-		// The switch never goes back: later recomputes skip the read.
+	// Never cached here: inside the flip's own transaction this read sees
+	// its uncommitted alarms, so only a committed answer is held (NewPG,
+	// SwitchHealthWhenDrained).
+	return mode == "alarms", nil
+}
+
+// learnHealthSwitch holds health as coming from alarms when the committed
+// switch says so, so a fresh or switched install skips the read from its
+// first recompute. A database not migrated yet holds nothing.
+func (p *PG) learnHealthSwitch(ctx context.Context) {
+	var mode string
+	if err := p.pool.QueryRow(ctx, `select coalesce((select mode from system_health_switch), 'alarms')`).Scan(&mode); err == nil && mode == "alarms" {
 		p.healthSwitched.Store(true)
 	}
-	return mode == "alarms", nil
 }
 
 // systemsStaffedByMany is systemsStaffedBy for many components: the systems

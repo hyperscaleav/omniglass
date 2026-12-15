@@ -1604,6 +1604,9 @@ type PG struct {
 	// from alarms alone (SwitchHealthWhenDrained, #3656); the switch never
 	// goes back.
 	healthSwitched atomic.Bool
+	// switchFailAfterRecompute, set only by a test, fails the flip after
+	// its recompute and before its commit.
+	switchFailAfterRecompute error
 
 	// placementHook, when set, is called by a placement write's secret guard
 	// after its snapshots are read and before it commits. Only tests set it.
@@ -1839,6 +1842,7 @@ func NewPG(ctx context.Context, dsn string, opts ...Option) (*PG, error) {
 	p.settings = settings.NewService(p.settingsFile, p.settingsEnv, func(ctx context.Context, scope string) (settings.Doc, map[string][]string, error) {
 		return p.settingLevel(ctx, p.pool, scope)
 	})
+	p.learnHealthSwitch(ctx)
 	return p, nil
 }
 
