@@ -1,0 +1,20 @@
+title: What if calls another fleet's evaluation rate projected
+description: The Capacity page says its evaluation rate was measured here, and What if says a rate for a different fleet size is projected from it.
+setup:
+  - until: { get: /platform/capacity, contains: measured on this install, timeout: 240000 }
+steps:
+  - goto: /platform/capacity
+    caption: Open Capacity.
+  - wait: { text: measured on this install, timeout: 30000 }
+    caption: The evaluation rate was measured on this install.
+  - click: { role: button, name: What if }
+    caption: Ask a what if.
+  - select: { target: 'select[aria-label="System type"]', value: meeting }
+    caption: Pick a system type.
+  - type: { target: 'input[aria-label="Count"]', text: '500' }
+    caption: Size 500 of them.
+  - click: { role: button, name: Size it }
+    caption: Size it.
+  - wait: { text: projected from this install's rate per system, timeout: 30000 }
+    caption: For a different size, the rate is projected, not measured.
+    poster: true
