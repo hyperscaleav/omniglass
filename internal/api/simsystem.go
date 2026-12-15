@@ -256,14 +256,7 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 		}
 		drivers := simDrivers(products)
 		attachable := simAttachable(ctx, a, gw)
-		// Each staffed component is attached to its product's driver, so the
-		// system is admitted with those attaches, as POST /endpoints admits one.
-		warnings, err := adm.checkSimSystem(ctx, in.Body.SystemType, plan, drivers, attachable)
-		if err != nil {
-			return nil, err
-		}
 		out := &addSimSystemOutput{}
-		out.Body.CapacityWarnings = warnings
 		out.Body.Outpost = in.Outpost
 		out.Body.Unstaffed = []simSlotFillBody{}
 		for _, f := range plan.Slots {
@@ -313,16 +306,29 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 				spec.Components = append(spec.Components, storage.SimSystemComponent{Slot: s.slot, Product: s.product, Endpoints: simEndpointSpecs(addrs[i].Endpoints)})
 			}
 			use := a.secretBind(ctx)
-			made, err := gw.CreateSimSystem(ctx, actorID(ctx), spec, storage.SimSystemScopes{
-				SystemCreate: a.scopeFor(ctx, "system", "create"), LocationRead: a.scopeFor(ctx, "location", "read"),
-				ComponentCreate: a.scopeFor(ctx, "component", "create"), SystemRead: a.scopeFor(ctx, "system", "read"),
-				SystemUpdate: a.scopeFor(ctx, "system", "update"), EndpointCreate: a.scopeFor(ctx, "endpoint", "create"),
-				SecretRead: use.Read, SecretBind: use.Bind, CanAdmin: use.CanAdmin,
-				ComponentRead: a.scopeFor(ctx, "component", "read"), ComponentUpdate: a.scopeFor(ctx, "component", "update"),
+			// Each staffed component is attached to its product's driver, so the
+			// system is admitted with those attaches, as POST /endpoints admits
+			// one, after a dry run of the create so its scope answers first
+			// (#3433).
+			made, warnings, err := admitted(ctx, adm, func(ctx context.Context) (*storage.SimSystem, error) {
+				made, err := gw.CreateSimSystem(ctx, actorID(ctx), spec, storage.SimSystemScopes{
+					SystemCreate: a.scopeFor(ctx, "system", "create"), LocationRead: a.scopeFor(ctx, "location", "read"),
+					ComponentCreate: a.scopeFor(ctx, "component", "create"), SystemRead: a.scopeFor(ctx, "system", "read"),
+					SystemUpdate: a.scopeFor(ctx, "system", "update"), EndpointCreate: a.scopeFor(ctx, "endpoint", "create"),
+					SecretRead: use.Read, SecretBind: use.Bind, CanAdmin: use.CanAdmin,
+					ComponentRead: a.scopeFor(ctx, "component", "read"), ComponentUpdate: a.scopeFor(ctx, "component", "update"),
+				})
+				if err != nil {
+					return nil, mapSimSystemErr(err)
+				}
+				return made, nil
+			}, func(ctx context.Context) ([]capacityWarningBody, error) {
+				return adm.checkSimSystem(ctx, in.Body.SystemType, plan, drivers, attachable)
 			})
 			if err != nil {
-				return mapSimSystemErr(err)
+				return err
 			}
+			out.Body.CapacityWarnings = warnings
 			out.Body.System, out.Body.SystemID = made.System.Name, made.System.ID
 			for i, c := range made.Components {
 				out.Body.Components = append(out.Body.Components, addSimSystemComponentBody{Component: c.Name,

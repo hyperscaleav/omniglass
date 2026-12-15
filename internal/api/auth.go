@@ -608,6 +608,15 @@ func (a *authenticator) canPlatform(ctx context.Context, action string) bool {
 	return a.allows(ctx, "platform", action)
 }
 
+// readsPlatformFleetWide reports whether the caller holds platform:read across
+// the whole install, the gate of the deployment-wide reads (GET
+// /platform/capacity, the Platform health page). A location-scoped
+// platform:read, which every viewer grant at a location carries, is not enough:
+// what these reads show is about every location at once.
+func (a *authenticator) readsPlatformFleetWide(ctx context.Context) bool {
+	return a.scopeFor(ctx, "platform", "read").All
+}
+
 // requirePlatform is the tier gate for a handler whose request already says the
 // write lands at the platform tier: nil when the caller holds platform:<action>,
 // a 403 otherwise.

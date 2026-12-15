@@ -222,14 +222,19 @@ and `POST /outposts/{outpost}/simulation/systems` (each system added, with the d
 components is attached to), `PATCH /systems/{name}` when it
 binds a standard whose calc rules the system does not already run, `POST /endpoints` when it attaches a
 driver, and `PATCH /products/{namespace}/{id}` when it sets a driver (every component of the product
-gains the polls). The check is a read after the route's permission gate and before the write, never a
+gains the polls). The check is a read after the route's permission gate and after a dry run of the write
+(`storage.WithDryRun`: the write's own steps, its scope checks included, then rolled back), so a write the
+caller may not make is refused for that before any capacity figure is read (#3433). It is never a
 reason for the write to fail on its own: if a queue the write loads reaches its scale threshold (the queue's
 `scale_at`: its measured target, or with none 80 percent of its forecast utilization, 60 for the rule
 evaluation pipeline), the write lands and its response carries `capacity_warnings`, each entry a `queue` with its
 `utilization_before` and `utilization_after`, with `lower_bound` when a table poll's rows are not yet known. Only the instance setting `capacity.plan_limit` refuses, with
 a `409` problem of type `.../problems/plan-limit-exceeded` whose body adds `limit` (`max_utilization` or
 `max_systems`), the `queue`, the `ceiling` and what the write would have brought it to (`projected`); the
-setting is empty by default, so a stock install never refuses. A queue the unit-cost table does not price
+setting is empty by default, so a stock install never refuses. The figures (`utilization_before`,
+`utilization_after`, `lower_bound`, `ceiling`, `projected`) are about the whole install, so they are given
+only to a caller with a fleet-wide `platform:read`, the gate of `GET /platform/capacity`; anyone else gets
+each queue named alone and a refusal whose detail says the deployment is at its plan limit. A queue the unit-cost table does not price
 yet neither warns nor counts against a limit. See
 [the plan limit](/admin-guide/values/settings/#the-plan-limit).
 

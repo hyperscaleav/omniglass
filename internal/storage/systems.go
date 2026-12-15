@@ -668,7 +668,7 @@ func (p *PG) CreateSystem(ctx context.Context, actorID string, spec SystemSpec, 
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := commitWrite(ctx, tx); err != nil {
 		return nil, fmt.Errorf("storage: commit create system: %w", err)
 	}
 	return s, nil
@@ -1114,7 +1114,7 @@ func (p *PG) UpdateSystem(ctx context.Context, actorID, name string, patch Syste
 			return nil, err
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := commitWrite(ctx, tx); err != nil {
 		return nil, fmt.Errorf("storage: commit update system: %w", err)
 	}
 	return after, nil

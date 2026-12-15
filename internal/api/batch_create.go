@@ -186,24 +186,30 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		if err != nil {
 			return nil, err
 		}
-		warnings, err := adm.checkSystemCreates(ctx, in.Body.Requests...)
-		if err != nil {
-			return nil, err
+		if in.Body.ValidateOnly {
+			// A dry run is admitted after it runs, as a write is after its
+			// own dry run (#3433).
+			ctx = storage.WithDryRun(ctx)
+		}
+		check := func(ctx context.Context) ([]capacityWarningBody, error) {
+			return adm.checkSystemCreates(ctx, in.Body.Requests...)
 		}
 		if needs := slotsNeeds(in.Body.Requests...); len(needs) > 0 {
-			out, err := batchCreateSystemsWithSlots(ctx, a, gw, in.Body.Requests, in.Body.ValidateOnly, id, status, needs)
-			if out != nil {
-				out.Body.CapacityWarnings = warnings
-			}
-			return out, err
+			return batchCreateSystemsWithSlots(ctx, a, gw, adm, check, in.Body.Requests, in.Body.ValidateOnly, id, status, needs)
 		}
 		specs := make([]storage.SystemSpec, len(in.Body.Requests))
 		for i, r := range in.Body.Requests {
 			specs[i] = systemSpecOf(r)
 		}
-		made, err := gw.BatchCreateSystems(ctx, actorID(ctx), specs, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"), in.Body.ValidateOnly)
+		made, warnings, err := admitted(ctx, adm, func(ctx context.Context) ([]*storage.System, error) {
+			made, err := gw.BatchCreateSystems(ctx, actorID(ctx), specs, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"), in.Body.ValidateOnly)
+			if err != nil {
+				return nil, batchErr(err, mapSystemErr)
+			}
+			return made, nil
+		}, check)
 		if err != nil {
-			return nil, batchErr(err, mapSystemErr)
+			return nil, err
 		}
 		out := &batchCreateSystemsOutput{Status: status}
 		out.Body.BatchID, out.Body.ValidateOnly = id, in.Body.ValidateOnly

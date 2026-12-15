@@ -510,7 +510,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 	costs, costErr := adm.costs, adm.costErr
 	hosts := capacity.CostHosts(costs, thisHost())
 	fleetWide := func(ctx context.Context) error {
-		if !a.scopeFor(ctx, "platform", "read").All {
+		if !a.readsPlatformFleetWide(ctx) {
 			return huma.Error403Forbidden("forbidden")
 		}
 		return nil
