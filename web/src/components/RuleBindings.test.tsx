@@ -2,6 +2,9 @@ import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import RuleBindings from "./RuleBindings";
+import { useRead } from "../lib/read";
+import { systemHealthQuery } from "../lib/health";
+import { fleetAlarmsQuery } from "../lib/alarms";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
@@ -154,6 +157,26 @@ describe("a rule's bindings (#3257)", () => {
     fireEvent.click(within(screen.getByTestId("bind-form")).getByRole("button", { name: "Bind" }));
     await waitFor(() => expect(server.callsTo("POST", "/event-rules/local/too-hot/bindings")).toHaveLength(1));
     expect(server.callsTo("POST", "/event-rules/local/too-hot/bindings")[0]).toMatchObject({ body: { transport: "icmp" } });
+  });
+
+  // A binding opens and clears alarms, and they move health: both are read
+  // again, so a page behind the blade never shows what the binding ended.
+  it("reads system health and the fleet's alarms again after a write", async () => {
+    answerConfirms(true);
+    const server = await mount();
+    server.set("/systems/{name}/health", { owner: "boardroom", health: "healthy", members: [], slots: [], systems: [], transitions: [] });
+    server.set("/alarms", { alarms: [] });
+    render(() => {
+      const h = useRead(systemHealthQuery, () => ["boardroom"] as const);
+      const a = useRead(fleetAlarmsQuery, () => [{}] as const);
+      return <span data-testid="reads">{h.data ? "health" : ""}{a.data ? "alarms" : ""}</span>;
+    });
+    await server.settle();
+    expect(screen.getByTestId("reads").textContent).toBe("healthalarms");
+    const reads = () => [server.callsTo("GET", "/systems/boardroom/health").length, server.callsTo("GET", "/alarms").length];
+    const before = reads();
+    fireEvent.click(screen.getByRole("button", { name: "Unbind from product kestrel" }));
+    await waitFor(() => expect(reads()).toEqual(before.map((n) => n + 1)));
   });
 
   it("unbinds once confirmed", async () => {

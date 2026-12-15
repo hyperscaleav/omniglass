@@ -10,7 +10,9 @@ import Picker, { type PickerOption } from "./ui/Picker";
 import SegmentedControl from "./ui/SegmentedControl";
 import { Plus, RefreshCw, Trash, X } from "./icons";
 import Tooltip from "./ui/Tooltip";
+import { FLEET_ALARMS_PREFIX } from "../lib/alarms";
 import { describeError } from "../lib/format";
+import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
 import { entityLabel } from "../lib/entities";
 import { confirmAction } from "../lib/confirm";
 import { catalogAddress, type CatalogNameRef } from "../lib/catalog_key";
@@ -125,9 +127,10 @@ export function PointRef(p: { point: PointKind; id?: string; name: string }): JS
 }
 
 // The caches a binding write moves: every bindings list and effective read,
-// the standards' rules panel, and the rule lists' live counts.
+// the standards' rules panel, and the rule lists' live counts. A binding opens
+// and clears alarms, and those move health, so both are read again too.
 export function invalidateRuleReads() {
-  return revalidate([BINDINGS_PREFIX, EFFECTIVE_PREFIX, "event_rules", "calc_rules"]);
+  return revalidate([BINDINGS_PREFIX, EFFECTIVE_PREFIX, "event_rules", "calc_rules", SYSTEM_HEALTH_PREFIX, FLEET_ALARMS_PREFIX]);
 }
 
 export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; label?: string }): JSX.Element {

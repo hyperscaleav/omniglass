@@ -32,8 +32,6 @@ import { fromSystemEventPreview } from "../lib/rule_preview";
 import { confirmDelete } from "../lib/confirm";
 import { entityNameError } from "../lib/names";
 import { changedFields } from "../lib/standard_rules";
-import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
-import { FLEET_ALARMS_PREFIX } from "../lib/alarms";
 import { alarmsForRuleHref } from "../lib/alarmqueue";
 import { eventTypesQuery } from "../lib/event_types";
 import { hiddenWords } from "../lib/calc_rules";
@@ -117,7 +115,7 @@ export const systemEventRuleBlade: BladeDef = {
 // read them, so both refresh with the lists.
 function useRefresh() {
   return () => Promise.all([
-    revalidated([SYSTEM_EVENT_RULES_KEY, SYSTEM_HEALTH_PREFIX, FLEET_ALARMS_PREFIX]),
+    revalidated([SYSTEM_EVENT_RULES_KEY]),
     invalidateRuleReads(),
   ]);
 }
