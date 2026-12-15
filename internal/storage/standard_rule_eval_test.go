@@ -42,7 +42,7 @@ func (f *sysAlarmFixture) open(t *testing.T) []storage.Alarm {
 
 func (f *sysAlarmFixture) rule(t *testing.T, name, fire, clear string) {
 	t.Helper()
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, Label: sp(name),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: name, Label: sp(name),
 		FireCriteria: sp(fire), ClearCriteria: sp(clear), Severity: sp("high")}); err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +408,7 @@ func TestARoutingAlarmExplainsTheNoPictureAlarm(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
 		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -446,7 +446,7 @@ func TestDeletingARootsRulePromotesItsConsequence(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
 		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -483,7 +483,7 @@ func TestAChainOfExplainedRulesRootsUnderTheUltimateRoot(t *testing.T) {
 			present := `slot.projection["signal-state"] == "present"`
 			// The leaf first, so each rule's explains names a rule that exists.
 			for i := 2; i >= 0; i-- {
-				spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: names[i], FireCriteria: sp(absent), ClearCriteria: sp(present), Severity: sp("high")}
+				spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: names[i], FireCriteria: sp(absent), ClearCriteria: sp(present), Severity: sp("high")}
 				if i < 2 {
 					spec.Explains = []string{names[i+1]}
 				}
@@ -523,7 +523,7 @@ func TestALeafStaysUnderAnOpenRootWhenTheChainsRootClears(t *testing.T) {
 	f := newRuleFixture(t)
 	mk := func(name, fire, clear string, explains ...string) {
 		t.Helper()
-		if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: name,
+		if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: name,
 			FireCriteria: sp(fire), ClearCriteria: sp(clear), Severity: sp("high"), Explains: explains}); err != nil {
 			t.Fatal(err)
 		}

@@ -129,7 +129,8 @@ type SystemEventRuleSpec struct {
 	ComponentRead scope.Set
 	// SystemRead and SystemUpdate are the caller's system read and update
 	// scopes, the point scopes the create's bind is held to, as a bind on
-	// its own is.
+	// its own is. Criteria also read the child systems filling slots (#3657),
+	// so writing them takes an all-scope system read too.
 	SystemRead, SystemUpdate scope.Set
 }
 
@@ -534,7 +535,7 @@ func (p *PG) createSystemEventRuleTx(ctx context.Context, tx pgx.Tx, actorID str
 	if spec.FireCriteria == nil || strings.TrimSpace(*spec.FireCriteria) == "" {
 		return nil, invalidSystemRule("fire_criteria is required")
 	}
-	if err := holdRuleToMemberRead(spec.ComponentRead, ErrSystemEventRuleCriteriaForbidden); err != nil {
+	if err := holdRuleToMemberRead(memberRead{spec.ComponentRead, spec.SystemRead}, ErrSystemEventRuleCriteriaForbidden); err != nil {
 		return nil, err
 	}
 	// The names its criteria read, locked before any row (rule_variables.go).
@@ -663,7 +664,7 @@ func (p *PG) updateSystemEventRule(ctx context.Context, actorID, ref string, spe
 	// can still be relabeled or disabled.
 	compile := r.FireCriteria != before.FireCriteria || r.ClearCriteria != before.ClearCriteria || r.PerSlot != before.PerSlot
 	if compile {
-		if err := holdRuleToMemberRead(spec.ComponentRead, ErrSystemEventRuleCriteriaForbidden); err != nil {
+		if err := holdRuleToMemberRead(memberRead{spec.ComponentRead, spec.SystemRead}, ErrSystemEventRuleCriteriaForbidden); err != nil {
 			return nil, err
 		}
 	}

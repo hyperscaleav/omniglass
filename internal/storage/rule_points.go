@@ -284,36 +284,52 @@ func lockSystemPoint(ctx context.Context, tx pgx.Tx, standard, system string, re
 }
 
 // holdRuleToMemberRead holds a system rule's own criteria (an event rule's) or
-// reduce (a calc rule's) to the caller's component read exactly as an
-// override on a standard binding is held (holdOverrideToMemberRead): a
-// catalog rule evaluates over the members of every system it is bound to, now
-// and later, so writing it takes an all-scope component read. The one guard
-// a rule and a binding hold what they evaluate to (#3329).
-func holdRuleToMemberRead(compRead scope.Set, forbidden error) error {
-	return holdOverrideToMemberRead(context.Background(), nil, true, "", nil, compRead, forbidden)
+// reduce (a calc rule's) to what the caller may read, exactly as an override
+// on a standard binding is held (holdOverrideToMemberRead): a catalog rule
+// evaluates over the members of every system it is bound to, now and later,
+// so writing it takes an all-scope read. The one guard a rule and a binding
+// hold what they evaluate to (#3329).
+func holdRuleToMemberRead(read memberRead, forbidden error) error {
+	return holdOverrideToMemberRead(context.Background(), nil, true, "", nil, read, forbidden)
+}
+
+// memberRead is what a caller may read of a system's members: its components
+// by component read, and the child systems filling its slots by system read
+// (#3657).
+type memberRead struct {
+	components, systems scope.Set
+}
+
+// componentsOnly is the memberRead of a rule that never reads a child system:
+// a calc rule's members are components, so no system read is asked for.
+func componentsOnly(compRead scope.Set) memberRead {
+	return memberRead{components: compRead, systems: scope.Set{All: true}}
 }
 
 // holdOverrideToMemberRead holds a binding's override that evaluates over a
 // system's members' keys (a system event rule's criteria, a system calc
-// rule's reduce) to the caller's component read: writing one is reading
-// them. On a standard binding it reaches every member of every system built
-// to the standard, now and later, so it takes an all-scope component read; on
-// a system binding, a read over the members filling the slots it reads
-// (every slot when slots is nil). A refusal is forbidden, naming nothing
-// outside the scope. The one guard both rule kinds hold their overrides to.
-func holdOverrideToMemberRead(ctx context.Context, q querier, standard bool, systemID string, slots []string, compRead scope.Set, forbidden error) error {
-	if compRead.All {
+// rule's reduce) to what the caller may read: writing one is reading them.
+// On a standard binding it reaches every member of every system built to the
+// standard, now and later, so it takes an all-scope read; on a system
+// binding, a read over the members filling the slots it reads (every slot
+// when slots is nil). A refusal is forbidden, naming nothing outside the
+// scope. The one guard both rule kinds hold their overrides to.
+func holdOverrideToMemberRead(ctx context.Context, q querier, standard bool, systemID string, slots []string, read memberRead, forbidden error) error {
+	if read.components.All && read.systems.All {
 		return nil
 	}
 	if standard {
 		return forbidden
 	}
-	cf := newReadFilter(componentTable, compRead, 3)
+	cf := newNamedReadFilter(componentTable, read.components, 3, "vis_comp")
+	sf := newNamedReadFilter(systemTable, read.systems, 3+len(cf.Args), "vis_sys")
 	var outside bool
-	if err := q.QueryRow(ctx, cf.With+`select exists (select 1 from system_slot_assignment a
+	if err := q.QueryRow(ctx, joinReadFilters(cf, sf)+` select exists (select 1 from system_slot_assignment a
 		join system_slot sl on sl.id = a.slot_id
-		where a.system_id = $1::uuid and ($2::text[] is null or sl.name = any($2::text[])) and not `+cf.Pred("a.component_id")+`)`,
-		append([]any{systemID, slots}, cf.Args...)...).Scan(&outside); err != nil {
+		where a.system_id = $1::uuid and ($2::text[] is null or sl.name = any($2::text[]))
+		  and ((a.component_id is not null and not `+cf.Pred("a.component_id")+`)
+		    or (a.child_system_id is not null and not `+sf.Pred("a.child_system_id")+`)))`,
+		append(append([]any{systemID, slots}, cf.Args...), sf.Args...)...).Scan(&outside); err != nil {
 		return fmt.Errorf("storage: members an override reads: %w", err)
 	}
 	if outside {

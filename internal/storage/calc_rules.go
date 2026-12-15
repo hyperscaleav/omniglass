@@ -765,7 +765,7 @@ func (p *PG) CreateCalcRule(ctx context.Context, actorID string, spec CalcRuleSp
 		return nil, err
 	}
 	if spec.OwnerKind == rules.OwnerSystem {
-		if err := holdRuleToMemberRead(spec.ComponentRead, ErrCalcRuleReduceForbidden); err != nil {
+		if err := holdRuleToMemberRead(componentsOnly(spec.ComponentRead), ErrCalcRuleReduceForbidden); err != nil {
 			return nil, err
 		}
 	}
@@ -931,7 +931,7 @@ func (p *PG) UpdateCalcRule(ctx context.Context, actorID, kind, ref string, patc
 		return p.withCalcFault(ctx, &old)
 	}
 	if kind == rules.OwnerSystem && (!sameRuleJSON(r.Inputs, old.Inputs) || !sameRuleJSON(r.Reduce, old.Reduce)) {
-		if err := holdRuleToMemberRead(patch.ComponentRead, ErrCalcRuleReduceForbidden); err != nil {
+		if err := holdRuleToMemberRead(componentsOnly(patch.ComponentRead), ErrCalcRuleReduceForbidden); err != nil {
 			return nil, err
 		}
 	}

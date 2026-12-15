@@ -34,7 +34,7 @@ func TestASystemBatchTakesNoSystemsHealthLockAfterALocations(t *testing.T) {
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
 	// A rule that explains no-picture sends the batch's no-picture fires
 	// through the one-at-a-time path. It never fires here: the route is right.
-	if _, err := createBoundRule(ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
+	if _, err := createBoundRule(ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
 		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
 		t.Fatal(err)
 	}

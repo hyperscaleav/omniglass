@@ -104,11 +104,12 @@ var (
 	ErrSystemEventRuleBindingUnfit    = errors.New("storage: the rule does not fit there")
 	ErrSystemEventRuleBindingOfficial = errors.New("storage: a shipped binding cannot be deleted; disable it with an override")
 	// ErrSystemEventRuleCriteriaForbidden is criteria written by a caller
-	// whose component read does not cover every member they read: an
+	// whose component read, or system read for a child system in a slot
+	// (#3657), does not cover every member they read: an
 	// override on a system binding over the members filling a slot it reads,
 	// one on a standard binding or a rule's own over every member
 	// (all-scope). Writing them would evaluate them.
-	ErrSystemEventRuleCriteriaForbidden = errors.New("storage: the criteria read members outside your component read")
+	ErrSystemEventRuleCriteriaForbidden = errors.New("storage: the criteria read members outside your read scope")
 )
 
 func invalidSystemBinding(format string, a ...any) error {
@@ -511,7 +512,7 @@ func standardDisplay(ctx context.Context, q querier, standardID, system string) 
 // (ErrSystemEventRuleCriteriaForbidden).
 // A per-slot rule reads every slot's members, so its criteria are held to
 // every slot.
-func holdCriteriaToMemberRead(ctx context.Context, q querier, pt systemPoint, ov SystemEventRuleOverrides, perSlot bool, compRead scope.Set) error {
+func holdCriteriaToMemberRead(ctx context.Context, q querier, pt systemPoint, ov SystemEventRuleOverrides, perSlot bool, read memberRead) error {
 	if ov.FireCriteria == nil && ov.ClearCriteria == nil {
 		return nil
 	}
@@ -525,7 +526,7 @@ func holdCriteriaToMemberRead(ctx context.Context, q querier, pt systemPoint, ov
 	if perSlot {
 		slots = nil
 	}
-	return holdOverrideToMemberRead(ctx, q, pt.kind != bindSystem, pt.systemID, slots, compRead, ErrSystemEventRuleCriteriaForbidden)
+	return holdOverrideToMemberRead(ctx, q, pt.kind != bindSystem, pt.systemID, slots, read, ErrSystemEventRuleCriteriaForbidden)
 }
 
 // systemsReached is the systems a point reaches, in id order.
@@ -974,8 +975,8 @@ func systemOverrideArgs(ov SystemEventRuleOverrides) []any {
 // read, else ErrSystemEventRuleBindingUnfit naming the slot. A standard
 // binding takes an all-scope grant (ErrSystemEventRuleForbidden); a system
 // binding the caller's update scope on the system (read picks the refusal),
-// and an overriding criteria on it compRead over every member filling a slot
-// it reads (ErrSystemEventRuleCriteriaForbidden). Every system it reaches is
+// and an overriding criteria on it compRead over every component, and read
+// over every child system, filling a slot it reads (ErrSystemEventRuleCriteriaForbidden). Every system it reaches is
 // marked due in the same transaction, so a
 // condition already holding fires on the next tick without waiting for a
 // sample.
@@ -1010,8 +1011,9 @@ func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule
 		return nil, err
 	}
 	// A platform binding reads every member of every system, now and later:
-	// an all-scope component read too.
-	if pt.kind == bindPlatform && !compRead.All {
+	// an all-scope component read too, and an all-scope system read for the
+	// child systems among them (#3657).
+	if pt.kind == bindPlatform && !(compRead.All && read.All) {
 		return nil, ErrSystemEventRuleCriteriaForbidden
 	}
 	ruleID, err := ruleIDOf(ctx, tx, rule)
@@ -1026,7 +1028,7 @@ func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule
 	if err := prepareSystemOverrides(ctx, tx, ov); err != nil {
 		return nil, err
 	}
-	if err := holdCriteriaToMemberRead(ctx, tx, pt, ov, r.PerSlot, compRead); err != nil {
+	if err := holdCriteriaToMemberRead(ctx, tx, pt, ov, r.PerSlot, memberRead{compRead, read}); err != nil {
 		return nil, err
 	}
 	j, err := fitBinding(ctx, tx, *r, pt, "", ov)
@@ -1184,7 +1186,7 @@ func (p *PG) UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, bi
 		if patch.ClearCriteria.Set {
 			set.ClearCriteria = ov.ClearCriteria
 		}
-		if err := holdCriteriaToMemberRead(ctx, tx, pt, set, r.PerSlot, compRead); err != nil {
+		if err := holdCriteriaToMemberRead(ctx, tx, pt, set, r.PerSlot, memberRead{compRead, read}); err != nil {
 			return nil, err
 		}
 		if j, err = fitBinding(ctx, tx, *r, pt, old.ID, ov); err != nil {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
@@ -290,4 +291,106 @@ func TestAssigningAChildWhileAChildGoesDownNeverDeadlocks(t *testing.T) {
 	heldChild.waitFor(2, "unassigning codec-b")
 	heldChild.release()
 	finish(t, map[string]chan error{"codec-b going down": bDown, "unassigning codec-b": unassigned})
+}
+
+// The health report names a child in a slot by the reader's system read, as
+// it names a component by its component read (#3657): a reader of the parent
+// alone never learns the child's name, and a reader of every system sees it,
+// with its alarms, however few components they may read.
+func TestTheHealthReportNamesASlottedChildWithinSystemRead(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	a, _ := f.childRoom(t)
+	f.downSystem(t, a)
+	f.sweep(t)
+	slot := func(read, compRead scope.Set) storage.HealthSlot {
+		t.Helper()
+		rep, err := f.gw.SystemHealth(f.ctx, "room-101", storage.HealthRange{Window: time.Hour}, read, compRead)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range rep.Slots {
+			if s.Name == "codecs" {
+				return s
+			}
+		}
+		t.Fatal("the report has no codecs slot")
+		return storage.HealthSlot{}
+	}
+	parentOnly, oneComponent := scope.Set{SelfIDs: []string{f.sysID}}, scope.Set{IDs: []string{f.projector}}
+	if s := slot(parentOnly, f.all); len(s.AssignedTo) != 0 || len(s.Down) != 0 || len(s.Alarms) != 0 || s.Hidden != 1 {
+		t.Errorf("a reader of room-101 alone sees assigned_to=%v down=%v alarms=%d hidden=%d, want no names and 1 hidden", s.AssignedTo, s.Down, len(s.Alarms), s.Hidden)
+	}
+	if s := slot(f.all, oneComponent); strings.Join(s.AssignedTo, ",") != "codec-a" || strings.Join(s.Down, ",") != "codec-a" ||
+		s.Hidden != 0 || len(s.Alarms) != 1 || s.Alarms[0].Message != "down" {
+		t.Errorf("a reader of every system sees assigned_to=%v down=%v alarms=%v hidden=%d, want codec-a and its alarm", s.AssignedTo, s.Down, s.Alarms, s.Hidden)
+	}
+}
+
+// Criteria that read a child system's values are held to the writer's system
+// read, as those reading a component's are to their component read (#3657):
+// however many components they may read, a writer who cannot read the child
+// cannot write a rule that would tell them its value.
+func TestCriteriaReadingAChildAreHeldToSystemRead(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{
+		Name: "codecs", Quorum: 1, Impact: "outage", Holds: "systems"}); err != nil {
+		t.Fatal(err)
+	}
+	child, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "codec-a", ParentName: strptr("room-101")}, f.all, f.all, f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "codec-a", f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all, Name: "dark", FireCriteria: sp(darkFire)})
+	childDark := storage.SystemEventRuleOverrides{FireCriteria: sp(`slot.codecs["signal-state"] == "absent"`)}
+	parentOnly, both := self(f.sysID), scope.Set{SelfIDs: []string{f.sysID, child.ID}}
+	for _, c := range []struct {
+		what         string
+		read, comp   scope.Set
+		ov           storage.SystemEventRuleOverrides
+		wantRefused  bool
+		onTheBinding storage.SystemEventRuleBindingSpec
+	}{
+		{"the parent alone, every component", parentOnly, f.all, childDark, true, storage.SystemEventRuleBindingSpec{System: "room-101"}},
+		{"the parent alone, one component", parentOnly, self(f.projector), childDark, true, storage.SystemEventRuleBindingSpec{System: "room-101"}},
+		{"the parent alone, no component", parentOnly, scope.Set{}, childDark, true, storage.SystemEventRuleBindingSpec{System: "room-101"}},
+		{"the parent alone, every component, on the standard", parentOnly, f.all, childDark, true, storage.SystemEventRuleBindingSpec{Standard: "classroom-std"}},
+		{"the parent and the child, every component", both, f.all, childDark, false, storage.SystemEventRuleBindingSpec{System: "room-101"}},
+		{"the parent and the child, one component", both, self(f.projector), childDark, false, storage.SystemEventRuleBindingSpec{System: "room-101"}},
+		{"the parent and the child, no component", both, scope.Set{}, childDark, false, storage.SystemEventRuleBindingSpec{System: "room-101"}},
+		{"the parent alone, criteria reading no child", parentOnly, f.all, storage.SystemEventRuleOverrides{FireCriteria: sp(`slot.projection["signal-state"] == "unknown"`)},
+			false, storage.SystemEventRuleBindingSpec{System: "room-101"}},
+	} {
+		spec := c.onTheBinding
+		spec.Overrides = c.ov
+		b, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", spec, c.read, f.all, c.comp)
+		if refused := errors.Is(err, storage.ErrSystemEventRuleCriteriaForbidden); refused != c.wantRefused || (!refused && err != nil) {
+			t.Errorf("a writer reading %s: %v, want refused=%v", c.what, err, c.wantRefused)
+		}
+		if err == nil {
+			if err := f.gw.DeleteSystemEventRuleBinding(f.ctx, "", "dark", b.ID, f.all, f.all); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// An edit of a binding is held as the bind is.
+	b := f.bind(t, "dark", storage.SystemEventRuleBindingSpec{System: "room-101"})
+	var patch storage.SystemEventRuleBindingPatch
+	patch.FireCriteria.Set, patch.FireCriteria.Value = true, childDark.FireCriteria
+	if _, err := f.gw.UpdateSystemEventRuleBinding(f.ctx, "", "dark", b.ID, patch, parentOnly, f.all, f.all); !errors.Is(err, storage.ErrSystemEventRuleCriteriaForbidden) {
+		t.Errorf("a binding edited to read the child by a writer who cannot = %v, want refused", err)
+	}
+	// So is a rule's own criteria, which any later binding evaluates.
+	spec := storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: parentOnly, Name: "codec-dark", FireCriteria: childDark.FireCriteria, FireEventType: sp("rule-fired")}
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", spec, f.all); !errors.Is(err, storage.ErrSystemEventRuleCriteriaForbidden) {
+		t.Errorf("a rule written by a writer who reads one system = %v, want refused", err)
+	}
+	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: parentOnly,
+		FireCriteria: childDark.FireCriteria}, f.all); !errors.Is(err, storage.ErrSystemEventRuleCriteriaForbidden) {
+		t.Errorf("a rule edited by a writer who reads one system = %v, want refused", err)
+	}
 }

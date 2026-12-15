@@ -352,7 +352,8 @@ func (p *PG) templateRuleTx(ctx context.Context, tx pgx.Tx, actorID string, std 
 	spec.Name = name
 	// A template's rules ship with it, so the caller who instantiates it
 	// writes none of their criteria.
-	spec.VariableRead, spec.ComponentRead = scope.Set{All: true}, scope.Set{All: true}
+	all := scope.Set{All: true}
+	spec.VariableRead, spec.ComponentRead, spec.SystemRead = all, all, all
 	r, err := p.createSystemEventRuleTx(ctx, tx, actorID, spec)
 	if err != nil {
 		return "", "", err

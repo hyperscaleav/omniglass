@@ -145,7 +145,7 @@ func TestTurningARuleOffOnTwoSystemsWhileAMemberRaisesNeverDeadlocks(t *testing.
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.secondRoom(t)
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: f.all, Name: "staffed", PerSlot: boolp(true),
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all, Name: "staffed", PerSlot: boolp(true),
 		FireCriteria: sp(`each.satisfying > 0`), ClearCriteria: sp(`each.satisfying == 0`), Severity: sp("warning")})
 	f.bind(t, "staffed", storage.SystemEventRuleBindingSpec{Platform: true, VariableRead: f.all})
 	f.sweep(t)
@@ -157,7 +157,7 @@ func TestTurningARuleOffOnTwoSystemsWhileAMemberRaisesNeverDeadlocks(t *testing.
 	off := false
 	turnedOff := make(chan error, 1)
 	go func() {
-		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "staffed", storage.SystemEventRuleSpec{ComponentRead: f.all, Enabled: &off}, f.all)
+		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "staffed", storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all, Enabled: &off}, f.all)
 		turnedOff <- err
 	}()
 	held.waitFor(1, "turning the rule off")

@@ -97,7 +97,7 @@ func TestARuleEditRefusalNamesOnlyReadableBindings(t *testing.T) {
 	}
 	sfire, fired := `slot.projection["power-state"] == "on"`, "rule-fired"
 	if _, err := gw.CreateSystemEventRule(ctx, "", storage.SystemEventRuleSpec{Name: "room-check", FireCriteria: &sfire, FireEventType: &fired,
-		ComponentRead: all}, all); err != nil {
+		ComponentRead: all, SystemRead: all}, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateSystemEventRuleBinding(ctx, "", "room-check", storage.SystemEventRuleBindingSpec{System: "w-room"}, all, all, all); err != nil {
