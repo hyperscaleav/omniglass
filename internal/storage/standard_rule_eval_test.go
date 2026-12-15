@@ -27,7 +27,7 @@ func (f *sysAlarmFixture) sweep(t *testing.T) {
 // open is the system's open alarms raised by its standard rules.
 func (f *sysAlarmFixture) open(t *testing.T) []storage.Alarm {
 	t.Helper()
-	got, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, f.all)
+	got, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}

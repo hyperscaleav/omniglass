@@ -435,7 +435,11 @@ func (p *PG) readBatchValues(ctx context.Context, tx pgx.Tx, systems []string, e
 		}
 		all = append(all, evaluated[id]...)
 	}
-	values, err := p.memberValuesOf(ctx, tx, sortedKeys(comps), sortedKeys(props), sortedKeys(metrics))
+	var bySystem []map[string]*ruleSlot
+	for _, id := range withRules {
+		bySystem = append(bySystem, slots[id])
+	}
+	values, err := p.memberValuesOf(ctx, tx, sortedKeys(comps), childrenIn(bySystem...), sortedKeys(props), sortedKeys(metrics))
 	if err != nil {
 		return err
 	}

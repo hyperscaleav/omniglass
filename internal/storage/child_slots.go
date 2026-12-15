@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/health"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
@@ -33,6 +34,9 @@ var (
 	ErrSlotHolds         = errors.New("storage: a slot holds components or systems")
 	ErrSlotHoldsChange   = errors.New("storage: a slot with members keeps what it holds")
 	ErrSlotHoldsMismatch = errors.New("storage: a slot's requirement does not match what it holds")
+	// ErrChildAssignmentMissing is an unassign of a child system that was
+	// not filling the slot; it is an ErrAssignmentMissing.
+	ErrChildAssignmentMissing = fmt.Errorf("%w: child system", ErrAssignmentMissing)
 )
 
 // slotStandardsSQL is the standards a slot (its id expression) accepts, by
@@ -326,7 +330,7 @@ func (p *PG) unassignChildOnce(ctx context.Context, actorID, systemName, slotNam
 	if err := tx.QueryRow(ctx, `delete from system_slot_assignment
 		where system_id = $1::uuid and slot_id = $2 and child_system_id = $3::uuid returning id`, sys.ID, slotID, child.ID).Scan(&assignmentID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrAssignmentMissing
+			return ErrChildAssignmentMissing
 		}
 		return fmt.Errorf("storage: unassign child system: %w", err)
 	}
@@ -365,4 +369,116 @@ func refuseAssignedChild(ctx context.Context, q querier, systemID string) error 
 		return fmt.Errorf("storage: check system %s fills no slot: %w", systemID, err)
 	}
 	return &ChildSystemAssigned{Child: child, Parent: parent, Slot: slot}
+}
+
+// markParentsOfOutageFlips marks due each parent whose slot holds one of
+// systems that is going into or out of outage by its alarms, or whose
+// outage's root moved (#3657): the parent's slot rules read whether the
+// child counts toward the slot, and the skip's fingerprint reads no alarm,
+// so the mark is durable, as staffedMarkingOutageFlips writes a member
+// component's. The child's outage is read off its open alarms, the way the
+// parent's rules read it; the last recorded health is what it was. It runs
+// before any system's health lock, the order an evaluation spending its
+// mark takes them in, and costs one statement when no system given fills a
+// slot.
+func (p *PG) markParentsOfOutageFlips(ctx context.Context, q txQuerier, systems []string) error {
+	rows, err := q.Query(ctx, `select distinct child_system_id::text from system_slot_assignment where child_system_id = any($1::uuid[]) order by 1`, systems)
+	if err != nil {
+		return fmt.Errorf("storage: children in slots among %d systems: %w", len(systems), err)
+	}
+	children, err := scanNames(rows, "children in slots")
+	if err != nil || len(children) == 0 {
+		return err
+	}
+	own, err := systemAlarmInputsMany(ctx, q, children, true)
+	if err != nil {
+		return err
+	}
+	out, roots := make([]bool, len(children)), make([]string, len(children))
+	for i, id := range children {
+		out[i] = health.SystemValueFromAlarms(own[id], false) == health.Outage
+		roots[i] = health.SystemCauseFromAlarms(own[id]).Root
+	}
+	tag, err := q.Exec(ctx, `
+		with x as (
+			select c.id, c.out, c.root, coalesce(l.v, '') = $4::text as was, coalesce(l.r, '') as had
+			from unnest($1::uuid[], $2::bool[], $5::text[]) as c(id, out, root)
+			left join lateral (select p.value #>> '{}' as v, p.root_alarm_id::text as r from property p
+				where p.system_id = c.id and p.property_type_id = (select id from property_type_in_effect() property_type where name = $3::text)
+				  and p.instance = '' and p.provenance = 'calculated'
+				order by p.id desc limit 1) l on true),
+		flipped as (
+			select distinct ra.system_id from system_slot_assignment ra join x on x.id = ra.child_system_id
+			where x.was <> x.out or (x.out and x.had <> x.root))
+		insert into system_event_rule_due (system_id)
+		select s.id from system s join flipped f on f.system_id = s.id
+		where exists (select 1 from system_event_rule_binding b where b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
+		   or exists (select 1 from system_event_rule_firing rf where rf.system_id = s.id)
+		   or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null)
+		order by s.id
+		on conflict (system_id) do nothing`, children, out, healthKey, health.Outage.String(), roots)
+	if err != nil {
+		return fmt.Errorf("storage: mark the parents of %d children: %w", len(children), err)
+	}
+	standardRuleMarks.Add(tag.RowsAffected())
+	return nil
+}
+
+// childStandardAccepted reports whether a child is built to one of a slot's
+// accepted standards; a slot naming none accepts any child.
+func childStandardAccepted(ctx context.Context, q querier, childID string, standards []slotRef) (bool, error) {
+	if len(standards) == 0 {
+		return true, nil
+	}
+	var std *string
+	if err := q.QueryRow(ctx, `select standard_id::text from system where id = $1::uuid`, childID).Scan(&std); err != nil {
+		return false, fmt.Errorf("storage: standard of child %s: %w", childID, err)
+	}
+	for _, st := range standards {
+		if std != nil && *std == st.ID.String() {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// healthChildMembers is the children filling a system's slots that sysRead
+// admits, for its health report (#3657): each with its health by its open
+// alarms (what its slot counts), the slot it fills and those alarms.
+func (p *PG) healthChildMembers(ctx context.Context, q txQuerier, systemID string, sysRead scope.Set) ([]HealthMember, error) {
+	f := newReadFilter(systemTable, sysRead, 2)
+	rows, err := q.Query(ctx, f.With+`
+		select cs.id::text, cs.name, r.name from system_slot_assignment ra
+		join system cs on cs.id = ra.child_system_id join system_slot r on r.id = ra.slot_id
+		where ra.system_id = $1::uuid and `+f.Pred("cs.id")+`
+		order by cs.name, cs.id`, append([]any{systemID}, f.Args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: child members of %s: %w", systemID, err)
+	}
+	var out []HealthMember
+	var ids []string
+	for rows.Next() {
+		m := HealthMember{Kind: "system"}
+		if err := rows.Scan(&m.ID, &m.Name, &m.Slot); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("storage: scan child member: %w", err)
+		}
+		out = append(out, m)
+		ids = append(ids, m.ID)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(out) == 0 {
+		return out, err
+	}
+	own, err := systemAlarmInputsMany(ctx, q, ids, true)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Health = health.SystemValueFromAlarms(own[out[i].ID], false).String()
+		if out[i].Alarms, err = p.openSystemAlarms(ctx, q, out[i].ID, scope.Set{}, sysRead); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }

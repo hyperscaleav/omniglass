@@ -730,7 +730,7 @@ func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r System
 	if err != nil {
 		return err
 	}
-	values, err := p.memberValues(ctx, tx, componentIDsOf(j, slots), j)
+	values, err := p.memberValues(ctx, tx, componentIDsOf(j, slots), childrenIn(slots), j)
 	if err != nil {
 		return err
 	}

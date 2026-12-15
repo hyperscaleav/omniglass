@@ -1004,9 +1004,10 @@ func assignmentImage(ctx context.Context, q txQuerier, systemID, slotID, compone
 // slot (ADR-1442), in position order: what a swap exchanges.
 func slotOccupantsImage(ctx context.Context, q txQuerier, systemID, slotID, systemName, slotName string, a, b int) (map[string]any, error) {
 	rows, err := q.Query(ctx, `
-		select ra.position, c.name
+		select ra.position, coalesce(c.name, cs.name)
 		  from system_slot_assignment ra
-		  join component c on c.id = ra.component_id
+		  left join component c on c.id = ra.component_id
+		  left join system cs on cs.id = ra.child_system_id
 		 where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.position in ($3, $4)
 		 order by ra.position`, systemID, slotID, a, b)
 	if err != nil {
@@ -1115,7 +1116,7 @@ func (p *PG) SwapPositions(ctx context.Context, actorID, systemName, slotName st
 	if a == b {
 		return nil
 	}
-	if err := requireReadableOccupants(ctx, tx, sys.ID, slotID, []int{a, b}, componentRead); err != nil {
+	if err := requireReadableOccupants(ctx, tx, sys.ID, slotID, []int{a, b}, componentRead, read); err != nil {
 		return err
 	}
 
@@ -1163,29 +1164,55 @@ func (p *PG) SwapPositions(ctx context.Context, actorID, systemName, slotName st
 // requireReadableOccupants is ErrAssignmentMissing unless every one of
 // positions holds an occupant inside componentRead: an empty position and one
 // held outside the caller's component:read are one answer (#3040). The caller
-// holds the slot's position lock, so the occupants cannot move under it.
-func requireReadableOccupants(ctx context.Context, q txQuerier, systemID, slotID string, positions []int, componentRead scope.Set) error {
+// holds the slot's position lock, so the occupants cannot move under it. A
+// child system in a slot that holds systems (#3657) is held to systemRead.
+func requireReadableOccupants(ctx context.Context, q txQuerier, systemID, slotID string, positions []int, componentRead, systemRead scope.Set) error {
 	rows, err := q.Query(ctx, `
-		select component_id::text from system_slot_assignment
+		select coalesce(component_id, child_system_id)::text, child_system_id is not null from system_slot_assignment
 		where system_id = $1::uuid and slot_id = $2 and position = any($3::int[])`,
 		systemID, slotID, positions)
 	if err != nil {
 		return fmt.Errorf("storage: read slot occupants: %w", err)
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
+	var comps, children []string
+	n := 0
+	for rows.Next() {
+		var id string
+		var child bool
+		if err := rows.Scan(&id, &child); err != nil {
+			rows.Close()
+			return fmt.Errorf("storage: read slot occupants: %w", err)
+		}
+		n++
+		if child {
+			children = append(children, id)
+		} else {
+			comps = append(comps, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
 		return fmt.Errorf("storage: read slot occupants: %w", err)
 	}
-	if len(ids) != len(positions) {
+	if n != len(positions) {
 		return ErrAssignmentMissing
 	}
-	readable, err := inScopeIDs(ctx, q, componentTable, ids, componentRead)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if !readable[id] {
-			return ErrAssignmentMissing
+	for _, set := range []struct {
+		tbl  scopeTable
+		ids  []string
+		read scope.Set
+	}{{componentTable, comps, componentRead}, {systemTable, children, systemRead}} {
+		if len(set.ids) == 0 {
+			continue
+		}
+		readable, err := inScopeIDs(ctx, q, set.tbl, set.ids, set.read)
+		if err != nil {
+			return err
+		}
+		for _, id := range set.ids {
+			if !readable[id] {
+				return ErrAssignmentMissing
+			}
 		}
 	}
 	return nil

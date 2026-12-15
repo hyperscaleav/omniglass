@@ -19,13 +19,26 @@ import (
 // ruleMember is one member of a slot as a rule binds it. satisfying is
 // whether it counts toward the slot (no open outage alarm), read only when a
 // rule reads a slot whole.
+//
+// A member is a component, or a child system in a slot that holds systems
+// (#3657): componentID is then the child's id (system ids and component ids
+// never meet), and child is set, so its values are read off the system.
 type ruleMember struct {
 	componentID, name, route string
+	child                    bool
 	satisfying               bool
 	// failedAt is when the newest of its open outage-level alarms opened,
 	// zero while it is satisfying: the change time of its satisfying
 	// (#3656).
 	failedAt time.Time
+}
+
+// alarmSlot is the alarm slot row naming the member in slot.
+func (m ruleMember) alarmSlot(slot string) AlarmSlot {
+	if m.child {
+		return AlarmSlot{Slot: slot, ChildSystemID: m.componentID}
+	}
+	return AlarmSlot{Slot: slot, ComponentID: m.componentID}
 }
 
 // ruleSlot is one of a system's slots as its rules read it: whether it
@@ -70,15 +83,17 @@ func (p *PG) systemRuleSlots(ctx context.Context, q txQuerier, systemID string) 
 func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (map[string]map[string]*ruleSlot, map[string]bool, error) {
 	rows, err := q.Query(ctx, `
 		select s.id::text, r.name, coalesce(o.expected_input, r.expected_input, ''), coalesce(o.quorum, r.quorum), coalesce(o.impact, r.impact),
-			coalesce(array_agg(c.id::text order by ra.position) filter (where c.id is not null), '{}'),
-			coalesce(array_agg(c.name order by ra.position) filter (where c.id is not null), '{}'),
-			coalesce(array_agg(coalesce(ra.route_instance, '') order by ra.position) filter (where c.id is not null), '{}'),
+			coalesce(array_agg(coalesce(c.id, cs.id)::text order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
+			coalesce(array_agg(coalesce(c.name, cs.name) order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
+			coalesce(array_agg(coalesce(ra.route_instance, '') order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
+			coalesce(array_agg(cs.id is not null order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			exists (select 1 from system_slot x where `+slotOfSystemSQL("x", "s")+` and x.alternate_id is not null)
 		from system s
 		join system_slot r on `+slotOfSystemSQL("r", "s")+`
 		left join system_slot_override o on o.system_id = s.id and o.slot_id = r.id
 		left join system_slot_assignment ra on ra.system_id = s.id and ra.slot_id = r.id
 		left join component c on c.id = ra.component_id
+		left join system cs on cs.id = ra.child_system_id
 		where s.id = any($1::uuid[])
 		group by s.id, r.id, r.name, o.expected_input, r.expected_input, o.quorum, r.quorum, o.impact, r.impact`, systemIDs)
 	if err != nil {
@@ -91,12 +106,13 @@ func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (
 		var sys string
 		var s ruleSlot
 		var ids, names, routes []string
+		var child []bool
 		var choice bool
-		if err := rows.Scan(&sys, &s.name, &s.expected, &s.quorum, &s.impact, &ids, &names, &routes, &choice); err != nil {
+		if err := rows.Scan(&sys, &s.name, &s.expected, &s.quorum, &s.impact, &ids, &names, &routes, &child, &choice); err != nil {
 			return nil, nil, fmt.Errorf("storage: scan rule slot: %w", err)
 		}
 		for i := range ids {
-			s.members = append(s.members, ruleMember{componentID: ids[i], name: names[i], route: routes[i]})
+			s.members = append(s.members, ruleMember{componentID: ids[i], name: names[i], route: routes[i], child: child[i]})
 		}
 		s.active = true
 		if out[sys] == nil {
@@ -138,19 +154,62 @@ func (p *PG) applyChoiceActivity(ctx context.Context, q txQuerier, systemID stri
 // each property series' newest observed or calculated value, and each
 // metric series' newest sample, across its observers, by component, key and
 // instance.
-func (p *PG) memberValues(ctx context.Context, q txQuerier, componentIDs []string, j *rules.StandardEvaluator) (map[string]map[string]map[string]string, error) {
+//
+// A child system in a slot that holds systems (#3657), named in children,
+// reports its own values (its calc outputs among them) at the empty
+// instance, as systemOwnValues reads them.
+func (p *PG) memberValues(ctx context.Context, q txQuerier, componentIDs []string, children map[string]bool, j *rules.StandardEvaluator) (map[string]map[string]map[string]string, error) {
 	props, metrics := memberKeysRead(j)
-	return p.memberValuesOf(ctx, q, componentIDs, props, metrics)
+	return p.memberValuesOf(ctx, q, componentIDs, children, props, metrics)
 }
 
 // memberValuesOf is memberValues for the property keys and metric keys given,
 // so a batch reads every rule's keys of every member in one statement each.
-func (p *PG) memberValuesOf(ctx context.Context, q txQuerier, componentIDs, props, metrics []string) (map[string]map[string]map[string]string, error) {
+func (p *PG) memberValuesOf(ctx context.Context, q txQuerier, memberIDs []string, children map[string]bool, props, metrics []string) (map[string]map[string]map[string]string, error) {
+	var componentIDs, childIDs []string
+	for _, id := range memberIDs {
+		if children[id] {
+			childIDs = append(childIDs, id)
+		} else {
+			componentIDs = append(componentIDs, id)
+		}
+	}
 	out, err := propertyMemberValues(ctx, q, componentIDs, props)
 	if err != nil {
 		return out, err
 	}
-	return out, p.addMetricMemberValues(ctx, q, out, componentIDs, metrics)
+	if err := p.addMetricMemberValues(ctx, q, out, componentIDs, metrics); err != nil {
+		return out, err
+	}
+	if len(childIDs) == 0 {
+		return out, nil
+	}
+	own, err := p.systemOwnValues(ctx, q, childIDs, props, metrics)
+	if err != nil {
+		return out, err
+	}
+	for id, kv := range own {
+		out[id] = map[string]map[string]string{}
+		for k, v := range kv {
+			out[id][k] = map[string]string{"": v}
+		}
+	}
+	return out, nil
+}
+
+// childrenIn is the members of the slots given that are child systems.
+func childrenIn(slots ...map[string]*ruleSlot) map[string]bool {
+	out := map[string]bool{}
+	for _, ss := range slots {
+		for _, s := range ss {
+			for _, m := range s.members {
+				if m.child {
+					out[m.componentID] = true
+				}
+			}
+		}
+	}
+	return out
 }
 
 // addMetricMemberValues adds to out (component, key, instance, value) the
@@ -251,10 +310,16 @@ func markSatisfying(ctx context.Context, q txQuerier, slots ...map[string]*ruleS
 	}
 	// A member satisfies its slot unless it has an open outage-level
 	// alarm; the newest such alarm's open time is when it stopped.
+	// A child system (#3657) counts the same way, by its own open alarms.
 	rows, err := q.Query(ctx, `select a.component_id::text, max(a.raised_at)
 		from alarm a join severity_level l on l.name = a.severity and l.health_effect = 'outage'
 		where a.component_id = any($1::uuid[]) and a.cleared_at is null
-		group by a.component_id`, distinctIDs(ids))
+		group by a.component_id
+		union all
+		select a.system_id::text, max(a.raised_at)
+		from alarm a join severity_level l on l.name = a.severity and l.health_effect = 'outage'
+		where a.system_id = any($1::uuid[]) and a.cleared_at is null
+		group by a.system_id`, distinctIDs(ids))
 	if err != nil {
 		return fmt.Errorf("storage: the failing members of %d components: %w", len(ids), err)
 	}
@@ -465,13 +530,13 @@ func (b slotFill) identity(slots []string) string {
 func (b slotFill) alarmSlots(memberSlots []string) []AlarmSlot {
 	out := make([]AlarmSlot, 0, len(memberSlots)+len(b.whole))
 	for _, s := range memberSlots {
-		out = append(out, AlarmSlot{Slot: s, ComponentID: b.members[s].componentID})
+		out = append(out, b.members[s].alarmSlot(s))
 	}
 	for _, s := range b.whole {
 		failing := false
 		for _, m := range s.members {
 			if !m.satisfying {
-				out = append(out, AlarmSlot{Slot: s.name, ComponentID: m.componentID})
+				out = append(out, m.alarmSlot(s.name))
 				failing = true
 			}
 		}

@@ -836,7 +836,7 @@ type Gateway interface {
 	// ListSystemAlarms is the members' alarms in one read (#940): active ones
 	// whatever their age and those cleared inside the window, or those raised
 	// during an explicit range (#2425), newest first, capped.
-	ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int, compRead scope.Set) ([]Alarm, error)
+	ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int, compRead, sysRead scope.Set) ([]Alarm, error)
 	// ListFleetAlarms is the active alarms across every component in read, the
 	// Gateway injecting the scope (#2025): worst severity first, then newest,
 	// capped at limit. Unacknowledged narrows it to the queue nobody has worked;
@@ -1309,6 +1309,11 @@ type Gateway interface {
 	// (#3206).
 	SetAssignmentRoute(ctx context.Context, actorID, systemName, slotName, componentName, route string, read, action, componentRead, componentAction scope.Set) error
 	UnassignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error
+	// AssignChildSystem puts a system's own child in a slot of it that
+	// holds systems (#3657); UnassignChildSystem takes it out. Both systems
+	// resolve in read and must be inside action; audited.
+	AssignChildSystem(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error
+	UnassignChildSystem(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error
 	// SwapPositions exchanges two occupants' positions within a slot: an
 	// ordering change only, so it takes no read counterpart of its own
 	// (EffectiveSlots already reports the ordered result).

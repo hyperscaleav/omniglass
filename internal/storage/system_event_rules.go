@@ -1288,7 +1288,7 @@ func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sys
 	if err != nil {
 		return nil, err
 	}
-	values, err := p.memberValues(ctx, p.pool, componentIDsOf(j, slots), j)
+	values, err := p.memberValues(ctx, p.pool, componentIDsOf(j, slots), childrenIn(slots), j)
 	if err != nil {
 		return nil, err
 	}

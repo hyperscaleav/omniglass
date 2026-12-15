@@ -131,6 +131,9 @@ type HealthReport struct {
 // OutsideSlot is true when it fills no slot in this system: its alarms are
 // shown on the system and move nothing above the component (ADR-2459).
 type HealthMember struct {
+	// Kind is what the member is: a component, or a child system filling a
+	// slot that holds systems (#3657).
+	Kind        string
 	Name        string
 	ID          string
 	Health      string
@@ -305,6 +308,9 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		return nil
 	}
 	affected := newRefSet(systems)
+	// Only a system named here can have had its own alarms move: a system
+	// reached through a member component's flip has the same alarms it had.
+	named := refIDs(newRefSet(systems).sorted())
 
 	// The components, then the systems, each kind as one batch (#3447): its
 	// health locks in id order in one statement, what its verdicts read read
@@ -338,6 +344,14 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 
 	systemRefs := affected.sorted()
 	if sys := refIDs(systemRefs); len(sys) > 0 {
+		// A child in a slot going into or out of outage marks its parent,
+		// as a member component does: before any system's health lock. Its
+		// outage is by its own alarms, so only a system named here can flip.
+		if len(named) > 0 {
+			if err := p.markParentsOfOutageFlips(ctx, q, named); err != nil {
+				return err
+			}
+		}
 		if err := lockHealthOwners(ctx, q, "system", sys); err != nil {
 			return err
 		}
@@ -1234,11 +1248,16 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 		       -- names for display, ids to look an assignee's own verdict up
 		       -- unambiguously (#627): both come off the same
 		       -- ra.component_id = ac.id join.
-		       coalesce((select array_agg(ac.name order by ra.position)
-		                   from system_slot_assignment ra join component ac on ac.id = ra.component_id
+		       -- A child system fills a slot that holds systems (#3657).
+		       coalesce((select array_agg(coalesce(ac.name, cs.name) order by ra.position)
+		                   from system_slot_assignment ra left join component ac on ac.id = ra.component_id
+		                   left join system cs on cs.id = ra.child_system_id
 		                  where ra.slot_id = slots.id and ra.system_id = slots.sys_id), '{}'),
-		       coalesce((select array_agg(ac.id order by ra.position)
-		                   from system_slot_assignment ra join component ac on ac.id = ra.component_id
+		       coalesce((select array_agg(coalesce(ra.component_id, ra.child_system_id)::text order by ra.position)
+		                   from system_slot_assignment ra
+		                  where ra.slot_id = slots.id and ra.system_id = slots.sys_id), '{}'),
+		       coalesce((select array_agg(ra.child_system_id is not null order by ra.position)
+		                   from system_slot_assignment ra
 		                  where ra.slot_id = slots.id and ra.system_id = slots.sys_id), '{}'),
 		       slots.alternate_id, ca.name, ca.position, rc.id, rc.name
 		from slots
@@ -1254,18 +1273,25 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 		system      string
 		assignedTo  []string
 		assignedIDs []string
+		isChild     []bool
 	}
 	var raw []rawSlot
-	var assigned []string
+	var assigned, children []string
 	for rows.Next() {
 		var r rawSlot
 		if err := rows.Scan(&r.system, &r.ID, &r.Name, &r.Label, &r.Quorum, &r.Impact,
-			&r.assignedTo, &r.assignedIDs, &r.AlternateID, &r.AlternateName, &r.AlternatePos, &r.ChoiceID, &r.ChoiceName); err != nil {
+			&r.assignedTo, &r.assignedIDs, &r.isChild, &r.AlternateID, &r.AlternateName, &r.AlternatePos, &r.ChoiceID, &r.ChoiceName); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("storage: scan health slot: %w", err)
 		}
 		raw = append(raw, r)
-		assigned = append(assigned, r.assignedIDs...)
+		for i, id := range r.assignedIDs {
+			if r.isChild[i] {
+				children = append(children, id)
+			} else {
+				assigned = append(assigned, id)
+			}
+		}
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -1278,6 +1304,17 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 	values, causes, err := componentHealthCauses(ctx, q, distinctIDs(assigned))
 	if err != nil {
 		return nil, err
+	}
+	// A child counts by its open alarms, never by its recorded health
+	// (#3657): health does not move health.
+	if len(children) > 0 {
+		own, err := systemAlarmInputsMany(ctx, q, distinctIDs(children), true)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range children {
+			values[id], causes[id] = health.SystemValueFromAlarms(own[id], false), health.SystemCauseFromAlarms(own[id])
+		}
 	}
 	for _, r := range raw {
 		slot := r.resolvedSlot
@@ -1448,12 +1485,17 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRang
 	}
 	// The system's own open alarms (#3204), each naming its slots and, within
 	// compRead, the members it evaluated: what the Why strip reads.
-	if rep.Alarms, err = p.openSystemAlarms(ctx, p.pool, sys.ID, compRead); err != nil {
+	if rep.Alarms, err = p.openSystemAlarms(ctx, p.pool, sys.ID, compRead, read); err != nil {
 		return nil, err
 	}
 	if rep.Members, err = p.healthMembers(ctx, p.pool, sys.ID, compRead); err != nil {
 		return nil, err
 	}
+	children, err := p.healthChildMembers(ctx, p.pool, sys.ID, read)
+	if err != nil {
+		return nil, err
+	}
+	rep.Members = append(rep.Members, children...)
 	// The same choices splitHealthSlots just grouped for the verdict name
 	// which alternate is active in each, so explainSlot can mark every slot
 	// with whether it is the reason the verdict reads what it does or a
@@ -1607,7 +1649,7 @@ func (p *PG) healthMembers(ctx context.Context, q txQuerier, systemID string, re
 		if alarms == nil {
 			alarms = []Alarm{}
 		}
-		out = append(out, HealthMember{Name: m.name, ID: m.id, Health: h, OutsideSlot: m.slot == "", Slot: m.slot, Alarms: alarms})
+		out = append(out, HealthMember{Kind: "component", Name: m.name, ID: m.id, Health: h, OutsideSlot: m.slot == "", Slot: m.slot, Alarms: alarms})
 	}
 	return out, nil
 }

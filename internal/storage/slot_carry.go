@@ -18,7 +18,20 @@ type strandedAssignment struct {
 	Standard      string
 	ComponentID   string
 	ComponentName string
-	Position      int
+	// Child is set when the occupant is a child system (#3657): ComponentID
+	// and ComponentName are then the child's.
+	Child    bool
+	Position int
+}
+
+// image is the audit image of the assignment in slot of standard at
+// position: the occupant named by its kind.
+func (a strandedAssignment) image(systemName, standard string, position int) map[string]any {
+	key := "component"
+	if a.Child {
+		key = "child_system"
+	}
+	return map[string]any{"system": systemName, "standard": standard, "slot": a.SlotName, key: a.ComponentName, "position": position}
 }
 
 // carryTarget is the slot a stranded assignment's slot name means on the new
@@ -29,6 +42,10 @@ type carryTarget struct {
 	Capacity       *int
 	AcceptedTypes  []slotRef
 	PinnedProducts []slotRef
+	// Holds and AcceptedStandards are what fills the slot and, for a slot
+	// that holds systems, the standards a child must be built to (#3657).
+	Holds             string
+	AcceptedStandards []slotRef
 	// Taken holds the positions already occupied in the target slot, the
 	// carried ones included as they land.
 	Taken map[int]bool
@@ -103,11 +120,13 @@ func (p *PG) carryStaffing(ctx context.Context, tx pgx.Tx, actorID, systemID, sy
 // change waits for it (and one that already committed has taken its rows).
 func loadStrandedAssignments(ctx context.Context, tx pgx.Tx, systemID string) ([]strandedAssignment, error) {
 	rows, err := tx.Query(ctx, `
-		select ra.id, ra.slot_id, r.name, coalesce(st.name, ''), ra.component_id, c.name, ra.position
+		select ra.id, ra.slot_id, r.name, coalesce(st.name, ''), coalesce(ra.component_id, ra.child_system_id), coalesce(c.name, cs.name),
+		       ra.child_system_id is not null, ra.position
 		  from system_slot_assignment ra
 		  join system s on s.id = ra.system_id
 		  join system_slot r on r.id = ra.slot_id
-		  join component c on c.id = ra.component_id
+		  left join component c on c.id = ra.component_id
+		  left join system cs on cs.id = ra.child_system_id
 		  left join standard st on st.id = r.standard_id
 		 where ra.system_id = $1::uuid
 		   and not (r.owner_kind = 'system' and r.system_id = s.id)
@@ -121,7 +140,7 @@ func loadStrandedAssignments(ctx context.Context, tx pgx.Tx, systemID string) ([
 	var out []strandedAssignment
 	for rows.Next() {
 		var a strandedAssignment
-		if err := rows.Scan(&a.ID, &a.SlotID, &a.SlotName, &a.Standard, &a.ComponentID, &a.ComponentName, &a.Position); err != nil {
+		if err := rows.Scan(&a.ID, &a.SlotID, &a.SlotName, &a.Standard, &a.ComponentID, &a.ComponentName, &a.Child, &a.Position); err != nil {
 			return nil, fmt.Errorf("storage: scan stranded assignment: %w", err)
 		}
 		out = append(out, a)
@@ -151,6 +170,9 @@ func (p *PG) loadCarryTarget(ctx context.Context, tx pgx.Tx, systemID string, st
 	if t.AcceptedTypes, t.PinnedProducts, err = slotGuardSets(ctx, tx, t.ID); err != nil {
 		return nil, err
 	}
+	if t.Holds, t.AcceptedStandards, err = slotHolds(ctx, tx, t.ID); err != nil {
+		return nil, err
+	}
 	rows, err := tx.Query(ctx, `select position from system_slot_assignment where system_id = $1::uuid and slot_id = $2`, systemID, t.ID)
 	if err != nil {
 		return nil, fmt.Errorf("storage: carry target positions %s: %w", slotName, err)
@@ -175,6 +197,20 @@ func (p *PG) carryPosition(ctx context.Context, tx pgx.Tx, target *carryTarget, 
 		return 0, false, nil
 	}
 	if target.Capacity != nil && len(target.Taken) >= *target.Capacity {
+		return 0, false, nil
+	}
+	// A slot of the same name that holds the other kind is no match
+	// (#3657); a child is carried only onto a slot accepting its standard.
+	if a.Child {
+		if target.Holds != SlotHoldsSystems {
+			return 0, false, nil
+		}
+		if ok, err := childStandardAccepted(ctx, tx, a.ComponentID, target.AcceptedStandards); err != nil || !ok {
+			return 0, false, err
+		}
+		return carriedPosition(a.Position, target.Capacity, target.Taken), true, nil
+	}
+	if target.Holds != SlotHoldsComponents {
 		return 0, false, nil
 	}
 	err = p.slotShortfall(ctx, tx, a.ComponentID, a.ComponentName, target.Label, target.AcceptedTypes, target.PinnedProducts)
@@ -214,8 +250,7 @@ func carryAssignment(ctx context.Context, tx pgx.Tx, actorID, systemName, newSta
 	}
 	target.Taken[position] = true
 	return writeAuditRes(ctx, tx, actorID, "update", "system_slot_assignment", a.ID,
-		map[string]any{"system": systemName, "standard": a.Standard, "slot": a.SlotName, "component": a.ComponentName, "position": a.Position},
-		map[string]any{"system": systemName, "standard": newStandard, "slot": a.SlotName, "component": a.ComponentName, "position": position})
+		a.image(systemName, a.Standard, a.Position), a.image(systemName, newStandard, position))
 }
 
 // releaseAssignment drops one assignment, audited as a delete of it. The
@@ -225,5 +260,5 @@ func releaseAssignment(ctx context.Context, tx pgx.Tx, actorID, systemName strin
 		return fmt.Errorf("storage: release assignment %s: %w", a.ID, err)
 	}
 	return writeAuditRes(ctx, tx, actorID, "delete", "system_slot_assignment", a.ID,
-		map[string]any{"system": systemName, "standard": a.Standard, "slot": a.SlotName, "component": a.ComponentName, "position": a.Position}, nil)
+		a.image(systemName, a.Standard, a.Position), nil)
 }

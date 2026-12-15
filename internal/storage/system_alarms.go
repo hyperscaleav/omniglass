@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -87,17 +88,8 @@ func (p *PG) raiseSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 		return nil, false, fmt.Errorf("storage: insert alarm on system %s: %w", sys.ID, err)
 	}
 	if len(spec.Slots) > 0 {
-		names := make([]string, len(spec.Slots))
-		comps := make([]*string, len(spec.Slots))
-		for i, s := range spec.Slots {
-			names[i] = s.Slot
-			if s.ComponentID != "" {
-				c := s.ComponentID
-				comps[i] = &c
-			}
-		}
-		if _, err := tx.Exec(ctx, `insert into alarm_slot (alarm_id, slot_name, component_id)
-			select $1::uuid, s, c::uuid from unnest($2::text[], $3::text[]) as t(s, c)`, id, names, comps); err != nil {
+		sa, sn, sc, sk := alarmSlotArgs(id, spec.Slots)
+		if _, err := tx.Exec(ctx, insertAlarmSlotsSQL, sa, sn, sc, sk); err != nil {
 			return nil, false, fmt.Errorf("storage: name the slots of alarm %s: %w", id, err)
 		}
 	}
@@ -164,8 +156,9 @@ func systemAlarmInputs(ctx context.Context, q txQuerier, systemID string, fromAl
 
 // attachAlarmSlots fills each system alarm's Slots in one read, naming a
 // member only where compRead admits it (#3040's rule): a reader with the
-// system but not the member sees the slot, never the component.
-func (p *PG) attachAlarmSlots(ctx context.Context, q querier, alarms []Alarm, compRead scope.Set) error {
+// system but not the member sees the slot, never the component. A child
+// system in a slot (#3657) is named only where sysRead admits it.
+func (p *PG) attachAlarmSlots(ctx context.Context, q querier, alarms []Alarm, compRead, sysRead scope.Set) error {
 	var ids []string
 	for _, a := range alarms {
 		if a.OwnerKind == "system" {
@@ -176,12 +169,26 @@ func (p *PG) attachAlarmSlots(ctx context.Context, q querier, alarms []Alarm, co
 		return nil
 	}
 	cf := newReadFilter(componentTable, compRead, 2)
-	args := append([]any{ids}, cf.Args...)
-	rows, err := q.Query(ctx, cf.With+`
+	sf := newNamedReadFilter(systemTable, sysRead, 2+len(cf.Args), "sysvis")
+	var ctes []string
+	for _, c := range []string{cf.cte, sf.cte} {
+		if c != "" {
+			ctes = append(ctes, c)
+		}
+	}
+	with := ""
+	if len(ctes) > 0 {
+		with = "with recursive " + strings.Join(ctes, ", ") + " "
+	}
+	args := append(append([]any{ids}, cf.Args...), sf.Args...)
+	rows, err := q.Query(ctx, with+`
 		select s.alarm_id::text, s.slot_name,
 			coalesce(case when c.id is not null and `+cf.Pred("c.id")+` then c.id::text end, ''),
-			coalesce(case when c.id is not null and `+cf.Pred("c.id")+` then c.name end, '')
+			coalesce(case when c.id is not null and `+cf.Pred("c.id")+` then c.name end, ''),
+			coalesce(case when cs.id is not null and `+sf.Pred("cs.id")+` then cs.id::text end, ''),
+			coalesce(case when cs.id is not null and `+sf.Pred("cs.id")+` then cs.name end, '')
 		from alarm_slot s left join component c on c.id = s.component_id
+		left join system cs on cs.id = s.child_system_id
 		where s.alarm_id = any($1::uuid[])
 		order by s.alarm_id, s.slot_name, s.id`, args...)
 	if err != nil {
@@ -192,7 +199,7 @@ func (p *PG) attachAlarmSlots(ctx context.Context, q querier, alarms []Alarm, co
 	for rows.Next() {
 		var id string
 		var s AlarmSlot
-		if err := rows.Scan(&id, &s.Slot, &s.ComponentID, &s.ComponentName); err != nil {
+		if err := rows.Scan(&id, &s.Slot, &s.ComponentID, &s.ComponentName, &s.ChildSystemID, &s.ChildSystemName); err != nil {
 			return fmt.Errorf("storage: scan alarm slot: %w", err)
 		}
 		by[id] = append(by[id], s)
@@ -213,7 +220,7 @@ func (p *PG) attachAlarmSlots(ctx context.Context, q querier, alarms []Alarm, co
 
 // openSystemAlarms is a system's open alarms, newest first, their slots named
 // within compRead: what the system's health report shows beside its slots.
-func (p *PG) openSystemAlarms(ctx context.Context, q txQuerier, systemID string, compRead scope.Set) ([]Alarm, error) {
+func (p *PG) openSystemAlarms(ctx context.Context, q txQuerier, systemID string, compRead, sysRead scope.Set) ([]Alarm, error) {
 	rows, err := q.Query(ctx, `select `+alarmCols+` from alarm a
 		where a.system_id = $1::uuid and a.cleared_at is null
 		order by a.raised_at desc, a.id desc`, systemID)
@@ -233,7 +240,7 @@ func (p *PG) openSystemAlarms(ctx context.Context, q txQuerier, systemID string,
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return out, p.attachAlarmSlots(ctx, q, out, compRead)
+	return out, p.attachAlarmSlots(ctx, q, out, compRead, sysRead)
 }
 
 // AcknowledgeSystemAlarm records that a human has seen a system's own alarm
@@ -262,7 +269,7 @@ func (p *PG) AcknowledgeSystemAlarm(ctx context.Context, actorID, systemID, alar
 		if gerr != nil {
 			return nil, fmt.Errorf("storage: read acknowledged alarm %s: %w", alarmID, gerr)
 		}
-		return existing, p.attachAlarmSlots(ctx, tx, []Alarm{*existing}, scope.Set{})
+		return existing, p.attachAlarmSlots(ctx, tx, []Alarm{*existing}, scope.Set{}, scope.Set{})
 	}
 	if err != nil {
 		return nil, fmt.Errorf("storage: acknowledge system alarm %s: %w", alarmID, err)
@@ -271,7 +278,7 @@ func (p *PG) AcknowledgeSystemAlarm(ctx context.Context, actorID, systemID, alar
 		map[string]any{"system": acked.SystemName, "dedup_key": acked.DedupKey, "acknowledged_at": acked.AcknowledgedAt}); err != nil {
 		return nil, err
 	}
-	if err := p.attachAlarmSlots(ctx, tx, []Alarm{*acked}, scope.Set{}); err != nil {
+	if err := p.attachAlarmSlots(ctx, tx, []Alarm{*acked}, scope.Set{}, scope.Set{}); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

@@ -140,14 +140,14 @@ func TestASystemAlarmIsReadWithItsSystem(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
 	a := f.raise(t, "average")
-	got, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, f.all)
+	got, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got[0].ID != a.ID || got[0].Slots[0].ComponentName != f.projectorN {
 		t.Fatalf("system alarms with full read = %+v, want the alarm naming the projector", got)
 	}
-	hidden, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, scope.Set{})
+	hidden, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, scope.Set{}, scope.Set{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}

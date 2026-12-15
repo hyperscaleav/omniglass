@@ -97,7 +97,7 @@ func TestASystemBatchTakesNoSystemsHealthLockAfterALocations(t *testing.T) {
 	}
 	// Both systems' alarms are raised: the batch, not a fallback, did its work.
 	for _, sys := range []string{f.sysID, sys2.ID} {
-		got, err := f.gw.ListSystemAlarms(ctx, sys, storage.AlarmRange{Window: time.Hour}, 50, f.all)
+		got, err := f.gw.ListSystemAlarms(ctx, sys, storage.AlarmRange{Window: time.Hour}, 50, f.all, f.all)
 		if err != nil {
 			t.Fatal(err)
 		}

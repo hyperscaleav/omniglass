@@ -310,6 +310,8 @@ func (p *PG) refreshStandardKeys(ctx context.Context, q querier) ([]string, erro
 // clearReplacedTx clears, with reason replaced, the open system alarms of a
 // system that name a member leaving one of its slots: the old member's alarm
 // is not the new one's (the architect's ruling of 2026-12-05).
+//
+// The member is a component or a child system (#3657), by id.
 func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, componentID string) error {
 	// The system's evaluating lock before any alarm row: a evaluation holds it
 	// across raises that take the health lock, so taking an alarm row first
@@ -353,19 +355,19 @@ func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, 
 	// one it named there, else no longer names the member.
 	if _, err := tx.Exec(ctx, `delete from alarm_slot s using alarm a
 		where a.id = s.alarm_id and a.system_id = $1::uuid and a.cleared_at is null and a.system_event_rule_id is not null
-		  and s.component_id = $2::uuid
+		  and $2::uuid in (s.component_id, s.child_system_id)
 		  and exists (select 1 from alarm_slot o where o.alarm_id = s.alarm_id and o.slot_name = s.slot_name and o.id <> s.id)`,
 		systemID, componentID); err != nil {
 		return fmt.Errorf("storage: unname a leaving member: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `update alarm_slot s set component_id = null from alarm a
+	if _, err := tx.Exec(ctx, `update alarm_slot s set component_id = null, child_system_id = null from alarm a
 		where a.id = s.alarm_id and a.system_id = $1::uuid and a.cleared_at is null and a.system_event_rule_id is not null
-		  and s.component_id = $2::uuid`, systemID, componentID); err != nil {
+		  and $2::uuid in (s.component_id, s.child_system_id)`, systemID, componentID); err != nil {
 		return fmt.Errorf("storage: unname a leaving member: %w", err)
 	}
 	// Any other open alarm naming it (one raised by hand) clears too.
 	rows, err := tx.Query(ctx, `select distinct a.id::text from alarm a join alarm_slot s on s.alarm_id = a.id
-		where a.system_id = $1::uuid and a.cleared_at is null and s.component_id = $2::uuid order by 1`, systemID, componentID)
+		where a.system_id = $1::uuid and a.cleared_at is null and $2::uuid in (s.component_id, s.child_system_id) order by 1`, systemID, componentID)
 	if err != nil {
 		return fmt.Errorf("storage: alarms naming a leaving member: %w", err)
 	}
@@ -822,7 +824,7 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 		}
 		for _, r := range evaluated {
 			evaluating[r.ID] = true
-			values, err := p.memberValues(ctx, tx, componentIDsOf(r.evaluate, slots), r.evaluate)
+			values, err := p.memberValues(ctx, tx, componentIDsOf(r.evaluate, slots), childrenIn(slots), r.evaluate)
 			if err != nil {
 				return false, err
 			}
@@ -893,7 +895,7 @@ type heldFill struct {
 
 // heldSlotsSQL is the open alarm a's slots, each "slot/component", for
 // heldFill.slots.
-const heldSlotsSQL = `coalesce((select array_agg(x.slot_name || '/' || coalesce(x.component_id::text, '') order by 1) from alarm_slot x where x.alarm_id = a.id), '{}')`
+const heldSlotsSQL = `coalesce((select array_agg(x.slot_name || '/' || coalesce(coalesce(x.component_id, x.child_system_id)::text, '') order by 1) from alarm_slot x where x.alarm_id = a.id), '{}')`
 
 // heldOn is what every rule holds on a system, by alarm identity: its
 // firings, and its open alarms (one raised before firings were recorded
@@ -1101,9 +1103,8 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 // from had (each "slot/component", sorted).
 func renameAlarmSlots(ctx context.Context, tx pgx.Tx, alarmID string, had []string, want []AlarmSlot) error {
 	names := make([]string, len(want))
-	sn, sc := make([]string, len(want)), make([]string, len(want))
 	for i, w := range want {
-		names[i], sn[i], sc[i] = w.Slot+"/"+w.ComponentID, w.Slot, w.ComponentID
+		names[i] = w.Slot + "/" + w.member()
 	}
 	sort.Strings(names)
 	if slices.Equal(names, had) {
@@ -1112,8 +1113,8 @@ func renameAlarmSlots(ctx context.Context, tx pgx.Tx, alarmID string, had []stri
 	if _, err := tx.Exec(ctx, `delete from alarm_slot where alarm_id = $1::uuid`, alarmID); err != nil {
 		return fmt.Errorf("storage: rename the slots of alarm %s: %w", alarmID, err)
 	}
-	if _, err := tx.Exec(ctx, `insert into alarm_slot (alarm_id, slot_name, component_id)
-		select $1::uuid, t.s, nullif(t.c, '')::uuid from unnest($2::text[], $3::text[]) as t(s, c)`, alarmID, sn, sc); err != nil {
+	sa, sn, sc, sk := alarmSlotArgs(alarmID, want)
+	if _, err := tx.Exec(ctx, insertAlarmSlotsSQL, sa, sn, sc, sk); err != nil {
 		return fmt.Errorf("storage: rename the slots of alarm %s: %w", alarmID, err)
 	}
 	return nil
@@ -1366,7 +1367,8 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 	rows, err := tx.Query(ctx, `select a.system_id::text, a.id::text, sr.name, coalesce(r.cleared_at is not null, false), a.root_alarm_id is not null,
 			coalesce(a.root_alarm_id::text, ''),
 			coalesce(array_agg(x.slot_name) filter (where x.slot_name is not null), '{}'),
-			coalesce(array_agg(coalesce(x.component_id::text, '')) filter (where x.slot_name is not null), '{}')
+			coalesce(array_agg(coalesce(x.component_id::text, '')) filter (where x.slot_name is not null), '{}'),
+			coalesce(array_agg(coalesce(x.child_system_id::text, '')) filter (where x.slot_name is not null), '{}')
 		from alarm a join system_event_rule sr on sr.id = a.system_event_rule_id
 		left join alarm r on r.id = a.root_alarm_id
 		left join alarm_slot x on x.alarm_id = a.id
@@ -1382,11 +1384,12 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		rooted           bool
 		root             string
 		slots, comps     []string
+		children         []string
 	}
 	var cs []cand
 	for rows.Next() {
 		var c cand
-		if err := rows.Scan(&c.system, &c.id, &c.rule, &c.rootCleared, &c.rooted, &c.root, &c.slots, &c.comps); err != nil {
+		if err := rows.Scan(&c.system, &c.id, &c.rule, &c.rootCleared, &c.rooted, &c.root, &c.slots, &c.comps, &c.children); err != nil {
 			rows.Close()
 			return err
 		}
@@ -1404,7 +1407,7 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 	for i, c := range cs {
 		slots := make([]AlarmSlot, len(c.slots))
 		for j := range c.slots {
-			slots[j] = AlarmSlot{Slot: c.slots[j], ComponentID: c.comps[j]}
+			slots[j] = AlarmSlot{Slot: c.slots[j], ComponentID: c.comps[j], ChildSystemID: c.children[j]}
 		}
 		asks[i] = rootAsk{c.system, c.rule, slots}
 	}

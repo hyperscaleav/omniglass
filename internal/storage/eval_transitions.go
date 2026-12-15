@@ -611,7 +611,7 @@ func askArgs(asks []rootAsk) (fi []int32, fs, fn []string, si []int32, sn, sc []
 	for i, a := range asks {
 		fi[i], fs[i], fn[i] = int32(i), a.system, a.rule
 		for _, sl := range a.slots {
-			si, sn, sc = append(si, int32(i)), append(sn, sl.Slot), append(sc, sl.ComponentID)
+			si, sn, sc = append(si, int32(i)), append(sn, sl.Slot), append(sc, sl.member())
 		}
 	}
 	return fi, fs, fn, si, sn, sc
@@ -641,7 +641,8 @@ func failingMemberRoots(ctx context.Context, q querier, asks []rootAsk) ([][]cor
 			not exists (select 1 from inside where inside.i = m.i and (ro.system_id = inside.id
 				or ro.component_id in (select sm.component_id from system_member sm where sm.system_id = inside.id)))
 		from member m
-		join alarm a on a.component_id = m.comp and a.cleared_at is null
+		-- a component's alarm, or a child system's (#3657)
+		join alarm a on (a.component_id = m.comp or a.system_id = m.comp) and a.cleared_at is null
 		join severity_level l on l.name = a.severity and l.health_effect = 'outage'
 		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null and r.cleared_at is null
 		join alarm ro on ro.id = coalesce(r.id, a.id)`, fi, fs, si, sc)
@@ -673,7 +674,7 @@ func explainingOffers(ctx context.Context, q querier, asks []rootAsk) ([][]corre
 		left join alarm ra on ra.id = a.root_alarm_id
 		join system_event_rule sr on sr.id = a.system_event_rule_id and f.n = any(sr.explains)
 		join alarm_slot x on x.alarm_id = a.id
-		join unnest($4::int[], $5::text[], $6::text[]) as t(i, slot, comp) on t.i = f.i and t.slot = x.slot_name and nullif(t.comp, '')::uuid = x.component_id`,
+		join unnest($4::int[], $5::text[], $6::text[]) as t(i, slot, comp) on t.i = f.i and t.slot = x.slot_name and nullif(t.comp, '')::uuid = coalesce(x.component_id, x.child_system_id)`,
 		fi, fs, fn, si, sn, sc)
 	if err != nil {
 		return nil, fmt.Errorf("storage: explaining roots of %d alarms: %w", len(asks), err)
@@ -786,6 +787,7 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 				return alarmSeverityErr(fmt.Errorf("storage: raise %d system alarms: %w", len(sc), err))
 			}
 			var sa, sn, sco []string
+			var sk []bool
 			for rows.Next() {
 				var id, s, k string
 				if err := rows.Scan(&id, &s, &k); err != nil {
@@ -793,9 +795,8 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 					return err
 				}
 				alarms[s+"/"+k] = id
-				for _, sl := range slotOf[s+"/"+k] {
-					sa, sn, sco = append(sa, id), append(sn, sl.Slot), append(sco, sl.ComponentID)
-				}
+				a, n, c, kc := alarmSlotArgs(id, slotOf[s+"/"+k])
+				sa, sn, sco, sk = append(sa, a...), append(sn, n...), append(sco, c...), append(sk, kc...)
 				healthSys.add(ownerRef{ID: s})
 				*notices = append(*notices, alarmNotice{s, id, TransitionRaised})
 			}
@@ -825,8 +826,7 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 				}
 			}
 			if len(sa) > 0 {
-				if _, err := tx.Exec(ctx, `insert into alarm_slot (alarm_id, slot_name, component_id)
-					select t.a::uuid, t.s, nullif(t.c, '')::uuid from unnest($1::text[], $2::text[], $3::text[]) as t(a, s, c)`, sa, sn, sco); err != nil {
+				if _, err := tx.Exec(ctx, insertAlarmSlotsSQL, sa, sn, sco, sk); err != nil {
 					return fmt.Errorf("storage: name the slots of %d alarms: %w", len(sa), err)
 				}
 			}
