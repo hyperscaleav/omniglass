@@ -55,7 +55,7 @@ import { withBase } from "../lib/base";
 // rule blades, and a system event rule's row on its standard, mount it.
 export const BINDING_HINTS = {
   bindings:
-    "Where the rule applies. A binding to a product evaluates it on every component built from it, one to a transport on every component with an endpoint on it, one to a standard on every system built to it; a binding to one component or system may override its fields, and the most specific binding wins. A rule bound nowhere evaluates nothing.",
+    "Where the rule applies. A binding to a product evaluates it on every component built from it, one to a transport on every component with an endpoint on it, one to a standard on every system built to it, and a rule that ships may be bound to every system; a binding to one component or system may override its fields, and the most specific binding wins. A rule bound nowhere evaluates nothing.",
   shipped: "Shipped with Omniglass: it takes overrides where it applies, and is disabled rather than removed.",
 } as const;
 
@@ -65,6 +65,7 @@ export const POINT_WORDS: Record<PointKind, string> = {
   transport: "transport",
   standard: "standard",
   system: "system",
+  platform: "every system",
 };
 
 // The rows a point names, one query each, shared with the rest of the
@@ -108,6 +109,7 @@ function usePointRows(point: () => PointKind | null) {
 export function PointRef(p: { point: PointKind; id?: string; name: string }): JSX.Element {
   const rows = usePointRows(() => p.point);
   const row = () => rows().find((r) => r.id === p.id);
+  if (p.point === "platform") return <span>{POINT_WORDS.platform}</span>;
   return (
     <Show when={row()} fallback={<span class="font-data">{p.name}</span>}>
       {(r) => (
@@ -229,7 +231,8 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
           <For each={rows()}>
             {(b) => (
               <li class="flex items-center gap-2 px-3 py-1.5 text-sm" data-testid={`binding-${b.address}`}>
-                <Show when={!onePoint()}>
+                {/* Every system is a point with no name of its own, so it is said once. */}
+                <Show when={!onePoint() && b.point !== "platform"}>
                   <span class="badge badge-ghost badge-sm w-20 shrink-0 justify-center">{POINT_WORDS[b.point]}</span>
                 </Show>
                 <span class="flex min-w-0 flex-1 flex-col">

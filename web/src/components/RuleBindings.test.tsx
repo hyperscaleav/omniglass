@@ -101,6 +101,14 @@ describe("a rule's bindings (#3257)", () => {
     expect(screen.getByTestId("bindings-shared")).toHaveTextContent("Each on a transport, shipped with the platform.");
   });
 
+  it("names a binding to every system in words, with nothing to open or unbind (#3645)", async () => {
+    await mount({ kind: "system-event", bindings: [{ id: uuidFor("pf"), address: "platform", point: "platform", name: "platform", official: true, overrides: {}, actions: ["update"] }] });
+    const row = screen.getByTestId("binding-platform");
+    expect(row).toHaveTextContent(/^every systemshipped$/);
+    expect(within(row).queryByRole("link")).toBeNull();
+    expect(within(row).queryByRole("button")).toBeNull();
+  });
+
   it("offers to unbind only the bindings the server says the caller may delete", async () => {
     await mount();
     expect(within(screen.getByTestId("binding-transport:icmp")).queryByRole("button")).toBeNull();

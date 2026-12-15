@@ -40,7 +40,8 @@ import { keyPrefix } from "./read";
 
 export type RuleKind = "component-event" | "system-event" | "component-calc" | "system-calc";
 export type EntityKind = "product" | "component" | "standard" | "system";
-export type PointKind = EntityKind | "transport";
+// platform is the one point with no row of its own: every system (#3645).
+export type PointKind = EntityKind | "transport" | "platform";
 export type FieldKey = "enabled" | "severity" | "fire_criteria" | "fire_sustain" | "clear_criteria" | "clear_sustain" | "reduce";
 export type FieldControl = "toggle" | "severity" | "expression" | "duration";
 export type FieldSpec = { key: FieldKey; label: string; control: FieldControl };
@@ -121,6 +122,12 @@ export const ENTITIES: Record<PointKind, EntityConfig> = {
     kinds: ["component-event"], broad: true, owner: "component", reaches: "with an endpoint on it", choice: "A transport",
     empty: (n) => `No ${n} is bound to this transport. Bind one to evaluate it on every component with an endpoint on it.`,
   },
+  // Only a rule that ships is bound here, and never from the console: it is
+  // not a point a bind form offers.
+  platform: {
+    kinds: ["system-event"], broad: true, owner: "system", reaches: "", choice: "Every system",
+    empty: (n) => `No ${n} is bound to every system.`,
+  },
 };
 
 export const an = (noun: string) => (/^[aeiou]/.test(noun) ? `an ${noun}` : `a ${noun}`);
@@ -141,6 +148,8 @@ export type EffectiveRule = {
   rule: string;
   namespace: string;
   label?: string;
+  // What the rule checks, in its author's words.
+  description?: string;
   enabled: boolean;
   severity?: string;
   // Each overridable field's value as text ("" for none), and where it came from.
@@ -199,7 +208,7 @@ export function normalizeEffective(kind: RuleKind, body: EffectiveEventRuleBody 
   const b = body as EffectiveEventRuleBody | EffectiveSystemEventRuleBody;
   const subject = "sample_key" in b ? b.sample_key : (b.reads ?? []).map((r) => `${r.slot}.${r.key}`).join(", ");
   return {
-    ...base, label: "label" in b ? b.label : undefined, severity: b.severity, subject, problem: b.criteria_error?.message,
+    ...base, label: "label" in b ? b.label : undefined, description: ("description" in b ? b.description : undefined) || undefined, severity: b.severity, subject, problem: b.criteria_error?.message,
     values: { enabled: String(b.enabled), severity: b.severity ?? "", fire_criteria: b.fire_criteria.expr, fire_sustain: b.fire_sustain, clear_criteria: b.clear_criteria?.expr ?? "", clear_sustain: b.clear_sustain },
   };
 }
@@ -243,6 +252,7 @@ export function fieldOrigin(
   if (from === here) return { overridden: true, words: "overridden here" };
   if (from === "product" || from === "standard") return { overridden: false, words: `from its ${from}`, source: `${from} ${names.parent ?? ""}`.trim() };
   if (from === "transport") return { overridden: false, words: `from transport ${names.transport ?? ""}`.trim(), source: `transport ${names.transport ?? ""}`.trim() };
+  if (from === "platform") return { overridden: false, words: "from every system", source: "the binding to every system" };
   return { overridden: false, words: "from the rule", source: `rule ${names.rule ?? ""}`.trim() };
 }
 
@@ -251,7 +261,7 @@ export function overriddenHere(from: Partial<Record<FieldKey, FieldSource>>, her
 }
 
 // viaWords says how a rule reaches an entity: bound here, through its product
-// or standard, or through a transport.
+// or standard, through a transport, or bound to every system.
 export function viaWords(via: string[], here: EntityKind): string {
   const parts: string[] = [];
   if (via.includes(here)) parts.push("bound here");
@@ -259,6 +269,7 @@ export function viaWords(via: string[], here: EntityKind): string {
     if (v === here) continue;
     if (v.startsWith("transport:")) parts.push(`through transport ${v.slice("transport:".length)}`);
     else if (v === "transport") parts.push("through its transport");
+    else if (v === "platform") parts.push("bound to every system");
     else parts.push(`through its ${v}`);
   }
   return parts.join(" and ");

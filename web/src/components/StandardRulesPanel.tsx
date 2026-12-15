@@ -265,11 +265,13 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
         <span class="shrink-0 text-[10.5px] text-faint">{props.official ? "official rules, read-only" : "evaluated on every conforming system"}</span>
       </div>
       <p class="text-[11px] text-faint">
-        A rule evaluates a conforming system's slots together, reading what the members filling them report
-        (slot.display["power"]), and raises its alarm on the system, naming the slots and members it evaluated.
+        A rule reads the slots of each system built to this standard, and what the members filling them report
+        (slot.display["power"]). While it holds it opens an alarm on the system, and a system's health is the worst its
+        open alarms say.
       </p>
       <EffectiveRules
         entity={entity()}
+        healthRules
         rowActions={(r) => (
           <Show when={r.kind === "system-event" && canAuthor() && editing() !== `${r.namespace}/${r.rule}` && rowOf(r)?.official === false}>
             <Button square size="xs" icon={Pencil} label={`Edit ${r.rule}`} title="Edit the rule in the catalog" onClick={() => setEditing(`${r.namespace}/${r.rule}`)} />
