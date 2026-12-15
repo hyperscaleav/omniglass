@@ -1170,6 +1170,10 @@
       "expr": "CHECK (((downstream_component_id IS NULL) OR (downstream_component_id \u003c\u003e upstream_component_id)))"
      },
      {
+      "name": "observation_relationship_record_instance_check",
+      "expr": "CHECK ((upstream_instance = value))"
+     },
+     {
       "name": "observation_relationship_upstream_instance_check",
       "expr": "CHECK (((char_length(upstream_instance) \u003e= 1) AND (char_length(upstream_instance) \u003c= 256)))"
      },
@@ -1179,10 +1183,6 @@
      }
     ],
     "uniques": [
-     {
-      "name": "observation_relationship_live_ends_key",
-      "definition": "CREATE UNIQUE INDEX observation_relationship_live_ends_key ON public.observation_relationship USING btree (upstream_component_id, upstream_instance, downstream_component_id, downstream_system_id, downstream_instance) NULLS NOT DISTINCT WHERE (ended_at IS NULL)"
-     },
      {
       "name": "observation_relationship_live_record_key",
       "definition": "CREATE UNIQUE INDEX observation_relationship_live_record_key ON public.observation_relationship USING btree (upstream_component_id, key_id, value) WHERE (ended_at IS NULL)"
