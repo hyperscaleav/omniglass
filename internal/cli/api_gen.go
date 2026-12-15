@@ -2835,7 +2835,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "get <name>",
 						Short:   "Read a component's health",
-						Long:    "The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded edges that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded transitions that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component health get 'hq.west.level-2.boardroom-a.$comp.videobar-1'",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -4361,7 +4361,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create an endpoint",
-					Long:    "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create.",
+					Long:    "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
 					Example: "  omniglass endpoint create",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4951,7 +4951,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "preview",
 					Short:   "Preview an event rule",
-					Long:    "Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.",
+					Long:    "Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the transitions it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.",
 					Example: "  omniglass event-rule preview",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -5737,7 +5737,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "get <name>",
 						Short:   "Read a location's health",
-						Long:    "The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.\n\nArguments:\n  <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded transitions inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.\n\nArguments:\n  <name>  The location's name, or a dotted address (e.g. boi.17c.415a); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass location health get <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -7210,7 +7210,7 @@ func generatedCommands() []*cobra.Command {
 				_ = cmd.MarkFlagRequired("component")
 				cmd.Flags().StringVar(&fSubject, "subject", "", "A draft subject to render instead of the stored one, so an editor previews before it saves")
 				cmd.Flags().StringVar(&fText, "text", "", "A draft text to render instead of the stored one")
-				cmd.Flags().StringVar(&fTransition, "transition", "", "The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise)")
+				cmd.Flags().StringVar(&fTransition, "transition", "", "The transition to render for; absent reads the alarm's own state (cleared when it is, raised otherwise)")
 				return cmd
 			}()
 			return cmd
@@ -7663,7 +7663,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "get",
 						Short:   "Read how much load Omniglass has and how much it can take",
-						Long:    "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.",
+						Long:    "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The forecasts of the evaluation queue, the database pool and the server CPU have not passed their accuracy check (#3612), so their rows carry forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, the systems one server holds and the server cores that lean on it are left out, and it is never the bottleneck by that forecast; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.",
 						Example: "  omniglass platform capacity get",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -8204,7 +8204,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <id>",
 					Short:   "Update a product",
-					Long:    "Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Admission: setting a driver gives every component of the product its polls, so the update is checked as that many attaches; the response carries capacity_warnings naming each queue it takes to its scale threshold (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by product:update.",
+					Long:    "Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Admission: setting a driver gives every component of the product its polls, so the update is checked as that many attaches; the response carries capacity_warnings naming each queue it takes to its scale threshold (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by product:update. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
 					Example: "  omniglass product update boreal-edge-55",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8435,6 +8435,179 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (validation back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it")
 				cmd.Flags().StringVar(&fValidation, "validation", "", "A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name validation in update_mask with no value here to CLEAR it")
+				return cmd
+			}()
+			return cmd
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
+			Use:   "relationship",
+			Short: "Commands for the relationship resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fDownstream string
+				var fDownstreamKind string
+				var fKey string
+				var fType string
+				var fUpstream string
+				var fUpstreamInstance string
+				var fUpstreamKind string
+				var fValue string
+				cmd := &cobra.Command{
+					Use:     "create",
+					Short:   "Make a relationship",
+					Long:    "Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on the system. One record has one subject: a record that already has a live observation relationship on this service is a 409, and so is one an identity binding already routes. An observation relationship to a component is a 422 until the component's Relationships panel ships. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship lets go of its record's row in the service's unbound list.",
+					Example: "  omniglass relationship create --downstream downstream --downstream-kind downstream_kind --type type --upstream upstream",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/relationships")
+						body := map[string]any{}
+						if cmd.Flags().Changed("downstream") {
+							body["downstream"] = fDownstream
+						}
+						if cmd.Flags().Changed("downstream-kind") {
+							body["downstream_kind"] = fDownstreamKind
+						}
+						if cmd.Flags().Changed("key") {
+							body["key"] = fKey
+						}
+						if cmd.Flags().Changed("type") {
+							body["type"] = fType
+						}
+						if cmd.Flags().Changed("upstream") {
+							body["upstream"] = fUpstream
+						}
+						if cmd.Flags().Changed("upstream-instance") {
+							body["upstream_instance"] = fUpstreamInstance
+						}
+						if cmd.Flags().Changed("upstream-kind") {
+							body["upstream_kind"] = fUpstreamKind
+						}
+						if cmd.Flags().Changed("value") {
+							body["value"] = fValue
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fDownstream, "downstream", "", "Name, uuid or dotted address of the downstream: for an observation, the system the record describes")
+				_ = cmd.MarkFlagRequired("downstream")
+				cmd.Flags().StringVar(&fDownstreamKind, "downstream-kind", "", "What kind of thing the downstream is; an observation points to a system for now")
+				_ = cmd.MarkFlagRequired("downstream-kind")
+				cmd.Flags().StringVar(&fKey, "key", "", "For an observation, the record's key: a registered property type naming what kind of id the value is")
+				cmd.Flags().StringVar(&fType, "type", "", "The relationship type; observation is the one that can be made today")
+				_ = cmd.MarkFlagRequired("type")
+				cmd.Flags().StringVar(&fUpstream, "upstream", "", "Name, uuid or dotted address of the upstream: for an observation, the service component that reports the record")
+				_ = cmd.MarkFlagRequired("upstream")
+				cmd.Flags().StringVar(&fUpstreamInstance, "upstream-instance", "", "The row of the upstream it is on: for an observation, the record, which is its value (the default when omitted)")
+				cmd.Flags().StringVar(&fUpstreamKind, "upstream-kind", "", "What kind of thing the upstream is; component when omitted")
+				cmd.Flags().StringVar(&fValue, "value", "", "For an observation, the record's value: the service's own id for the system, 1 to 256 characters")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "delete <id>",
+					Short:   "End a relationship",
+					Long:    "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.",
+					Example: "  omniglass relationship delete <id>",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/relationships/%s", pathSegment(args[0]))
+						return runAPICommand(cmd, "DELETE", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var qType string
+				var qUpstreamKind string
+				var qUpstream string
+				var qDownstreamKind string
+				var qDownstream string
+				cmd := &cobra.Command{
+					Use:     "list",
+					Short:   "List relationships",
+					Long:    "The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+					Example: "  omniglass relationship list",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/relationships")
+						q := url.Values{}
+						if cmd.Flags().Changed("type") {
+							q.Set("type", fmt.Sprintf("%v", qType))
+						}
+						if cmd.Flags().Changed("upstream-kind") {
+							q.Set("upstream_kind", fmt.Sprintf("%v", qUpstreamKind))
+						}
+						if cmd.Flags().Changed("upstream") {
+							q.Set("upstream", fmt.Sprintf("%v", qUpstream))
+						}
+						if cmd.Flags().Changed("downstream-kind") {
+							q.Set("downstream_kind", fmt.Sprintf("%v", qDownstreamKind))
+						}
+						if cmd.Flags().Changed("downstream") {
+							q.Set("downstream", fmt.Sprintf("%v", qDownstream))
+						}
+						if enc := q.Encode(); enc != "" {
+							path += "?" + enc
+						}
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				cmd.Flags().StringVar(&qType, "type", "", "Only relationships of this type, such as observation")
+				cmd.Flags().StringVar(&qUpstreamKind, "upstream-kind", "", "The kind of the upstream named in upstream")
+				cmd.Flags().StringVar(&qUpstream, "upstream", "", "Only relationships whose upstream is this component or system (by name, uuid or dotted address; set upstream_kind too)")
+				cmd.Flags().StringVar(&qDownstreamKind, "downstream-kind", "", "The kind of the downstream named in downstream")
+				cmd.Flags().StringVar(&qDownstream, "downstream", "", "Only relationships whose downstream is this component or system (by name, uuid or dotted address; set downstream_kind too)")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "purge <id>",
+					Short:   "Purge an ended relationship",
+					Long:    "Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.",
+					Example: "  omniglass relationship purge <id>",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/relationships/%s:purge", pathSegment(args[0]))
+						return runAPICommand(cmd, "POST", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
+			Use:   "relationship-type",
+			Short: "Commands for the relationship-type resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "list",
+					Short:   "List relationship types",
+					Long:    "Lists every relationship type: its verbs, which kinds its ends may be, its instances, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.",
+					Example: "  omniglass relationship-type list",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/relationship-types")
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
 				return cmd
 			}()
 			return cmd
@@ -9071,7 +9244,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "add-system <outpost>",
 					Short:   "Add a simulated system",
-					Long:    "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).",
+					Long:    "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded). The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
 					Example: "  omniglass simulation add-system <outpost> --standard standard --system-type system_type",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9855,7 +10028,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "batchCreate",
 					Short:   "Create many systems in one write",
-					Long:    "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed.",
+					Long:    "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
 					Example: "  omniglass system batchCreate --requests <json>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9925,7 +10098,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a system",
-					Long:    "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it.",
+					Long:    "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
 					Example: "  omniglass system create",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -10090,7 +10263,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "get <name>",
 						Short:   "Read a system's health",
-						Long:    "The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded edges inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass system health get <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10572,6 +10745,30 @@ func generatedCommands() []*cobra.Command {
 			return cmd
 		}())
 		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "relationship",
+				Short: "Commands for the relationship resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "List a system's relationships",
+						Long:    "This system's live relationships, such as the services that observe it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by system:read; a system outside it is a non-disclosing 404.\n\nArguments:\n  <name>  Name of the system, or a dotted address (e.g. hq.west.level-2.boardroom-a.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass system relationship list av",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/systems/%s/relationships", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fKey string
 				cmd := &cobra.Command{
@@ -10996,7 +11193,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a system",
-					Long:    "Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+					Long:    "Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 					Example: "  omniglass system update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {

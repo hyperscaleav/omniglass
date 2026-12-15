@@ -17,7 +17,7 @@ import (
 // live in the repository's settings, not the tree, so this list is kept in
 // step with them by hand: a check made required there is added here in the
 // same change (#2181).
-var requiredChecks = []string{"e2e", "gen-drift", "lint", "smoke-lab", "test"}
+var requiredChecks = []string{"agent-review", "e2e", "gen-drift", "lint", "smoke-lab", "test"}
 
 // workflowFile is the part of a GitHub Actions workflow the guard reads: its
 // triggers and the check name each job reports.
@@ -187,23 +187,5 @@ func TestEveryRequiredCheckRunsInTheMergeQueue(t *testing.T) {
 	if len(gaps) > 0 {
 		t.Fatalf("required checks that would not run in the merge queue (add `merge_group:` to the workflow, drop merge_group from the job's `if:`, or fix requiredChecks):\n  %s",
 			strings.Join(gaps, "\n  "))
-	}
-}
-
-// TestAgentReviewIsReadyForTheMergeQueue holds agent-review's check to the
-// same rule before it is required, so making it required (#2182) is only a
-// ruleset change and a line in requiredChecks. In the queue it re-reads the
-// verdict on the PR's head rather than reviewing again (#2211).
-func TestAgentReviewIsReadyForTheMergeQueue(t *testing.T) {
-	body, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "agent-review.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	gaps, err := mergeGroupGaps(map[string][]byte{"agent-review.yml": body}, []string{"agent-review"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(gaps) > 0 {
-		t.Fatalf("agent-review would not run in the merge queue:\n  %s", strings.Join(gaps, "\n  "))
 	}
 }

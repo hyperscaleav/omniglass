@@ -10,7 +10,7 @@ import Tooltip from "./ui/Tooltip";
 // outage) without
 // either surface inventing a second timeline idiom.
 //
-// The segments come from lib/timeline's `spans`, which turns recorded EDGES into
+// The segments come from lib/timeline's `spans`, which turns recorded transitions into
 // weights. Both halves are shared on purpose: a strip drawn from samples and a
 // strip drawn from transitions look identical and mean different things, so the
 // derivation and the drawing travel together.

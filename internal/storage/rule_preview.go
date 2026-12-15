@@ -76,27 +76,27 @@ type RulePreviewSpec struct {
 }
 
 // RulePreviewSeries is a series the candidate holds in force now (since the
-// fire edge in the window that brought it in, or nil when it was in force
+// fire transition in the window that brought it in, or nil when it was in force
 // before the window began), or one whose starting state is unknown.
 type RulePreviewSeries struct {
 	ComponentID, ComponentName, Instance string
 	Since                                *time.Time
 }
 
-// RulePreviewEdge is an edge the candidate would have written: fire or
+// RulePreviewTransition is a transition the candidate would have written: fire or
 // clear, on a series, at the sample that moved it.
-type RulePreviewEdge struct {
+type RulePreviewTransition struct {
 	ComponentID, ComponentName, Instance, Kind string
 	At                                         time.Time
 }
 
 // RulePreview is what a candidate rule would have done.
 type RulePreview struct {
-	InForce []RulePreviewSeries
-	Edges   []RulePreviewEdge
+	InForce     []RulePreviewSeries
+	Transitions []RulePreviewTransition
 	// StateUnknown are the series with no decisive sample within the seed
 	// lookback: their first decisive sample in the window set their state
-	// without an edge, since whether it moved anything is not known.
+	// without a transition, since whether it moved anything is not known.
 	StateUnknown []RulePreviewSeries
 	Window       time.Duration
 	Since, Until time.Time
@@ -208,7 +208,7 @@ type previewSample struct {
 // window; none, and the series is reported unknown) and a bounded probe of
 // its window. A window sample older than one that arrived before it is
 // history, as the ingest's stale check makes it, and decides nothing. A fire
-// out of force is a fire edge, a clear in force a clear edge; the series in
+// out of force is a fire transition, a clear in force a clear transition; the series in
 // force at the end are in force now. The criteria compile once and every
 // sample runs under the criteria budget (a sample it cannot judge holds).
 // The window reads stop, a whole series at a time, at the row cap.
@@ -252,7 +252,7 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 	}
 	since := until.Add(-RulePreviewWindow)
 	out := &RulePreview{Window: RulePreviewWindow, Since: since, Until: until, RowCap: rulePreviewRowCap, SustainsIgnored: true,
-		InForce: []RulePreviewSeries{}, Edges: []RulePreviewEdge{}, StateUnknown: []RulePreviewSeries{}, Owners: []RulePreviewOwner{},
+		InForce: []RulePreviewSeries{}, Transitions: []RulePreviewTransition{}, StateUnknown: []RulePreviewSeries{}, Owners: []RulePreviewOwner{},
 		OwnerCap: rulePreviewOwnerCap}
 
 	cands, err := previewCandidates(ctx, tx, reach, visible)
@@ -433,10 +433,10 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 				inForce = true
 				at := s.ts
 				firedAt = &at
-				out.Edges = append(out.Edges, RulePreviewEdge{ComponentID: k.component, ComponentName: c.name, Instance: k.instance, Kind: "fire", At: s.ts})
+				out.Transitions = append(out.Transitions, RulePreviewTransition{ComponentID: k.component, ComponentName: c.name, Instance: k.instance, Kind: "fire", At: s.ts})
 			case a == rules.Clear && inForce:
 				inForce, firedAt = false, nil
-				out.Edges = append(out.Edges, RulePreviewEdge{ComponentID: k.component, ComponentName: c.name, Instance: k.instance, Kind: "clear", At: s.ts})
+				out.Transitions = append(out.Transitions, RulePreviewTransition{ComponentID: k.component, ComponentName: c.name, Instance: k.instance, Kind: "clear", At: s.ts})
 			}
 		}
 		if inForce {

@@ -32,13 +32,13 @@ Wait
 Type "# Check the same run against it (--samples reads the run kept with --append): every figure passes"
 Enter
 Wait
-Type "omniglass lab perf check --baseline /tmp/perf-base.json --samples /tmp/perf-runs.jsonl --runs 1 --json /tmp/verdict.json >/tmp/check.txt"
+Type "omniglass lab perf check --baseline /tmp/perf-base.json --samples /tmp/perf-runs.jsonl --runs 1 --json /tmp/result.json >/tmp/check.txt"
 Enter
 Wait
 Type "grep -E '^(perf gate|host)' /tmp/check.txt"
 Enter
 Wait
-Type `jq -r '.figures | group_by(.status) | map("\(.[0].status): \(length) figures") | .[]' /tmp/verdict.json`
+Type `jq -r '.figures | group_by(.status) | map("\(.[0].status): \(length) figures") | .[]' /tmp/result.json`
 Enter
 Wait
 Type "# Now a baseline whose metric rows a minute are half what this run counts: a regression"
@@ -47,7 +47,7 @@ Wait
 Type `jq '(.figures[] | select(.name == "metric_rows_per_minute_per_system") | .median, .values[]) /= 2' /tmp/perf-base.json > /tmp/halved.json`
 Enter
 Wait
-Type "omniglass lab perf check --baseline /tmp/halved.json --samples /tmp/perf-runs.jsonl --runs 1 --json /tmp/halved.json.verdict >/tmp/halved.txt || echo check exited $?"
+Type "omniglass lab perf check --baseline /tmp/halved.json --samples /tmp/perf-runs.jsonl --runs 1 --json /tmp/halved.json.result >/tmp/halved.txt || echo check exited $?"
 Enter
 Wait
 Type "# The check exits nonzero and names the figure that failed, with its delta and tolerance"
@@ -56,6 +56,6 @@ Wait
 Type "grep '^perf gate' /tmp/halved.txt"
 Enter
 Wait
-Type `jq -c '.figures[] | select(.status == "fail") | {name, class, baseline, observed, delta_ratio, tolerance}' /tmp/halved.json.verdict`
+Type `jq -c '.figures[] | select(.status == "fail") | {name, class, baseline, observed, delta_ratio, tolerance}' /tmp/halved.json.result`
 Enter
 Wait

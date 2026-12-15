@@ -3,7 +3,7 @@
 # A simulated PDU's outlet powers what it feeds (#2915). The simulator is handed each component's power
 # dependencies, so the conference room's video bar, on outlet 1, goes dark the moment set-outlet's reboot cuts
 # the outlet, stays dark for the PDU's 5 s cycle and the bar's own 30 s boot, and answers again after. The
-# reboot holds the bar's endpoints while it is dark, past the quiet a down verdict releases nothing, and
+# reboot holds the bar's endpoints while it is dark, past the quiet a down result releases nothing, and
 # the bar's first up reading after its boot reopens them. The PDU itself stays powered, so the command
 # settles on its own walk. Read down for longer than the reachability rule's 15 s sustain, the bar still
 # raises no Reachability lost: the reboot's hold holds the rule's fire until its own up reading (#2927).

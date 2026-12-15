@@ -531,7 +531,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 // or break a fire streak first asks whether another observer still fires
 // (or holds), and the worse of the two acts. Nil when action already
 // reduces every observer (decideObservers).
-func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, action rules.Action, now time.Time, s edgeSample, others func() (rules.Action, error)) error {
+func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, action rules.Action, now time.Time, s transitionSample, others func() (rules.Action, error)) error {
 	lock := ruleSeriesLockKey(r.ID, comp.ID, instance)
 	if w := streakWritesFrom(ctx); w == nil || !w.locked[lock] {
 		if err := lockAdvisory(ctx, tx, lock); err != nil {
@@ -925,19 +925,19 @@ func (p *PG) primeSeries(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwn
 	return p.stepRule(ctx, tx, r, &o.comp, instance, action, now, sampled(value), nil)
 }
 
-// edgeSample is the sample that moved a rule across an edge, which its
+// transitionSample is the sample that moved a rule across a transition, which its
 // event records; a settle path (a disable, a narrowing) moves one with no
 // sample, and its event carries none.
-type edgeSample struct {
+type transitionSample struct {
 	value any
 	ok    bool
 }
 
-func sampled(v any) edgeSample { return edgeSample{value: v, ok: true} }
+func sampled(v any) transitionSample { return transitionSample{value: v, ok: true} }
 
-// applyRule acts on an edge that took effect: a fire starts the rule's
+// applyRule acts on a transition that took effect: a fire starts the rule's
 // firing, a clear ends it.
-func (p *PG) applyRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, effect rules.Action, s edgeSample) error {
+func (p *PG) applyRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, effect rules.Action, s transitionSample) error {
 	switch effect {
 	case rules.Fire:
 		return p.startFiring(ctx, tx, r, comp, instance, s)
@@ -950,11 +950,11 @@ func (p *PG) applyRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compon
 // startFiring fires a rule on a component and
 // instance (#949): the firing row, the alarm when the rule raises one,
 // and the fire event carrying it, all in the caller's transaction. A
-// firing already there writes nothing, so an edge writes its event
+// firing already there writes nothing, so a transition writes its event
 // once whatever path reaches it.
-func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, s edgeSample) error {
+func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, s transitionSample) error {
 	if tb := transitionsFrom(ctx); tb != nil {
-		tb.comp = append(tb.comp, compEdge{fire: true, r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s})
+		tb.comp = append(tb.comp, compTransition{fire: true, r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s})
 		return nil
 	}
 	tag, err := tx.Exec(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since)
@@ -997,9 +997,9 @@ func (p *PG) raiseRuleAlarm(ctx context.Context, tx pgx.Tx, actorID string, r Ev
 // deleted: an alarm open with no row (raised by an older binary, which wrote
 // no fire event either; firingInForce counts it as in force) is resolved
 // with no event, so its episode never has an end without a start.
-func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string, s edgeSample, cause clearCause) error {
+func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string, s transitionSample, cause clearCause) error {
 	if tb := transitionsFrom(ctx); tb != nil && actorID == "" {
-		tb.comp = append(tb.comp, compEdge{r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s, cause: cause})
+		tb.comp = append(tb.comp, compTransition{r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s, cause: cause})
 		return nil
 	}
 	tag, err := tx.Exec(ctx, `delete from component_event_rule_firing where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
@@ -1028,7 +1028,7 @@ func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRu
 	return err
 }
 
-// writeRuleEvent records one of a rule's edges as an event (#949): derived,
+// writeRuleEvent records one of a rule's transitions as an event (#949): derived,
 // naming the rule (by id, and by name and version, which outlive it), on the
 // series' component and instance, carrying the alarm the same transaction
 // opened or resolved ("" for none), with the rule's message and the sample's
@@ -1036,7 +1036,7 @@ func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRu
 // #2888) carries the cause's reason as an attribute and its sentence as the
 // message: the evaluator's clear writes no audit row (#3357), so the event is
 // where the alarm's timeline reads why it ended.
-func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType string, comp *Component, instance, alarmID string, s edgeSample, cause clearCause) error {
+func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType string, comp *Component, instance, alarmID string, s transitionSample, cause clearCause) error {
 	// An event rule's event, held to the event type's writer class
 	// (ADR-0161): a rule stored before its fire type was refused at write
 	// still cannot write an outpost's collection-failed.
@@ -1180,32 +1180,15 @@ func (p *PG) sweepStreaksSerially(ctx context.Context, dues []dueStreak) {
 // (#3440): the batch's rule rows FOR SHARE in id order, then its series locks
 // in key order, each in one statement (the order the pipeline's batches take
 // them in), then each streak claimed and judged, and the batch's transitions
-// written set-based (flushComponentEdges), their health and notifications
-// once for the batch, before one commit. A batch that fails is rolled back
+// written set-based (flushComponentTransitions), their health and notifications
+// once for the batch, before one commit. A batch Postgres aborts as a
+// deadlock is run again whole (retryDeadlock): its adoption can cross an
+// ingest batch adopting the same alarms in the other order, and the abort
+// comes before anything commits. A batch that still fails is rolled back
 // whole and its streaks acted on one transaction each, as before.
 func (p *PG) sweepStreaksBatched(ctx context.Context, dues []dueStreak) {
-	// A streak on a component with a dependency edge acts through the
-	// per-transition path (its alarm is correlated as it opens, so a root is
-	// named before the notifications it suppresses), which a batch would
-	// replay one transition at a time while holding every health lock it
-	// took: those are acted on one transaction each, as before, and the rest
-	// a batch a transaction.
-	correlated, err := p.dependencyComponents(ctx, dues)
-	if err != nil {
-		p.sweepStreaksSerially(ctx, dues)
-		return
-	}
-	var batched, alone []dueStreak
-	for _, d := range dues {
-		if correlated[d.component] {
-			alone = append(alone, d)
-		} else {
-			batched = append(batched, d)
-		}
-	}
-	p.sweepStreaksSerially(ctx, alone)
-	for batch := range slices.Chunk(batched, defaultBatchSize) {
-		if err := p.sweepStreakBatch(ctx, batch); err != nil {
+	for batch := range slices.Chunk(dues, defaultBatchSize) {
+		if _, err := retryDeadlock(ctx, func() (struct{}, error) { return struct{}{}, p.sweepStreakBatch(ctx, batch) }); err != nil {
 			if ctx.Err() != nil {
 				return
 			}
@@ -1213,29 +1196,6 @@ func (p *PG) sweepStreaksBatched(ctx context.Context, dues []dueStreak) {
 			p.sweepStreaksSerially(ctx, batch)
 		}
 	}
-}
-
-// dependencyComponents is which of the dues' components have a dependency
-// edge, either end, in one statement.
-func (p *PG) dependencyComponents(ctx context.Context, dues []dueStreak) (map[string]bool, error) {
-	comps := make([]string, 0, len(dues))
-	for _, d := range dues {
-		comps = append(comps, d.component)
-	}
-	rows, err := p.pool.Query(ctx, `select distinct c::text from unnest($1::uuid[]) as t(c)
-		where exists (select 1 from component_dependency d where d.component_id = t.c or d.upstream_id = t.c)`, distinctIDs(comps))
-	if err != nil {
-		return nil, fmt.Errorf("storage: dependency edges of %d components: %w", len(comps), err)
-	}
-	ids, err := scanNames(rows, "dependency components")
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		out[id] = true
-	}
-	return out, nil
 }
 
 // sweepStreakBatch is one batch of sweepStreaksBatched, in one transaction.
@@ -1263,9 +1223,7 @@ func (p *PG) sweepStreakBatch(ctx context.Context, dues []dueStreak) error {
 	}
 	// Every transition's recompute waits for the one below, so the batch
 	// takes its health locks once, last, in their order, as the event batch
-	// does (#3489): a component whose dependency edge committed after the
-	// sweep read it replays its round, and each transition there would
-	// otherwise recompute at once.
+	// does (#3489).
 	hctx, deferred := deferHealth(ctx)
 	jctx, tb := withTransitions(hctx)
 	for _, d := range dues {
@@ -1274,7 +1232,7 @@ func (p *PG) sweepStreakBatch(ctx context.Context, dues []dueStreak) error {
 			return err
 		}
 	}
-	if err := p.flushComponentEdges(hctx, tx, tb.comp); err != nil {
+	if err := p.flushComponentTransitions(hctx, tx, tb.comp); err != nil {
 		return err
 	}
 	if err := deferred.flush(ctx, p, tx); err != nil {
@@ -1453,6 +1411,11 @@ func (p *PG) streakStillHolds(ctx context.Context, tx pgx.Tx, r EventRule, d due
 // narrowed lets go of what it no longer watches, and a component that left
 // a rule's selection lets go of what the rule held on it.
 func (p *PG) clearRuleAlarms(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, on string, keep func(*ruleOwner, string) (bool, error)) error {
+	return p.clearRuleAlarmsWith(ctx, tx, actorID, r, on, keep, clearCause{})
+}
+
+// clearRuleAlarmsWith is clearRuleAlarms with the cause each clear carries.
+func (p *PG) clearRuleAlarmsWith(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, on string, keep func(*ruleOwner, string) (bool, error), cause clearCause) error {
 	rows, err := tx.Query(ctx, `select component_id::text, dedup_key from alarm where raised_by_rule_id = $1 and cleared_at is null
 		and ($2::uuid is null or component_id = $2::uuid)`, r.ID, nullIfEmpty(on))
 	if err != nil {
@@ -1488,7 +1451,7 @@ func (p *PG) clearRuleAlarms(ctx context.Context, tx pgx.Tx, actorID string, r E
 				continue
 			}
 		}
-		if _, err := p.clearAlarmByDedupTx(ctx, tx, actorID, &o.comp, a.dedup, &id, clearCause{}); err != nil {
+		if _, err := p.clearAlarmByDedupTx(ctx, tx, actorID, &o.comp, a.dedup, &id, cause); err != nil {
 			return err
 		}
 	}
@@ -1508,6 +1471,12 @@ func (p *PG) endRuleFirings(ctx context.Context, tx pgx.Tx, actorID string, r Ev
 // endFiringsOn is endRuleFirings on one component when on is set ("" for
 // every component).
 func (p *PG) endFiringsOn(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, on string, keep func(*ruleOwner, string) (bool, error)) error {
+	return p.endFiringsWith(ctx, tx, actorID, r, on, keep, clearCause{})
+}
+
+// endFiringsWith is endFiringsOn with the cause each end carries: its reason
+// is kept on the cleared alarm and its sentence on the clear event.
+func (p *PG) endFiringsWith(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, on string, keep func(*ruleOwner, string) (bool, error), cause clearCause) error {
 	conds, err := ruleFirings(ctx, tx, r, on)
 	if err != nil {
 		return err
@@ -1530,11 +1499,11 @@ func (p *PG) endFiringsOn(ctx context.Context, tx pgx.Tx, actorID string, r Even
 		if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, c.component, c.instance)); err != nil {
 			return err
 		}
-		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, c.instance, edgeSample{}, clearCause{}); err != nil {
+		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, c.instance, transitionSample{}, cause); err != nil {
 			return err
 		}
 	}
-	return p.clearRuleAlarms(ctx, tx, actorID, r, on, keep)
+	return p.clearRuleAlarmsWith(ctx, tx, actorID, r, on, keep, cause)
 }
 
 // ruleFiring is one firing a rule holds.
@@ -1760,8 +1729,9 @@ func (p *PG) EventRuleState(ctx context.Context, name string, visible scope.Set)
 	return out, rows.Err()
 }
 
-// RuleMark is how far a reconcile pass has read each sample lane: the
-// highest sample id on each that it could see when it began.
+// RuleMark is an id on each sample lane: how far a reconcile pass has read
+// (the highest sample id on each that it could see when it began), or the
+// floor a pass reads past.
 type RuleMark struct{ Property, Metric int64 }
 
 // Min is the lower of two marks, lane by lane: the mark that rereads
@@ -1895,11 +1865,14 @@ const (
 // ruleSeries names one rule's series on one component and instance.
 type ruleSeries struct{ ruleID, rule, component, instance string }
 
-// RuleReconcileState is a reconcile loop's memory across passes: the marks
-// the last two passes read up to (a pass reads past the lower one, since a
-// batch in flight when a pass began may commit ids below that pass's mark),
-// and the series whose correction failed, with their failed tries. The zero
-// value is a fresh loop. Not safe for concurrent passes; one loop owns it.
+// RuleReconcileState is a reconcile loop's memory across passes: two marks,
+// the floor a pass reads past and the newest ids the last pass read up to, and
+// the series whose correction failed, with their failed tries. The floor
+// trails the newest ids: a sample's id is taken when its insert runs but the
+// sample is seen only at its commit, so the floor moves past an id only once
+// every transaction that could own a sample at or below it has ended (the
+// reconcile horizon, #3652). The zero value is a fresh loop. Not safe for
+// concurrent passes; one loop owns it.
 type RuleReconcileState struct {
 	// Durable keeps the marks in Postgres (#3268): a fresh state resumes from
 	// the marks the last completed pass stored, and a pass that completes
@@ -1907,9 +1880,13 @@ type RuleReconcileState struct {
 	// what that one had not. A state that is not durable starts from a
 	// lookback from the newest sample, as a restarted server does.
 	Durable bool
+	// marks is the floor, then the newest ids the last pass read up to.
 	marks   [2]RuleMark
 	started bool
 	retry   map[ruleSeries]int
+	// horizon is each lane's passes whose newest id the floor cannot move to
+	// yet, the property lane's then the metric lane's.
+	horizon [2]reconcileHorizon
 }
 
 // lookback is the mark a fresh state's first pass reads past.
@@ -1949,16 +1926,22 @@ func (st *RuleReconcileState) settle(k ruleSeries, err error) (dropped bool) {
 // drifted it costs two statements per lane with an enabled rule; a series no
 // binding of the rule reaches is not drift.
 //
+// A pass reads every sample past the floor, so a sample whose transaction
+// stays open while later passes read past higher ids is read once it commits
+// (#3652). The floor moves to a pass's newest id once the reconcile horizon
+// shows every transaction that could own a sample below it has ended, and it
+// never trails the newest id by more than reconcileSpan.
+//
 // A fresh state starts RuleReconcileLookback ids back from the newest
 // sample, not at the start of history. The marks always advance: a series
 // whose correction fails is held in a bounded retry set and tried on its own
 // for RuleReconcileRetries passes, never by rereading its range, so one
 // series that keeps failing cannot widen every later pass.
 func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) error {
-	// The newest metric id past the last mark, found through the id block
+	// The newest metric id past the last pass's, found through the id block
 	// range index (the metric table has no id btree, #1275); a fresh state
 	// starts from the id sequence's last value, past which nothing can be.
-	since := st.marks[0].Metric
+	since := st.marks[1].Metric
 	var resumed bool
 	if !st.started && st.Durable {
 		var err error
@@ -1978,7 +1961,7 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 				st.marks[i].Metric = min(st.marks[i].Metric, newest)
 			}
 		}
-		since = st.marks[0].Metric
+		since = st.marks[1].Metric
 	}
 	if !st.started && !resumed {
 		var err error
@@ -1987,12 +1970,14 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 		}
 		since = max(0, since-RuleReconcileLookback)
 	}
-	if st.started && st.marks[1].Metric < since {
-		since = st.marks[1].Metric
-	}
 	var to RuleMark
-	if err := p.pool.QueryRow(ctx, ruleMarksSQL, since).Scan(&to.Property, &to.Metric); err != nil {
+	var snap snapshotBounds
+	if err := p.pool.QueryRow(ctx, ruleMarksSQL, since).Scan(&to.Property, &to.Metric, &snap.xminText, &snap.xmaxText); err != nil {
 		return fmt.Errorf("storage: rule reconcile marks: %w", err)
+	}
+	xmin, xmax, err := snap.parse()
+	if err != nil {
+		return err
 	}
 	if !st.started {
 		start := lookback(to)
@@ -2012,6 +1997,18 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 	// reaches is saved and successive passes catch up.
 	to = RuleMark{Property: min(to.Property, st.marks[1].Property+RuleReconcileLookback), Metric: min(to.Metric, st.marks[1].Metric+RuleReconcileLookback)}
 	from := st.marks[0].Min(st.marks[1])
+	from = RuleMark{Property: max(from.Property, to.Property-reconcileSpan), Metric: max(from.Metric, to.Metric-reconcileSpan)}
+	// The floor this pass moves to: the newest ids every transaction that
+	// could own a sample at or below them has ended by, read from this pass's
+	// snapshot, at most reconcileSpan behind. The pass reads from the floor
+	// before it, so a sample that committed since the last pass, below this
+	// floor, is read now.
+	floor := RuleMark{
+		Property: max(from.Property, st.horizon[0].pass(to.Property, xmin, xmax)),
+		Metric:   max(from.Metric, st.horizon[1].pass(to.Metric, xmin, xmax)),
+	}
+	st.horizon[0].forget(floor.Property)
+	st.horizon[1].forget(floor.Metric)
 	days, err := p.metricLane(ctx, p.pool)
 	if err != nil {
 		return err
@@ -2052,7 +2049,7 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 				"component", k.component, "instance", k.instance, "tries", RuleReconcileRetries)
 		}
 	}
-	st.marks = [2]RuleMark{st.marks[1], to}
+	st.marks = [2]RuleMark{floor, to}
 	if st.Durable && ctx.Err() == nil {
 		if err := p.saveRuleMarks(ctx, st); err != nil {
 			return err
@@ -2087,8 +2084,10 @@ func (p *PG) loadRuleMarks(ctx context.Context, st *RuleReconcileState) (bool, e
 	return true, nil
 }
 
-// saveRuleMarks stores st's marks, for the pass that just completed. A pass
-// the context cut short stores nothing, so its marks are read again. Each
+// saveRuleMarks stores st's marks, for the pass that just completed: the
+// floor in the older columns and the newest ids read in the newer (#3652). A
+// server that resumes from them has no horizon, so it reads from the floor. A
+// pass the context cut short stores nothing, so its marks are read again. Each
 // mark only moves forward, so a lagging former holder's save cannot undo the
 // survivor's.
 func (p *PG) saveRuleMarks(ctx context.Context, st *RuleReconcileState) error {
@@ -2107,9 +2106,10 @@ func (p *PG) saveRuleMarks(ctx context.Context, st *RuleReconcileState) error {
 }
 
 // ruleMarksSQL reads a pass's upper marks ($1 the metric lane's lower one):
-// the newest committed sample id on each lane.
+// the newest committed sample id on each lane, and the bounds of the snapshot
+// it saw them in, for the reconcile horizon.
 const ruleMarksSQL = `select coalesce((select max(id) from property), 0),
-			coalesce((select max(id) from metric where id > $1), $1)`
+			coalesce((select max(id) from metric where id > $1), $1), ` + snapshotBoundsSQL
 
 // ruleCandidates reads, in one statement, every enabled rule's series on a
 // lane that took a sample with an id in (from, to]: the newest sample of the
@@ -2284,7 +2284,7 @@ func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r Eve
 			}
 		}
 		p.evalMoved(tx, evalMove{released: []seriesMark{{lane: r.SampleLane, component: o.comp.ID, key: r.SampleKey, instance: instance}}})
-		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, instance, edgeSample{}, cause); err != nil {
+		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, instance, transitionSample{}, cause); err != nil {
 			return false, err
 		}
 		if _, err := tx.Exec(ctx, `delete from component_event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,

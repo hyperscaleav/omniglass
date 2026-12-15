@@ -22,7 +22,7 @@ import (
 // answers one owner row per component or system evaluated, by the
 // owner's name and uuid, under one envelope: how many owners were evaluated of
 // how many, the cap and whether it bit. A row's other fields are what the
-// kind's evaluation says: an event rule's edges and firings, a calc rule's
+// kind's evaluation says: an event rule's transitions and firings, a calc rule's
 // value.
 
 // PreviewEnvelope is the part of every kind's preview answer that is the
@@ -51,22 +51,22 @@ type previewEventRuleInput struct {
 
 type previewSeriesBody struct {
 	Instance string     `json:"instance,omitempty" doc:"The sample instance (an endpoint); absent for the component's own series"`
-	Since    *time.Time `json:"since,omitempty" required:"false" doc:"When the window's fire edge brought it into force; absent when it was in force before the window"`
+	Since    *time.Time `json:"since,omitempty" required:"false" doc:"When the window's fire transition brought it into force; absent when it was in force before the window"`
 }
 
-type previewEdgeBody struct {
+type previewTransitionBody struct {
 	Instance string    `json:"instance,omitempty" doc:"The sample instance (an endpoint)"`
 	At       time.Time `json:"at" doc:"The sample that moved it"`
-	Kind     string    `json:"kind" enum:"fire,clear" doc:"Which edge"`
+	Kind     string    `json:"kind" enum:"fire,clear" doc:"Which transition"`
 }
 
 type previewEventOwnerBody struct {
-	Owner        string              `json:"owner" doc:"The component, by name"`
-	OwnerID      string              `json:"owner_id" doc:"The component's uuid"`
-	Judged       bool                `json:"evaluated" doc:"Whether every series of the component was evaluated; false when a cap stopped the preview first"`
-	InForce      []previewSeriesBody `json:"in_force" doc:"Its series the candidate would hold in force now"`
-	Edges        []previewEdgeBody   `json:"edges" doc:"The edges it would have written on them over the last 24 hours, in series and time order"`
-	StateUnknown []previewSeriesBody `json:"state_unknown" doc:"Its series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without an edge"`
+	Owner        string                  `json:"owner" doc:"The component, by name"`
+	OwnerID      string                  `json:"owner_id" doc:"The component's uuid"`
+	Judged       bool                    `json:"evaluated" doc:"Whether every series of the component was evaluated; false when a cap stopped the preview first"`
+	InForce      []previewSeriesBody     `json:"in_force" doc:"Its series the candidate would hold in force now"`
+	Transitions  []previewTransitionBody `json:"transitions" doc:"The transitions it would have written on them over the last 24 hours, in series and time order"`
+	StateUnknown []previewSeriesBody     `json:"state_unknown" doc:"Its series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without a transition"`
 }
 
 type previewEventRuleOutput struct {
@@ -83,7 +83,7 @@ func registerEventRulePreviewRoute(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodPost,
 		Path:        "/event-rules:preview",
 		Summary:     "Preview an event rule",
-		Description: "Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.",
+		Description: "Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the transitions it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *previewEventRuleInput) (*previewEventRuleOutput, error) {
 		b := in.Body
 		if b.ClearNegates && b.ClearCriteria != nil {
@@ -134,7 +134,7 @@ func registerEventRulePreviewRoute(api huma.API, a *authenticator, gw storage.Ga
 		for i, o := range p.Owners {
 			at[o.ComponentID] = i
 			out.Body.Owners = append(out.Body.Owners, previewEventOwnerBody{Owner: o.ComponentName, OwnerID: o.ComponentID, Judged: o.Judged,
-				InForce: []previewSeriesBody{}, Edges: []previewEdgeBody{}, StateUnknown: []previewSeriesBody{}})
+				InForce: []previewSeriesBody{}, Transitions: []previewTransitionBody{}, StateUnknown: []previewSeriesBody{}})
 		}
 		row := func(id string) *previewEventOwnerBody {
 			i, ok := at[id]
@@ -153,9 +153,9 @@ func registerEventRulePreviewRoute(api huma.API, a *authenticator, gw storage.Ga
 				r.InForce = append(r.InForce, previewSeriesBody{Instance: s.Instance, Since: s.Since})
 			}
 		}
-		for _, e := range p.Edges {
+		for _, e := range p.Transitions {
 			if r := row(e.ComponentID); r != nil {
-				r.Edges = append(r.Edges, previewEdgeBody{Instance: e.Instance, At: e.At, Kind: e.Kind})
+				r.Transitions = append(r.Transitions, previewTransitionBody{Instance: e.Instance, At: e.At, Kind: e.Kind})
 			}
 		}
 		return out, nil

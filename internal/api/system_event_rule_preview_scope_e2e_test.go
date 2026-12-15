@@ -190,11 +190,11 @@ func TestAPreviewTakesClearNegates(t *testing.T) {
 		}
 		return out
 	}
-	if got := event(map[string]any{"name": "negate-watch", "component": "negate-pa"}); len(got.edges()) != 0 || len(got.inForce()) != 1 {
+	if got := event(map[string]any{"name": "negate-watch", "component": "negate-pa"}); len(got.transitions()) != 0 || len(got.inForce()) != 1 {
 		t.Fatalf("under the saved clear the preview reads %+v, want negate-pa held in force", got)
 	}
 	if got := event(map[string]any{"name": "negate-watch", "component": "negate-pa", "clear_negates": true}); len(got.inForce()) != 0 ||
-		len(got.edges()) != 1 || got.edges()[0].kind != "clear" {
+		len(got.transitions()) != 1 || got.transitions()[0].kind != "clear" {
 		t.Fatalf("under clear_negates the preview reads %+v, want negate-pa's up to clear it", got)
 	}
 	f.c.do(f.owner, http.MethodPost, "/event-rules:preview", map[string]any{"name": "negate-watch", "component": "negate-pa",

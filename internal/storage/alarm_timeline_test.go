@@ -16,7 +16,7 @@ import (
 // id that names no alarm, is not found.
 func TestAlarmTimeline(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	editor := r.editor()
 	r.rule(storage.EventRuleSpec{Name: "timed", Severity: "high", Message: "bar unreachable", ClearEventType: "rule-cleared"})
 	r.observe("tcp", "down")

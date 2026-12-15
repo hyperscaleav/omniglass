@@ -109,6 +109,39 @@ terms:
     audience: operator
     collection: dependency-proposals
     schema: DependencyProposalBody
+  - word: relationship
+    plural: relationships
+    definition: How two things in the fleet are joined, such as a UCC platform that observes a system.
+    audience: operator
+    collection: relationships
+    schema: RelationshipBody
+  - word: relationship type
+    plural: relationship types
+    definition: The kind of a relationship, such as observation, and what it passes on.
+    audience: admin
+    collection: relationship-types
+    schema: RelationshipTypeBody
+    permission: relationship_type
+  - word: upstream
+    plural: upstreams
+    definition: The thing a relationship starts from, such as the UCC platform that observes a system.
+    audience: operator
+  - word: downstream
+    plural: downstreams
+    definition: The thing a relationship points to, such as the system a UCC platform observes.
+    audience: operator
+  - word: observation
+    plural: observations
+    definition: A relationship type where one component reports the actual state of a system, such as a UCC platform observing a system's call state.
+    audience: operator
+  - word: record
+    plural: records
+    definition: One row a driver reads from a list, such as a UCC platform's entry for a system, named by the service's own ID.
+    audience: operator
+  - word: presence
+    plural: presences
+    definition: Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown).
+    audience: operator
   - word: component type
     plural: component types
     definition: The device class a product belongs to, such as display, projector or microphone.
@@ -662,6 +695,14 @@ terms:
     definition: The health of a system that cannot do its job.
     audience: operator
     health: outage
+  - word: transition
+    plural: transitions
+    definition: One moment an alarm, a rule or a health state turned, such as a system going from healthy to degraded, recorded on the timeline.
+    audience: operator
+    retired:
+      - word: recorded edge
+        pattern: '(?i)\brecorded edges (?:over|inside)\b|\*\*recorded edges\*\*|\bfrom the recorded edges\b|\b(?:alarm|fire|clear|healthy) edges?\b|\balarm''?s edge\b|\bafter the edge that (?:queued|caused)\b|\bacts on edges\b|\bis edges only\b|\bedges of an alarm (?:send|tell)\b|\bThe edge (?:to render|judged|it was rendered|a notification)\b|\bPreviewEdge\w*|\bedges\W+it would have written\b|\bpast edges \(and\b|\ba recovery is an edge\b|\bWhich edge to render\b|\bWhen that edge happened\b|\bwhat it was from this edge\b|\bsat under from this edge\b|\bon the edge only\b|\bonce per edge\b|\bchanges at each edge\b|\bacts? on \W*edges\b|\bacting on edges\b|\bhold an edge\b|\bnext new edge\b|\baccurate to the edge\b|\bno recorded edges\b|\bits edge lands\b|\bstamp the edge\b|\bthe edge at the moment\b|\bseries is the edges\b|\bseries and edges\b|\bnamed edges\b|\breachability edges\b|\breal edges on the lab\b|\bholds? no edge\b|\breads the edge\b'
+        origin: ADR-3624
 
 # Collections and console entries that name no product noun: a page, a mechanism
 # or a stub, each with why. The coverage guards accept these and nothing else.

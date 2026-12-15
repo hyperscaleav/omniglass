@@ -122,7 +122,7 @@ costs.
   one order: components, then systems, then locations, each by id
   ([owners lock by id](/concepts/health-and-alarms/health/#owners-lock-by-id-in-one-order)). The order
   holds inside one recompute only, so a transaction that may recompute more than once (an evaluation
-  batch writing one transition at a time, an unassign that clears alarms, a severity level edit, the
+  batch writing many transitions, an unassign that clears alarms, a severity level edit, the
   evaluation bench's reference landing that evaluates each sample as it lands) defers each recompute
   its writes ask for and runs one at its end, over every owner they moved.
   Two recomputes in one transaction take the second one's locks after the first one's locations, and

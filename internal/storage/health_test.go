@@ -162,7 +162,7 @@ func sameSeq(got, want []string) bool {
 // exactly one row each; a SECOND alarm that changes no verdict must record
 // nothing at all; and clearing must move everything back. The second-alarm
 // assertion is the transition-only property, which is what makes the history a
-// record of edges rather than of writes.
+// record of transitions rather than of writes.
 func TestHealthTransitionsThroughTheChain(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
@@ -302,11 +302,11 @@ func TestHealthReportNamesTheCause(t *testing.T) {
 	if slot.Alarms[0].Message != "mic array not responding" {
 		t.Errorf("alarm message = %q, want the operator's own words back", slot.Alarms[0].Message)
 	}
-	// The transitions are the edges, oldest first, and the series tells the whole
+	// The transitions are the transitions, oldest first, and the series tells the whole
 	// story of the fixture: healthy the moment the system was created (its standard
 	// wanted nothing yet), degraded when the slot was declared with nobody filling
 	// it, healthy once the bar was assigned, degraded again now. Four writes, four
-	// edges, no samples in between.
+	// transitions, no samples in between.
 	if got := verdictSeq(rep.Transitions); !sameSeq(got, []string{"healthy", "incomplete", "healthy", "degraded"}) {
 		t.Fatalf("transitions = %v, want healthy (created), incomplete (slot declared unstaffed), healthy (staffed), degraded (alarm)", got)
 	}
@@ -551,14 +551,14 @@ func TestHealthReportOfAFreshSystem(t *testing.T) {
 	}
 	mustAgree(t, rep)
 
-	// Creating it recorded the opening edge, so the history has a defined start
+	// Creating it recorded the opening transition, so the history has a defined start
 	// rather than beginning at whatever later write happened to notice.
 	n, v := f.recorded(t, ctx, "system", "fresh")
 	if n != 1 || v != "incomplete" {
 		t.Fatalf("recorded = %d rows / %q, want exactly 1 / incomplete (the opening verdict)", n, v)
 	}
 	if got := verdictSeq(rep.Transitions); !sameSeq(got, []string{"incomplete"}) {
-		t.Fatalf("transitions = %v, want the single opening edge", got)
+		t.Fatalf("transitions = %v, want the single opening transition", got)
 	}
 	// The opening verdict climbed to the room the system was created in, and the
 	// location report agrees with the systems it lists.
@@ -719,7 +719,7 @@ func TestHealthIgnoresProductChange(t *testing.T) {
 
 // TestHealthMovesOnRelocation proves a system's move recomputes BOTH ends. The
 // location it arrived at is reachable from its row; the one it LEFT is not, and
-// that one has just improved, which is an edge as real as any failure.
+// that one has just improved, which is a transition as real as any failure.
 func TestHealthMovesOnRelocation(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
@@ -782,7 +782,7 @@ func TestHealthMovesOnRelocation(t *testing.T) {
 // TestHealthMovesOnLocationMove is the location-tier twin of the relocate proof
 // above (#642). A location that moves carries every system in its own subtree
 // from one ancestor chain to another, so BOTH chains have to be recomputed: the
-// chain it left loses that contribution (an improvement, an edge as real as any
+// chain it left loses that contribution (an improvement, a transition as real as any
 // failure) and the chain it joins takes it on.
 //
 // Both sides are asserted, and each is asserted TWO levels up, which is what

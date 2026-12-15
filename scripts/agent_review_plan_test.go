@@ -123,3 +123,13 @@ func TestAQueuedPersonsPRStillReadsTheVerdict(t *testing.T) {
 		t.Fatalf("a queued PR planned %v, want mode queue for #3387 at its head", got)
 	}
 }
+
+// A fork PR was never reviewed either, so its queue entry has no verdict to
+// read. Failing it would keep every outside contribution out of main once the
+// check is required (#2182).
+func TestAQueuedForkPRIsSkippedAsOnItsPR(t *testing.T) {
+	got := runPlan(t, queueEnv("3600"), `{"headRefOid":"`+queueSHA+`","author":{"login":"outsider"},"isCrossRepository":true}`)
+	if got["mode"] != "skip" {
+		t.Fatalf("a queued fork PR planned mode %q, want skip: %v", got["mode"], got)
+	}
+}

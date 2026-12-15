@@ -2,6 +2,9 @@ package storage_test
 
 import (
 	"context"
+	"fmt"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -194,6 +197,99 @@ func TestAnOutageRootsTheOpenAlarmsOfWhatDependsOnIt(t *testing.T) {
 	}
 }
 
+// A cycle across kinds keeps the older outage the root: the switch is
+// powered from a PDU whose management port is on that switch. The PDU's
+// outage opens first, so the switch's, opened after, is its consequence,
+// and the PDU's alarm is not moved under the newer one.
+func TestACycleAcrossKindsKeepsTheOlderOutageTheRoot(t *testing.T) {
+	t.Parallel()
+	f := newCorrFixture(t)
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "pdu-1"}, f.all, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "pdu-1", Kind: storage.DependencyPower, Outlet: "1"}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "pdu-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path"}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	pdu := f.raise(t, "pdu-1", "high", "unreachable")
+	sw := f.raise(t, "switch-1", "high", "unreachable")
+	if a := f.alarm(t, "switch-1", sw.ID); a.RootAlarmID != pdu.ID {
+		t.Errorf("switch root = %q, want the older PDU outage %s", a.RootAlarmID, pdu.ID)
+	}
+	if a := f.alarm(t, "pdu-1", pdu.ID); a.RootAlarmID != "" {
+		t.Errorf("PDU root = %q, want none: the newer switch outage must not adopt the alarm that roots it", a.RootAlarmID)
+	}
+}
+
+// An upstream that recovers in the same round a dependent fails roots
+// nothing: the round's ends are cleared before its raises are rooted, so the
+// display's new alarm is not named a consequence of the switch alarm that
+// closed beside it.
+func TestAnUpstreamEndingInTheRoundADependentFiresRootsNothing(t *testing.T) {
+	t.Parallel()
+	f := newCorrFixture(t)
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close(f.ctx) })
+	if _, err := f.gw.CreatePropertyType(f.ctx, "", storage.PropertyTypeSpec{Name: "feed-state", DataType: "string"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateEventRule(f.ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "feed-lost", SampleKey: "feed-state",
+		Fire: criteria("eq", "down"), FireSustain: 10 * time.Second, Clear: ptrCriteria(criteria("eq", "up")), Severity: "high"}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	bindEverywhere(t, f.gw, "feed-lost")
+	feed := func(states ...string) {
+		t.Helper()
+		var ws []storage.PropertySampleWrite
+		for i := 0; i < len(states); i += 2 {
+			ws = append(ws, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: states[i], Key: "feed-state", Value: states[i+1], TS: time.Now().UTC()})
+		}
+		if err := f.gw.InsertPropertySamples(f.ctx, storage.PushWriter(), ws); err != nil {
+			t.Fatal(err)
+		}
+	}
+	elapse := func() {
+		t.Helper()
+		if _, err := conn.Exec(f.ctx, `update component_event_rule_state set since = since - interval '12 seconds'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ruleAlarm := func(comp string) storage.Alarm {
+		t.Helper()
+		as, err := f.gw.ListAlarms(f.ctx, comp, storage.AlarmFilter{IncludeCleared: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range as {
+			if a.RaisedByRule != nil && *a.RaisedByRule == "feed-lost" {
+				return a
+			}
+		}
+		t.Fatalf("no feed-lost alarm on %s", comp)
+		return storage.Alarm{}
+	}
+	feed("switch-1", "down")
+	elapse()
+	feed("switch-1", "down", "display-1", "down")
+	if a := ruleAlarm("switch-1"); a.ClearedAt != nil {
+		t.Fatalf("the switch's alarm = %+v, want open", a)
+	}
+	elapse()
+	// One write: the switch recovers and the display's sustain has run.
+	feed("switch-1", "up", "display-1", "down")
+	if a := ruleAlarm("switch-1"); a.ClearedAt == nil {
+		t.Fatalf("the switch's alarm is still open, want it cleared by the round")
+	}
+	if a := ruleAlarm("display-1"); a.ClearedAt != nil || a.RootAlarmID != "" {
+		t.Errorf("the display's alarm = cleared %v root %q, want open and a root of its own", a.ClearedAt, a.RootAlarmID)
+	}
+}
+
 // A raise still queued when its upstream's outage opens is not sent: the
 // delivery tick reads the alarm's root and writes the row suppressed, and
 // since that raise never reached anyone, its clear is suppressed too.
@@ -378,5 +474,105 @@ func TestADeliveryThatRootsARaiseRecordsTheComponentImpacted(t *testing.T) {
 	}
 	if cause != "impacted" || rootRec != root {
 		t.Errorf("display-1's recorded health = %q root %q, want impacted by %s", cause, rootRec, root)
+	}
+}
+
+// stmtCounter counts the statements a gateway issues that contain a fragment.
+type stmtCounter struct {
+	mu   sync.Mutex
+	seen []string
+}
+
+func (s *stmtCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seen = append(s.seen, strings.Join(strings.Fields(d.SQL), " "))
+	return ctx
+}
+
+func (s *stmtCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func (s *stmtCounter) reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seen = nil
+}
+
+func (s *stmtCounter) count(fragment string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, q := range s.seen {
+		if strings.Contains(q, fragment) {
+			n++
+		}
+	}
+	return n
+}
+
+// A fleet-wide outage adopts in sets (#3632): a switch going down under
+// every display it reaches, each display's alarm already open, roots them
+// all, through the edge switch between, from one read of the round's inputs
+// and one write, however many there are.
+func TestAFleetWideOutageAdoptsInSets(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	counter := &stmtCounter{}
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t), storage.WithQueryTracer(counter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	const n = 40
+	for _, name := range []string{"core-sw", "edge-sw"} {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var displays []*storage.Alarm
+	for i := range n {
+		name := fmt.Sprintf("display-%02d", i)
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
+			t.Fatal(err)
+		}
+		sw := "core-sw"
+		if i%2 == 1 {
+			sw = "edge-sw"
+		}
+		if _, err := gw.CreateComponentDependency(ctx, "", name, storage.ComponentDependencySpec{Upstream: sw, Kind: "path"}, all, all); err != nil {
+			t.Fatal(err)
+		}
+		a, err := gw.RaiseAlarm(ctx, "", name, storage.AlarmSpec{Severity: "high", Message: "unreachable", DedupKey: "unreachable"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.RootAlarmID != "" {
+			t.Fatalf("%s's alarm opened rooted under %s with nothing above it down", name, a.RootAlarmID)
+		}
+		displays = append(displays, a)
+	}
+	if _, err := gw.CreateComponentDependency(ctx, "", "edge-sw", storage.ComponentDependencySpec{Upstream: "core-sw", Kind: "path"}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	counter.reset()
+	root, err := gw.RaiseAlarm(ctx, "", "core-sw", storage.AlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reads, writes := counter.count("with recursive mine as"), counter.count("update alarm a set root_alarm_id"); reads != 1 || writes != 1 {
+		t.Errorf("the core switch's outage read its round %d times and wrote roots %d times, want once each for %d alarms", reads, writes, n)
+	}
+	for i, d := range displays {
+		as, err := gw.ListAlarms(ctx, fmt.Sprintf("display-%02d", i), storage.AlarmFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(as) != 1 || as[0].ID != d.ID || as[0].RootAlarmID != root.ID {
+			t.Fatalf("display-%02d's alarm = %+v, want it adopted under the core switch's %s", i, as, root.ID)
+		}
 	}
 }

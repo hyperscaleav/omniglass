@@ -275,7 +275,17 @@ function QueueRow(props: { queue: CapacityQueue }) {
         when={q().forecast_utilization !== undefined}
         fallback={
           <Show when={!kind()}>
-            <div class="text-xs text-faint" data-testid="forecast-none">{q().calibrated ? "No forecast" : "Not yet calibrated"}</div>
+            <Show
+              when={q().forecast_withheld}
+              fallback={<div class="text-xs text-faint" data-testid="forecast-none">{q().calibrated ? "No forecast" : "Not yet calibrated"}</div>}
+            >
+              {(why) => (
+                <div class="text-xs" data-testid="forecast-withheld">
+                  <span class="text-muted">Forecast </span>
+                  <span class="text-faint">{why()}</span>
+                </div>
+              )}
+            </Show>
           </Show>
         }
       >
@@ -319,14 +329,17 @@ function Bar(props: { label: string; ratio?: number; testid: string; scaleAt?: n
 }
 
 // One sizing figure, by the server's state for it: a number when calibrated,
-// a plain note when not yet, and "Not used" when the role never needs it, so
+// a plain note when not yet or not proven (with the server's reason), and "Not used" when the role never needs it, so
 // no cell is left blank to read as missing.
-function Figure(props: { state: string; children: JSX.Element }) {
+function Figure(props: { state: string; reason?: string; children: JSX.Element }) {
   return (
     <td class="text-right font-data tnum">
       <Show when={props.state === "calibrated"}>{props.children}</Show>
       <Show when={props.state === "not_yet_calibrated"}>
         <span class="font-sans text-faint" data-testid="role-uncalibrated">Not yet calibrated</span>
+      </Show>
+      <Show when={props.state === "not_proven"}>
+        <Tooltip as="span" tabIndex={0} class="font-sans text-faint" data-testid="role-not-proven" content={props.reason ?? ""}>Not proven</Tooltip>
       </Show>
       <Show when={props.state === "not_used"}>
         <span class="font-sans text-faint" data-testid="role-not-used">{NOT_USED_TEXT}</span>
@@ -365,7 +378,7 @@ function Roles(props: { body: Capacity }) {
             {(r) => (
               <tr data-testid="role" data-role={r().role}>
                 <td>{r().role}</td>
-                <Figure state={r().cores_state}>{fmtCores(r().cores)}</Figure>
+                <Figure state={r().cores_state} reason={r().cores_reason}>{fmtCores(r().cores)}</Figure>
                 <Figure state={r().ram_state}>{fmtBytes(r().ram_bytes)}</Figure>
                 <Figure state={r().disk_state}>
                   {fmtBytes(r().disk_bytes)}

@@ -14,7 +14,7 @@ import (
 )
 
 // Seeded history (#2727): a throwaway lab's seed lands the derived state a
-// fleet that had been running would carry, a system's health edges and the
+// fleet that had been running would carry, a system's health transitions and the
 // alarms that explained them, at past times. The platform derives both itself
 // (recordHealth on every change, raiseAlarmTx and the clears), stamping now;
 // these writes stamp the past instead, write no audit row, recompute nothing
@@ -24,9 +24,9 @@ import (
 // --platform-history is (#1790); epic #1796 is to replace them with history the
 // real rules derive on a virtual clock.
 
-// SeededHealthEdge is one past health edge for an owner (a component, system or
+// SeededHealthTransition is one past health transition for an owner (a component, system or
 // location by id): the health it took at TS.
-type SeededHealthEdge struct {
+type SeededHealthTransition struct {
 	OwnerKind string
 	OwnerID   string
 	TS        time.Time
@@ -48,25 +48,25 @@ type SeededAlarm struct {
 
 var errSeedSource = errors.New("storage: a seeded write names its source")
 
-// LandSeededHealth lands edges as calculated health rows labelled source, in
+// LandSeededHealth lands transitions as calculated health rows labelled source, in
 // one transaction, and returns how many landed. The source is its own sentinel:
 // when any health row already carries it, nothing lands and the count is 0, so
 // a second seed writes nothing. A value outside health's vocabulary is refused.
 //
 // The seed is the past, so it goes BEFORE each owner's own record and never
-// rewrites it: an edge at or after the owner's first recorded one is refused.
+// rewrites it: a transition at or after the owner's first recorded one is refused.
 // Every reader of the live health takes the highest id, and the series holds
 // two invariants (no value follows itself; id order is time order, see
 // recordHealth). A backdated row inserted after the owner's own rows would break
 // both, so each owner's series is rebuilt under its health lock: the seeded
-// edges in time order, then the owner's own rows copied whole (their ts, value
+// transitions in time order, then the owner's own rows copied whole (their ts, value
 // and lineage kept, new ids), a value equal to the one before it dropped, and
 // the originals deleted. The newest row is still the platform's own.
-func (p *PG) LandSeededHealth(ctx context.Context, source string, edges []SeededHealthEdge) (int, error) {
+func (p *PG) LandSeededHealth(ctx context.Context, source string, transitions []SeededHealthTransition) (int, error) {
 	if source == "" {
 		return 0, errSeedSource
 	}
-	for _, e := range edges {
+	for _, e := range transitions {
 		if health.ParseValue(e.Value).String() != e.Value {
 			return 0, fmt.Errorf("storage: seeded health %s/%s: %q is not a health value", e.OwnerKind, e.OwnerID, e.Value)
 		}
@@ -90,7 +90,7 @@ func (p *PG) LandSeededHealth(ctx context.Context, source string, edges []Seeded
 		source, healthKey).Scan(&landed); err != nil {
 		return 0, fmt.Errorf("storage: seeded health sentinel: %w", err)
 	}
-	if landed || len(edges) == 0 {
+	if landed || len(transitions) == 0 {
 		return 0, nil
 	}
 	cols, err := propertyCopyColumns(ctx, tx)
@@ -98,7 +98,7 @@ func (p *PG) LandSeededHealth(ctx context.Context, source string, edges []Seeded
 		return 0, err
 	}
 	n := 0
-	for _, o := range seededOwners(edges) {
+	for _, o := range seededOwners(transitions) {
 		k, err := p.landOwnerHistory(ctx, tx, source, cols, o)
 		if err != nil {
 			return 0, err
@@ -117,15 +117,15 @@ func (p *PG) LandSeededHealth(ctx context.Context, source string, edges []Seeded
 var seededOwnerRank = map[string]int{"component": 0, "system": 1, "location": 2}
 
 type seededOwner struct {
-	kind, id string
-	edges    []SeededHealthEdge // time order
+	kind, id    string
+	transitions []SeededHealthTransition // time order
 }
 
-// seededOwners groups edges by owner, in lock order, each owner's in time order.
-func seededOwners(edges []SeededHealthEdge) []seededOwner {
+// seededOwners groups transitions by owner, in lock order, each owner's in time order.
+func seededOwners(transitions []SeededHealthTransition) []seededOwner {
 	idx := map[[2]string]int{}
 	var out []seededOwner
-	for _, e := range edges {
+	for _, e := range transitions {
 		k := [2]string{e.OwnerKind, e.OwnerID}
 		i, ok := idx[k]
 		if !ok {
@@ -133,10 +133,10 @@ func seededOwners(edges []SeededHealthEdge) []seededOwner {
 			idx[k] = i
 			out = append(out, seededOwner{kind: e.OwnerKind, id: e.OwnerID})
 		}
-		out[i].edges = append(out[i].edges, e)
+		out[i].transitions = append(out[i].transitions, e)
 	}
 	for i := range out {
-		sort.SliceStable(out[i].edges, func(a, b int) bool { return out[i].edges[a].TS.Before(out[i].edges[b].TS) })
+		sort.SliceStable(out[i].transitions, func(a, b int) bool { return out[i].transitions[a].TS.Before(out[i].transitions[b].TS) })
 	}
 	sort.SliceStable(out, func(a, b int) bool {
 		if seededOwnerRank[out[a].kind] != seededOwnerRank[out[b].kind] {
@@ -161,8 +161,8 @@ func propertyCopyColumns(ctx context.Context, q txQuerier) (string, error) {
 	return cols, nil
 }
 
-// landOwnerHistory rebuilds one owner's health series with the seeded edges in
-// front of its own record (LandSeededHealth), and returns how many seeded edges
+// landOwnerHistory rebuilds one owner's health series with the seeded transitions in
+// front of its own record (LandSeededHealth), and returns how many seeded transitions
 // landed.
 func (p *PG) landOwnerHistory(ctx context.Context, tx pgx.Tx, source, cols string, o seededOwner) (int, error) {
 	// Health has one writer, the process (ADR-0161); the seed writes as it.
@@ -178,7 +178,7 @@ func (p *PG) landOwnerHistory(ctx context.Context, tx pgx.Tx, source, cols strin
 		ts    time.Time
 		value string
 		// cause is the row's cause and root together (#3102): a change of
-		// either at one value is an edge the copy keeps.
+		// either at one value is a transition the copy keeps.
 		cause string
 	}
 	rows, err := tx.Query(ctx, fmt.Sprintf(`select id, ts, value #>> '{}', coalesce(cause, '') || '/' || coalesce(root_alarm_id::text, '') from property
@@ -202,9 +202,9 @@ func (p *PG) landOwnerHistory(ctx context.Context, tx pgx.Tx, source, cols strin
 		return 0, err
 	}
 	if len(own) > 0 {
-		for _, e := range o.edges {
+		for _, e := range o.transitions {
 			if !e.TS.Before(own[0].ts) {
-				return 0, fmt.Errorf("storage: seeded health %s/%s: an edge at %v is not before its own record, which begins at %v",
+				return 0, fmt.Errorf("storage: seeded health %s/%s: a transition at %v is not before its own record, which begins at %v",
 					o.kind, o.id, e.TS, own[0].ts)
 			}
 		}
@@ -212,7 +212,7 @@ func (p *PG) landOwnerHistory(ctx context.Context, tx pgx.Tx, source, cols strin
 
 	batch := &pgx.Batch{}
 	last, n := "", 0
-	for _, e := range o.edges {
+	for _, e := range o.transitions {
 		if e.Value == last {
 			continue
 		}

@@ -320,7 +320,7 @@ describe("alarmRows", () => {
 });
 
 describe("sinceOf", () => {
-  it("names the last recorded edge and its age", () => {
+  it("names the last recorded transition and its age", () => {
     const now = Date.parse("2026-08-15T17:00:00Z");
     const s = sinceOf(health, now)!;
     expect(s.ts).toBe("2026-08-15T14:20:00Z");

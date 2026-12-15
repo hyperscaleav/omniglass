@@ -165,7 +165,7 @@ func observerLiveSQL(instance, source, conduit, ownerKind, arc, transports, key,
 			exists (select 1 from endpoint e
 				where e.component = %[2]s and e.name = regexp_replace(%[1]s, '^.*/', '')
 				  and %[8]s)
-			and exists (select 1 from identity_binding b
+			and exists (select 1 from `+identityRoutesSQL+` b
 				where b.conduit_id = %[2]s and ((%[3]s = 'component' and b.component_id = %[4]s)
 					or (%[3]s = 'system' and b.system_id = %[4]s)))
 		else %[1]s = '' or not (%[1]s = any(%[5]s::text[]))

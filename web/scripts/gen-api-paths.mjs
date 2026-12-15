@@ -23,13 +23,16 @@ function operation(op) {
   const path = params.filter((p) => p.in === "path");
   const hasQuery = params.some((p) => p.in === "query");
   const hasBody = op.requestBody !== undefined;
+  // orval 8.52 returns a text/event-stream operation's success as { stream }, an
+  // async iterable of events, rather than { data }.
+  const streams = Object.values(op.responses ?? {}).some((r) => r?.content?.["text/event-stream"]);
   const arg = (i) => `NonNullable<Parameters<${fn}>[${i}]>`;
   const lines = [
     `path: ${path.length ? `{ ${path.map((p) => `${JSON.stringify(p.name)}: ${scalar(p.schema)}`).join("; ")} }` : "never"};`,
     `query: ${hasQuery ? arg(path.length + (hasBody ? 1 : 0)) : "never"};`,
     `body: ${hasBody ? arg(path.length) : "never"};`,
     `bodyRequired: ${hasBody && op.requestBody.required ? "true" : "false"};`,
-    `data: og.${name}ResponseSuccess["data"];`,
+    `data: og.${name}ResponseSuccess[${streams ? '"stream"' : '"data"'}];`,
     `error: og.${name}ResponseError["data"];`,
   ];
   return lines.map((l) => `      ${l}`).join("\n");

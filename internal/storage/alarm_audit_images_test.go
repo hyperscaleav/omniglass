@@ -101,7 +101,7 @@ func TestEveryAlarmAuditRowCarriesItsBeforeAndAfter(t *testing.T) {
 // hand clear, and names its identity.
 func TestARulesClearAuditsItsBeforeAndAfter(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	editor := r.editor()
 	r.rule(storage.EventRuleSpec{Name: "audited", Severity: "high", ClearEventType: "rule-cleared"})
 	r.observe("tcp", "down")

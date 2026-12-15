@@ -4,7 +4,7 @@
 # is the read behind Platform health's simulation section: one row per outpost with a connected
 # simulator, read over a sliding window the server holds in memory. Every hop a request or a batch
 # travels reads as a loss ratio over what went into it, 0 healthy, null when nothing did, beside
-# what each protocol and each simulated device saw (#1647, ADR-1647).
+# what each protocol and each simulated component saw (#1647, ADR-1647).
 
 Hide
 Type `demo_until 150 'omniglass view platform simulation list | jq -e "[.outposts[] | select(.state == \"measured\")] | length >= 1"'`
@@ -38,7 +38,7 @@ Wait
 Type `omniglass view platform simulation list | jq -c '.outposts[0].protocols[] | {protocol, poll_targets, accepted, received, answered}'`
 Enter
 Wait
-Type "# And each simulated device: a poll target the simulator never saw reads unhit"
+Type "# And each simulated component: a poll target the simulator never saw reads unhit"
 Enter
 Wait
 Type `omniglass view platform simulation list | jq -c '.outposts[0].devices | {devices: length, impaired: map(select(.impaired)) | length, unhit: map(select(.unhit)) | length}'`

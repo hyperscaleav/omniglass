@@ -90,7 +90,7 @@ func (f *sysAlarmFixture) raise(t *testing.T, severity string) *storage.Alarm {
 
 // An open system alarm at an outage level takes a fully staffed system to
 // outage, the report naming it beside the slots; clearing it returns the
-// system to the worst of its slots, and both edges are recorded (#3204).
+// system to the worst of its slots, and both transitions are recorded (#3204).
 func TestASystemAlarmMovesItsSystemsHealth(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
@@ -130,7 +130,7 @@ func TestASystemAlarmMovesItsSystemsHealth(t *testing.T) {
 		values = append(values, tr.Value)
 	}
 	if len(values) < 2 || values[len(values)-2] != "outage" || values[len(values)-1] != "healthy" {
-		t.Fatalf("recorded edges = %v, want ... outage, healthy", values)
+		t.Fatalf("recorded transitions = %v, want ... outage, healthy", values)
 	}
 }
 

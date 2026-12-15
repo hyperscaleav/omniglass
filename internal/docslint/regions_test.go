@@ -151,9 +151,9 @@ func TestVocabularyFiresInsideFence(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sub, "sketch.md"), []byte(page), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	old := DocsRoot
-	DocsRoot = dir
-	defer func() { DocsRoot = old }()
+	old, oldTapes := DocsRoot, TapesRoot
+	DocsRoot, TapesRoot = dir, t.TempDir()
+	defer func() { DocsRoot, TapesRoot = old, oldTapes }()
 
 	findings, err := ScanVocabulary()
 	if err != nil {
@@ -176,5 +176,39 @@ func TestGeneratedStateParamRowIsAllowedOnlyInReference(t *testing.T) {
 	}
 	if generatedParamRowAllowed(filepath.Join("reference", "mcp", "index.md"), "write to the `state` table") {
 		t.Errorf("prose naming `state` must still fail under reference/")
+	}
+}
+
+// The demo tapes are read by people as typed comments and commands, so the
+// vocabulary scan reads their comment lines and Type strings (#3641). A word in
+// a retiring sentence is still allowed, and tape keywords are not prose.
+func TestVocabularyReadsDemoTapes(t *testing.T) {
+	docs := t.TempDir()
+	tapes := t.TempDir()
+	tape := "# Ops reads the verdict for the panel\n" +
+		"Output demo.gif\n" +
+		"Type \"omniglass component verdict get panel\"\n" +
+		"Type \"# the old verdict was renamed\"\n" +
+		"Type \"omniglass user list\"\n"
+	if err := os.WriteFile(filepath.Join(tapes, "x.tape"), []byte(tape), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldDocs, oldTapes := DocsRoot, TapesRoot
+	DocsRoot, TapesRoot = docs, tapes
+	defer func() { DocsRoot, TapesRoot = oldDocs, oldTapes }()
+
+	findings, err := ScanVocabulary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []int
+	for _, f := range findings {
+		if f.File != "x.tape" {
+			t.Errorf("finding names %q, want x.tape", f.File)
+		}
+		lines = append(lines, f.Line)
+	}
+	if len(lines) != 2 || lines[0] != 1 || lines[1] != 3 {
+		t.Fatalf("findings on lines %v, want [1 3] (comment and Type line; retiring sentence allowed): %v", lines, findings)
 	}
 }

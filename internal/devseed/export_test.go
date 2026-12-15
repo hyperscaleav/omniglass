@@ -51,6 +51,9 @@ type PlannedSender = plannedSender
 // simulator profiles and drivers, with no database.
 func PlanSenders(p *scenario.Plan) ([]PlannedSender, error) { return shippedSenders(rowsOf(p)) }
 
+// SeedPlanSenders seeds planned senders' secrets, endpoints and rooms.
+var SeedPlanSenders = seedPlanSenders
+
 // ScopedLabel is one component of a plan as the console labels it, with the
 // room, system and name it is found by (#2847). System is "" for a component
 // that fills no slot.

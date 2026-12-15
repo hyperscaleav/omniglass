@@ -61,7 +61,7 @@ func TestComponentHealthHistoryRange(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	defer conn.Close(ctx)
-	// Place the recorded edges: the first 40 days back, the rest in the last
+	// Place the recorded transitions: the first 40 days back, the rest in the last
 	// ten days, so the default 30-day window must drop exactly the first.
 	if _, err := conn.Exec(ctx, `
 		update property p set ts = case when r.n = 1 then now() - interval '40 days'
@@ -99,29 +99,29 @@ func TestComponentHealthHistoryRange(t *testing.T) {
 	}
 
 	if got := read(owner, "/components/mine/health", http.StatusOK); len(got.Transitions) != n-1 {
-		t.Errorf("default window returned %d transitions, want %d (the 40-day-old edge is outside it)", len(got.Transitions), n-1)
+		t.Errorf("default window returned %d transitions, want %d (the 40-day-old transition is outside it)", len(got.Transitions), n-1)
 	}
 	if got := read(owner, "/components/mine/health?since="+at(-60*24*time.Hour)+"&until="+at(-20*24*time.Hour), http.StatusOK); len(got.Transitions) != 1 {
 		t.Errorf("60d..20d returned %d transitions, want 1", len(got.Transitions))
 	}
 	// Only until: the default span is the 30 days before it, so ten days ago
-	// reaches back past the 40-day edge's neighbours but not to it.
+	// reaches back past the 40-day transition's neighbours but not to it.
 	got := read(owner, "/components/mine/health?until="+at(-5*24*time.Hour), http.StatusOK)
 	if len(got.Transitions) != n-1 {
 		t.Errorf("until alone returned %d transitions, want %d", len(got.Transitions), n-1)
 	}
 	// The derived start is a range start the caller bounded, so the 40-day-old
-	// edge is carried in; the default window carries it in too, from the start
-	// it opens at (#2735), so a reader never takes its first edge for the
+	// transition is carried in; the default window carries it in too, from the start
+	// it opens at (#2735), so a reader never takes its first transition for the
 	// health before it.
 	if got.CarriedIn == "" {
-		t.Errorf("until alone: carried_in is absent, want the 40-day-old edge carried in")
+		t.Errorf("until alone: carried_in is absent, want the 40-day-old transition carried in")
 	}
 	if def := read(owner, "/components/mine/health", http.StatusOK); def.CarriedIn == "" || def.CarriedIn != got.CarriedIn {
-		t.Errorf("default window: carried_in = %q, want the 40-day-old edge (%q) carried in", def.CarriedIn, got.CarriedIn)
+		t.Errorf("default window: carried_in = %q, want the 40-day-old transition (%q) carried in", def.CarriedIn, got.CarriedIn)
 	}
 	if got := read(owner, "/components/mine/health?since="+at(-1*time.Hour), http.StatusOK); len(got.Transitions) != 0 {
-		t.Errorf("a range after every edge returned %d transitions, want 0", len(got.Transitions))
+		t.Errorf("a range after every transition returned %d transitions, want 0", len(got.Transitions))
 	}
 
 	// since after until is a 400, on the component route and on the others.
@@ -138,7 +138,7 @@ func TestComponentHealthHistoryRange(t *testing.T) {
 	read(viewer, "/components/no-such-component/health", http.StatusNotFound)
 }
 
-// TestHealthHistoryCarriesInTheHealthAtSince: a range with no edge inside it
+// TestHealthHistoryCarriesInTheHealthAtSince: a range with no transition inside it
 // still says what the health was when it began (carried_in, set only when since
 // is given); an entity first recorded inside the range has none, and every read
 // says when the entity was first recorded (#2305).
@@ -173,7 +173,7 @@ func TestHealthHistoryCarriesInTheHealthAtSince(t *testing.T) {
 	}
 	at := func(d time.Duration) string { return url.QueryEscape(time.Now().UTC().Add(d).Format(time.RFC3339)) }
 
-	// quiet: its only edges are 40 days old (raised, then cleared: healthy last).
+	// quiet: its only transitions are 40 days old (raised, then cleared: healthy last).
 	c.do(owner, http.MethodPost, "/components", map[string]any{"name": "quiet", "product": "generic-device"}, http.StatusCreated)
 	quietID := entityID(t, c, owner, "/components", "quiet")
 	alarm := raiseFor(t, c, owner, "quiet", "high", "no-signal", "no signal")
@@ -193,10 +193,10 @@ func TestHealthHistoryCarriesInTheHealthAtSince(t *testing.T) {
 		t.Errorf("first_recorded_at = %v, want about 40 days ago", got.FirstRecordedAt)
 	}
 	if w := read("/components/quiet/health?since=" + at(-60*24*time.Hour)); w.CarriedIn != "" {
-		t.Errorf("since before every edge: carried_in = %q, want absent", w.CarriedIn)
+		t.Errorf("since before every transition: carried_in = %q, want absent", w.CarriedIn)
 	}
 	// No since: the default window opens 30 days ago, after the quiet
-	// component's 40-day-old edges, so their last one is carried in (#2735).
+	// component's 40-day-old transitions, so their last one is carried in (#2735).
 	if w := read("/components/quiet/health"); w.CarriedIn != "healthy" {
 		t.Errorf("no since: carried_in = %q, want healthy, carried in at the default window's start", w.CarriedIn)
 	}

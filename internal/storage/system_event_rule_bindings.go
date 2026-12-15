@@ -442,7 +442,10 @@ func fitSystemRule(ctx context.Context, q querier, standardID, display, fire, cl
 		return nil, fmt.Errorf("%w: %s does not declare slot %q, which the rule reads", ErrSystemEventRuleBindingUnfit, display, m)
 	}
 	j, err := rules.CompileStandard(spec, fire, clear)
-	return j, criteriaRefusal(ErrSystemEventRuleBindingInvalid, err)
+	if err != nil {
+		return j, criteriaRefusal(ErrSystemEventRuleBindingInvalid, err)
+	}
+	return j, refuseHealthRead(ErrSystemEventRuleBindingInvalid, j)
 }
 
 // standardDisplay names the standard a system point is held to.
@@ -545,7 +548,7 @@ func (p *PG) settleSystemBindingWrite(ctx context.Context, tx pgx.Tx, actorID st
 // rule: the firings were about other members); where its severity turned
 // off, each alarm it holds open resolves and the firing stays, and where it
 // turned on, each firing is evaluated first (one no longer held clears) and
-// each left opens its alarm, neither writing an edge; a change from one level to another
+// each left opens its alarm, neither writing a transition; a change from one level to another
 // leaves an open alarm at the level it was raised at. Every system is then
 // marked due, durably, so the next tick evaluates it under the rule as it
 // now applies: a firing whose condition still holds is kept, one that no
@@ -599,7 +602,7 @@ func (p *PG) settleSystemRule(ctx context.Context, tx pgx.Tx, actorID string, sy
 	if len(systems) == 0 {
 		return nil
 	}
-	tag, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) select unnest($1::uuid[]) on conflict (system_id) do nothing`, systems)
+	tag, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) select distinct unnest($1::uuid[])`, systems)
 	if err != nil {
 		return fmt.Errorf("storage: mark a rule's systems due: %w", err)
 	}

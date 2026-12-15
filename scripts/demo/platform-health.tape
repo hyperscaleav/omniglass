@@ -3,7 +3,7 @@
 # omniglass platform health reads the platform view through the API with a token alone and reduces it
 # to whether Omniglass is keeping up: the system and server health, open alarms, each pipeline hop's
 # loss with the end to end, the outposts with loss or not healthy, and every failure figure above zero.
-# Its exit status is the verdict. --window adds the growth between two reads, --page-clients times the
+# Its exit status is the answer. --window adds the growth between two reads, --page-clients times the
 # console's system page, and --every samples on an interval, one JSON line a sample (#2055).
 
 Hide
@@ -14,7 +14,7 @@ Type "clear"
 Enter
 Wait
 Show
-Type "# One command reads whether Omniglass is keeping up; its exit status is the verdict"
+Type "# One command reads whether Omniglass is keeping up; its exit status is the answer"
 Enter
 Wait
 Type `omniglass platform health; echo "exit $?"`
@@ -26,7 +26,7 @@ Type "clear"
 Enter
 Wait
 Show
-Type "# The same reading as JSON, for a script or a probe: the verdict, and why when it is not healthy"
+Type "# The same reading as JSON, for a script or a probe: the answer, and why when it is not healthy"
 Enter
 Wait
 Type `omniglass platform health --json | jq -c '{healthy, reasons, not_visible}' || true`

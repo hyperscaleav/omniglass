@@ -98,8 +98,8 @@ type ruleMatchBody struct {
 	Component  string    `json:"component" doc:"The alarm's component, by name"`
 	Severity   string    `json:"severity"`
 	Message    string    `json:"message"`
-	Transition string    `json:"transition" enum:"raised,cleared" doc:"The edge judged"`
-	At         time.Time `json:"at" doc:"When that edge happened"`
+	Transition string    `json:"transition" enum:"raised,cleared" doc:"The transition judged"`
+	At         time.Time `json:"at" doc:"When that transition happened"`
 	Matched    bool      `json:"matched" doc:"Whether the rule would have told you"`
 	Error      string    `json:"error,omitempty" doc:"Why the when did not run, when it did not"`
 }

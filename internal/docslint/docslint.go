@@ -25,6 +25,11 @@ import (
 // DocsRoot is the content root the lints scan, relative to this package.
 var DocsRoot = filepath.Join("..", "..", "docs", "src", "content", "docs")
 
+// TapesRoot is the directory of demo tapes (VHS scripts). People read their
+// comment lines and typed commands in the recorded demos, so the vocabulary
+// scan reads them too (#3641).
+var TapesRoot = filepath.Join("..", "..", "scripts", "demo")
+
 // BannedTerm is a retired identifier or vocabulary item that must not appear
 // in current-tense documentation. Every ADR that retires a term appends an
 // entry here in the same PR (the rename ripple).
@@ -693,7 +698,45 @@ func ScanVocabulary() ([]Finding, error) {
 		}
 		return nil
 	})
-	return findings, err
+	if err != nil {
+		return findings, err
+	}
+	tapeFindings, err := scanTapes()
+	return append(findings, tapeFindings...), err
+}
+
+// isTapeProse reports whether a tape line is text a viewer reads or a command
+// the demo types: a comment line or a Type line. Keywords like Set, Sleep and
+// Output are settings, not prose, and are skipped.
+func isTapeProse(line string) bool {
+	t := strings.TrimSpace(line)
+	return strings.HasPrefix(t, "#") || t == "Type" || strings.HasPrefix(t, "Type ") ||
+		strings.HasPrefix(t, "Type@") || strings.HasPrefix(t, "Type`")
+}
+
+// scanTapes applies the denylist, with the same exemptions as pages, to the
+// comment lines and Type strings of every tape under TapesRoot.
+func scanTapes() ([]Finding, error) {
+	paths, err := filepath.Glob(filepath.Join(TapesRoot, "*.tape"))
+	if err != nil {
+		return nil, err
+	}
+	var findings []Finding
+	for _, path := range paths {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if !isTapeProse(line) {
+				continue
+			}
+			for _, text := range scanLine(line) {
+				findings = append(findings, Finding{File: filepath.Base(path), Line: i + 1, Text: text})
+			}
+		}
+	}
+	return findings, nil
 }
 
 // linkTarget matches a markdown link destination: the (...) of [text](dest).

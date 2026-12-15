@@ -668,7 +668,7 @@ type alarmTimelineEntryBody struct {
 	// A notification's own fields.
 	Notification string `json:"notification,omitempty" doc:"A notification's uuid, what :retry names"`
 	ActionRule   string `json:"action_rule,omitempty" doc:"The action rule that queued a notification, by name"`
-	Transition   string `json:"transition,omitempty" doc:"The alarm edge a notification is about: raised or cleared"`
+	Transition   string `json:"transition,omitempty" doc:"The alarm transition a notification is about: raised or cleared"`
 	Target       string `json:"target,omitempty" doc:"The target a notification goes to, by name"`
 	Attempts     int    `json:"attempts,omitempty" doc:"A notification's attempts so far"`
 	Error        string `json:"error,omitempty" doc:"Why a notification's last attempt failed, or why a suppressed one was held back"`

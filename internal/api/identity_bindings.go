@@ -182,6 +182,8 @@ func mapIdentityBindingErr(err error) error {
 		return huma.Error422UnprocessableEntity("an identity binding's owner is not its own conduit: a value the conduit reports with no identity already lands on the conduit, so bind the identity to the system or component it names")
 	case errors.Is(err, storage.ErrIdentityBindingValue):
 		return huma.Error422UnprocessableEntity("an identity value is 1 to 256 characters")
+	case errors.Is(err, storage.ErrIdentityBindingHeldByRelationship):
+		return huma.Error409Conflict("an observation relationship on this conduit already routes this identity; end the relationship before binding the identity")
 	case errors.Is(err, storage.ErrIdentityBindingMoveForbidden):
 		return huma.Error403Forbidden(ErrIdentityMoveForbidden)
 	case errors.Is(err, storage.ErrComponentNotFound):

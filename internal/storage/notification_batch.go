@@ -18,7 +18,7 @@ import (
 )
 
 // Queueing the notifications of many alarm transitions at once (#3447): the
-// transitions of one owner kind and one edge are judged together, so the
+// transitions of one owner kind and one transition are judged together, so the
 // rules, the platform flags, the facts, the severity ranks, the readers and
 // subscribers, the snoozes, the consequence checks and the opt-outs are each
 // read once for all of them, and every row they queue is written in one
@@ -240,7 +240,7 @@ type notifyRow struct {
 }
 
 // insertNotificationsMany writes every row a batch of transitions queues, of
-// one owner kind and one edge, in one statement whatever their number.
+// one owner kind and one transition, in one statement whatever their number.
 func insertNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transition string, rows []notifyRow) error {
 	n := len(rows)
 	cols := make([][]*string, 15)
@@ -752,7 +752,7 @@ func alarmSnoozes(ctx context.Context, q txQuerier, alarmIDs []string, lock bool
 }
 
 // consequenceSuppressions is consequenceSuppression for many alarms on one
-// edge: the neutral reason each consequence's rows are suppressed with, by
+// transition: the neutral reason each consequence's rows are suppressed with, by
 // alarm id (absent for an alarm that is not one, or for the clear of a raise
 // that was announced).
 func consequenceSuppressions(ctx context.Context, q querier, alarmIDs []string, transition string) (map[string]string, error) {

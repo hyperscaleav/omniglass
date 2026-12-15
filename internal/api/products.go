@@ -237,25 +237,38 @@ func registerProductRoutes(api huma.API, a *authenticator, gw storage.Gateway, a
 		if in.Body.Kind != nil && !validProductKind(*in.Body.Kind) {
 			return nil, huma.Error422UnprocessableEntity("kind must be one of device, app, service")
 		}
-		var warnings []capacityWarningBody
-		if in.Body.DriverID != nil && *in.Body.DriverID != "" {
-			var err error
-			if warnings, err = adm.checkProductDriver(ctx, in.ID, *in.Body.DriverID); err != nil {
-				return nil, err
+		update := func(ctx context.Context) (*storage.Product, error) {
+			// The optional references pass straight through, never emptyPtrToNil:
+			// an explicit "" is the clear (#260), which collapsing it to nil would
+			// turn back into "unchanged".
+			m, err := gw.UpdateProduct(ctx, actorID(ctx), in.ID, storage.ProductPatch{
+				Label:    in.Body.Label,
+				VendorID: in.Body.VendorID, DriverID: in.Body.DriverID,
+				Kind: in.Body.Kind, ComponentType: in.Body.ComponentType, Icon: in.Body.Icon,
+				LabelRule:       in.Body.LabelRule,
+				ParentProductID: in.Body.ParentProductID,
+			})
+			if err != nil {
+				return nil, mapProductErr(err)
 			}
+			return m, nil
 		}
-		// The optional references pass straight through, never emptyPtrToNil:
-		// an explicit "" is the clear (#260), which collapsing it to nil would
-		// turn back into "unchanged".
-		m, err := gw.UpdateProduct(ctx, actorID(ctx), in.ID, storage.ProductPatch{
-			Label:    in.Body.Label,
-			VendorID: in.Body.VendorID, DriverID: in.Body.DriverID,
-			Kind: in.Body.Kind, ComponentType: in.Body.ComponentType, Icon: in.Body.Icon,
-			LabelRule:       in.Body.LabelRule,
-			ParentProductID: in.Body.ParentProductID,
-		})
+		var (
+			m        *storage.Product
+			warnings []capacityWarningBody
+			err      error
+		)
+		if in.Body.DriverID != nil && *in.Body.DriverID != "" {
+			// Setting a driver is admitted, after a dry run of the update so
+			// whatever it refuses answers first (#3433).
+			m, warnings, err = admitted(ctx, adm, update, func(ctx context.Context) ([]capacityWarningBody, error) {
+				return adm.checkProductDriver(ctx, in.ID, *in.Body.DriverID)
+			})
+		} else {
+			m, err = update(ctx)
+		}
 		if err != nil {
-			return nil, mapProductErr(err)
+			return nil, err
 		}
 		out := &productOutput{Body: toProductBody(m)}
 		out.Body.CapacityWarnings = warnings
