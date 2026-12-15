@@ -1237,3 +1237,76 @@ func TestSeedPlanRelabelsOnlyWhatTheSeedLabelledBefore(t *testing.T) {
 		t.Errorf("%s reads %q after the re-seed, want the operator's rename kept", renamed, got)
 	}
 }
+
+// A system's name is unique only within its location, so a kept lab whose
+// operator added a system named like a planned room at another location still
+// re-seeds (#3632): the room's observation relationship names its system by
+// uuid, not by a name two systems now share.
+func TestSeedPlanReseedsBesideASystemOfTheSameNameElsewhere(t *testing.T) {
+	t.Parallel()
+	ctx, gw, conn := openSeededGateway(t)
+	p := corporatePlan(t, 20)
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var room, home, other string
+	if err := conn.QueryRow(ctx, `
+		select s.name, l.name, (select o.name from location o where o.id <> s.location_id order by o.name limit 1)
+		from observation_relationship r
+		join system s on s.id = r.downstream_system_id
+		join location l on l.id = s.location_id
+		where r.ended_at is null order by s.name limit 1`).Scan(&room, &home, &other); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: room, LocationName: &other}, all, all, all); err != nil {
+		t.Fatalf("add a second %s at %s (the first is at %s): %v", room, other, home, err)
+	}
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+		t.Fatalf("re-seed beside a second system named %s: %v", room, err)
+	}
+}
+
+// A webhook sender that is not also a polled service seeds its rooms on its
+// driver's room identity itself (#1747). Today no shipped sender-only driver
+// names ucc-room-id alone (the meeting platform's webhook names rooms and
+// devices, so it is planned only as a service), but when one does, its room
+// record reaches its system through an observation relationship as the
+// service's does (#3632), never through a binding.
+func TestSeedPlanSendersObserveTheMeetingPlatformsRooms(t *testing.T) {
+	t.Parallel()
+	ctx, gw, conn := openSeededGateway(t)
+	p := corporatePlan(t, 5)
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	senders, err := devseed.PlanSenders(p)
+	if err != nil || len(senders) != 1 {
+		t.Fatalf("senders = %v, %v; want the fleet's one meeting platform", senders, err)
+	}
+	s := senders[0]
+	var compID, loc string
+	if err := conn.QueryRow(ctx, `select c.id::text, (select name from location order by name limit 1)
+		from component c where c.name = $1`, s.Component).Scan(&compID, &loc); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	room, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sender-room", LocationName: &loc}, all, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Comp, s.Key, s.Systems = 0, "ucc-room-id", []string{"sender-room"}
+	if _, err := devseed.SeedPlanSenders(ctx, gw, "", []devseed.PlannedSender{s}, []string{compID}, map[string]string{"sender-room": room.ID}); err != nil {
+		t.Fatal(err)
+	}
+	var bound, observed int
+	if err := conn.QueryRow(ctx, `select
+		(select count(*) from identity_binding where value = 'sender-room'),
+		(select count(*) from observation_relationship where value = 'sender-room'
+			and downstream_system_id = $1 and by = 'seed' and ended_at is null)`, room.ID).Scan(&bound, &observed); err != nil {
+		t.Fatal(err)
+	}
+	if bound != 0 || observed != 1 {
+		t.Errorf("the sender seeded %d bindings and %d observation relationships for its room, want 0 and 1", bound, observed)
+	}
+}
