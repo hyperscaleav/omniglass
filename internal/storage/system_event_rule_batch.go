@@ -560,10 +560,7 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 		if seen[key] {
 			continue
 		}
-		reason, why := ClearReasonRule, "its rule no longer evaluates this system"
-		if evaluating[h.ruleID] {
-			reason, why = ClearReasonReplaced, "its member left the slot"
-		}
+		reason, why := unseenFillClear(evaluating[h.ruleID], h.identity, b.slots[systemID])
 		r, ok := b.rules[h.ruleID]
 		rp := &r
 		if !ok {

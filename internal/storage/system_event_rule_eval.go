@@ -381,6 +381,23 @@ func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, 
 	return nil
 }
 
+// unseenFillClear is why a held fill the evaluation did not visit clears:
+// its rule no longer evaluates the system; or, for a per-slot fill, its
+// slot's alternate stopped being the one its choice takes (#3656) or its
+// slot emptied; or its member left the slot.
+func unseenFillClear(evaluating bool, identity string, slots map[string]*ruleSlot) (string, string) {
+	if !evaluating {
+		return ClearReasonRule, "its rule no longer evaluates this system"
+	}
+	if name, ok := strings.CutPrefix(identity, perSlotIdentity); ok {
+		if s, ok := slots[name]; ok && !s.active {
+			return ClearReasonAlternate, "its slot's alternate is no longer the one its choice takes"
+		}
+		return ClearReasonReplaced, "its slot is empty"
+	}
+	return ClearReasonReplaced, "its member left the slot"
+}
+
 // fillNames reports whether a fill's identity (slot=member,...) names the
 // component.
 func fillNames(identity, componentID string) bool {
@@ -836,10 +853,7 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 		if seen[key] {
 			continue
 		}
-		reason, why := ClearReasonRule, "its rule no longer evaluates this system"
-		if evaluating[h.ruleID] {
-			reason, why = ClearReasonReplaced, "its member left the slot"
-		}
+		reason, why := unseenFillClear(evaluating[h.ruleID], h.identity, slots)
 		r, err := ruleForRelease(ctx, tx, h.ruleID)
 		if err != nil {
 			return false, err

@@ -1,0 +1,270 @@
+package storage_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// More of the shipped slot rules (#3656): a slot's failing set, choices,
+// overrides and bindings.
+
+// projector makes a projector of the fixture's product and assigns it to
+// system's projection slot.
+func (f *sysAlarmFixture) projectorIn(t *testing.T, name, system string) {
+	t.Helper()
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: name, ProductName: f.productOf(t, f.projectorN)}, f.all, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.AssignSlot(f.ctx, "", system, "projection", name, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// slotAlarmIDs is the open slot alarms on a system, by id.
+func (f *sysAlarmFixture) slotAlarmIDs(t *testing.T, system string) []string {
+	t.Helper()
+	return f.rows(t, `select a.id::text from alarm a join system_event_rule r on r.id = a.system_event_rule_id join system s on s.id = a.system_id
+		where s.name = $1 and a.cleared_at is null and r.namespace = 'builtin' order by 1`, system)
+}
+
+// namedMembers is the members an alarm names, by name.
+func (f *sysAlarmFixture) namedMembers(t *testing.T, alarmID string) string {
+	t.Helper()
+	return strings.Join(f.rows(t, `select c.name from alarm_slot x join component c on c.id = x.component_id
+		where x.alarm_id = $1::uuid order by c.name`, alarmID), ",")
+}
+
+// Two failing members of one slot give one alarm naming both; a third
+// failing does not clear and reopen it, and replacing one of them while
+// another still fails keeps it open.
+func TestFailingMembersOfOneSlotShareOneAlarm(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	two := 3
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Quorum: 2, Capacity: &two}); err != nil {
+		t.Fatal(err)
+	}
+	f.projectorIn(t, "proj-2", "room-101")
+	f.projectorIn(t, "proj-3", "room-101")
+	f.sweep(t)
+	f.down(t, f.projectorN)
+	f.down(t, "proj-2")
+	f.sweep(t)
+	ids := f.slotAlarmIDs(t, "room-101")
+	if len(ids) != 1 || f.namedMembers(t, ids[0]) != "proj-1,proj-2" {
+		t.Fatalf("slot alarms %v naming %q, want one naming proj-1 and proj-2", ids, f.namedMembers(t, ids[0]))
+	}
+	first := ids[0]
+	f.down(t, "proj-3")
+	f.sweep(t)
+	if ids := f.slotAlarmIDs(t, "room-101"); len(ids) != 1 || ids[0] != first || f.namedMembers(t, first) != "proj-1,proj-2,proj-3" {
+		t.Fatalf("after a third failed: slot alarms %v, want %s still open naming all three", ids, first)
+	}
+	if err := f.gw.UnassignSlot(f.ctx, "", "room-101", "projection", f.projectorN, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.projectorIn(t, "proj-4", "room-101")
+	f.sweep(t)
+	if ids := f.slotAlarmIDs(t, "room-101"); len(ids) != 1 || ids[0] != first || f.namedMembers(t, first) != "proj-2,proj-3" {
+		t.Fatalf("after replacing proj-1: slot alarms %v naming %q, want %s still open naming proj-2 and proj-3", ids, f.namedMembers(t, first), first)
+	}
+}
+
+// A slot that empties clears its alarm.
+func TestASlotThatEmptiesClearsItsAlarm(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.down(t, f.projectorN)
+	f.sweep(t)
+	if got := f.slotAlarmIDs(t, "room-101"); len(got) != 1 {
+		t.Fatalf("slot alarms = %v, want one", got)
+	}
+	if err := f.gw.UnassignSlot(f.ctx, "", "room-101", "projection", f.projectorN, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	if got := f.slotAlarmIDs(t, "room-101"); len(got) != 0 {
+		t.Fatalf("slot alarms once the slot emptied = %v, want none", got)
+	}
+	if got, want := f.health(t), "incomplete own "; got != want {
+		t.Fatalf("health = %q, want %q", got, want)
+	}
+}
+
+// choiceRoom builds av-std, a standard whose display choice is a projector
+// (first) or a panel, each its own slot of impact outage, and room-a on it
+// with proj-a in the projector slot.
+func (f *sysAlarmFixture) choiceRoom(t *testing.T) {
+	t.Helper()
+	if _, err := f.gw.CreateStandardFromTemplate(f.ctx, "", storage.StandardFromTemplate{
+		Template: "test", Name: "av-std", Label: "AV",
+		Choices: []storage.SlotChoiceSpec{{Name: "display", Label: "Display", Alternates: []storage.AlternateSpec{{Name: "projector", Label: "Projector"}, {Name: "panel", Label: "Panel"}}}},
+		Slots: []storage.TemplateSlot{
+			{SystemSlotSpec: storage.SystemSlotSpec{Name: "proj", Label: "Projector", Quorum: 1, Impact: "outage"}, Choice: "display", Alternate: "projector"},
+			{SystemSlotSpec: storage.SystemSlotSpec{Name: "panel", Label: "Panel", Quorum: 1, Impact: "outage"}, Choice: "display", Alternate: "panel"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	std := "av-std"
+	if _, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-a", StandardID: &std, LocationName: strptr("hq")}, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, slot string }{{"proj-a", "proj"}} {
+		if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: c.name}, f.all, f.all, f.all, f.all, f.all); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.gw.AssignSlot(f.ctx, "", "room-a", c.slot, c.name, f.all, f.all, f.all, f.all); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// healthOf is a system's health and cause.
+func (f *sysAlarmFixture) healthOf(t *testing.T, system string) string {
+	t.Helper()
+	rep, err := f.gw.SystemHealth(f.ctx, system, storage.HealthRange{}, f.all, f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rep.Verdict + " " + rep.Cause
+}
+
+// In a choice, only the active alternate's slots are checked: a system is
+// not incomplete for the alternate it did not take, its dead projector
+// opens an alarm while the projector is the choice, and taking the panel
+// instead clears that alarm with reason alternate.
+func TestOnlyTheActiveAlternatesSlotsAreChecked(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.choiceRoom(t)
+	f.sweep(t)
+	if got := f.healthOf(t, "room-a"); got != "healthy " {
+		t.Fatalf("with the projector working and no panel: %q, want healthy (the panel is the alternate not taken)", got)
+	}
+	f.down(t, "proj-a")
+	f.sweep(t)
+	ids := f.slotAlarmIDs(t, "room-a")
+	if len(ids) != 1 {
+		t.Fatalf("slot alarms with the projector dead = %v, want one", ids)
+	}
+	if got := f.healthOf(t, "room-a"); got != "outage own" {
+		t.Fatalf("with the projector dead: %q, want outage own", got)
+	}
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "panel-a"}, f.all, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.AssignSlot(f.ctx, "", "room-a", "panel", "panel-a", f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	if got := f.slotAlarmIDs(t, "room-a"); len(got) != 0 {
+		t.Fatalf("slot alarms once the panel is the choice = %v, want none", got)
+	}
+	if got := f.rows(t, `select coalesce(cleared_reason, '') from alarm where id = $1::uuid`, ids[0]); got[0] != storage.ClearReasonAlternate {
+		t.Fatalf("the projector's slot alarm cleared with reason %q, want %q", got[0], storage.ClearReasonAlternate)
+	}
+	if got := f.healthOf(t, "room-a"); got != "healthy " {
+		t.Fatalf("with the panel working: %q, want healthy", got)
+	}
+}
+
+// roomTwo builds room-102 on classroom-std with proj-b in its slot.
+func (f *sysAlarmFixture) roomTwo(t *testing.T) {
+	t.Helper()
+	std := "classroom-std"
+	if _, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-102", StandardID: &std, LocationName: strptr("hq")}, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.projectorIn(t, "proj-b", "room-102")
+}
+
+// A system's binding override turns slot-outage off for that system alone;
+// a standard's override does the same for its systems.
+func TestABindingOverrideTurnsSlotOutageOff(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.roomTwo(t)
+	off := false
+	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "slot-outage", storage.SystemEventRuleBindingSpec{System: "room-101",
+		Overrides: storage.SystemEventRuleOverrides{Enabled: &off}}, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.down(t, f.projectorN)
+	f.down(t, "proj-b")
+	f.sweep(t)
+	if a, b := f.slotAlarms(t, "room-101"), f.slotAlarms(t, "room-102"); len(a) != 0 || len(b) != 1 {
+		t.Fatalf("room-101 holds %v and room-102 %v, want slot-outage off on room-101 alone", a, b)
+	}
+	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "slot-outage", storage.SystemEventRuleBindingSpec{Standard: "classroom-std",
+		Overrides: storage.SystemEventRuleOverrides{Enabled: &off}}, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	if b := f.slotAlarms(t, "room-102"); len(b) != 0 {
+		t.Fatalf("room-102 holds %v once its standard turned slot-outage off, want none", b)
+	}
+}
+
+// A system's slot override to impact none drops that slot from its slot
+// rules and from incomplete, for that system alone. It needs system:update
+// and is audited.
+func TestAnImpactNoneOverrideDropsTheSlotForOneSystem(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.roomTwo(t)
+	none := "none"
+	if err := f.gw.SetSlotOverride(f.ctx, "", "room-101", "projection", storage.SlotOverrideSpec{Impact: &none}, f.all, scope.Set{}); !errors.Is(err, storage.ErrSystemForbidden) {
+		t.Fatalf("an override without system:update = %v, want forbidden", err)
+	}
+	if err := f.gw.SetSlotOverride(f.ctx, "", "room-101", "projection", storage.SlotOverrideSpec{Impact: &none}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.rows(t, `select count(*)::text from audit_log where resource = 'system_slot_override'`); n[0] != "1" {
+		t.Fatalf("audit rows = %s, want 1", n[0])
+	}
+	f.down(t, f.projectorN)
+	f.down(t, "proj-b")
+	f.sweep(t)
+	if a, b := f.slotAlarms(t, "room-101"), f.slotAlarms(t, "room-102"); len(a) != 0 || len(b) != 1 {
+		t.Fatalf("room-101 holds %v and room-102 %v, want the slot dropped on room-101 alone", a, b)
+	}
+	if got := f.healthOf(t, "room-101"); got != "healthy " {
+		t.Fatalf("room-101 = %q, want healthy", got)
+	}
+	if err := f.gw.UnassignSlot(f.ctx, "", "room-101", "projection", f.projectorN, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	if got := f.healthOf(t, "room-101"); got != "healthy " {
+		t.Fatalf("room-101 with its slot empty = %q, want healthy, not incomplete (impact none)", got)
+	}
+}
+
+// A system with no open alarm never reads impacted, even when a member it
+// does not need is down under an outside root.
+func TestASystemWithNoOpenAlarmIsNeverImpacted(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	two := 2
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Quorum: 1, Capacity: &two}); err != nil {
+		t.Fatal(err)
+	}
+	f.projectorIn(t, "proj-2", "room-101")
+	f.component(t, "pdu-1")
+	f.powers(t, "pdu-1", f.projectorN, 1)
+	f.sweep(t)
+	f.down(t, "pdu-1")
+	f.down(t, f.projectorN)
+	f.settle(t)
+	if got := f.slotAlarmIDs(t, "room-101"); len(got) != 0 {
+		t.Fatalf("slot alarms with one of two at quorum 1 down = %v, want none", got)
+	}
+	if got := f.healthOf(t, "room-101"); got != "healthy " {
+		t.Fatalf("room-101 = %q, want healthy", got)
+	}
+}

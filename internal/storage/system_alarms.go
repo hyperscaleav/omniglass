@@ -46,6 +46,9 @@ const (
 	ClearReasonResolved = "resolved"
 	ClearReasonReplaced = "replaced"
 	ClearReasonRule     = "rule"
+	// ClearReasonAlternate clears a per-slot alarm whose slot's alternate
+	// stopped being the one its choice takes (#3656).
+	ClearReasonAlternate = "alternate"
 )
 
 // raiseSystemAlarmTx raises an alarm on a system inside the caller's
