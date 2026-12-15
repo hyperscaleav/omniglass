@@ -191,7 +191,10 @@ fleet's health without waiting for anything to poll.
 beside its `expected_input` override. Set a room's confidence monitor slot to impact `none` and the slot
 rules skip it in that room only, and it never reads `incomplete` there. A quorum override must be at
 least 1 and no more than the slot's capacity. Each field is set or withdrawn on its own, so setting one
-never drops another. Overriding needs `system:update`, is audited, and recomputes the system's health:
+never drops another. **BREAKING (#3656):** a write with no `expected_input` used to withdraw the whole
+override; it now leaves `expected_input` as it is, and `--withdraw expected_input` withdraws it.
+Lowering a slot's capacity below a system's quorum override is refused, naming the system when you may
+read it. Overriding needs `system:update`, is audited, and recomputes the system's health:
 
 ```bash
 omniglass system slot override room-101 confidence-display --impact none
