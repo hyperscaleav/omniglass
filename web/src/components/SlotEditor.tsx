@@ -340,7 +340,7 @@ function SlotDraftFields(p: {
           >
             <For each={IMPACT_OPTIONS}>{(o) => <option value={o.value}>{o.label}</option>}</For>
           </select>
-          {p.actions}
+          <span class="flex items-center gap-2">{p.actions}</span>
         </div>
       </div>
       <div class="flex items-center gap-2">
@@ -638,6 +638,8 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                         <span class="badge badge-ghost badge-sm tnum">{r().quorum} wanted</span>
                         <span class="badge badge-ghost badge-sm">{r().impact} impact</span>
                         <Show when={r().holds === "systems"}><span class="badge badge-ghost badge-sm">holds systems</span></Show>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-1.5">
                         <span class="text-[10.5px] uppercase tracking-wide text-faint">accepts</span>
                         <Show
                           when={accepts(r()).length}
