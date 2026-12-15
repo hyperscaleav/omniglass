@@ -521,9 +521,11 @@ func checkDigestRows(t *testing.T, ctx context.Context, conn *pgx.Conn) {
 					t.Errorf("%s holds the windowed rule %q, which is costed, not asserted", sec.name, line)
 				}
 			case "deliveries":
-				if f[4] == "sent" || f[4] == "suppressed" {
+				if f[6] == "sent" || f[6] == "suppressed" {
 					t.Errorf("deliveries holds %q, want sent and suppressed hashed as settled", line)
 				}
+			case "untold":
+				t.Errorf("untold holds %q, want none from a correct run", line)
 			}
 		}
 	}
