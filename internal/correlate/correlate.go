@@ -30,7 +30,9 @@ type Edge struct {
 // Root is the alarm's own root while it is consequential (and not promoted)
 // and that root is open, "" when it is a root. Named is the root it names
 // as stored, open or not ("" for none; Root when unset), and NamedOn that
-// root's component (found among the alarms when unset): adoption reads them.
+// root's component: adoption reads them. NamedOn is required whenever Named
+// is set and that root is not among the round's alarms (storage reads it with
+// the root it names), since a root a chain passes on keeps its component.
 type Alarm struct {
 	ID        string
 	Component string
@@ -49,6 +51,15 @@ func (a Alarm) rootID() string {
 		return a.Root
 	}
 	return a.ID
+}
+
+// rootOn is the component of the root a passes on: its own root's, carried
+// with it (a root on a component the round did not read), else its own.
+func (a Alarm) rootOn() string {
+	if a.Root != "" {
+		return a.NamedOn
+	}
+	return a.Component
 }
 
 // explains reports whether a, open on e's upstream, explains e's dependent:
@@ -72,12 +83,18 @@ func explains(a Alarm, e Edge) bool {
 // earliest alarm by Since (then the smaller id) wins, and that alarm's own
 // root is passed on.
 func Choose(relationship, explaining []Alarm) (string, bool) {
+	a, ok := choose(relationship, explaining)
+	return a.rootID(), ok
+}
+
+// choose is the alarm Choose takes its root from.
+func choose(relationship, explaining []Alarm) (Alarm, bool) {
 	for _, found := range [][]Alarm{relationship, explaining} {
 		if len(found) > 0 {
-			return earliest(found).rootID(), true
+			return earliest(found), true
 		}
 	}
-	return "", false
+	return Alarm{}, false
 }
 
 func earliest(found []Alarm) Alarm {
@@ -92,7 +109,8 @@ func earliest(found []Alarm) Alarm {
 // Root names the root alarm a component's alarms are consequences of, and
 // whether there is one: Choose over the alarms its relationships offer.
 func Root(component string, edges []Edge, alarms []Alarm) (string, bool) {
-	return newGraph(edges, alarms).root(component)
+	id, _, ok := newGraph(edges, alarms).root(component)
+	return id, ok
 }
 
 // graph indexes a round's edges and alarms once, so each component's root
@@ -120,8 +138,14 @@ func newGraph(edges []Edge, alarms []Alarm) *graph {
 	return g
 }
 
-func (g *graph) root(component string) (string, bool) {
-	return Choose(g.offered(component), nil)
+// root is component's root and that root's component, carried from the
+// alarm that offered it (never looked up: the root may be outside the round).
+func (g *graph) root(component string) (id, on string, ok bool) {
+	a, ok := choose(g.offered(component), nil)
+	if !ok {
+		return "", "", false
+	}
+	return a.rootID(), a.rootOn(), true
 }
 
 // offered is the alarms component's relationships offer as its root. The
@@ -278,14 +302,14 @@ func Decide(r Round) Decision {
 	for _, id := range r.Adopt {
 		adoptable[id] = true
 	}
-	set := func(a *Alarm, root string) {
-		a.Root, a.Named, a.NamedOn = root, root, alarms[g.at[root]].Component
+	set := func(a *Alarm, root, on string) {
+		a.Root, a.Named, a.NamedOn = root, root, on
 	}
 	for _, id := range order {
 		delete(g.hidden, id)
 		x := &alarms[g.at[id]]
-		if root, ok := g.root(x.Component); ok && x.Named == "" {
-			set(x, root)
+		if root, on, ok := g.root(x.Component); ok && x.Named == "" {
+			set(x, root, on)
 		}
 		if !r.Adopting || (!x.Outage && x.Instance == "") {
 			continue
@@ -307,18 +331,19 @@ func Decide(r Round) Decision {
 			}
 			return strings.Compare(alarms[i].ID, alarms[j].ID)
 		})
-		roots := map[string]string{}
+		type found struct{ id, on string }
+		roots := map[string]found{}
 		for _, i := range cands {
 			b := &alarms[i]
-			root, ok := roots[b.Component]
+			r, ok := roots[b.Component]
 			if !ok {
-				root, _ = g.root(b.Component)
-				roots[b.Component] = root
+				r.id, r.on, _ = g.root(b.Component)
+				roots[b.Component] = r
 			}
-			if root == "" || root == b.Named || root == b.ID {
+			if r.id == "" || r.id == b.Named || r.id == b.ID {
 				continue
 			}
-			set(b, root)
+			set(b, r.id, r.on)
 		}
 	}
 	d := Decision{Raised: map[string]string{}, Adopted: map[string]string{}}

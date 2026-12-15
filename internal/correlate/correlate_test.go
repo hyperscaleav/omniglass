@@ -435,3 +435,23 @@ func TestDecideNeverLoopsOverRandomGraphs(t *testing.T) {
 		}
 	}
 }
+
+// A root the round did not read keeps its own component. F on U still names
+// its open root R on V, though the edge from U to V was deleted since, so R
+// is not among the round's alarms. One round raises X1 on W (under T, and
+// under U through Y), then X2, an outage on T. X1 is rooted at R through F;
+// X2 does not take it in, since R's component V is not below T. The answer
+// does not depend on which alarm the round lists first.
+func TestDecideKeepsTheComponentOfARootOutsideTheRound(t *testing.T) {
+	t.Parallel()
+	edges := []correlate.Edge{edge("W", "T", "path"), edge("W", "Y", "path"), edge("Y", "U", "path")}
+	f := outage("F", "U", 0)
+	f.Root, f.Named, f.NamedOn = "R", "R", "V"
+	x1, x2 := outage("X1", "W", 9), outage("X2", "T", 9)
+	for _, alarms := range [][]correlate.Alarm{{x1, f, x2}, {f, x1, x2}} {
+		d := correlate.Decide(correlate.Round{Edges: edges, Alarms: alarms, Raised: []string{"X1", "X2"}, Adopting: true})
+		if d.Raised["X1"] != "R" || d.Raised["X2"] != "" || len(d.Adopted) != 0 {
+			t.Errorf("listed first %s: raised %v adopted %v, want X1 under R, X2 a root, nothing adopted", alarms[0].ID, d.Raised, d.Adopted)
+		}
+	}
+}
