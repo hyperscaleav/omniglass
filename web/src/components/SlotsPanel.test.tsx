@@ -651,6 +651,38 @@ describe("a slot's overrides on this system", () => {
     expect((getByLabelText("Quorum for table-mic") as HTMLInputElement).value).toBe("4");
   });
 
+  // Keyboard focus follows the form: into the control when it opens, back to
+  // the pencil that opened it when it closes, never to the page body.
+  it.each([["Impact"], ["Quorum"], ["Expected input"]])("puts focus in the %s control on open, and back on its pencil on Cancel and on Escape", async (title) => {
+    const { getByLabelText, queryByLabelText, server } = await withOverride([overridden]);
+    const pencil = () => getByLabelText(`Override ${title} for table-mic`);
+    fireEvent.click(pencil());
+    await waitFor(() => expect(document.activeElement).toBe(getByLabelText(`${title} for table-mic`)));
+    fireEvent.click(getByLabelText(`Cancel ${title} for table-mic`));
+    await waitFor(() => expect(document.activeElement).toBe(pencil()));
+    fireEvent.click(pencil());
+    await waitFor(() => expect(document.activeElement).toBe(getByLabelText(`${title} for table-mic`)));
+    // Escape is the form's: the blade it may sit in stays open.
+    const outside = vi.fn();
+    window.addEventListener("keydown", outside);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    window.removeEventListener("keydown", outside);
+    await waitFor(() => expect(document.activeElement).toBe(pencil()));
+    expect(queryByLabelText(`Save ${title} for table-mic`)).toBeNull();
+    expect(outside).not.toHaveBeenCalled();
+    expect(writes(server)).toHaveLength(0);
+  });
+
+  it("puts focus back on the pencil after a save and after a withdraw", async () => {
+    const { getByLabelText, server } = await withOverride([overridden]);
+    fireEvent.click(getByLabelText("Override Impact for table-mic"));
+    fireEvent.click(getByLabelText("Save Impact for table-mic"));
+    await waitFor(() => expect(writes(server)).toHaveLength(1));
+    await waitFor(() => expect(document.activeElement).toBe(getByLabelText("Override Impact for table-mic")));
+    fireEvent.click(getByLabelText("Use the standard's Quorum for table-mic"));
+    await waitFor(() => expect(document.activeElement).toBe(getByLabelText("Override Quorum for table-mic")));
+  });
+
   it("withdraws an override on a slot declared on this system, and calls the other value declared", async () => {
     const own: EffectiveSlot = { ...slots[2], quorum: 1, quorum_default: 2, quorum_overridden: true };
     const { getByLabelText, queryByLabelText, server } = await withOverride([own]);

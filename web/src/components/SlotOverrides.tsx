@@ -12,7 +12,8 @@ import { Check, Pencil, RotateCcw, X } from "./icons";
 // here, is marked while it is, with the standard's value beside it, and goes
 // back to the standard's on its own. It follows RuleFields, the override editor
 // for rules: a pencil sets one value, a write lands at once, and the way back
-// is offered only where there is an override.
+// is offered only where there is an override. Opening a value puts focus in its
+// control, and closing it puts focus back on the pencil.
 //
 // With no control to offer, the values read as one short line. A slot declared
 // on this system has no standard behind it, so it offers no new override: its
@@ -47,7 +48,17 @@ export default function SlotOverrides(p: {
   const withdrawName = (title: string) => (p.slot.from_standard ? `Use the standard's ${title}` : `Use the declared ${title}`);
   const fields = () => OVERRIDE_FIELDS.filter((f) => shown(f.key));
 
-  async function send(body: SlotOverrideInputBody) {
+  // The pencil is drawn again when the form closes, so it is found by its name
+  // once it is back on the page. A slot that offers none keeps the focus where
+  // the browser leaves it.
+  let list: HTMLUListElement | undefined;
+  const pencilName = (title: string) => `Override ${title} for ${p.slot.name}`;
+  const focusPencil = (k: OverrideField) => {
+    const name = pencilName(OVERRIDE_FIELDS.find((f) => f.key === k)!.title);
+    setTimeout(() => list?.querySelector<HTMLElement>(`button[aria-label="${CSS.escape(name)}"]`)?.focus(), 0);
+  };
+
+  async function send(k: OverrideField, body: SlotOverrideInputBody) {
     setBusy(true);
     setErr(null);
     try {
@@ -56,9 +67,11 @@ export default function SlotOverrides(p: {
       await p.onWritten();
     } catch (e) {
       setErr(describeError(e));
+      return;
     } finally {
       setBusy(false);
     }
+    focusPencil(k);
   }
   const begin = (k: OverrideField) => {
     setErr(null);
@@ -68,9 +81,25 @@ export default function SlotOverrides(p: {
   const save = (k: OverrideField) => {
     const body = overrideBody(k, draft(), p.slot.capacity);
     if (typeof body === "string") { setErr(body); return; }
-    void send(body);
+    void send(k, body);
   };
-  const close = () => { setEditing(null); setErr(null); };
+  const close = (k: OverrideField) => {
+    setEditing(null);
+    setErr(null);
+    focusPencil(k);
+  };
+  const focusOnMount = (el: HTMLElement) => queueMicrotask(() => el.focus());
+  const onKey = (k: OverrideField) => (e: KeyboardEvent) => {
+    // Enter on the impact list is the browser's: it opens or picks.
+    if (e.key === "Enter" && k !== "impact") {
+      e.preventDefault();
+      save(k);
+    } else if (e.key === "Escape") {
+      // Not the blade's Escape too, which would close the whole page.
+      e.stopPropagation();
+      close(k);
+    }
+  };
 
   const Control = (q: { k: OverrideField; title: string }) => (
     <Show
@@ -83,11 +112,12 @@ export default function SlotOverrides(p: {
           placeholder={q.k === "quorum" ? undefined : "hdmi1"}
           value={draft()}
           onInput={(e) => setDraft(e.currentTarget.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); save(q.k); } }}
+          ref={focusOnMount}
+          onKeyDown={onKey(q.k)}
         />
       }
     >
-      <select class="select select-bordered select-xs w-28" aria-label={`${q.title} for ${p.slot.name}`} value={draft()} onChange={(e) => setDraft(e.currentTarget.value)}>
+      <select ref={focusOnMount} onKeyDown={onKey(q.k)} class="select select-bordered select-xs w-28" aria-label={`${q.title} for ${p.slot.name}`} value={draft()} onChange={(e) => setDraft(e.currentTarget.value)}>
         <For each={IMPACT_OPTIONS}>{(o) => <option value={o.value}>{o.label}</option>}</For>
       </select>
     </Show>
@@ -95,7 +125,7 @@ export default function SlotOverrides(p: {
 
   return (
     <div class="flex flex-col gap-1.5">
-      <ul class={canSet() ? "flex flex-col" : "flex flex-wrap items-center gap-x-5 gap-y-1"}>
+      <ul ref={list} class={canSet() ? "flex flex-col" : "flex flex-wrap items-center gap-x-5 gap-y-1"}>
         <For each={fields()} keyed={(f) => f.key}>
           {(f) => (
             <li data-testid={`slot-${f().key}`} class="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
@@ -114,7 +144,7 @@ export default function SlotOverrides(p: {
                     <Show when={canSet() || canWithdraw(f().key)}>
                       <span class="flex items-center gap-1">
                         <Show when={canSet()}>
-                          <Button square size="xs" icon={Pencil} label={`Override ${f().title} for ${p.slot.name}`} title={`Set ${f().title.toLowerCase()} for this system`} disabled={busy()} onClick={() => begin(f().key)} />
+                          <Button square size="xs" icon={Pencil} label={pencilName(f().title)} title={`Set ${f().title.toLowerCase()} for this system`} disabled={busy()} onClick={() => begin(f().key)} />
                         </Show>
                         <Show when={canWithdraw(f().key)}>
                           <Button
@@ -124,7 +154,7 @@ export default function SlotOverrides(p: {
                             label={`${withdrawName(f().title)} for ${p.slot.name}`}
                             title={withdrawName("value")}
                             disabled={busy()}
-                            onClick={() => void send({ withdraw: [f().key] })}
+                            onClick={() => void send(f().key, { withdraw: [f().key] })}
                           />
                         </Show>
                       </span>
@@ -134,7 +164,7 @@ export default function SlotOverrides(p: {
               >
                 <Control k={f().key} title={f().title} />
                 <Button square size="xs" intent="action" icon={Check} label={`Save ${f().title} for ${p.slot.name}`} title="Save" loading={busy()} onClick={() => save(f().key)} />
-                <Button square size="xs" icon={X} label={`Cancel ${f().title} for ${p.slot.name}`} title="Cancel" onClick={close} />
+                <Button square size="xs" icon={X} label={`Cancel ${f().title} for ${p.slot.name}`} title="Cancel" onClick={() => close(f().key)} />
                 <span class="text-[11px] text-muted">{declaredBy()}: {at(f().key).declared || "none set"}</span>
               </Show>
             </li>
