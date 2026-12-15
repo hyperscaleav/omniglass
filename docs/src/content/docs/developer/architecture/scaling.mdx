@@ -335,7 +335,7 @@ throwaway Postgres at three fixed points, and writes a side-by-side report. It t
   "smallest detectable" change, so a reader can see what this run could have seen. With `-repeats 1` there is
   no interval, so nothing is marked. At 99%, about 1 figure in 100 is flagged by chance when nothing changed,
   so the report prints the expected count of chance flags beside the real count: 2 flagged out of 240 compared
-  is about what chance gives, and 20 is not.
+  is about what chance gives, and 20 is not. A difference under 1% is never marked, however closely the repeats agree.
 - **Reference evaluator.** A capacity run does not carry a comparison with the reference evaluator, so each
   ref also gets one short correctness run (the simulated clock, 100 systems, two simulated minutes, about a
   minute), and the report shows match, mismatch or void for each. `-correctness=false` skips it, and then the

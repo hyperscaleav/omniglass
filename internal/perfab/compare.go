@@ -11,7 +11,8 @@
 // side there is no variance, so no interval and no figure is flagged. At 99%,
 // about 1 figure in 100 is flagged by chance when nothing changed, so the
 // report states that expected count beside the real one. Few repeats give a
-// wide interval: a small change needs more of them to be seen.
+// wide interval: a small change needs more of them to be seen. A difference
+// under 1% is never flagged, however closely the repeats agree.
 package perfab
 
 import (
@@ -196,16 +197,16 @@ func stepsOf(r evalbench.Report) map[int]evalbench.CapacityStep {
 	return m
 }
 
-// roundingTolerance is the relative size below which two means are the
-// same number: float rounding on a constant figure (a mean of three 0.1s
-// against a mean of two) is not a change, even with a zero interval.
-const roundingTolerance = 1e-9
+// smallestChange is the relative size below which a difference is never
+// flagged. A few repeats can agree exactly by luck, and then their interval is
+// zero wide and one pass fewer of 644 would read as a change.
+const smallestChange = 0.01
 
 // outsideNoise is whether a difference passes its interval's half-width and
-// is more than rounding.
+// is at least smallestChange of the larger mean.
 func outsideNoise(diff, halfWidth, base, head float64) bool {
 	d := math.Abs(diff)
-	return d > halfWidth && d > roundingTolerance*math.Max(math.Abs(base), math.Abs(head))
+	return d > halfWidth && d > smallestChange*math.Max(math.Abs(base), math.Abs(head))
 }
 
 func statOf(vs []float64) Stat {

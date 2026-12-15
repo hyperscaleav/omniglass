@@ -261,3 +261,18 @@ func TestAbortedStepsAreLeftOutWithANote(t *testing.T) {
 		t.Fatal("no note about the aborted repeat")
 	}
 }
+
+// Repeats that agree exactly say nothing about the next run: one pass fewer
+// of 644 was flagged on two runs of the same build (#3589).
+func TestATinyDifferenceBetweenSteadyRepeatsIsNotFlagged(t *testing.T) {
+	for _, c := range []struct {
+		base, head float64
+		want       bool
+	}{{644, 643, false}, {2845, 2831, false}, {644, 600, true}} {
+		b, h := statOf([]float64{c.base, c.base}), statOf([]float64{c.head, c.head})
+		half, known := welchHalfWidth(b, h)
+		if got := known && outsideNoise(h.Mean-b.Mean, half, b.Mean, h.Mean); got != c.want {
+			t.Errorf("%v to %v: flagged %v, want %v (half width %v)", c.base, c.head, got, c.want, half)
+		}
+	}
+}
