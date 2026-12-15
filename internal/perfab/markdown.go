@@ -10,7 +10,7 @@ import (
 func Markdown(r Result) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Performance comparison\n\nBase `%s`, head `%s`, %d repeat(s) each.\n\n", r.Base, r.Head, r.Repeats)
-	fmt.Fprintf(&b, "Noise: each difference has a 99%% Welch t interval from the repeats. A difference whose interval excludes zero is marked outside noise; otherwise it reads as no change. \"Smallest detectable\" is the interval's half-width: the smallest change this run could tell from no change. With one repeat on either side there is no interval and nothing is marked.\n\n")
+	fmt.Fprintf(&b, "Noise: each difference has a 99%% Welch t interval from the repeats. A difference whose interval excludes zero is marked outside noise; otherwise it reads as no change. \"Smallest detectable\" is the interval's half-width: the smallest change this run could tell from no change. A difference under 1%% is never marked. With one repeat on either side there is no interval and nothing is marked.\n\n")
 	fmt.Fprintf(&b, "Figures outside noise: %d of %d compared. At 99%% about %.1f are expected by chance alone when nothing changed.\n\n", r.OutsideNoise(), r.Compared, r.ExpectedByChance)
 	fmt.Fprintf(&b, "Reference evaluator: %s\n\n", r.ReferenceCheck)
 	for _, m := range r.ReferenceMatch {

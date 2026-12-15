@@ -102,8 +102,10 @@ func prepare(ctx context.Context, dsn string, systems int, fleet fleetOf) (Fleet
 		return FleetSeed{}, err
 	}
 	if have >= systems {
-		if err := seedWindowCalcRules(ctx, gw, dsn); err != nil {
-			return FleetSeed{}, err
+		if fleet.Standard == "" {
+			if err := seedWindowCalcRules(ctx, gw, dsn); err != nil {
+				return FleetSeed{}, err
+			}
 		}
 		if err := seedProbeLane(ctx, gw, dsn); err != nil {
 			return FleetSeed{}, err
@@ -137,15 +139,15 @@ func prepare(ctx context.Context, dsn string, systems int, fleet fleetOf) (Fleet
 		have += n
 	}
 	// A fleet of one standard runs only the rules its standard and products
-	// bind, as a real system does: the bench's own peak rules are for the
-	// scenario's mix, to give the component calc tier owners.
+	// bind, as a real system does: the bench's own peak and window rules are
+	// for the scenario's mix, to give the component calc tier owners.
 	if fleet.Standard == "" {
 		if err := seedBenchCalcRules(ctx, gw, dsn); err != nil {
 			return FleetSeed{}, err
 		}
-	}
-	if err := seedWindowCalcRules(ctx, gw, dsn); err != nil {
-		return FleetSeed{}, err
+		if err := seedWindowCalcRules(ctx, gw, dsn); err != nil {
+			return FleetSeed{}, err
+		}
 	}
 	if err := seedProbeLane(ctx, gw, dsn); err != nil {
 		return FleetSeed{}, err
