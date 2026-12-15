@@ -2,8 +2,8 @@
 #
 # A component's own health is recorded as a transition each time its alarms move it. The health
 # read serves the same envelope a system's does: the current health and the recorded transitions, oldest
-# first. Ops raises an alarm on the Hubble room's touch panel and reads the edge, then narrows the range with
-# --since and --until: a range that holds no edge is empty, and one that ends before it starts is
+# first. Ops raises an alarm on Hubble's touch panel and reads the transition, then narrows the range with
+# --since and --until: a range that holds no transition is empty, and one that ends before it starts is
 # refused (#2305).
 
 Hide
@@ -30,7 +30,7 @@ Wait
 Type `omniglass component health get hq-mr86-1-touch-control-1 | jq -c '{owner_kind, health, transitions: [.transitions[].health]}'`
 Enter
 Wait
-Type "# A range that ended an hour ago holds no edge"
+Type "# A range that ended an hour ago holds no transition"
 Enter
 Wait
 Type `omniglass component health get hq-mr86-1-touch-control-1 --until "$(date -u -d '1 hour ago' +%FT%TZ)" | jq -c '{health, transitions: [.transitions[].health]}'`
