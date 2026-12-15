@@ -47,7 +47,17 @@ const (
 
 // Config is one run's knobs.
 type Config struct {
-	Systems int
+	// serverPID is the host pid of the throwaway Postgres container's
+	// postmaster, 0 on a DSN run.
+	serverPID int
+	Systems   int
+	// Scenario is the shipped scenario the fleet is resolved from; empty is
+	// Scenario (corporate).
+	Scenario string
+	// Standard, when set, makes every system of the fleet one of this
+	// standard of the scenario: how many of it one server holds. Run checks
+	// the scenario builds it.
+	Standard string
 	// Clock is ClockWall or ClockSim.
 	Clock string
 	// WarmupSeconds is how long the stream runs before the measured window
@@ -182,6 +192,11 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if cfg.Replicas > 1 && cfg.Clock != ClockWall {
 		return Report{}, fmt.Errorf("evalbench: %d replicas need the wall clock", cfg.Replicas)
 	}
+	named, err := cfg.fleetOf()
+	if err != nil {
+		return Report{}, err
+	}
+	cfg.Scenario, cfg.Standard = named.Scenario, named.Standard
 	switch cfg.Clock {
 	case ClockWall:
 		cfg.Speed = 1
@@ -202,6 +217,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			return Report{}, err
 		}
 		defer db.stop()
+		cfg.serverPID = db.hostPID(ctx)
 	} else {
 		conn = "dsn"
 		if cfg.StandbyDSN != "" {
@@ -249,8 +265,8 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	cfg.logf("fleet: %d corporate systems in %s", cfg.Systems, fleetDB)
-	if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, cfg.Systems); err != nil {
+	cfg.logf("fleet: %d %s systems in %s (standard %q)", cfg.Systems, cfg.Scenario, fleetDB, cfg.Standard)
+	if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, cfg.Systems, cfg.fleet()); err != nil {
 		return Report{}, err
 	}
 	cfg.logf("fleet: ready in %.1f s (reused %v)", rep.Fleet.Seed.Seconds, rep.Fleet.Seed.Reused)

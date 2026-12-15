@@ -87,7 +87,9 @@ type CapacityStep struct {
 	// PipelinePhases are the step's pipeline phases and sweep, each with its
 	// visits, statements, commits and the time they took.
 	PipelinePhases []PipelinePhase `json:"pipeline_phases,omitempty"`
-	Unresolved     int             `json:"unresolved_outcomes"`
+	// Pool is the gateway pools' acquires and waits over the step's window.
+	Pool       *PoolFigures `json:"pool,omitempty"`
+	Unresolved int          `json:"unresolved_outcomes"`
 	// DBMsPerS is each phase's database time per second of the run: how many
 	// connections' worth of Postgres each phase keeps busy.
 	DBMsPerS map[string]float64 `json:"db_ms_per_s"`
@@ -96,7 +98,21 @@ type CapacityStep struct {
 	// are not visible to the bench.
 	EvaluatorMillicores float64  `json:"evaluator_millicores"`
 	PostgresMillicores  *float64 `json:"postgres_millicores,omitempty"`
-	Aborted             string   `json:"aborted,omitempty"`
+	// EvaluatorHeapPeakBytes and EvaluatorHeapMeanBytes are the evaluator's
+	// Go heap in use over the window; PostgresMem* the server container's
+	// anonymous plus shared memory; NetSent* and NetReceived* the bytes the
+	// evaluator's side sent to and received from the server, in all and a
+	// second. The server's and the network's are nil on a DSN run. See
+	// Resources.
+	EvaluatorHeapPeakBytes float64  `json:"evaluator_heap_peak_bytes,omitempty"`
+	EvaluatorHeapMeanBytes float64  `json:"evaluator_heap_mean_bytes,omitempty"`
+	PostgresMemPeakBytes   *float64 `json:"postgres_mem_peak_bytes,omitempty"`
+	PostgresMemMeanBytes   *float64 `json:"postgres_mem_mean_bytes,omitempty"`
+	NetSentBytes           *float64 `json:"net_sent_bytes,omitempty"`
+	NetReceivedBytes       *float64 `json:"net_received_bytes,omitempty"`
+	NetSentBytesPerS       *float64 `json:"net_sent_bytes_per_s,omitempty"`
+	NetReceivedBytesPerS   *float64 `json:"net_received_bytes_per_s,omitempty"`
+	Aborted                string   `json:"aborted,omitempty"`
 	// Queues are the step as each queue saw it: its arrival and its p99
 	// delay against its deadline (see StepQueue).
 	Queues []StepQueue `json:"queues,omitempty"`
@@ -229,7 +245,7 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config, heldBusy float64
 	st := CapacityStep{Systems: systems, Units: len(fleet.Units), Series: len(fleet.Series), Verdict: "held",
 		WallSeconds: c.WallSeconds, CalcTickLag: c.CalcTickLag, SweepLag: steadySweepLag(c), Burst: c.SweepBurst, IngestStartLag: c.IngestStartLag,
 		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{},
-		BurstOutcomes: c.Burst, PipelinePhases: c.PipelinePhases, Backlogs: c.Backlogs, Lateness: c.Lateness, DrainSeconds: c.DrainSeconds}
+		BurstOutcomes: c.Burst, PipelinePhases: c.PipelinePhases, Pool: c.Pool, Backlogs: c.Backlogs, Lateness: c.Lateness, DrainSeconds: c.DrainSeconds}
 	st.WarmupSeconds = cfg.WarmupSeconds
 	st.TickBusyShare, st.SweepBusyShare, st.TickBusyAfterS, st.SweepBusyAfterS = c.TickBusyShare, c.SweepBusyShare, c.TickBusyAfterS, c.SweepBusyAfterS
 	st.HostIsolation = c.HostIsolation
@@ -250,6 +266,10 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config, heldBusy float64
 	}
 	if r := c.Resources; r != nil {
 		st.EvaluatorMillicores, st.PostgresMillicores = r.EvaluatorMillicores(), r.PostgresMillicores()
+		st.EvaluatorHeapPeakBytes, st.EvaluatorHeapMeanBytes = r.EvaluatorHeapPeakBytes, r.EvaluatorHeapMeanBytes
+		st.PostgresMemPeakBytes, st.PostgresMemMeanBytes = r.PostgresMemPeakBytes, r.PostgresMemMeanBytes
+		st.NetSentBytes, st.NetReceivedBytes = r.NetSentBytes, r.NetReceivedBytes
+		st.NetSentBytesPerS, st.NetReceivedBytesPerS = perSecond(r.NetSentBytes, r.Seconds), perSecond(r.NetReceivedBytes, r.Seconds)
 	}
 	if !held {
 		st.Verdict = why.reason
@@ -496,7 +516,7 @@ func growFleet(ctx context.Context, cfg Config, rep *Report, db *database, admin
 		return nil, "", err
 	}
 	cfg.logf("fleet: %d systems in %s (grown from %s)", size, fleetDB, orNone(prev))
-	if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, size); err != nil {
+	if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, size, cfg.fleet()); err != nil {
 		return nil, "", err
 	}
 	if rep.Fleet.Seed.Systems != size {
@@ -515,4 +535,13 @@ func growFleet(ctx context.Context, cfg Config, rep *Report, db *database, admin
 		return nil, "", err
 	}
 	return fleet, fleetDB, nil
+}
+
+// perSecond is v over seconds, nil when v was not read.
+func perSecond(v *float64, seconds float64) *float64 {
+	if v == nil || seconds <= 0 {
+		return nil
+	}
+	r := round2(*v / seconds)
+	return &r
 }

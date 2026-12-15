@@ -335,7 +335,7 @@ func TestFailedStepIsNotABottleneck(t *testing.T) {
 // name a location, system, component or pusher is created under is shared.
 func TestGrowPlanNamesNothingTheFirstPlanDid(t *testing.T) {
 	t.Parallel()
-	a, err := corporatePlan(40)
+	a, err := scenarioPlan(Scenario, 40)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -538,10 +538,14 @@ func checkNewFigures(t *testing.T, rep Report, c Candidate) {
 	if r == nil || r.Seconds <= 0 || r.EvaluatorCPUMs <= 0 || r.EvaluatorMillicores() <= 0 {
 		t.Fatalf("resources = %+v, want the evaluator's CPU over the run", r)
 	}
-	// The server ran in a container: its processes are not this host's, so the
-	// report says nothing of its CPU rather than reading a stranger's.
-	if r.PostgresCPUMs != nil {
-		t.Errorf("a containerised server's CPU read as %v ms", *r.PostgresCPUMs)
+	if c.Pool == nil || c.Pool.Acquires <= 0 || c.Pool.MaxConns <= 0 {
+		t.Errorf("pool = %+v, want the window's acquires", c.Pool)
+	}
+	// The server ran in a container: its CPU is read through the postmaster's
+	// pid as this host sees it (Docker inspect), and left out where the host
+	// cannot see that pid (a remote Docker host). Read, it is real CPU.
+	if r.PostgresCPUMs != nil && *r.PostgresCPUMs <= 0 {
+		t.Errorf("a containerised server's CPU read as %v ms, want more than 0", *r.PostgresCPUMs)
 	}
 	if r.IOReadBytes == nil || r.IOWriteBytes == nil || *r.IOReadBytes < 0 || *r.IOWriteBytes < 0 {
 		t.Errorf("I/O = %v read, %v written; want pg_stat_io's, which Postgres 18 has", r.IOReadBytes, r.IOWriteBytes)

@@ -33,6 +33,8 @@ func run() error {
 	d := evalbench.DefaultConfig()
 	var (
 		systems    = flag.Int("systems", d.Systems, "corporate systems in the fleet")
+		scen       = flag.String("scenario", evalbench.Scenario, "the shipped scenario the fleet is resolved from (corporate, or university)")
+		standard   = flag.String("standard", "", "make every system of the fleet one of this standard of the scenario (university: medium-classroom): with -capacity-steps, how many of it one server holds")
 		clock      = flag.String("clock", d.Clock, "wall (a measurement, at the real cadence) or sim (a simulated clock the database reads; for development, its report is not a measurement)")
 		warmup     = flag.Duration("warmup", 0, "run the stream this long before the measured window, unmeasured: every rate, share and count of a run covers the steady window after it (-duration), not the warm-up (0: measure from the start)")
 		duration   = flag.Duration("duration", time.Duration(d.SimSeconds)*time.Second, "how long the measured stream runs, on the run's clock (after -warmup)")
@@ -61,6 +63,7 @@ func run() error {
 	cfg := d
 	cfg.Systems, cfg.Clock, cfg.SimSeconds, cfg.Speed, cfg.BatchRows = *systems, *clock, int(duration.Seconds()), *speed, *batch
 	cfg.WarmupSeconds = int(warmup.Seconds())
+	cfg.Scenario, cfg.Standard = *scen, *standard
 	cfg.EvalBatch, cfg.Replicas, cfg.DropWakes = *evalBatch, *replicas, *dropWakes
 	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds()), BurstUnits: *burst}
 	cfg.Actions = *actions

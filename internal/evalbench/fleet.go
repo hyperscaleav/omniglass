@@ -24,6 +24,39 @@ import (
 // shapes, as the scale lab seeds them.
 const Scenario = "corporate"
 
+// fleetOf is what a fleet is made of: the scenario it is resolved from, and
+// the one standard every system is made, when set.
+type fleetOf struct {
+	Scenario string
+	Standard string
+}
+
+// fleetOf is the fleet c names: its scenario (Scenario when unset) and its
+// standard, which the scenario must build. An unknown scenario or a standard
+// it does not build is refused.
+func (c Config) fleetOf() (fleetOf, error) {
+	f := fleetOf{Scenario: c.Scenario, Standard: c.Standard}
+	if f.Scenario == "" {
+		f.Scenario = Scenario
+	}
+	m, err := scenario.Shipped(f.Scenario)
+	if err != nil {
+		return fleetOf{}, fmt.Errorf("evalbench: %w", err)
+	}
+	if f.Standard == "" {
+		return f, nil
+	}
+	for _, s := range m.Standards {
+		if s.Name.Name == f.Standard {
+			return f, nil
+		}
+	}
+	return fleetOf{}, fmt.Errorf("evalbench: -standard: scenario %s builds no standard %q", f.Scenario, f.Standard)
+}
+
+// fleet is the fleet c names once Run has resolved it (fleetOf).
+func (c Config) fleet() fleetOf { return fleetOf{Scenario: c.Scenario, Standard: c.Standard} }
+
 // secretOption is the static key the bench's gateways seal with; the fleet
 // holds no secret a run reads back, so any fixed key does.
 func secretOption() storage.Option {
@@ -48,7 +81,7 @@ type FleetSeed struct {
 // rules (system calc) and binds them; the boot seed's official component
 // event rules bind to the lab's products; the bench adds its component calc
 // rules (seedBenchCalcRules).
-func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
+func prepare(ctx context.Context, dsn string, systems int, fleet fleetOf) (FleetSeed, error) {
 	start := time.Now()
 	if err := migrate.Run(dsn); err != nil {
 		return FleetSeed{}, fmt.Errorf("evalbench: migrate: %w", err)
@@ -83,9 +116,14 @@ func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
 	// difference grows in chunks, each under its own prefix.
 	var locations, components int
 	for _, n := range growChunks(systems-have, scenarioMax) {
-		plan, err := corporatePlan(n)
+		plan, err := scenarioPlan(fleet.Scenario, n)
 		if err != nil {
 			return FleetSeed{}, fmt.Errorf("evalbench: grow the fleet from %d to %d systems: %w", have, systems, err)
+		}
+		if fleet.Standard != "" {
+			if plan, err = oneStandard(plan, fleet.Standard); err != nil {
+				return FleetSeed{}, err
+			}
 		}
 		if have > 0 {
 			plan = growPlan(plan, fmt.Sprintf("g%d-", have))
@@ -98,8 +136,13 @@ func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
 		components += res.Components
 		have += n
 	}
-	if err := seedBenchCalcRules(ctx, gw, dsn); err != nil {
-		return FleetSeed{}, err
+	// A fleet of one standard runs only the rules its standard and products
+	// bind, as a real system does: the bench's own peak rules are for the
+	// scenario's mix, to give the component calc tier owners.
+	if fleet.Standard == "" {
+		if err := seedBenchCalcRules(ctx, gw, dsn); err != nil {
+			return FleetSeed{}, err
+		}
 	}
 	if err := seedWindowCalcRules(ctx, gw, dsn); err != nil {
 		return FleetSeed{}, err
@@ -402,9 +445,9 @@ func countSystems(ctx context.Context, dsn string) (int, error) {
 	return n, err
 }
 
-// corporatePlan resolves the corporate scenario at systems systems.
-func corporatePlan(systems int) (*scenario.Plan, error) {
-	m, err := scenario.Shipped(Scenario)
+// scenarioPlan resolves the named scenario at systems systems.
+func scenarioPlan(name string, systems int) (*scenario.Plan, error) {
+	m, err := scenario.Shipped(name)
 	if err != nil {
 		return nil, err
 	}
@@ -413,4 +456,36 @@ func corporatePlan(systems int) (*scenario.Plan, error) {
 		return nil, err
 	}
 	return scenario.Resolve(m, cat, systems)
+}
+
+// oneStandard is a copy of p with every system made one of standard: its
+// standard, system type, components and slots those of the plan's first
+// system of that standard, its name and place its own. A plan with no system
+// of the standard is refused.
+func oneStandard(p *scenario.Plan, standard string) (*scenario.Plan, error) {
+	var model *scenario.SystemPlan
+	for i := range p.Sites {
+		for j := range p.Sites[i].Systems {
+			if model == nil && p.Sites[i].Systems[j].Standard == standard {
+				model = &p.Sites[i].Systems[j]
+			}
+		}
+	}
+	if model == nil {
+		return nil, fmt.Errorf("evalbench: the %s plan at %d systems holds no system of standard %q to make a fleet of", p.Scenario, p.Size, standard)
+	}
+	m := *model
+	out := *p
+	out.Sites = make([]scenario.SitePlan, len(p.Sites))
+	for i, site := range p.Sites {
+		site.Systems = append([]scenario.SystemPlan(nil), site.Systems...)
+		for j := range site.Systems {
+			sys := &site.Systems[j]
+			sys.Standard, sys.SystemType = m.Standard, m.SystemType
+			sys.Components = append([]scenario.Count(nil), m.Components...)
+			sys.Slots = append([]scenario.SlotFill(nil), m.Slots...)
+		}
+		out.Sites[i] = site
+	}
+	return &out, nil
 }

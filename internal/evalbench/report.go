@@ -136,6 +136,8 @@ type Candidate struct {
 	// PipelinePhases are the pipeline's phases and the sweep over the run:
 	// passes, wall time, and their counts by kind.
 	PipelinePhases []PipelinePhase `json:"pipeline_phases,omitempty"`
+	// Pool is the gateway pools' acquires and waits over the measured window.
+	Pool *PoolFigures `json:"pool,omitempty"`
 	// TickBusyShare and SweepBusyShare are the share of the measured window
 	// (WallSeconds) the tick's phases and the sweep were busy, on the busiest
 	// replica: never over 1. TickBusyAfterS and SweepBusyAfterS are the
