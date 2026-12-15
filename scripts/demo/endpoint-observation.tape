@@ -16,7 +16,7 @@ Type "clear"
 Enter
 Wait
 Show
-Type "# What arrived at the simulated devices, summed per protocol"
+Type "# What arrived at the simulated components, summed per protocol"
 Enter
 Wait
 Type `omniglass outpost simulation observation list edge-hq | jq -c '.sim_after.protocols[] | {protocol, devices: .served, received, answered, refused, unhit}'`

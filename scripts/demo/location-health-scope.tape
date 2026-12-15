@@ -1,4 +1,4 @@
-# A place's health names only the systems its reader can open
+# A location's health names only the systems its reader can open
 #
 # lee holds a self grant on the branch office's Mille Lacs room: the room itself, and nothing
 # placed in it. kim holds a subtree grant on the same room, which reaches the systems placed there.

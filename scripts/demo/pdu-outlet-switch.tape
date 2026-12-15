@@ -7,7 +7,7 @@
 # outpost holds its polls instead of reading the cut as failures, while the PDU itself and what its other
 # outlets feed stay open. The simulated outlet really powers the amplifier (#2915), so the amplifier goes dark with
 # the cut. The outlet reads off over SNMP (outlet-state at instance 3, #2891), and switching it back on, the
-# amplifier's first up verdict after its boot reopens the gate (#1653).
+# amplifier's first up result after its boot reopens the gate (#1653).
 
 Type "# set-outlet holds what the outlet feeds when its state is off, and its outlet parameter is the power marker"
 Enter
@@ -94,14 +94,14 @@ Wait
 Type `omniglass component property sample list "$p" outlet-state | jq -c '[.samples[] | select(.provenance == "observed")] | group_by(.instance)[] | {outlet: .[0].instance, is: (max_by(.ts) | .value)}'`
 Enter
 Wait
-Type "# Past the quiet the amplifier is still dark: its probe reads it down, and a down verdict releases nothing"
+Type "# Past the quiet the amplifier is still dark: its probe reads it down, and a down result releases nothing"
 Enter
 Wait
 Type `omniglass component reachability list "$a" | jq -c '.endpoints[] | {endpoint, gate_reasons: [(.gate_reasons // [])[] | .kind]}'`
 Enter
 Wait
 
-Type "# Switch outlet 3 back on; the amplifier boots and its first up verdict reopens its gate"
+Type "# Switch outlet 3 back on; the amplifier boots and its first up result reopens its gate"
 Enter
 Wait
 Type `omniglass component command issue "$p" --command-type set-outlet --params '{"outlet": 3, "state": "on"}' | jq -c '{command_type, params, instance, status}'`
