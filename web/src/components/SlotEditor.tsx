@@ -16,6 +16,7 @@ import {
   setSystemSlot,
   standardSlotsQuery,
   type DeclaredSlot,
+  type EffectiveSlot,
   type SlotSpec,
 } from "../lib/system_slots";
 import { useMe, can } from "../lib/auth";
@@ -179,17 +180,25 @@ export function withdrawSlot(owner: SlotOwner, slot: string): Promise<void> {
   return owner.kind === "standard" ? deleteStandardSlot({ namespace: owner.namespace, id: owner.id }, slot) : deleteSystemSlot(owner.name, slot);
 }
 
-// draftOf opens a declared slot as a draft. Structural over the fields a
-// standard's line and a system's resolved slot share, so either feeds it.
-export function draftOf(r: Pick<DeclaredSlot, "label" | "quorum" | "impact" | "capacity" | "holds" | "accepted_standards" | "accepted_types" | "pinned_products" | "position_labels">): SlotDraft {
+// EditableSlot is the fields a standard's line and a system's resolved slot
+// share, so either can be edited. On a resolved slot, quorum and impact are the
+// values in force, which an override may have set; the *_default pair is what
+// the declaration itself says.
+type EditableSlot = Pick<DeclaredSlot, "label" | "quorum" | "impact" | "capacity" | "holds" | "accepted_standards" | "accepted_types" | "pinned_products" | "position_labels">
+  & Partial<Pick<EffectiveSlot, "quorum_default" | "impact_default">>;
+
+// draftOf opens a declared slot as a draft of its declaration. An override is
+// not part of it: a save writes every field, so a value taken from an override
+// would be written into the declaration.
+export function draftOf(r: EditableSlot): SlotDraft {
   return {
     display: r.label ?? "",
-    quorum: String(r.quorum),
+    quorum: String(r.quorum_default ?? r.quorum),
     holds: r.holds,
     acceptedStandards: [...(r.accepted_standards ?? [])],
     acceptedTypes: [...(r.accepted_types ?? [])],
     pinnedProducts: [...(r.pinned_products ?? [])],
-    impact: (r.impact as Impact) || "degraded",
+    impact: ((r.impact_default ?? r.impact) as Impact) || "degraded",
     capacity: r.capacity != null ? String(r.capacity) : "",
     positionLabels: [...(r.position_labels ?? [])],
   };
@@ -407,7 +416,7 @@ const ErrorAlert = (p: { message: string | null }): JSX.Element => (
 // closes the form, on Cancel and after a successful save.
 export function SlotEditForm(p: {
   owner: SlotOwner;
-  slot: Pick<DeclaredSlot, "name" | "label" | "quorum" | "impact" | "capacity" | "holds" | "accepted_standards" | "accepted_types" | "pinned_products" | "position_labels">;
+  slot: EditableSlot & { name: string };
   onWritten: () => unknown;
   onClose: () => void;
 }): JSX.Element {

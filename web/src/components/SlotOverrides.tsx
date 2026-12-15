@@ -15,8 +15,9 @@ import { Check, Pencil, RotateCcw, X } from "./icons";
 // is offered only where there is an override.
 //
 // With no control to offer, the values read as one short line. A slot declared
-// on this system has no standard behind it, so it offers no override: its own
-// declaration is what to edit.
+// on this system has no standard behind it, so it offers no new override: its
+// own declaration is what to edit. One it already has (the API takes them) is
+// still shown, with the declared value, and can be withdrawn.
 export default function SlotOverrides(p: {
   system: string;
   slot: EffectiveSlot;
@@ -39,6 +40,11 @@ export default function SlotOverrides(p: {
   // An expected input is about a component on screen, and most slots have none:
   // it is listed where one is set, or where one can be.
   const shown = (k: OverrideField) => k !== "expected_input" || !!at(k).value || at(k).overridden || (canSet() && p.slot.holds === "components");
+  const canWithdraw = (k: OverrideField) => p.canUpdate && at(k).overridden;
+  // Whose value an override stands over: the standard's, or this system's own
+  // declaration.
+  const declaredBy = () => (p.slot.from_standard ? "standard" : "declared");
+  const withdrawName = (title: string) => (p.slot.from_standard ? `Use the standard's ${title}` : `Use the declared ${title}`);
   const fields = () => OVERRIDE_FIELDS.filter((f) => shown(f.key));
 
   async function send(body: SlotOverrideInputBody) {
@@ -103,18 +109,20 @@ export default function SlotOverrides(p: {
                     </Show>
                     <Show when={at(f().key).overridden}>
                       <span class="badge badge-sm badge-soft badge-info whitespace-nowrap">overridden here</span>
-                      <span class="text-[11px] text-muted">standard: {at(f().key).declared || "none set"}</span>
+                      <span class="text-[11px] text-muted">{declaredBy()}: {at(f().key).declared || "none set"}</span>
                     </Show>
-                    <Show when={canSet()}>
+                    <Show when={canSet() || canWithdraw(f().key)}>
                       <span class="flex items-center gap-1">
-                        <Button square size="xs" icon={Pencil} label={`Override ${f().title} for ${p.slot.name}`} title={`Set ${f().title.toLowerCase()} for this system`} disabled={busy()} onClick={() => begin(f().key)} />
-                        <Show when={at(f().key).overridden}>
+                        <Show when={canSet()}>
+                          <Button square size="xs" icon={Pencil} label={`Override ${f().title} for ${p.slot.name}`} title={`Set ${f().title.toLowerCase()} for this system`} disabled={busy()} onClick={() => begin(f().key)} />
+                        </Show>
+                        <Show when={canWithdraw(f().key)}>
                           <Button
                             square
                             size="xs"
                             icon={RotateCcw}
-                            label={`Use the standard's ${f().title} for ${p.slot.name}`}
-                            title="Use the standard's value"
+                            label={`${withdrawName(f().title)} for ${p.slot.name}`}
+                            title={withdrawName("value")}
                             disabled={busy()}
                             onClick={() => void send({ withdraw: [f().key] })}
                           />
@@ -127,7 +135,7 @@ export default function SlotOverrides(p: {
                 <Control k={f().key} title={f().title} />
                 <Button square size="xs" intent="action" icon={Check} label={`Save ${f().title} for ${p.slot.name}`} title="Save" loading={busy()} onClick={() => save(f().key)} />
                 <Button square size="xs" icon={X} label={`Cancel ${f().title} for ${p.slot.name}`} title="Cancel" onClick={close} />
-                <span class="text-[11px] text-muted">standard: {at(f().key).declared || "none set"}</span>
+                <span class="text-[11px] text-muted">{declaredBy()}: {at(f().key).declared || "none set"}</span>
               </Show>
             </li>
           )}

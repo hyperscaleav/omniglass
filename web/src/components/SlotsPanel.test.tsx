@@ -331,6 +331,18 @@ describe("SlotsPanel", () => {
       expect((patches()[0].body as { quorum: number }).quorum).toBe(3);
     });
 
+    it("keeps the declared quorum and impact when only the label of an overridden slot is edited", async () => {
+      // Declared 2 and degraded; overridden on this system to 1 and none.
+      const own: EffectiveSlot = { ...slots[2], quorum: 1, quorum_default: 2, quorum_overridden: true, impact: "none", impact_default: "degraded", impact_overridden: true };
+      const { getByLabelText, server } = await mount({ rows: [own], routes: { "PATCH /systems/{name}/slots/{slot}": { name: "spare-panel" } } });
+      fireEvent.click(getByLabelText("Edit spare-panel"));
+      fireEvent.input(getByLabelText("Name for spare-panel"), { target: { value: "Back panel" } });
+      fireEvent.click(getByLabelText("Save spare-panel"));
+      const patches = () => server.callsTo("PATCH", "/systems/boardroom/slots/spare-panel");
+      await waitFor(() => expect(patches()).toHaveLength(1));
+      expect(patches()[0].body).toMatchObject({ label: "Back panel", quorum: 2, impact: "degraded" });
+    });
+
     it("withdraws an ad hoc slot after confirmation with a DELETE", async () => {
       answerConfirms(true);
       const { getByLabelText, server } = await mount();
@@ -637,6 +649,17 @@ describe("a slot's overrides on this system", () => {
     fireEvent.click(getByLabelText("Save Quorum for table-mic"));
     expect((await findByRole("alert")).textContent).toBe("a quorum of 4 is above the slot's capacity of 3");
     expect((getByLabelText("Quorum for table-mic") as HTMLInputElement).value).toBe("4");
+  });
+
+  it("withdraws an override on a slot declared on this system, and calls the other value declared", async () => {
+    const own: EffectiveSlot = { ...slots[2], quorum: 1, quorum_default: 2, quorum_overridden: true };
+    const { getByLabelText, queryByLabelText, server } = await withOverride([own]);
+    expect(fact("quorum", "spare-panel").textContent).toContain("declared: 2");
+    expect(fact("quorum", "spare-panel").textContent).not.toContain("standard");
+    expect(queryByLabelText("Use the declared Impact for spare-panel")).toBeNull();
+    fireEvent.click(getByLabelText("Use the declared Quorum for spare-panel"));
+    await waitFor(() => expect(server.callsTo("POST", "/systems/boardroom/slots/spare-panel:override")).toHaveLength(1));
+    expect(server.callsTo("POST", "/systems/boardroom/slots/spare-panel:override")[0].body).toEqual({ withdraw: ["quorum"] });
   });
 
   it("offers no override on a slot declared on this system: its own declaration is edited instead", async () => {
