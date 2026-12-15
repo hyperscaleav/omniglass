@@ -294,30 +294,33 @@ function RuleRow(
             </Show>
           </span>
         </span>
-        <Show when={KINDS[p.kind].fields.some((f) => f.control === "severity")}>
-          <RuleSeverity severity={p.rule.severity} />
-        </Show>
-        {/* Enabled is the quiet state and takes no space: only disabled says so. */}
-        <Show when={!p.rule.enabled}>
-          <span class="badge badge-sm badge-ghost shrink-0">{offHere() ? "turned off here" : "disabled"}</span>
-        </Show>
-        <Show when={overridden() > 0}>
-          <Tooltip as="span" tabIndex={0} class="badge badge-sm badge-soft badge-info shrink-0" content="Fields set by this entity's own binding, not inherited">
-            {overridden()} overridden here
-          </Tooltip>
-        </Show>
-        {p.rowActions?.(p.rule)}
-        <Button
-          square
-          size="xs"
-          icon={ChevronDown}
-          label={`${open() ? "Hide" : "Show"} how ${p.rule.rule} applies here`}
-          title={open() ? "Hide" : p.canEdit ? "Show and override its fields here" : "Show its fields here"}
-          expanded={open()}
-          controls={panelId}
-          class={open() ? "rotate-180" : ""}
-          onClick={() => setOpen(!open())}
-        />
+        {/* One group, so on a phone it wraps below the name whole. */}
+        <span class="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <Show when={KINDS[p.kind].fields.some((f) => f.control === "severity")}>
+            <RuleSeverity severity={p.rule.severity} />
+          </Show>
+          {/* Enabled is the quiet state and takes no space: only disabled says so. */}
+          <Show when={!p.rule.enabled}>
+            <span class="badge badge-sm badge-ghost shrink-0">{offHere() ? "turned off here" : "disabled"}</span>
+          </Show>
+          <Show when={overridden() > 0}>
+            <Tooltip as="span" tabIndex={0} class="badge badge-sm badge-soft badge-info shrink-0" content="Fields set by this entity's own binding, not inherited">
+              {overridden()} overridden here
+            </Tooltip>
+          </Show>
+          {p.rowActions?.(p.rule)}
+          <Button
+            square
+            size="xs"
+            icon={ChevronDown}
+            label={`${open() ? "Hide" : "Show"} how ${p.rule.rule} applies here`}
+            title={open() ? "Hide" : p.canEdit ? "Show and override its fields here" : "Show its fields here"}
+            expanded={open()}
+            controls={panelId}
+            class={open() ? "rotate-180" : ""}
+            onClick={() => setOpen(!open())}
+          />
+        </span>
       </div>
       {/* At the row's full width, so it never shares a narrow drawer with the badges. */}
       <Show when={p.rule.description}>{(d) => <p class="text-xs text-base-content/75">{d()}</p>}</Show>
