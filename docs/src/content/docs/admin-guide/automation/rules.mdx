@@ -126,13 +126,12 @@ does not reopen it. The rule stays firing and the events it wrote are untouched;
 component reads `up` the rule clears, and the next time it goes `down` (for the sustain) the rule
 raises a new alarm.
 
-The walkthrough below unplugs a simulated touch panel, opens the system it serves, and watches it
-live: the system reads healthy while the rule waits out the sustain, then the rule's alarm lands in
-**Alarms** and the system goes degraded, with no reload. The rule's own blade shows the same story from
-its side (the streak pending, then the open alarm), and an alarm's event on the system's **Timeline**
-names the rule that wrote it and opens it. Plugging the panel back in is left out: the wait for the
-alarm fills most of the recording's minute, and the replug (three clicks on the panel's page) and the
-clear measured 13 to 17 seconds more, past the minute.
+In the walkthrough below, a simulated touch panel has just been unplugged. It opens the system the
+panel serves and watches it live: the system reads healthy while the rule waits out the sustain, then
+the rule's alarm lands in **Alarms** and the system goes degraded, with no reload. The rule's own blade
+shows the same story from its side (the streak pending, then the open alarm), and an alarm's event on
+the system's **Timeline** names the rule that wrote it and opens it. Plug the panel back in and the
+alarm clears on its own.
 
 ::walkthrough{#watch-a-rule-raise-an-alarm}
 
