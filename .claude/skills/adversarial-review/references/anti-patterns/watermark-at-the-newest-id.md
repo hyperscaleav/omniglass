@@ -1,0 +1,17 @@
+## watermark-at-the-newest-id (fixed for the system rule reconcile; found by #3650)
+
+- **Cue:** a pass that reads rows of a sequence-fed table "since its watermark" and then moves the
+  watermark to the newest id it saw (`select max(id)`, a sequence's last value), while the
+  transactions writing that table can still be open when the pass runs.
+- **Failure:** an id is taken when the insert runs, but the row is seen only when its transaction
+  commits. A landing that took id 541 and is still open when id 548 commits is invisible to the pass;
+  the watermark moves to 548, and when 541 commits it is below the watermark for good. The system
+  rule reconcile skipped such rows, so a member's fault whose due mark was also lost was never
+  evaluated and its whole alarm was missing (#3590). Rereading a fixed overlap (the last two passes)
+  only narrows it: a transaction open longer than the overlap is still missed.
+- **Fix:** move the watermark only to an id every transaction that could own a row at or below it has
+  ended, read from Postgres snapshots (`pg_snapshot_xmin` of a later pass at or past the
+  `pg_snapshot_xmax` of the pass after the one that saw the id), and note the rows read above the
+  watermark so the next pass reads only the late ones: `reconcileHorizon` and
+  `reconcileStandardMarks`, internal/storage/system_event_rule_eval.go, pinned by
+  `TestTheReconcileReadsARowThatCommitsAfterAHigherOne`.

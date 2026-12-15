@@ -863,7 +863,7 @@ catalog is `severity_level`.
 The system tier's rule is `system_event_rule`, its bindings `system_event_rule_binding`, the keys it
 reads on each slot `system_event_rule_read`, the streak it holds per system and fill while it waits out a
 sustain `system_event_rule_state` (with the time the sustain runs out), the firing it holds
-`system_event_rule_firing`, and the systems a write marked for the tick `system_event_rule_due`.
+`system_event_rule_firing`, and the due marks the writes left for the tick, a row per write, `system_event_rule_due`.
 
 <SchemaTable
   table="system_event_rule"

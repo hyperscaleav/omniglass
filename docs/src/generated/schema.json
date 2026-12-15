@@ -9510,6 +9510,12 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "mark_id",
+      "type": "bigint",
+      "nullable": false,
+      "pk": true
      }
     ]
    },
