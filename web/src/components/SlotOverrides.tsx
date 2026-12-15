@@ -1,0 +1,139 @@
+import { For, Show, createEffect, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import type { SlotOverrideInputBody } from "../api/api.gen";
+import { describeError } from "../lib/format";
+import { OVERRIDE_FIELDS, overrideBody, overrideSlot, overrideValue, type EffectiveSlot, type OverrideField } from "../lib/system_slots";
+import Button from "./Button";
+import { IMPACT_OPTIONS } from "./SlotEditor";
+import { Check, Pencil, RotateCcw, X } from "./icons";
+
+// SlotOverrides is what one slot asks for on this system (#3645): its impact,
+// quorum and expected input. Each is the standard's until it is overridden
+// here, is marked while it is, with the standard's value beside it, and goes
+// back to the standard's on its own. It follows RuleFields, the override editor
+// for rules: a pencil sets one value, a write lands at once, and the way back
+// is offered only where there is an override.
+//
+// With no control to offer, the values read as one short line. A slot declared
+// on this system has no standard behind it, so it offers no override: its own
+// declaration is what to edit.
+export default function SlotOverrides(p: {
+  system: string;
+  slot: EffectiveSlot;
+  canUpdate: boolean;
+  onWritten: () => Promise<unknown>;
+}): JSX.Element {
+  const [editing, setEditing] = createSignal<OverrideField | null>(null);
+  const [draft, setDraft] = createSignal("");
+  const [err, setErr] = createSignal<string | null>(null);
+  const [busy, setBusy] = createSignal(false);
+  // Leaving edit mode drops what was typed, as it does for a slot's own edit.
+  createEffect(() => p.canUpdate, (can) => {
+    if (can) return;
+    setEditing(null);
+    setErr(null);
+  });
+
+  const at = (k: OverrideField) => overrideValue(p.slot, k);
+  const canSet = () => p.canUpdate && p.slot.from_standard;
+  // An expected input is about a component on screen, and most slots have none:
+  // it is listed where one is set, or where one can be.
+  const shown = (k: OverrideField) => k !== "expected_input" || !!at(k).value || at(k).overridden || (canSet() && p.slot.holds === "components");
+  const fields = () => OVERRIDE_FIELDS.filter((f) => shown(f.key));
+
+  async function send(body: SlotOverrideInputBody) {
+    setBusy(true);
+    setErr(null);
+    try {
+      await overrideSlot(p.system, p.slot.name, body);
+      setEditing(null);
+      await p.onWritten();
+    } catch (e) {
+      setErr(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const begin = (k: OverrideField) => {
+    setErr(null);
+    setDraft(at(k).value);
+    setEditing(k);
+  };
+  const save = (k: OverrideField) => {
+    const body = overrideBody(k, draft(), p.slot.capacity);
+    if (typeof body === "string") { setErr(body); return; }
+    void send(body);
+  };
+  const close = () => { setEditing(null); setErr(null); };
+
+  const Control = (q: { k: OverrideField; label: string }) => (
+    <Show
+      when={q.k === "impact"}
+      fallback={
+        <input
+          class={`input input-bordered input-xs ${q.k === "quorum" ? "w-16 tnum" : "w-32 font-data"}`}
+          type={q.k === "quorum" ? "number" : "text"}
+          aria-label={`${q.label} for ${p.slot.name}`}
+          placeholder={q.k === "quorum" ? undefined : "hdmi1"}
+          value={draft()}
+          onInput={(e) => setDraft(e.currentTarget.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); save(q.k); } }}
+        />
+      }
+    >
+      <select class="select select-bordered select-xs w-28" aria-label={`${q.label} for ${p.slot.name}`} value={draft()} onChange={(e) => setDraft(e.currentTarget.value)}>
+        <For each={IMPACT_OPTIONS}>{(o) => <option value={o.value}>{o.label}</option>}</For>
+      </select>
+    </Show>
+  );
+
+  return (
+    <div class="flex flex-col gap-1.5">
+      <ul class={canSet() ? "flex flex-col" : "flex flex-wrap items-center gap-x-5 gap-y-1"}>
+        <For each={fields()} keyed={(f) => f.key}>
+          {(f) => (
+            <li data-testid={`slot-${f().key}`} class="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+              <span class={`text-[10.5px] uppercase tracking-wide text-faint ${canSet() ? "w-28 shrink-0" : ""}`}>{f().label}</span>
+              <Show
+                when={canSet() && editing() === f().key}
+                fallback={
+                  <>
+                    <Show when={at(f().key).value} fallback={<span class="text-faint">none set</span>}>
+                      <span class="font-data text-base-content/80">{at(f().key).value}</span>
+                    </Show>
+                    <Show when={at(f().key).overridden}>
+                      <span class="badge badge-sm badge-soft badge-info whitespace-nowrap">overridden here</span>
+                      <span class="text-[11px] text-muted">standard: {at(f().key).declared || "none set"}</span>
+                    </Show>
+                    <Show when={canSet()}>
+                      <span class="ml-auto flex items-center gap-1">
+                        <Button square size="xs" icon={Pencil} label={`Override ${f().label} for ${p.slot.name}`} title={`Set ${f().label.toLowerCase()} for this system`} disabled={busy()} onClick={() => begin(f().key)} />
+                        <Show when={at(f().key).overridden}>
+                          <Button
+                            square
+                            size="xs"
+                            icon={RotateCcw}
+                            label={`Use the standard's ${f().label} for ${p.slot.name}`}
+                            title="Use the standard's value"
+                            disabled={busy()}
+                            onClick={() => void send({ withdraw: [f().key] })}
+                          />
+                        </Show>
+                      </span>
+                    </Show>
+                  </>
+                }
+              >
+                <Control k={f().key} label={f().label} />
+                <Button square size="xs" intent="action" icon={Check} label={`Save ${f().label} for ${p.slot.name}`} title="Save" loading={busy()} onClick={() => save(f().key)} />
+                <Button square size="xs" icon={X} label={`Cancel ${f().label} for ${p.slot.name}`} title="Cancel" onClick={close} />
+                <span class="text-[11px] text-muted">standard: {at(f().key).declared || "none set"}</span>
+              </Show>
+            </li>
+          )}
+        </For>
+      </ul>
+      <Show when={err()}>{(m) => <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{m()}</span></div>}</Show>
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 import { api } from "../api/client";
 import type { CatalogIdRef } from "./catalog_key";
-import type { EffectiveSlotBody, SlotSpecBody, SystemSlotBody } from "../api/api.gen";
+import type { EffectiveSlotBody, SlotOverrideInputBody, SlotSpecBody, SystemSlotBody } from "../api/api.gen";
 import { query } from "@solidjs/router";
 import { keyPrefix } from "./read";
 import { liveRead } from "./live";
@@ -96,6 +96,61 @@ export async function setSystemSlot(name: string, slot: string, body: SlotSpec):
 // standard, not here (404).
 export async function deleteSystemSlot(name: string, slot: string): Promise<void> {
   const { error } = await api.DELETE("/systems/{name}/slots/{slot}", { params: { path: { name, slot } } });
+  if (error) throw error;
+}
+
+// overrideSlot changes what one slot asks for in this system alone (#3645): each
+// field is set, or withdrawn back to the standard's value, on its own, and a
+// field the write does not name stays as it is.
+export async function overrideSlot(system: string, slot: string, body: SlotOverrideInputBody): Promise<void> {
+  const { error } = await api.POST("/systems/{name}/slots/{slot}:override", { params: { path: { name: system, slot } }, body });
+  if (error) throw error;
+}
+
+// A slot's three overridable values, in the order every surface lists them.
+export type OverrideField = "expected_input" | "impact" | "quorum";
+export const OVERRIDE_FIELDS: { key: OverrideField; label: string }[] = [
+  { key: "impact", label: "Impact" },
+  { key: "quorum", label: "Quorum" },
+  { key: "expected_input", label: "Expected input" },
+];
+
+// overrideValue reads one value as it stands here, what the declaration says,
+// and whether this system overrides it: all three are the server's.
+export function overrideValue(r: EffectiveSlot, field: OverrideField): { value: string; declared: string; overridden: boolean } {
+  switch (field) {
+    case "impact":
+      return { value: r.impact, declared: r.impact_default, overridden: !!r.impact_overridden };
+    case "quorum":
+      return { value: String(r.quorum), declared: String(r.quorum_default), overridden: !!r.quorum_overridden };
+    case "expected_input":
+      return { value: r.expected_input ?? "", declared: r.expected_input_default ?? "", overridden: !!r.expected_input_overridden };
+  }
+}
+
+// overrideBody turns what was typed into the write for one field, or the
+// sentence that says what is wrong with it. The server holds the same bounds.
+export function overrideBody(field: OverrideField, typed: string, capacity?: number | null): SlotOverrideInputBody | string {
+  const text = typed.trim();
+  if (field === "impact") return { impact: text as SlotOverrideInputBody["impact"] };
+  if (field === "expected_input") return text ? { expected_input: text } : "Type the input this slot should show.";
+  const n = Number(text);
+  if (!text || !Number.isInteger(n) || n < 1 || (capacity != null && n > capacity)) {
+    return capacity != null ? `Quorum is a whole number from 1 to ${capacity}.` : "Quorum is a whole number, 1 or more.";
+  }
+  return { quorum: n };
+}
+
+// assignChildSystem puts one of the system's own child systems in a slot that
+// holds systems. The server refuses a system that is not a child, one built to
+// a standard the slot does not accept, and one already in a slot.
+export async function assignChildSystem(system: string, slot: string, child: string): Promise<void> {
+  const { error } = await api.PUT("/systems/{name}/slots/{slot}/system-assignments/{child}", { params: { path: { name: system, slot, child } } });
+  if (error) throw error;
+}
+
+export async function unassignChildSystem(system: string, slot: string, child: string): Promise<void> {
+  const { error } = await api.DELETE("/systems/{name}/slots/{slot}/system-assignments/{child}", { params: { path: { name: system, slot, child } } });
   if (error) throw error;
 }
 

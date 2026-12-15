@@ -171,6 +171,22 @@ describe("SlotsPanel", () => {
     expect(within(staffed).getByText("1 of 1 satisfying")).toBeTruthy();
   });
 
+  // The slot rules decide what a short slot does to its system (#3645), so the
+  // panel says how many are short and never that the system is degraded by it.
+  it("makes no health claim of its own for a short slot", async () => {
+    const { getByText } = await mount();
+    expect(slotRow(getByText("Table microphone")).querySelector(".badge.badge-warning:not(:empty)")?.textContent).toBe("short 1");
+    expect(slotRow(getByText("Table microphone")).querySelectorAll(".badge-warning, .badge-error")).toHaveLength(1);
+  });
+
+  it("counts an occupant the reader may not open instead of calling the slot empty", async () => {
+    const hiddenOne: FleetHealth = { ...health, slots: health.slots!.map((r) => (r.name === "spare-panel" ? { ...r, hidden: 1, satisfying: 1, short: 0 } : r)) };
+    const { getByText } = await mount({ health: hiddenOne });
+    const row = slotRow(getByText("Spare panel"));
+    expect(within(row).getByText("1 not visible to you")).toBeTruthy();
+    expect(within(row).queryByText("nobody yet")).toBeNull();
+  });
+
   it("falls back to the slots read's assignment arithmetic while health has not loaded yet", async () => {
     const { getByText } = await mount({ health: null });
     // No health seeded: the lens must not render undefined, so it falls back
@@ -222,7 +238,6 @@ describe("SlotsPanel", () => {
     const { getByText } = await mount({ health: withInactiveChoice });
     const row = slotRow(getByText("Table microphone"));
     expect(within(row).queryByText("short 1")).toBeNull();
-    expect(within(row).queryByText("degraded")).toBeNull(); // the impact badge
     expect(within(row).getByText("not counted")).toBeTruthy();
     // Only table-mic is inactive; main-display's own active figures still render.
     const mainDisplayRow = slotRow(getByText("Main display"));
@@ -544,5 +559,187 @@ describe("SlotsPanel", () => {
   it("explains what a slot is when the system has none", async () => {
     const { getByText } = await mount({ rows: [] });
     expect(getByText(/a slot this system needs filled/i)).toBeTruthy();
+  });
+});
+
+// A system may need less, or more, of a slot than its standard says (#3645):
+// its impact, quorum and expected input are each set here and withdrawn here,
+// one at a time.
+describe("a slot's overrides on this system", () => {
+  const OVERRIDE = "POST /systems/{name}/slots/{slot}:override";
+  // table-mic: the standard wants 2 and says degraded; this system wants 1.
+  const overridden: EffectiveSlot = { ...slots[0], quorum: 1, quorum_default: 2, quorum_overridden: true, capacity: 4 };
+  const writes = (server: Server) => server.callsTo("POST", "/systems/boardroom/slots/table-mic:override");
+  const withOverride = (rows: EffectiveSlot[]) => mount({ rows, routes: { [OVERRIDE]: () => reply(null, 204) } });
+  const fact = (field: string, slot = "table-mic") => within(document.querySelector(`[data-slot="${slot}"]`) as HTMLElement).getByTestId(`slot-${field}`);
+
+  it("shows the value in force, marks it overridden, and says what the standard has", async () => {
+    await mount({ rows: [overridden, slots[1]], canUpdate: false });
+    expect(fact("quorum").textContent).toContain("1");
+    expect(fact("quorum").textContent).toContain("overridden here");
+    expect(fact("quorum").textContent).toContain("standard: 2");
+    expect(fact("impact").textContent).toContain("degraded");
+    expect(fact("impact").textContent).not.toContain("overridden");
+    expect(fact("quorum", "main-display").textContent).not.toContain("overridden");
+  });
+
+  it("offers a reader no control", async () => {
+    const { queryByLabelText } = await mount({ rows: [overridden], canUpdate: false });
+    expect(queryByLabelText("Override Quorum for table-mic")).toBeNull();
+    expect(queryByLabelText("Use the standard's Quorum for table-mic")).toBeNull();
+  });
+
+  it("sets one value and sends only that one", async () => {
+    const { getByLabelText, server } = await withOverride([overridden]);
+    fireEvent.click(getByLabelText("Override Impact for table-mic"));
+    fireEvent.change(getByLabelText("Impact for table-mic"), { target: { value: "none" } });
+    fireEvent.click(getByLabelText("Save Impact for table-mic"));
+    await waitFor(() => expect(writes(server)).toHaveLength(1));
+    expect(writes(server)[0].body).toEqual({ impact: "none" });
+    // The health follows an override, so both reads run again.
+    await waitFor(() => expect(readsOf(server, "health")).toBe(2));
+    expect(readsOf(server, "slots")).toBe(2);
+  });
+
+  it("withdraws one value on its own, and offers it only where this system overrides it", async () => {
+    const { getByLabelText, queryByLabelText, server } = await withOverride([overridden]);
+    expect(queryByLabelText("Use the standard's Impact for table-mic")).toBeNull();
+    fireEvent.click(getByLabelText("Use the standard's Quorum for table-mic"));
+    await waitFor(() => expect(writes(server)).toHaveLength(1));
+    expect(writes(server)[0].body).toEqual({ withdraw: ["quorum"] });
+  });
+
+  it("sets an expected input the standard does not name", async () => {
+    const { getByLabelText, server } = await withOverride([overridden]);
+    fireEvent.click(getByLabelText("Override Expected input for table-mic"));
+    fireEvent.input(getByLabelText("Expected input for table-mic"), { target: { value: " hdmi3 " } });
+    fireEvent.click(getByLabelText("Save Expected input for table-mic"));
+    await waitFor(() => expect(writes(server)).toHaveLength(1));
+    expect(writes(server)[0].body).toEqual({ expected_input: "hdmi3" });
+  });
+
+  it.each([["0"], ["5"], ["1.5"], [""]])("refuses a quorum of %j before it writes: 1 to the slot's capacity", async (typed) => {
+    const { getByLabelText, getByRole, server } = await withOverride([overridden]);
+    fireEvent.click(getByLabelText("Override Quorum for table-mic"));
+    fireEvent.input(getByLabelText("Quorum for table-mic"), { target: { value: typed } });
+    fireEvent.click(getByLabelText("Save Quorum for table-mic"));
+    expect(getByRole("alert").textContent).toBe("Quorum is a whole number from 1 to 4.");
+    expect(writes(server)).toHaveLength(0);
+  });
+
+  it("shows the server's refusal and keeps what was typed", async () => {
+    const { getByLabelText, findByRole } = await mount({
+      rows: [overridden],
+      routes: { [OVERRIDE]: () => reply({ status: 422, detail: "a quorum of 4 is above the slot's capacity of 3" }, 422) },
+    });
+    fireEvent.click(getByLabelText("Override Quorum for table-mic"));
+    fireEvent.input(getByLabelText("Quorum for table-mic"), { target: { value: "4" } });
+    fireEvent.click(getByLabelText("Save Quorum for table-mic"));
+    expect((await findByRole("alert")).textContent).toBe("a quorum of 4 is above the slot's capacity of 3");
+    expect((getByLabelText("Quorum for table-mic") as HTMLInputElement).value).toBe("4");
+  });
+
+  it("offers no override on a slot declared on this system: its own declaration is edited instead", async () => {
+    const { queryByLabelText } = await mount({ rows: [slots[2]] });
+    expect(queryByLabelText("Override Quorum for spare-panel")).toBeNull();
+  });
+});
+
+// A slot may hold child systems instead of components (#3645).
+describe("a slot that holds systems", () => {
+  const self = uuidFor("s-1");
+  const half: EffectiveSlot = {
+    ...slots[0], name: "half", label: "Room half", quorum: 2, quorum_default: 2, accepted_types: [], holds: "systems",
+    accepted_standards: ["divisible-half"], assigned_to: ["half-a"], positions: [1], assigned: 1, understaffed: 1,
+  };
+  const sys = (n: string, over: Partial<System> = {}): System => ({ id: uuidFor(n), name: n, label: n.toUpperCase(), member_count: 1, parent_id: self, parent: "boardroom", standard: "divisible-half", ...over });
+  const fleet: System[] = [
+    system,
+    sys("half-a"),
+    sys("half-b"),
+    sys("half-c", { standard: "huddle" }),
+    sys("half-d", { parent_id: uuidFor("s-9"), parent: "elsewhere" }),
+  ];
+  const ASSIGN = "/systems/{name}/slots/{slot}/system-assignments/{child}";
+  const report: FleetHealth = {
+    ...health,
+    members: [{ kind: "system", id: uuidFor("half-a"), name: "half-a", health: "outage", slot: "half", outside_slot: false, alarms: [] }],
+    slots: [{ ...health.slots![0], name: "half", label: "Room half", assigned_to: ["half-a"], down: ["half-a"] }],
+  };
+  async function mountHalf(opts: { slot?: EffectiveSlot; systems?: System[]; health?: FleetHealth; canUpdate?: boolean; routes?: Table } = {}) {
+    const server = serve({
+      "/auth/me": owner,
+      "/systems/{name}/slots": { system: "boardroom", slots: [opts.slot ?? half] },
+      "/components": { components },
+      "/systems": { systems: opts.systems ?? fleet },
+      "/component-types": { component_types: [] },
+      "/products": { products: [] },
+      "/standards": { standards: [{ id: uuidFor("std"), name: "divisible-half", label: "Divisible half", namespace: "local", official: false }] },
+      "/systems/{name}/health": opts.health ?? report,
+      [`PUT ${ASSIGN}`]: () => reply(null, 204),
+      [`DELETE ${ASSIGN}`]: () => reply(null, 204),
+      ...opts.routes,
+    });
+    const result = render(() => <SlotsPanel system={self} canUpdate={opts.canUpdate ?? true} />);
+    await server.settle();
+    return { ...result, server };
+  }
+
+  it("offers this system's own children built to an accepted standard and not in a slot, and nothing else", async () => {
+    const { getByLabelText, queryByLabelText } = await mountHalf();
+    const picker = getByLabelText("System to fill half") as HTMLSelectElement;
+    expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", uuidFor("half-b")]);
+    // No component control on a slot that takes systems.
+    expect(queryByLabelText("Component to fill half")).toBeNull();
+    expect(queryByLabelText("Expected input for half")).toBeNull();
+  });
+
+  it("offers every child where the slot names no standard", async () => {
+    const { getByLabelText } = await mountHalf({ slot: { ...half, accepted_standards: [] } });
+    expect(Array.from((getByLabelText("System to fill half") as HTMLSelectElement).options).map((o) => o.value)).toEqual(["", uuidFor("half-b"), uuidFor("half-c")]);
+  });
+
+  it("assigns the picked child and reads the slots and health again", async () => {
+    const { getByLabelText, server } = await mountHalf();
+    fireEvent.change(getByLabelText("System to fill half"), { target: { value: uuidFor("half-b") } });
+    fireEvent.click(getByLabelText("Assign to half"));
+    await waitFor(() => expect(server.callsTo("PUT", `/systems/${self}/slots/half/system-assignments/${uuidFor("half-b")}`)).toHaveLength(1));
+    await waitFor(() => expect(server.callsTo("GET", `/systems/${self}/health`)).toHaveLength(2));
+  });
+
+  it("links the child in the slot to its system page, and takes it out by its id", async () => {
+    const { getByRole, getByLabelText, server } = await mountHalf();
+    expect(getByRole("link", { name: "half-a" }).getAttribute("href")).toBe(`/systems/${uuidFor("half-a")}`);
+    fireEvent.click(getByLabelText("Unassign half-a from half"));
+    await waitFor(() => expect(server.callsTo("DELETE", `/systems/${self}/slots/half/system-assignments/${uuidFor("half-a")}`)).toHaveLength(1));
+  });
+
+  it("says which standards it accepts by their labels", async () => {
+    const { getByRole, queryByText } = await mountHalf({ canUpdate: false });
+    expect(getByRole("link", { name: "Divisible half" })).toBeTruthy();
+    expect(queryByText("any type")).toBeNull();
+  });
+
+  it("says what is missing when no child can fill it, instead of an empty picker", async () => {
+    const { getByText, queryByLabelText } = await mountHalf({ systems: [system, sys("half-a")] });
+    expect(queryByLabelText("System to fill half")).toBeNull();
+    expect(getByText("No child system left to assign. Add one under this system, built to Divisible half.")).toBeTruthy();
+  });
+
+  it.each([
+    [422, 'system "half-b" is not a child of "boardroom"; only a system\'s own child can fill its slot'],
+    [409, 'system "half-b" already fills slot "other" in "boardroom"'],
+  ])("shows the server's %i as it was sent", async (status, detail) => {
+    const { getByLabelText, findByRole } = await mountHalf({ routes: { [`PUT ${ASSIGN}`]: () => reply({ status, title: "Refused", detail }, status) } });
+    fireEvent.change(getByLabelText("System to fill half"), { target: { value: uuidFor("half-b") } });
+    fireEvent.click(getByLabelText("Assign to half"));
+    expect((await findByRole("alert")).textContent).toBe(detail);
+  });
+
+  it("says in plain words that the caller may not change one of the two systems", async () => {
+    const { getByLabelText, findByRole } = await mountHalf({ routes: { [`PUT ${ASSIGN}`]: () => reply({ status: 403, title: "Forbidden", detail: "forbidden" }, 403) } });
+    fireEvent.change(getByLabelText("System to fill half"), { target: { value: uuidFor("half-b") } });
+    fireEvent.click(getByLabelText("Assign to half"));
+    expect((await findByRole("alert")).textContent).toBe("You may not change both this system and the child system, so the slot stays as it was.");
   });
 });

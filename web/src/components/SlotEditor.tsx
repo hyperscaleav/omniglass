@@ -106,7 +106,7 @@ export const emptyDraft = (): SlotDraft => ({
 
 // What an impaired slot means for its system: the same three values the
 // health chain folds worst-wins.
-const IMPACT_OPTIONS: { value: Impact; label: string }[] = [
+export const IMPACT_OPTIONS: { value: Impact; label: string }[] = [
   { value: "outage", label: "Outage" },
   { value: "degraded", label: "Degraded" },
   { value: "none", label: "None" },
