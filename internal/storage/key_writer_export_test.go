@@ -64,7 +64,7 @@ func (p *PG) WriteReplyObservation(ctx context.Context, componentID, key, instan
 }
 
 // WriteRuleEvent records the event rule ruleID's event of eventType on a
-// component, as the rule engine's edge does.
+// component, as the rule engine's transition does.
 func (p *PG) WriteRuleEvent(ctx context.Context, ruleID, eventType, componentID, instance string) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -72,14 +72,14 @@ func (p *PG) WriteRuleEvent(ctx context.Context, ruleID, eventType, componentID,
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	r := EventRule{ID: ruleID, Name: "test-rule", SampleKey: "video-input", Version: 1}
-	if err := writeRuleEvent(ctx, tx, r, eventType, &Component{ID: componentID, Name: "test"}, instance, "", edgeSample{}, clearCause{}); err != nil {
+	if err := writeRuleEvent(ctx, tx, r, eventType, &Component{ID: componentID, Name: "test"}, instance, "", transitionSample{}, clearCause{}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
 // WriteSystemRuleEvent records a system event rule's event of eventType on a
-// system, as the rule sweep's edge does.
+// system, as the rule sweep's transition does.
 func (p *PG) WriteSystemRuleEvent(ctx context.Context, eventType, systemID string) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {

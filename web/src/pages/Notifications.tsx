@@ -47,7 +47,7 @@ export const NOTIFICATION_HINTS = {
   subject: "One line a receiver reads first: a chat message's title, a page's summary. Whitespace collapses to single spaces.",
   text: "The body. Lines are kept. Reads the same facts as the subject; a fact the alarm does not have renders empty.",
   preview: "Renders the subject and text against a component's most recent alarm, through the same engine a delivery uses. Writes nothing.",
-  transition: "Which edge to render for. A raised and a cleared message usually say different things.",
+  transition: "Which transition to render for. A raised and a cleared message usually say different things.",
 };
 
 function originBadge(official: boolean): JSX.Element {
@@ -204,7 +204,7 @@ export function componentOption(c: Pick<Component, "name" | "label">): string {
 }
 
 // PreviewPanel renders a type against a real alarm through the server's engine:
-// pick a component (its most recent alarm is the one rendered) and the edge.
+// pick a component (its most recent alarm is the one rendered) and the transition.
 // It is the surface that teaches what a rule sees: the rendered message
 // beside every fact the rules could have read.
 export function PreviewPanel(p: { type: CatalogNameRef; drafts: () => { subject?: string; text?: string } }): JSX.Element {

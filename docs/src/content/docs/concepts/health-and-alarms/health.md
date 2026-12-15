@@ -141,7 +141,7 @@ The rule behind both: fail loud about a judgement, fail quiet about a record. A 
 
 ## Health is recorded as a transition
 
-Health history has to be accurate to the edge: exactly when a system went from healthy to broken,
+Health history has to be accurate to the transition: exactly when a system went from healthy to broken,
 readable weeks later. So health is computed at the **write** that changed it and recorded only when it
 changes.
 
@@ -153,7 +153,7 @@ table: it would be a second, worse copy. An owner's first value is always record
 "healthy since we started watching" differs from "never evaluated".
 
 One instance writes health history it did not derive: a throwaway lab seeded with `--health-history`
-lands 30 days of past edges (and the alarms that explain them) so it reads like a fleet that had been
+lands 30 days of past transitions (and the alarms that explain them) so it reads like a fleet that had been
 running. Those rows carry `source='devseed'`, go before each owner's own record (never after or
 over it, so the newest row is still the platform's own), and exist on no other instance
 ([ADR-2726](/developer/architecture/decisions/adr-2726/)).
@@ -177,7 +177,7 @@ unchanged: a cause never moves a value, so an outage is an outage whoever caused
   (one never installed, under an outage) decides nothing.
 - **A location** is impacted when every child at its health is.
 - **A dependent rooted after its own alarm opened** (an outage adopting it, the delivery tick
-  catching a race) is marked and recomputed by the rule sweep, so its edge lands a sweep later.
+  catching a race) is marked and recomputed by the rule sweep, so its transition lands a sweep later.
 - **A change of cause is a transition.** The row is written when the value, the cause or the root
   changes, so the series says when an outage stopped being the switch's and became the room's own.
 
@@ -217,14 +217,14 @@ health commit together or not at all:
 | move a location under another parent | its subtree's contribution moves, so both ancestor chains recompute |
 | delete a system | the location it sat in may have just improved |
 
-The location a system or a location **left** is named explicitly, because a recovery is an edge as real
+The location a system or a location **left** is named explicitly, because a recovery is a transition as real
 as a failure. A location holding anything cannot be deleted, so a deletable location is empty and needs
 no recompute. A component's product edit does not move health: the typed-slot guard is checked only at
 assignment.
 
 A **composite write** (a planned system with its slots and components, in one transaction) recomputes
 once, before commit, over the union of what it touched. Recomputing per piece would record `incomplete`
-and then `healthy` milliseconds apart for a system born empty and filled slot by slot: an edge nobody
+and then `healthy` milliseconds apart for a system born empty and filled slot by slot: a transition nobody
 could observe, since the write is atomic.
 
 A missing trigger is a hole in the history. That is the honest cost of this design, and why the list is
@@ -258,10 +258,10 @@ equal to that fold after every kind of write.
 
 ### A read never writes
 
-Healing on read would stamp the edge at read time, the very inaccuracy this model avoids. A read does
+Healing on read would stamp the transition at read time, the very inaccuracy this model avoids. A read does
 compute the health it serves from the same rows it displays, so a report can never say `healthy` beside
 an impaired `outage` slot. Recorded transitions stay the source of history: a missing trigger can cost
-an edge, never a report that misstates the present.
+a transition, never a report that misstates the present.
 
 ## Reading health
 

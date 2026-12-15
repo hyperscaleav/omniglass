@@ -24,7 +24,7 @@ type ActionInput struct {
 	SeverityLabel  string `expr:"severity_label" doc:"That level's label, else its name"`
 	SeverityRank   int    `expr:"severity_rank" doc:"That level's rank: higher is worse (the shipped high is 40, so severity_rank >= 40 is high and above)"`
 	Message        string `expr:"message" doc:"The alarm's message"`
-	Transition     string `expr:"transition" doc:"The edge: raised or cleared"`
+	Transition     string `expr:"transition" doc:"The transition: raised or cleared"`
 	RaisedAt       string `expr:"raised_at" doc:"When the alarm was raised, RFC 3339 in UTC"`
 	ClearedAt      string `expr:"cleared_at" doc:"When it was cleared, RFC 3339 in UTC; empty while raised"`
 	Rule           string `expr:"rule" doc:"The rule that raised it, by name (an event rule, or a system event rule on a system's alarm); empty for an alarm an operator raised"`

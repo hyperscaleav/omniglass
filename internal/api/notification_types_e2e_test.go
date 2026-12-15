@@ -145,7 +145,7 @@ func TestNotificationTypeAPI(t *testing.T) {
 	if _, ok := p.fact("NotAFact"); ok {
 		t.Fatalf("facts carry a key outside the map: %+v", p.Facts)
 	}
-	// The official raised type, for the cleared edge, and a draft that is never stored.
+	// The official raised type, for the cleared transition, and a draft that is never stored.
 	if err := json.Unmarshal(c.do(viewer, http.MethodPost, "/notification-types/builtin/alarm-raised:preview",
 		map[string]any{"component": "display-1", "transition": "cleared", "subject": "{{.Transition}}: {{.Component}}"}, http.StatusOK), &p); err != nil {
 		t.Fatal(err)

@@ -551,7 +551,7 @@ export default function TimelineOverlay(props: {
         <Header
           group="health"
           label="Health"
-          hint="The health in force over the range, from the recorded edges: one change, one boundary."
+          hint="The health in force over the range, from the recorded transitions: one transition, one boundary."
           lead={<InfoTip label="About the timeline" text="Everything this recorded over the page's time range on one axis: health, each alarm from raise to clear, the properties and metrics you pick, events, log lines and commands. Hover the lanes, or focus them and use the arrow keys, to read every lane at one instant (the reading shows on this line); click a mark to open it. A group with nothing in range stays folded; open it by its chevron." />}
           right={
             <Tooltip as="span" data-testid="timeline-readout" data-at={cursorX() === undefined ? undefined : "cursor"} class="max-w-[60ch] truncate text-[11px] font-normal normal-case tabular-nums text-base-content/75" aria-live="polite" content={hovered() ?? readout()}>

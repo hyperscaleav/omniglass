@@ -829,7 +829,7 @@ export type AlarmTimelineEntryBody = {
   rule?: string;
   /** The target a notification goes to, by name */
   target?: string;
-  /** The alarm edge a notification is about: raised or cleared */
+  /** The alarm transition a notification is about: raised or cleared */
   transition?: string;
   /** The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage) */
   what: string;
@@ -4318,6 +4318,61 @@ export type CreatePropertyInputBody = {
 };
 
 /**
+ * What kind of thing the downstream is; an observation points to a system for now
+ */
+export type CreateRelationshipInputBodyDownstreamKind = typeof CreateRelationshipInputBodyDownstreamKind[keyof typeof CreateRelationshipInputBodyDownstreamKind];
+
+
+export const CreateRelationshipInputBodyDownstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
+ * What kind of thing the upstream is; component when omitted
+ */
+export type CreateRelationshipInputBodyUpstreamKind = typeof CreateRelationshipInputBodyUpstreamKind[keyof typeof CreateRelationshipInputBodyUpstreamKind];
+
+
+export const CreateRelationshipInputBodyUpstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type CreateRelationshipInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * Name, uuid or dotted address of the downstream: for an observation, the system the record describes
+     * @minLength 1
+     */
+  downstream: string;
+  /** What kind of thing the downstream is; an observation points to a system for now */
+  downstream_kind: CreateRelationshipInputBodyDownstreamKind;
+  /** For an observation, the record's key: a registered property type naming what kind of id the value is */
+  key?: string;
+  /**
+     * The relationship type; observation is the one that can be made today
+     * @minLength 1
+     */
+  type: string;
+  /**
+     * Name, uuid or dotted address of the upstream: for an observation, the service component that reports the record
+     * @minLength 1
+     */
+  upstream: string;
+  /** The row of the upstream it is on: for an observation, the record, which is its value (the default when omitted) */
+  upstream_instance?: string;
+  /** What kind of thing the upstream is; component when omitted */
+  upstream_kind?: CreateRelationshipInputBodyUpstreamKind;
+  /**
+     * For an observation, the record's value: the service's own id for the system, 1 to 256 characters
+     * @maxLength 256
+     */
+  value?: string;
+};
+
+/**
  * The operator field map, validated against the type shape
  */
 export type CreateSecretInputBodyFields = {[key: string]: string};
@@ -6082,7 +6137,7 @@ export type HealthSystemBody = {
 };
 
 /**
- * Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were
+ * Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were
  */
 export type HealthTransitionBodyCause = typeof HealthTransitionBodyCause[keyof typeof HealthTransitionBodyCause];
 
@@ -6093,10 +6148,10 @@ export const HealthTransitionBodyCause = {
 } as const;
 
 export type HealthTransitionBody = {
-  /** Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were */
+  /** Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were */
   cause?: HealthTransitionBodyCause;
   health: string;
-  /** The earliest root alarm the owner sat under from this edge, impacted or mixed; absent for none, and when its component is outside the caller's component:read */
+  /** The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none, and when its component is outside the caller's component:read */
   root_alarm?: AlarmRootBody;
   ts: string;
 };
@@ -6109,7 +6164,7 @@ export type FleetHealthOutputBody = {
      * @nullable
      */
   alarms?: AlarmBody[] | null;
-  /** The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it */
+  /** The health in force when the range opened: the last recorded transition before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it */
   carried_in?: string;
   /** Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102) */
   cause?: FleetHealthOutputBodyCause;
@@ -6139,7 +6194,7 @@ export type FleetHealthOutputBody = {
      */
   systems: HealthSystemBody[] | null;
   /**
-     * The recorded edges over the window, oldest first: one entry per change, never a sample
+     * The recorded transitions over the window, oldest first: one entry per change, never a sample
      * @nullable
      */
   transitions: HealthTransitionBody[] | null;
@@ -6757,7 +6812,7 @@ export const NotificationBodyStatus = {
 } as const;
 
 /**
- * The alarm edge it is about
+ * The alarm transition it is about
  */
 export type NotificationBodyTransition = typeof NotificationBodyTransition[keyof typeof NotificationBodyTransition];
 
@@ -6818,7 +6873,7 @@ export type NotificationBody = {
   target: string;
   /** The rendered text */
   text: string;
-  /** The alarm edge it is about */
+  /** The alarm transition it is about */
   transition: NotificationBodyTransition;
 };
 
@@ -7502,6 +7557,236 @@ export type ListPropertiesOutputBody = {
   properties: PropertyBody[] | null;
 };
 
+export type RelationshipBehaviorBody = {
+  /** For takes_down: whole or in_band */
+  mode?: string;
+  /** The behavior, such as explains or routes_values */
+  name: string;
+  /**
+     * For explains: where a downstream alarm is a consequence of an upstream one
+     * @nullable
+     */
+  scopes?: string[] | null;
+  /**
+     * For inherits: what flows
+     * @nullable
+     */
+  things?: string[] | null;
+  /** For inherits: the end it flows to */
+  to?: string;
+  /**
+     * For takes_down: what takes the downstream down
+     * @nullable
+     */
+  triggers?: string[] | null;
+};
+
+/**
+ * What deleting the downstream does
+ */
+export type RelationshipOnDeleteBodyDownstream = typeof RelationshipOnDeleteBodyDownstream[keyof typeof RelationshipOnDeleteBodyDownstream];
+
+
+export const RelationshipOnDeleteBodyDownstream = {
+  removed: 'removed',
+  refused_while_filling: 'refused_while_filling',
+  refused: 'refused',
+} as const;
+
+/**
+ * What deleting the upstream does
+ */
+export type RelationshipOnDeleteBodyUpstream = typeof RelationshipOnDeleteBodyUpstream[keyof typeof RelationshipOnDeleteBodyUpstream];
+
+
+export const RelationshipOnDeleteBodyUpstream = {
+  removed: 'removed',
+  refused_while_filling: 'refused_while_filling',
+  refused: 'refused',
+} as const;
+
+export type RelationshipOnDeleteBody = {
+  /** What deleting the downstream does */
+  downstream: RelationshipOnDeleteBodyDownstream;
+  /** What deleting the upstream does */
+  upstream: RelationshipOnDeleteBodyUpstream;
+};
+
+/**
+ * What making one needs on the upstream, beyond update on the downstream
+ */
+export type RelationshipTypeBodyUpstreamPermission = typeof RelationshipTypeBodyUpstreamPermission[keyof typeof RelationshipTypeBodyUpstreamPermission];
+
+
+export const RelationshipTypeBodyUpstreamPermission = {
+  read: 'read',
+  update: 'update',
+} as const;
+
+/**
+ * The kind of a relationship, such as observation, and what it passes on.
+ */
+export type RelationshipTypeBody = {
+  /**
+     * What the type passes on, each a behavior and its parameters
+     * @nullable
+     */
+  behaviors: RelationshipBehaviorBody[] | null;
+  /**
+     * The kinds of row a downstream instance names; empty when it names none
+     * @nullable
+     */
+  downstream_instances: string[] | null;
+  /**
+     * What the downstream end may be: component, system
+     * @nullable
+     */
+  downstream_kinds: string[] | null;
+  /** How the downstream reads, such as observed by */
+  downstream_verb: string;
+  /**
+     * The type's own fields beyond every relationship's, such as key and value
+     * @nullable
+     */
+  extra_columns: string[] | null;
+  /** Whether a system slot can be filled through a relationship of this type */
+  fills_slots: boolean;
+  /** When a downstream counts as fresh again after its upstream recovers */
+  freshness: string;
+  /** The type's name, such as observation */
+  name: string;
+  /** What deleting each end does to the relationship */
+  on_delete: RelationshipOnDeleteBody;
+  /** How many live upstreams one downstream may have; absent when there is no limit */
+  per_downstream?: number;
+  /** How many live downstreams one upstream instance may have; absent when there is no limit */
+  per_upstream_instance?: number;
+  /** Whether discovery may propose a relationship of this type */
+  proposals: boolean;
+  /** Whether a relationship of this type may join a quorum group */
+  quorum_allowed: boolean;
+  /**
+     * The kinds of row an upstream instance names, such as records
+     * @nullable
+     */
+  upstream_instances: string[] | null;
+  /**
+     * What the upstream end may be: component, system
+     * @nullable
+     */
+  upstream_kinds: string[] | null;
+  /** What making one needs on the upstream, beyond update on the downstream */
+  upstream_permission: RelationshipTypeBodyUpstreamPermission;
+  /** How the upstream reads, such as observes */
+  upstream_verb: string;
+};
+
+export type ListRelationshipTypesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * Every relationship type, by name
+     * @nullable
+     */
+  relationship_types: RelationshipTypeBody[] | null;
+};
+
+/**
+ * How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed
+ */
+export type RelationshipBodyBy = typeof RelationshipBodyBy[keyof typeof RelationshipBodyBy];
+
+
+export const RelationshipBodyBy = {
+  hand: 'hand',
+  proposal: 'proposal',
+  match: 'match',
+  derived: 'derived',
+  seed: 'seed',
+} as const;
+
+/**
+ * What kind of thing the downstream is
+ */
+export type RelationshipBodyDownstreamKind = typeof RelationshipBodyDownstreamKind[keyof typeof RelationshipBodyDownstreamKind];
+
+
+export const RelationshipBodyDownstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
+ * What kind of thing the upstream is
+ */
+export type RelationshipBodyUpstreamKind = typeof RelationshipBodyUpstreamKind[keyof typeof RelationshipBodyUpstreamKind];
+
+
+export const RelationshipBodyUpstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
+ * How two things in the fleet are joined, such as a UCC platform that observes a system.
+ */
+export type RelationshipBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed */
+  by: RelationshipBodyBy;
+  /** When the relationship was made */
+  created_at: string;
+  /** Name of the downstream end, the thing the relationship points to (for an observation, the system observed) */
+  downstream: string;
+  /** The downstream's uuid, the address to navigate by */
+  downstream_id: string;
+  /** The row of the downstream the relationship is on, when its type names one */
+  downstream_instance?: string;
+  /** What kind of thing the downstream is */
+  downstream_kind: RelationshipBodyDownstreamKind;
+  /** What an operator reads for the downstream; absent when it has no label, and the name stands in */
+  downstream_label?: string;
+  /** How the type reads from the downstream end, such as observed by */
+  downstream_verb: string;
+  /** When the relationship was ended; absent while it is live */
+  ended_at?: string;
+  /** The relationship's uuid, its address: a relationship has no name */
+  id: string;
+  /** For an observation, the record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id) */
+  key?: string;
+  /** For an observation, when the service last reported the record; absent until it has */
+  last_reported_at?: string;
+  /** The relationship type, such as observation (GET /relationship-types lists them) */
+  type: string;
+  /** Name of the upstream end, the thing the relationship starts from (for an observation, the service that observes) */
+  upstream: string;
+  /** The upstream's uuid, the address to navigate by */
+  upstream_id: string;
+  /** The row of the upstream the relationship is on: for an observation, the record, named by its value */
+  upstream_instance: string;
+  /** What kind of thing the upstream is */
+  upstream_kind: RelationshipBodyUpstreamKind;
+  /** What an operator reads for the upstream; absent when it has no label, and the name stands in */
+  upstream_label?: string;
+  /** How the type reads from the upstream end, such as observes */
+  upstream_verb: string;
+  /** For an observation, the record's value: the service's own id for what it observes */
+  value?: string;
+};
+
+export type ListRelationshipsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** How many more live relationships there are whose other end is outside the caller's read: counted, never named */
+  hidden: number;
+  /**
+     * The live relationships whose both ends the caller can read
+     * @nullable
+     */
+  relationships: RelationshipBody[] | null;
+};
+
 export type SecretTypeFieldBody = {
   name: string;
   /** operator (set at creation) or lifecycle (filled by the secret's own machinery) */
@@ -7906,6 +8191,20 @@ export type ListSystemMembersOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   members: SystemMemberBody[] | null;
+  system: string;
+};
+
+export type ListSystemRelationshipsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** How many more live relationships the system has whose other end is outside the caller's read: counted, never named */
+  hidden: number;
+  /**
+     * The system's live relationships whose other end the caller can read
+     * @nullable
+     */
+  relationships: RelationshipBody[] | null;
+  /** The system, as addressed */
   system: string;
 };
 
@@ -9288,39 +9587,34 @@ export type PreviewDriverOutputBody = {
   target: string;
 };
 
+export type PreviewSeriesBody = {
+  /** The sample instance (an endpoint); absent for the component's own series */
+  instance?: string;
+  /** When the window's fire transition brought it into force; absent when it was in force before the window */
+  since?: string;
+};
+
 /**
- * Which edge
+ * Which transition
  */
-export type PreviewEdgeBodyKind = typeof PreviewEdgeBodyKind[keyof typeof PreviewEdgeBodyKind];
+export type PreviewTransitionBodyKind = typeof PreviewTransitionBodyKind[keyof typeof PreviewTransitionBodyKind];
 
 
-export const PreviewEdgeBodyKind = {
+export const PreviewTransitionBodyKind = {
   fire: 'fire',
   clear: 'clear',
 } as const;
 
-export type PreviewEdgeBody = {
+export type PreviewTransitionBody = {
   /** The sample that moved it */
   at: string;
   /** The sample instance (an endpoint) */
   instance?: string;
-  /** Which edge */
-  kind: PreviewEdgeBodyKind;
-};
-
-export type PreviewSeriesBody = {
-  /** The sample instance (an endpoint); absent for the component's own series */
-  instance?: string;
-  /** When the window's fire edge brought it into force; absent when it was in force before the window */
-  since?: string;
+  /** Which transition */
+  kind: PreviewTransitionBodyKind;
 };
 
 export type PreviewEventOwnerBody = {
-  /**
-     * The edges it would have written on them over the last 24 hours, in series and time order
-     * @nullable
-     */
-  edges: PreviewEdgeBody[] | null;
   /** Whether every series of the component was evaluated; false when a cap stopped the preview first */
   evaluated: boolean;
   /**
@@ -9333,10 +9627,15 @@ export type PreviewEventOwnerBody = {
   /** The component's uuid */
   owner_id: string;
   /**
-     * Its series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without an edge
+     * Its series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without a transition
      * @nullable
      */
   state_unknown: PreviewSeriesBody[] | null;
+  /**
+     * The transitions it would have written on them over the last 24 hours, in series and time order
+     * @nullable
+     */
+  transitions: PreviewTransitionBody[] | null;
 };
 
 export type PreviewEventRuleInputBody = {
@@ -9381,7 +9680,7 @@ export type PreviewEventRuleOutputBody = {
 };
 
 /**
- * The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise)
+ * The transition to render for; absent reads the alarm's own state (cleared when it is, raised otherwise)
  */
 export type PreviewNotificationTypeInputBodyTransition = typeof PreviewNotificationTypeInputBodyTransition[keyof typeof PreviewNotificationTypeInputBodyTransition];
 
@@ -9405,12 +9704,12 @@ export type PreviewNotificationTypeInputBody = {
   subject?: string;
   /** A draft text to render instead of the stored one */
   text?: string;
-  /** The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise) */
+  /** The transition to render for; absent reads the alarm's own state (cleared when it is, raised otherwise) */
   transition?: PreviewNotificationTypeInputBodyTransition;
 };
 
 /**
- * The edge it was rendered for
+ * The transition it was rendered for
  */
 export type PreviewNotificationTypeOutputBodyTransition = typeof PreviewNotificationTypeOutputBodyTransition[keyof typeof PreviewNotificationTypeOutputBodyTransition];
 
@@ -9432,7 +9731,7 @@ export type PreviewNotificationTypeOutputBody = {
   subject: string;
   /** The rendered text, as a delivery would carry it */
   text: string;
-  /** The edge it was rendered for */
+  /** The transition it was rendered for */
   transition: PreviewNotificationTypeOutputBodyTransition;
 };
 
@@ -10278,7 +10577,7 @@ export type RolesOutputBody = {
 };
 
 /**
- * The edge judged
+ * The transition judged
  */
 export type RuleMatchBodyTransition = typeof RuleMatchBodyTransition[keyof typeof RuleMatchBodyTransition];
 
@@ -10291,7 +10590,7 @@ export const RuleMatchBodyTransition = {
 export type RuleMatchBody = {
   /** The alarm's uuid */
   alarm: string;
-  /** When that edge happened */
+  /** When that transition happened */
   at: string;
   /** The alarm's component, by name */
   component: string;
@@ -10301,7 +10600,7 @@ export type RuleMatchBody = {
   matched: boolean;
   message: string;
   severity: string;
-  /** The edge judged */
+  /** The transition judged */
   transition: RuleMatchBodyTransition;
 };
 
@@ -12830,6 +13129,35 @@ export type ListProductsParams = {
   /** Only products whose contract declares this property (name or uuid) */
   declares_property?: string;
 };
+
+export type ListRelationshipsParams = {
+  /** Only relationships of this type, such as observation */
+  type?: string;
+  /** The kind of the upstream named in upstream */
+  upstream_kind?: ListRelationshipsUpstreamKind;
+  /** Only relationships whose upstream is this component or system (by name, uuid or dotted address; set upstream_kind too) */
+  upstream?: string;
+  /** The kind of the downstream named in downstream */
+  downstream_kind?: ListRelationshipsDownstreamKind;
+  /** Only relationships whose downstream is this component or system (by name, uuid or dotted address; set downstream_kind too) */
+  downstream?: string;
+};
+
+export type ListRelationshipsUpstreamKind = typeof ListRelationshipsUpstreamKind[keyof typeof ListRelationshipsUpstreamKind];
+
+
+export const ListRelationshipsUpstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type ListRelationshipsDownstreamKind = typeof ListRelationshipsDownstreamKind[keyof typeof ListRelationshipsDownstreamKind];
+
+
+export const ListRelationshipsDownstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
 
 export type SearchParams = {
   /**
@@ -17643,7 +17971,7 @@ export const getGetComponentHealthUrl = (name: string,
 }
 
 /**
- * The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded edges that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded transitions that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary Read a component's health
  */
 export const getComponentHealth = async (name: string,
@@ -20554,7 +20882,7 @@ export const getPreviewEventRuleUrl = () => {
 }
 
 /**
- * Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.
+ * Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the transitions it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.
  * @summary Preview an event rule
  */
 export const previewEventRule = async (previewEventRuleInputBody: NonReadonly<PreviewEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewEventRuleResponse> => {
@@ -22077,7 +22405,7 @@ export const getGetLocationHealthUrl = (name: string,
 }
 
 /**
- * The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
+ * The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded transitions inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
  * @summary Read a location's health
  */
 export const getLocationHealth = async (name: string,
@@ -25843,6 +26171,233 @@ export const setPropertyTypeRetention = async (namespace: string,
 
 
 
+export type listRelationshipTypesResponse200 = {
+  data: ListRelationshipTypesOutputBody
+  status: 200
+}
+
+export type listRelationshipTypesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listRelationshipTypesResponseSuccess = (listRelationshipTypesResponse200) & {
+  headers: Headers;
+};
+export type listRelationshipTypesResponseError = (listRelationshipTypesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listRelationshipTypesResponse = (listRelationshipTypesResponseSuccess | listRelationshipTypesResponseError)
+
+export const getListRelationshipTypesUrl = () => {
+
+
+
+
+  return `/relationship-types`
+}
+
+/**
+ * Lists every relationship type: its verbs, which kinds its ends may be, its instances, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.
+ * @summary List relationship types
+ */
+export const listRelationshipTypes = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listRelationshipTypesResponse> => {
+
+  return ogFetch<listRelationshipTypesResponse>(getListRelationshipTypesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listRelationshipsResponse200 = {
+  data: ListRelationshipsOutputBody
+  status: 200
+}
+
+export type listRelationshipsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listRelationshipsResponseSuccess = (listRelationshipsResponse200) & {
+  headers: Headers;
+};
+export type listRelationshipsResponseError = (listRelationshipsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listRelationshipsResponse = (listRelationshipsResponseSuccess | listRelationshipsResponseError)
+
+export const getListRelationshipsUrl = (params?: ListRelationshipsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/relationships?${stringifiedParams}` : `/relationships`
+}
+
+/**
+ * The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+ * @summary List relationships
+ */
+export const listRelationships = async (params?: ListRelationshipsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listRelationshipsResponse> => {
+
+  return ogFetch<listRelationshipsResponse>(getListRelationshipsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createRelationshipResponse201 = {
+  data: RelationshipBody
+  status: 201
+}
+
+export type createRelationshipResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createRelationshipResponseSuccess = (createRelationshipResponse201) & {
+  headers: Headers;
+};
+export type createRelationshipResponseError = (createRelationshipResponseDefault) & {
+  headers: Headers;
+};
+
+export type createRelationshipResponse = (createRelationshipResponseSuccess | createRelationshipResponseError)
+
+export const getCreateRelationshipUrl = () => {
+
+
+
+
+  return `/relationships`
+}
+
+/**
+ * Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on the system. One record has one subject: a record that already has a live observation relationship on this service is a 409, and so is one an identity binding already routes. An observation relationship to a component is a 422 until the component's Relationships panel ships. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship lets go of its record's row in the service's unbound list.
+ * @summary Make a relationship
+ */
+export const createRelationship = async (createRelationshipInputBody: NonReadonly<CreateRelationshipInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createRelationshipResponse> => {
+
+  return ogFetch<createRelationshipResponse>(getCreateRelationshipUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createRelationshipInputBody)
+  }
+);}
+
+
+
+export type deleteRelationshipResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteRelationshipResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteRelationshipResponseSuccess = (deleteRelationshipResponse204) & {
+  headers: Headers;
+};
+export type deleteRelationshipResponseError = (deleteRelationshipResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteRelationshipResponse = (deleteRelationshipResponseSuccess | deleteRelationshipResponseError)
+
+export const getDeleteRelationshipUrl = (id: string,) => {
+
+
+
+
+  return `/relationships/${id}`
+}
+
+/**
+ * Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * @summary End a relationship
+ */
+export const deleteRelationship = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteRelationshipResponse> => {
+
+  return ogFetch<deleteRelationshipResponse>(getDeleteRelationshipUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type purgeRelationshipResponse204 = {
+  data: void
+  status: 204
+}
+
+export type purgeRelationshipResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type purgeRelationshipResponseSuccess = (purgeRelationshipResponse204) & {
+  headers: Headers;
+};
+export type purgeRelationshipResponseError = (purgeRelationshipResponseDefault) & {
+  headers: Headers;
+};
+
+export type purgeRelationshipResponse = (purgeRelationshipResponseSuccess | purgeRelationshipResponseError)
+
+export const getPurgeRelationshipUrl = (id: string,) => {
+
+
+
+
+  return `/relationships/${id}:purge`
+}
+
+/**
+ * Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.
+ * @summary Purge an ended relationship
+ */
+export const purgeRelationship = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<purgeRelationshipResponse> => {
+
+  return ogFetch<purgeRelationshipResponse>(getPurgeRelationshipUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
 export type listRolesResponse200 = {
   data: RolesOutputBody
   status: 200
@@ -29496,7 +30051,7 @@ export const getGetSystemHealthUrl = (name: string,
 }
 
 /**
- * The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded edges inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary Read a system's health
  */
 export const getSystemHealth = async (name: string,
@@ -30029,6 +30584,50 @@ export const listSystemPropertySeries = async (name: string,
     params?: ListSystemPropertySeriesParams, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemPropertySeriesResponse> => {
 
   return ogFetch<listSystemPropertySeriesResponse>(getListSystemPropertySeriesUrl(name,property,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listSystemRelationshipsResponse200 = {
+  data: ListSystemRelationshipsOutputBody
+  status: 200
+}
+
+export type listSystemRelationshipsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listSystemRelationshipsResponseSuccess = (listSystemRelationshipsResponse200) & {
+  headers: Headers;
+};
+export type listSystemRelationshipsResponseError = (listSystemRelationshipsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listSystemRelationshipsResponse = (listSystemRelationshipsResponseSuccess | listSystemRelationshipsResponseError)
+
+export const getListSystemRelationshipsUrl = (name: string,) => {
+
+
+
+
+  return `/systems/${name}/relationships`
+}
+
+/**
+ * This system's live relationships, such as the services that observe it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by system:read; a system outside it is a non-disclosing 404.
+ * @summary List a system's relationships
+ */
+export const listSystemRelationships = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemRelationshipsResponse> => {
+
+  return ogFetch<listSystemRelationshipsResponse>(getListSystemRelationshipsUrl(name),
   {
     ...options,
     method: 'GET'

@@ -68,8 +68,8 @@ func TestTimelineReadsHonorTheRange(t *testing.T) {
 	place(inside, "6 hours", "5 hours")
 	place(across, "12 hours", "")
 	place(after, "1 hour", "")
-	// The component's health edges: degraded 20h ago, so the verdict in force
-	// when the range opens is whatever the newest edge older than 10h says.
+	// The component's health transitions: degraded 20h ago, so the verdict in force
+	// when the range opens is whatever the newest transition older than 10h says.
 	if _, err := conn.Exec(ctx, `
 		update property p set ts = now() - interval '20 hours' + r.n * interval '1 minute'
 		from (select id, row_number() over (order by ts, id) n from property
@@ -80,7 +80,7 @@ func TestTimelineReadsHonorTheRange(t *testing.T) {
 	var wantCarried string
 	if err := conn.QueryRow(ctx, `select value #>> '{}' from property where component_id = $1 and provenance = 'calculated' and instance = ''
 		order by ts desc, id desc limit 1`, dispID).Scan(&wantCarried); err != nil {
-		t.Fatalf("read newest edge: %v", err)
+		t.Fatalf("read newest transition: %v", err)
 	}
 
 	at := func(d time.Duration) string { return url.QueryEscape(time.Now().UTC().Add(d).Format(time.RFC3339)) }

@@ -1,0 +1,134 @@
+---
+title: Relationships
+description: "How components and systems are tied together: a relationship has two ends and a type, and the first type is a service observing a system on one record it reports."
+sidebar:
+  order: 104
+---
+
+import SchemaTable from '../../../../components/SchemaTable.astro';
+
+A system works only when the things it relies on work. A **relationship** writes one of those facts
+down: it ties two things together, names which way the reliance runs, and says what kind of tie it is.
+Together the relationships make a graph. The components and systems are its points, and each
+relationship is a line between two of them.
+
+Every relationship has the same parts:
+
+- **Two ends.** The **upstream** is the end the relationship starts from, and the **downstream** is
+  the end it points to. Each end is a component or a system.
+- **A type**, such as `observation`. The type says what the relationship means, how each end reads
+  it (the upstream **observes**, the downstream is **observed by**), what each end may be, and what
+  making one costs. `GET /relationship-types` (`relationship_type:read`) lists every type with all of
+  those facts; the code holds the list, so it is the same on every install.
+- **An instance**, when the type names one: the row of the upstream the relationship is on.
+- **How it was made**, in `by`: by hand, from a proposal, by a match, derived, or by a seed.
+
+The words are the same everywhere: a field in the API, a label in the console and a word in these
+pages name the same thing.
+
+## Observation: a service observes a system
+
+A service such as a UCC platform reports on many systems at once. It is
+[one component](/concepts/collection/#shared-api-collection-one-component-many-owners) whose driver
+names each record it reports by a **key** (a registered property type, such as `ucc-room-id`) and a
+**value** (the service's own id for the room, such as `R-415A`).
+
+An **observation relationship** ties one such record to the system it describes. The service
+component is the upstream, the system is the downstream, and the record is the upstream's instance.
+From then on, the service's values for that record land on the system, not on the service:
+
+- Each value is stored once, on the system, and its `source` names the service and the endpoint it
+  came through (`<service>/<endpoint>`).
+- The values show on the system's page and are read by the system's
+  [calc rules](/concepts/rules/calculations/), the same as any of its own values.
+- The relationship keeps when the service last reported its record (`last_reported_at`). It is
+  stamped by the server's clock each time a batch names the record.
+
+**One record has one subject.** A service can tie a record to one system only: a second live
+relationship on the same record is refused (409). A record can also reach its owner through an
+[identity binding](/concepts/collection/#identity-binding-a-conduits-identity-tied-to-its-owner), and
+one record is held by one of the two, never both: a relationship on a record a binding already
+routes is refused (409), and so is the reverse. Making the relationship takes the record off the
+service's list of records it has heard but not placed.
+
+## Making and ending a relationship
+
+A relationship writes onto both of its ends, so making one **costs a write on both**: update on the
+downstream (`system:update` for a system) and the type's permission on the upstream (`component:update`
+on the service, for an observation). An end you cannot read is answered as if it does not exist (404);
+an end you can read but not update is refused (403), naming that end's kind.
+
+| What | Route | What it does |
+|---|---|---|
+| Make one | `POST /relationships` | Makes the relationship and writes one audit row naming you and it. |
+| End one | `DELETE /relationships/{id}` | Sets when it ended. It stops routing values, and it stays in history. |
+| Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, and writes an audit row naming who removed it. |
+
+A relationship the seed makes writes no audit row. Deleting either end removes the relationship, and
+its history records that it went.
+
+**History.** Every write to a relationship leaves a row in its history: made, changed, ended or
+deleted, with both ends' names as they were then. A relationship outlives neither end's name, so the
+history keeps the names even after an end is gone.
+
+## Reading relationships
+
+`GET /systems/{name}/relationships` (`system:read`) lists a system's live relationships, and
+`GET /relationships` lists them across the fleet, filtered by type or by either end. You see a
+relationship only when you can read both of its ends. One whose other end is outside your read is
+never named: it is counted in `hidden` instead.
+
+## The Relationships panel
+
+A system's page lists its live relationships in a **Relationships** panel, under its components.
+Each is one line that reads from the system's side, in the type's own words:
+**Observed by Meeting Platform as R-415A**. The service reads by its label (its name when it has
+none) and is a link to its page, the value is the record
+it reports under, and the line ends with when the service **last reported** it, or **not reported
+yet**. A relationship whose other end you cannot read is counted ("and 2 more you cannot see"),
+never named. A system with no relationships shows no panel. The panel only reads: you make and end
+relationships through the API or the CLI.
+
+## Relationships in a driver
+
+A driver says what relationships its components take part in. Under `provides`, it lists what a
+component running it can be the upstream of: for a service, the records it observes, each by its key.
+Under `uses`, it lists what a component running it relies on. Both are checked against the type list
+when the driver loads, so a driver naming a type, a key or an instance kind that does not exist does
+not load.
+
+## The tables
+
+<SchemaTable
+  table="observation_relationship"
+  notes={{
+    upstream_component_id: 'The service component that reports the record',
+    upstream_instance: 'The record, named by its value',
+    downstream_system_id: 'The system the record describes',
+    downstream_component_id: 'A component the record describes; refused for now (see Limits today)',
+    key_id: 'The record key, a registered property type',
+    value: "The service's own id for the record, 1 to 256 characters",
+    by: 'How the relationship was made: hand, proposal, match, derived or seed',
+    ended_at: 'When it was ended; empty while it is live',
+  }}
+/>
+
+<SchemaTable
+  table="relationship_history"
+  notes={{
+    change: 'created, updated, ended or deleted',
+    upstream_name: "The upstream's name at the time of the write",
+    downstream_name: "The downstream's name at the time of the write",
+  }}
+/>
+
+## Limits today
+
+- **Observation is the only type.** Power, connection, host, signal, management, containment and
+  assignment relationships, and moving identity bindings and dependencies into relationships, come in
+  later phases of [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
+- **An observation points to a system only.** One to a component is refused (422) until a component
+  page lists its relationships ([#3633](https://github.com/hyperscaleav/omniglass/issues/3633)).
+- **Rules do not read observed values yet.** A system's event rules read its values through its slots,
+  and a slot filled through an observation relationship arrives with the health model work
+  ([#3636](https://github.com/hyperscaleav/omniglass/issues/3636)).

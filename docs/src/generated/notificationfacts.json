@@ -31,7 +31,7 @@
   },
   {
    "name": "Transition",
-   "summary": "The edge this message is about: raised or cleared."
+   "summary": "The transition this message is about: raised or cleared."
   },
   {
    "name": "RaisedAt",

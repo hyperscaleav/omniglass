@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
@@ -1001,7 +1002,7 @@ func streakDueAt(s rules.Streak, fireSustain, clearSustain time.Duration) time.T
 // severity, and its fire event written owned by the system, naming the alarm.
 func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *SystemEventRule, identity string, slots []AlarmSlot, b slotFill) error {
 	if tb := transitionsFrom(ctx); tb != nil {
-		tb.sys = append(tb.sys, sysEdge{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b)})
+		tb.sys = append(tb.sys, sysTransition{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b)})
 		return nil
 	}
 	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity) values ($1::uuid, $2::uuid, $3)
@@ -1032,7 +1033,7 @@ func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *Sys
 	return admittedEvent(writeSystemRuleEvent(ctx, tx, r, r.FireEventType, sys.ID, alarmID, &b, ""))
 }
 
-// admittedEvent lets a rule's edge stand when the event type it names is one
+// admittedEvent lets a rule's transition stand when the event type it names is one
 // the writer ruling now refuses (ADR-1100): the firing and the alarm still
 // move, writing no event, so the rule can be released or deleted.
 func admittedEvent(err error) error {
@@ -1051,7 +1052,7 @@ func admittedEvent(err error) error {
 // is the fill the clear read, nil for a release.
 func (p *PG) endSystemFiring(ctx context.Context, tx pgx.Tx, actorID string, r *SystemEventRule, sys ownerRef, identity, alarmID string, firing bool, b *slotFill, reason, why string) error {
 	if tb := transitionsFrom(ctx); tb != nil && actorID == "" {
-		tb.sys = append(tb.sys, sysEdge{r: r, sys: sys.ID, identity: identity, alarmID: alarmID, firing: firing, reason: reason, why: why, members: memberNames(b)})
+		tb.sys = append(tb.sys, sysTransition{r: r, sys: sys.ID, identity: identity, alarmID: alarmID, firing: firing, reason: reason, why: why, members: memberNames(b)})
 		return nil
 	}
 	if firing {
@@ -1094,7 +1095,7 @@ func memberNames(b *slotFill) map[string]string {
 	return out
 }
 
-// writeSystemRuleEvent records one of a rule's edges as an event owned by the
+// writeSystemRuleEvent records one of a rule's transitions as an event owned by the
 // system: derived, naming the rule (by name, and by id in its attributes,
 // which outlive a rename), carrying the alarm the same transaction opened or
 // resolved ("" for none), with the rule's message and, for a fill read, each
@@ -1294,6 +1295,8 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 	if err != nil {
 		return err
 	}
+	// The adopted and re-rooted, in one write.
+	adopted := map[string]string{}
 	for i, c := range asking {
 		root := roots[i]
 		if root == c.id {
@@ -1301,9 +1304,7 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		}
 		switch {
 		case root != "":
-			if _, err := tx.Exec(ctx, `update alarm set root_alarm_id = $2::uuid, updated_at = now() where id = $1::uuid`, c.id, root); err != nil {
-				return fmt.Errorf("storage: root system alarm %s: %w", c.id, err)
-			}
+			adopted[c.id] = root
 			moved[c.system] = true
 		case c.rooted:
 			// Its root cleared and nothing else explains it: a root of its own.
@@ -1321,29 +1322,51 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 			moved[c.system] = true
 		}
 	}
+	if err := setSystemRoots(ctx, tx, adopted); err != nil {
+		return err
+	}
 	// A mid rule evaluated before its own explainer raised unrooted and its
 	// consequences were rooted under it; rooting it since leaves them two
-	// levels deep. Lift each onto its root's root until none is (a root is
-	// never itself rooted, so a chain lifts in as many passes as it is long).
-	for range 8 {
-		rows, err := tx.Query(ctx, `update alarm c set root_alarm_id = r.root_alarm_id, updated_at = now()
-			from alarm r join alarm rr on rr.id = r.root_alarm_id and rr.cleared_at is null
-			where c.root_alarm_id = r.id and r.promoted_at is null
-			and c.system_id = any($1::uuid[]) and c.cleared_at is null and c.promoted_at is null and r.root_alarm_id <> c.id
-			returning c.system_id::text`, systems)
-		if err != nil {
-			return fmt.Errorf("storage: lift chained system alarms: %w", err)
-		}
-		lifted, err := scanNames(rows, "lifted system alarms")
-		if err != nil {
+	// levels deep. The chains of roots below the systems' open alarms are
+	// read in one statement, the chooser lifts each alarm onto the top of its
+	// chain (correlate.Lift), and the lifted are written in one.
+	rows, err = tx.Query(ctx, `with recursive chain(id) as (
+			select a.id from alarm a where a.system_id = any($1::uuid[]) and a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is not null
+			union
+			select a.root_alarm_id from alarm a join chain on chain.id = a.id where a.root_alarm_id is not null
+		)
+		select a.id::text, coalesce(a.root_alarm_id::text, ''), a.promoted_at is not null, a.cleared_at is not null,
+			coalesce(a.system_id::text, ''), a.system_id = any($1::uuid[]) and a.cleared_at is null and a.promoted_at is null
+		from alarm a join chain on chain.id = a.id`, systems)
+	if err != nil {
+		return fmt.Errorf("storage: chained system alarms: %w", err)
+	}
+	links := map[string]correlate.Link{}
+	systemOf := map[string]string{}
+	var from []string
+	for rows.Next() {
+		var id, system string
+		var l correlate.Link
+		var start bool
+		if err := rows.Scan(&id, &l.Root, &l.Promoted, &l.Cleared, &system, &start); err != nil {
+			rows.Close()
 			return err
 		}
-		if len(lifted) == 0 {
-			break
+		links[id], systemOf[id] = l, system
+		if start && l.Root != "" {
+			from = append(from, id)
 		}
-		for _, id := range lifted {
-			moved[id] = true
-		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("storage: chained system alarms: %w", err)
+	}
+	lifted := correlate.Lift(from, links)
+	if err := setSystemRoots(ctx, tx, lifted); err != nil {
+		return err
+	}
+	for id := range lifted {
+		moved[systemOf[id]] = true
 	}
 	if len(moved) == 0 {
 		return nil
@@ -1353,6 +1376,20 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		refs = append(refs, ownerRef{ID: id})
 	}
 	return p.recomputeChain(ctx, tx, nil, refs, nil)
+}
+
+// setSystemRoots points each open system alarm of roots at its root, in one
+// write.
+func setSystemRoots(ctx context.Context, tx pgx.Tx, roots map[string]string) error {
+	if len(roots) == 0 {
+		return nil
+	}
+	ids, to := splitRoots(roots)
+	if _, err := tx.Exec(ctx, `update alarm a set root_alarm_id = t.root, updated_at = now()
+		from unnest($1::uuid[], $2::uuid[]) as t(id, root) where a.id = t.id`, ids, to); err != nil {
+		return fmt.Errorf("storage: root %d system alarms: %w", len(ids), err)
+	}
+	return nil
 }
 
 // explainedRuleNames is the names some system event rule explains.

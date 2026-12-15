@@ -500,17 +500,18 @@ credential) whose data **fans out** to the entities it describes:
 - **The conduit** is the component whose endpoint reports the value: the path, not the owner. Its
   driver [names each record's identity](#a-function-reads-records-and-names-each-ones-identity).
 - **One fan-out step.** Ingest resolves every identified sample in a batch against the conduit's
-  [identity bindings](#identity-binding-a-conduits-identity-tied-to-its-owner) in one read, inside the
-  batch's one transaction. On the outpost lane the conduit is the component confinement already holds
+  [identity bindings](#identity-binding-a-conduits-identity-tied-to-its-owner) and the
+  [observation relationships](/concepts/fleet/relationships/) it is the upstream of, in one read,
+  inside the batch's one transaction. On the outpost lane the conduit is the component confinement already holds
   the outpost to; on the [webhook lane](/concepts/collection/transports/#push-ingress-webhooks-on-the-server)
   it is the component the token's endpoint names. Both arrivals land the same rows.
 - **A paged list is one collection.** A conduit's list API pages, so its poll declares how
   ([ADR-2789](/developer/architecture/decisions/adr-2789/)):
   the engine walks every page in one poll, gathers the records, then identifies and fans out once. A
   failed page or a reached bound faults the poll and lands nothing.
-- **Nothing in a payload names an owner.** A payload names an identity, and only the bindings of the
-  conduit the batch is confined to turn it into an owner, so a compromised outpost or a leaked webhook
-  token reaches only the owners bound to its own conduit.
+- **Nothing in a payload names an owner.** A payload names an identity, and only the bindings and
+  observation relationships of the conduit the batch is confined to turn it into an owner, so a
+  compromised outpost or a leaked webhook token reaches only the owners its own conduit is tied to.
 - **A fanned sample** is admitted only for a `collected` key, lands once on its owner (never also on the
   conduit) at the empty instance, and names its observer in `source` as `<conduit>/<endpoint>`. A
   sample with no identity lands on the conduit as before.
@@ -533,11 +534,13 @@ reporting that kind of identity shares one name; the value is what the conduit r
 same value on another conduit is another binding. The conduit is never its own identity's owner (422),
 and a location or an outpost is no owner.
 
-The identity binding is the one link between a cloud component and each device or room it feeds
-([ADR-3556](/developer/architecture/decisions/adr-3556/)). There is no second link to keep in step. Today
-the bindings are read from the cloud's side: list the cloud component's identity bindings and find the
-device among the owners. A device's own page does not list the clouds that feed it yet
-([#1396](https://github.com/hyperscaleav/omniglass/issues/1396)).
+A system's record can also reach it through an
+[observation relationship](/concepts/fleet/relationships/), the shape every link between a cloud and
+what it describes is moving to ([ADR-3624](/developer/architecture/decisions/adr-3624/)). One record is
+held by one of the two, never both: a binding or a relationship naming an identity the other already
+holds is refused (409). Bindings are read from the cloud's side: list the cloud component's identity
+bindings and find the component among the owners. A component's own page does not list the clouds that
+feed it yet ([#1396](https://github.com/hyperscaleav/omniglass/issues/1396)).
 
 A binding has two ends, so it **costs a write on both**:
 `component:update` on the conduit and the owner's update (`component:update`, or `system:update`). One

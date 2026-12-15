@@ -8,7 +8,7 @@ import { serve } from "../testing/server";
 import { ago, freezeClock } from "../testing/clock";
 
 // An alarm's timeline carries the notifications its transitions queued
-// (#618): each after the edge that caused it, reading how its delivery
+// (#618): each after the transition that caused it, reading how its delivery
 // stands, and a failed one offers Retry to a caller holding
 // notification:retry, which re-queues it and refreshes the timeline. A
 // notification line is a status row, not a sentence (#1413): its target, the

@@ -405,6 +405,18 @@
       "no_label": "no operator surface of its own: only the refresh grant reads a refresh token"
     },
     {
+      "table": "observation_relationship",
+      "shape": "id only",
+      "reason": "a service observing a system on one record (#3632); a relationship has no name, so it is addressed by its uuid",
+      "labelled": false
+    },
+    {
+      "table": "observation_relationship_live",
+      "shape": "id only",
+      "reason": "when a service last reported an observation relationship's record, keyed by the relationship's uuid; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "oidc_state",
       "shape": "human identifier, not a name",
       "reason": "keyed by the hash of a minted single sign-on state (#2362), not a name: it lives ten minutes and is spent by its one callback",
@@ -495,6 +507,18 @@
       "shape": "keyspace",
       "reason": "serial-number, a signal name referenced from drivers and templates",
       "labelled": true
+    },
+    {
+      "table": "relationship_history",
+      "shape": "id only",
+      "reason": "one write to a relationship, both ends' names copied at the write (#3632); read through its relationship, never addressed on its own",
+      "labelled": false
+    },
+    {
+      "table": "relationship_type",
+      "shape": "fixed key, declared by the platform",
+      "reason": "keyed by a relationship type's name, a closed set the code declares and the boot seed reconciles the table to",
+      "labelled": false
     },
     {
       "table": "reserved_key",

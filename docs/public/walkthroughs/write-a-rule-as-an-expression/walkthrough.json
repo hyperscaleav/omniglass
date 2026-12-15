@@ -84,7 +84,7 @@
     {
       "n": 14,
       "kind": "wait",
-      "caption": "A row per component, what the rule would have done there over the day, with its series and edges. A sustain you typed is named as not applied.",
+      "caption": "A row per component, what the rule would have done there over the day, with its series and transitions. A sustain you typed is named as not applied.",
       "still": "step-14.png"
     },
     {

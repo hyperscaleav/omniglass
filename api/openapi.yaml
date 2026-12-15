@@ -774,7 +774,7 @@ components:
           description: The target a notification goes to, by name
           type: string
         transition:
-          description: "The alarm edge a notification is about: raised or cleared"
+          description: "The alarm transition a notification is about: raised or cleared"
           type: string
         what:
           description: The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage)
@@ -4760,6 +4760,66 @@ components:
         - name
         - data_type
       type: object
+    CreateRelationshipInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/CreateRelationshipInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        downstream:
+          description: "Name, uuid or dotted address of the downstream: for an observation, the system the record describes"
+          examples:
+            - hq.west.level-2.boardroom-a.$sys.av
+          minLength: 1
+          type: string
+        downstream_kind:
+          description: What kind of thing the downstream is; an observation points to a system for now
+          enum:
+            - component
+            - system
+          type: string
+        key:
+          description: "For an observation, the record's key: a registered property type naming what kind of id the value is"
+          examples:
+            - ucc-room-id
+          type: string
+        type:
+          description: The relationship type; observation is the one that can be made today
+          examples:
+            - observation
+          minLength: 1
+          type: string
+        upstream:
+          description: "Name, uuid or dotted address of the upstream: for an observation, the service component that reports the record"
+          examples:
+            - ucc-platform
+          minLength: 1
+          type: string
+        upstream_instance:
+          description: "The row of the upstream it is on: for an observation, the record, which is its value (the default when omitted)"
+          type: string
+        upstream_kind:
+          description: What kind of thing the upstream is; component when omitted
+          enum:
+            - component
+            - system
+          type: string
+        value:
+          description: "For an observation, the record's value: the service's own id for the system, 1 to 256 characters"
+          examples:
+            - room-17c-415a
+          maxLength: 256
+          type: string
+      required:
+        - type
+        - upstream
+        - downstream_kind
+        - downstream
+      type: object
     CreateSecretInputBody:
       additionalProperties: false
       properties:
@@ -7268,7 +7328,7 @@ components:
             - array
             - "null"
         carried_in:
-          description: "The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it"
+          description: "The health in force when the range opened: the last recorded transition before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it"
           type: string
         cause:
           description: "Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)"
@@ -7315,7 +7375,7 @@ components:
             - array
             - "null"
         transitions:
-          description: "The recorded edges over the window, oldest first: one entry per change, never a sample"
+          description: "The recorded transitions over the window, oldest first: one entry per change, never a sample"
           items:
             $ref: "#/components/schemas/HealthTransitionBody"
           type:
@@ -7843,7 +7903,7 @@ components:
       additionalProperties: false
       properties:
         cause:
-          description: "Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were"
+          description: "Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were"
           enum:
             - own
             - impacted
@@ -7852,7 +7912,7 @@ components:
           type: string
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
-          description: The earliest root alarm the owner sat under from this edge, impacted or mixed; absent for none, and when its component is outside the caller's component:read
+          description: The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none, and when its component is outside the caller's component:read
         ts:
           format: date-time
           type: string
@@ -9407,6 +9467,51 @@ components:
       required:
         - properties
       type: object
+    ListRelationshipTypesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListRelationshipTypesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        relationship_types:
+          description: Every relationship type, by name
+          items:
+            $ref: "#/components/schemas/RelationshipTypeBody"
+          type:
+            - array
+            - "null"
+      required:
+        - relationship_types
+      type: object
+    ListRelationshipsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListRelationshipsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        hidden:
+          description: "How many more live relationships there are whose other end is outside the caller's read: counted, never named"
+          format: int64
+          type: integer
+        relationships:
+          description: The live relationships whose both ends the caller can read
+          items:
+            $ref: "#/components/schemas/RelationshipBody"
+          type:
+            - array
+            - "null"
+      required:
+        - relationships
+        - hidden
+      type: object
     ListSecretTypesOutputBody:
       additionalProperties: false
       properties:
@@ -9599,6 +9704,35 @@ components:
       required:
         - system
         - members
+      type: object
+    ListSystemRelationshipsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListSystemRelationshipsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        hidden:
+          description: "How many more live relationships the system has whose other end is outside the caller's read: counted, never named"
+          format: int64
+          type: integer
+        relationships:
+          description: The system's live relationships whose other end the caller can read
+          items:
+            $ref: "#/components/schemas/RelationshipBody"
+          type:
+            - array
+            - "null"
+        system:
+          description: The system, as addressed
+          type: string
+      required:
+        - system
+        - relationships
+        - hidden
       type: object
     ListSystemSlotsOutputBody:
       additionalProperties: false
@@ -10659,7 +10793,7 @@ components:
           description: The rendered text
           type: string
         transition:
-          description: The alarm edge it is about
+          description: The alarm transition it is about
           enum:
             - raised
             - cleared
@@ -12371,36 +12505,9 @@ components:
         - stored
         - results
       type: object
-    PreviewEdgeBody:
-      additionalProperties: false
-      properties:
-        at:
-          description: The sample that moved it
-          format: date-time
-          type: string
-        instance:
-          description: The sample instance (an endpoint)
-          type: string
-        kind:
-          description: Which edge
-          enum:
-            - fire
-            - clear
-          type: string
-      required:
-        - at
-        - kind
-      type: object
     PreviewEventOwnerBody:
       additionalProperties: false
       properties:
-        edges:
-          description: The edges it would have written on them over the last 24 hours, in series and time order
-          items:
-            $ref: "#/components/schemas/PreviewEdgeBody"
-          type:
-            - array
-            - "null"
         evaluated:
           description: Whether every series of the component was evaluated; false when a cap stopped the preview first
           type: boolean
@@ -12418,9 +12525,16 @@ components:
           description: The component's uuid
           type: string
         state_unknown:
-          description: "Its series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without an edge"
+          description: "Its series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without a transition"
           items:
             $ref: "#/components/schemas/PreviewSeriesBody"
+          type:
+            - array
+            - "null"
+        transitions:
+          description: The transitions it would have written on them over the last 24 hours, in series and time order
+          items:
+            $ref: "#/components/schemas/PreviewTransitionBody"
           type:
             - array
             - "null"
@@ -12429,7 +12543,7 @@ components:
         - owner_id
         - evaluated
         - in_force
-        - edges
+        - transitions
         - state_unknown
       type: object
     PreviewEventRuleInputBody:
@@ -12533,7 +12647,7 @@ components:
           description: A draft text to render instead of the stored one
           type: string
         transition:
-          description: The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise)
+          description: The transition to render for; absent reads the alarm's own state (cleared when it is, raised otherwise)
           enum:
             - raised
             - cleared
@@ -12565,7 +12679,7 @@ components:
           description: The rendered text, as a delivery would carry it
           type: string
         transition:
-          description: The edge it was rendered for
+          description: The transition it was rendered for
           enum:
             - raised
             - cleared
@@ -12583,7 +12697,7 @@ components:
           description: The sample instance (an endpoint); absent for the component's own series
           type: string
         since:
-          description: When the window's fire edge brought it into force; absent when it was in force before the window
+          description: When the window's fire transition brought it into force; absent when it was in force before the window
           format: date-time
           type: string
       type: object
@@ -12685,6 +12799,26 @@ components:
         - owners_total
         - owner_cap
         - truncated
+      type: object
+    PreviewTransitionBody:
+      additionalProperties: false
+      properties:
+        at:
+          description: The sample that moved it
+          format: date-time
+          type: string
+        instance:
+          description: The sample instance (an endpoint)
+          type: string
+        kind:
+          description: Which transition
+          enum:
+            - fire
+            - clear
+          type: string
+      required:
+        - at
+        - kind
       type: object
     ProductBody:
       additionalProperties: false
@@ -13560,6 +13694,265 @@ components:
         - is_source
         - drift
       type: object
+    RelationshipBehaviorBody:
+      additionalProperties: false
+      properties:
+        mode:
+          description: "For takes_down: whole or in_band"
+          type: string
+        name:
+          description: The behavior, such as explains or routes_values
+          type: string
+        scopes:
+          description: "For explains: where a downstream alarm is a consequence of an upstream one"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        things:
+          description: "For inherits: what flows"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        to:
+          description: "For inherits: the end it flows to"
+          type: string
+        triggers:
+          description: "For takes_down: what takes the downstream down"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - name
+      type: object
+    RelationshipBody:
+      additionalProperties: false
+      description: How two things in the fleet are joined, such as a UCC platform that observes a system.
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/RelationshipBody.json
+          format: uri
+          readOnly: true
+          type: string
+        by:
+          description: "How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed"
+          enum:
+            - hand
+            - proposal
+            - match
+            - derived
+            - seed
+          type: string
+        created_at:
+          description: When the relationship was made
+          format: date-time
+          type: string
+        downstream:
+          description: Name of the downstream end, the thing the relationship points to (for an observation, the system observed)
+          type: string
+        downstream_id:
+          description: The downstream's uuid, the address to navigate by
+          type: string
+        downstream_instance:
+          description: The row of the downstream the relationship is on, when its type names one
+          type: string
+        downstream_kind:
+          description: What kind of thing the downstream is
+          enum:
+            - component
+            - system
+          type: string
+        downstream_label:
+          description: What an operator reads for the downstream; absent when it has no label, and the name stands in
+          type: string
+        downstream_verb:
+          description: How the type reads from the downstream end, such as observed by
+          type: string
+        ended_at:
+          description: When the relationship was ended; absent while it is live
+          format: date-time
+          type: string
+        id:
+          description: "The relationship's uuid, its address: a relationship has no name"
+          type: string
+        key:
+          description: "For an observation, the record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)"
+          type: string
+        last_reported_at:
+          description: For an observation, when the service last reported the record; absent until it has
+          format: date-time
+          type: string
+        type:
+          description: The relationship type, such as observation (GET /relationship-types lists them)
+          type: string
+        upstream:
+          description: Name of the upstream end, the thing the relationship starts from (for an observation, the service that observes)
+          type: string
+        upstream_id:
+          description: The upstream's uuid, the address to navigate by
+          type: string
+        upstream_instance:
+          description: "The row of the upstream the relationship is on: for an observation, the record, named by its value"
+          type: string
+        upstream_kind:
+          description: What kind of thing the upstream is
+          enum:
+            - component
+            - system
+          type: string
+        upstream_label:
+          description: What an operator reads for the upstream; absent when it has no label, and the name stands in
+          type: string
+        upstream_verb:
+          description: How the type reads from the upstream end, such as observes
+          type: string
+        value:
+          description: "For an observation, the record's value: the service's own id for what it observes"
+          type: string
+      required:
+        - id
+        - type
+        - upstream_verb
+        - downstream_verb
+        - upstream
+        - upstream_kind
+        - upstream_id
+        - upstream_instance
+        - downstream
+        - downstream_kind
+        - downstream_id
+        - by
+        - created_at
+      type: object
+    RelationshipOnDeleteBody:
+      additionalProperties: false
+      properties:
+        downstream:
+          description: What deleting the downstream does
+          enum:
+            - removed
+            - refused_while_filling
+            - refused
+          type: string
+        upstream:
+          description: What deleting the upstream does
+          enum:
+            - removed
+            - refused_while_filling
+            - refused
+          type: string
+      required:
+        - upstream
+        - downstream
+      type: object
+    RelationshipTypeBody:
+      additionalProperties: false
+      description: The kind of a relationship, such as observation, and what it passes on.
+      properties:
+        behaviors:
+          description: What the type passes on, each a behavior and its parameters
+          items:
+            $ref: "#/components/schemas/RelationshipBehaviorBody"
+          type:
+            - array
+            - "null"
+        downstream_instances:
+          description: The kinds of row a downstream instance names; empty when it names none
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        downstream_kinds:
+          description: "What the downstream end may be: component, system"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        downstream_verb:
+          description: How the downstream reads, such as observed by
+          type: string
+        extra_columns:
+          description: The type's own fields beyond every relationship's, such as key and value
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        fills_slots:
+          description: Whether a system slot can be filled through a relationship of this type
+          type: boolean
+        freshness:
+          description: When a downstream counts as fresh again after its upstream recovers
+          type: string
+        name:
+          description: The type's name, such as observation
+          type: string
+        on_delete:
+          $ref: "#/components/schemas/RelationshipOnDeleteBody"
+          description: What deleting each end does to the relationship
+        per_downstream:
+          description: How many live upstreams one downstream may have; absent when there is no limit
+          format: int64
+          type: integer
+        per_upstream_instance:
+          description: How many live downstreams one upstream instance may have; absent when there is no limit
+          format: int64
+          type: integer
+        proposals:
+          description: Whether discovery may propose a relationship of this type
+          type: boolean
+        quorum_allowed:
+          description: Whether a relationship of this type may join a quorum group
+          type: boolean
+        upstream_instances:
+          description: The kinds of row an upstream instance names, such as records
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        upstream_kinds:
+          description: "What the upstream end may be: component, system"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        upstream_permission:
+          description: What making one needs on the upstream, beyond update on the downstream
+          enum:
+            - read
+            - update
+          type: string
+        upstream_verb:
+          description: How the upstream reads, such as observes
+          type: string
+      required:
+        - name
+        - upstream_verb
+        - downstream_verb
+        - upstream_kinds
+        - downstream_kinds
+        - upstream_instances
+        - downstream_instances
+        - extra_columns
+        - upstream_permission
+        - on_delete
+        - quorum_allowed
+        - fills_slots
+        - proposals
+        - freshness
+        - behaviors
+      type: object
     RenameCalcRuleInputBody:
       additionalProperties: false
       properties:
@@ -14310,7 +14703,7 @@ components:
           description: The alarm's uuid
           type: string
         at:
-          description: When that edge happened
+          description: When that transition happened
           format: date-time
           type: string
         component:
@@ -14327,7 +14720,7 @@ components:
         severity:
           type: string
         transition:
-          description: The edge judged
+          description: The transition judged
           enum:
             - raised
             - cleared
@@ -23175,7 +23568,7 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/health:
     get:
-      description: "The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded edges that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404."
+      description: "The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded transitions that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404."
       operationId: get-component-health
       parameters:
         - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -25400,7 +25793,7 @@ paths:
       x-omniglass-permission: rule:update
   /event-rules:preview:
     post:
-      description: "Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read."
+      description: "Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the transitions it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read."
       operationId: preview-event-rule
       requestBody:
         content:
@@ -26478,7 +26871,7 @@ paths:
       x-omniglass-permission: location:read
   /locations/{name}/health:
     get:
-      description: The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
+      description: The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded transitions inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
       operationId: get-location-health
       parameters:
         - description: The location's name, or a dotted address (e.g. boi.17c.415a)
@@ -29073,6 +29466,167 @@ paths:
       summary: Set a property type's retention window
       x-omniglass-permission: property_type:update
       x-omniglass-platform-permission: platform:update
+  /relationship-types:
+    get:
+      description: "Lists every relationship type: its verbs, which kinds its ends may be, its instances, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read."
+      operationId: list-relationship-types
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListRelationshipTypesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List relationship types
+      x-omniglass-mcp: {}
+      x-omniglass-permission: relationship_type:read
+  /relationships:
+    get:
+      description: The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+      operationId: list-relationships
+      parameters:
+        - description: Only relationships of this type, such as observation
+          explode: false
+          in: query
+          name: type
+          schema:
+            description: Only relationships of this type, such as observation
+            type: string
+        - description: The kind of the upstream named in upstream
+          explode: false
+          in: query
+          name: upstream_kind
+          schema:
+            description: The kind of the upstream named in upstream
+            enum:
+              - component
+              - system
+            type: string
+        - description: Only relationships whose upstream is this component or system (by name, uuid or dotted address; set upstream_kind too)
+          explode: false
+          in: query
+          name: upstream
+          schema:
+            description: Only relationships whose upstream is this component or system (by name, uuid or dotted address; set upstream_kind too)
+            type: string
+        - description: The kind of the downstream named in downstream
+          explode: false
+          in: query
+          name: downstream_kind
+          schema:
+            description: The kind of the downstream named in downstream
+            enum:
+              - component
+              - system
+            type: string
+        - description: Only relationships whose downstream is this component or system (by name, uuid or dotted address; set downstream_kind too)
+          explode: false
+          in: query
+          name: downstream
+          schema:
+            description: Only relationships whose downstream is this component or system (by name, uuid or dotted address; set downstream_kind too)
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListRelationshipsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List relationships
+      x-omniglass-alternate-permission: system:read
+      x-omniglass-mcp: {}
+      x-omniglass-permission: component:read
+    post:
+      description: "Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on the system. One record has one subject: a record that already has a live observation relationship on this service is a 409, and so is one an identity binding already routes. An observation relationship to a component is a 422 until the component's Relationships panel ships. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship lets go of its record's row in the service's unbound list."
+      operationId: create-relationship
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRelationshipInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RelationshipBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Make a relationship
+      x-omniglass-alternate-permission: system:update
+      x-omniglass-mcp: {}
+      x-omniglass-permission: component:update
+  /relationships/{id}:
+    delete:
+      description: "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable."
+      operationId: delete-relationship
+      parameters:
+        - description: The relationship's uuid, as its create or a list answered it
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The relationship's uuid, as its create or a list answered it
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: End a relationship
+      x-omniglass-alternate-permission: system:update
+      x-omniglass-mcp: {}
+      x-omniglass-permission: component:update
+      x-removal: soft
+  /relationships/{id}:purge:
+    post:
+      description: "Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted."
+      operationId: purge-relationship
+      parameters:
+        - description: The relationship's uuid, as its create or a list answered it
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The relationship's uuid, as its create or a list answered it
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Purge an ended relationship
+      x-omniglass-alternate-permission: system:update
+      x-omniglass-mcp: {}
+      x-omniglass-permission: component:update
+      x-removal: purge
   /roles:
     get:
       description: Lists the roles with their metadata and effective (flattened) permissions. Gated by the role:read:admin capability.
@@ -31716,7 +32270,7 @@ paths:
       x-omniglass-permission: system:read
   /systems/{name}/health:
     get:
-      description: "The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded edges inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404."
+      description: "The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404."
       operationId: get-system-health
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
@@ -32255,6 +32809,36 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Read one property series' change history
+      x-omniglass-mcp: {}
+      x-omniglass-permission: system:read
+  /systems/{name}/relationships:
+    get:
+      description: This system's live relationships, such as the services that observe it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by system:read; a system outside it is a non-disclosing 404.
+      operationId: list-system-relationships
+      parameters:
+        - description: Name of the system, or a dotted address (e.g. hq.west.level-2.boardroom-a.$sys.av)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: Name of the system, or a dotted address (e.g. hq.west.level-2.boardroom-a.$sys.av)
+            examples:
+              - av
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListSystemRelationshipsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List a system's relationships
       x-omniglass-mcp: {}
       x-omniglass-permission: system:read
   /systems/{name}/slots:

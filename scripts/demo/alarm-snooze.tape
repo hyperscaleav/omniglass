@@ -59,7 +59,7 @@ Wait
 Type `b=$(omniglass component alarm create "$p" --severity high --message 'touch unresponsive' --dedup-key touch | jq -r .id)`
 Enter
 Wait
-Type "# Both edges were written suppressed on the timeline, and nothing reached the inbox"
+Type "# Both transitions were written suppressed on the timeline, and nothing reached the inbox"
 Enter
 Wait
 Type `omniglass component alarm timeline "$p" "$a" | jq -c '.entries[] | select(.what == "suppressed") | {what, transition, error}'`

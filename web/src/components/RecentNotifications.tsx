@@ -11,7 +11,7 @@ import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
 
 // RecentNotifications is a blade's view of what an action rule or a target has
-// sent lately (#1346): each message's component, the edge it is about, where
+// sent lately (#1346): each message's component, the transition it is about, where
 // it went and how its delivery stands, newest first, read from GET
 // /notifications (scoped by the caller's component read, exactly as the
 // alarms it is about). A target's rows are narrowed by the server; a rule's

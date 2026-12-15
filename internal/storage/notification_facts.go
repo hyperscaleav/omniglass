@@ -24,7 +24,7 @@ import (
 // target's URL or a handle to another entity is not filtered out downstream,
 // it is never added. Every value is a string.
 
-// Transition names the alarm edge a notification is about.
+// Transition names the alarm transition a notification is about.
 const (
 	TransitionRaised  = "raised"
 	TransitionCleared = "cleared"
@@ -72,7 +72,7 @@ var alarmFactKeys = []labelKey[alarmFactRow]{
 		return f.severity
 	}},
 	{Name: "Message", Summary: "The alarm's message: what its rule says, or what the operator who raised it wrote.", value: func(f alarmFactRow) string { return f.message }},
-	{Name: "Transition", Summary: "The edge this message is about: raised or cleared.", value: func(f alarmFactRow) string { return f.transition }},
+	{Name: "Transition", Summary: "The transition this message is about: raised or cleared.", value: func(f alarmFactRow) string { return f.transition }},
 	{Name: "RaisedAt", Summary: "When the alarm was raised, RFC 3339 in UTC.", value: func(f alarmFactRow) string { return factTime(&f.raisedAt) }},
 	{Name: "ClearedAt", Summary: "When it was cleared, RFC 3339 in UTC; empty while it is raised.", value: func(f alarmFactRow) string { return factTime(f.clearedAt) }},
 	{Name: "Rule", Summary: "The rule that raised it, by name: an event rule on a component's alarm, a system event rule on a system's; empty for an alarm an operator raised.", value: func(f alarmFactRow) string { return f.rule }},

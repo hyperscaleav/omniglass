@@ -276,7 +276,7 @@ closing closes the dialog first and clears the address after. Every chart in it 
 `components/DrawerPlot.tsx`: lines (a metric, each instance, or a median over a band), a strip (a
 property) or swimlanes (a property's instances under an **All** share row), over a time axis and,
 for a metric, a value axis on nice steps (`lib/axis.ts`). Its cursor snaps to samples and to
-transition edges and names the edge (`lib/plot_cursor.ts`); a drawer passes one cursor to every
+transitions and names the transition (`lib/plot_cursor.ts`); a drawer passes one cursor to every
 chart in it. The drawer draws a steady value in its own colour: only the list draws it grey. The Timeline's Properties lane draws every band in the same palette, so a value is one colour in the list, the drawer and the Timeline.
 Spacing in the drawer: 20px from the actions to the chart, 12px from the axis to the legend, 16px to
 the next section.
@@ -418,7 +418,7 @@ values. The rules for each are under [Rows with actions](#rows-with-actions); th
 | `Menu` | `components/ui/Menu.tsx` | a row's **⋯** actions, grouped under eyebrow headings, with a detail swapped into the same panel (Back); the one wrapper over Kobalte's dropdown |
 | `TelemetryTrend` | `components/TelemetryTrend.tsx` | the Trend cell: a sparkline, a state strip, an envelope or a share over time in one 16px box, all on one shared cursor with a readout tooltip |
 | `lib/state_palette` | `lib/state_palette.ts` | a property value's colour: its position in the catalog's declared values (blue, copper, berry, then the same hues at a quieter step), a steady value grey in the list, the same colour in the drawer and the Timeline's Properties lane. No green, amber or red |
-| `DrawerPlot` | `components/DrawerPlot.tsx` | the one chart of the value drawer: lines, a strip or swimlanes on a time axis (and a nice-step value axis for a metric), with a cursor that snaps to samples and named edges |
+| `DrawerPlot` | `components/DrawerPlot.tsx` | the one chart of the value drawer: lines, a strip or swimlanes on a time axis (and a nice-step value axis for a metric), with a cursor that snaps to samples and named transitions |
 | `ValueDrawer` | `components/ValueDrawer.tsx` | a value's chart, its instances and its paged history over its own range, addressed in the page's URL (`?value=`) and opened by a row click or the menu's **History** |
 
 ### Interactive primitives are wrappers over Kobalte

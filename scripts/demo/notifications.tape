@@ -5,7 +5,7 @@
 # makes the official reachability rule raise a High alarm, whose message the tick delivers signed.
 # Then the chat server goes down as the panel comes back: the clear's message is retried, gives
 # up when the target is switched off, and is retried by hand once both are back, under the same
-# Idempotency-Key. The alarm's timeline shows every message beside the edges (#618, #1321).
+# Idempotency-Key. The alarm's timeline shows every message beside the transitions (#618, #1321).
 
 Hide
 Type `printf '%s\n' 'import hashlib, hmac, http.server, json' 'KEY = b"demo-618-signing-key"' 'class Rx(http.server.BaseHTTPRequestHandler):' '    def do_POST(self):' '        body = self.rfile.read(int(self.headers["Content-Length"]))' '        ts = self.headers.get("X-Omniglass-Timestamp", "")' '        want = "sha256=" + hmac.new(KEY, ts.encode() + b"." + body, hashlib.sha256).hexdigest()' '        code = 503 if open("/tmp/rx-mode").read().strip() == "down" else 200' '        env = json.loads(body)' '        seen = {"subject": env["subject"], "transition": env["transition"], "verified": hmac.compare_digest(want, self.headers.get("X-Omniglass-Signature", "")), "answered": code, "key": self.headers.get("Idempotency-Key")}' '        open("/tmp/rx.log", "a").write(json.dumps(seen) + "\n")' '        self.send_response(code)' '        self.end_headers()' '    def log_message(self, *args):' '        pass' 'http.server.ThreadingHTTPServer(("", 8618), Rx).serve_forever()' > /tmp/rx.py`
@@ -170,7 +170,7 @@ Type `demo_hush 'alarm=$(omniglass component alarm list hq-mr86-1-touch-control-
 Enter
 Wait
 Show
-Type "# The alarm's timeline: the rule's edges, and every message about them"
+Type "# The alarm's timeline: the rule's transitions, and every message about them"
 Enter
 Wait
 Type `omniglass component alarm timeline hq-mr86-1-touch-control-1 "$alarm" | jq -c '.entries[] | {kind, what, target, error}'`
