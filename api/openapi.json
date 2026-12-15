@@ -2785,7 +2785,7 @@
             "type": "number"
           },
           "evaluations_per_second_label": {
-            "description": "Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all)",
+            "description": "Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), projected from this install's rate per system (a what-if for a fleet other than this install's), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all)",
             "type": "string"
           },
           "falling_behind": {

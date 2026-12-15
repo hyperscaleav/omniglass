@@ -193,9 +193,11 @@ withheld and reads *not enough load to estimate*, with the calibrated reference 
 the reference.
 
 **Evaluations per second** is the evaluations the forecast counts, labelled by where its rate came
-from: *measured on this install*, *at the bench's rate per system*, or *upper bound, every sample
-counted*. The calibrated reference under the ceiling is the evaluations a second at which the
-bottleneck would fill.
+from: *measured on this install*, *projected from this install's rate per system*, *at the bench's
+rate per system*, or *upper bound, every sample counted*. Projected is the what-if's label when you size
+a fleet other than this install's own: the rate measured here for each system, multiplied up to the
+systems you asked for. It is a projection, not a reading.
+The calibrated reference under the ceiling is the evaluations a second at which the bottleneck would fill.
 
 **Systems per server** is how many systems one server holds before one of its queues (ingest, the
 pipeline, the server's CPU) reaches its target. The model grows each queue with the systems: a fixed part,
