@@ -17,8 +17,8 @@ import { durationText } from "../lib/timeline";
 
 // SystemSummary (#872): one system at a location holding several, in brief. What
 // it is (label, standard), whether it needs somebody (health, since-when,
-// the why, the reason while it is incomplete), and how many components it
-// holds. Choosing it opens the system's own view, where
+// its alarms, the reason while it is incomplete), and how many components and
+// child systems it holds. Choosing it opens the system's own view, where
 // its location is the card of context.
 //
 // It takes the system's id, not its object, and reads the object itself: a
@@ -41,8 +41,10 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
     return row ? entityLabel(row) : h ?? "";
   });
   const scale = useSeverity();
-  const why = createMemo(() => (health.data ? alarmRows(health.data, scale().levels) : []));
-  const count = () => (system()?.dots ?? []).length;
+  const alarms = createMemo(() => (health.data ? alarmRows(health.data, scale().levels) : []));
+  // Counted as the system's own page counts them.
+  const components = () => (system()?.dots ?? []).length;
+  const children = () => (health.data?.members ?? []).filter((m) => m.kind === "system").length;
   return (
     <button
       type="button"
@@ -59,7 +61,13 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
       </span>
       <span class="flex flex-wrap items-center gap-x-2 text-muted">
         <Show when={standard()}><span>{standard()}</span><span class="text-faint">·</span></Show>
-        <span class="tabular-nums">{count()} {count() === 1 ? "component" : "components"}</span>
+        <Show when={components() > 0 || children() === 0}>
+          <span class="tabular-nums">{components()} {components() === 1 ? "component" : "components"}</span>
+        </Show>
+        <Show when={components() > 0 && children() > 0}><span class="text-faint">·</span></Show>
+        <Show when={children() > 0}>
+          <span class="tabular-nums">{children()} {children() === 1 ? "system" : "systems"}</span>
+        </Show>
         <Show when={hiddenNote(health.data)}>
           {(note) => <><span class="text-faint">·</span><span data-testid="summary-hidden-occupants" class="tabular-nums text-muted">{note()}</span></>}
         </Show>
@@ -69,7 +77,7 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
       <Show when={health.data?.health === "incomplete"}>
         <HealthReason health={health.data!.health} reason={health.data!.reason} />
       </Show>
-      <For each={why()} keyed={(a) => a.id}>
+      <For each={alarms()} keyed={(a) => a.id}>
         {(a) => (
           <span class="flex items-baseline gap-2 text-xs">
             <SeverityBadge name={a().severity} size="xs" />
