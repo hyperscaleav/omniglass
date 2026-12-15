@@ -171,6 +171,15 @@ func TestSystemEventRuleAPI(t *testing.T) {
 	if err := json.Unmarshal(c.do(deployer, http.MethodGet, "/systems/ser-room-a/system-event-rules", nil, http.StatusOK), &eff); err != nil {
 		t.Fatal(err)
 	}
+	// The shipped slot rules reach every system from the platform (#3656);
+	// this test is about the rule bound here.
+	own := eff.SystemEventRules[:0]
+	for _, r := range eff.SystemEventRules {
+		if strings.Join(r.BoundVia, ",") != "platform" {
+			own = append(own, r)
+		}
+	}
+	eff.SystemEventRules = own
 	if len(eff.SystemEventRules) != 1 || eff.SystemEventRules[0].Severity != "high" || eff.SystemEventRules[0].Fields["fire_sustain"].From != "system" ||
 		eff.SystemEventRules[0].Fields["severity"].From != "rule" || strings.Join(eff.SystemEventRules[0].BoundVia, ",") != "standard,system" {
 		t.Fatalf("ser-room-a's effective rules = %+v", eff)

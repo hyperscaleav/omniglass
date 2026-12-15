@@ -29,6 +29,7 @@ type overriddenSlotWire struct {
 // quorum each on its own: setting one never drops another, and a quorum
 // outside 1 and the slot's capacity is refused.
 func TestASlotOverrideSetsEachFieldOnItsOwn(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
