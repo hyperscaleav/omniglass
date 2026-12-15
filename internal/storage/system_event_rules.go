@@ -250,7 +250,21 @@ func compileSystemRuleAlone(ctx context.Context, q querier, fire, clear string) 
 		return nil, err
 	}
 	j, err := rules.CompileStandard(spec, fire, clear)
-	return j, criteriaRefusal(ErrSystemEventRuleInvalid, err)
+	if err != nil {
+		return j, criteriaRefusal(ErrSystemEventRuleInvalid, err)
+	}
+	return j, refuseHealthRead(ErrSystemEventRuleInvalid, j)
+}
+
+// refuseHealthRead refuses a rule that reads health from a slot or member:
+// an alarm moves health, so the rule could feed back through its own alarm.
+func refuseHealthRead(sentinel error, j *rules.StandardEvaluator) error {
+	for _, x := range j.Reads() {
+		if x.Key == healthKey && !x.Metric {
+			return fmt.Errorf("%w: slot %q: %s", sentinel, x.Slot, healthInputRefusal)
+		}
+	}
+	return nil
 }
 
 // getSystemEventRule reads one rule by ref (a name along the search path, or
