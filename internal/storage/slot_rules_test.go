@@ -25,8 +25,8 @@ func TestTheBootSeedShipsTheTwoSlotRulesBoundAtThePlatform(t *testing.T) {
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("shipped slot rules = %q, want %q", got, want)
 	}
-	if rows := f.rows(t, `select mode from system_health_switch`); len(rows) != 0 {
-		t.Fatalf("a fresh install's switch rows = %v, want none (it starts switched)", rows)
+	if rows := f.rows(t, `select mode from system_health_switch`); len(rows) != 1 || rows[0] != "alarms" {
+		t.Fatalf("a fresh install's switch rows = %v, want [alarms] (it starts switched)", rows)
 	}
 }
 

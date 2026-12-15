@@ -183,6 +183,8 @@ func TestSystemHealthQueryCountIgnoresMemberCount(t *testing.T) {
 		}
 		return len(counter.Statements())
 	}
+	// The first read learns once that health comes from alarms (#3656).
+	read()
 	one := read()
 	for i := range 5 {
 		name := fmt.Sprintf("amp-extra-%d", i)
