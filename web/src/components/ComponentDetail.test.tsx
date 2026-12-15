@@ -278,7 +278,7 @@ describe("the Alarms box", () => {
     await mountPage(undefined, alarms([alarm({ acknowledged: true, acknowledged_by: "alice", acknowledged_at: iso(60) })]));
     const box = await screen.findByTestId("alarms-box");
     expect(within(box).getByRole("heading", { name: "Alarms" })).toBeTruthy();
-    expect(box).toHaveTextContent(/acknowledged by alice/);
+    expect(within(box).getByText(/^10m · acknowledged by alice /)).toBeTruthy();
   });
 
   it("names an upstream system's rule that explains the alarm, with no link to a component", async () => {

@@ -296,6 +296,8 @@ describe("one body in two hosts", () => {
     const list = within(box).getByTestId("alarms-box-list");
     expect(heightClasses(list)).not.toEqual([]);
     expect(list.classList.contains("overflow-y-auto")).toBe(true);
+    // The cut can fall between two rows, so the title says how many there are.
+    expect(within(box).getByRole("heading", { name: "Alarms (4)" })).toBeTruthy();
     // An open timeline is the reader's own action: the list makes room for it.
     fireEvent.click(within(box).getAllByRole("button", { name: /^Timeline of / })[0]);
     await waitFor(() => expect(heightClasses(list)).toEqual([]));

@@ -69,6 +69,10 @@ const CAP = "max-h-60 overflow-y-auto @2xl:max-h-36";
 
 const TONE: Record<string, string> = { outage: "border-error/40 bg-error/5", degraded: "border-warning/40 bg-warning/5" };
 
+// Who has looked at an alarm, and when.
+const ackWords = (a: BoxAlarm): string =>
+  a.acknowledged ? `acknowledged${a.acknowledgedBy ? ` by ${a.acknowledgedBy}` : ""}${a.acknowledgedAt ? ` ${fmtTime(a.acknowledgedAt)}` : ""}` : "unacknowledged";
+
 // AlarmsBox is the active alarms at the top of an Overview, on a system's page
 // and a component's alike (#3203). It fits what it holds (ADR-3203): nothing at
 // all while nothing is alarming, every alarm in full up to three, a scroll past
@@ -125,9 +129,7 @@ export default function AlarmsBox<T extends BoxAlarm>(props: {
             box instead of running into what follows. */}
         <span class="min-w-0 flex-1 basis-48 break-words @2xl:flex-initial @2xl:basis-auto" data-testid="alarm-message">{a().message}<AlarmInstance instance={a().instance} /></span>
         {props.about?.(a)}
-        <span class="text-xs text-faint">
-          {a().where ? `${a().where} · ` : ""}{durationText(props.now - Date.parse(a().raisedAt))}
-        </span>
+        <span class="text-xs text-faint">{[a().where, durationText(props.now - Date.parse(a().raisedAt)), ackWords(a())].filter(Boolean).join(" · ")}</span>
         {/* Nested under its root, the indent says what explains it. */}
         <Show when={a().consequential && !a().nested}>
           <span data-testid="alarm-root" class="text-xs text-base-content/80">
@@ -140,9 +142,6 @@ export default function AlarmsBox<T extends BoxAlarm>(props: {
             </Show>
           </span>
         </Show>
-        <span class="text-xs text-faint">
-          · {a().acknowledged ? `acknowledged${a().acknowledgedBy ? ` by ${a().acknowledgedBy}` : ""}${a().acknowledgedAt ? ` ${fmtTime(a().acknowledgedAt!)}` : ""}` : "unacknowledged"}
-        </span>
         <span data-testid="alarm-controls" class="ml-auto flex min-w-0 max-w-full items-center gap-1">
           <SnoozedBadge alarm={{ id: a().id, snoozed_until: a().snoozedUntil ?? undefined, snoozed_by: a().snoozedBy }} />
           <AlarmActions
@@ -178,7 +177,9 @@ export default function AlarmsBox<T extends BoxAlarm>(props: {
       </Show>
       <Show when={shown().length > 0}>
         <section data-testid="alarms-box" class={`flex flex-col gap-1.5 rounded-box border p-3 ${TONE[props.health ?? ""] ?? "border-base-300"}`}>
-          <h2 class="eyebrow">Alarms</h2>
+          {/* The cut can fall between two rows, so a list that scrolls says how
+              many it holds. */}
+          <h2 class="eyebrow">{shown().length > SHOWN_IN_FULL ? `Alarms (${shown().length})` : "Alarms"}</h2>
           <div data-testid="alarms-box-list" class={`flex flex-col gap-1.5 ${capped() ? CAP : ""}`}>
             <For each={shown()} keyed={(a) => a.id}>{(a) => row(a)}</For>
           </div>
