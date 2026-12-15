@@ -275,10 +275,12 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     const comp = new Map((comps.data ?? []).map((c) => [c.id, c] as const));
     const prod = new Map((prods.data ?? []).map((p) => [p.name, p] as const));
     const types = new Map((ctypes.data ?? []).map((t) => [t.name, t] as const));
-    const alarmOf = new Map(alarms().flatMap((a) => {
+    // The alarms read worst first, so a member's row says its first.
+    const alarmOf = new Map<string, string>();
+    for (const a of alarms()) {
       const on = a.componentId ?? a.systemId;
-      return on ? [[on, a.message] as const] : [];
-    }));
+      if (on && !alarmOf.has(on)) alarmOf.set(on, a.message);
+    }
     const children = new Map((health.data?.members ?? []).filter((m) => m.kind === "system").map((m) => [m.id, m.health] as const));
     const effects = slotAlarmEffects(health.data, scale());
     return {

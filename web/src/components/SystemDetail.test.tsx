@@ -259,6 +259,23 @@ describe("one body in two hosts", () => {
     expect(box.textContent).toContain("Reachability lost on snmp");
   });
 
+  it("says a member's worst alarm on its row, the one that put it in outage", async () => {
+    const a = health.slots![0].alarms![0];
+    await mountPage(undefined, world({
+      health: {
+        ...health,
+        slots: [{ ...health.slots![0], alarms: [
+          { ...a, id: "al-info", severity: "info", message: "Firmware update available" },
+          { ...a, id: "al-high", severity: "high", message: "Power supply failed" },
+          { ...a, id: "al-warn", severity: "warning", message: "Running warm" },
+        ] }],
+      },
+    }));
+    const row = await screen.findByTestId(`member-${MIC}`);
+    await waitFor(() => expect(row.textContent).toContain("Power supply failed"));
+    expect(row.textContent).not.toContain("Firmware update available");
+  });
+
   // The box is titled for what it holds and fits it (ADR-3203, reversing
   // #2568): nothing at all while nothing is alarming, every alarm in full up to
   // three, a scroll beyond that. web/e2e/alarms-box.spec.ts measures it.
