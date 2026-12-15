@@ -631,10 +631,21 @@ func standardRuleDedup(ruleID, identity string) string {
 //  4. Rule rows FOR UPDATE, then alarm rows and the health locks a raise or
 //     clear takes, in whatever order the rules interleave them.
 //
+// A system's due mark (its system_event_rule_due row) is taken before that
+// system's health lock, by every writer (#3655 review). An evaluation spends
+// its mark under level 2, before it raises or clears; a member going into or
+// out of outage marks its systems in its component recompute, before the
+// systems' health locks (staffedMarkingOutageFlips); a rule or binding write
+// that settles what a rule held (settleSystemRule), and a rule delete, mark
+// every system first and clear after. A writer that took a system's health
+// lock and then marked it would deadlock with one that marked it and then
+// waited on the lock.
+//
 // Health locks are taken in the one global order (components, then systems,
 // then locations, each by id) and once per transaction: a transaction that
 // may recompute more than once defers to one recompute at its end
-// (deferHealth, #3489). That order is the cross-holder rule (#3367): two
+// (deferHealth, #3489), a settle and a rule delete among them, since a
+// platform binding reaches every system. That order is the cross-holder rule (#3367): two
 // evaluation holders on disjoint keys still share the health locks of a
 // location over both their systems, and of the fleet, and since every holder
 // takes them in the same order they wait on each other and never deadlock.

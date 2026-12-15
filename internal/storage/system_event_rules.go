@@ -743,12 +743,20 @@ func (p *PG) DeleteSystemEventRule(ctx context.Context, actorID, ref string, act
 	if err != nil {
 		return err
 	}
-	if err := p.endSystemRuleFirings(ctx, tx, actorID, before, nil, "the rule was deleted"); err != nil {
+	// Its cleared alarms may root others' consequences: the next evaluation
+	// promotes them, as it does when a root clears on its own. The marks go
+	// first, before any clear takes a health lock, the order a member going
+	// into outage takes them in (#3655 review).
+	if err := markRuleSystemsDue(ctx, tx, before.ID); err != nil {
 		return err
 	}
-	// Its cleared alarms may root others' consequences: the next evaluation
-	// promotes them, as it does when a root clears on its own.
-	if err := markRuleSystemsDue(ctx, tx, before.ID); err != nil {
+	// One recompute at the end, over every system it held on, so the health
+	// locks are taken once in the global order (#3489).
+	hctx, deferred := deferHealth(ctx)
+	if err := p.endSystemRuleFirings(hctx, tx, actorID, before, nil, "the rule was deleted"); err != nil {
+		return err
+	}
+	if err := deferred.flush(ctx, p, tx); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `delete from system_event_rule where id = $1::uuid`, before.ID); err != nil {
