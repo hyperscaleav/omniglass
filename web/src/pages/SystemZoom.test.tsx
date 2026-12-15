@@ -1087,8 +1087,6 @@ describe("the system view refreshes (#940)", () => {
     // Before the notice: healthy, no alarm in the box, the mic's light quiet.
     expect(screen.getByTestId("system-header").textContent).toContain("healthy");
     expect(screen.queryByTestId("alarms-box")).toBeNull();
-    // Quiet, the box is one line (ADR-3203).
-    expect(screen.getByTestId("alarms-box-quiet").textContent).toContain("No active alarms");
     const micLight = () => within(screen.getByTestId(`member-${uuidFor("szp-c-mic")}`)).getByRole("img").getAttribute("aria-label");
     expect(micLight()).toBe("healthy");
 
@@ -1109,7 +1107,6 @@ describe("the system view refreshes (#940)", () => {
 
     expect(screen.getByTestId("system-header").textContent).toContain("degraded");
     expect(screen.getByTestId("alarms-box").textContent).toContain("Reachability lost");
-    expect(screen.queryByTestId("alarms-box-quiet")).toBeNull();
     expect(micLight()).toBe("outage");
     // Each of the system's own reads refetched once, as one request, not one
     // per member or per slot.

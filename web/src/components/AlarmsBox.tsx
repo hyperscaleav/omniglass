@@ -3,12 +3,13 @@ import type { JSX } from "@solidjs/web";
 import type { Alarm } from "../lib/alarms";
 import { withBase } from "../lib/base";
 import { rootSuffix, rootWords, type AlarmRoot } from "../lib/consequence";
-import { fmtTime } from "../lib/format";
+import { describeError, fmtTime } from "../lib/format";
 import { useSeverity } from "../lib/severity";
 import { durationText } from "../lib/timeline";
 import AlarmActions from "./AlarmActions";
 import AlarmInstance from "./AlarmInstance";
 import AlarmTimeline, { createTimelineToggles } from "./AlarmTimeline";
+import Button from "./Button";
 import SeverityBadge from "./SeverityBadge";
 import { SnoozedBadge } from "./SnoozeButton";
 
@@ -69,16 +70,19 @@ const CAP = "max-h-60 overflow-y-auto @2xl:max-h-36";
 const TONE: Record<string, string> = { outage: "border-error/40 bg-error/5", degraded: "border-warning/40 bg-warning/5" };
 
 // AlarmsBox is the active alarms at the top of an Overview, on a system's page
-// and a component's alike (#3203). It fits what it holds (ADR-3203): one line
-// while nothing is alarming, every alarm in full up to three, a scroll past
+// and a component's alike (#3203). It fits what it holds (ADR-3203): nothing at
+// all while nothing is alarming, every alarm in full up to three, a scroll past
 // that. So the sections below it move when an alarm opens or clears; that is
 // accepted, because a box held open for alarms that are not there reads as a
 // fault of its own.
 //
-// Pass no alarms (undefined) until the read answers: the box then draws
-// nothing, so it never says there are none before it knows.
+// Drawing nothing means "no active alarms", so a read that has not answered, or
+// failed, says so in its place: pass no alarms (undefined) until it answers, and
+// its error.
 export default function AlarmsBox<T extends BoxAlarm>(props: {
   alarms: T[] | undefined;
+  error?: unknown;
+  onRetry?: () => void;
   // The health the owner reads, which the box takes its color from: each alarm
   // wears its own severity.
   health?: string | null;
@@ -92,9 +96,10 @@ export default function AlarmsBox<T extends BoxAlarm>(props: {
   const scale = useSeverity();
   const timelines = createTimelineToggles();
   const snoozeSurface = createUniqueId();
+  const shown = () => props.alarms ?? [];
   // An open timeline lifts the cap: it is the reader's own action, and a
   // history does not read through a slot three rows high.
-  const capped = () => props.alarms!.length > SHOWN_IN_FULL && !props.alarms!.some((a) => timelines.isOpen(a.id));
+  const capped = () => shown().length > SHOWN_IN_FULL && !shown().some((a) => timelines.isOpen(a.id));
 
   const Upstream = (p: { id: string; name: string }) => (
     <Show when={props.onOpenComponent} fallback={<a href={withBase(`/components/${p.id}`)} class="font-data hover:underline">{p.name}</a>}>
@@ -157,23 +162,28 @@ export default function AlarmsBox<T extends BoxAlarm>(props: {
   );
 
   return (
-    <Show when={props.alarms}>
-      <Show
-        when={props.alarms!.length > 0}
-        fallback={
-          <section data-testid="alarms-box-quiet" class="flex items-baseline gap-2">
-            <h2 class="eyebrow">Alarms</h2>
-            <p class="text-sm text-faint">No active alarms.</p>
-          </section>
-        }
-      >
+    <>
+      <Show when={props.error || !props.alarms}>
+        <section data-testid="alarms-box-unread" class="flex flex-col gap-1.5">
+          <Show when={shown().length === 0}><h2 class="eyebrow">Alarms</h2></Show>
+          <Show when={props.error} fallback={<p class="text-sm text-faint">Loading…</p>}>
+            <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs">
+              <span>The alarms could not be read: {describeError(props.error)}</span>
+              <Show when={props.onRetry}>
+                <Button size="xs" intent="quiet" onClick={() => props.onRetry!()}>Retry</Button>
+              </Show>
+            </div>
+          </Show>
+        </section>
+      </Show>
+      <Show when={shown().length > 0}>
         <section data-testid="alarms-box" class={`flex flex-col gap-1.5 rounded-box border p-3 ${TONE[props.health ?? ""] ?? "border-base-300"}`}>
           <h2 class="eyebrow">Alarms</h2>
           <div data-testid="alarms-box-list" class={`flex flex-col gap-1.5 ${capped() ? CAP : ""}`}>
-            <For each={props.alarms!} keyed={(a) => a.id}>{(a) => row(a)}</For>
+            <For each={shown()} keyed={(a) => a.id}>{(a) => row(a)}</For>
           </div>
         </section>
       </Show>
-    </Show>
+    </>
   );
 }

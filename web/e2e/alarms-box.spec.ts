@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Request } from "@playwright/test";
 
 // The system page's Alarms box fits what it holds (ADR-3203, reversing #2568):
-// one line while nothing is alarming, every alarm in full up to three, a scroll
+// nothing while nothing is alarming, every alarm in full up to three, a scroll
 // past that. Measured in a real browser, since jsdom has no layout. The alarm
 // count is set on the system's own health read (the same real console, only the
 // count varies), so the check does not depend on the lab's fault timing. Skips
@@ -58,7 +58,7 @@ async function measure(page: Page, path: string, n: number) {
   await page.goto(path);
   await expect(page.getByTestId("overview-tab")).toBeVisible();
   if (n > 0) await expect(page.getByTestId("alarms-box")).toBeVisible();
-  else await expect(page.getByTestId("alarms-box-quiet")).toBeVisible();
+  else await expect(page.getByTestId("alarms-box")).toHaveCount(0);
   // Settled is a condition, not a delay: no API read in flight, none finished
   // while measuring, and the layout unchanged for a run of consecutive frames.
   // A read that lands, or a shift that lands late (the alarm opening, the map
@@ -81,7 +81,7 @@ async function stillLayout(page: Page) {
     () =>
       new Promise<{ box: number; listHeight: number; listContent: number; rows: number; scrollWidth: number; vw: number }>((resolve) => {
         const sample = () => {
-          const box = document.querySelector('[data-testid="alarms-box"], [data-testid="alarms-box-quiet"]');
+          const box = document.querySelector('[data-testid="alarms-box"]');
           const list = document.querySelector('[data-testid="alarms-box-list"]');
           return {
             box: Math.round(box?.getBoundingClientRect().height ?? 0),
@@ -157,8 +157,8 @@ for (const [label, viewport] of [["desktop", { width: 1320, height: 860 }], ["ph
 
       for (const s of [quiet, one, three, six]) expect(s.scrollWidth).toBe(s.vw);
       expect([quiet.rows, one.rows, three.rows, six.rows]).toEqual([0, 1, 3, 6]);
-      // One quiet line, no room held for alarms that are not there.
-      expect(quiet.box).toBeLessThanOrEqual(24);
+      // No box, and no room held, for alarms that are not there.
+      expect(quiet.box).toBe(0);
       expect(one.box).toBeLessThan(three.box);
       // Up to three, nothing is hidden.
       expect(one.listContent).toBe(one.listHeight);

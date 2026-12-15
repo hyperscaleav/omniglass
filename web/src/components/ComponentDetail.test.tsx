@@ -246,17 +246,32 @@ describe("the Alarms box", () => {
   const alarms = (list: unknown[]): World => ({ over: { "/components/{name}/alarms": { health: list.length ? "outage" : "healthy", alarms: list } } });
   const alarm = (over: object = {}) => ({ id: "al-1", component: "videobar-1", component_id: CID, severity: "high", message: "No route to host", raised_at: iso(600), active: true, acknowledged: false, raised_by_rule: "icmp-unreachable", ...over });
 
-  it("is titled Alarms, and says in one line that there are none", async () => {
-    await mountPage(undefined, alarms([]));
-    const quiet = await screen.findByTestId("alarms-box-quiet");
-    expect(within(quiet).getByRole("heading", { name: "Alarms" })).toBeTruthy();
-    expect(quiet.textContent).toBe("AlarmsNo active alarms.");
+  const failed = () => reply({ title: "Bad Gateway", status: 502, detail: "upstream down" }, 502);
+
+  it("draws no section at all with no active alarms", async () => {
+    await mountPage(undefined, alarms([alarm({ active: false, cleared_at: iso(60) })]));
+    const page = await screen.findByTestId("component-detail");
+    expect(within(page).getByTestId("leaf-identity")).toBeTruthy();
+    expect(within(page).queryByText(/alarm/i)).toBeNull();
+    expect(sections(page).filter((t) => t.startsWith("alarms-box"))).toEqual([]);
   });
 
-  it("claims nothing while the alarms are not read", async () => {
-    await mountPage(undefined, { over: { "/components/{name}/alarms": () => reply({ title: "Bad Gateway", status: 502, detail: "upstream down" }, 502) } });
-    await screen.findByTestId("component-detail");
-    expect(screen.queryByText("No active alarms.")).toBeNull();
+  it("says the alarms could not be read, and reads them again on Retry: a failed read is not no alarms", async () => {
+    const { server } = await mountPage(undefined, { over: { "/components/{name}/alarms": failed } });
+    const box = await screen.findByTestId("alarms-box-unread");
+    expect(within(box).getByRole("heading", { name: "Alarms" })).toBeTruthy();
+    expect(within(box).getByRole("alert")).toHaveTextContent("The alarms could not be read: upstream down");
+    server.set("/components/{name}/alarms", { health: "outage", alarms: [alarm()] });
+    fireEvent.click(within(box).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("No route to host")).toBeTruthy();
+    expect(screen.queryByTestId("alarms-box-unread")).toBeNull();
+  });
+
+  it("says it is loading until the alarms are read", async () => {
+    window.history.pushState({}, "", `/web/components/${CID}`);
+    serve(world({ over: { "/components/{name}/alarms": () => new Promise<never>(() => {}) } }));
+    renderRoutes([{ path: "/components/:id", component: () => <SignedIn><ComponentLeaf /></SignedIn> }], { base: "/web" });
+    expect(await screen.findByTestId("alarms-box-unread")).toHaveTextContent(/^AlarmsLoading…$/);
   });
 
   it("says who acknowledged an alarm and when, as a system page does", async () => {

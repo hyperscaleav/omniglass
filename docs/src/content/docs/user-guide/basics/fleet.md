@@ -177,9 +177,10 @@ Cause before arithmetic:
 - The top of the page gives the health, the reason the server recorded for it, and **caused by** with a
   link to the component or system it started at, when that is known and you may open it.
 - **Alarms** leads, worst first: severity, message, the down component (click it to open its
-  panel), the slot it impairs, and how long it has been raised. With no alarms it is one line. It
-  shows three alarms in full and scrolls past that, so what is below it moves when an alarm opens
-  or clears ([ADR-3203](/developer/architecture/decisions/adr-3203/)). A component's page has the same box.
+  panel), the slot it impairs, and how long it has been raised. It is there
+  only while something is alarming, shows three alarms in full and scrolls past that, so what is
+  below it moves when an alarm opens or clears
+  ([ADR-3203](/developer/architecture/decisions/adr-3203/)). A component's page has the same box.
 - **At a glance** comes next, its values picked the way [a component's](#at-a-glance) are. The
   system's own starred values lead, under the system's name: a meeting platform's driver that
   stars a room's status and call state shows them on the room it fanned them out to. Then each

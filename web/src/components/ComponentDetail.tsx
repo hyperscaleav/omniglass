@@ -347,6 +347,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
               <div class="flex min-w-0 flex-1 flex-col gap-5 p-4">
                 <AlarmsBox
                   alarms={boxAlarms()}
+                  error={alarmsQ.error}
+                  onRetry={() => void alarmsQ.refetch()}
                   health={inOutage() ? "outage" : affectsHealth() ? "degraded" : undefined}
                   now={pageNow()}
                   about={(a) => (

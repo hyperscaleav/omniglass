@@ -260,7 +260,7 @@ describe("one body in two hosts", () => {
   });
 
   // The box is titled for what it holds and fits it (ADR-3203, reversing
-  // #2568): one line while nothing is alarming, every alarm in full up to
+  // #2568): nothing at all while nothing is alarming, every alarm in full up to
   // three, a scroll beyond that. web/e2e/alarms-box.spec.ts measures it.
   const withAlarms = (n: number) => {
     const a = health.slots![0].alarms![0];
@@ -269,13 +269,18 @@ describe("one body in two hosts", () => {
   };
   const heightClasses = (el: Element) => [...el.classList].filter((c) => /(^|:)(min-|max-)?h-/.test(c) && c !== "min-h-0");
 
-  it("titles the box Alarms, and says in one line that there are none, reserving no height", async () => {
+  it("draws no section at all with no active alarms", async () => {
     await mountPage(undefined, withAlarms(0));
-    const quiet = await screen.findByTestId("alarms-box-quiet");
-    expect(within(quiet).getByRole("heading", { name: "Alarms" })).toBeTruthy();
-    expect(quiet.textContent).toBe("AlarmsNo active alarms.");
-    expect(heightClasses(quiet)).toEqual([]);
-    expect(quiet.classList.contains("border")).toBe(false);
+    const overview = await screen.findByTestId("overview-tab");
+    expect(sections(overview).filter((t) => t.startsWith("alarms-box"))).toEqual([]);
+    expect(within(overview).queryByText(/alarm/i)).toBeNull();
+  });
+
+  it("says a failed read failed, which is not the same as no alarms", async () => {
+    await mountPage(undefined, { ...withAlarms(0), "/systems/{name}/health": () => reply({ title: "Bad Gateway", status: 502, detail: "upstream down" }, 502) });
+    expect(await screen.findByText("upstream down")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.queryByTestId("overview-tab")).toBeNull();
   });
 
   it("shows three alarms in full, and scrolls the list past three", async () => {
