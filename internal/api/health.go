@@ -138,9 +138,10 @@ type healthSlotBody struct {
 // the console lists every alarm in the system without working out which members
 // a slot covers.
 type healthMemberBody struct {
+	Kind        string            `json:"kind" enum:"component,system" doc:"What the member is: a component, or a child system that fills a slot holding systems"`
 	Name        string            `json:"name"`
-	ID          string            `json:"id" doc:"The component's uuid"`
-	Health      string            `json:"health" doc:"The component's own health: healthy, degraded or outage from its open alarms, or unknown when nothing has ever observed it"`
+	ID          string            `json:"id" doc:"The member's uuid: a component's, or a child system's"`
+	Health      string            `json:"health" doc:"The member's own health: healthy, degraded or outage from its open alarms, or unknown when nothing has ever observed a component. A child system's is by its own open alarms only, which is what its slot counts"`
 	OutsideSlot bool              `json:"outside_slot" doc:"True when the member fills no slot in this system. Its open alarms are listed here and move nothing above the component (ADR-2459)"`
 	Slot        string            `json:"slot,omitempty" doc:"The name of the slot the member fills in this system (as slots[].name); absent when outside_slot"`
 	Alarms      []healthAlarmBody `json:"alarms" doc:"The member's open alarms, newest first"`
@@ -196,7 +197,7 @@ func toHealthOutput(rep *storage.HealthReport) *fleetHealthOutput {
 	out.Body.Members = make([]healthMemberBody, 0, len(rep.Members))
 	for _, m := range rep.Members {
 		out.Body.Members = append(out.Body.Members, healthMemberBody{
-			Name: m.Name, ID: m.ID, Health: m.Health, OutsideSlot: m.OutsideSlot, Slot: m.Slot,
+			Kind: m.Kind, Name: m.Name, ID: m.ID, Health: m.Health, OutsideSlot: m.OutsideSlot, Slot: m.Slot,
 			Alarms: toHealthAlarmBodies(m.Alarms),
 		})
 	}
