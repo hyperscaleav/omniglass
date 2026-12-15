@@ -260,7 +260,7 @@ thresholds](/user-guide/platform/capacity/#set-the-forecast-thresholds).
 A write that adds load (creating a system, binding a standard to one, attaching a driver, setting a
 product's driver) is forecast before it runs. A system created with its components counts the driver
 each one is attached to. If it takes a queue to its scale point or past it (its
-measured target, or with none 80 percent, 60 for a pipeline queue), the write
+measured target, or with none 80 percent), the write
 still lands and its response carries `capacity_warnings`: each queue with its utilization before and
 after. A figure counted at what a driver declares, because no poll of it has run, is marked as a lower
 bound.
@@ -270,9 +270,10 @@ would push a queue past its `max_utilization`, or the install past `max_systems`
 `PlanLimitRefusal` naming the limit, the queue and what the write would have brought it to; nothing is
 written. A queue with no forecast neither warns nor refuses: that includes the evaluation queue, the database pool and the server CPU, whose forecasts
 are hidden until they are proven (see [Limits today](#limits-today)), so a `max_utilization` set for them
-refuses nothing. The calc tick and the sweep are counted in the evaluation queue, and the outbox has no
-forecast yet, so today the ingest queue is the only one a write is checked against. `max_systems` is not
-affected. See
+refuses nothing. The calc tick and the sweep keep their forecasts on the page, but a write is checked
+against the evaluation queue they are part of, not against them one by one, so they neither warn nor
+refuse either. The outbox has no forecast yet. So today the ingest queue is the only one a write is
+checked against. `max_systems` is not affected. See
 [the plan limit](/admin-guide/values/settings/#the-plan-limit).
 
 Your own access comes first. The write is tried, then undone, before the check, so a write you may
@@ -350,5 +351,6 @@ listed under [Limits today](/developer/architecture/scaling/#limits-today) in sc
   alarm opens for them, one already open is closed with that reason on the next forecast pass, and a
   write is not warned or refused on them. Their actual utilization, backlog, target, saturation
   alarm, the live ceiling and the plan's system count limit stand. The ingest queue, the calc tick and
-  the sweep keep their forecasts. Tracked in
+  the sweep keep their forecasts; a write is checked only against ingest (see
+  [Admission and the plan limit](#admission-and-the-plan-limit)). Tracked in
   [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).

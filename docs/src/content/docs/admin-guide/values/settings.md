@@ -139,11 +139,13 @@ omniglass setting update capacity --body '{"plan_limit": null}'    # back to no 
 
 A write over the limit is a `409` problem of type `plan-limit-exceeded` that names the limit, the queue
 and what the write would have brought it to, and nothing is written. A write that does not raise a queue
-is never held against it, however loaded it already is. A limit on a queue the model does not forecast
-refuses nothing: the outbox has no forecast yet ([#3411](https://github.com/hyperscaleav/omniglass/issues/3411)),
-and the calc tick is counted in the rule evaluation pipeline. The evaluation queue's own forecast is
-hidden until it is proven ([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)), so a
-`max_utilization` set for `evaluation`, `database_pool` or `server_cpu` refuses nothing for now.
+is never held against it, however loaded it already is. Why the other queues refuse nothing: the outbox
+has no forecast yet ([#3411](https://github.com/hyperscaleav/omniglass/issues/3411)); the calc tick keeps
+its forecast on the capacity page, but a write is checked against the rule evaluation pipeline it is part
+of, not against the calc tick alone; and the evaluation, database pool and server CPU forecasts are
+hidden until they are proven ([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)), so a
+`max_utilization` set for `calc_tick`, `outbox`, `evaluation`, `database_pool` or `server_cpu` refuses
+nothing for now.
 
 Every write that adds load is checked the same way: creating a system (one, a batch, or a simulated
 one), binding a standard to a system, attaching a driver to a component, and setting a driver on a
