@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
@@ -1293,6 +1294,8 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 	if err != nil {
 		return err
 	}
+	// The adopted and re-rooted, in one write.
+	adopted := map[string]string{}
 	for i, c := range asking {
 		root := roots[i]
 		if root == c.id {
@@ -1300,9 +1303,7 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		}
 		switch {
 		case root != "":
-			if _, err := tx.Exec(ctx, `update alarm set root_alarm_id = $2::uuid, updated_at = now() where id = $1::uuid`, c.id, root); err != nil {
-				return fmt.Errorf("storage: root system alarm %s: %w", c.id, err)
-			}
+			adopted[c.id] = root
 			moved[c.system] = true
 		case c.rooted:
 			// Its root cleared and nothing else explains it: a root of its own.
@@ -1320,29 +1321,51 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 			moved[c.system] = true
 		}
 	}
+	if err := setSystemRoots(ctx, tx, adopted); err != nil {
+		return err
+	}
 	// A mid rule evaluated before its own explainer raised unrooted and its
 	// consequences were rooted under it; rooting it since leaves them two
-	// levels deep. Lift each onto its root's root until none is (a root is
-	// never itself rooted, so a chain lifts in as many passes as it is long).
-	for range 8 {
-		rows, err := tx.Query(ctx, `update alarm c set root_alarm_id = r.root_alarm_id, updated_at = now()
-			from alarm r join alarm rr on rr.id = r.root_alarm_id and rr.cleared_at is null
-			where c.root_alarm_id = r.id and r.promoted_at is null
-			and c.system_id = any($1::uuid[]) and c.cleared_at is null and c.promoted_at is null and r.root_alarm_id <> c.id
-			returning c.system_id::text`, systems)
-		if err != nil {
-			return fmt.Errorf("storage: lift chained system alarms: %w", err)
-		}
-		lifted, err := scanNames(rows, "lifted system alarms")
-		if err != nil {
+	// levels deep. The chains of roots below the systems' open alarms are
+	// read in one statement, the chooser lifts each alarm onto the top of its
+	// chain (correlate.Lift), and the lifted are written in one.
+	rows, err = tx.Query(ctx, `with recursive chain(id) as (
+			select a.id from alarm a where a.system_id = any($1::uuid[]) and a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is not null
+			union
+			select a.root_alarm_id from alarm a join chain on chain.id = a.id where a.root_alarm_id is not null
+		)
+		select a.id::text, coalesce(a.root_alarm_id::text, ''), a.promoted_at is not null, a.cleared_at is not null,
+			coalesce(a.system_id::text, ''), a.system_id = any($1::uuid[]) and a.cleared_at is null and a.promoted_at is null
+		from alarm a join chain on chain.id = a.id`, systems)
+	if err != nil {
+		return fmt.Errorf("storage: chained system alarms: %w", err)
+	}
+	links := map[string]correlate.Link{}
+	systemOf := map[string]string{}
+	var from []string
+	for rows.Next() {
+		var id, system string
+		var l correlate.Link
+		var start bool
+		if err := rows.Scan(&id, &l.Root, &l.Promoted, &l.Cleared, &system, &start); err != nil {
+			rows.Close()
 			return err
 		}
-		if len(lifted) == 0 {
-			break
+		links[id], systemOf[id] = l, system
+		if start && l.Root != "" {
+			from = append(from, id)
 		}
-		for _, id := range lifted {
-			moved[id] = true
-		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("storage: chained system alarms: %w", err)
+	}
+	lifted := correlate.Lift(from, links)
+	if err := setSystemRoots(ctx, tx, lifted); err != nil {
+		return err
+	}
+	for id := range lifted {
+		moved[systemOf[id]] = true
 	}
 	if len(moved) == 0 {
 		return nil
@@ -1352,6 +1375,20 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		refs = append(refs, ownerRef{ID: id})
 	}
 	return p.recomputeChain(ctx, tx, nil, refs, nil)
+}
+
+// setSystemRoots points each open system alarm of roots at its root, in one
+// write.
+func setSystemRoots(ctx context.Context, tx pgx.Tx, roots map[string]string) error {
+	if len(roots) == 0 {
+		return nil
+	}
+	ids, to := splitRoots(roots)
+	if _, err := tx.Exec(ctx, `update alarm a set root_alarm_id = t.root, updated_at = now()
+		from unnest($1::uuid[], $2::uuid[]) as t(id, root) where a.id = t.id`, ids, to); err != nil {
+		return fmt.Errorf("storage: root %d system alarms: %w", len(ids), err)
+	}
+	return nil
 }
 
 // explainedRuleNames is the names some system event rule explains.

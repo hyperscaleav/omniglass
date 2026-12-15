@@ -2,6 +2,9 @@ package storage_test
 
 import (
 	"context"
+	"fmt"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -378,5 +381,105 @@ func TestADeliveryThatRootsARaiseRecordsTheComponentImpacted(t *testing.T) {
 	}
 	if cause != "impacted" || rootRec != root {
 		t.Errorf("display-1's recorded health = %q root %q, want impacted by %s", cause, rootRec, root)
+	}
+}
+
+// stmtCounter counts the statements a gateway issues that contain a fragment.
+type stmtCounter struct {
+	mu   sync.Mutex
+	seen []string
+}
+
+func (s *stmtCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seen = append(s.seen, strings.Join(strings.Fields(d.SQL), " "))
+	return ctx
+}
+
+func (s *stmtCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func (s *stmtCounter) reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seen = nil
+}
+
+func (s *stmtCounter) count(fragment string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, q := range s.seen {
+		if strings.Contains(q, fragment) {
+			n++
+		}
+	}
+	return n
+}
+
+// A fleet-wide outage adopts in sets (#3632): a switch going down under
+// every display it reaches, each display's alarm already open, roots them
+// all, through the edge switch between, from one read of the round's inputs
+// and one write, however many there are.
+func TestAFleetWideOutageAdoptsInSets(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	counter := &stmtCounter{}
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t), storage.WithQueryTracer(counter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	const n = 40
+	for _, name := range []string{"core-sw", "edge-sw"} {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var displays []*storage.Alarm
+	for i := range n {
+		name := fmt.Sprintf("display-%02d", i)
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
+			t.Fatal(err)
+		}
+		sw := "core-sw"
+		if i%2 == 1 {
+			sw = "edge-sw"
+		}
+		if _, err := gw.CreateComponentDependency(ctx, "", name, storage.ComponentDependencySpec{Upstream: sw, Kind: "path"}, all, all); err != nil {
+			t.Fatal(err)
+		}
+		a, err := gw.RaiseAlarm(ctx, "", name, storage.AlarmSpec{Severity: "high", Message: "unreachable", DedupKey: "unreachable"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.RootAlarmID != "" {
+			t.Fatalf("%s's alarm opened rooted under %s with nothing above it down", name, a.RootAlarmID)
+		}
+		displays = append(displays, a)
+	}
+	if _, err := gw.CreateComponentDependency(ctx, "", "edge-sw", storage.ComponentDependencySpec{Upstream: "core-sw", Kind: "path"}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	counter.reset()
+	root, err := gw.RaiseAlarm(ctx, "", "core-sw", storage.AlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reads, writes := counter.count("with recursive mine as"), counter.count("update alarm a set root_alarm_id"); reads != 1 || writes != 1 {
+		t.Errorf("the core switch's outage read its round %d times and wrote roots %d times, want once each for %d alarms", reads, writes, n)
+	}
+	for i, d := range displays {
+		as, err := gw.ListAlarms(ctx, fmt.Sprintf("display-%02d", i), storage.AlarmFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(as) != 1 || as[0].ID != d.ID || as[0].RootAlarmID != root.ID {
+			t.Fatalf("display-%02d's alarm = %+v, want it adopted under the core switch's %s", i, as, root.ID)
+		}
 	}
 }

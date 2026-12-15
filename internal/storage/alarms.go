@@ -389,27 +389,18 @@ func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, compon
 
 	// Correlation (#3100): an upstream's outage explains the new alarm, and
 	// an alarm that can explain others may explain the open alarms below
-	// it. Both before the health recompute and the notifications, which read
-	// the root.
-	root, err := correlateAlarmTx(ctx, tx, a.ID, component.ID)
+	// it, both decided by the one chooser as a round of one (rootRoundTx).
+	// Both before the health recompute and the notifications, which read
+	// the root. The components whose alarms it adopted are marked, not
+	// recomputed here: their health locks would be waited on while their
+	// alarm rows are held (#3102). The sweep recomputes them.
+	roots, err := rootRoundTx(ctx, tx, []string{a.ID}, true)
 	if err != nil {
 		return nil, err
 	}
-	a.RootAlarmID = root
+	a.RootAlarmID = roots[a.ID]
 	if err := writeAlarmAudit(ctx, tx, actorID, "create", a.ID, nil, a); err != nil {
 		return nil, err
-	}
-	explains, port, err := explainsOthers(ctx, tx, a.ID)
-	if err != nil {
-		return nil, err
-	}
-	if explains {
-		// The components whose alarms it rooted are marked, not recomputed
-		// here: their health locks would be waited on while their alarm
-		// rows are held (#3102). The sweep recomputes them.
-		if err := adoptDependentsTx(ctx, tx, component.ID, port); err != nil {
-			return nil, err
-		}
 	}
 	// The component is in hand: its chain without a second lookup.
 	if err := p.recomputeChain(ctx, tx, []ownerRef{{ID: component.ID, Name: component.Name}}, nil, nil); err != nil {

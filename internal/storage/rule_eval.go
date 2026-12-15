@@ -1184,27 +1184,7 @@ func (p *PG) sweepStreaksSerially(ctx context.Context, dues []dueStreak) {
 // once for the batch, before one commit. A batch that fails is rolled back
 // whole and its streaks acted on one transaction each, as before.
 func (p *PG) sweepStreaksBatched(ctx context.Context, dues []dueStreak) {
-	// A streak on a component with a dependency edge acts through the
-	// per-transition path (its alarm is correlated as it opens, so a root is
-	// named before the notifications it suppresses), which a batch would
-	// replay one transition at a time while holding every health lock it
-	// took: those are acted on one transaction each, as before, and the rest
-	// a batch a transaction.
-	correlated, err := p.dependencyComponents(ctx, dues)
-	if err != nil {
-		p.sweepStreaksSerially(ctx, dues)
-		return
-	}
-	var batched, alone []dueStreak
-	for _, d := range dues {
-		if correlated[d.component] {
-			alone = append(alone, d)
-		} else {
-			batched = append(batched, d)
-		}
-	}
-	p.sweepStreaksSerially(ctx, alone)
-	for batch := range slices.Chunk(batched, defaultBatchSize) {
+	for batch := range slices.Chunk(dues, defaultBatchSize) {
 		if err := p.sweepStreakBatch(ctx, batch); err != nil {
 			if ctx.Err() != nil {
 				return
@@ -1213,29 +1193,6 @@ func (p *PG) sweepStreaksBatched(ctx context.Context, dues []dueStreak) {
 			p.sweepStreaksSerially(ctx, batch)
 		}
 	}
-}
-
-// dependencyComponents is which of the dues' components have a dependency
-// transition, either end, in one statement.
-func (p *PG) dependencyComponents(ctx context.Context, dues []dueStreak) (map[string]bool, error) {
-	comps := make([]string, 0, len(dues))
-	for _, d := range dues {
-		comps = append(comps, d.component)
-	}
-	rows, err := p.pool.Query(ctx, `select distinct c::text from unnest($1::uuid[]) as t(c)
-		where exists (select 1 from component_dependency d where d.component_id = t.c or d.upstream_id = t.c)`, distinctIDs(comps))
-	if err != nil {
-		return nil, fmt.Errorf("storage: dependency edges of %d components: %w", len(comps), err)
-	}
-	ids, err := scanNames(rows, "dependency components")
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		out[id] = true
-	}
-	return out, nil
 }
 
 // sweepStreakBatch is one batch of sweepStreaksBatched, in one transaction.
@@ -1262,9 +1219,7 @@ func (p *PG) sweepStreakBatch(ctx context.Context, dues []dueStreak) error {
 	}
 	// Every transition's recompute waits for the one below, so the batch
 	// takes its health locks once, last, in their order, as the event batch
-	// does (#3489): a component whose dependency edge committed after the
-	// sweep read it replays its round, and each transition there would
-	// otherwise recompute at once.
+	// does (#3489).
 	hctx, deferred := deferHealth(ctx)
 	jctx, tb := withTransitions(hctx)
 	for _, d := range dues {

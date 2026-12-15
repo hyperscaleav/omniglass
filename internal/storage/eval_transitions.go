@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
@@ -33,14 +34,13 @@ import (
 // order (recomputeChain), once for the whole batch: the batch defers every
 // recompute its writes ask for (deferHealth) and runs one at its end (#3489).
 //
-// A fire whose component has a dependency edge could be correlated, so the
-// batch writes it through the per-transition path, in order, so a root is
-// named before the notifications it suppresses, exactly as before. That
-// path's recompute is deferred too: run at once, each transition's chain took
-// the next owner's lock after the last one's locations, the reverse of any
-// other writer's order. A system fire of a rule another rule explains is
-// written set-based, its root found for its round in one statement
-// (flushSystemTransitions, #3447).
+// A round's raised component alarms are rooted together, in sets, by the one
+// root chooser (rootRoundTx, #3632): one statement reads what it decides from
+// (the dependency edges above the round's components and the open alarms on
+// them), and what the raises explain is adopted in one write, before the
+// notifications the roots suppress. A system fire of a rule another rule
+// explains is written set-based, its root found for its round in one
+// statement (flushSystemTransitions, #3447).
 // A series evaluated more than once in a batch (a landing that carried several
 // samples) writes its transitions in rounds, one of each series a round.
 
@@ -58,8 +58,7 @@ func transitionsFrom(ctx context.Context) *transitionBuffer {
 	return b
 }
 
-// withTransitions puts a buffer on ctx, and returns the ctx a flush replays a
-// round through the per-transition path on (the buffer unset).
+// withTransitions puts a buffer on ctx.
 func withTransitions(ctx context.Context) (context.Context, *transitionBuffer) {
 	b := &transitionBuffer{}
 	return context.WithValue(ctx, transitionsKey{}, b), b
@@ -195,23 +194,6 @@ func (p *PG) flushComponentTransitions(ctx context.Context, tx pgx.Tx, transitio
 	return nil
 }
 
-func (p *PG) replayComponentRound(ctx context.Context, tx pgx.Tx, round []compTransition) error {
-	ictx := immediate(ctx)
-	for _, e := range round {
-		comp := &Component{ID: e.compID, Name: e.name}
-		var err error
-		if e.fire {
-			err = p.startFiring(ictx, tx, e.r, comp, e.instance, e.s)
-		} else {
-			err = p.endFiring(ictx, tx, "", e.r, comp, e.instance, e.s, e.cause)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 type compEvent struct {
 	r        EventRule
 	typ      string
@@ -230,19 +212,6 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 			fires = append(fires, e)
 		} else {
 			ends = append(ends, e)
-		}
-	}
-	if len(fires) > 0 {
-		comps := make([]string, 0, len(fires))
-		for _, e := range fires {
-			comps = append(comps, e.compID)
-		}
-		var edge bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from component_dependency d where d.component_id = any($1::uuid[]) or d.upstream_id = any($1::uuid[]))`, comps).Scan(&edge); err != nil {
-			return fmt.Errorf("storage: dependency edges of the batch's components: %w", err)
-		}
-		if edge {
-			return p.replayComponentRound(ctx, tx, round)
 		}
 	}
 	var events []compEvent
@@ -336,10 +305,18 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 				}
 			}
 		}
+		// The round's raises are rooted together, and what they explain
+		// adopted, by the one chooser (rootRoundTx): before the health
+		// recompute and the notifications, which read the roots.
+		opened := make([]string, 0, len(newAlarms))
 		for _, k := range newAlarms {
 			comp := k[:36]
 			healthComps.add(ownerRef{ID: comp})
 			notices = append(notices, alarmNotice{comp, alarms[k], TransitionRaised})
+			opened = append(opened, alarms[k])
+		}
+		if _, err := rootRoundTx(ctx, tx, opened, true); err != nil {
+			return err
 		}
 		for _, e := range raising {
 			alarmID := ""
@@ -586,12 +563,13 @@ type rootAsk struct {
 }
 
 // explainingRoots is explainingRoot for many alarms in one statement: for each
-// ask, the open alarm of a rule that explains its rule, on a slot and member
-// both name, earliest raised (or that alarm's own root while it is an
-// unpromoted consequence of an open root), "" for none. Each ask is answered
-// from the rows as they stand, so a set of asks never names one another's
-// roots as an ask at a time would; a caller writing them is lifted after
-// (correlateSystemAlarmsMany), or asks for one alarm a system (a round).
+// ask, the open alarms of the rules that explain its rule, on a slot and
+// member both name, each with its own root while that root is open and it is
+// unpromoted, read at once; the one chooser (correlate.Choose) names the
+// root, "" for none. Each ask is answered from the rows as they stand, so a
+// set of asks never names one another's roots as an ask at a time would; a
+// caller writing them is lifted after (correlateSystemAlarmsMany), or asks for
+// one alarm a system (a round).
 func explainingRoots(ctx context.Context, q querier, asks []rootAsk) ([]string, error) {
 	roots := make([]string, len(asks))
 	if len(asks) == 0 {
@@ -606,28 +584,36 @@ func explainingRoots(ctx context.Context, q querier, asks []rootAsk) ([]string, 
 			si, sn, sc = append(si, int32(i)), append(sn, sl.Slot), append(sc, sl.ComponentID)
 		}
 	}
-	rows, err := q.Query(ctx, `select f.i, coalesce((select (case when a.promoted_at is null and ra.cleared_at is null and ra.id is not null then ra.id else a.id end)::text
-			from alarm a
-			left join alarm ra on ra.id = a.root_alarm_id
-			join system_event_rule sr on sr.id = a.system_event_rule_id
-			join alarm_slot x on x.alarm_id = a.id
-			join unnest($4::int[], $5::text[], $6::text[]) as t(i, slot, comp) on t.i = f.i and t.slot = x.slot_name and nullif(t.comp, '')::uuid = x.component_id
-			where a.system_id = f.s and a.cleared_at is null and f.n = any(sr.explains)
-			order by a.raised_at, a.id limit 1), '')
-		from unnest($1::int[], $2::uuid[], $3::text[]) as f(i, s, n)`, fi, fs, fn, si, sn, sc)
+	rows, err := q.Query(ctx, `select distinct f.i, a.id::text, a.raised_at,
+			coalesce(case when a.promoted_at is null and ra.cleared_at is null then ra.id::text end, '')
+		from unnest($1::int[], $2::uuid[], $3::text[]) as f(i, s, n)
+		join alarm a on a.system_id = f.s and a.cleared_at is null
+		left join alarm ra on ra.id = a.root_alarm_id
+		join system_event_rule sr on sr.id = a.system_event_rule_id and f.n = any(sr.explains)
+		join alarm_slot x on x.alarm_id = a.id
+		join unnest($4::int[], $5::text[], $6::text[]) as t(i, slot, comp) on t.i = f.i and t.slot = x.slot_name and nullif(t.comp, '')::uuid = x.component_id`,
+		fi, fs, fn, si, sn, sc)
 	if err != nil {
 		return nil, fmt.Errorf("storage: explaining roots of %d alarms: %w", len(asks), err)
 	}
-	defer rows.Close()
+	offered := make([][]correlate.Alarm, len(asks))
 	for rows.Next() {
 		var i int32
-		var root string
-		if err := rows.Scan(&i, &root); err != nil {
+		var a correlate.Alarm
+		if err := rows.Scan(&i, &a.ID, &a.Since, &a.Root); err != nil {
+			rows.Close()
 			return nil, err
 		}
-		roots[i] = root
+		offered[i] = append(offered[i], a)
 	}
-	return roots, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: explaining roots of %d alarms: %w", len(asks), err)
+	}
+	for i := range asks {
+		roots[i], _ = correlate.Choose(nil, offered[i])
+	}
+	return roots, nil
 }
 
 // writeSystemRound writes one round of system transitions, a statement a
