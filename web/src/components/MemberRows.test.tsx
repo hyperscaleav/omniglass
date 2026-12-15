@@ -39,6 +39,13 @@ describe("MemberRows", () => {
     expect(screen.getByTestId(`member-${C1}`).querySelector("[data-also-in]")).toBeNull();
   });
 
+  it("draws every cell of a row at one text size", () => {
+    render(() => <MemberRows rows={[row({ slot: "Recorder", noSlot: false, alarm: "Disk full" })]} groups={[]} onOpen={() => {}} />);
+    const size = (el: Element | null): string | undefined => (el ? [...el.classList].find((c) => /^text-(\[\d+px\]|xs|sm|base)$/.test(c)) ?? size(el.parentElement) : undefined);
+    const sizes = ["Fleet Recording Service", "Recorder", "Shinra Recording Service", "Disk full"].map((t) => size(screen.getByText(t)));
+    expect(sizes).toEqual(["text-[13px]", "text-[13px]", "text-[13px]", "text-[13px]"]);
+  });
+
   it("opens each row as what it is, a component or a child system (#3645)", () => {
     const opened: string[][] = [];
     render(() => <MemberRows rows={[row({}), row({ kind: "system", id: "s1", label: "Half A", noSlot: false })]} groups={[]} onOpen={(id, kind) => opened.push([kind, id])} />);

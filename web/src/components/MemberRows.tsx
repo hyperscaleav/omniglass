@@ -30,12 +30,12 @@ function Row(props: { row: MemberRow; depth: number; onOpen: (id: string, kind: 
     <button
       type="button"
       data-testid={`member-${r().id}`}
-      class={`grid w-full ${MEMBER_COLS} h-9 cursor-pointer items-center px-4 text-left outline-none hover:bg-base-content/[0.03] focus-visible:shadow-[inset_0_0_0_1px_var(--color-primary)]`}
+      class={`grid w-full ${MEMBER_COLS} h-9 cursor-pointer items-center px-4 text-left text-[13px] outline-none hover:bg-base-content/[0.03] focus-visible:shadow-[inset_0_0_0_1px_var(--color-primary)]`}
       onClick={() => props.onOpen(r().id, r().kind)}
     >
       <span class="flex min-w-0 items-center gap-2 pr-4" style={{ "padding-left": `${props.depth * 22}px` }}>
         <span class="flex-none text-faint"><Dynamic component={r().kind === "system" ? LayoutDashboard : resolveIcon(r().icon)} size={16} /></span>
-        <span data-label class="min-w-[4rem] truncate font-data text-[13px]">{r().label}</span>
+        <span data-label class="min-w-[4rem] truncate font-data">{r().label}</span>
         {/* The chip gives way first, so the name stays readable beside it: it
             shrinks before the name does (a flex-none chip once squeezed the name
             to nothing), and in a narrow table it is a bare count whose tooltip
