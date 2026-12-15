@@ -402,8 +402,13 @@ func TestAShippedMeetingRoomGoesDownWithItsDisplay(t *testing.T) {
 			t.Fatalf("assign %s: %v", slot, err)
 		}
 	}
+	// A system's health comes from its rules (ADR-3331), so it moves when they
+	// next run, not in the write that raised the alarm.
 	health := func() string {
 		t.Helper()
+		if _, err := gw.CalcTick(ctx); err != nil {
+			t.Fatal(err)
+		}
 		rep, err := gw.SystemHealth(ctx, "boardroom", storage.HealthRange{}, all, all)
 		if err != nil {
 			t.Fatal(err)
