@@ -695,6 +695,11 @@ BRIEF
               done
         fi
       done
+      leftnote=${difffile%.diff}.left-out.json
+      if [ -s "$leftnote" ] && [ "$(jq 'length' "$leftnote" 2>/dev/null || echo 0)" -gt 0 ]; then
+        printf '\n## Files in the PR that are not shown to you\n\nThese files are changed in the PR but are generated or media, so their diffs are not shown here. Do not report them as missing, stale or not regenerated: they are in the PR. Their contents are not shown, so do not judge them.\n\n'
+        jq -r '.[] | "- \(.path) (+\(.added) -\(.removed))"' "$leftnote"
+      fi
       if [ ${#left[@]} -gt 0 ]; then
         printf '\nLeft out for size (the diff above still has their changes): %s\n' "${left[*]}"
       fi
@@ -793,7 +798,22 @@ BRIEF
       /^diff --git / { n++ }
       !skip[n]' "$difffile" > "$out"
     if [ ${#left[@]} -gt 0 ]; then
-      printf '%s\n' "${left[@]}" | jq -R -s -c 'split("\n") | map(select(length > 0)) | unique | {generated: ., partial: []}' > "$leftfile"
+      # Lines added and removed in each file left out, so the reviewer is told
+      # what it was not shown (#3654). Counted inside hunks only.
+      counts=$(awk '
+        function flush() { if (n) printf "%d\t%d\t%d\n", n, add, del }
+        /^diff --git / { flush(); n++; add = 0; del = 0; inh = 0; next }
+        /^@@/ { inh = 1; next }
+        inh && /^\+/ { add++ }
+        inh && /^-/ { del++ }
+        END { flush() }' "$difffile")
+      stats=$(for r in "${rows[@]}"; do
+        n=${r%%$'\t'*}
+        grep -qxF "$n" <<<"$skip" || continue
+        c=$(awk -F'\t' -v n="$n" '$1 == n { print $2 "\t" $3 }' <<<"$counts")
+        printf '%s\t%s\n' "${r#*$'\t'}" "${c:-0	0}"
+      done | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {path: .[0], added: (.[1] | tonumber), removed: (.[2] | tonumber)}) | unique_by(.path)')
+      printf '%s\n' "${left[@]}" | jq -R -s -c --argjson f "$stats" 'split("\n") | map(select(length > 0)) | unique | {generated: ., partial: [], files: $f}' > "$leftfile"
     else
       printf '{"generated":[],"partial":[]}\n' > "$leftfile"
     fi
@@ -938,6 +958,14 @@ BRIEF
       [ -s "$leftfile" ] || printf '{"generated":[],"partial":[]}\n' > "$leftfile"
       cut=$(printf '%s\n' "${partial[@]:-}" | jq -R -s -c 'split("\n") | map(select(length > 0)) | unique')
       jq -c --argjson p "$cut" --slurpfile o <(printf '%s' "$over") '.partial = ($p - $o[0]) | .unreviewed = $o[0]' "$leftfile" > "$leftfile.new" && mv "$leftfile.new" "$leftfile"
+    fi
+    # What each part's reviewer is told about the files it was not shown (#3654).
+    if [ -n "$leftfile" ] && [ -s "$leftfile" ]; then
+      for ((k = 0; k < count; k++)); do
+        name=oneshot
+        [ "$count" -eq 1 ] || name=oneshot-$((k + 1))
+        jq -c '[.files[]? | select(type == "object")]' "$leftfile" > "$outdir/$name.left-out.json"
+      done
     fi
     printf '%s\n' "$lenses"
     printf 'split: %s file(s) in %s part(s) of at most %s bytes\n' "$total" "$count" "$limit" >&2
