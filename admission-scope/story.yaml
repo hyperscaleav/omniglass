@@ -1,0 +1,38 @@
+title: A write you may not make is refused for that first
+description: A field tech who may build at one site tries to add a system when the plan limit is full.
+setup:
+  - post: /locations
+    body: { name: story-hq, location_type: campus }
+  - post: /locations
+    body: { name: story-annex, location_type: campus }
+  - post: /users
+    body: { username: story-tech, password: 'crimson-ladder-4471' }
+  - post: /users/story-tech/grants
+    body: { role: deploy, scope_kind: location, scope_id: story-hq }
+steps:
+  - goto: /platform
+    caption: The platform page. The plan limit is next.
+  - cli:
+      run: 'omniglass setting update capacity --body ''{"plan_limit": {"max_systems": 1}}'''
+      shows: max_systems
+    caption: Set the plan limit to one system. The install already holds more.
+  - cli:
+      run: omniglass system create --name story-new --location story-hq
+      shows: ceiling
+      exits: 1
+    caption: The owner is over the limit, and sees the figures.
+  - cli:
+      run: |-
+        curl -s -X POST $OMNIGLASS_SERVER/api/v1/auth/login -H 'content-type: application/json' -d '{"username":"story-tech","password":"crimson-ladder-4471"}' -D - -o /dev/null | sed -n 's/^Set-Cookie: og-session=\([^;]*\);.*/\1/p' > /tmp/story-tech.tok && echo signed in as story-tech
+      shows: signed in
+    caption: Sign in as the field tech, who may build at story-hq only.
+  - cli:
+      run: 'OMNIGLASS_TOKEN=$(cat /tmp/story-tech.tok) omniglass system create --name story-new --location story-annex'
+      shows: not found
+      exits: 1
+    caption: The tech may build at one site only. At the other site, the answer is about access (the site is not theirs), never about capacity.
+  - cli:
+      run: 'OMNIGLASS_TOKEN=$(cat /tmp/story-tech.tok) omniglass system create --name story-new --location story-hq'
+      shows: plan-limit
+      exits: 1
+    caption: At their own site the limit is named, but the ceiling and count are left out. Only someone who reads the whole platform sees them.
