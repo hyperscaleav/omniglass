@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // realActorKey is the context key under which the API sets the real actor behind
@@ -225,4 +227,34 @@ func provenanceMarks(template, batchID string) [][2]string {
 		out = append(out, [2]string{batchDetailKey, batchID})
 	}
 	return out
+}
+
+// dryRunKey marks a write as a dry run (#3433).
+type dryRunKey struct{}
+
+// WithDryRun marks ctx so a write that honors it runs every step it would run
+// for real, its scope checks and refusals included, then rolls back instead of
+// committing. A caller uses it to learn whether the write would be allowed
+// before doing anything else about it: the admission check runs a load-adding
+// write this way first, so a write the caller may not make is refused for
+// scope before any capacity figure is read. The writes that honor it say so;
+// any other write commits as usual.
+func WithDryRun(ctx context.Context) context.Context {
+	return context.WithValue(ctx, dryRunKey{}, true)
+}
+
+// IsDryRun reports whether ctx is marked by WithDryRun.
+func IsDryRun(ctx context.Context) bool {
+	v, _ := ctx.Value(dryRunKey{}).(bool)
+	return v
+}
+
+// commitWrite commits tx, or, under WithDryRun, leaves it for the caller's
+// deferred rollback to discard, so a dry run answers exactly as the write
+// would and leaves nothing behind.
+func commitWrite(ctx context.Context, tx pgx.Tx) error {
+	if IsDryRun(ctx) {
+		return nil
+	}
+	return tx.Commit(ctx)
 }

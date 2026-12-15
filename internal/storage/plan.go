@@ -143,7 +143,7 @@ func (p *PG) createPlanOnce(ctx context.Context, actorID string, plan Plan, sc P
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := commitWrite(ctx, tx); err != nil {
 		return nil, fmt.Errorf("storage: commit create plan: %w", err)
 	}
 	return out, nil

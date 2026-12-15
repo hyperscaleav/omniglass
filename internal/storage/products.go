@@ -539,7 +539,7 @@ func (p *PG) updateProductOnce(ctx context.Context, actorID, id string, patch Pr
 	}
 	// Rules are bound, not selected by type (#3252, #3256), so a
 	// reclassification moves none of them.
-	if err := tx.Commit(ctx); err != nil {
+	if err := commitWrite(ctx, tx); err != nil {
 		return nil, fmt.Errorf("storage: commit update product: %w", err)
 	}
 	return m, nil
