@@ -11,10 +11,16 @@ import (
 // moves the system directly, beside its slots (ADR-0050 as amended by
 // ADR-3200); Root names the alarm it is a consequence of, "" for a root.
 type SystemAlarm struct {
+	ID        string
+	Since     time.Time
 	Effect    string
 	Message   string
 	Root      string
 	RootSince time.Time
+	// RootOutside is whether Root is outside the system (#3656): not on the
+	// system, a member of it, a system inside it at any depth, or a member
+	// of one of those.
+	RootOutside bool
 }
 
 // alarmsValue is the worst its system alarms make a system on their own.
