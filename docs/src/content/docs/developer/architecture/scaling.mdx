@@ -320,7 +320,7 @@ throwaway Postgres at three fixed points, and writes a side-by-side report. It t
   warm-up and a 5-minute steady window. The three sizes are a small fleet, a middle one and one near
   saturation.
 - **Each ref runs three times by default**, alternating (base, head, base, head, ...), so a slow drift of the host lands
-  on both. Three repeats of three points on both refs take about 2 to 3 hours. Fewer cannot see
+  on both. Fewer cannot see
   small changes: with two repeats each side, the 99% interval on a difference is so wide (the t value is between
   about 10 and 63, depending on the Welch degrees of freedom) that only a very large change clears it. Use `-repeats 2` for a quick read of a large
   change, and the default for a claim of a small one.
