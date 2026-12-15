@@ -6325,7 +6325,7 @@
  "system_event_rules": [
   {
    "name": "slot-outage",
-   "label": "Slot down",
+   "label": "Slot outage",
    "description": "A slot that takes its system down has fewer working members than it needs, and one put in is failing.",
    "per_slot": true,
    "fire": "each.impact == \"outage\" \u0026\u0026 each.satisfying \u003c each.quorum \u0026\u0026 len(each.assigned_to) \u003e each.satisfying",

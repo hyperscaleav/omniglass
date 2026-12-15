@@ -258,7 +258,7 @@ describe("a standard's rules (#3211)", () => {
 // standard's own. Changing one is the same override every rule takes.
 describe("a standard's health rules (#3645)", () => {
   const shipped = (over: Partial<StandardRule>): StandardRule => rule({
-    name: "slot-outage", rule: "slot-outage", rule_namespace: "builtin", official: true, label: "Slot down", severity: "high",
+    name: "slot-outage", rule: "slot-outage", rule_namespace: "builtin", official: true, label: "Slot outage", severity: "high",
     description: "A slot that takes its system down has fewer working members than it needs.",
     fire_criteria: { expr: "each.satisfying < each.quorum" }, reads: [], bound_via: ["platform"], here_binding_id: undefined, ...over,
   });
@@ -271,7 +271,7 @@ describe("a standard's health rules (#3645)", () => {
     await mount({ rules: [down, degraded, rules[0]] });
     expect(screen.getByText("Health rules (3)")).toBeInTheDocument();
     const a = within(health()).getByTestId("effective-rule-slot-outage");
-    expect(a).toHaveTextContent("Slot down");
+    expect(a).toHaveTextContent("Slot outage");
     expect(a).toHaveTextContent("High");
     expect(a).toHaveTextContent("A slot that takes its system down has fewer working members than it needs.");
     expect(within(a).getByTestId("rule-via")).toHaveTextContent("bound to every system");

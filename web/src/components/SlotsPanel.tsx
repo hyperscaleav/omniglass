@@ -383,7 +383,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             {(c, i) => (
               <Tooltip as="span" tabIndex={0}
                 class={[`badge badge-sm gap-1 font-data ${down().has(c) ? "badge-error badge-soft" : "badge-outline"}`, { "cursor-grab": canReorder(), "opacity-40": canReorder() && dragIdx() === i() }]}
-                content={holdsSystems(r()) ? (down().has(c) ? "This system is in outage" : "This system fills the slot") : down().has(c) ? "An active alarm has taken this component down" : "Occupying its slot"}
+                content={holdsSystems(r()) ? (down().has(c) ? "This system is in outage" : "This system fills the slot") : down().has(c) ? "An open alarm has put this component in outage" : "Occupying its slot"}
                 draggable={canReorder() ? "true" : "false"}
                 onDragStart={() => canReorder() && setDragIdx(i())}
                 onDragOver={(e) => { if (canReorder()) e.preventDefault(); }}
@@ -400,7 +400,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
                 <Show when={holdsSystems(r()) && childId(r().name, c)} fallback={c}>
                   {(cid) => <a href={withBase(`/systems/${cid()}`)} class="underline-offset-2 hover:underline">{c}</a>}
                 </Show>
-                <Show when={down().has(c)}> down</Show>
+                <Show when={down().has(c)}> outage</Show>
                 <Show when={props.canUpdate}>
                   <button
                     type="button"

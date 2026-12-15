@@ -277,7 +277,7 @@ func TestTheFactsListTheShippedSystemRules(t *testing.T) {
 		t.Fatalf("facts JSON does not parse: %v", err)
 	}
 	want := []factsSystemEventRule{
-		{Name: "slot-outage", Label: "Slot down", PerSlot: true, Fire: `each.impact == "outage" && each.satisfying < each.quorum && len(each.assigned_to) > each.satisfying`, Severity: "high", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
+		{Name: "slot-outage", Label: "Slot outage", PerSlot: true, Fire: `each.impact == "outage" && each.satisfying < each.quorum && len(each.assigned_to) > each.satisfying`, Severity: "high", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
 		{Name: "slot-degraded", Label: "Slot degraded", PerSlot: true, Fire: `each.impact == "degraded" && each.satisfying < each.quorum && len(each.assigned_to) > each.satisfying`, Severity: "warning", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
 	}
 	if len(doc.SystemEventRules) != len(want) {

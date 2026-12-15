@@ -216,9 +216,9 @@ describe("SlotsPanel", () => {
     expect(within(row).getByText("0 of 1 satisfying")).toBeTruthy();
     // The occupant is marked down, not silently dropped from "filled by".
     const downBadge = within(row).getByText(/disp-1/, { selector: "[tabindex]" });
-    expect(await tipOf(downBadge)).toBe("An active alarm has taken this component down");
+    expect(await tipOf(downBadge)).toBe("An open alarm has put this component in outage");
     expect(downBadge.textContent).toContain("disp-1");
-    expect(downBadge.textContent).toContain("down");
+    expect(downBadge.textContent).toContain("outage");
   });
 
   // #626 choices: a slot belonging to a choice's losing alternate can read
@@ -267,9 +267,9 @@ describe("SlotsPanel", () => {
     expect(within(row).getByText("not counted")).toBeTruthy();
     // But the occupant is still marked down.
     const downBadge = within(row).getByText(/mic-1/, { selector: "[tabindex]" });
-    expect(await tipOf(downBadge)).toBe("An active alarm has taken this component down");
+    expect(await tipOf(downBadge)).toBe("An open alarm has put this component in outage");
     expect(downBadge.textContent).toContain("mic-1");
-    expect(downBadge.textContent).toContain("down");
+    expect(downBadge.textContent).toContain("outage");
   });
 
   it("groups a slot declared on the system apart from the ones its standard declares", async () => {
@@ -767,6 +767,12 @@ describe("a slot that holds systems", () => {
     expect(getByRole("link", { name: "half-a" }).getAttribute("href")).toBe(`/systems/${uuidFor("half-a")}`);
     fireEvent.click(getByLabelText("Unassign half-a from half"));
     await waitFor(() => expect(server.callsTo("DELETE", `/systems/${self}/slots/half/system-assignments/${uuidFor("half-a")}`)).toHaveLength(1));
+  });
+
+  it("calls an occupant in outage what its health says: outage", async () => {
+    const { getByRole } = await mountHalf();
+    const chip = getByRole("link", { name: "half-a" }).closest(".badge") as HTMLElement;
+    expect(chip.textContent).toBe("half-a outage");
   });
 
   it("says which standards it accepts by their labels", async () => {
