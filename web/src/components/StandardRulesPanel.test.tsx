@@ -103,7 +103,7 @@ describe("a standard's rules (#3211)", () => {
     expect(within(a).queryByTestId("rule-via")).toBeNull();
     expect(screen.getByTestId("rule-via-shared")).toHaveTextContent("Each bound here.");
     const b = row("routing-mismatch");
-    expect(within(b).getByText("turned off here")).toBeInTheDocument();
+    expect(within(b).getByText("disabled here")).toBeInTheDocument();
     expect(within(b).getByRole("alert")).toHaveTextContent("slot switcher is not declared");
   });
 
@@ -292,14 +292,14 @@ describe("a standard's health rules (#3645)", () => {
     expect(screen.queryByText(/Other event rules/)).toBeNull();
   });
 
-  it("says a rule this standard turned off, and one it overrides", async () => {
+  it("says a rule this standard disabled, and one it overrides", async () => {
     const at = { from: "standard" as const, binding_id: SB1 };
     await mount({ rules: [
       shipped({ enabled: false, fields: { enabled: at }, bound_via: ["platform", "standard"], here_binding_id: SB1 }),
       { ...degraded, severity: "average", fields: { severity: at }, bound_via: ["platform", "standard"], here_binding_id: SB1 },
     ] });
     const off = screen.getByTestId("effective-rule-slot-outage");
-    expect(within(off).getByText("turned off here")).toBeInTheDocument();
+    expect(within(off).getByText("disabled here")).toBeInTheDocument();
     expect(within(off).queryByText(/overridden here/)).toBeNull();
     const over = screen.getByTestId("effective-rule-slot-degraded");
     expect(within(over).getByText("1 overridden here")).toBeInTheDocument();

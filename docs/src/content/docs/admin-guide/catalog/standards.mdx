@@ -420,9 +420,9 @@ evaluated for you, so a draft cannot read it back.
 **Health rules** are the event rules that decide the health of a system built to this standard, because
 their alarm's severity moves it; [the two slot rules that ship](#the-slot-rules-that-ship) are among them.
 **Other event rules** move no health, and **Calc rules** work out values. Each rule says what it checks and
-where it is bound: **every system**, this standard, or both. One this standard switched off reads **turned
-off here**. Each is shown as the standard's binding makes it, with its label, its severity
-(or **informational**: events only, no alarm), **disabled** when it is, how many fields are overridden here, the keys it reads
+where it is bound: **every system**, this standard, or both. A rule this
+standard disabled reads **disabled here**; any other disabled rule reads **disabled**. Each is shown as the standard's binding makes it, with its label, its severity
+(or **informational**: events only, no alarm), how many fields are overridden here, the keys it reads
 slot by slot and its fire criteria (when every rule is bound here, one line under the list says so); a rule that does not compile against this standard carries a
 warning saying why. Opening a rule shows each field as it applies here, those set here marked
 **overridden here** (one from the rule itself carries no mark), and the rule's bindings; with `rule:read`, `standard:update` and an all-scope

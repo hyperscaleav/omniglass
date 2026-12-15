@@ -301,7 +301,7 @@ function RuleRow(
           </Show>
           {/* Enabled is the quiet state and takes no space: only disabled says so. */}
           <Show when={!p.rule.enabled}>
-            <span class="badge badge-sm badge-ghost shrink-0">{offHere() ? "turned off here" : "disabled"}</span>
+            <span class="badge badge-sm badge-ghost shrink-0">{offHere() ? "disabled here" : "disabled"}</span>
           </Show>
           <Show when={overridden() > 0}>
             <Tooltip as="span" tabIndex={0} class="badge badge-sm badge-soft badge-info shrink-0" content="Fields set by this entity's own binding, not inherited">
