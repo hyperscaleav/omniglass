@@ -496,7 +496,9 @@ not on the conduit
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)).
 The card lists the two halves, with a count of each beside its label. **Fans out to** is every
 binding: the key, the value, and the owner as a link to its page; an owner you cannot read is
-counted (**and 2 more you cannot see**) and never named. **Heard, not bound** is every identity the
+counted (**and 2 more you cannot see**) and never named. A system the conduit observes through an
+[observation relationship](/concepts/fleet/relationships/) is not on this card: it shows on that
+system's **Relationships** panel. **Heard, not bound** is every identity the
 conduit reported that no binding places, with how many times it was heard, when it was last heard
 and the keys its values carried. Those values land on no owner until a binding is made (the raw log
 line of a webhook post still lands on the conduit), and the list keeps an identity for seven days
