@@ -36,7 +36,7 @@ const live: Capacity = {
   host_facts: { server_cores: 8, database_cores: 8, server_ram_bytes: 0, speed_ratio: 1 },
   queues: [
     { queue: "ingest", bottleneck: true, calibrated: true, actual_utilization: 0.42, forecast_utilization: 0.85, headroom: 0.15, scale_action: "scale_out", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false },
-    { queue: "evaluation", bottleneck: false, calibrated: true, actual_utilization: 0.1, forecast_utilization: 0.3, headroom: 0.7, scale_action: "none", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false },
+    { queue: "evaluation", bottleneck: false, calibrated: true, actual_utilization: 0.1, forecast_withheld: "not proven: the forecast has not passed its accuracy check", target: 0.6, target_measured: true, scale_action: "none", max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false },
     { queue: "evaluation:calc", bottleneck: false, calibrated: true, actual_utilization: 0.05, scale_action: "none", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false },
     { queue: "outbox", bottleneck: false, calibrated: false, actual_utilization: 0.01, scale_action: "none", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false },
   ],
@@ -99,6 +99,67 @@ describe("PlatformCapacity page", () => {
     expect(within(row("outbox")).getByTestId("forecast-none")).toHaveTextContent("Not yet calibrated");
     // The live ceiling.
     expect(screen.getByTestId("ceiling-rate")).toHaveTextContent("1,234");
+  });
+
+  it("shows the evaluation queue's measured load and the reason in place of its forecast (#3613)", async () => {
+    await mount(live);
+    const evaluation = row("evaluation");
+    expect(within(evaluation).getByTestId("actual-value")).toHaveTextContent("10%");
+    expect(within(evaluation).getByTestId("forecast-withheld")).toHaveTextContent("not proven: the forecast has not passed its accuracy check");
+    expect(within(evaluation).queryByTestId("forecast")).toBeNull();
+    expect(within(evaluation).queryByTestId("forecast-none")).toBeNull();
+    expect(within(evaluation).queryByTestId("headroom")).toBeNull();
+    expect(within(evaluation).queryByTestId("keep-up")).toBeNull();
+    expect(within(evaluation).getByTestId("target")).toHaveTextContent("Target 60%");
+    // Another queue still shows its forecast and says nothing about a reason.
+    expect(within(row("ingest")).queryByTestId("forecast-withheld")).toBeNull();
+    expect(within(row("ingest")).getByTestId("forecast-value")).toHaveTextContent("85%");
+  });
+
+  it("shows the database pool and the server CPU the same way, and no calibrated reference (#3613)", async () => {
+    const why = "not proven: the forecast has not passed its accuracy check";
+    const hidden = (queue: string, actual: number) => ({ queue, bottleneck: false, calibrated: true, actual_utilization: actual, forecast_withheld: why, scale_action: "none" as const, target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false });
+    await mount({
+      ...live,
+      ceiling: { bottleneck: "ingest", withheld: true, message: "not enough load" },
+      queues: [...live.queues!, hidden("database_pool", 0.2), hidden("server_cpu", 0.3)],
+      roles: [{ role: "database", cores: 0, cores_state: "not_proven", cores_reason: why, ram_bytes: 0, ram_state: "not_used", disk_bytes: 0, disk_state: "not_used" }],
+      plan: { servers: 1, server_cores: 2, database_cores: 0, database_cores_reason: why, database_pool_per_server: 0, fits: true, gaps: [] },
+    });
+    for (const name of ["database_pool", "server_cpu"]) {
+      expect(within(row(name)).getByTestId("actual-value")).toBeInTheDocument();
+      expect(within(row(name)).getByTestId("forecast-withheld")).toHaveTextContent(why);
+      expect(within(row(name)).queryByTestId("forecast")).toBeNull();
+    }
+    expect(screen.queryByTestId("ceiling-reference")).toBeNull();
+    const database = within(screen.getAllByTestId("role").find((r) => r.dataset.role === "database")!);
+    expect(database.getByTestId("role-not-proven")).toHaveTextContent("Not proven");
+    expect(screen.getByTestId("plan")).toHaveTextContent(`Database cores are ${why}.`);
+  });
+
+  it("says why the server's cores are left out, in the plan and the sizing table (#3613)", async () => {
+    await mount({
+      ...live,
+      roles: [{ role: "server", cores: 0, cores_state: "not_proven", cores_reason: "not proven: the forecast has not passed its accuracy check", ram_bytes: 0, ram_state: "not_used", disk_bytes: 0, disk_state: "not_used" }],
+      plan: { servers: 1, server_cores: 0, server_cores_reason: "not proven: the forecast has not passed its accuracy check", database_cores: 1, database_pool_per_server: 4, fits: true, gaps: [] },
+    });
+    const server = within(screen.getAllByTestId("role").find((r) => r.dataset.role === "server")!);
+    expect(server.getByTestId("role-not-proven")).toHaveTextContent("Not proven");
+    expect(server.getAllByRole("cell").map((c) => c.textContent)).toEqual(["server", "Not proven", "Not used", "Not used"]);
+    expect(screen.getByTestId("plan")).toHaveTextContent("Run 1 server and a database with 1 core and a pool of 4 connections per server. Server cores are not proven: the forecast has not passed its accuracy check.");
+    expect(screen.getByTestId("plan")).not.toHaveTextContent("0 cores");
+  });
+
+  it("shows the same reason in the what-if result (#3613)", async () => {
+    await mount(live, live);
+    const dialog = await openWhatIf();
+    fireEvent.change(within(dialog).getByLabelText("System type"), { target: { value: "meeting" } });
+    fireEvent.input(within(dialog).getByLabelText("Count"), { target: { value: "2" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Size it" }));
+    const out = await within(dialog).findByTestId("whatif-result");
+    const evaluation = out.querySelector('[data-testid="queue"][data-queue="evaluation"]') as HTMLElement;
+    expect(within(evaluation).getByTestId("forecast-withheld")).toBeInTheDocument();
+    expect(within(evaluation).queryByTestId("forecast")).toBeNull();
   });
 
   it("explains each queue on its (i): what it counts and what bounds it", async () => {

@@ -162,8 +162,6 @@ func (p *PG) SetSlotOverride(ctx context.Context, actorID, systemName, slotName 
 	if err := writeAuditRes(ctx, tx, actorID, "update", "system_slot_override", slotID, image(before), image(after)); err != nil {
 		return err
 	}
-	// The due mark before the health lock, the order every writer keeps
-	// (system_event_rule_eval.go).
 	if err := p.markStandardRulesDue(ctx, tx, sys.ID); err != nil {
 		return err
 	}

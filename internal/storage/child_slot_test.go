@@ -244,16 +244,16 @@ func TestASystemRuleReadsAChildsCalcOutputThroughItsSlot(t *testing.T) {
 }
 
 // Assigning a child to its parent's slot while a slotted child goes into
-// outage never deadlocks, whichever goes first (#3657). Both touch the
-// parent and a child: the assign takes the parent's due mark and then its
-// health lock; the child's outage marks the parent due before it takes its
-// own health lock. Neither may hold one system's lock while waiting on a
-// mark the other holds.
+// outage never deadlocks, whichever goes first (#3657), because neither
+// waits on the other. Both touch the parent and a child, but each takes one
+// system's health lock, and a child's outage reaches its parent as a due mark,
+// a row of its own that waits on no one (ADR-3650).
 //
 // Each race is made certain by holding a health lock from a third
-// transaction: first the parent's, with the assign queued on it ahead of
-// the outage; then the child's, with the outage queued on it ahead of the
-// unassign.
+// transaction, so one write is stopped part way while the other runs: first
+// the parent's, with the assign stopped on it, and the outage must still
+// finish; then the child's, with the outage stopped on it, and the unassign
+// must still finish.
 func TestAssigningAChildWhileAChildGoesDownNeverDeadlocks(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
@@ -271,9 +271,9 @@ func TestAssigningAChildWhileAChildGoesDownNeverDeadlocks(t *testing.T) {
 		_, _, err := f.gw.ExportRaiseSystemAlarm(f.ctx, a, storage.SystemAlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
 		down <- err
 	}()
-	held.waitFor(2, "codec-a going down")
+	finish(t, map[string]chan error{"codec-a going down while codec-b is assigned": down})
 	held.release()
-	finish(t, map[string]chan error{"assigning codec-b": assigned, "codec-a going down": down})
+	finish(t, map[string]chan error{"assigning codec-b": assigned})
 	f.sweep(t)
 
 	// codec-b, now in the slot, goes down while it is taken out of it.
@@ -288,9 +288,9 @@ func TestAssigningAChildWhileAChildGoesDownNeverDeadlocks(t *testing.T) {
 	go func() {
 		unassigned <- f.gw.UnassignChildSystem(f.ctx, "", "room-101", "codecs", "codec-b", f.all, f.all)
 	}()
-	heldChild.waitFor(2, "unassigning codec-b")
+	finish(t, map[string]chan error{"unassigning codec-b while it goes down": unassigned})
 	heldChild.release()
-	finish(t, map[string]chan error{"codec-b going down": bDown, "unassigning codec-b": unassigned})
+	finish(t, map[string]chan error{"codec-b going down": bDown})
 }
 
 // The health report names a child in a slot by the reader's system read, as

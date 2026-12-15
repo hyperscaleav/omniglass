@@ -249,7 +249,7 @@ catalog (#2250). The one-shot review does the same sweep in one model call. The 
   from the checkout, never from GitHub's PR diff, which refuses a PR of over 300 files.
   `agent-review.sh shrink` leaves out what no reviewer reads: files marked `linguist-generated` in the base branch's
   `.gitattributes` (the PR's own marks do not count, so it cannot hide its files; a new generator needs no change here), media, lockfiles and the generated
-  docs and screenshot paths. They are named in the review, under "Left out of the reviewed text".
+  docs and screenshot paths. They are named in the review, under "Left out of the reviewed text". The reviewer is told about them too: its input lists each file with its lines added and removed, and says they are in the PR but not shown, so it does not report them as missing or not regenerated (#3654).
   `agent-review.sh budget` turns a budget of 600,000 tokens (3 bytes a token) into the bytes of diff
   one call may take, after the skill, the catalog and the room the changed files and docs lines
   take. A diff past it goes through `agent-review.sh split`: files are grouped by area (the first two

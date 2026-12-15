@@ -67,8 +67,7 @@ func TestTheLabKeepsItsHealthAcrossTheSwitch(t *testing.T) {
 	// marked every system with a slot that counts, before that.
 	if _, err := conn.Exec(ctx, `
 		insert into system_event_rule_due (system_id, marked_at)
-		select s.id, clock_timestamp() from system s
-		on conflict (system_id) do update set marked_at = excluded.marked_at`); err != nil {
+		select s.id, clock_timestamp() from system s`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(ctx, `update system_health_switch set slot_rules_bound_at = clock_timestamp()`); err != nil {

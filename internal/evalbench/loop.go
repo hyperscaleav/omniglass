@@ -1280,7 +1280,7 @@ func (w lossyWakerFor) Wake(_ context.Context, wakes []storage.Wake) {
 // event rules' due marks, the calc rules' pending marks of both tiers and the
 // systems whose standard rules are due.
 const pipelineBacklogSQL = `select (select count(*) from component_event_due) + (select count(*) from component_calc_rule_pending)
-	+ (select count(*) from system_calc_rule_pending) + (select count(*) from system_event_rule_due),
+	+ (select count(*) from system_calc_rule_pending) + (select count(distinct system_id) from system_event_rule_due),
 	(select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock')`
 
 // probe is one second's reading for the saturation mode: what each queue

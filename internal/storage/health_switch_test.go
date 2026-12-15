@@ -17,8 +17,7 @@ import (
 func (f *sysAlarmFixture) upgraded(t *testing.T) {
 	t.Helper()
 	f.slotsMode(t, `clock_timestamp()`)
-	f.exec(t, `insert into system_event_rule_due (system_id, marked_at) values ($1::uuid, clock_timestamp() - interval '1 minute')
-		on conflict (system_id) do update set marked_at = excluded.marked_at`, f.sysID)
+	f.exec(t, `insert into system_event_rule_due (system_id, marked_at) values ($1::uuid, clock_timestamp() - interval '1 minute')`, f.sysID)
 }
 
 // slotsMode sets the switch back to slots, the slot rules bound at boundAt
@@ -101,7 +100,7 @@ func TestANewerMarkDoesNotHoldTheSwitchUp(t *testing.T) {
 	f := newSysAlarmFixture(t)
 	f.sweep(t)
 	f.slotsMode(t, `clock_timestamp() - interval '1 minute'`)
-	f.exec(t, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do update set marked_at = clock_timestamp()`, f.sysID)
+	f.exec(t, `insert into system_event_rule_due (system_id) values ($1::uuid)`, f.sysID)
 	if err := f.gw.SwitchHealthWhenDrained(f.ctx); err != nil {
 		t.Fatal(err)
 	}

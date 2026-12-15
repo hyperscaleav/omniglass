@@ -539,7 +539,10 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 		if ev.OwnerKind == "component" && ev.judgedBare() {
 			sampledComps, sampledKeys = append(sampledComps, arcs[i]), append(sampledKeys, ev.Key)
 		}
-		if ev.OwnerKind == "system" && ev.judgedBare() {
+		// A calc rule's output is marked by the rule that wrote it
+		// (writeCalcOutput, writeCalcOutputs); marking it here too would
+		// write a second due row for one value (ADR-3650).
+		if ev.OwnerKind == "system" && ev.judgedBare() && w.calc == nil {
 			ownSystems, ownKeys = append(ownSystems, arcs[i]), append(ownKeys, ev.Key)
 		}
 		if carried[metricSeriesKey(ev, arcs[i])] > 1 {

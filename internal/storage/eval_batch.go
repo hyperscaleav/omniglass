@@ -1415,8 +1415,7 @@ func (p *PG) markSystemValueReaders(ctx context.Context, tx txQuerier, systems, 
 			join system_event_rule_read rr on rr.key = w.key and rr.slot_name in (sl.name, '') and rr.reach <> 'system'
 			join system_event_rule_binding b on b.rule_id = rr.rule_id and `+bindingReachesSQL("b", "s")+`
 				and (rr.binding_id is null or rr.binding_id = b.id)
-		) m
-		order by id`+remarkDueSQL, systems, keys)
+		) m`, systems, keys)
 	if err != nil {
 		return fmt.Errorf("storage: mark the systems whose rules read a value written on them: %w", err)
 	}

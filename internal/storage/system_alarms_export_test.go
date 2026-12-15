@@ -220,3 +220,9 @@ func (p *PG) ExportOnSlotOverrideRead(fn func()) { p.slotOverrideRead = fn }
 func (p *PG) ExportDueSystems(ctx context.Context, now time.Time) ([]string, error) {
 	return p.dueStandardSystems(ctx, now, false)
 }
+
+// ExportMarkStandardRulesDue writes systems' durable due marks in q, the
+// caller's transaction, as a landing on a server that does not hold them does.
+func (p *PG) ExportMarkStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ...string) error {
+	return p.markStandardRulesDue(ctx, q, systemIDs...)
+}

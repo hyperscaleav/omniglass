@@ -1032,8 +1032,7 @@ func markRuleSystemsDue(ctx context.Context, q txQuerier, ruleID string) error {
 		select s.id from system s join system_event_rule_binding b on b.rule_id = $1::uuid
 			and (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 		union
-		select system_id from system_event_rule_firing where rule_id = $1::uuid
-		order by 1`+remarkDueSQL, ruleID)
+		select system_id from system_event_rule_firing where rule_id = $1::uuid`, ruleID)
 	if err != nil {
 		return fmt.Errorf("storage: mark a rule's systems due: %w", err)
 	}

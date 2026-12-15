@@ -11,6 +11,11 @@ const pending = new Map<ReturnType<typeof setTimeout>, number>();
 export function trackTimeouts(): void {
   const real = globalThis.setTimeout;
   globalThis.setTimeout = ((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    // jsdom's own frame timer (its RenderingScheduler, from 31.1) runs through
+    // this global too. Sweeping it leaves jsdom sure a frame is still coming,
+    // so no later requestAnimationFrame callback in the file ever runs. Leave
+    // that one timer alone.
+    if (new Error().stack?.includes("RenderingScheduler")) return real(fn, ms, ...args);
     const id: ReturnType<typeof setTimeout> = real(() => {
       pending.delete(id);
       fn(...args);

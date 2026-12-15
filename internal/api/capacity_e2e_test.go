@@ -30,6 +30,10 @@ type capacityWire struct {
 		Queue               string   `json:"queue"`
 		ActualUtilization   *float64 `json:"actual_utilization"`
 		ForecastUtilization *float64 `json:"forecast_utilization"`
+		ForecastWithheld    string   `json:"forecast_withheld"`
+		Headroom            *float64 `json:"headroom"`
+		FullAtSystems       *int     `json:"full_at_systems"`
+		LateAtSystems       *int     `json:"late_at_systems"`
 		Calibrated          bool     `json:"calibrated"`
 		ScaleAction         string   `json:"scale_action"`
 		Bottleneck          bool     `json:"bottleneck"`
@@ -42,27 +46,36 @@ type capacityWire struct {
 		SpeedRatio  float64 `json:"speed_ratio"`
 	} `json:"host_facts"`
 	Roles []struct {
-		Role       string `json:"role"`
-		CoresState string `json:"cores_state"`
-		RAMState   string `json:"ram_state"`
-		DiskState  string `json:"disk_state"`
+		Role        string `json:"role"`
+		Cores       int    `json:"cores"`
+		CoresState  string `json:"cores_state"`
+		CoresReason string `json:"cores_reason"`
+		RAMState    string `json:"ram_state"`
+		DiskState   string `json:"disk_state"`
 	} `json:"roles"`
 	NotMeasured               []string `json:"not_measured"`
 	NotYetCalibrated          []string `json:"not_yet_calibrated"`
 	NotForecastYet            []string `json:"not_forecast_yet"`
+	SystemsPerServer          *int     `json:"systems_per_server"`
+	Bottleneck                string   `json:"bottleneck"`
 	EvaluationsPerSecond      float64  `json:"evaluations_per_second"`
 	EvaluationsPerSecondLabel string   `json:"evaluations_per_second_label"`
 	Ceiling                   struct {
-		Withheld bool   `json:"withheld"`
-		Message  string `json:"message"`
+		Withheld           bool     `json:"withheld"`
+		Message            string   `json:"message"`
+		ReferencePerSecond *float64 `json:"reference_per_second"`
 	} `json:"ceiling"`
 	Basis      string `json:"basis"`
 	BasisLabel string `json:"basis_label"`
 	Plan       struct {
-		Servers       int  `json:"servers"`
-		DatabaseCores int  `json:"database_cores"`
-		Fits          bool `json:"fits"`
-		Gaps          []struct {
+		Servers             int    `json:"servers"`
+		ServerCores         int    `json:"server_cores"`
+		ServerCoresReason   string `json:"server_cores_reason"`
+		DatabaseCores       int    `json:"database_cores"`
+		DatabaseCoresReason string `json:"database_cores_reason"`
+		DatabasePool        int    `json:"database_pool_per_server"`
+		Fits                bool   `json:"fits"`
+		Gaps                []struct {
 			Queue string `json:"queue"`
 			Why   string `json:"why"`
 		} `json:"gaps"`
@@ -198,13 +211,13 @@ func TestCapacitySizeIsPure(t *testing.T) {
 	if len(a.Queues) == 0 || len(a.Queues) != len(b.Queues) {
 		t.Fatalf("queues = %d then %d, want the same non-empty set", len(a.Queues), len(b.Queues))
 	}
-	// Every role carries a state per figure, one of the three the API names.
+	// Every role carries a state per figure, one of the four the API names.
 	if len(a.Roles) != 3 {
 		t.Fatalf("roles = %d, want 3", len(a.Roles))
 	}
 	for _, ro := range a.Roles {
 		for _, st := range []string{ro.CoresState, ro.RAMState, ro.DiskState} {
-			if st != "calibrated" && st != "not_yet_calibrated" && st != "not_used" {
+			if st != "calibrated" && st != "not_yet_calibrated" && st != "not_proven" && st != "not_used" {
 				t.Errorf("%s has figure state %q", ro.Role, st)
 			}
 		}
@@ -335,18 +348,61 @@ func sizeFleetRig(t *testing.T) (*platformViewRig, string) {
 	return r, userWithGrants(t, r.ctx, r.dsn, "capacity-size-admin", []grant{{role: "admin", scopeKind: "all"}})
 }
 
-func evaluationForecast(t *testing.T, w capacityWire) float64 {
+// assertEvaluationForecastHidden: the evaluation queue carries its reason and
+// none of the figures that come from its forecast (#3613), and no queue's
+// forecast is its bottleneck.
+func assertEvaluationForecastHidden(t *testing.T, w capacityWire) {
 	t.Helper()
+	found := false
 	for _, q := range w.Queues {
-		if q.Queue == "evaluation" {
-			if q.ForecastUtilization == nil {
-				t.Fatalf("evaluation has no forecast: %+v", q)
+		if q.Queue == "database_pool" || q.Queue == "server_cpu" {
+			if q.ForecastWithheld != capacity.ForecastNotProven || q.ForecastUtilization != nil || q.Headroom != nil || q.ScaleAction != "none" || q.Bottleneck {
+				t.Errorf("%s still carries its forecast: %+v", q.Queue, q)
 			}
-			return *q.ForecastUtilization
+			continue
+		}
+		if q.Queue != "evaluation" {
+			continue
+		}
+		found = true
+		if q.ForecastWithheld != capacity.ForecastNotProven {
+			t.Errorf("evaluation reason = %q, want %q", q.ForecastWithheld, capacity.ForecastNotProven)
+		}
+		if q.ForecastUtilization != nil || q.Headroom != nil || q.FullAtSystems != nil || q.LateAtSystems != nil {
+			t.Errorf("evaluation still carries forecast figures: %+v", q)
+		}
+		if q.ScaleAction != "none" {
+			t.Errorf("evaluation scale action = %q, want none", q.ScaleAction)
 		}
 	}
-	t.Fatal("no evaluation queue")
-	return 0
+	if !found {
+		t.Fatal("no evaluation queue")
+	}
+	if w.Bottleneck == "evaluation" && len(w.FallingBehind) == 0 {
+		t.Error("the bottleneck is the evaluation queue by its hidden forecast")
+	}
+	if w.SystemsPerServer != nil {
+		t.Errorf("systems_per_server = %d, want none while the evaluation forecast is hidden", *w.SystemsPerServer)
+	}
+	for _, g := range w.Plan.Gaps {
+		if g.Queue == "evaluation" {
+			t.Errorf("plan names an evaluation gap: %+v", g)
+		}
+	}
+	if w.Plan.ServerCores != 0 || w.Plan.ServerCoresReason != capacity.ForecastNotProven {
+		t.Errorf("plan server cores = %d (%q), want withheld with the reason", w.Plan.ServerCores, w.Plan.ServerCoresReason)
+	}
+	if w.Ceiling.ReferencePerSecond != nil {
+		t.Errorf("ceiling still carries the calibrated reference %v", *w.Ceiling.ReferencePerSecond)
+	}
+	if w.Plan.DatabaseCores != 0 || w.Plan.DatabasePool != 0 || w.Plan.DatabaseCoresReason != capacity.ForecastNotProven {
+		t.Errorf("plan database = %d cores, pool %d (%q), want left out with the reason", w.Plan.DatabaseCores, w.Plan.DatabasePool, w.Plan.DatabaseCoresReason)
+	}
+	for _, r := range w.Roles {
+		if (r.Role == "server" || r.Role == "database") && (r.CoresState != "not_proven" || r.CoresReason != capacity.ForecastNotProven) {
+			t.Errorf("server role = %+v, want its cores not proven with the reason", r)
+		}
+	}
 }
 
 // TestCapacitySizeLeftEmptyUsesTheFleetMix: a what-if that names only systems
@@ -371,19 +427,18 @@ func TestCapacitySizeLeftEmptyUsesTheFleetMix(t *testing.T) {
 	if five.EvaluationsPerSecond <= 0 {
 		t.Errorf("evaluations a second for 500 systems = %v, want the fleet's mix to price it", five.EvaluationsPerSecond)
 	}
-	f5, f10 := evaluationForecast(t, five), evaluationForecast(t, thousand)
-	if f5 <= 0 {
-		t.Fatalf("evaluation forecast for 500 systems = %v, want above 0", f5)
+	assertEvaluationForecastHidden(t, five)
+	assertEvaluationForecastHidden(t, thousand)
+	// The fleet's mix still prices the load: the evaluations a second are
+	// the rate per system times the systems, so 1,000 systems is twice 500.
+	if e5, e10 := five.EvaluationsPerSecond, thousand.EvaluationsPerSecond; e10 < 1.99*e5 || e10 > 2.01*e5 {
+		t.Errorf("evaluations a second for 1,000 systems = %v, 500 = %v; want twice", e10, e5)
 	}
-	// About twice: the pipeline's utilization is its evaluations over the
-	// most its worker completes, and the sweep's share of that worker grows
-	// with the systems too, so it rises a little faster than straight. With
-	// the sweep at a share s of the worker for 500 systems, the ratio is about
-	// 2(1-s)/(1-2s). That share is measured, so it moves with the machine: CI
-	// saw 2.11 (#3452). 2.5 allows a share up to about 0.17 and still fails a
-	// forecast that does not scale with the systems.
-	if f10 < 1.99*f5 || f10 > 2.5*f5 {
-		t.Errorf("evaluation forecast 1,000 systems = %v, 500 = %v; want about twice", f10, f5)
+	// Another queue's forecast is still served.
+	for _, q := range five.Queues {
+		if q.Queue == "ingest" && (q.ForecastUtilization == nil || q.ForecastWithheld != "") {
+			t.Errorf("ingest = %+v, want its forecast kept", q)
+		}
 	}
 }
 
@@ -473,6 +528,11 @@ func TestCapacityViewPutsAGrowingBacklogFirst(t *testing.T) {
 			if q.BacklogGrowing {
 				t.Errorf("outbox = %+v, its depth held", q)
 			}
+		}
+	}
+	for _, q := range w.Queues {
+		if q.Queue == "evaluation" && (q.ForecastUtilization != nil || q.ForecastWithheld == "" || q.ActualUtilization != nil && *q.ActualUtilization < 0) {
+			t.Errorf("evaluation = %+v, want the reason in place of a forecast, and its backlog kept", q)
 		}
 	}
 	if w.HostFacts.ServerCores <= 0 || w.HostFacts.SpeedRatio <= 0 {

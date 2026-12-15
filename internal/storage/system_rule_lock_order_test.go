@@ -96,9 +96,9 @@ func finish(t *testing.T, writes map[string]chan error) {
 // outage never deadlocks (#3655 review). Turning the rule off clears its
 // alarm on the system, which takes the system's health lock, and marks the
 // system due; the member's outage marks the system due, then takes the same
-// health lock. Each must take the due mark before the health lock, or one
-// holds the lock waiting on the other's mark while the other holds the mark
-// waiting on the lock.
+// health lock. While a system had one mark row, one could hold the lock
+// waiting on the other's mark while the other held the mark waiting on the
+// lock; a mark is a row of its own now and waits on no one (#3650).
 //
 // The race is made certain by holding the system's health lock from a third
 // transaction: the binding write queues on it first, the raise second, then
@@ -136,8 +136,7 @@ func TestTurningARuleOffWhileAMemberGoesDownNeverDeadlocks(t *testing.T) {
 // review, #3489). Settling each system with a recompute of its own would
 // take the first system's health lock and its location's, then the second
 // system's, while the member's alarm takes the second system's and then the
-// location's. (The alarm does not reach outage, so it marks nothing and
-// waits on no due mark the settle holds.) One recompute at the end takes the systems' locks together,
+// location's. (The alarm does not reach outage, so it marks nothing.) One recompute at the end takes the systems' locks together,
 // in id order, before any location's.
 //
 // The race is made certain by holding the location's health lock: turning
@@ -192,7 +191,7 @@ func TestAnEvaluationKeepsTheMarkOfAWriteItDidNotSee(t *testing.T) {
 			t.Parallel()
 			f := newSysAlarmFixture(t)
 			f.sweep(t)
-			f.exec(t, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, f.sysID)
+			f.exec(t, `insert into system_event_rule_due (system_id) values ($1::uuid)`, f.sysID)
 			held := holdSystemHealthLock(t, f, f.sysID)
 			raised := make(chan error, 1)
 			go func() {
@@ -205,14 +204,14 @@ func TestAnEvaluationKeepsTheMarkOfAWriteItDidNotSee(t *testing.T) {
 			finish(t, map[string]chan error{"the evaluation": evaluated})
 			held.release()
 			finish(t, map[string]chan error{"the member going down": raised})
-			if due := f.rows(t, `select system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(due) != 1 {
+			if due := f.rows(t, `select distinct system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(due) != 1 {
 				t.Fatalf("room-101 has %d due marks after its member went down behind an evaluation, want 1", len(due))
 			}
 			f.sweep(t)
 			if got := f.slotAlarms(t, "room-101"); len(got) != 1 {
 				t.Fatalf("open slot alarms = %v, want slot-outage's one", got)
 			}
-			if due := f.rows(t, `select system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(due) != 0 {
+			if due := f.rows(t, `select distinct system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(due) != 0 {
 				t.Fatalf("room-101 is still due once its member's outage was evaluated")
 			}
 		})
@@ -245,7 +244,7 @@ func TestASlotEditAndAChildsOutageNeverDeadlock(t *testing.T) {
 	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all, Name: "unit-in", FireCriteria: sp(`slot.unit.member != ""`), Severity: sp("high")})
 	f.bind(t, "unit-in", storage.SystemEventRuleBindingSpec{System: "codec-a"})
 	f.exec(t, `delete from system_event_rule_due where system_id = $1::uuid`, f.sysID)
-	f.exec(t, `insert into system_event_rule_due (system_id) select unnest($1::uuid[]) on conflict (system_id) do nothing`, []string{child, second})
+	f.exec(t, `insert into system_event_rule_due (system_id) select unnest($1::uuid[])`, []string{child, second})
 	deadlocks := func() string {
 		return f.rows(t, `select deadlocks::text from pg_stat_database where datname = current_database()`)[0]
 	}
@@ -284,7 +283,7 @@ func TestASlotEditAndAChildsOutageNeverDeadlock(t *testing.T) {
 	if got := f.slotAlarms(t, "codec-a"); len(got) != 0 {
 		t.Logf("codec-a's slot alarms: %v", got)
 	}
-	if due := f.rows(t, `select system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(due) != 1 {
+	if due := f.rows(t, `select distinct system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(due) != 1 {
 		t.Fatalf("room-101 has %d due marks after its child went into outage, want 1", len(due))
 	}
 }

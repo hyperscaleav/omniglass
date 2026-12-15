@@ -284,8 +284,7 @@ func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName,
 	if err := writeAuditRes(ctx, tx, actorID, "update", "system_slot_assignment", slotID, before, after); err != nil {
 		return err
 	}
-	// The parent's slot gained a member its rules read: its due mark, before
-	// its health lock.
+	// The parent's slot gained a member its rules read: it is due.
 	if err := p.markStandardRulesDue(ctx, tx, sys.ID); err != nil {
 		return err
 	}
@@ -389,10 +388,8 @@ func refuseAssignedChild(ctx context.Context, q querier, systemID string) error 
 // child counts toward the slot, and the skip's fingerprint reads no alarm,
 // so the mark is durable, as staffedMarkingOutageFlips writes a member
 // component's. The child's outage is read off its open alarms, the way the
-// parent's rules read it; the last recorded health is what it was. It runs
-// before any system's health lock, the order every writer of a mark takes
-// them in, and costs one statement when no system given fills a
-// slot.
+// parent's rules read it; the last recorded health is what it was. It
+// costs one statement when no system given fills a slot.
 func (p *PG) markParentsOfOutageFlips(ctx context.Context, q txQuerier, systems []string) error {
 	rows, err := q.Query(ctx, `select distinct child_system_id::text from system_slot_assignment where child_system_id = any($1::uuid[]) order by 1`, systems)
 	if err != nil {
@@ -426,8 +423,7 @@ func (p *PG) markParentsOfOutageFlips(ctx context.Context, q txQuerier, systems 
 		select s.id from system s join flipped f on f.system_id = s.id
 		where exists (select 1 from system_event_rule_binding b where b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 		   or exists (select 1 from system_event_rule_firing rf where rf.system_id = s.id)
-		   or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null)
-		order by s.id`+remarkDueSQL, children, out, healthKey, health.Outage.String(), roots)
+		   or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null)`, children, out, healthKey, health.Outage.String(), roots)
 	if err != nil {
 		return fmt.Errorf("storage: mark the parents of %d children: %w", len(children), err)
 	}

@@ -129,20 +129,24 @@ func TestEachQueueSaysWhereItCannotKeepUpAndFallsLate(t *testing.T) {
 	}
 }
 
-// A write warns at a queue's own scale point: its measured target.
+// A write warns at a queue's own scale point: its measured target. The
+// pipeline's forecast is hidden until proven (#3613), so it does not warn
+// there; ingest, whose target was measured at 80 percent, still does.
 func TestAdmissionWarnsAtTheMeasuredTarget(t *testing.T) {
-	a := Admit(benchVolume(3000), benchVolume(8000), unitCosts(), planDep(), nil, PlanLimit{})
+	a := Admit(benchVolume(3000), benchVolume(170000), unitCosts(), planDep(), nil, PlanLimit{})
+	for _, w := range a.Warnings {
+		if w.Queue == QueueEvaluation || w.Queue == QueueCalcTick || w.Queue == QueueSweep {
+			t.Errorf("a pipeline queue warned: %+v", w)
+		}
+	}
 	found := false
 	for _, w := range a.Warnings {
-		if w.Queue == QueueEvaluation {
-			found = w.After >= 0.6
-		}
-		if w.Queue == QueueCalcTick || w.Queue == QueueSweep {
-			t.Errorf("a part of the pipeline warned on its own: %+v", w)
+		if w.Queue == QueueIngest {
+			found = w.After >= 0.8
 		}
 	}
 	if !found {
-		t.Fatalf("warnings %+v, want the pipeline past its measured 60%%", a.Warnings)
+		t.Fatalf("warnings %+v, want ingest past its measured 80%%", a.Warnings)
 	}
 }
 

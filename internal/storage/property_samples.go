@@ -346,7 +346,10 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 			sampledComps, sampledKeys = append(sampledComps, arcs[i]), append(sampledKeys, ev.Key)
 			sampledIDs = append(sampledIDs, landedID[i])
 		}
-		if ev.OwnerKind == "system" && ev.judgedBare() {
+		// A calc rule's output is marked by the rule that wrote it
+		// (writeCalcOutput, writeCalcOutputs); marking it here too would
+		// write a second due row for one value (ADR-3650).
+		if ev.OwnerKind == "system" && ev.judgedBare() && w.calc == nil {
 			ownSystems, ownKeys = append(ownSystems, arcs[i]), append(ownKeys, ev.Key)
 		}
 		if ev.OwnerKind == "component" && ev.Key == probekeys.EndpointReachable && ev.judgedBare() {

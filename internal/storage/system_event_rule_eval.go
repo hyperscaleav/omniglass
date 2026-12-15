@@ -22,7 +22,7 @@ import (
 
 // Evaluating a system event rule (#3207, #3253, ADR-3200). A write that
 // could move a system's rules marks the system due (system_event_rule_due,
-// one row per system): a member's sample of a key a rule reads, found through
+// a row per write, ADR-3650): a member's sample of a key a rule reads, found through
 // the dispatch index from (component, key) to the systems a binding of a
 // rule reading it reaches, a membership or declaration change, and a rule or
 // binding write. The rule sweep, on its tick, evaluates
@@ -41,41 +41,6 @@ func StandardRuleMarkCount() int64 { return standardRuleMarks.Load() }
 // StandardRuleEvaluationCount is how many system evaluations the sweep has made.
 func StandardRuleEvaluationCount() int64 { return standardRuleEvaluations.Load() }
 
-// remarkDueSQL ends every write of a system's due mark. A system already due
-// keeps its marked_at (how long it has waited, and what the health switch
-// waits on), but its row is written all the same: the new row version is how
-// an evaluation already running learns that something changed after it read
-// the system (spendSystemMarks). Doing nothing on conflict lost the change:
-// the evaluation deleted the old mark, having read the state from before the
-// write committed (#3657 review). A statement marking several systems marks
-// each once, in id order, so two of them never wait on each other.
-const remarkDueSQL = ` on conflict (system_id) do update set marked_at = system_event_rule_due.marked_at`
-
-// spendSystemMarks deletes the due marks an evaluation has answered: those
-// still the row version (its xmin) the evaluation read before it read
-// anything else. A mark written again since, or held now by a write that has
-// not committed, is for a change the evaluation may not have seen, so it
-// stays and the next tick evaluates the system. It waits on nobody (skip
-// locked), so it can run last, after the health locks, and an evaluation
-// holds no mark while it works.
-func spendSystemMarks(ctx context.Context, tx pgx.Tx, marks map[string]string) error {
-	if len(marks) == 0 {
-		return nil
-	}
-	ids, versions := make([]string, 0, len(marks)), make([]string, 0, len(marks))
-	for id, v := range marks {
-		ids, versions = append(ids, id), append(versions, v)
-	}
-	if _, err := tx.Exec(ctx, `
-		with free as (select d.system_id, d.xmin::text as version from system_event_rule_due d
-			where d.system_id = any($1::uuid[]) for update skip locked)
-		delete from system_event_rule_due d using free f, unnest($1::uuid[], $2::text[]) as m(id, version)
-		where d.system_id = f.system_id and m.id = f.system_id and m.version = f.version`, ids, versions); err != nil {
-		return fmt.Errorf("storage: spend the standard rule marks: %w", err)
-	}
-	return nil
-}
-
 // markStandardRulesDue marks the systems given due to have their rules
 // evaluated: those a binding reaches, and those a rule holds anything on
 // (a system that left the standard its rule's binding reached is evaluated
@@ -88,8 +53,7 @@ func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ..
 		select s.id from system s where s.id = any($1::uuid[])
 		  and (exists (select 1 from system_event_rule_binding b where b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 		    or exists (select 1 from system_event_rule_firing f where f.system_id = s.id)
-		    or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null))
-		order by s.id`+remarkDueSQL, systemIDs)
+		    or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null))`, systemIDs)
 	if err != nil {
 		return fmt.Errorf("storage: mark standard rules due: %w", err)
 	}
@@ -212,10 +176,11 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 	return nil
 }
 
-// notedRows is the property rows whose systems this process's landings
-// marked (or found none to mark) since the reconcile last read: the rows the
-// reconcile passes over (#3535). It holds one housekeeping interval of the
-// rows any standard rule reads, emptied up to the watermark each pass.
+// notedRows is the property rows whose systems this process has marked (or
+// found none to mark) above the reconcile's watermark: the rows its landings
+// noted and the rows the reconcile already read, which the reconcile passes
+// over (#3535, #3650). It holds the rows any standard rule reads since the
+// watermark, a pass or two of them, emptied up to the watermark each pass.
 type notedRows struct {
 	mu  sync.Mutex
 	ids map[int64]struct{}
@@ -487,7 +452,7 @@ func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping
 				select distinct s.id from system_event_rule_read rr
 				join system_event_rule_binding b on b.rule_id = rr.rule_id and (rr.binding_id is null or rr.binding_id = b.id)
 				join system s on `+bindingReachesSQL("b", "s")+`
-				where rr.key = any($1::text[]) order by s.id`+remarkDueSQL, gained); err != nil {
+				where rr.key = any($1::text[])`, gained); err != nil {
 				return nil, fmt.Errorf("storage: mark systems for gained keys: %w", err)
 			}
 		}
@@ -500,8 +465,7 @@ func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping
 		}
 	}
 	// The durable marks are read here and spent by the evaluation that
-	// commits (spendSystemMarks), so a failed evaluation,
-	// or a system another process holds, keeps its mark for a later tick.
+	// commits, so a failed evaluation, or a system another process holds, keeps its mark for a later tick.
 	rows, err := p.pool.Query(ctx, `
 		select system_id::text from system_event_rule_due
 		union
@@ -716,21 +680,11 @@ func standardRuleDedup(ruleID, identity string) string {
 //  4. Rule rows FOR UPDATE, then alarm rows and the health locks a raise or
 //     clear takes, in whatever order the rules interleave them.
 //
-// A system's due mark (its system_event_rule_due row) is taken before that
-// system's health lock, by every writer (#3655 review), and a writer marking
-// several systems takes their marks in id order, in one statement. An
-// evaluation holds no mark of its own while it works: it reads its mark's
-// row version under level 2, before what it evaluates, and spends the mark
-// last, only if it is still that version and nobody holds it, so spending
-// never waits (spendSystemMarks, #3657 review). The marks it does take are
-// its children's parents' (markParentsOfOutageFlips), before its health
-// locks, in that same order. A component member going into or
-// out of outage marks its systems in its component recompute, before the
-// systems' health locks (staffedMarkingOutageFlips); a rule or binding write
-// that settles what a rule held (settleSystemRule), and a rule delete, mark
-// every system first and clear after. A writer that took a system's health
-// lock and then marked it would deadlock with one that marked it and then
-// waited on the lock.
+// A system's due mark is no lock: each write adds a row of its own
+// (system_event_rule_due, ADR-3650), so a writer waits on no other writer's
+// mark and on no evaluation. An evaluation deletes the marks it sees under
+// level 2, before it reads what it evaluates; only another evaluation of the
+// same system would want those rows, and level 2 keeps it out.
 //
 // Health locks are taken in the one global order (components, then systems,
 // then locations, each by id) and once per transaction: a transaction that
@@ -810,18 +764,23 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 			return false, err
 		}
 	}
+	// This evaluation spends the system's durable marks; it commits with
+	// them, so a failure leaves them for the next tick. It deletes only the
+	// marks it sees, each from a write already committed, so every value
+	// such a write landed is read below. A mark from a write not yet
+	// committed is not seen and outlives this evaluation, and the next tick
+	// reads that write's values (#3650).
+	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = $1::uuid`, systemID); err != nil {
+		return false, fmt.Errorf("storage: spend the standard rule mark of %s: %w", systemID, err)
+	}
 	standardRuleEvaluations.Add(1)
 	sys := ownerRef{ID: systemID}
-	// The version of the system's durable mark, read before anything it
-	// evaluates. The mark is spent at the end (spendSystemMarks) and commits
-	// with the evaluation, so a failure leaves it for the next tick.
-	var mark *string
-	err = tx.QueryRow(ctx, `select (select d.xmin::text from system_event_rule_due d where d.system_id = s.id) from system s where s.id = $1::uuid`, systemID).Scan(&mark)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
+	var found bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from system where id = $1::uuid)`, systemID).Scan(&found); err != nil {
 		return false, fmt.Errorf("storage: read system %s: %w", systemID, err)
+	}
+	if !found {
+		return false, nil
 	}
 	// Its rules compile against its slots: its standard's and its own (a
 	// system built to no standard has only its own, #3655).
@@ -832,8 +791,7 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 	// A rule a binding added after the locks were taken is not evaluated
 	// here; the system stays due, so the next tick does.
 	if unlocked {
-		mark = nil
-		if _, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, systemID); err != nil {
+		if _, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) values ($1::uuid)`, systemID); err != nil {
 			return false, fmt.Errorf("storage: keep %s due: %w", systemID, err)
 		}
 	}
@@ -915,11 +873,6 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 	if _, err := tx.Exec(ctx, `delete from system_event_rule_state where system_id = $1::uuid
 		and not ('standard-rule:' || rule_id::text || ':' || identity = any($2::text[]))`, systemID, keysOfSet(seen)); err != nil {
 		return false, fmt.Errorf("storage: drop stale standard rule streaks: %w", err)
-	}
-	if mark != nil {
-		if err := spendSystemMarks(ctx, tx, map[string]string{systemID: *mark}); err != nil {
-			return false, err
-		}
 	}
 	return true, nil
 }
@@ -1329,59 +1282,79 @@ func standardRuleMessage(r SystemEventRule) string {
 }
 
 // reconcileStandardMarks catches a mark lost between a sample's commit and
-// this process noting it (a dropped hook, a crash), and moves the watermark
-// (#3207, #3535). It reads only the rows the landings did not note, of the
-// keys some standard rule reads, landed since the watermark, and marks the
-// systems those rows reach. A row a landing noted was marked with it, so a
-// pass with nothing lost marks nothing, and with no rule reading any key it
-// reads no rows at all. A fresh process starts from the newest row less a
-// margin, so a mark the process before it lost is caught too. A mark lost
-// in a running process is caught on its next housekeeping pass, within
+// this process noting it (a dropped hook, a crash, a durable mark another
+// process spent too early), and moves the watermark (#3207, #3535, #3650). It
+// reads only the rows the landings did not note, of the keys some standard
+// rule reads, landed since the watermark, and marks the systems those rows
+// reach. A row a landing noted was marked with it, so a pass with nothing lost
+// marks nothing, and with no rule reading any key it reads no rows at all. A
+// fresh process starts from the newest row less a margin, so a mark the
+// process before it lost is caught too. A mark lost in a running process is
+// caught on its next housekeeping pass after its row commits, within
 // standardHousekeepingEvery and a tick.
+//
+// The watermark is not the newest id. A row's id is taken when its insert
+// runs, but the row is seen only when its transaction commits, so a row still
+// open when a higher id commits would fall below a watermark at the newest id
+// and never be read. So the watermark moves only to an id every transaction
+// that could own a row at or below it has ended (reconcileHorizon), and the
+// rows a pass reads above the watermark are noted, so the next pass, which
+// reads them again, passes over them and reads only the late ones.
 func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 	var hi int64
-	if err := p.pool.QueryRow(ctx, `select coalesce(max(id), 0) from property`).Scan(&hi); err != nil {
+	var snap snapshotBounds
+	if err := p.pool.QueryRow(ctx, `select coalesce(max(id), 0), `+snapshotBoundsSQL+`
+		from property`).Scan(&hi, &snap.xminText, &snap.xmaxText); err != nil {
 		return fmt.Errorf("storage: reconcile watermark: %w", err)
 	}
-	wm := p.standardWatermark.Load()
-	if !p.standardReconciled.Load() {
-		// A fresh process: start from the newest row less a margin, which
-		// a mark the process before it lost falls inside.
-		wm = max(hi-100000, 0)
+	xmin, xmax, err := snap.parse()
+	if err != nil {
+		return err
 	}
+	// A fresh process starts from the newest row less the span, which a mark
+	// the process before it lost falls inside. A transaction open for a long
+	// time (a large backfill) holds the watermark back, and past the span it
+	// is let go, so a pass never reads more than the span.
+	wm := max(p.standardWatermark.Load(), hi-reconcileSpan, 0)
+	safe := max(p.standardHorizon.pass(hi, xmin, xmax), wm)
+	p.standardHorizon.forget(safe)
 	if len(p.standardKeys.reads()) == 0 || hi <= wm {
 		// No rule reads any key: no row can mark a system. A key gained
-		// later marks every system whose rules read it (dueStandardSystems).
-		p.standardWatermark.Store(max(hi, wm))
-		p.standardReconciled.Store(true)
-		p.standardNoted.forget(hi)
+		// later marks every system whose rules read it (dueStandardSystems),
+		// and the rows above the watermark are read once a rule reads a key.
+		p.standardWatermark.Store(safe)
+		p.standardNoted.forget(safe)
 		return nil
 	}
 	noted := p.standardNoted.within(wm, hi)
 	var systems []string
+	var read []int64
 	p.reconcileReads.Add(1)
 	if err := p.pool.QueryRow(ctx, `
 		with fresh as materialized (
-			select p.component_id, t.name as key from property p join property_type t on t.id = p.property_type_id
+			select p.id, p.component_id, t.name as key from property p join property_type t on t.id = p.property_type_id
 			where p.id > $1 and p.id <= $2 and p.component_id is not null and p.provenance = 'observed'
 				and t.name in (select rr.key from system_event_rule_read rr)
 				and not exists (select 1 from unnest($3::bigint[]) n(id) where n.id = p.id)
 		)
-		select coalesce(array_agg(distinct a.system_id::text), '{}') from fresh f
+		select coalesce((select array_agg(f.id) from fresh f), '{}'),
+			coalesce((select array_agg(distinct a.system_id::text) from fresh f
 			join system_slot_assignment a on a.component_id = f.component_id
 			join system s on s.id = a.system_id
 			join system_slot sl on sl.id = a.slot_id and `+slotOfSystemSQL("sl", "s")+`
 			join system_event_rule_read rr on rr.key = f.key and rr.slot_name in (sl.name, '') and rr.reach <> 'system'
 			join system_event_rule_binding b on b.rule_id = rr.rule_id and (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
-				and (rr.binding_id is null or rr.binding_id = b.id)`,
-		wm, hi, noted).Scan(&systems); err != nil {
+				and (rr.binding_id is null or rr.binding_id = b.id)), '{}')`,
+		wm, hi, noted).Scan(&read, &systems); err != nil {
 		return fmt.Errorf("storage: standard rule reconcile: %w", err)
 	}
-	p.standardWatermark.Store(hi)
-	p.standardReconciled.Store(true)
-	p.standardNoted.forget(hi)
+	// The systems are marked before the rows are noted: a row noted is one
+	// whose systems are marked.
 	p.reconcileMarks.Add(int64(len(systems)))
 	p.standardDue.add(systems...)
+	p.standardNoted.add(read...)
+	p.standardWatermark.Store(safe)
+	p.standardNoted.forget(safe)
 	return nil
 }
 

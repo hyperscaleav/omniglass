@@ -20,7 +20,7 @@ import (
 // of the keys the bound rules read, and their streaks. The locks are taken
 // per statement rather than per system (the systems' evaluating locks, then
 // every rule's shared, each in id order), the due marks are spent in one
-// statement at the end (spendSystemMarks), and the alarm correlation reads
+// statement before anything is read, and the alarm correlation reads
 // and lifts once for the batch. A transition (a rule firing or ending on a fill) still writes its own rows,
 // as the set-based writes of #3351 will batch. Lock order is the one
 // evaluateSystemRules documents: a batch never waits for a lock of a level
@@ -61,10 +61,6 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	}
 	// Ownership again, under the locks (#3311): a system handed off since the
 	// tick read it is its new holder's, marked due for that holder, durably.
-	// The batch writes no due mark until it holds its rules' shared locks
-	// (level 3, below): a binding write holds its rule exclusive and then
-	// marks the systems it reaches due, so a mark written first would hold
-	// that write's insert while the batch waits on its rule.
 	var mine, elsewhere []string
 	for _, id := range systems {
 		if _, ok := p.evaluationHolder().Holds(SystemKey(id)); ok {
@@ -81,15 +77,21 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 		}
 	}
 	if len(mine) == 0 {
-		// No rule lock is taken, so the marks can wait on no one.
+		// Nothing here to evaluate.
 		return p.markStandardRulesDue(ctx, tx, elsewhere...)
 	}
 	b := &systemBatch{}
 	var err error
-	// Each system's due mark is read with its standard, before anything the
-	// batch evaluates, and spent at the end.
-	var marks map[string]string
-	if b.standards, marks, err = systemStandards(ctx, tx, mine); err != nil {
+	// This evaluation spends the systems' durable marks; it commits with them,
+	// so a failure leaves the marks for the next tick. It deletes only the
+	// marks it sees, before it reads anything else of the systems, so a mark
+	// from a write not yet committed outlives it and the next tick reads that
+	// write's values (evaluateSystemRulesIn, #3650). A mark waits on no one, so
+	// spending them before the rules' locks holds up no writer.
+	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = any($1::uuid[])`, mine); err != nil {
+		return fmt.Errorf("storage: spend the standard rule marks: %w", err)
+	}
+	if b.standards, err = systemStandards(ctx, tx, mine); err != nil {
 		return err
 	}
 	live := make([]string, 0, len(mine))
@@ -100,8 +102,7 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	}
 	// Level 3: the rules' shared locks, before the batch writes any mark, as
 	// evaluateSystemRulesIn takes them. A binding write holds its rule
-	// exclusive and then marks the systems it reaches due; a mark written
-	// first would hold that write's insert while the batch waits on its rule.
+	// exclusive and then marks the systems it reaches due.
 	var unlocked []string
 	if len(live) > 0 {
 		if unlocked, err = p.lockBatchRules(ctx, tx, live, b); err != nil {
@@ -117,13 +118,8 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	standardRuleEvaluations.Add(int64(len(live)))
 	if len(unlocked) > 0 {
 		// A rule a binding added after the locks were taken is not evaluated
-		// here; its system stays due, its mark not spent, so the next tick
-		// evaluates it. A mark already there is left as it is, so this waits
-		// on no write re-marking it.
-		for _, id := range unlocked {
-			delete(marks, id)
-		}
-		if _, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) select unnest($1::uuid[]) on conflict (system_id) do nothing`, unlocked); err != nil {
+		// here; its system stays due, so the next tick evaluates it.
+		if _, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) select distinct unnest($1::uuid[])`, unlocked); err != nil {
 			return fmt.Errorf("storage: keep %d systems due: %w", len(unlocked), err)
 		}
 	}
@@ -163,35 +159,26 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	if err := deferred.flush(ctx, p, tx); err != nil {
 		return err
 	}
-	if err := dropStaleStreaks(ctx, tx, seenBy, writes); err != nil {
-		return err
-	}
-	return spendSystemMarks(ctx, tx, marks)
+	return dropStaleStreaks(ctx, tx, seenBy, writes)
 }
 
-// systemStandards reads each system's standard ("" for none), and the
-// version of its due mark where it has one (spendSystemMarks), in one
-// snapshot; a system not found is absent.
-func systemStandards(ctx context.Context, tx pgx.Tx, systems []string) (standards, marks map[string]string, err error) {
-	rows, err := tx.Query(ctx, `select s.id::text, coalesce(s.standard_id::text, ''), d.xmin::text
-		from system s left join system_event_rule_due d on d.system_id = s.id where s.id = any($1::uuid[])`, systems)
+// systemStandards reads each system's standard ("" for none); a system not
+// found is absent.
+func systemStandards(ctx context.Context, tx pgx.Tx, systems []string) (map[string]string, error) {
+	rows, err := tx.Query(ctx, `select id::text, coalesce(standard_id::text, '') from system where id = any($1::uuid[])`, systems)
 	if err != nil {
-		return nil, nil, fmt.Errorf("storage: standards of %d systems: %w", len(systems), err)
+		return nil, fmt.Errorf("storage: standards of %d systems: %w", len(systems), err)
 	}
 	defer rows.Close()
-	standards, marks = make(map[string]string, len(systems)), map[string]string{}
+	out := make(map[string]string, len(systems))
 	for rows.Next() {
 		var id, std string
-		var mark *string
-		if err := rows.Scan(&id, &std, &mark); err != nil {
-			return nil, nil, err
+		if err := rows.Scan(&id, &std); err != nil {
+			return nil, err
 		}
-		standards[id] = std
-		if mark != nil {
-			marks[id] = *mark
-		}
+		out[id] = std
 	}
-	return standards, marks, rows.Err()
+	return out, rows.Err()
 }
 
 // systemsBindingsReaching is systemBindingsReaching for a batch: each

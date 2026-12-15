@@ -219,7 +219,7 @@ func TestASystemReadsItsMembersRootUntilTheMembersAlarmIsPromoted(t *testing.T) 
 	}
 	// The system pass alone: the sweep that promotes the projector's alarm
 	// has not run yet. Marking the system makes sure it is evaluated.
-	f.exec(t, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict do nothing`, f.sysID)
+	f.exec(t, `insert into system_event_rule_due (system_id) values ($1::uuid)`, f.sysID)
 	f.sweep(t)
 	reads("between the PDU's clear and the promotion", impacted, impacted)
 	f.idle(t)

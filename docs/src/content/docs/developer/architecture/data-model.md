@@ -638,6 +638,7 @@ telemetry: {
   }
   system_event_rule_due: {
     shape: sql_table
+    mark_id: bigint {constraint: primary_key}
     system_id: uuid {constraint: primary_key}
   }
   system_event_rule_firing: {

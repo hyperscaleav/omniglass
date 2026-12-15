@@ -26,11 +26,27 @@ type UnionToIntersection<U> =
 type DistributeReadOnlyOverUnions<T> = T extends any ? NonReadonly<T> : never;
 
 type Writable<T> = Pick<T, WritableKeys<T>>;
-type NonReadonly<T> = [T] extends [UnionToIntersection<T>] ? {
-  [P in keyof Writable<T>]: T[P] extends object
+type NonReadonly<T> = T extends string | number | boolean | bigint | symbol | null | undefined ? T
+: T extends (...args: never[]) => unknown ? T
+: T extends Blob ? T
+: T extends readonly unknown[] ? (
+  number extends T['length']
+    ? '0' extends keyof T
+      ? { [P in keyof T]: NonReadonly<T[P]> }
+      : T extends readonly [...unknown[], unknown]
+        ? { [P in keyof T]: NonReadonly<T[P]> }
+        : T extends unknown[]
+          ? Array<NonReadonly<T[number]>>
+          : ReadonlyArray<NonReadonly<T[number]>>
+    : { [P in keyof T]: NonReadonly<T[P]> }
+)
+: T extends object ? [T] extends [UnionToIntersection<T>] ? {
+  [P in keyof Writable<T>]: T[P] extends Blob
+    ? T[P]
+    : T[P] extends object
     ? NonReadonly<NonNullable<T[P]>>
     : T[P];
-} : DistributeReadOnlyOverUnions<T>;
+} : DistributeReadOnlyOverUnions<T> : T;
 
 /**
  * How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing)
@@ -1983,8 +1999,10 @@ export type CapacityGapBody = {
 };
 
 export type CapacityPlanBody = {
-  /** The database host's cores: an estimate, its time a second over a hand-picked 70 percent; 0 while the database costs are not measured */
+  /** The database host's cores: an estimate, its time a second over a hand-picked 70 percent; 0 while the database costs are not measured, and when database_cores_reason is set */
   database_cores: number;
+  /** Why database_cores and database_pool_per_server are left out: the database's time leans on the evaluation costs, whose forecast has not passed its accuracy check (#3612). Absent when they are shown */
+  database_cores_reason?: string;
   /** Connections each server's pool opens, so the servers together reach every database core */
   database_pool_per_server: number;
   /** True when this deployment brings every calibrated queue under its target */
@@ -1994,8 +2012,10 @@ export type CapacityPlanBody = {
      * @nullable
      */
   gaps: CapacityGapBody[] | null;
-  /** Cores each server needs: its share of the ingest plus the evaluation pipeline, which one server runs whole */
+  /** Cores each server needs: its share of the ingest plus the evaluation pipeline, which one server runs whole. 0 when server_cores_reason is set */
   server_cores: number;
+  /** Why server_cores is left out: it leans on the evaluation forecast, which has not passed its accuracy check (#3612). Absent when it is shown */
+  server_cores_reason?: string;
   /** Servers that carry the ingest under its target; at least 1 */
   servers: number;
 };
@@ -2055,6 +2075,8 @@ export type CapacityQueueBody = {
   counted_in?: string;
   /** The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue */
   forecast_utilization?: number;
+  /** Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. Today the evaluation queue's, the database pool's and the server CPU's, until its forecast passes its accuracy check (#3612); its actual utilization, backlog and target still stand. Absent when the forecast is shown */
+  forecast_withheld?: string;
   /** True when full_at_systems is the largest fleet the bench has measured, not where the queue reaches 100 percent: it keeps up at least that far, and nothing larger is claimed */
   full_at_least: boolean;
   /** The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there */
@@ -2084,7 +2106,7 @@ export type CapacityQueueBody = {
 };
 
 /**
- * calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it
+ * calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_proven: it leans on the evaluation forecast, which has not passed its accuracy check, so cores is 0 and cores_reason says why. not_used: the role never needs it
  */
 export type CapacityRoleBodyCoresState = typeof CapacityRoleBodyCoresState[keyof typeof CapacityRoleBodyCoresState];
 
@@ -2092,6 +2114,7 @@ export type CapacityRoleBodyCoresState = typeof CapacityRoleBodyCoresState[keyof
 export const CapacityRoleBodyCoresState = {
   calibrated: 'calibrated',
   not_yet_calibrated: 'not_yet_calibrated',
+  not_proven: 'not_proven',
   not_used: 'not_used',
 } as const;
 
@@ -2145,7 +2168,9 @@ export const CapacityRoleBodyRole = {
 export type CapacityRoleBody = {
   /** Cores to run the forecast load: an estimate, the CPU the unit costs say it takes over a hand-picked 70 percent, since no bench run measures the most work a core completes yet (listed in estimated); read it only when cores_state is calibrated */
   cores: number;
-  /** calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it */
+  /** Why the cores are left out, when cores_state is not_proven */
+  cores_reason?: string;
+  /** calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_proven: it leans on the evaluation forecast, which has not passed its accuracy check, so cores is 0 and cores_reason says why. not_used: the role never needs it */
   cores_state: CapacityRoleBodyCoresState;
   /** Disk in bytes: the role's base footprint plus retained samples; read it only when disk_state is calibrated */
   disk_bytes: number;
@@ -2233,7 +2258,7 @@ export type CapacityBody = {
      * @nullable
      */
   roles: CapacityRoleBody[] | null;
-  /** How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) */
+  /** How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) and while the evaluation forecast is not proven (forecast_withheld on the evaluation queue) */
   systems_per_server?: number;
   /** True when systems_per_server is the largest fleet the bench has measured: one server holds at least that many, and no larger fleet is claimed */
   systems_per_server_at_least: boolean;
@@ -13660,6 +13685,409 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
   return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
 };
 
+const createEventStream = <T>(
+  initialResponse: Response,
+  fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
+  url: string,
+  init: RequestInit,
+  sseOptions?: {
+    retryDelay?: number | undefined;
+    maxRetryDelay?: number | undefined;
+    reconnect?: boolean | undefined;
+  },
+  reviver?: (key: string, value: unknown) => unknown,
+  isNoContentStatus?: (status: number) => boolean,
+  parseModes:
+    | 'json'
+    | 'text'
+    | 'auto'
+    | Partial<Record<string, 'json' | 'text' | 'auto'>> = 'json',
+  transformEvent?: (data: T) => T,
+): AsyncIterable<T> => ({
+  async *[Symbol.asyncIterator]() {
+    const g = globalThis as unknown as {
+      TextDecoder: new () => {
+        decode(input?: Uint8Array, options?: { stream?: boolean }): string;
+      };
+      TextEncoder: new () => {
+        encode(input?: string): Uint8Array;
+      };
+      setTimeout: (cb: () => void, ms: number) => unknown;
+      clearTimeout: (id: unknown) => void;
+    };
+    const MAX_SSE_BUFFER_SIZE = 16 * 1024 * 1024;
+    const signal =
+      (
+        init as {
+          signal?: {
+            readonly aborted: boolean;
+            addEventListener(
+              type: 'abort',
+              listener: () => void,
+              options?: { once?: boolean },
+            ): void;
+            removeEventListener(type: 'abort', listener: () => void): void;
+          } | null;
+        }
+      ).signal ?? undefined;
+    const initialStatus = initialResponse.status;
+    const statusKey = String(initialStatus);
+    const parseMode =
+      typeof parseModes === 'string'
+        ? parseModes
+        : (parseModes[statusKey] ??
+          parseModes[`${statusKey.charAt(0)}XX`] ??
+          'auto');
+    const method = (init.method ?? 'GET').toUpperCase();
+    // A stream body is consumed by the first request and cannot be resent.
+    const hasStreamBody =
+      typeof (init.body as { getReader?: unknown } | null | undefined)
+        ?.getReader === 'function';
+    const canReconnect =
+      !hasStreamBody &&
+      (sseOptions?.reconnect ?? (method !== 'POST' && method !== 'PATCH'));
+    // Timers treat delays above 2^31 - 1 ms as 1 ms.
+    const maxDelay = Math.min(
+      2147483647,
+      Math.max(0, sseOptions?.maxRetryDelay ?? 30000),
+    );
+    let baseDelay = Math.max(0, sseOptions?.retryDelay ?? 3000);
+    let currentDelay = Math.min(baseDelay, maxDelay);
+    let lastEventId = '';
+    let lastEventIdBuffer = '';
+    let hasServerEventId = false;
+    let hasServerEventIdBuffer = false;
+    let res: Response | undefined = initialResponse;
+    let isInitial = true;
+
+    const cancelBody = (response: Response) => {
+      const body = (
+        response as { body?: { cancel?(): Promise<unknown> } | null }
+      ).body;
+      void body?.cancel?.().catch(() => {});
+    };
+
+    if (signal?.aborted) {
+      cancelBody(res);
+      return;
+    }
+
+    const waitDelay = (ms: number) =>
+      new Promise<boolean>((resolve) => {
+        if (signal?.aborted) {
+          resolve(false);
+          return;
+        }
+        const onAbort = () => {
+          g.clearTimeout(timer);
+          resolve(false);
+        };
+        const timer = g.setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve(true);
+        }, ms);
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+
+    const mergeLastEventId = (
+      headers: RequestInit['headers'],
+      id: string,
+    ): NonNullable<RequestInit['headers']> => {
+      const entries: [string, string][] = [];
+      if (headers) {
+        const raw =
+          headers instanceof Headers
+            ? headers.entries()
+            : Symbol.iterator in headers
+              ? Array.from(
+                  headers as Iterable<Iterable<string>>,
+                  (entry) => Array.from(entry) as [string, string],
+                )
+              : Object.entries(headers as Record<string, string>);
+        for (const [k, v] of raw) {
+          if (k.toLowerCase() !== 'last-event-id') entries.push([k, v]);
+        }
+      }
+      if (id) {
+        const encodedId = Array.from(
+          new g.TextEncoder().encode(id),
+          (byte) => String.fromCharCode(byte),
+        ).join('');
+        entries.push(['Last-Event-ID', encodedId]);
+      }
+      return Object.fromEntries(entries) as NonNullable<RequestInit['headers']>;
+    };
+
+    while (!signal?.aborted) {
+      if (!res) {
+        if (!canReconnect) return;
+        const shouldContinue = await waitDelay(currentDelay);
+        if (!shouldContinue || signal?.aborted) return;
+        const reconnectInit: RequestInit =
+          lastEventId || hasServerEventId
+            ? { ...init, headers: mergeLastEventId(init.headers, lastEventId) }
+            : init;
+        try {
+          res = await fetchFn(url, reconnectInit);
+        } catch (err) {
+          if (signal?.aborted) return;
+          if (
+            (err as { orvalSseFatal?: unknown } | null)?.orvalSseFatal === true
+          ) {
+            throw err;
+          }
+          currentDelay = Math.min(currentDelay * 2, maxDelay);
+          continue;
+        }
+      }
+
+      const wasInitial = isInitial;
+      isInitial = false;
+      if (res.status === 204 || isNoContentStatus?.(res.status)) {
+        cancelBody(res);
+        return;
+      }
+      if (!res.ok) {
+        const status = res.status;
+        cancelBody(res);
+        res = undefined;
+        if (
+          wasInitial ||
+          (status >= 400 && status < 500 && status !== 408 && status !== 429)
+        ) {
+          return;
+        }
+        currentDelay = Math.min(currentDelay * 2, maxDelay);
+        continue;
+      }
+      if (!wasInitial && res.status !== initialStatus) {
+        cancelBody(res);
+        return;
+      }
+
+      const mediaType =
+        res.headers
+          .get('content-type')
+          ?.split(';', 1)[0]
+          ?.trim()
+          .toLowerCase() ?? '';
+      if (mediaType !== 'text/event-stream') {
+        cancelBody(res);
+        return;
+      }
+
+      const body = (
+        res as {
+          body?: {
+            getReader(): {
+              read(): Promise<{ done: boolean; value?: Uint8Array }>;
+              cancel(): Promise<unknown>;
+              releaseLock(): void;
+            };
+          } | null;
+        }
+      ).body;
+      res = undefined;
+      if (!body) {
+        if (!wasInitial) currentDelay = Math.min(currentDelay * 2, maxDelay);
+        continue;
+      }
+
+      lastEventIdBuffer = lastEventId;
+      hasServerEventIdBuffer = hasServerEventId;
+      const reader = body.getReader();
+      const decoder = new g.TextDecoder();
+      let lineParts: string[] = [];
+      let lineLength = 0;
+      let isFirstChunk = true;
+      let skipLeadingLf = false;
+      let dataLines: string[] = [];
+      let dataLength = 0;
+      let eventType = '';
+      let receivedEvent = false;
+      let receivedRetry = false;
+      let streamDone = false;
+      let isFatal = false;
+
+      const onAbortRead = () => {
+        void reader.cancel().catch(() => {});
+      };
+      signal?.addEventListener('abort', onAbortRead, { once: true });
+
+      const dispatchEvent = (): { data: string; event: string } | undefined => {
+        if (hasServerEventIdBuffer) {
+          lastEventId = lastEventIdBuffer;
+          hasServerEventId = true;
+        }
+        const type = eventType || 'message';
+        eventType = '';
+        if (dataLines.length === 0) return undefined;
+        const data = dataLines.join('\n');
+        dataLines = [];
+        dataLength = 0;
+        if (data === '' && parseMode === 'json') return undefined;
+        return { data, event: type };
+      };
+
+      const processLine = (
+        line: string,
+      ): { data: string; event: string } | undefined => {
+        if (line === '') return dispatchEvent();
+        if (line.startsWith(':')) return undefined;
+        const colonIdx = line.indexOf(':');
+        const field = colonIdx === -1 ? line : line.slice(0, colonIdx);
+        let value = colonIdx === -1 ? '' : line.slice(colonIdx + 1);
+        if (value.startsWith(' ')) value = value.slice(1);
+        if (field === 'data') {
+          dataLength += (dataLines.length > 0 ? 1 : 0) + value.length;
+          if (dataLength > MAX_SSE_BUFFER_SIZE) {
+            isFatal = true;
+            throw new globalThis.Error('SSE event data buffer limit exceeded');
+          }
+          dataLines.push(value);
+        } else if (field === 'event') {
+          eventType = value;
+        } else if (field === 'id') {
+          if (!value.includes('\0')) {
+            lastEventIdBuffer = value;
+            hasServerEventIdBuffer = true;
+          }
+        } else if (field === 'retry') {
+          if (/^\d+$/.test(value)) {
+            baseDelay = Number(value);
+            currentDelay = Math.min(baseDelay, maxDelay);
+            receivedRetry = true;
+          }
+        }
+        return undefined;
+      };
+
+      try {
+        while (!signal?.aborted) {
+          const { done, value } = await reader.read();
+          if (signal?.aborted) return;
+          if (done) {
+            streamDone = true;
+            break;
+          }
+          let text = decoder.decode(value, { stream: true });
+          if (text.length === 0) continue;
+          if (isFirstChunk) {
+            isFirstChunk = false;
+            if (text.startsWith('\uFEFF')) text = text.slice(1);
+            if (text.length === 0) continue;
+          }
+          let start = 0;
+          if (skipLeadingLf) {
+            skipLeadingLf = false;
+            if (text.charCodeAt(0) === 10) start = 1;
+          }
+          for (let i = start; i < text.length; i++) {
+            const code = text.charCodeAt(i);
+            if (code === 13 || code === 10) {
+              if (lineLength + (i - start) > MAX_SSE_BUFFER_SIZE) {
+                isFatal = true;
+                throw new globalThis.Error('SSE line buffer limit exceeded');
+              }
+              if (i > start) lineParts.push(text.slice(start, i));
+              const line =
+                lineParts.length === 0
+                  ? ''
+                  : lineParts.length === 1
+                    ? (lineParts[0] ?? '')
+                    : lineParts.join('');
+              lineParts = [];
+              lineLength = 0;
+              if (code === 13) {
+                if (i + 1 < text.length) {
+                  if (text.charCodeAt(i + 1) === 10) i++;
+                } else {
+                  skipLeadingLf = true;
+                }
+              }
+              start = i + 1;
+              const event = processLine(line);
+              if (event) {
+                receivedEvent = true;
+                currentDelay = Math.min(baseDelay, maxDelay);
+                let parsed: T;
+                if (parseMode === 'text') {
+                  parsed = event.data as T;
+                } else {
+                  // The reviver only runs once the text is valid JSON, so
+                  // an error after it was called is fatal even in auto mode.
+                  let reviverCalled = false;
+                  try {
+                    parsed = JSON.parse(
+                      event.data,
+                      reviver
+                        ? function (this: unknown, key: string, value: unknown) {
+                            reviverCalled = true;
+                            return reviver.call(this, key, value);
+                          }
+                        : undefined,
+                    ) as T;
+                  } catch (err) {
+                    if (parseMode === 'auto' && !reviverCalled) {
+                      parsed = event.data as T;
+                    } else {
+                      isFatal = true;
+                      throw err;
+                    }
+                  }
+                }
+                if (transformEvent) {
+                  try {
+                    parsed = transformEvent(parsed);
+                  } catch (err) {
+                    isFatal = true;
+                    throw err;
+                  }
+                }
+                yield parsed;
+                if (signal?.aborted) return;
+              }
+            }
+          }
+          if (start < text.length) {
+            lineLength += text.length - start;
+            if (lineLength > MAX_SSE_BUFFER_SIZE) {
+              isFatal = true;
+              throw new globalThis.Error('SSE line buffer limit exceeded');
+            }
+            lineParts.push(start === 0 ? text : text.slice(start));
+          }
+        }
+      } catch (err) {
+        if (isFatal) throw err;
+        if (signal?.aborted) return;
+        if (!canReconnect) throw err;
+      } finally {
+        signal?.removeEventListener('abort', onAbortRead);
+        if (!streamDone) {
+          try {
+            await reader.cancel();
+          } catch {
+            // ignore cancel errors
+          }
+        }
+        reader.releaseLock();
+      }
+
+      if (signal?.aborted) return;
+      if (!wasInitial && !receivedEvent && !receivedRetry) {
+        currentDelay = Math.min(currentDelay * 2, maxDelay);
+      }
+    }
+  },
+});
+
+const jsonRequestOptions = <Method extends string>(method: Method, body: unknown, headers: globalThis.Parameters<typeof getHeaders>[number]) => ({
+  method,
+  headers: getHeaders({ 'Content-Type': 'application/json' }, headers),
+  body: JSON.stringify(body),
+});
+
 export type listActionRuleResponse200 = {
   data: ListActionRulesOutputBody
   status: 200
@@ -13740,9 +14168,7 @@ export const createActionRule = async (createActionRuleInputBody: NonReadonly<Cr
   return ogFetch<createActionRuleResponse>(getCreateActionRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createActionRuleInputBody)
+    ...jsonRequestOptions('POST', createActionRuleInputBody, options?.headers)
   }
 );}
 
@@ -13879,9 +14305,7 @@ export const updateActionRule = async (namespace: string,
   return ogFetch<updateActionRuleResponse>(getUpdateActionRuleUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateActionRuleInputBody)
+    ...jsonRequestOptions('PATCH', updateActionRuleInputBody, options?.headers)
   }
 );}
 
@@ -14110,9 +14534,7 @@ export const createAssistantConversation = async (createAssistantConversationInp
   return ogFetch<createAssistantConversationResponse>(getCreateAssistantConversationUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createAssistantConversationInputBody)
+    ...jsonRequestOptions('POST', createAssistantConversationInputBody, options?.headers)
   }
 );}
 
@@ -14243,9 +14665,7 @@ export const appendAssistantConversation = async (name: string,
   return ogFetch<appendAssistantConversationResponse>(getAppendAssistantConversationUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(appendAssistantConversationInputBody)
+    ...jsonRequestOptions('POST', appendAssistantConversationInputBody, options?.headers)
   }
 );}
 
@@ -14288,9 +14708,7 @@ export const runAssistantConversation = async (name: string,
   return ogFetch<runAssistantConversationResponse>(getRunAssistantConversationUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(runAssistantConversationInputBody)
+    ...jsonRequestOptions('POST', runAssistantConversationInputBody, options?.headers)
   }
 );}
 
@@ -14452,9 +14870,7 @@ export const login = async (loginInputBody: NonReadonly<LoginInputBody>, options
   return ogFetch<loginResponse>(getLoginUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(loginInputBody)
+    ...jsonRequestOptions('POST', loginInputBody, options?.headers)
   }
 );}
 
@@ -14584,9 +15000,7 @@ export const updateAuthMe = async (updateMeInputBody: NonReadonly<UpdateMeInputB
   return ogFetch<updateAuthMeResponse>(getUpdateAuthMeUrl(),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateMeInputBody)
+    ...jsonRequestOptions('PATCH', updateMeInputBody, options?.headers)
   }
 );}
 
@@ -14672,9 +15086,7 @@ export const createAuthMeActionRule = async (createPersonalRuleInputBody: NonRea
   return ogFetch<createAuthMeActionRuleResponse>(getCreateAuthMeActionRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createPersonalRuleInputBody)
+    ...jsonRequestOptions('POST', createPersonalRuleInputBody, options?.headers)
   }
 );}
 
@@ -14805,9 +15217,7 @@ export const updateAuthMeActionRule = async (name: string,
   return ogFetch<updateAuthMeActionRuleResponse>(getUpdateAuthMeActionRuleUrl(name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updatePersonalRuleInputBody)
+    ...jsonRequestOptions('PATCH', updatePersonalRuleInputBody, options?.headers)
   }
 );}
 
@@ -14850,9 +15260,7 @@ export const testAuthMeActionRule = async (name: string,
   return ogFetch<testAuthMeActionRuleResponse>(getTestAuthMeActionRuleUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(testPersonalRuleInputBody)
+    ...jsonRequestOptions('POST', testPersonalRuleInputBody, options?.headers)
   }
 );}
 
@@ -14894,9 +15302,7 @@ export const testAuthMeActionRulesDraft = async (testDraftInputBody?: NonReadonl
   return ogFetch<testAuthMeActionRulesDraftResponse>(getTestAuthMeActionRulesDraftUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(testDraftInputBody)
+    ...jsonRequestOptions('POST', testDraftInputBody, options?.headers)
   }
 );}
 
@@ -15086,9 +15492,7 @@ export const unlinkAuthMeIdentityLink = async (link: string,
   return ogFetch<unlinkAuthMeIdentityLinkResponse>(getUnlinkAuthMeIdentityLinkUrl(link),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(unlinkSelfInputBody)
+    ...jsonRequestOptions('POST', unlinkSelfInputBody, options?.headers)
   }
 );}
 
@@ -15145,9 +15549,7 @@ export const startAuthMeIdentityLink = async (startSelfLinkInputBody: NonReadonl
   return ogFetch<startAuthMeIdentityLinkResponse>(getStartAuthMeIdentityLinkUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(startSelfLinkInputBody)
+    ...jsonRequestOptions('POST', startSelfLinkInputBody, options?.headers)
   }
 );}
 
@@ -15426,9 +15828,7 @@ export const revokeAllAuthMeSessions = async (revokeAllMeSessionsInputBody: NonR
   return ogFetch<revokeAllAuthMeSessionsResponse>(getRevokeAllAuthMeSessionsUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(revokeAllMeSessionsInputBody)
+    ...jsonRequestOptions('POST', revokeAllMeSessionsInputBody, options?.headers)
   }
 );}
 
@@ -15480,9 +15880,7 @@ export const createAuthMeToken = async (createMeTokenInputBody: NonReadonly<Crea
   return ogFetch<createAuthMeTokenResponse>(getCreateAuthMeTokenUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createMeTokenInputBody)
+    ...jsonRequestOptions('POST', createMeTokenInputBody, options?.headers)
   }
 );}
 
@@ -15524,9 +15922,7 @@ export const changeAuthMePassword = async (changePasswordInputBody: NonReadonly<
   return ogFetch<changeAuthMePasswordResponse>(getChangeAuthMePasswordUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(changePasswordInputBody)
+    ...jsonRequestOptions('POST', changePasswordInputBody, options?.headers)
   }
 );}
 
@@ -15612,9 +16008,7 @@ export const setAuthMeAvatar = async (setAvatarMeInputBody: NonReadonly<SetAvata
   return ogFetch<setAuthMeAvatarResponse>(getSetAuthMeAvatarUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setAvatarMeInputBody)
+    ...jsonRequestOptions('POST', setAvatarMeInputBody, options?.headers)
   }
 );}
 
@@ -15775,9 +16169,7 @@ export const authorizeOauthClient = async (id: string,
   return ogFetch<authorizeOauthClientResponse>(getAuthorizeOauthClientUrl(id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(authorizeOAuthClientInputBody)
+    ...jsonRequestOptions('POST', authorizeOAuthClientInputBody, options?.headers)
   }
 );}
 
@@ -15907,9 +16299,7 @@ export const createCalcRule = async (createCalcRuleInputBody: NonReadonly<Create
   return ogFetch<createCalcRuleResponse>(getCreateCalcRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createCalcRuleInputBody)
+    ...jsonRequestOptions('POST', createCalcRuleInputBody, options?.headers)
   }
 );}
 
@@ -16046,9 +16436,7 @@ export const updateCalcRule = async (namespace: string,
   return ogFetch<updateCalcRuleResponse>(getUpdateCalcRuleUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateCalcRuleInputBody)
+    ...jsonRequestOptions('PATCH', updateCalcRuleInputBody, options?.headers)
   }
 );}
 
@@ -16139,9 +16527,7 @@ export const createCalcRuleBinding = async (namespace: string,
   return ogFetch<createCalcRuleBindingResponse>(getCreateCalcRuleBindingUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createCalcRuleBindingInputBody)
+    ...jsonRequestOptions('POST', createCalcRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -16236,9 +16622,7 @@ export const updateCalcRuleBinding = async (namespace: string,
   return ogFetch<updateCalcRuleBindingResponse>(getUpdateCalcRuleBindingUrl(namespace,name,binding),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateCalcRuleBindingInputBody)
+    ...jsonRequestOptions('PATCH', updateCalcRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -16338,9 +16722,7 @@ export const renameCalcRule = async (namespace: string,
   return ogFetch<renameCalcRuleResponse>(getRenameCalcRuleUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCalcRuleInputBody)
+    ...jsonRequestOptions('POST', renameCalcRuleInputBody, options?.headers)
   }
 );}
 
@@ -16382,9 +16764,7 @@ export const previewCalcRule = async (componentCalcPreviewInputBody: NonReadonly
   return ogFetch<previewCalcRuleResponse>(getPreviewCalcRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(componentCalcPreviewInputBody)
+    ...jsonRequestOptions('POST', componentCalcPreviewInputBody, options?.headers)
   }
 );}
 
@@ -16470,9 +16850,7 @@ export const createCommandType = async (createCommandTypeInputBody: NonReadonly<
   return ogFetch<createCommandTypeResponse>(getCreateCommandTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createCommandTypeInputBody)
+    ...jsonRequestOptions('POST', createCommandTypeInputBody, options?.headers)
   }
 );}
 
@@ -16609,9 +16987,7 @@ export const updateCommandType = async (namespace: string,
   return ogFetch<updateCommandTypeResponse>(getUpdateCommandTypeUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateCommandTypeInputBody)
+    ...jsonRequestOptions('PATCH', updateCommandTypeInputBody, options?.headers)
   }
 );}
 
@@ -16697,9 +17073,7 @@ export const createComponentType = async (createComponentTypeInputBody: NonReado
   return ogFetch<createComponentTypeResponse>(getCreateComponentTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createComponentTypeInputBody)
+    ...jsonRequestOptions('POST', createComponentTypeInputBody, options?.headers)
   }
 );}
 
@@ -16790,9 +17164,7 @@ export const updateComponentType = async (namespace: string,
   return ogFetch<updateComponentTypeResponse>(getUpdateComponentTypeUrl(namespace,id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateComponentTypeInputBody)
+    ...jsonRequestOptions('PATCH', updateComponentTypeInputBody, options?.headers)
   }
 );}
 
@@ -16978,9 +17350,7 @@ export const createComponent = async (createComponentInputBody: NonReadonly<Crea
   return ogFetch<createComponentResponse>(getCreateComponentUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createComponentInputBody)
+    ...jsonRequestOptions('POST', createComponentInputBody, options?.headers)
   }
 );}
 
@@ -17116,9 +17486,7 @@ export const updateComponent = async (name: string,
   return ogFetch<updateComponentResponse>(getUpdateComponentUrl(name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateComponentInputBody)
+    ...jsonRequestOptions('PATCH', updateComponentInputBody, options?.headers)
   }
 );}
 
@@ -17214,9 +17582,7 @@ export const raiseComponentAlarm = async (name: string,
   return ogFetch<raiseComponentAlarmResponse>(getRaiseComponentAlarmUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(raiseAlarmInputBody)
+    ...jsonRequestOptions('POST', raiseAlarmInputBody, options?.headers)
   }
 );}
 
@@ -17353,9 +17719,7 @@ export const snoozeComponentAlarm = async (name: string,
   return ogFetch<snoozeComponentAlarmResponse>(getSnoozeComponentAlarmUrl(name,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(snoozeAlarmInputBody)
+    ...jsonRequestOptions('POST', snoozeAlarmInputBody, options?.headers)
   }
 );}
 
@@ -17642,9 +18006,7 @@ export const issueComponentCommand = async (name: string,
   return ogFetch<issueComponentCommandResponse>(getIssueComponentCommandUrl(name,params),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(issueCommandInputBody)
+    ...jsonRequestOptions('POST', issueCommandInputBody, options?.headers)
   }
 );}
 
@@ -17731,9 +18093,7 @@ export const createComponentDependency = async (name: string,
   return ogFetch<createComponentDependencyResponse>(getCreateComponentDependencyUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createComponentDependencyInputBody)
+    ...jsonRequestOptions('POST', createComponentDependencyInputBody, options?.headers)
   }
 );}
 
@@ -18255,9 +18615,7 @@ export const putIdentityBinding = async (name: string,
   return ogFetch<putIdentityBindingResponse>(getPutIdentityBindingUrl(name,key,value),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(putIdentityBindingInputBody)
+    ...jsonRequestOptions('PUT', putIdentityBindingInputBody, options?.headers)
   }
 );}
 
@@ -18344,9 +18702,7 @@ export const setComponentImpairment = async (name: string,
   return ogFetch<setComponentImpairmentResponse>(getSetComponentImpairmentUrl(name),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(impairmentFields)
+    ...jsonRequestOptions('PUT', impairmentFields, options?.headers)
   }
 );}
 
@@ -18737,9 +19093,7 @@ export const setComponentOutpostBinding = async (name: string,
   return ogFetch<setComponentOutpostBindingResponse>(getSetComponentOutpostBindingUrl(name),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setOutpostBindingBody)
+    ...jsonRequestOptions('PUT', setOutpostBindingBody, options?.headers)
   }
 );}
 
@@ -18874,9 +19228,7 @@ export const setComponentProperty = async (name: string,
   return ogFetch<setComponentPropertyResponse>(getSetComponentPropertyUrl(name,property),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setComponentPropertyInputBody)
+    ...jsonRequestOptions('PUT', setComponentPropertyInputBody, options?.headers)
   }
 );}
 
@@ -19062,9 +19414,7 @@ export const fireComponentSimulation = async (name: string,
   return ogFetch<fireComponentSimulationResponse>(getFireComponentSimulationUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(fireSimInputBody)
+    ...jsonRequestOptions('POST', fireSimInputBody, options?.headers)
   }
 );}
 
@@ -19195,9 +19545,7 @@ export const moveComponent = async (name: string,
   return ogFetch<moveComponentResponse>(getMoveComponentUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(moveComponentInputBody)
+    ...jsonRequestOptions('POST', moveComponentInputBody, options?.headers)
   }
 );}
 
@@ -19240,9 +19588,7 @@ export const removeComponentTag = async (name: string,
   return ogFetch<removeComponentTagResponse>(getRemoveComponentTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entityRemoveTagInputBody)
+    ...jsonRequestOptions('POST', entityRemoveTagInputBody, options?.headers)
   }
 );}
 
@@ -19285,9 +19631,7 @@ export const renameComponent = async (name: string,
   return ogFetch<renameComponentResponse>(getRenameComponentUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameComponentInputBody)
+    ...jsonRequestOptions('POST', renameComponentInputBody, options?.headers)
   }
 );}
 
@@ -19374,9 +19718,7 @@ export const setComponentTag = async (name: string,
   return ogFetch<setComponentTagResponse>(getSetComponentTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entitySetTagInputBody)
+    ...jsonRequestOptions('POST', entitySetTagInputBody, options?.headers)
   }
 );}
 
@@ -19423,9 +19765,7 @@ export const batchCreateComponents = async (batchCreateComponentsInputBody: NonR
   return ogFetch<batchCreateComponentsResponse>(getBatchCreateComponentsUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(batchCreateComponentsInputBody)
+    ...jsonRequestOptions('POST', batchCreateComponentsInputBody, options?.headers)
   }
 );}
 
@@ -19467,9 +19807,7 @@ export const checkComponentName = async (checkNameInputBody: NonReadonly<CheckNa
   return ogFetch<checkComponentNameResponse>(getCheckComponentNameUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(checkNameInputBody)
+    ...jsonRequestOptions('POST', checkNameInputBody, options?.headers)
   }
 );}
 
@@ -19599,9 +19937,7 @@ export const renderComponentLabel = async (renderComponentLabelInputBody: NonRea
   return ogFetch<renderComponentLabelResponse>(getRenderComponentLabelUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renderComponentLabelInputBody)
+    ...jsonRequestOptions('POST', renderComponentLabelInputBody, options?.headers)
   }
 );}
 
@@ -19826,9 +20162,7 @@ export const createDriver = async (createDriverInputBody: NonReadonly<CreateDriv
   return ogFetch<createDriverResponse>(getCreateDriverUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createDriverInputBody)
+    ...jsonRequestOptions('POST', createDriverInputBody, options?.headers)
   }
 );}
 
@@ -19965,9 +20299,7 @@ export const updateDriver = async (namespace: string,
   return ogFetch<updateDriverResponse>(getUpdateDriverUrl(namespace,id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateDriverInputBody)
+    ...jsonRequestOptions('PATCH', updateDriverInputBody, options?.headers)
   }
 );}
 
@@ -20012,9 +20344,7 @@ export const renameDriver = async (namespace: string,
   return ogFetch<renameDriverResponse>(getRenameDriverUrl(namespace,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCatalogInputBody)
+    ...jsonRequestOptions('POST', renameCatalogInputBody, options?.headers)
   }
 );}
 
@@ -20056,9 +20386,7 @@ export const previewDriver = async (previewDriverInputBody: NonReadonly<PreviewD
   return ogFetch<previewDriverResponse>(getPreviewDriverUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(previewDriverInputBody)
+    ...jsonRequestOptions('POST', previewDriverInputBody, options?.headers)
   }
 );}
 
@@ -20100,9 +20428,7 @@ export const validateDriverSpec = async (validateDriverInputBody: NonReadonly<Va
   return ogFetch<validateDriverSpecResponse>(getValidateDriverSpecUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(validateDriverInputBody)
+    ...jsonRequestOptions('POST', validateDriverInputBody, options?.headers)
   }
 );}
 
@@ -20193,9 +20519,7 @@ export const createEndpoint = async (createEndpointInputBody: NonReadonly<Create
   return ogFetch<createEndpointResponse>(getCreateEndpointUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createEndpointInputBody)
+    ...jsonRequestOptions('POST', createEndpointInputBody, options?.headers)
   }
 );}
 
@@ -20326,9 +20650,7 @@ export const updateEndpoint = async (endpoint: string,
   return ogFetch<updateEndpointResponse>(getUpdateEndpointUrl(endpoint),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateEndpointInputBody)
+    ...jsonRequestOptions('PATCH', updateEndpointInputBody, options?.headers)
   }
 );}
 
@@ -20426,9 +20748,7 @@ export const retryEndpoint = async (endpoint: string,
   return ogFetch<retryEndpointResponse>(getRetryEndpointUrl(endpoint),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(retryEndpointInputBody)
+    ...jsonRequestOptions('POST', retryEndpointInputBody, options?.headers)
   }
 );}
 
@@ -20558,9 +20878,7 @@ export const createEventRule = async (createEventRuleInputBody: NonReadonly<Crea
   return ogFetch<createEventRuleResponse>(getCreateEventRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createEventRuleInputBody)
+    ...jsonRequestOptions('POST', createEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -20697,9 +21015,7 @@ export const updateEventRule = async (namespace: string,
   return ogFetch<updateEventRuleResponse>(getUpdateEventRuleUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateEventRuleInputBody)
+    ...jsonRequestOptions('PATCH', updateEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -20790,9 +21106,7 @@ export const createEventRuleBinding = async (namespace: string,
   return ogFetch<createEventRuleBindingResponse>(getCreateEventRuleBindingUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createEventRuleBindingInputBody)
+    ...jsonRequestOptions('POST', createEventRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -20887,9 +21201,7 @@ export const updateEventRuleBinding = async (namespace: string,
   return ogFetch<updateEventRuleBindingResponse>(getUpdateEventRuleBindingUrl(namespace,name,binding),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateEventRuleBindingInputBody)
+    ...jsonRequestOptions('PATCH', updateEventRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -20980,9 +21292,7 @@ export const renameEventRule = async (namespace: string,
   return ogFetch<renameEventRuleResponse>(getRenameEventRuleUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameEventRuleInputBody)
+    ...jsonRequestOptions('POST', renameEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -21024,9 +21334,7 @@ export const previewEventRule = async (previewEventRuleInputBody: NonReadonly<Pr
   return ogFetch<previewEventRuleResponse>(getPreviewEventRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(previewEventRuleInputBody)
+    ...jsonRequestOptions('POST', previewEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -21112,9 +21420,7 @@ export const createEventType = async (createEventTypeInputBody: NonReadonly<Crea
   return ogFetch<createEventTypeResponse>(getCreateEventTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createEventTypeInputBody)
+    ...jsonRequestOptions('POST', createEventTypeInputBody, options?.headers)
   }
 );}
 
@@ -21251,9 +21557,7 @@ export const updateEventType = async (namespace: string,
   return ogFetch<updateEventTypeResponse>(getUpdateEventTypeUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateEventTypeInputBody)
+    ...jsonRequestOptions('PATCH', updateEventTypeInputBody, options?.headers)
   }
 );}
 
@@ -21295,9 +21599,7 @@ export const validateExpression = async (validateExpressionInputBody: NonReadonl
   return ogFetch<validateExpressionResponse>(getValidateExpressionUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(validateExpressionInputBody)
+    ...jsonRequestOptions('POST', validateExpressionInputBody, options?.headers)
   }
 );}
 
@@ -21383,9 +21685,7 @@ export const createFile = async (createFileInputBody: NonReadonly<CreateFileInpu
   return ogFetch<createFileResponse>(getCreateFileUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createFileInputBody)
+    ...jsonRequestOptions('POST', createFileInputBody, options?.headers)
   }
 );}
 
@@ -21698,9 +21998,7 @@ export const createLocationType = async (createLocationTypeInputBody: NonReadonl
   return ogFetch<createLocationTypeResponse>(getCreateLocationTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createLocationTypeInputBody)
+    ...jsonRequestOptions('POST', createLocationTypeInputBody, options?.headers)
   }
 );}
 
@@ -21791,9 +22089,7 @@ export const updateLocationType = async (namespace: string,
   return ogFetch<updateLocationTypeResponse>(getUpdateLocationTypeUrl(namespace,id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateLocationTypeInputBody)
+    ...jsonRequestOptions('PATCH', updateLocationTypeInputBody, options?.headers)
   }
 );}
 
@@ -21938,9 +22234,7 @@ export const setLocationTypeMetric = async (namespace: string,
   return ogFetch<setLocationTypeMetricResponse>(getSetLocationTypeMetricUrl(namespace,id,metricNamespace,metric),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setLocationTypeMetricInputBody)
+    ...jsonRequestOptions('PUT', setLocationTypeMetricInputBody, options?.headers)
   }
 );}
 
@@ -22085,9 +22379,7 @@ export const setLocationTypeProperty = async (namespace: string,
   return ogFetch<setLocationTypePropertyResponse>(getSetLocationTypePropertyUrl(namespace,id,propertyNamespace,property),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setLocationTypePropertyInputBody)
+    ...jsonRequestOptions('PUT', setLocationTypePropertyInputBody, options?.headers)
   }
 );}
 
@@ -22132,9 +22424,7 @@ export const renameLocationType = async (namespace: string,
   return ogFetch<renameLocationTypeResponse>(getRenameLocationTypeUrl(namespace,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCatalogInputBody)
+    ...jsonRequestOptions('POST', renameCatalogInputBody, options?.headers)
   }
 );}
 
@@ -22313,9 +22603,7 @@ export const createLocation = async (createLocationInputBody: NonReadonly<Create
   return ogFetch<createLocationResponse>(getCreateLocationUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createLocationInputBody)
+    ...jsonRequestOptions('POST', createLocationInputBody, options?.headers)
   }
 );}
 
@@ -22451,9 +22739,7 @@ export const updateLocation = async (name: string,
   return ogFetch<updateLocationResponse>(getUpdateLocationUrl(name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateLocationInputBody)
+    ...jsonRequestOptions('PATCH', updateLocationInputBody, options?.headers)
   }
 );}
 
@@ -22681,9 +22967,7 @@ export const setLocationOutpostBinding = async (name: string,
   return ogFetch<setLocationOutpostBindingResponse>(getSetLocationOutpostBindingUrl(name),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setOutpostBindingBody)
+    ...jsonRequestOptions('PUT', setOutpostBindingBody, options?.headers)
   }
 );}
 
@@ -22818,9 +23102,7 @@ export const setLocationProperty = async (name: string,
   return ogFetch<setLocationPropertyResponse>(getSetLocationPropertyUrl(name,property),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setLocationPropertyInputBody)
+    ...jsonRequestOptions('PUT', setLocationPropertyInputBody, options?.headers)
   }
 );}
 
@@ -22907,9 +23189,7 @@ export const moveLocation = async (name: string,
   return ogFetch<moveLocationResponse>(getMoveLocationUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(moveLocationInputBody)
+    ...jsonRequestOptions('POST', moveLocationInputBody, options?.headers)
   }
 );}
 
@@ -22952,9 +23232,7 @@ export const removeLocationTag = async (name: string,
   return ogFetch<removeLocationTagResponse>(getRemoveLocationTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entityRemoveTagInputBody)
+    ...jsonRequestOptions('POST', entityRemoveTagInputBody, options?.headers)
   }
 );}
 
@@ -22997,9 +23275,7 @@ export const renameLocation = async (name: string,
   return ogFetch<renameLocationResponse>(getRenameLocationUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameLocationInputBody)
+    ...jsonRequestOptions('POST', renameLocationInputBody, options?.headers)
   }
 );}
 
@@ -23086,9 +23362,7 @@ export const setLocationTag = async (name: string,
   return ogFetch<setLocationTagResponse>(getSetLocationTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entitySetTagInputBody)
+    ...jsonRequestOptions('POST', entitySetTagInputBody, options?.headers)
   }
 );}
 
@@ -23135,9 +23409,7 @@ export const batchCreateLocations = async (batchCreateLocationsInputBody: NonRea
   return ogFetch<batchCreateLocationsResponse>(getBatchCreateLocationsUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(batchCreateLocationsInputBody)
+    ...jsonRequestOptions('POST', batchCreateLocationsInputBody, options?.headers)
   }
 );}
 
@@ -23179,9 +23451,7 @@ export const checkLocationName = async (checkNameInputBody: NonReadonly<CheckNam
   return ogFetch<checkLocationNameResponse>(getCheckLocationNameUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(checkNameInputBody)
+    ...jsonRequestOptions('POST', checkNameInputBody, options?.headers)
   }
 );}
 
@@ -23311,9 +23581,7 @@ export const renderLocationLabel = async (renderLocationLabelInputBody: NonReado
   return ogFetch<renderLocationLabelResponse>(getRenderLocationLabelUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renderLocationLabelInputBody)
+    ...jsonRequestOptions('POST', renderLocationLabelInputBody, options?.headers)
   }
 );}
 
@@ -23399,9 +23667,7 @@ export const createMetricType = async (createMetricTypeInputBody: NonReadonly<Cr
   return ogFetch<createMetricTypeResponse>(getCreateMetricTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createMetricTypeInputBody)
+    ...jsonRequestOptions('POST', createMetricTypeInputBody, options?.headers)
   }
 );}
 
@@ -23538,9 +23804,7 @@ export const updateMetricType = async (namespace: string,
   return ogFetch<updateMetricTypeResponse>(getUpdateMetricTypeUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateMetricTypeInputBody)
+    ...jsonRequestOptions('PATCH', updateMetricTypeInputBody, options?.headers)
   }
 );}
 
@@ -23585,9 +23849,7 @@ export const setMetricTypeRetention = async (namespace: string,
   return ogFetch<setMetricTypeRetentionResponse>(getSetMetricTypeRetentionUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setMetricTypeRetentionBody)
+    ...jsonRequestOptions('POST', setMetricTypeRetentionBody, options?.headers)
   }
 );}
 
@@ -23673,9 +23935,7 @@ export const createNotificationTarget = async (createNotificationTargetInputBody
   return ogFetch<createNotificationTargetResponse>(getCreateNotificationTargetUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createNotificationTargetInputBody)
+    ...jsonRequestOptions('POST', createNotificationTargetInputBody, options?.headers)
   }
 );}
 
@@ -23806,9 +24066,7 @@ export const updateNotificationTarget = async (name: string,
   return ogFetch<updateNotificationTargetResponse>(getUpdateNotificationTargetUrl(name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateNotificationTargetInputBody)
+    ...jsonRequestOptions('PATCH', updateNotificationTargetInputBody, options?.headers)
   }
 );}
 
@@ -23982,9 +24240,7 @@ export const createNotificationType = async (createNotificationTypeInputBody: No
   return ogFetch<createNotificationTypeResponse>(getCreateNotificationTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createNotificationTypeInputBody)
+    ...jsonRequestOptions('POST', createNotificationTypeInputBody, options?.headers)
   }
 );}
 
@@ -24029,9 +24285,7 @@ export const renameNotificationType = async (namespace: string,
   return ogFetch<renameNotificationTypeResponse>(getRenameNotificationTypeUrl(namespace,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCatalogInputBody)
+    ...jsonRequestOptions('POST', renameCatalogInputBody, options?.headers)
   }
 );}
 
@@ -24168,9 +24422,7 @@ export const updateNotificationType = async (namespace: string,
   return ogFetch<updateNotificationTypeResponse>(getUpdateNotificationTypeUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateNotificationTypeInputBody)
+    ...jsonRequestOptions('PATCH', updateNotificationTypeInputBody, options?.headers)
   }
 );}
 
@@ -24215,9 +24467,7 @@ export const previewNotificationType = async (namespace: string,
   return ogFetch<previewNotificationTypeResponse>(getPreviewNotificationTypeUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(previewNotificationTypeInputBody)
+    ...jsonRequestOptions('POST', previewNotificationTypeInputBody, options?.headers)
   }
 );}
 
@@ -24486,9 +24736,7 @@ export const createOutpost = async (createOutpostInputBody: NonReadonly<CreateOu
   return ogFetch<createOutpostResponse>(getCreateOutpostUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createOutpostInputBody)
+    ...jsonRequestOptions('POST', createOutpostInputBody, options?.headers)
   }
 );}
 
@@ -24619,9 +24867,7 @@ export const updateOutpost = async (name: string,
   return ogFetch<updateOutpostResponse>(getUpdateOutpostUrl(name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateOutpostInputBody)
+    ...jsonRequestOptions('PATCH', updateOutpostInputBody, options?.headers)
   }
 );}
 
@@ -24928,9 +25174,7 @@ export const removeOutpostTag = async (name: string,
   return ogFetch<removeOutpostTagResponse>(getRemoveOutpostTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entityRemoveTagInputBody)
+    ...jsonRequestOptions('POST', entityRemoveTagInputBody, options?.headers)
   }
 );}
 
@@ -24973,9 +25217,7 @@ export const setOutpostTag = async (name: string,
   return ogFetch<setOutpostTagResponse>(getSetOutpostTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entitySetTagInputBody)
+    ...jsonRequestOptions('POST', entitySetTagInputBody, options?.headers)
   }
 );}
 
@@ -25018,9 +25260,7 @@ export const addOutpostSimulationComponent = async (outpost: string,
   return ogFetch<addOutpostSimulationComponentResponse>(getAddOutpostSimulationComponentUrl(outpost),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(addSimComponentInputBody)
+    ...jsonRequestOptions('POST', addSimComponentInputBody, options?.headers)
   }
 );}
 
@@ -25121,9 +25361,7 @@ export const addOutpostSimulationSystem = async (outpost: string,
   return ogFetch<addOutpostSimulationSystemResponse>(getAddOutpostSimulationSystemUrl(outpost),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(addSimSystemInputBody)
+    ...jsonRequestOptions('POST', addSimSystemInputBody, options?.headers)
   }
 );}
 
@@ -25175,9 +25413,7 @@ export const claimOutpost = async (claimOutpostInputBody: NonReadonly<ClaimOutpo
   return ogFetch<claimOutpostResponse>(getClaimOutpostUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(claimOutpostInputBody)
+    ...jsonRequestOptions('POST', claimOutpostInputBody, options?.headers)
   }
 );}
 
@@ -25211,7 +25447,7 @@ export const getGetPlatformCapacityUrl = () => {
 }
 
 /**
- * Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
+ * Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The forecasts of the evaluation queue, the database pool and the server CPU have not passed their accuracy check (#3612), so their rows carry forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, the systems one server holds and the server cores that lean on it are left out, and it is never the bottleneck by that forecast; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
  * @summary Read how much load Omniglass has and how much it can take
  */
 export const getPlatformCapacity = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformCapacityResponse> => {
@@ -25263,9 +25499,7 @@ export const sizePlatformCapacity = async (capacitySizeInputBody: NonReadonly<Ca
   return ogFetch<sizePlatformCapacityResponse>(getSizePlatformCapacityUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(capacitySizeInputBody)
+    ...jsonRequestOptions('POST', capacitySizeInputBody, options?.headers)
   }
 );}
 
@@ -25351,9 +25585,7 @@ export const setPlatformOutpostBinding = async (setOutpostBindingBody: NonReadon
   return ogFetch<setPlatformOutpostBindingResponse>(getSetPlatformOutpostBindingUrl(),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setOutpostBindingBody)
+    ...jsonRequestOptions('PUT', setOutpostBindingBody, options?.headers)
   }
 );}
 
@@ -25446,9 +25678,7 @@ export const createProduct = async (createProductInputBody: NonReadonly<CreatePr
   return ogFetch<createProductResponse>(getCreateProductUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createProductInputBody)
+    ...jsonRequestOptions('POST', createProductInputBody, options?.headers)
   }
 );}
 
@@ -25590,9 +25820,7 @@ export const updateProduct = async (namespace: string,
   return ogFetch<updateProductResponse>(getUpdateProductUrl(namespace,id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateProductInputBody)
+    ...jsonRequestOptions('PATCH', updateProductInputBody, options?.headers)
   }
 );}
 
@@ -25829,9 +26057,7 @@ export const setProductMetric = async (namespace: string,
   return ogFetch<setProductMetricResponse>(getSetProductMetricUrl(namespace,id,metricNamespace,metric),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setProductMetricInputBody)
+    ...jsonRequestOptions('PUT', setProductMetricInputBody, options?.headers)
   }
 );}
 
@@ -25976,9 +26202,7 @@ export const setProductProperty = async (namespace: string,
   return ogFetch<setProductPropertyResponse>(getSetProductPropertyUrl(namespace,id,propertyNamespace,property),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setProductPropertyInputBody)
+    ...jsonRequestOptions('PUT', setProductPropertyInputBody, options?.headers)
   }
 );}
 
@@ -26023,9 +26247,7 @@ export const renameProduct = async (namespace: string,
   return ogFetch<renameProductResponse>(getRenameProductUrl(namespace,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCatalogInputBody)
+    ...jsonRequestOptions('POST', renameCatalogInputBody, options?.headers)
   }
 );}
 
@@ -26111,9 +26333,7 @@ export const createPropertyType = async (createPropertyInputBody: NonReadonly<Cr
   return ogFetch<createPropertyTypeResponse>(getCreatePropertyTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createPropertyInputBody)
+    ...jsonRequestOptions('POST', createPropertyInputBody, options?.headers)
   }
 );}
 
@@ -26250,9 +26470,7 @@ export const updatePropertyType = async (namespace: string,
   return ogFetch<updatePropertyTypeResponse>(getUpdatePropertyTypeUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updatePropertyInputBody)
+    ...jsonRequestOptions('PATCH', updatePropertyInputBody, options?.headers)
   }
 );}
 
@@ -26297,9 +26515,7 @@ export const setPropertyTypeRetention = async (namespace: string,
   return ogFetch<setPropertyTypeRetentionResponse>(getSetPropertyTypeRetentionUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setTypeRetentionBody)
+    ...jsonRequestOptions('POST', setTypeRetentionBody, options?.headers)
   }
 );}
 
@@ -26436,9 +26652,7 @@ export const createRelationship = async (createRelationshipInputBody: NonReadonl
   return ogFetch<createRelationshipResponse>(getCreateRelationshipUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createRelationshipInputBody)
+    ...jsonRequestOptions('POST', createRelationshipInputBody, options?.headers)
   }
 );}
 
@@ -26751,9 +26965,7 @@ export const createSecret = async (createSecretInputBody: NonReadonly<CreateSecr
   return ogFetch<createSecretResponse>(getCreateSecretUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSecretInputBody)
+    ...jsonRequestOptions('POST', createSecretInputBody, options?.headers)
   }
 );}
 
@@ -26840,9 +27052,7 @@ export const updateSecret = async (secret: string,
   return ogFetch<updateSecretResponse>(getUpdateSecretUrl(secret),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateSecretInputBody)
+    ...jsonRequestOptions('PATCH', updateSecretInputBody, options?.headers)
   }
 );}
 
@@ -27105,9 +27315,7 @@ export const patchSettingsNamespace = async (namespace: string,
   return ogFetch<patchSettingsNamespaceResponse>(getPatchSettingsNamespaceUrl(namespace),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(patchSettingsNamespaceBody)
+    ...jsonRequestOptions('PATCH', patchSettingsNamespaceBody, options?.headers)
   }
 );}
 
@@ -27237,9 +27445,7 @@ export const createSeverityLevel = async (createSeverityLevelInputBody: NonReado
   return ogFetch<createSeverityLevelResponse>(getCreateSeverityLevelUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSeverityLevelInputBody)
+    ...jsonRequestOptions('POST', createSeverityLevelInputBody, options?.headers)
   }
 );}
 
@@ -27376,9 +27582,7 @@ export const updateSeverityLevel = async (namespace: string,
   return ogFetch<updateSeverityLevelResponse>(getUpdateSeverityLevelUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateSeverityLevelInputBody)
+    ...jsonRequestOptions('PATCH', updateSeverityLevelInputBody, options?.headers)
   }
 );}
 
@@ -27596,9 +27800,7 @@ export const createStandard = async (createStandardInputBody: NonReadonly<Create
   return ogFetch<createStandardResponse>(getCreateStandardUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createStandardInputBody)
+    ...jsonRequestOptions('POST', createStandardInputBody, options?.headers)
   }
 );}
 
@@ -27735,9 +27937,7 @@ export const updateStandard = async (namespace: string,
   return ogFetch<updateStandardResponse>(getUpdateStandardUrl(namespace,id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateStandardInputBody)
+    ...jsonRequestOptions('PATCH', updateStandardInputBody, options?.headers)
   }
 );}
 
@@ -27882,9 +28082,7 @@ export const setStandardMetric = async (namespace: string,
   return ogFetch<setStandardMetricResponse>(getSetStandardMetricUrl(namespace,id,metricNamespace,metric),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setStandardMetricInputBody)
+    ...jsonRequestOptions('PUT', setStandardMetricInputBody, options?.headers)
   }
 );}
 
@@ -28029,9 +28227,7 @@ export const setStandardProperty = async (namespace: string,
   return ogFetch<setStandardPropertyResponse>(getSetStandardPropertyUrl(namespace,id,propertyNamespace,property),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setStandardPropertyInputBody)
+    ...jsonRequestOptions('PUT', setStandardPropertyInputBody, options?.headers)
   }
 );}
 
@@ -28172,9 +28368,7 @@ export const setStandardSlot = async (namespace: string,
   return ogFetch<setStandardSlotResponse>(getSetStandardSlotUrl(namespace,id,slot),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(slotSpecBody)
+    ...jsonRequestOptions('PATCH', slotSpecBody, options?.headers)
   }
 );}
 
@@ -28311,9 +28505,7 @@ export const renameStandard = async (namespace: string,
   return ogFetch<renameStandardResponse>(getRenameStandardUrl(namespace,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCatalogInputBody)
+    ...jsonRequestOptions('POST', renameCatalogInputBody, options?.headers)
   }
 );}
 
@@ -28355,9 +28547,7 @@ export const createStandardFromTemplate = async (createStandardFromTemplateInput
   return ogFetch<createStandardFromTemplateResponse>(getCreateStandardFromTemplateUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createStandardFromTemplateInputBody)
+    ...jsonRequestOptions('POST', createStandardFromTemplateInputBody, options?.headers)
   }
 );}
 
@@ -28443,9 +28633,7 @@ export const createSystemCalcRule = async (createSystemCalcRuleInputBody: NonRea
   return ogFetch<createSystemCalcRuleResponse>(getCreateSystemCalcRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSystemCalcRuleInputBody)
+    ...jsonRequestOptions('POST', createSystemCalcRuleInputBody, options?.headers)
   }
 );}
 
@@ -28582,9 +28770,7 @@ export const updateSystemCalcRule = async (namespace: string,
   return ogFetch<updateSystemCalcRuleResponse>(getUpdateSystemCalcRuleUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateCalcRuleInputBody)
+    ...jsonRequestOptions('PATCH', updateCalcRuleInputBody, options?.headers)
   }
 );}
 
@@ -28675,9 +28861,7 @@ export const createSystemCalcRuleBinding = async (namespace: string,
   return ogFetch<createSystemCalcRuleBindingResponse>(getCreateSystemCalcRuleBindingUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createCalcRuleBindingInputBody)
+    ...jsonRequestOptions('POST', createCalcRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -28772,9 +28956,7 @@ export const updateSystemCalcRuleBinding = async (namespace: string,
   return ogFetch<updateSystemCalcRuleBindingResponse>(getUpdateSystemCalcRuleBindingUrl(namespace,name,binding),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateCalcRuleBindingInputBody)
+    ...jsonRequestOptions('PATCH', updateCalcRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -28874,9 +29056,7 @@ export const renameSystemCalcRule = async (namespace: string,
   return ogFetch<renameSystemCalcRuleResponse>(getRenameSystemCalcRuleUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCalcRuleInputBody)
+    ...jsonRequestOptions('POST', renameCalcRuleInputBody, options?.headers)
   }
 );}
 
@@ -28918,9 +29098,7 @@ export const previewSystemCalcRule = async (systemCalcPreviewInputBody: NonReado
   return ogFetch<previewSystemCalcRuleResponse>(getPreviewSystemCalcRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(systemCalcPreviewInputBody)
+    ...jsonRequestOptions('POST', systemCalcPreviewInputBody, options?.headers)
   }
 );}
 
@@ -29006,9 +29184,7 @@ export const createSystemEventRule = async (createSystemEventRuleInputBody: NonR
   return ogFetch<createSystemEventRuleResponse>(getCreateSystemEventRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSystemEventRuleInputBody)
+    ...jsonRequestOptions('POST', createSystemEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -29145,9 +29321,7 @@ export const updateSystemEventRule = async (namespace: string,
   return ogFetch<updateSystemEventRuleResponse>(getUpdateSystemEventRuleUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateSystemEventRuleInputBody)
+    ...jsonRequestOptions('PATCH', updateSystemEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -29238,9 +29412,7 @@ export const createSystemEventRuleBinding = async (namespace: string,
   return ogFetch<createSystemEventRuleBindingResponse>(getCreateSystemEventRuleBindingUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSystemEventRuleBindingInputBody)
+    ...jsonRequestOptions('POST', createSystemEventRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -29335,9 +29507,7 @@ export const updateSystemEventRuleBinding = async (namespace: string,
   return ogFetch<updateSystemEventRuleBindingResponse>(getUpdateSystemEventRuleBindingUrl(namespace,name,binding),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateSystemEventRuleBindingInputBody)
+    ...jsonRequestOptions('PATCH', updateSystemEventRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -29428,9 +29598,7 @@ export const renameSystemEventRule = async (namespace: string,
   return ogFetch<renameSystemEventRuleResponse>(getRenameSystemEventRuleUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameSystemEventRuleInputBody)
+    ...jsonRequestOptions('POST', renameSystemEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -29472,9 +29640,7 @@ export const previewSystemEventRule = async (previewSystemEventRuleInputBody: No
   return ogFetch<previewSystemEventRuleResponse>(getPreviewSystemEventRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(previewSystemEventRuleInputBody)
+    ...jsonRequestOptions('POST', previewSystemEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -29560,9 +29726,7 @@ export const createSystemType = async (createSystemTypeInputBody: NonReadonly<Cr
   return ogFetch<createSystemTypeResponse>(getCreateSystemTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSystemTypeInputBody)
+    ...jsonRequestOptions('POST', createSystemTypeInputBody, options?.headers)
   }
 );}
 
@@ -29653,9 +29817,7 @@ export const updateSystemType = async (namespace: string,
   return ogFetch<updateSystemTypeResponse>(getUpdateSystemTypeUrl(namespace,id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateSystemTypeInputBody)
+    ...jsonRequestOptions('PATCH', updateSystemTypeInputBody, options?.headers)
   }
 );}
 
@@ -29753,9 +29915,7 @@ export const createSystem = async (createSystemInputBody: NonReadonly<CreateSyst
   return ogFetch<createSystemResponse>(getCreateSystemUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSystemInputBody)
+    ...jsonRequestOptions('POST', createSystemInputBody, options?.headers)
   }
 );}
 
@@ -29896,9 +30056,7 @@ export const updateSystem = async (name: string,
   return ogFetch<updateSystemResponse>(getUpdateSystemUrl(name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateSystemInputBody)
+    ...jsonRequestOptions('PATCH', updateSystemInputBody, options?.headers)
   }
 );}
 
@@ -30042,9 +30200,7 @@ export const snoozeSystemAlarm = async (name: string,
   return ogFetch<snoozeSystemAlarmResponse>(getSnoozeSystemAlarmUrl(name,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(snoozeAlarmInputBody)
+    ...jsonRequestOptions('POST', snoozeAlarmInputBody, options?.headers)
   }
 );}
 
@@ -30665,9 +30821,7 @@ export const setSystemProperty = async (name: string,
   return ogFetch<setSystemPropertyResponse>(getSetSystemPropertyUrl(name,property),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setSystemPropertyInputBody)
+    ...jsonRequestOptions('PUT', setSystemPropertyInputBody, options?.headers)
   }
 );}
 
@@ -30901,9 +31055,7 @@ export const setSystemSlot = async (name: string,
   return ogFetch<setSystemSlotResponse>(getSetSystemSlotUrl(name,slot),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(slotSpecBody)
+    ...jsonRequestOptions('PATCH', slotSpecBody, options?.headers)
   }
 );}
 
@@ -31046,9 +31198,7 @@ export const setSystemSlotRoute = async (name: string,
   return ogFetch<setSystemSlotRouteResponse>(getSetSystemSlotRouteUrl(name,slot,component),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setAssignmentRouteInputBody)
+    ...jsonRequestOptions('POST', setAssignmentRouteInputBody, options?.headers)
   }
 );}
 
@@ -31189,9 +31339,7 @@ export const overrideSystemSlot = async (name: string,
   return ogFetch<overrideSystemSlotResponse>(getOverrideSystemSlotUrl(name,slot),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(slotOverrideInputBody)
+    ...jsonRequestOptions('POST', slotOverrideInputBody, options?.headers)
   }
 );}
 
@@ -31236,9 +31384,7 @@ export const swapSlotPositions = async (name: string,
   return ogFetch<swapSlotPositionsResponse>(getSwapSlotPositionsUrl(name,slot),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(swapSlotPositionsInputBody)
+    ...jsonRequestOptions('POST', swapSlotPositionsInputBody, options?.headers)
   }
 );}
 
@@ -31413,9 +31559,7 @@ export const moveSystem = async (name: string,
   return ogFetch<moveSystemResponse>(getMoveSystemUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(moveSystemInputBody)
+    ...jsonRequestOptions('POST', moveSystemInputBody, options?.headers)
   }
 );}
 
@@ -31458,9 +31602,7 @@ export const removeSystemTag = async (name: string,
   return ogFetch<removeSystemTagResponse>(getRemoveSystemTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entityRemoveTagInputBody)
+    ...jsonRequestOptions('POST', entityRemoveTagInputBody, options?.headers)
   }
 );}
 
@@ -31503,9 +31645,7 @@ export const renameSystem = async (name: string,
   return ogFetch<renameSystemResponse>(getRenameSystemUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameSystemInputBody)
+    ...jsonRequestOptions('POST', renameSystemInputBody, options?.headers)
   }
 );}
 
@@ -31592,9 +31732,7 @@ export const setSystemTag = async (name: string,
   return ogFetch<setSystemTagResponse>(getSetSystemTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entitySetTagInputBody)
+    ...jsonRequestOptions('POST', entitySetTagInputBody, options?.headers)
   }
 );}
 
@@ -31646,9 +31784,7 @@ export const batchCreateSystems = async (batchCreateSystemsInputBody: NonReadonl
   return ogFetch<batchCreateSystemsResponse>(getBatchCreateSystemsUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(batchCreateSystemsInputBody)
+    ...jsonRequestOptions('POST', batchCreateSystemsInputBody, options?.headers)
   }
 );}
 
@@ -31690,9 +31826,7 @@ export const checkSystemName = async (checkNameInputBody: NonReadonly<CheckNameI
   return ogFetch<checkSystemNameResponse>(getCheckSystemNameUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(checkNameInputBody)
+    ...jsonRequestOptions('POST', checkNameInputBody, options?.headers)
   }
 );}
 
@@ -31866,9 +32000,7 @@ export const renderSystemLabel = async (renderSystemLabelInputBody: NonReadonly<
   return ogFetch<renderSystemLabelResponse>(getRenderSystemLabelUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renderSystemLabelInputBody)
+    ...jsonRequestOptions('POST', renderSystemLabelInputBody, options?.headers)
   }
 );}
 
@@ -31954,9 +32086,7 @@ export const createTag = async (createTagInputBody: NonReadonly<CreateTagInputBo
   return ogFetch<createTagResponse>(getCreateTagUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createTagInputBody)
+    ...jsonRequestOptions('POST', createTagInputBody, options?.headers)
   }
 );}
 
@@ -32043,9 +32173,7 @@ export const updateTag = async (name: string,
   return ogFetch<updateTagResponse>(getUpdateTagUrl(name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateTagInputBody)
+    ...jsonRequestOptions('PATCH', updateTagInputBody, options?.headers)
   }
 );}
 
@@ -32132,9 +32260,7 @@ export const setPlatformTag = async (name: string,
   return ogFetch<setPlatformTagResponse>(getSetPlatformTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(platformBindingInputBody)
+    ...jsonRequestOptions('POST', platformBindingInputBody, options?.headers)
   }
 );}
 
@@ -32308,9 +32434,7 @@ export const pushTelemetry = async (pushInputBody: NonReadonly<PushInputBody>, o
   return ogFetch<pushTelemetryResponse>(getPushTelemetryUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(pushInputBody)
+    ...jsonRequestOptions('POST', pushInputBody, options?.headers)
   }
 );}
 
@@ -32579,9 +32703,7 @@ export const createGroup = async (createGroupInputBody: NonReadonly<CreateGroupI
   return ogFetch<createGroupResponse>(getCreateGroupUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createGroupInputBody)
+    ...jsonRequestOptions('POST', createGroupInputBody, options?.headers)
   }
 );}
 
@@ -32712,9 +32834,7 @@ export const updateGroup = async (group: string,
   return ogFetch<updateGroupResponse>(getUpdateGroupUrl(group),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateGroupInputBody)
+    ...jsonRequestOptions('PATCH', updateGroupInputBody, options?.headers)
   }
 );}
 
@@ -32801,9 +32921,7 @@ export const createGroupGrant = async (group: string,
   return ogFetch<createGroupGrantResponse>(getCreateGroupGrantUrl(group),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createGroupGrantInputBody)
+    ...jsonRequestOptions('POST', createGroupGrantInputBody, options?.headers)
   }
 );}
 
@@ -32936,9 +33054,7 @@ export const createGroupIdpMapping = async (group: string,
   return ogFetch<createGroupIdpMappingResponse>(getCreateGroupIdpMappingUrl(group),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createGroupMappingInputBody)
+    ...jsonRequestOptions('POST', createGroupMappingInputBody, options?.headers)
   }
 );}
 
@@ -33071,9 +33187,7 @@ export const addGroupMember = async (group: string,
   return ogFetch<addGroupMemberResponse>(getAddGroupMemberUrl(group),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(addMemberInputBody)
+    ...jsonRequestOptions('POST', addMemberInputBody, options?.headers)
   }
 );}
 
@@ -33162,9 +33276,7 @@ export const renameGroup = async (group: string,
   return ogFetch<renameGroupResponse>(getRenameGroupUrl(group),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameGroupInputBody)
+    ...jsonRequestOptions('POST', renameGroupInputBody, options?.headers)
   }
 );}
 
@@ -33257,9 +33369,7 @@ export const createUser = async (createUserInputBody: NonReadonly<CreateUserInpu
   return ogFetch<createUserResponse>(getCreateUserUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createUserInputBody)
+    ...jsonRequestOptions('POST', createUserInputBody, options?.headers)
   }
 );}
 
@@ -33390,9 +33500,7 @@ export const updateUser = async (id: string,
   return ogFetch<updateUserResponse>(getUpdateUserUrl(id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateUserInputBody)
+    ...jsonRequestOptions('PATCH', updateUserInputBody, options?.headers)
   }
 );}
 
@@ -33479,9 +33587,7 @@ export const createGrant = async (id: string,
   return ogFetch<createGrantResponse>(getCreateGrantUrl(id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createGrantInputBody)
+    ...jsonRequestOptions('POST', createGrantInputBody, options?.headers)
   }
 );}
 
@@ -33629,9 +33735,7 @@ export const createUserIdentityLink = async (id: string,
   return ogFetch<createUserIdentityLinkResponse>(getCreateUserIdentityLinkUrl(id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createIdentityLinkInputBody)
+    ...jsonRequestOptions('POST', createIdentityLinkInputBody, options?.headers)
   }
 );}
 
@@ -33870,9 +33974,7 @@ export const revokeAllUserSessions = async (id: string,
   return ogFetch<revokeAllUserSessionsResponse>(getRevokeAllUserSessionsUrl(id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(revokeAllUserSessionsInputBody)
+    ...jsonRequestOptions('POST', revokeAllUserSessionsInputBody, options?.headers)
   }
 );}
 
@@ -34063,9 +34165,7 @@ export const impersonateUser = async (id: string,
   return ogFetch<impersonateUserResponse>(getImpersonateUserUrl(id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(impersonateInputBody)
+    ...jsonRequestOptions('POST', impersonateInputBody, options?.headers)
   }
 );}
 
@@ -34196,9 +34296,7 @@ export const resetUserPassword = async (id: string,
   return ogFetch<resetUserPasswordResponse>(getResetUserPasswordUrl(id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(resetPasswordInputBody)
+    ...jsonRequestOptions('POST', resetPasswordInputBody, options?.headers)
   }
 );}
 
@@ -34286,9 +34384,7 @@ export const setUserAvatar = async (id: string,
   return ogFetch<setUserAvatarResponse>(getSetUserAvatarUrl(id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setAvatarInputBody)
+    ...jsonRequestOptions('POST', setAvatarInputBody, options?.headers)
   }
 );}
 
@@ -34418,9 +34514,7 @@ export const createVariable = async (createVariableInputBody: NonReadonly<Create
   return ogFetch<createVariableResponse>(getCreateVariableUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createVariableInputBody)
+    ...jsonRequestOptions('POST', createVariableInputBody, options?.headers)
   }
 );}
 
@@ -34507,9 +34601,7 @@ export const updateVariable = async (variable: string,
   return ogFetch<updateVariableResponse>(getUpdateVariableUrl(variable),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateVariableInputBody)
+    ...jsonRequestOptions('PATCH', updateVariableInputBody, options?.headers)
   }
 );}
 
@@ -34595,9 +34687,7 @@ export const createVendor = async (createVendorInputBody: NonReadonly<CreateVend
   return ogFetch<createVendorResponse>(getCreateVendorUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createVendorInputBody)
+    ...jsonRequestOptions('POST', createVendorInputBody, options?.headers)
   }
 );}
 
@@ -34734,9 +34824,7 @@ export const updateVendor = async (namespace: string,
   return ogFetch<updateVendorResponse>(getUpdateVendorUrl(namespace,id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateVendorInputBody)
+    ...jsonRequestOptions('PATCH', updateVendorInputBody, options?.headers)
   }
 );}
 
@@ -34781,9 +34869,7 @@ export const renameVendor = async (namespace: string,
   return ogFetch<renameVendorResponse>(getRenameVendorUrl(namespace,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCatalogInputBody)
+    ...jsonRequestOptions('POST', renameCatalogInputBody, options?.headers)
   }
 );}
 
@@ -35860,16 +35946,14 @@ export const runViews = async (runViewsInputBody: NonReadonly<RunViewsInputBody>
   return ogFetch<runViewsResponse>(getRunViewsUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(runViewsInputBody)
+    ...jsonRequestOptions('POST', runViewsInputBody, options?.headers)
   }
 );}
 
 
 
 export type watchViewsResponse200 = {
-  data: WatchViews200Item[]
+  stream: AsyncIterable<WatchViews200Item[]>
   status: 200
 }
 
@@ -35906,16 +35990,52 @@ export const getWatchViewsUrl = (params?: WatchViewsParams,) => {
  * Streams the rows that land for every binding, and a changed notice for every topic a write moved, as Server-Sent Events, one connection for all of them (ADR-1830, ADR-2731). Each binding resumes after its own cursor (the /views:run result's), so history and live rows meet with no gap and no duplicate. A rows event carries each binding's matching rows and has the cursor after them as its id; a mark event advances that position when nothing matched; a reconnecting EventSource sends it back as Last-Event-ID and every binding resumes from it or its own cursor, whichever is later. A reset event names bindings whose cursor the tail no longer holds (too old, or from before a server restart), and the stream ends: the client re-runs their history and reconnects. The tail is the ingest landing point of this server, not a poll; rows a calc or rule derives are not on it. Gated by view:read, with each binding's <kind>:read and scope as /views:run: the selector resolves once at connect, and the stream carries only rows of the entities it resolved to. A stream is bounded so that scope never goes stale: it ends at its lifetime (15 minutes, or duration_seconds) with its position, and on each 15 second heartbeat it rechecks its caller, ending once the session no longer resolves or the caller's grants changed; the client reconnects from its cursor, and the reconnect authenticates and resolves again. A topic (kind:ref, a component, a system or an outpost) needs <kind>:read and resolves in scope at connect as a literal ref does; one that does not resolve (absent, ambiguous or out of scope, the one answer) is dropped and named in a gone event, and the rest stay live. A changed event names a topic when a write moved its state (a component or a system: its health recomputed, a slot or member changed; an outpost: an endpoint created on, deleted from or moved onto or off it, the reachability of one of its endpoints changed, or the outpost itself changed; never a heartbeat or an endpoint's last-seen stamp), at most once each 250 milliseconds, and carries no data: the client refetches the route it reads. The topics resume after topics_cursor (else Last-Event-ID, else now); a position the tail no longer holds is a reset with topics set, and the client refetches what they show. An event bears the stream's position only once every changed notice before it has gone out, so a reconnect from any id misses no change. One user holds at most 16 watches open; past it the open is a 429. On server shutdown each stream ends with a final mark.
  * @summary Follow view bindings live over one SSE stream
  */
-export const watchViews = async (params?: WatchViewsParams, options?: Parameters<typeof ogFetch>[1]): Promise<watchViewsResponse> => {
+export const watchViews = async (params?: WatchViewsParams, options?: Parameters<typeof ogFetch>[1] & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean }): Promise<watchViewsResponse> => {
 
-  return ogFetch<watchViewsResponse>(getWatchViewsUrl(params),
-  {
-    ...options,
-    method: 'GET'
+  const { retryDelay: _sseRetryDelay, maxRetryDelay: _sseMaxRetryDelay, reconnect: _sseReconnect, ..._sseFetchOptions } = options ?? {};
+  const _sseFetch = async (url: string, init?: globalThis.RequestInit): Promise<Response> => {
+    const _sseResponse = await ogFetch<Response>(url, (init ?? {}) as unknown as NonNullable<Parameters<typeof ogFetch>[1]>);
+    if (
+      typeof (_sseResponse as { status?: unknown } | null)?.status !== 'number' ||
+      typeof (_sseResponse as { headers?: { get?: unknown } } | null)?.headers?.get !== 'function' ||
+      typeof (_sseResponse as { text?: unknown } | null)?.text !== 'function' ||
+      (_sseResponse as { bodyUsed?: unknown } | null)?.bodyUsed === true ||
+      (_sseResponse as { body?: { locked?: unknown } | null } | null)?.body?.locked === true
+    ) {
+      throw Object.assign(new TypeError("ogFetch must resolve to the raw Response for a text/event-stream operation"), { orvalSseFatal: true });
+    }
+    return _sseResponse;
+  };
+  const _sseUrl = getWatchViewsUrl(params);
+  const requestInit: { body?: unknown } & NonNullable<Parameters<typeof ogFetch>[1]> = {
+    ..._sseFetchOptions,
+    method: 'GET',
+    headers: getHeaders({ Accept: 'text/event-stream' }, _sseFetchOptions?.headers)
 
-
+  };
+  const _sseInit = requestInit as unknown as globalThis.RequestInit;
+  const res = await _sseFetch(_sseUrl, _sseInit);
+  if (!res.ok) {
+    const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
+    const errorMediaType = res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+    const isJsonError = errorMediaType === 'application/json' || errorMediaType.endsWith('+json') || errorMediaType === 'application/x-ndjson' || errorMediaType === 'application/nd-json';
+    let errorData: unknown = {};
+    if (errorBody) {
+      if (isJsonError) {
+        try {
+          errorData = JSON.parse(errorBody);
+        } catch {
+          errorData = errorBody;
+        }
+      } else {
+        errorData = errorBody;
+      }
+    }
+    return { data: errorData, status: res.status, headers: res.headers } as watchViewsResponse;
   }
-);}
+  const _sseStream = createEventStream<WatchViews200Item[]>(res, _sseFetch, _sseUrl, _sseInit, { retryDelay: _sseRetryDelay, maxRetryDelay: _sseMaxRetryDelay, reconnect: _sseReconnect });
+  return { status: res.status, stream: _sseStream, headers: res.headers } as watchViewsResponse;
+}
 
 
 

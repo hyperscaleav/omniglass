@@ -13,8 +13,7 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.system_event_rule_due (system_id)
 SELECT DISTINCT s.id FROM public.system s
 JOIN public.system_slot r ON r.impact <> 'none'
-  AND ((r.owner_kind = 'standard' AND r.standard_id = s.standard_id) OR (r.owner_kind = 'system' AND r.system_id = s.id))
-ON CONFLICT (system_id) DO NOTHING;
+  AND ((r.owner_kind = 'standard' AND r.standard_id = s.standard_id) OR (r.owner_kind = 'system' AND r.system_id = s.id));
 
 -- migrate:down
 

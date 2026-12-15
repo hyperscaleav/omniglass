@@ -610,10 +610,6 @@ func (p *PG) settleSystemBindingWrite(ctx context.Context, tx pgx.Tx, actorID st
 // longer holds clears as resolved. The caller holds the rule's evaluating
 // lock exclusive.
 //
-// The marks are written first, before any clear takes a health lock: a
-// member going into or out of outage marks its system and then takes the
-// system's health lock (staffedMarkingOutageFlips), so a settle that took
-// the lock first and marked after would deadlock with it (#3655 review).
 // The clears' health recomputes are deferred to one at the end, over every
 // system the settle touched, so the health locks are taken once, in the one
 // global order, never a later system's after an earlier one's locations
@@ -622,7 +618,7 @@ func (p *PG) settleSystemRule(ctx context.Context, tx pgx.Tx, actorID string, sy
 	if len(systems) == 0 {
 		return nil
 	}
-	tag, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) select distinct id from unnest($1::uuid[]) as id order by id`+remarkDueSQL, systems)
+	tag, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) select distinct unnest($1::uuid[])`, systems)
 	if err != nil {
 		return fmt.Errorf("storage: mark a rule's systems due: %w", err)
 	}
