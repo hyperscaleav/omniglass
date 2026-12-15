@@ -160,6 +160,65 @@ func TestAnAlarmOutlastingItsRootIsToldOnceAfterItsSustain(t *testing.T) {
 	})
 }
 
+// Another rule's alarm on the same system is waited on as a member's is
+// (#3227): a wrong route explains a missing picture, and fixing the route pages
+// nobody while the picture comes back within the no-picture rule's fire
+// sustain. A picture still missing after it is told, once.
+func TestFixingARoutePagesNobodyWhileThePictureComesBack(t *testing.T) {
+	t.Parallel()
+	for name, returns := range map[string]bool{"the picture comes back": true, "the picture stays missing": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := lostRoot(t)
+			f.rule(t, "no-picture", noPictureFire, noPictureClear)
+			if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all, Name: "routing", Label: sp("Routing mismatch"),
+				FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
+				t.Fatal(err)
+			}
+			f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
+			f.report(t, "core-1", "selected-source#out1", "hdmi2")
+			f.sweep(t)
+			var root, alarm storage.Alarm
+			for _, a := range f.open(t) {
+				if *a.RaisedByRule == "routing" {
+					root = a
+				} else {
+					alarm = a
+				}
+			}
+			if root.ID == "" || alarm.RootAlarmID != root.ID {
+				t.Fatalf("no-picture's root = %q, want the routing alarm %q", alarm.RootAlarmID, root.ID)
+			}
+			ten := 10 * time.Minute
+			f.bind(t, "no-picture", storage.SystemEventRuleBindingSpec{System: "room-101",
+				Overrides: storage.SystemEventRuleOverrides{FireSustain: &ten}, VariableRead: f.all})
+			f.sweep(t)
+
+			f.report(t, "core-1", "selected-source#out1", "hdmi1")
+			f.sweep(t)
+			f.passes(t, 5*time.Minute)
+			f.sweep(t)
+			if got := f.told(t, alarm.ID); got != "0 raised 0 cleared" {
+				t.Fatalf("five minutes after the route was fixed: told %s, want nothing", got)
+			}
+			want := "1 raised 0 cleared"
+			if returns {
+				f.report(t, f.projectorN, "signal-state", "present")
+				f.sweep(t)
+				want = "0 raised 0 cleared"
+			}
+			f.passes(t, 6*time.Minute)
+			f.sweep(t)
+			if open := len(f.open(t)); (open == 0) != returns {
+				t.Fatalf("%d alarms open eleven minutes after the route was fixed, picture back %v", open, returns)
+			}
+			if got := f.told(t, alarm.ID); got != want {
+				t.Fatalf("eleven minutes after the route was fixed: told %s, want %s", got, want)
+			}
+		})
+	}
+}
+
 // The projector recovers and goes down again before the alarm is due: the
 // alarm moves under the new outage and says nothing, however long it stays.
 func TestAnAlarmTakenOverBeforeItIsDueIsNotTold(t *testing.T) {
