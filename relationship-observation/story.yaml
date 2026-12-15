@@ -1,0 +1,11 @@
+# Phase 0 of #3624 (#3632): a system shows the services that observe it.
+title: A system shows the services that observe it
+description: A system's page lists the UCC platform that observes it, the id the platform knows it by, and when the platform last reported.
+steps:
+  - goto: /systems/hq-mr86-1
+    caption: A system's page.
+  - wait: { selector: '[data-testid="system-relationships"]', timeout: 20000 }
+    caption: Relationships lists the services that observe this system. The meeting platform knows it as hq-mr86-1, and its values land here.
+    poster: true
+  - cli: { run: omniglass system relationship list hq-mr86-1, shows: observed by }
+    caption: The same facts from the command line, in the same words.
