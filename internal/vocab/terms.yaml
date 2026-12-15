@@ -109,6 +109,39 @@ terms:
     audience: operator
     collection: dependency-proposals
     schema: DependencyProposalBody
+  - word: relationship
+    plural: relationships
+    definition: How two things in the fleet are joined, such as a UCC platform that observes a system.
+    audience: operator
+    collection: relationships
+    schema: RelationshipBody
+  - word: relationship type
+    plural: relationship types
+    definition: The kind of a relationship, such as observation, and what it passes on.
+    audience: admin
+    collection: relationship-types
+    schema: RelationshipTypeBody
+    permission: relationship_type
+  - word: upstream
+    plural: upstreams
+    definition: The thing a relationship starts from, such as the UCC platform that observes a system.
+    audience: operator
+  - word: downstream
+    plural: downstreams
+    definition: The thing a relationship points to, such as the system a UCC platform observes.
+    audience: operator
+  - word: observation
+    plural: observations
+    definition: A relationship type where one component reports the actual state of a system, such as a UCC platform observing a system's call state.
+    audience: operator
+  - word: record
+    plural: records
+    definition: One row a driver reads from a list, such as a UCC platform's entry for a system, named by the service's own ID.
+    audience: operator
+  - word: presence
+    plural: presences
+    definition: Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown).
+    audience: operator
   - word: component type
     plural: component types
     definition: The device class a product belongs to, such as display, projector or microphone.

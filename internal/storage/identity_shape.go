@@ -256,6 +256,9 @@ var IdentityShapes = map[string]TableIdentity{
 	"webhook_token":                     {Shape: ShapeIDOnly, Reason: "a webhook endpoint's token binding, keyed by the endpoint's uuid and found by the token's digest; nothing addresses it by name"},
 	"unclaimed_source":                  {Shape: ShapeIDOnly, Reason: "a sender no endpoint claims, one row per listener host, transport and source address; read as a list, never addressed by name"},
 	"identity_binding":                  {Shape: ShapeIDOnly, Reason: "a conduit's identity tied to its owner, addressed by its conduit, match key and value; nothing names it"},
+	"observation_relationship":          {Shape: ShapeIDOnly, Reason: "a service observing a system on one record (#3632); a relationship has no name, so it is addressed by its uuid"},
+	"observation_relationship_live":     {Shape: ShapeIDOnly, Reason: "when a service last reported an observation relationship's record, keyed by the relationship's uuid; nothing addresses it by name"},
+	"relationship_history":              {Shape: ShapeIDOnly, Reason: "one write to a relationship, both ends' names copied at the write (#3632); read through its relationship, never addressed on its own"},
 	"property_observed":                 {Shape: ShapeIDOnly, Reason: "when a property series last observed its value (#3091), keyed by owner, type, instance, provenance and observer as the transition guard's series is; nothing addresses it by name"},
 	"table_read":                        {Shape: ShapeIDOnly, Reason: "when a table an endpoint's poll reads was last read whole (#2886), keyed by the endpoint's uuid and its poll's function; nothing addresses it by name"},
 	"table_instance":                    {Shape: ShapeIDOnly, Reason: "a row a table read has seen (#2886), keyed by its table and the instance the read named it; read by liveness, never addressed on its own"},
@@ -282,7 +285,10 @@ var IdentityShapes = map[string]TableIdentity{
 	"label_rule": {Shape: ShapeFixedKey, Reason: "keyed by the entity kind it applies to (component, system, location), a closed set the table's own CHECK enforces"},
 	// reserved_key mirrors the keys writerclass reserves (#1447): the code
 	// declares the set, and the boot seed holds the table to it.
-	"reserved_key":        {Shape: ShapeFixedKey, Reason: "keyed by a name writerclass reserves, a closed set the code declares and the boot seed reconciles the table to"},
+	"reserved_key": {Shape: ShapeFixedKey, Reason: "keyed by a name writerclass reserves, a closed set the code declares and the boot seed reconciles the table to"},
+	// relationship_type is the relationship type catalog (#3632): the code
+	// declares each type, and the boot seed holds the table to them.
+	"relationship_type":   {Shape: ShapeFixedKey, Reason: "keyed by a relationship type's name, a closed set the code declares and the boot seed reconciles the table to"},
 	"rule_reconcile_mark": {Shape: ShapeIDOnly},
 	// lease is the clock's job leases (#3301): the code declares each job's name.
 	"lease": {Shape: ShapeFixedKey, Reason: "keyed by the name of a job the code registers on the clock, a closed set the binary declares"},

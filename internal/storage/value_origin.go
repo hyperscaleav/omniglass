@@ -90,7 +90,7 @@ func (p *PG) originLookup(ctx context.Context, q querier, ownerKind, arc string,
 	}
 	// A conduit this owner is bound to wins a name two components share.
 	rows, err := q.Query(ctx, `select c.id::text, c.name, coalesce(e.name, ''), coalesce(e.transport, ''), coalesce(d.name, ''), d.spec,
-			exists (select 1 from identity_binding b where b.conduit_id = c.id and (b.component_id = $2::uuid or b.system_id = $2::uuid)) as bound
+			exists (select 1 from `+identityRoutesSQL+` b where b.conduit_id = c.id and (b.component_id = $2::uuid or b.system_id = $2::uuid)) as bound
 		from component c
 		left join endpoint e on e.component = c.id
 		left join driver d on d.id = e.driver_id

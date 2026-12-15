@@ -213,6 +213,16 @@ func (p *PG) PutIdentityBinding(ctx context.Context, actorID, conduit, key, valu
 	if err := lockAdvisory(ctx, tx, identityLockKey(c.ID, keyID, value)); err != nil {
 		return nil, err
 	}
+	// An identity is routed by one store or the other (#3632): a record a
+	// live observation relationship already routes is not bound as well.
+	var observed bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from observation_relationship
+		where upstream_component_id = $1 and key_id = $2 and value = $3 and ended_at is null)`, c.ID, keyID, value).Scan(&observed); err != nil {
+		return nil, fmt.Errorf("storage: read the identity's observation relationship: %w", err)
+	}
+	if observed {
+		return nil, ErrIdentityBindingHeldByRelationship
+	}
 	before, err := scanIdentityBinding(tx.QueryRow(ctx, `select `+identityBindingCols+identityBindingFrom+`
 		where b.conduit_id = $1 and b.property_type_id = $2 and b.value = $3`, c.ID, keyID, value))
 	switch {
@@ -345,21 +355,26 @@ func (p *PG) DeleteIdentityBinding(ctx context.Context, actorID, conduit, key, v
 	return nil
 }
 
-// identityLockKey is the advisory lock every write to one identity takes.
+// identityLockKey is the advisory lock every write to one identity takes: an
+// identity binding's and an observation relationship's (#3632) alike, so the
+// two stores never both take one identity.
 func identityLockKey(conduitID, keyID, value string) string {
 	return "identity_binding/" + conduitID + "/" + keyID + "/" + value
 }
 
-// identityKeyInUse counts the bindings holding a match key, for a property
-// type delete to refuse with (nil when none do).
+// identityKeyInUse counts the identity bindings and the observation
+// relationships (#3632) holding a match key, for a property type delete to
+// refuse with (nil when none do).
 func identityKeyInUse(ctx context.Context, q txQuerier, key string) error {
-	var n int
-	if err := q.QueryRow(ctx, `select count(*) from identity_binding b join property_type_in_effect() pt on pt.id = b.property_type_id
-		where pt.name = $1`, key).Scan(&n); err != nil {
+	var bindings, observations int
+	if err := q.QueryRow(ctx, `select
+			(select count(*) from identity_binding b join property_type_in_effect() pt on pt.id = b.property_type_id where pt.name = $1),
+			(select count(*) from observation_relationship r join property_type_in_effect() pt on pt.id = r.key_id where pt.name = $1)`,
+		key).Scan(&bindings, &observations); err != nil {
 		return fmt.Errorf("storage: count identity bindings on %q: %w", key, err)
 	}
-	if n > 0 {
-		return &IdentityKeyInUseError{Key: key, Bindings: n}
+	if bindings+observations > 0 {
+		return &IdentityKeyInUseError{Key: key, Bindings: bindings, Relationships: observations}
 	}
 	return nil
 }
@@ -368,7 +383,8 @@ func identityKeyInUse(ctx context.Context, q txQuerier, key string) error {
 // a property type delete.
 func isIdentityKeyFK(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.ConstraintName == "identity_binding_property_type_id_fkey"
+	return errors.As(err, &pgErr) && (pgErr.ConstraintName == "identity_binding_property_type_id_fkey" ||
+		pgErr.ConstraintName == "observation_relationship_key_id_fkey")
 }
 
 func validIdentityValue(value string) error {
@@ -454,14 +470,20 @@ func identityOwnerForbidden(kind string) error {
 }
 
 // IdentityKeyInUseError is a delete of a property type that identity
-// bindings still use as their match key. It counts them rather than naming
-// their conduits: the catalog delete carries no component scope to judge
-// which conduits the caller may read.
+// bindings or observation relationships still use as their match key. It
+// counts them rather than naming their conduits: the catalog delete carries
+// no component scope to judge which conduits the caller may read. An ended
+// observation relationship counts too: its history names the key.
 type IdentityKeyInUseError struct {
-	Key      string
-	Bindings int
+	Key           string
+	Bindings      int
+	Relationships int
 }
 
 func (e *IdentityKeyInUseError) Error() string {
-	return fmt.Sprintf("%d identity binding(s) use %q as their match key; unbind them before deleting it", e.Bindings, e.Key)
+	if e.Relationships == 0 {
+		return fmt.Sprintf("%d identity binding(s) use %q as their match key; unbind them before deleting it", e.Bindings, e.Key)
+	}
+	return fmt.Sprintf("%d identity binding(s) and %d observation relationship(s) use %q as their match key; unbind and purge them before deleting it",
+		e.Bindings, e.Relationships, e.Key)
 }

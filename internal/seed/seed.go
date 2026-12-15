@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"io"
 	"time"
@@ -264,6 +265,11 @@ func Run(ctx context.Context, gw storage.Gateway) error {
 	}
 	if err := seedCommandTypes(ctx, gw); err != nil {
 		return err
+	}
+	// The relationship type catalog (#3632): code-owned, no operator write
+	// path, so the table is held to exactly the shipped types.
+	if err := gw.ReconcileRelationshipTypes(ctx, relationship.Catalog()); err != nil {
+		return fmt.Errorf("seed: relationship types: %w", err)
 	}
 	if err := seedNotificationTypes(ctx, gw); err != nil {
 		return err
