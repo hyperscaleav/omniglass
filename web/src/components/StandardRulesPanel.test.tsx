@@ -161,6 +161,15 @@ describe("a standard's rules (#3211)", () => {
     expect(within(out).getByText(/slot switcher is not declared/)).toBeInTheDocument();
   });
 
+  it("names the child system a slot holds in the preview, as it names a component", async () => {
+    const preview = { "no-picture": { bound: true, fills: [{ applies: true, would: "fire", slots: [{ slot: "halves", system: "half-a", system_id: uuidFor("half-a") }] }] } };
+    await mount({ preview });
+    await pickInPicker(screen.getByLabelText("Preview against system"), "Boardroom");
+    const fill = (await within(await screen.findByTestId("rule-preview")).findAllByTestId("rule-fill"))[0];
+    expect(fill).toHaveTextContent("halves: half-a");
+    expect(fill).not.toHaveTextContent("no member in reach");
+  });
+
   it("only offers the systems built to this standard", async () => {
     await mount();
     const input = screen.getByLabelText("Preview against system");

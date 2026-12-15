@@ -20,8 +20,6 @@ import {
   type StandardRuleFill,
 } from "../lib/standard_rules";
 import { systemsQuery } from "../lib/systems";
-import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
-import { FLEET_ALARMS_PREFIX } from "../lib/alarms";
 import { entityLabel } from "../lib/entities";
 import { useMe, can } from "../lib/auth";
 import { effectiveQuery } from "../lib/rule_bindings";
@@ -163,7 +161,7 @@ function FillRow(p: { b: StandardRuleFill }): JSX.Element {
         <For each={p.b.slots ?? []}>
           {(s) => (
             <span class="font-data">
-              {s.slot}: <span class="text-base-content/80">{s.component || "no member in reach"}</span>
+              {s.slot}: <span class="text-base-content/80">{s.system || s.component || "no member in reach"}</span>
               <Show when={readingWords(s)}>{(w) => <span class="text-muted"> ({w()})</span>}</Show>
             </span>
           )}
@@ -207,7 +205,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
   const refresh = () =>
     Promise.all([
       invalidateRuleReads(),
-      revalidated([...standardRulesKeys(std()), catalogRuleQuery.key, SYSTEM_HEALTH_PREFIX, FLEET_ALARMS_PREFIX]),
+      revalidated([...standardRulesKeys(std()), catalogRuleQuery.key]),
     ]);
 
   // The preview: a conforming system, chosen by the reader, evaluated as it reads now.
