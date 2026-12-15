@@ -4,12 +4,14 @@ name: test
 # this is the backstop on every PR and on main. It runs the same make targets,
 # one job per part of `make test`, so the two cannot drift (#214) and the wall
 # time is the slowest part, not the sum (#1536): the SPA typecheck and vitest
-# suite, the Go tiers as four shards (internal/storage, internal/devseed,
-# internal/bus, and every other package, the last derived by the Makefile so a
-# new package joins it on its own), then the NET_ADMIN tier. internal/storage
-# runs as three parts and internal/bus as two, each on a runner of its own
-# (#3374): both are bound by a 4-core runner's CPU with their tests already
-# parallel, so more runners is what shortens the wait. The required check is the `test` job
+# suite, the Go tiers as five shards (internal/storage, internal/devseed,
+# internal/bus, internal/evalbench, and every other package, the last derived by
+# the Makefile so a new package joins it on its own), then the NET_ADMIN tier.
+# Three shards run in parts, each part on a runner of its own. internal/storage
+# runs as three and internal/bus as two (#3374): both are bound by a 4-core
+# runner's CPU with their tests already parallel, so more runners is what
+# shortens the wait. internal/evalbench runs as two (#3664): its bench runs take
+# real time, one after another. The required check is the `test` job
 # at the bottom, which rolls them up. The integration and e2e tiers use
 # testcontainers-go, which needs a Docker daemon; ubuntu-latest ships one.
 #
