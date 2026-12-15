@@ -5309,6 +5309,12 @@
       "name": "cleared_reason",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "root_gone",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ],
     "checks": [

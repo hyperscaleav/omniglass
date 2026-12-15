@@ -1402,11 +1402,13 @@ func systemAlarmRoot(ctx context.Context, q querier, systemID, rule string, slot
 // failing members' roots first, then the explaining rules' alarms, so an
 // alarm whose failing member was adopted under a root follows it, and one
 // with no root is adopted by an explaining alarm that opened after it. One
-// whose root has cleared, with nothing else to root it, is promoted once it is
-// due (dueSystemConsequenceSQL, as of now): a root of its own, audited and
-// announced as raised. Until then it keeps its cleared root and says nothing,
-// so a recovery its rule is still holding its clear over pages nobody. Health
-// is recomputed when a cause moved.
+// with nothing to root it any more is promoted, a root of its own, audited and
+// announced as raised, unless its rule is holding its clear. A root that
+// cleared is waited on first, for the rule's fire sustain as of now, so a
+// recovery pages nobody. A root that is still open but no longer explains the
+// alarm, or whose row was deleted, is not: nothing is recovering, and its
+// clear may never come. Until it is promoted the alarm keeps its root and
+// says nothing. Health is recomputed when a cause moved.
 func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef, now time.Time) error {
 	return p.correlateSystemAlarmsMany(ctx, tx, []string{sys.ID}, now)
 }
@@ -1431,18 +1433,24 @@ const systemAlarmIdentitySQL = `substr(a.dedup_key, length('standard-rule:' || a
 const systemClearPendingSQL = `exists (select 1 from system_event_rule_state st where st.rule_id = a.system_event_rule_id
 		and st.system_id = a.system_id and st.identity = ` + systemAlarmIdentitySQL + ` and st.pending = 'clear')`
 
+// systemRootLostSQL is whether system alarm a's root row was deleted, which
+// leaves its root_alarm_id null as an alarm that never had a root.
+const systemRootLostSQL = `(a.root_alarm_id is null and a.root_gone)`
+
 // dueSystemConsequenceSQL is the systems with an alarm due for promotion at
 // $1, the test dueConsequenceSQL makes for a component's: its root cleared,
-// its rule's fire sustain run since, no clear pending. One with a failing
+// its rule's fire sustain run since, no clear pending; or its root deleted.
+// (A root still open that stops explaining an alarm does so by a write that
+// marks the system due: a slot, a member's health, a rule.) One with a failing
 // member whose own alarm still waits under that same root waits with it
 // (failingMemberRoots). dueStandardSystems reads it, so a due alarm's system
 // is evaluated and correlateSystemAlarmsMany, which tests each again, acts on
 // it; a waiting alarm brings no system back.
 var dueSystemConsequenceSQL = `select a.system_id::text from alarm a
-		join alarm r on r.id = a.root_alarm_id
+		left join alarm r on r.id = a.root_alarm_id
 		join system_event_rule sr on sr.id = a.system_event_rule_id
 		where a.system_id is not null and a.cleared_at is null and a.promoted_at is null
-		  and ` + systemSustainRunSQL("$1") + ` and not ` + systemClearPendingSQL + `
+		  and (` + systemRootLostSQL + ` or (` + systemSustainRunSQL("$1") + `)) and not ` + systemClearPendingSQL + `
 		  and not exists (select 1 from alarm m join severity_level l on l.name = m.severity and l.health_effect = 'outage'
 			join alarm_slot x on x.alarm_id = a.id and (x.component_id = m.component_id or x.child_system_id = m.system_id)
 			where m.root_alarm_id = a.root_alarm_id and m.cleared_at is null and m.promoted_at is null)`
@@ -1454,7 +1462,7 @@ var dueSystemConsequenceSQL = `select a.system_id::text from alarm a
 // this same transaction cleared is cleared at its own time.
 func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems []string, now time.Time) error {
 	rows, err := tx.Query(ctx, `select a.system_id::text, a.id::text, sr.name, sr.id::text, `+systemAlarmIdentitySQL+`,
-			coalesce(`+systemSustainRunSQL("greatest($2, now())")+`, false), `+systemClearPendingSQL+`,
+			`+systemRootLostSQL+` or (r.id is not null and (r.cleared_at is null or (`+systemSustainRunSQL("greatest($2, now())")+`))), `+systemClearPendingSQL+`,
 			coalesce(a.root_alarm_id::text, ''),
 			coalesce(array_agg(x.slot_name) filter (where x.slot_name is not null), '{}'),
 			coalesce(array_agg(coalesce(x.component_id::text, '')) filter (where x.slot_name is not null), '{}'),
@@ -1463,7 +1471,7 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		left join alarm r on r.id = a.root_alarm_id
 		left join alarm_slot x on x.alarm_id = a.id
 		where a.system_id = any($1::uuid[]) and a.cleared_at is null and a.promoted_at is null
-		group by a.system_id, a.id, sr.id, r.cleared_at
+		group by a.system_id, a.id, sr.id, r.id
 		order by a.system_id, a.raised_at, a.id`, systems, now)
 	if err != nil {
 		return fmt.Errorf("storage: system alarms to correlate: %w", err)
@@ -1471,17 +1479,20 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 	type cand struct {
 		system, id, rule string
 		ruleID, identity string
-		sustainRun       bool // the root has cleared, and the fire sustain has run since
-		clearPending     bool
-		root             string
-		slots, comps     []string
-		children         []string
+		// rootOver is whether the stored root, if nothing roots the alarm
+		// now, is done with: deleted, open but explaining it no longer, or
+		// cleared with the fire sustain run since.
+		rootOver     bool
+		clearPending bool
+		root         string
+		slots, comps []string
+		children     []string
 	}
 	writes := streakWritesFrom(ctx)
 	var cs []cand
 	for rows.Next() {
 		var c cand
-		if err := rows.Scan(&c.system, &c.id, &c.rule, &c.ruleID, &c.identity, &c.sustainRun, &c.clearPending, &c.root, &c.slots, &c.comps, &c.children); err != nil {
+		if err := rows.Scan(&c.system, &c.id, &c.rule, &c.ruleID, &c.identity, &c.rootOver, &c.clearPending, &c.root, &c.slots, &c.comps, &c.children); err != nil {
 			rows.Close()
 			return err
 		}
@@ -1523,8 +1534,8 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		case root != "" && root != c.root:
 			adopted[c.id] = root
 			moved[c.system] = true
-		case root == "" && c.sustainRun && !c.clearPending:
-			// Its root cleared and it is still failing: a root of its own.
+		case root == "" && c.rootOver && !c.clearPending:
+			// Nothing explains it and it is still failing: a root of its own.
 			tag, err := tx.Exec(ctx, `update alarm set promoted_at = now(), updated_at = now()
 				where id = $1::uuid and cleared_at is null and promoted_at is null`, c.id)
 			if err != nil {
@@ -1607,7 +1618,7 @@ func setSystemRoots(ctx context.Context, tx pgx.Tx, roots map[string]string) err
 		return nil
 	}
 	ids, to := splitRoots(roots)
-	if _, err := tx.Exec(ctx, `update alarm a set root_alarm_id = t.root, updated_at = now()
+	if _, err := tx.Exec(ctx, `update alarm a set root_alarm_id = t.root, root_gone = false, updated_at = now()
 		from unnest($1::uuid[], $2::uuid[]) as t(id, root) where a.id = t.id`, ids, to); err != nil {
 		return fmt.Errorf("storage: root %d system alarms: %w", len(ids), err)
 	}

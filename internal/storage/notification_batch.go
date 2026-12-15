@@ -754,7 +754,9 @@ func alarmSnoozes(ctx context.Context, q txQuerier, alarmIDs []string, lock bool
 // consequenceSuppressions is consequenceSuppression for many alarms on one
 // transition: the neutral reason each consequence's rows are suppressed with, by
 // alarm id (absent for an alarm that is not one, or for the clear of a raise
-// that was announced).
+// that was announced). A system rule's alarm whose root was deleted is still
+// one until it is promoted (dueSystemConsequenceSQL), so one that closes first
+// closes as quietly as it opened.
 func consequenceSuppressions(ctx context.Context, q querier, alarmIDs []string, transition string) (map[string]string, error) {
 	out := map[string]string{}
 	if len(alarmIDs) == 0 {
@@ -762,7 +764,8 @@ func consequenceSuppressions(ctx context.Context, q querier, alarmIDs []string, 
 	}
 	rows, err := q.Query(ctx, `select a.id::text, exists (select 1 from notification n where n.alarm_id = a.id and n.transition = 'raised'
 			and n.status <> 'suppressed')
-		from alarm a where a.id = any($1::uuid[]) and a.root_alarm_id is not null and a.promoted_at is null`, alarmIDs)
+		from alarm a where a.id = any($1::uuid[]) and a.promoted_at is null
+		  and (a.root_alarm_id is not null or (a.root_gone and a.system_event_rule_id is not null))`, alarmIDs)
 	if err != nil {
 		return nil, fmt.Errorf("storage: consequences among %d alarms: %w", len(alarmIDs), err)
 	}
