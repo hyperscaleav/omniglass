@@ -10,6 +10,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Relationships (#3632, Epic #3624): how two things in the fleet are joined.
@@ -352,6 +353,13 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 			(upstream_component_id, upstream_instance, downstream_component_id, downstream_system_id, key_id, value, by)
 		values ($1, $2, $3, $4, $5, $6, $7) returning id`,
 		upID, spec.UpstreamInstance, componentID, systemID, keyID, spec.Value, spec.By).Scan(&id); err != nil {
+		// The lock and the check above make this unreachable today; a
+		// unique violation still reads as the record being taken, a 409,
+		// never a raw database error.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return nil, ErrRelationshipRecordTaken
+		}
 		return nil, fmt.Errorf("storage: insert observation relationship: %w", err)
 	}
 	// The record is placed now: its row in the upstream's inbox of unbound

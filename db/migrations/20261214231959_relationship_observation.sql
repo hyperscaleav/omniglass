@@ -63,18 +63,19 @@ CREATE TABLE IF NOT EXISTS public.observation_relationship (
     CONSTRAINT observation_relationship_downstream_instance_check CHECK (downstream_instance IS NULL),
     CONSTRAINT observation_relationship_value_check CHECK (char_length(value) BETWEEN 1 AND 256),
     CONSTRAINT observation_relationship_upstream_instance_check CHECK (char_length(upstream_instance) BETWEEN 1 AND 256),
+    -- An observation's instance is its record, named by the record's value.
+    CONSTRAINT observation_relationship_record_instance_check CHECK (upstream_instance = value),
     CONSTRAINT observation_relationship_by_check CHECK (by IN ('hand', 'proposal', 'match', 'derived', 'seed')),
     CONSTRAINT observation_relationship_ended_check CHECK (ended_at IS NULL OR ended_at >= created_at)
 );
 
--- One live relationship per pair of ends and instances, and one subject per
--- record per upstream.
-CREATE UNIQUE INDEX IF NOT EXISTS observation_relationship_live_ends_key ON public.observation_relationship
-    (upstream_component_id, upstream_instance, downstream_component_id, downstream_system_id, downstream_instance)
-    NULLS NOT DISTINCT WHERE ended_at IS NULL;
+-- A record is its key and its value together, so one service may report one
+-- value under two keys as two records. Each live record has one subject. The
+-- record is the upstream's instance (upstream_instance is the value), so this
+-- one index is also the one live relationship per pair of ends and instance.
 CREATE UNIQUE INDEX IF NOT EXISTS observation_relationship_live_record_key ON public.observation_relationship
     (upstream_component_id, key_id, value) WHERE ended_at IS NULL;
--- The downstream ends' cascades and per-system reads walk these.
+-- The downstream ends' cascades and per-system reads search these.
 CREATE INDEX IF NOT EXISTS observation_relationship_downstream_component_idx ON public.observation_relationship (downstream_component_id)
     WHERE downstream_component_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS observation_relationship_downstream_system_idx ON public.observation_relationship (downstream_system_id)

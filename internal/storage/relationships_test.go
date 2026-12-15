@@ -281,6 +281,56 @@ func TestAnIdentityIsHeldByOneStoreOnly(t *testing.T) {
 	}
 }
 
+// A record is its key and its value together (#3632): one service may report
+// the same value under two keys, and each is its own record. Two records with
+// one value may land on one system, or on two, and neither is a raw unique
+// violation; one record still has one subject.
+func TestARecordIsItsKeyAndValueTogether(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelFixture(t)
+	as := func(key, value, system string) storage.RelationshipSpec {
+		s := observe(value, system)
+		s.Key = key
+		return s
+	}
+	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, as("ucc-room-id", "r-1", "room-a"), allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, as("sched-room-id", "r-1", "room-a"), allRelScopes()); err != nil {
+		t.Fatalf("the same value under a second key, onto the same system: %v", err)
+	}
+	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, as("ucc-room-id", "r-2", "room-a"), allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, as("sched-room-id", "r-2", "room-b"), allRelScopes()); err != nil {
+		t.Fatalf("the same value under a second key, onto another system: %v", err)
+	}
+	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, as("sched-room-id", "r-2", "room-a"), allRelScopes()); !errors.Is(err, storage.ErrRelationshipRecordTaken) {
+		t.Fatalf("a second subject for the record sched-room-id=r-2 = %v, want ErrRelationshipRecordTaken", err)
+	}
+	for _, c := range []struct{ key, value, system string }{
+		{"ucc-room-id", "r-1", "room-a"}, {"sched-room-id", "r-1", "room-a"}, {"ucc-room-id", "r-2", "room-a"}, {"sched-room-id", "r-2", "room-b"},
+	} {
+		owner, ok := resolveOwner(t, f, c.key, c.value)
+		if !ok || owner != f.rooms[c.system] {
+			t.Errorf("%s=%s routes to %q, want %s", c.key, c.value, owner, c.system)
+		}
+	}
+}
+
+// resolveOwner is the system a record of the fixture's service routes to.
+func resolveOwner(t *testing.T, f relFixture, key, value string) (string, bool) {
+	t.Helper()
+	var owner string
+	err := f.conn.QueryRow(f.ctx, `select downstream_system_id::text from observation_relationship r
+		join property_type pt on pt.id = r.key_id
+		where r.upstream_component_id = $1 and pt.name = $2 and r.value = $3 and r.ended_at is null`, f.conduit, key, value).Scan(&owner)
+	return owner, err == nil
+}
+
 // Phase 0 observes systems only: an observation relationship to a component
 // is refused with its reason, and so is a type the catalog does not hold, an
 // instance that is not the record, and a key no property type registers.
