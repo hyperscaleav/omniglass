@@ -243,6 +243,11 @@ func (a *authenticator) healthOut(ctx context.Context, gw storage.Gateway, rep *
 			roots = append(roots, &out.Body.Slots[i].Alarms[j].RootAlarm)
 		}
 	}
+	// A system's own alarm is rooted through its failing members (#3656), so
+	// its root can name a component the reader may not open.
+	for i := range out.Body.Alarms {
+		roots = append(roots, &out.Body.Alarms[i].RootAlarm)
+	}
 	if err := a.scrubRootRefs(ctx, gw, roots); err != nil {
 		return nil, err
 	}

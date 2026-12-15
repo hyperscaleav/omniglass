@@ -80,6 +80,7 @@ func TestASystemHealthNamesOnlyTheComponentsItsReaderCanOpen(t *testing.T) {
 	}
 	read := func(tok string) (wire, string) {
 		t.Helper()
+		tick(t, ctx, gw)
 		raw := c.do(tok, http.MethodGet, "/systems/room-av/health", nil, http.StatusOK)
 		var w wire
 		if err := json.Unmarshal(raw, &w); err != nil {
