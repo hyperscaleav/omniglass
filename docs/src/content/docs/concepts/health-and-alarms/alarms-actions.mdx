@@ -786,6 +786,10 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   `root_alarm` keeps the outage that once explained it. A hand-raised consequence, which no rule
   judges again, is promoted by the first sweep after its root clears. If another upstream is still in
   outage, the consequence moves under that root instead.
+  A system alarm follows the same rule, with the `fire_sustain` in force on its system. So when a
+  failed projector recovers and the system's rule is still holding its clear, nobody is paged.
+  Until the alarm is promoted or closes, it keeps its cleared root, and health keeps naming that
+  root as the cause.
 - **The root is named at read time, never stored on the row.** A notification row is read under its
   own alarm's component scope, so its reason is neutral ("a consequence of an upstream outage") and
   its `root_alarm` is resolved through the alarm when it is read, named only to a reader who may open

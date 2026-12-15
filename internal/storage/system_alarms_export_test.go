@@ -215,3 +215,8 @@ func (p *PG) ExportRaiseSystemAlarmLate(ctx context.Context, systemID string, me
 // ExportOnSlotOverrideRead runs fn in every slot override write, after it
 // reads the row it will replace.
 func (p *PG) ExportOnSlotOverrideRead(fn func()) { p.slotOverrideRead = fn }
+
+// ExportDueSystems is the systems a tick at now would evaluate.
+func (p *PG) ExportDueSystems(ctx context.Context, now time.Time) ([]string, error) {
+	return p.dueStandardSystems(ctx, now, false)
+}

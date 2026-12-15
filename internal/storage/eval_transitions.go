@@ -620,8 +620,10 @@ func askArgs(asks []rootAsk) (fi []int32, fs, fn []string, si []int32, sn, sc []
 // failingMemberRoots is, for each ask, the roots of its failing members
 // (#3656): each member it names with an open outage-level alarm (so not
 // counting toward its slot) offers the root each such alarm stands under
-// while it is an unpromoted consequence of an open root, or the alarm itself,
-// with whether that root is outside the ask's system. Outside is not on the
+// while it is an unpromoted consequence, or the alarm itself, with whether
+// that root is outside the ask's system. A root that has cleared is still
+// offered until the member's alarm is promoted, as the member's own health
+// still names it (componentHealthCauses), so the two read one cause. Outside is not on the
 // system, a member of it (in a slot or not), a system inside it at any
 // depth, or a member of one of those.
 func failingMemberRoots(ctx context.Context, q querier, asks []rootAsk) ([][]correlate.MemberRoot, error) {
@@ -644,7 +646,7 @@ func failingMemberRoots(ctx context.Context, q querier, asks []rootAsk) ([][]cor
 		-- a component's alarm, or a child system's (#3657)
 		join alarm a on (a.component_id = m.comp or a.system_id = m.comp) and a.cleared_at is null
 		join severity_level l on l.name = a.severity and l.health_effect = 'outage'
-		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null and r.cleared_at is null
+		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null
 		join alarm ro on ro.id = coalesce(r.id, a.id)`, fi, fs, si, sc)
 	if err != nil {
 		return nil, fmt.Errorf("storage: failing member roots of %d alarms: %w", len(asks), err)

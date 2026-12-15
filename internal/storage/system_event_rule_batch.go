@@ -157,7 +157,7 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	if err := p.flushSystemTransitions(ctx, tx, tb.sys); err != nil {
 		return err
 	}
-	if err := p.correlateSystemAlarmsMany(immediate(ctx), tx, live); err != nil {
+	if err := p.correlateSystemAlarmsMany(immediate(ctx), tx, live, now); err != nil {
 		return err
 	}
 	if err := deferred.flush(ctx, p, tx); err != nil {
