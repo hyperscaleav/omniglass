@@ -22,8 +22,8 @@ refs: [3650, 3590, 3207, 3535, 3652]
     the newest id by more than 100,000 ids, so a long-open transaction cannot grow a pass.
   - **The component rule reconcile moves its floor the same way** (#3652). It used to reread from the
     older of its last two marks, so a sample whose write stayed open longer than one pass was never
-    judged. Its floor now moves only as the same snapshot check allows, on the property and metric
-    lanes alike, with the same 100,000-id cap. It keeps no list of rows it already read: a pass judges
+    evaluated. Its floor now moves only as the same snapshot check allows, on the property and metric
+    lanes alike, with the same 100,000-id cap. It keeps no list of rows it already read: a pass evaluates
     each series in memory, so reading one more pass of ids costs only that scan.
 - **Context:** #3590's test failed about one CI run in eight once #3584 made calc outputs write a
   property row every second. Two holes lined up (#3650). A landing for a system another server held

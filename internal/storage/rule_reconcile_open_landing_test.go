@@ -43,12 +43,12 @@ func openMetricLanding(t *testing.T, f *healthFixture, instance string, value fl
 }
 
 // A metric sample whose transaction stays open while two reconcile passes
-// read past higher ids is still judged once it commits (#3652). A sample's id
+// read past higher ids is still evaluated once it commits (#3652). A sample's id
 // is taken when its insert runs, but the sample is seen only at its commit,
 // so a reconcile that reads only from the older of its last two marks skips
 // a sample open longer than one pass for good, and its rule is never
 // evaluated.
-func TestTheReconcileJudgesAMetricSampleThatCommitsAfterTwoPasses(t *testing.T) {
+func TestTheReconcileEvaluatesAMetricSampleThatCommitsAfterTwoPasses(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
 	ctx := context.Background()
@@ -91,6 +91,6 @@ func TestTheReconcileJudgesAMetricSampleThatCommitsAfterTwoPasses(t *testing.T) 
 		reconcile(t, f, st)
 	}
 	if n := openRuleAlarms(t, f, "slow-late"); n != 1 {
-		t.Fatalf("the sample that committed after two passes was never judged: %d alarms, want 1", n)
+		t.Fatalf("the sample that committed after two passes was never evaluated: %d alarms, want 1", n)
 	}
 }

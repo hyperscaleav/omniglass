@@ -15,4 +15,4 @@
   watermark so the next pass reads only the late ones: `reconcileHorizon`
   (internal/storage/reconcile_horizon.go), used by `reconcileStandardMarks` and `ReconcileEventRules`,
   pinned by `TestTheReconcileReadsARowThatCommitsAfterAHigherOne` and
-  `TestTheReconcileJudgesAMetricSampleThatCommitsAfterTwoPasses`.
+  `TestTheReconcileEvaluatesAMetricSampleThatCommitsAfterTwoPasses`.
