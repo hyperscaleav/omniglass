@@ -241,3 +241,53 @@ func TestASystemRuleReadsAChildsCalcOutputThroughItsSlot(t *testing.T) {
 		t.Fatalf("sys-1 has %s open alarms, want the rule's one on its child %s's avg-temp of 35", got, child.ID)
 	}
 }
+
+// Assigning a child to its parent's slot while a slotted child goes into
+// outage never deadlocks, whichever goes first (#3657). Both touch the
+// parent and a child: the assign takes the parent's due mark and then its
+// health lock; the child's outage marks the parent due before it takes its
+// own health lock. Neither may hold one system's lock while waiting on a
+// mark the other holds.
+//
+// Each race is made certain by holding a health lock from a third
+// transaction: first the parent's, with the assign queued on it ahead of
+// the outage; then the child's, with the outage queued on it ahead of the
+// unassign.
+func TestAssigningAChildWhileAChildGoesDownNeverDeadlocks(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	a, b := f.childRoom(t)
+	f.sweep(t)
+
+	held := holdSystemHealthLock(t, f, f.sysID)
+	assigned := make(chan error, 1)
+	go func() {
+		assigned <- f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "codec-b", f.all, f.all)
+	}()
+	held.waitFor(1, "assigning codec-b")
+	down := make(chan error, 1)
+	go func() {
+		_, _, err := f.gw.ExportRaiseSystemAlarm(f.ctx, a, storage.SystemAlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
+		down <- err
+	}()
+	held.waitFor(2, "codec-a going down")
+	held.release()
+	finish(t, map[string]chan error{"assigning codec-b": assigned, "codec-a going down": down})
+	f.sweep(t)
+
+	// codec-b, now in the slot, goes down while it is taken out of it.
+	heldChild := holdSystemHealthLock(t, f, b)
+	bDown := make(chan error, 1)
+	go func() {
+		_, _, err := f.gw.ExportRaiseSystemAlarm(f.ctx, b, storage.SystemAlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
+		bDown <- err
+	}()
+	heldChild.waitFor(1, "codec-b going down")
+	unassigned := make(chan error, 1)
+	go func() {
+		unassigned <- f.gw.UnassignChildSystem(f.ctx, "", "room-101", "codecs", "codec-b", f.all, f.all)
+	}()
+	heldChild.waitFor(2, "unassigning codec-b")
+	heldChild.release()
+	finish(t, map[string]chan error{"codec-b going down": bDown, "unassigning codec-b": unassigned})
+}
