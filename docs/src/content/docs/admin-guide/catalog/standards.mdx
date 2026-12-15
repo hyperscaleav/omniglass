@@ -168,9 +168,11 @@ depending on the job it was doing, so the judgement lives on the slot rather tha
 
 A dead **confidence monitor** is not a dead **main display**, and this is where you say so. Set the main
 display to **outage** and the confidence monitor to **none**, and a failed confidence monitor stops paging
-anybody about a room that is running fine. What that impact does downstream is the
-[health rollup](/concepts/health-and-alarms/health/): a slot short of its quorum contributes its impact, and the system
-takes the worst one.
+anybody about a room that is running fine. Impact reaches health through two
+[shipped rules](#the-slot-rules-that-ship): when a slot has fewer working members than its quorum and one
+put in is failing, `slot-outage` raises a `high` alarm on the system for an `outage` slot, and
+`slot-degraded` a `warning` alarm for a `degraded` one. The system's
+[health](/concepts/health-and-alarms/health/) is the worst of its open alarms.
 
 **Quorum is your redundancy setting**, and it pairs with impact. A slot wanting **one** mic with **two**
 assigned survives losing either of them, because one working mic still meets the quorum. A slot wanting
@@ -181,8 +183,24 @@ Declaring is **idempotent**, so saving a slot that already exists revises it in 
 types and pinned products each **replace** the previous set wholesale (drop one by leaving it out).
 **Withdrawing** a slot (with `standard:delete`, from edit mode like every contract control) also removes
 every assignment conforming systems made to it, so withdraw only when the slot itself is gone, not when
-one room's component changed. Changing a quorum or an impact **re-evaluates every conforming system
-immediately**, so a retune shows up in the fleet's health without waiting for anything to poll.
+one room's component changed. Changing a quorum or an impact **re-evaluates every conforming system**:
+its slot rules run again on the next evaluation tick (every second), so a retune shows up in the
+fleet's health without waiting for anything to poll.
+
+**One system can differ.** A system can override a slot's **impact** and **quorum** for itself alone,
+beside its `expected_input` override. Set a room's confidence monitor slot to impact `none` and the slot
+rules skip it in that room only, and it never reads `incomplete` there. A quorum override must be at
+least 1 and no more than the slot's capacity. Each field is set or withdrawn on its own, so setting one
+never drops another. **BREAKING (#3656):** a write with no `expected_input` used to withdraw the whole
+override; it now leaves `expected_input` as it is, and `--withdraw expected_input` withdraws it.
+Lowering a slot's capacity below a system's quorum override is refused, naming the system when you may
+read it. Overriding needs `system:update`, is audited, and recomputes the system's health:
+
+```bash
+omniglass system slot override room-101 confidence-display --impact none
+omniglass system slot override room-101 room-mic --quorum 1
+omniglass system slot override room-101 room-mic --withdraw quorum
+```
 
 A standard created from a template arrives with the template's slots, and they are the worked example:
 `meeting-room`'s **Video Bar** (accepts `video-bar`) and **Main Display** (accepts `display`), among
@@ -224,7 +242,7 @@ while the projector sits on `hdmi3`; the projector is on, on the input the room 
 picture. Neither device is broken on its own, so neither carries the alarm: a **system event rule**
 evaluates the room's slots together, writes its events on **the system**, and, with a severity, opens
 the system's alarm, naming the slots and the members it evaluated
-([health](/concepts/health-and-alarms/health/#a-systems-own-alarm),
+([health](/concepts/health-and-alarms/health/#a-systems-health-comes-from-its-alarms),
 [ADR-3200](/developer/architecture/decisions/adr-3200/)). A component alarm stays what it is: one box's
 truth, a worn lamp or a due filter.
 
@@ -335,7 +353,8 @@ platform ships, is never edited, only overridden on its bindings.
 **One root, not two alarms.** A rule may declare the rules it **explains** (`explains`): a routing
 mismatch explains the no-picture it causes. When both fire on a slot and member they share, the
 routing alarm is the **root** and the no-picture alarm its **consequence**, grouped under it, its
-notifications written suppressed, and the room's health cause reads impacted, the same root model a
+notifications written suppressed. The room's health cause still reads `own`, since the root is on the
+room itself; the same root model a
 parent's outage gives its dependents
 ([alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
 Fix the route and the picture still missing, and the no-picture alarm becomes a root of its own,
@@ -451,6 +470,24 @@ there also needs `component:read` over every member filling a slot it reads, sin
 a standard binding, with an all-scope grant, as the rule's own criteria do).
 Every binding write is audited.
 
+### The slot rules that ship
+
+Two official rules check every slot of every system, so a standard needs nothing written to have a
+health model. Each runs **once per slot** (it reads the slot it is checking as `each`), visits only a
+slot that has a member and is unconditional or in its choice's active alternate, and fires at most once
+per slot. A failing member being replaced while another still fails keeps the alarm open; it clears
+when the slot works again, when it empties, or when its alternate stops being active (reason
+`alternate`). Rendered from the seed:
+
+<SeededSet kind="system_event_rules" />
+
+They are **bound at the platform**, so they apply to every system, a one-off system included. Turn one
+off or change it for a standard or a system with a binding override, as for any shipped rule; a
+standard's override reaches every system built to it, a system's reaches that system alone. A
+standard's rule list (`GET /standards/{namespace}/{id}/system-event-rules`, the one the Rules panel
+reads) includes them, bound at the platform. A member counts as working unless it has an open
+outage-level alarm, so the rules read alarms, never `health`.
+
 ## Staff a system against its standard
 
 Declaring the slot is half of it; the other half happens on the system. Open a system from
@@ -469,8 +506,8 @@ with where it came from.
 3. **Read the understaffed count.** A slot wanting two components with one assigned reads as short by
    one, immediately, without any monitoring running: staffing is a fact about what you have entered. The
    room's **[health](/user-guide/daily-work/alarms/#health-on-a-system-or-location)** asks the second question,
-   of the components that **are** assigned, how many can currently do the job, and routes the answer up
-   through the slot's impact.
+   of the components that **are** assigned, how many can currently do the job; when too few can, the
+   [slot rules](#the-slot-rules-that-ship) raise an alarm at the slot's impact.
 4. **Unassign when a component moves out.** The slot goes back to understaffed until something else
    fills it. A component that is currently staffing a slot **cannot be deleted**; unassign it first, so
    the system never silently loses a slot.

@@ -105,6 +105,22 @@ if (nested && tree.length !== rows.length) {
         ))}
       </tbody>
     </table>
+  ) : kind === 'system_event_rules' ? (
+    <table class="seeded-set">
+      <thead><tr><th>Rule</th><th>Runs</th><th>Fires</th><th>Clears</th><th>Writes</th><th>Severity</th></tr></thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr>
+            <td><code>{r.name}</code> ({r.label})</td>
+            <td>{r.per_slot ? <>once per slot, read as <code>each</code></> : 'once per system'}</td>
+            <td><code>{r.fire}</code></td>
+            <td>{r.clear ? <code>{r.clear}</code> : 'the opposite'}</td>
+            <td><code>{r.fire_event_type}</code>{r.clear_event_type ? <>, <code>{r.clear_event_type}</code></> : ''}</td>
+            <td>{r.severity ? <code>{r.severity}</code> : 'none (informational)'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   ) : kind === 'notification_types' ? (
     <table class="seeded-set">
       <thead><tr><th>Type</th><th>Subject</th><th>Text</th></tr></thead>

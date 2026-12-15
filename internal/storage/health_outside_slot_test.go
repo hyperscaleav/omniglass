@@ -39,6 +39,7 @@ func (f *healthFixture) mustComponent(t *testing.T, ctx context.Context, name st
 
 func (f *healthFixture) report(t *testing.T, ctx context.Context, system string) *storage.HealthReport {
 	t.Helper()
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, system, storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health %s: %v", system, err)
@@ -84,7 +85,7 @@ func TestOutsideMemberAlarmIsShownNotRolledUp(t *testing.T) {
 	if rep.Verdict != "healthy" {
 		t.Fatalf("report verdict %q, want healthy", rep.Verdict)
 	}
-	if rep.Reason != "no slot is impaired" {
+	if rep.Reason != "no alarm is open and no slot is short" {
 		t.Errorf("reason %q: a member outside a slot is never a cause", rep.Reason)
 	}
 	m := member(rep, "amp-1")
@@ -121,7 +122,7 @@ func TestSlottedMemberNamesItsSlotAndTheReasonNamesTheSlot(t *testing.T) {
 	if rep.Verdict != "degraded" {
 		t.Fatalf("verdict %q, want degraded (the table-mic slot's impact)", rep.Verdict)
 	}
-	if rep.Reason != "slot table-mic is impaired (0 of 1 occupying)" {
+	if rep.Reason != "alarm on slot table-mic: A slot has fewer working members than it needs" {
 		t.Errorf("reason %q, want the slot alone", rep.Reason)
 	}
 	if m := member(rep, "bar-1"); m == nil || m.OutsideSlot || m.Slot != "table-mic" || len(m.Alarms) != 1 {
@@ -182,6 +183,8 @@ func TestSystemHealthQueryCountIgnoresMemberCount(t *testing.T) {
 		}
 		return len(counter.Statements())
 	}
+	// The first read learns once that health comes from alarms (#3656).
+	read()
 	one := read()
 	for i := range 5 {
 		name := fmt.Sprintf("amp-extra-%d", i)

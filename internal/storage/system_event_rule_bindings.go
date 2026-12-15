@@ -805,7 +805,7 @@ func (p *PG) settleSystemSeverity(ctx context.Context, tx pgx.Tx, actorID string
 			}
 		case r.Severity != "" && h.alarmID == "" && h.firing:
 			slots := identitySlots(h.identity)
-			root, err := explainingRoot(ctx, tx, systemID, r.Name, slots)
+			root, err := systemAlarmRoot(ctx, tx, systemID, r.Name, slots)
 			if err != nil {
 				return err
 			}

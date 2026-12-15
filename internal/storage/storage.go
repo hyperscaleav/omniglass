@@ -659,6 +659,9 @@ type Gateway interface {
 	EventRuleState(ctx context.Context, name string, visible scope.Set) (*EventRuleLive, error)
 	// UpsertEventRule installs an official rule from the boot seed.
 	UpsertEventRule(ctx context.Context, spec EventRuleSpec) error
+	// UpsertOfficialSystemEventRules installs the official system event
+	// rules from the boot seed and binds each at the platform (#3656).
+	UpsertOfficialSystemEventRules(ctx context.Context, specs []SystemEventRuleSpec) error
 	// SweepEventRules acts on every rule streak held for its sustain at now.
 	SweepEventRules(ctx context.Context, now time.Time) error
 	// ReconcileEventRules re-judges the newest sample of every series that
@@ -1301,7 +1304,7 @@ type Gateway interface {
 	AssignSlotWith(ctx context.Context, actorID, systemName, slotName, componentName string, opts AssignOptions, read, action, componentRead, componentAction scope.Set) error
 	// SetSlotOverride sets or withdraws (nil) a system's override of a
 	// slot's expected input (#3206).
-	SetSlotOverride(ctx context.Context, actorID, systemName, slotName string, expectedInput *string, read, action scope.Set) error
+	SetSlotOverride(ctx context.Context, actorID, systemName, slotName string, ov SlotOverrideSpec, read, action scope.Set) error
 	// SetAssignmentRoute sets or clears ("") an assignment's route instance
 	// (#3206).
 	SetAssignmentRoute(ctx context.Context, actorID, systemName, slotName, componentName, route string, read, action, componentRead, componentAction scope.Set) error
@@ -1597,6 +1600,17 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
+	// healthSwitched is set once this gateway has seen system health come
+	// from alarms alone (SwitchHealthWhenDrained, #3656); the switch never
+	// goes back.
+	healthSwitched atomic.Bool
+	// switchFailAfterRecompute, set only by a test, fails the flip after
+	// its recompute and before its commit.
+	switchFailAfterRecompute error
+	// slotOverrideRead, set only by a test, runs after a slot override write
+	// reads the row it will replace.
+	slotOverrideRead func()
+
 	// placementHook, when set, is called by a placement write's secret guard
 	// after its snapshots are read and before it commits. Only tests set it.
 	placementHook func()
@@ -1831,6 +1845,7 @@ func NewPG(ctx context.Context, dsn string, opts ...Option) (*PG, error) {
 	p.settings = settings.NewService(p.settingsFile, p.settingsEnv, func(ctx context.Context, scope string) (settings.Doc, map[string][]string, error) {
 		return p.settingLevel(ctx, p.pool, scope)
 	})
+	p.learnHealthSwitch(ctx)
 	return p, nil
 }
 

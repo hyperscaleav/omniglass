@@ -153,17 +153,31 @@ func componentHealthCauses(ctx context.Context, q txQuerier, ids []string) (map[
 
 // systemAlarmInputsMany is systemAlarmInputs for many systems, in one
 // statement: each one's open alarms as its health reads them, oldest first.
-func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string) (map[string][]health.SystemAlarm, error) {
+// fromAlarms is the health mode (systemHealthFromAlarms): once a system's
+// health comes from its alarms alone, each alarm says whether its root is
+// outside the system (#3656); before, the legacy slot fold leaves out the
+// shipped slot rules' alarms, since the slots it counts say the same.
+func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string, fromAlarms bool) (map[string][]health.SystemAlarm, error) {
 	out := make(map[string][]health.SystemAlarm, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `
-		select a.system_id::text, l.health_effect, a.message, coalesce(case when a.promoted_at is null then a.root_alarm_id::text end, ''), r.raised_at
+		with recursive inside(top, id) as (
+			select s, s from unnest($1::uuid[]) as s
+			union
+			select i.top, c.id from inside i join system c on c.parent_id = i.id
+		)
+		select a.system_id::text, a.id::text, a.raised_at, l.health_effect, a.message,
+			coalesce(case when a.promoted_at is null then a.root_alarm_id::text end, ''), r.raised_at,
+			r.id is not null and not exists (select 1 from inside i where i.top = a.system_id
+				and (r.system_id = i.id or r.component_id in (select m.component_id from system_member m where m.system_id = i.id))),
+			coalesce((select array_agg(distinct x.slot_name order by x.slot_name) from alarm_slot x where x.alarm_id = a.id), '{}')
 		from alarm a join severity_level l on l.name = a.severity
 		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null
 		where a.system_id = any($1::uuid[]) and a.cleared_at is null
-		order by a.system_id, a.raised_at, a.id`, ids)
+		  and ($2 or not exists (select 1 from system_event_rule sr where sr.id = a.system_event_rule_id and sr.official and sr.per_slot))
+		order by a.system_id, a.raised_at, a.id`, ids, fromAlarms)
 	if err != nil {
 		return nil, fmt.Errorf("storage: alarms of %d systems: %w", len(ids), err)
 	}
@@ -172,7 +186,7 @@ func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string) (map[
 		var id string
 		var a health.SystemAlarm
 		var since *time.Time
-		if err := rows.Scan(&id, &a.Effect, &a.Message, &a.Root, &since); err != nil {
+		if err := rows.Scan(&id, &a.ID, &a.Since, &a.Effect, &a.Message, &a.Root, &since, &a.RootOutside, &a.Slots); err != nil {
 			return nil, fmt.Errorf("storage: scan system alarms: %w", err)
 		}
 		if since != nil {
@@ -183,6 +197,33 @@ func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string) (map[
 		out[id] = append(out[id], a)
 	}
 	return out, rows.Err()
+}
+
+// systemHealthFromAlarms reports whether a system's health comes from its
+// alarms alone (#3656): true on a fresh install, and on an upgraded one once
+// its switch has flipped (system_health_switch).
+func (p *PG) systemHealthFromAlarms(ctx context.Context, q txQuerier) (bool, error) {
+	if p.healthSwitched.Load() {
+		return true, nil
+	}
+	var mode string
+	if err := q.QueryRow(ctx, `select coalesce((select mode from system_health_switch), 'alarms')`).Scan(&mode); err != nil {
+		return false, fmt.Errorf("storage: read the health switch: %w", err)
+	}
+	// Never cached here: inside the flip's own transaction this read sees
+	// its uncommitted alarms, so only a committed answer is held (NewPG,
+	// SwitchHealthWhenDrained).
+	return mode == "alarms", nil
+}
+
+// learnHealthSwitch holds health as coming from alarms when the committed
+// switch says so, so a fresh or switched install skips the read from its
+// first recompute. A database not migrated yet holds nothing.
+func (p *PG) learnHealthSwitch(ctx context.Context) {
+	var mode string
+	if err := p.pool.QueryRow(ctx, `select coalesce((select mode from system_health_switch), 'alarms')`).Scan(&mode); err == nil && mode == "alarms" {
+		p.healthSwitched.Store(true)
+	}
 }
 
 // systemsStaffedByMany is systemsStaffedBy for many components: the systems

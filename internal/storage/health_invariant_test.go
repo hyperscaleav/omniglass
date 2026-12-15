@@ -48,12 +48,15 @@ func (f *healthFixture) healthSeries(t *testing.T, ctx context.Context, ownerKin
 // one transaction ran.
 func (f *healthFixture) assertTransitionOnly(t *testing.T, ctx context.Context) {
 	t.Helper()
-	type row struct{ owner, kind, value string }
+	// A row is a transition when its value, cause or root moved: the root an
+	// alarm-held system names moves with its failing members (#3656).
+	type row struct{ owner, kind, value, cause, root string }
 	// The three fleet arcs store ids and the outpost arc still stores a name, so the
 	// owner resolves back to a NAME here: the invariant groups by owner, and a
 	// failure message naming the entity is worth more than one printing a uuid.
 	rows, err := f.conn.Query(ctx, `
-		select coalesce(c.name, s.name, l.name, n.name) as owner, sd.owner_kind, sd.value #>> '{}'
+		select coalesce(c.name, s.name, l.name, n.name) as owner, sd.owner_kind, sd.value #>> '{}',
+			coalesce(sd.cause, ''), coalesce(sd.root_alarm_id::text, '')
 		from property sd
 		left join component c on c.id = sd.component_id
 		left join system    s on s.id = sd.system_id
@@ -67,7 +70,7 @@ func (f *healthFixture) assertTransitionOnly(t *testing.T, ctx context.Context) 
 	var all []row
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.owner, &r.kind, &r.value); err != nil {
+		if err := rows.Scan(&r.owner, &r.kind, &r.value, &r.cause, &r.root); err != nil {
 			rows.Close()
 			t.Fatalf("scan health row: %v", err)
 		}
@@ -80,7 +83,7 @@ func (f *healthFixture) assertTransitionOnly(t *testing.T, ctx context.Context) 
 
 	for i := 1; i < len(all); i++ {
 		if all[i] == all[i-1] {
-			t.Errorf("%s/%s recorded %q twice in a row: health is transition-only, "+
+			t.Errorf("%s/%s recorded %q with the same cause and root twice in a row: health is transition-only, "+
 				"a second identical value is a sample, not a transition (series %v)",
 				all[i].kind, all[i].owner, all[i].value, f.healthSeries(t, ctx, all[i].kind, all[i].owner))
 		}
@@ -278,6 +281,7 @@ func TestAlternateTieBreaksByPosition(t *testing.T) {
 	// slots' OWN active flags instead, which is the tie-break decision
 	// stated directly rather than through its verdict.
 	for i := 0; i < 8; i++ {
+		f.settle(t, ctx)
 		rep, err := f.gw.SystemHealth(ctx, "tie-room", storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("system health read %d: %v", i, err)
@@ -709,6 +713,7 @@ func TestHealthRecordsDeleteRipple(t *testing.T) {
 // recorded value stopped tracking the verdict.
 func (f *healthFixture) mustAgreeWithRecord(t *testing.T, ctx context.Context, systemName, want string) {
 	t.Helper()
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, systemName, storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health %s: %v", systemName, err)

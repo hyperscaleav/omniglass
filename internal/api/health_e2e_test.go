@@ -102,6 +102,7 @@ func TestHealthAPI(t *testing.T) {
 
 	health := func(tok, path string) healthWire {
 		t.Helper()
+		tick(t, ctx, gw)
 		var w healthWire
 		if err := json.Unmarshal(c.do(tok, http.MethodGet, path, nil, http.StatusOK), &w); err != nil {
 			t.Fatalf("decode health %s: %v", path, err)
@@ -211,8 +212,24 @@ func TestHealthAPI(t *testing.T) {
 		}
 		return w.Alarms
 	}
-	if got := systemAlarms(); len(got) != 1 || got[0].ID != raised.ID || !got[0].Active || got[0].Component != "bar-1" {
-		t.Fatalf("system alarms = %+v, want bar-1's active alarm", got)
+	// memberAlarms is the members' alarms on the system's read, apart from
+	// the system's own.
+	memberAlarms := func(all []alarmWire) []alarmWire {
+		var out []alarmWire
+		for _, a := range all {
+			if a.Component != "" {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	all := systemAlarms()
+	if got := memberAlarms(all); len(got) != 1 || got[0].ID != raised.ID || !got[0].Active || got[0].Component != "bar-1" {
+		t.Fatalf("system alarms = %+v, want bar-1's active alarm", all)
+	}
+	// The slot rule's alarm is listed beside it, on the system (#3656).
+	if len(all) != 2 {
+		t.Fatalf("system alarms = %+v, want bar-1's and the slot rule's", all)
 	}
 
 	// The bulk read names each system's health under systems, keyed by uuid
@@ -279,7 +296,7 @@ func TestHealthAPI(t *testing.T) {
 	}
 	// A recently cleared alarm stays on the system's read: Activity explains a
 	// past unhealthy stretch with it.
-	if got := systemAlarms(); len(got) != 1 || got[0].ID != raised.ID || got[0].Active {
+	if got := memberAlarms(systemAlarms()); len(got) != 1 || got[0].ID != raised.ID || got[0].Active {
 		t.Fatalf("system alarms after clearing = %+v, want the cleared row kept", got)
 	}
 	c.do(ownerTok, http.MethodGet, "/systems/no-such/alarms", nil, http.StatusNotFound)

@@ -122,3 +122,7 @@ summary: "Health is **recorded as a transition** and **recomputed at the write**
   slot contributions and its own open alarms' severity health effect. The deferral of system-owned
   alarms above is closed for standard rules; system calc outputs evaluated by event rules stay
   [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
+- **Amended (#3656):** a slot no longer adds its impact to its system. Two shipped per-slot rules,
+  `slot-outage` and `slot-degraded`, raise an alarm on the system at the slot's impact, and a system's
+  health is the worst of its open alarms plus `incomplete`
+  ([ADR-3331](/developer/architecture/decisions/adr-3331/)).

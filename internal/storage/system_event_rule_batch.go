@@ -211,13 +211,13 @@ func systemsBindingsReaching(ctx context.Context, tx pgx.Tx, systems []string) (
 // by alarm identity.
 func heldOnSystems(ctx context.Context, tx pgx.Tx, systems []string) (map[string]map[string]heldFill, error) {
 	rows, err := tx.Query(ctx, `
-		select f.system_id::text, f.rule_id::text, f.identity, coalesce(a.id::text, ''), true
+		select f.system_id::text, f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`
 		from system_event_rule_firing f
 		left join alarm a on a.system_id = f.system_id and a.cleared_at is null
 			and a.dedup_key = 'standard-rule:' || f.rule_id::text || ':' || f.identity
 		where f.system_id = any($1::uuid[])
 		union all
-		select a.system_id::text, a.system_event_rule_id::text, substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.id::text, false
+		select a.system_id::text, a.system_event_rule_id::text, substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.id::text, false, `+heldSlotsSQL+`
 		from alarm a
 		where a.system_id = any($1::uuid[]) and a.cleared_at is null and a.system_event_rule_id is not null
 		  and a.dedup_key like 'standard-rule:%'
@@ -231,7 +231,7 @@ func heldOnSystems(ctx context.Context, tx pgx.Tx, systems []string) (map[string
 	for rows.Next() {
 		var sys string
 		var h heldFill
-		if err := rows.Scan(&sys, &h.ruleID, &h.identity, &h.alarmID, &h.firing); err != nil {
+		if err := rows.Scan(&sys, &h.ruleID, &h.identity, &h.alarmID, &h.firing, &h.slots); err != nil {
 			return nil, err
 		}
 		if out[sys] == nil {
@@ -560,10 +560,7 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 		if seen[key] {
 			continue
 		}
-		reason, why := ClearReasonRule, "its rule no longer evaluates this system"
-		if evaluating[h.ruleID] {
-			reason, why = ClearReasonReplaced, "its member left the slot"
-		}
+		reason, why := unseenFillClear(evaluating[h.ruleID], h.identity, b.slots[systemID])
 		r, ok := b.rules[h.ruleID]
 		rp := &r
 		if !ok {

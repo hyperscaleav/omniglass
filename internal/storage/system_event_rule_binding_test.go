@@ -179,7 +179,7 @@ func TestASystemBindingOverridesItsStandardsOnThatSystemAlone(t *testing.T) {
 	if a, c := strings.Join(f.openOn(t, "room-101"), ","), strings.Join(f.openOn(t, "room-202"), ","); a != "dark warning" || c != "dark high" {
 		t.Fatalf("room-101 holds %q and room-202 %q, want dark at warning on room-101 alone", a, c)
 	}
-	eff, err := f.gw.EffectiveSystemEventRulesForSystem(f.ctx, "room-101", f.all)
+	eff, err := local(f.gw.EffectiveSystemEventRulesForSystem(f.ctx, "room-101", f.all))
 	if err != nil || len(eff) != 1 || eff[0].Fields["severity"] != (storage.EffectiveField{From: "system", BindingID: b.ID}) ||
 		eff[0].Fields["fire_criteria"].From != "rule" || strings.Join(eff[0].BoundVia, ",") != "standard,system" {
 		t.Fatalf("room-101's effective rules = %+v, %v", eff, err)

@@ -192,6 +192,14 @@ type EffectiveSlot struct {
 	// ExpectedInputOverridden is whether the system overrides the slot's
 	// expected input.
 	ExpectedInputOverridden bool
+	// ImpactDefault and QuorumDefault are the declaration's own impact and
+	// quorum (#3656), whatever the system overrides them to; Impact and
+	// Quorum are the ones in force. ImpactOverridden and QuorumOverridden say
+	// whether the system overrides each.
+	ImpactDefault    string
+	ImpactOverridden bool
+	QuorumDefault    int
+	QuorumOverridden bool
 	// RouteInstances is AssignedTo's route instance, index for index: the
 	// control processor output feeding each occupant (#3206), empty where
 	// none is set.
@@ -429,6 +437,24 @@ func (e *CapacityShortfall) Error() string {
 		e.Slot, e.System, e.Have, e.Want)
 }
 
+// QuorumOverrideShortfall is the declaration refusal when a new capacity
+// would sit below a quorum some system overrides the slot to (#3656). Each
+// entry of Exceeding carries the override's quorum as Have; like
+// CapacityShortfall, the list is fleet-wide and the API names only a system
+// the caller may read (#1216). An empty System means none is nameable.
+type QuorumOverrideShortfall struct {
+	Slot      string
+	System    string
+	Quorum    int
+	Want      int
+	Exceeding []CapacityExcess
+}
+
+func (e *QuorumOverrideShortfall) Error() string {
+	return fmt.Sprintf("storage: slot %q in system %q has its quorum overridden to %d; capacity cannot be lowered to %d",
+		e.Slot, e.System, e.Quorum, e.Want)
+}
+
 // CapacityFullShortfall is the assignment refusal when a slot already holds
 // as many components as its declared capacity allows. It is checked
 // explicitly, before a position is even computed, rather than left to
@@ -501,11 +527,13 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 			select r.*, false as from_standard
 			from sys join system_slot r on r.owner_kind = 'system' and r.system_id = sys.id
 		)
-		select slots.id, slots.name, coalesce(slots.label, ''), slots.quorum, slots.capacity, slots.position_labels,
-		       slots.impact, `+alternateRefExpr("slots")+` as alternate,
+		select slots.id, slots.name, coalesce(slots.label, ''), coalesce(o.quorum, slots.quorum), slots.capacity, slots.position_labels,
+		       coalesce(o.impact, slots.impact), `+alternateRefExpr("slots")+` as alternate,
 		       slots.from_standard, slots.created_at, slots.updated_at,
-		       -- the expected input (#3206): the system's override, else the declaration's
-		       coalesce(o.expected_input, slots.expected_input, ''), coalesce(slots.expected_input, ''), o.slot_id is not null,
+		       -- the expected input (#3206), impact and quorum (#3656): the
+		       -- system's override, else the declaration's
+		       coalesce(o.expected_input, slots.expected_input, ''), coalesce(slots.expected_input, ''), o.expected_input is not null,
+		       slots.impact, o.impact is not null, slots.quorum, o.quorum is not null,
 		       coalesce((select array_agg(coalesce(ra.route_instance, '') order by ra.position)
 		                   from system_slot_assignment ra
 		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as routes,
@@ -536,7 +564,8 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 		var e EffectiveSlot
 		if err := rows.Scan(&e.ID, &e.Name, &e.Label, &e.Quorum, &e.Capacity, &e.PositionLabels,
 			&e.Impact, &e.Alternate, &e.FromStandard, &e.CreatedAt, &e.UpdatedAt,
-			&e.ExpectedInput, &e.ExpectedInputDefault, &e.ExpectedInputOverridden, &e.RouteInstances,
+			&e.ExpectedInput, &e.ExpectedInputDefault, &e.ExpectedInputOverridden,
+			&e.ImpactDefault, &e.ImpactOverridden, &e.QuorumDefault, &e.QuorumOverridden, &e.RouteInstances,
 			&e.AcceptedTypes, &e.PinnedProducts, &e.AssignedTo, &e.Positions, &e.AssignedCount); err != nil {
 			return nil, fmt.Errorf("storage: scan effective slot: %w", err)
 		}

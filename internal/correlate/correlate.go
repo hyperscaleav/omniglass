@@ -7,7 +7,7 @@
 // explains. Among the alarms a step offers, the earliest opened is the root
 // (then the smaller id), and its own root is passed on, so a chain names one
 // root. A component's alarm is rooted by its relationships only; a system's
-// alarm by explains only.
+// alarm by its failing members' roots, then explains (ChooseSystem, #3656).
 package correlate
 
 import (

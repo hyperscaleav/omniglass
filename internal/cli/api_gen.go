@@ -10263,7 +10263,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "get <name>",
 						Short:   "Read a system's health",
-						Long:    "The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, or incomplete when a slot is short of parts never put in. A slot moves the health only through an alarm, raised by a rule that checks it, such as the shipped slot-outage and slot-degraded. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its impact, quorum, who fills it, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up (ADR-2459). Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass system health get <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -11017,10 +11017,13 @@ func generatedCommands() []*cobra.Command {
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
 					var fExpectedInput string
+					var fImpact string
+					var fQuorum int
+					var fWithdraw string
 					cmd := &cobra.Command{
 						Use:     "override <name> <slot>",
-						Short:   "Override a slot's expected input in a system",
-						Long:    "Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system event rules bound to it evaluate by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Short:   "Override a slot's expected input, impact or quorum in a system",
+						Long:    "Sets how this system differs from the slot's declaration (the standard's, or the system's own): its expected_input (a room whose projector is cabled to hdmi3 while its standard expects hdmi1), its impact (a confidence monitor that should never take this one system down: none) or its quorum. Each field present is set, each named in withdraw goes back to the declaration's, and every other field is left as it is, so setting one never drops another. An override survives a change of the declaration's default; the system's rules evaluate by it and its health is recomputed. A quorum below 1 or above the slot's capacity is a 422. Audited. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass system slot override <name> <slot>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -11029,10 +11032,22 @@ func generatedCommands() []*cobra.Command {
 							if cmd.Flags().Changed("expected-input") {
 								body["expected_input"] = fExpectedInput
 							}
+							if cmd.Flags().Changed("impact") {
+								body["impact"] = fImpact
+							}
+							if cmd.Flags().Changed("quorum") {
+								body["quorum"] = fQuorum
+							}
+							if cmd.Flags().Changed("withdraw") {
+								body["withdraw"] = jsonOrString(fWithdraw)
+							}
 							return runAPICommand(cmd, "POST", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); null or absent withdraws the override, returning the slot to the declaration's")
+					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); absent leaves it as it is")
+					cmd.Flags().StringVar(&fImpact, "impact", "", "What a failing slot means for this system, overriding the declaration's: outage, degraded, or none (the shipped slot rules skip the slot here, and it never reads incomplete); absent leaves it as it is")
+					cmd.Flags().IntVar(&fQuorum, "quorum", 0, "How many working members the slot needs in this system, overriding the declaration's; at least 1 and at most the slot's capacity; absent leaves it as it is")
+					cmd.Flags().StringVar(&fWithdraw, "withdraw", "", "The fields whose override this write withdraws, returning each to the declaration's; withdrawing one leaves the others")
 					return cmd
 				}()
 				return cmd

@@ -6322,6 +6322,28 @@
    "clear_event_type": "rule-cleared"
   }
  ],
+ "system_event_rules": [
+  {
+   "name": "slot-outage",
+   "label": "Slot down",
+   "description": "A slot that takes its system down has fewer working members than it needs, and one put in is failing.",
+   "per_slot": true,
+   "fire": "each.impact == \"outage\" \u0026\u0026 each.satisfying \u003c each.quorum \u0026\u0026 len(each.assigned_to) \u003e each.satisfying",
+   "severity": "high",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "slot-degraded",
+   "label": "Slot degraded",
+   "description": "A slot that degrades its system has fewer working members than it needs, and one put in is failing.",
+   "per_slot": true,
+   "fire": "each.impact == \"degraded\" \u0026\u0026 each.satisfying \u003c each.quorum \u0026\u0026 len(each.assigned_to) \u003e each.satisfying",
+   "severity": "warning",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  }
+ ],
  "platform_figures": [
   {
    "key": "checkin-age",

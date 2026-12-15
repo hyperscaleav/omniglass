@@ -238,15 +238,16 @@ the outline:
 
 | health | means |
 |---|---|
-| **healthy** | nothing it depends on is impaired |
+| **healthy** | no alarm is open on it and nothing is missing |
 | **incomplete** | something it needs was never installed |
 | **degraded** | it is working, worse |
 | **outage** | it is not working |
 
 **Impacted, not its own.** A health badge reads **outage · impacted by switch-1** when every alarm pulling
-the system (or the component, or the location) down is a consequence of that upstream's outage: the room
-is out, and the fix is the switch, not the room. A room with a fault of its own besides reads its health
-without it. The **Why** strip names the cause on each alarm the same way: **upstream switch-1: Reachability lost since
+the system (or the component, or the location) down is a consequence of that upstream's outage, and for
+a system that upstream is outside it: the room is out, and the fix is the switch, not the room. A room
+with a fault of its own besides, or whose switch or PDU is a member of the room, reads its health
+without it, as its own. The **Why** strip names the cause on each alarm the same way: **upstream switch-1: Reachability lost since
 14:02**.
 
 **`incomplete` is not a fault.** It means a slot is short because nobody has put the hardware in
@@ -257,30 +258,29 @@ the first state and you need to be able to see past it to the second.
 
 A location's health is the **worst** of every system placed anywhere beneath it, so a top-level location reads red
 when one system anywhere beneath it is out. It lists only the systems you can open, so when your access
-reaches the location but not the system at fault, the location reads worse than every system it lists. A system's health is the worst contribution among the **slots** it
-needs filled, and the line beside it names the slots behind it. A component in the system that fills
-**no slot** is tracked, and its open alarms show on the system with **not in a slot** beside them, but
-it does not count toward the system's health. A system's health comes only from rules somebody
-declared, its slots and what each slot's impact says losing it costs, never from an alarm merely
-existing: an alarm that should not move the system (a touch panel's firmware being out of date, say)
-stays on the component until somebody places it in a slot. A system-level rule such as "more than one
-microphone has failed" or "the lecture hall is too hot" is a
-[system event rule](/admin-guide/catalog/standards/#system-event-rules) somebody writes over the
-slot's members or the system's own values; its alarm sits on the system and names the members behind
-it.
+reaches the location but not the system at fault, the location reads worse than every system it lists. A system's health is the worst of its **own open alarms**,
+and the line beside it names the alarm behind it and its slots. Two shipped rules raise those alarms
+for its slots: when a slot has fewer working members than it needs, `slot-outage` or `slot-degraded`
+opens one alarm on the system, at what the slot's impact says losing it costs. A component in the
+system that fills **no slot** is tracked, and its open alarms show on the system with **not in a slot**
+beside them, but it does not count toward the system's health: an alarm that should not move the
+system (a touch panel's firmware being out of date, say) stays on the component until somebody puts
+it in a slot. A system-level rule such as "more than one microphone has failed" or "the lecture hall
+is too hot" is a [system event rule](/admin-guide/catalog/standards/#system-event-rules) somebody writes
+over the slot's members or the system's own values; its alarm sits on the system and names the
+members behind it.
 
 **The system's view is the answer to "why".** A bare "degraded" gives you nothing to do, so the
-view names the chain instead: **Why** leads its Overview, each alarm naming the down component
-and the slot it impairs, and the component rows beneath carry the arithmetic. Read together they are this
+view names the chain instead: **Why** leads its Overview, each alarm naming its slot and the down
+component behind it, and the component rows beneath carry the arithmetic. Read together they are this
 chain:
 
 ```text
 alarm on mic-pod-2 (high, "no audio on channel 1")
   -> mic-pod-2 is down (its own health, from the alarm)
-    -> slot room-mic wants 2, and mic-pod-2 no longer occupies its slot
-      -> only 1 assigned component still occupies it
-        -> slot impaired, impact degraded
-          -> hq-r1 is degraded
+    -> slot room-mic wants 2, and only 1 assigned component still works
+      -> slot-degraded raises a warning alarm on hq-r1, naming room-mic and mic-pod-2
+        -> hq-r1 is degraded
 ```
 
 Read it bottom-up when you want the health and top-down when you want the fix. A slot can also be
@@ -309,13 +309,14 @@ Once, in order, on a real system:
    of the wrong type is refused by name (`component "panel-1" is a display; slot "Room Microphone"
    wants a video-bar`), so a wrong assignment never becomes a wrong health.
 3. **Raise an alarm.** On one of the mic pods, raise a `high` alarm.
-4. **Watch the system move.** The system goes **degraded** (the `room-mic` slot now has one occupant
-   against a quorum of 2, and its impact is `degraded`), and the location above it follows. Had
-   the alarm been on the main display instead, the system would be an **outage**, because that slot says so.
+4. **Watch the system move.** Within a second `slot-degraded` raises an alarm on the system (the
+   `room-mic` slot now has one working member against a quorum of 2, and its impact is `degraded`), the
+   system goes **degraded**, and the location above it follows. Had the alarm been on the main display
+   instead, `slot-outage` would fire and the system would be an **outage**, because that slot says so.
 5. **Read the system's Overview** to find the cause: the active alarm, the component it took down and
    the slot that component fills, with the message and the time it was raised. Walk to the pod.
-6. **Clear the alarm** once it is fixed. The system returns to **healthy** in the same transaction, and the
-   alarm row stays in the component's history.
+6. **Clear the alarm** once it is fixed. The slot rule's alarm clears on the next evaluation and the
+   system returns to **healthy**; both alarm rows stay in the history.
 7. **Read the history afterwards.** The transition strip now shows the exact stretch the system was
    degraded, with the transition at the moment the alarm went up rather than the moment you opened this page.
    That is the whole point: come back in three weeks and the answer is still exact.

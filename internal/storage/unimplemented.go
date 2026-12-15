@@ -1377,6 +1377,9 @@ func (UnimplementedGateway) ComponentInstances(context.Context, string, string, 
 	return nil, nil
 }
 func (UnimplementedGateway) UpsertEventRule(context.Context, EventRuleSpec) error { return nil }
+func (UnimplementedGateway) UpsertOfficialSystemEventRules(context.Context, []SystemEventRuleSpec) error {
+	return nil
+}
 func (UnimplementedGateway) ResolveSampleKey(context.Context, string) (SampleKeyRef, error) {
 	return SampleKeyRef{}, ErrSampleKeyNotFound
 }
@@ -1634,7 +1637,7 @@ func (UnimplementedGateway) AssignSlotWith(context.Context, string, string, stri
 	return nil
 }
 
-func (UnimplementedGateway) SetSlotOverride(context.Context, string, string, string, *string, scope.Set, scope.Set) error {
+func (UnimplementedGateway) SetSlotOverride(context.Context, string, string, string, SlotOverrideSpec, scope.Set, scope.Set) error {
 	return nil
 }
 

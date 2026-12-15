@@ -304,6 +304,10 @@ func TestCampusProjectorFaultRaisesItsAlarmAndDegradesItsRoom(t *testing.T) {
 		if err := gw.ReconcileEventRules(ctx, &storage.RuleReconcileState{}); err != nil {
 			t.Fatal(err)
 		}
+		// The hall's slot rules raise its alarm on the system tick (#3656).
+		if _, err := gw.CalcTick(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 	verdict := func() string {
 		t.Helper()

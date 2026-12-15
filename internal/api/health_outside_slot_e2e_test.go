@@ -72,7 +72,7 @@ func TestHealthAPIOutsideSlotMember(t *testing.T) {
 	if sys.Health != "healthy" {
 		t.Fatalf("system health = %q, want healthy: a member outside every slot moves nothing above it", sys.Health)
 	}
-	if sys.Reason != "no slot is impaired" || strings.Contains(sys.Reason, "amp-1") {
+	if sys.Reason != "no alarm is open and no slot is short" || strings.Contains(sys.Reason, "amp-1") {
 		t.Fatalf("reason = %q, want it to name no member", sys.Reason)
 	}
 	if len(sys.Members) != 1 {
@@ -91,7 +91,7 @@ func TestHealthAPIOutsideSlotMember(t *testing.T) {
 	if sys.Health != "healthy" || len(sys.Members[0].Alarms) != 0 {
 		t.Fatalf("after clear = %+v, want healthy with no open alarms", sys)
 	}
-	if sys.Reason != "no slot is impaired" {
+	if sys.Reason != "no alarm is open and no slot is short" {
 		t.Fatalf("reason after clear = %q", sys.Reason)
 	}
 }

@@ -6,7 +6,7 @@ summary: "An alarm may be owned by a system (amending ADR-0050): a standard rule
 refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2895, 1002]
 ---
 
-- **Date:** 2026-12-05 | **Status:** Accepted | **Pages:** [health](/concepts/health-and-alarms/health/#a-systems-own-alarm), [alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-alarm-a-stateful-entity)
+- **Date:** 2026-12-05 | **Status:** Accepted | **Pages:** [health](/concepts/health-and-alarms/health/#a-systems-health-comes-from-its-alarms), [alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-alarm-a-stateful-entity)
 - **Decision:** (#3200, the architect's approval of 2026-12-05, and the boundary ruled on #3175: a
   component alarm states a universal single-box truth; a condition that only means something because
   of how components are combined is evaluated by the standard over its slots and raised on the system.)
@@ -104,3 +104,7 @@ refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2
 - **Amended (#3356):** point 8 says each due system is evaluated once per sweep tick. Systems are now
   evaluated on the pipeline's 1 s tick, and a pending streak's `due_at` makes a system due
   ([ADR-3359](/developer/architecture/decisions/adr-3359/)).
+- **Amended (#3656):** point 2's "beside the slots" is gone: alarms and `incomplete` are a system's
+  only health inputs, a slot reaching health through the shipped slot rules' alarms, and a system
+  alarm is `impacted` only when its roots are outside the system
+  ([ADR-3331](/developer/architecture/decisions/adr-3331/)).

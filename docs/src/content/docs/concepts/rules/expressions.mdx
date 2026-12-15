@@ -46,7 +46,9 @@ the builtins it admits, and its run budget. The table below is generated from th
   (how many the slot needs), `.assigned_to` (the members' names) and `.impact`. The list functions fold
   it: `sum(slot.sensors.members, #["temperature"]) / len(slot.sensors.members)` is an average, and
   `count(slot.mics.members, !.satisfying)` counts failed members. A **per-slot** rule reads the slot it
-  is checking as `each`, with the same fields and `each.name`, and fires once for each slot.
+  is checking as `each`, with the same fields and `each.name`, and fires once for each slot. `.quorum`
+  and `.impact` are the system's own where it overrides them. The shipped `slot-outage` and
+  `slot-degraded` are per-slot rules of this kind.
   `system["<key>"]` is the system's own current value of a key, such as a calc rule's output on it.
   `health` is refused through every one of these reads, at save and in preview.
 - **action**: an [action rule's](/concepts/health-and-alarms/alarms-actions/#the-action_rule-when-a-message-is-sent)

@@ -118,6 +118,7 @@ func TestLandSeededHealthGoesBeforeTheLabsOwnRecord(t *testing.T) {
 	if _, err := f.gw.RaiseAlarm(ctx, "", "bar-1", storage.AlarmSpec{Severity: "high", Message: "No route to host"}); err != nil {
 		t.Fatalf("raise: %v", err)
 	}
+	f.settle(t, ctx)
 	sys := f.idOf(t, ctx, "system", "hq-huddle")
 	now := time.Now().UTC().Truncate(time.Second)
 	if _, err := f.gw.LandSeededHealth(ctx, "devseed", []storage.SeededHealthTransition{

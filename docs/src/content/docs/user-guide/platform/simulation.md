@@ -251,8 +251,8 @@ A fault inside needs no `NET_ADMIN`: the simulator holds the device's state, not
 
 Unplugging closes the monitoring loop with nobody in between. Once the component's endpoint has
 read `down` for the official reachability rule's fire sustain ([the shipped rules](/admin-guide/automation/rules/#the-rules-that-ship)),
-the rule opens an alarm at its severity on it, the component goes to outage and stops filling its slots, and its system's health follows (degraded or
-out, as the slot's impact says). **Catalog > Actions > Event rules** shows the rule's open alarm while it
+the rule opens an alarm at its severity on it, the component goes to outage and stops filling its slots, and a slot rule raises an alarm on its
+system (degraded or out, as the slot's impact says). **Catalog > Actions > Event rules** shows the rule's open alarm while it
 lasts. Repair it and the next `up` reading clears the alarm and the health recovers. The
 [rules guide](/admin-guide/automation/rules/) walks the same loop with a rule of your own.
 

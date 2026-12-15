@@ -189,10 +189,12 @@ func TestFleetViewAPI(t *testing.T) {
 	c.do(ownerTok, http.MethodPost, "/components/bar-1/alarms", map[string]any{
 		"severity": "high", "message": "no route to host",
 	}, http.StatusCreated)
+	tick(t, ctx, gw)
 
 	v = view(ownerTok)
-	if v.OpenAlarms == nil || *v.OpenAlarms != 1 {
-		t.Errorf("open_alarms after one raise = %v, want 1", v.OpenAlarms)
+	// bar-1's alarm and the slot rule's alarm it set off on the system (#3656).
+	if v.OpenAlarms == nil || *v.OpenAlarms != 2 {
+		t.Errorf("open_alarms after one raise = %v, want 2", v.OpenAlarms)
 	}
 	if got := v.Systems[0].Dots[0].Verdict; got != "outage" {
 		t.Errorf("dot verdict after a high alarm = %q, want outage", got)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -378,6 +379,23 @@ func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, 
 		}
 	}
 	return nil
+}
+
+// unseenFillClear is why a held fill the evaluation did not visit clears:
+// its rule no longer evaluates the system; or, for a per-slot fill, its
+// slot's alternate stopped being the one its choice takes (#3656) or its
+// slot emptied; or its member left the slot.
+func unseenFillClear(evaluating bool, identity string, slots map[string]*ruleSlot) (string, string) {
+	if !evaluating {
+		return ClearReasonRule, "its rule no longer evaluates this system"
+	}
+	if name, ok := strings.CutPrefix(identity, perSlotIdentity); ok {
+		if s, ok := slots[name]; ok && !s.active {
+			return ClearReasonAlternate, "its slot's alternate is no longer the one its choice takes"
+		}
+		return ClearReasonReplaced, "its slot is empty"
+	}
+	return ClearReasonReplaced, "its member left the slot"
 }
 
 // fillNames reports whether a fill's identity (slot=member,...) names the
@@ -835,10 +853,7 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 		if seen[key] {
 			continue
 		}
-		reason, why := ClearReasonRule, "its rule no longer evaluates this system"
-		if evaluating[h.ruleID] {
-			reason, why = ClearReasonReplaced, "its member left the slot"
-		}
+		reason, why := unseenFillClear(evaluating[h.ruleID], h.identity, slots)
 		r, err := ruleForRelease(ctx, tx, h.ruleID)
 		if err != nil {
 			return false, err
@@ -870,20 +885,28 @@ func keysOfSet(m map[string]bool) []string {
 type heldFill struct {
 	ruleID, identity, alarmID string
 	firing                    bool
+	// slots is what the open alarm names now (alarm_slot), each
+	// "slot/component" sorted, so a fill whose failing set moved while it
+	// stays fired names its members again (#3656).
+	slots []string
 }
+
+// heldSlotsSQL is the open alarm a's slots, each "slot/component", for
+// heldFill.slots.
+const heldSlotsSQL = `coalesce((select array_agg(x.slot_name || '/' || coalesce(x.component_id::text, '') order by 1) from alarm_slot x where x.alarm_id = a.id), '{}')`
 
 // heldOn is what every rule holds on a system, by alarm identity: its
 // firings, and its open alarms (one raised before firings were recorded
 // holds alone).
 func heldOn(ctx context.Context, tx pgx.Tx, systemID string) (map[string]heldFill, error) {
 	rows, err := tx.Query(ctx, `
-		select f.rule_id::text, f.identity, coalesce(a.id::text, ''), true
+		select f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`
 		from system_event_rule_firing f
 		left join alarm a on a.system_id = f.system_id and a.cleared_at is null
 			and a.dedup_key = 'standard-rule:' || f.rule_id::text || ':' || f.identity
 		where f.system_id = $1::uuid
 		union all
-		select a.system_event_rule_id::text, substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.id::text, false
+		select a.system_event_rule_id::text, substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.id::text, false, `+heldSlotsSQL+`
 		from alarm a
 		where a.system_id = $1::uuid and a.cleared_at is null and a.system_event_rule_id is not null
 		  and a.dedup_key like 'standard-rule:%'
@@ -896,7 +919,7 @@ func heldOn(ctx context.Context, tx pgx.Tx, systemID string) (map[string]heldFil
 	out := map[string]heldFill{}
 	for rows.Next() {
 		var h heldFill
-		if err := rows.Scan(&h.ruleID, &h.identity, &h.alarmID, &h.firing); err != nil {
+		if err := rows.Scan(&h.ruleID, &h.identity, &h.alarmID, &h.firing, &h.slots); err != nil {
 			return nil, err
 		}
 		out[standardRuleDedup(h.ruleID, h.identity)] = h
@@ -1022,6 +1045,7 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 	// A rule that opens an alarm is in force only while it is open: a firing
 	// left with no alarm (its alarm cleared by another writer) fires again.
 	inForce := h.alarmID != "" || (h.firing && r.Severity == "")
+	criteriaHold := action == rules.Fire
 	if (action == rules.Fire && inForce) || (action == rules.Clear && !inForce) {
 		action = rules.Hold
 	}
@@ -1049,11 +1073,48 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 		}
 	}
 	slots := b.alarmSlots(r.evaluate.SlotsRead())
+	// A fill that stays fired while its failing set moved names its members
+	// again, so its root is chosen again over them (#3656).
+	if criteriaHold && h.alarmID != "" {
+		if err := renameAlarmSlots(ctx, tx, h.alarmID, h.slots, slots); err != nil {
+			return err
+		}
+	}
 	switch effect {
 	case rules.Fire:
-		return p.fireSystemRule(ctx, tx, sys, &r.SystemEventRule, identity, slots, b)
+		// The newest input change the fire read: a member's failure, or a
+		// sample the batch read (#3363, #3656).
+		at := b.failedAt()
+		if writes != nil {
+			if n := writes.newestOf(b.componentIDs()); n.After(at) {
+				at = n
+			}
+		}
+		return p.fireSystemRule(ctx, tx, sys, &r.SystemEventRule, identity, slots, b, at)
 	case rules.Clear:
 		return p.endSystemFiring(ctx, tx, "", &r.SystemEventRule, sys, identity, h.alarmID, h.firing, &b, ClearReasonResolved, "its rule's clear held")
+	}
+	return nil
+}
+
+// renameAlarmSlots rewrites an open alarm's slots to want when they differ
+// from had (each "slot/component", sorted).
+func renameAlarmSlots(ctx context.Context, tx pgx.Tx, alarmID string, had []string, want []AlarmSlot) error {
+	names := make([]string, len(want))
+	sn, sc := make([]string, len(want)), make([]string, len(want))
+	for i, w := range want {
+		names[i], sn[i], sc[i] = w.Slot+"/"+w.ComponentID, w.Slot, w.ComponentID
+	}
+	sort.Strings(names)
+	if slices.Equal(names, had) {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `delete from alarm_slot where alarm_id = $1::uuid`, alarmID); err != nil {
+		return fmt.Errorf("storage: rename the slots of alarm %s: %w", alarmID, err)
+	}
+	if _, err := tx.Exec(ctx, `insert into alarm_slot (alarm_id, slot_name, component_id)
+		select $1::uuid, t.s, nullif(t.c, '')::uuid from unnest($2::text[], $3::text[]) as t(s, c)`, alarmID, sn, sc); err != nil {
+		return fmt.Errorf("storage: rename the slots of alarm %s: %w", alarmID, err)
 	}
 	return nil
 }
@@ -1074,9 +1135,9 @@ func streakDueAt(s rules.Streak, fireSustain, clearSustain time.Duration) time.T
 // fireSystemRule fires a rule on one fill of a system: its firing recorded,
 // the system's alarm opened when the rule (as it applies there) carries a
 // severity, and its fire event written owned by the system, naming the alarm.
-func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *SystemEventRule, identity string, slots []AlarmSlot, b slotFill) error {
+func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *SystemEventRule, identity string, slots []AlarmSlot, b slotFill, at time.Time) error {
 	if tb := transitionsFrom(ctx); tb != nil {
-		tb.sys = append(tb.sys, sysTransition{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b)})
+		tb.sys = append(tb.sys, sysTransition{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b), at: at})
 		return nil
 	}
 	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity) values ($1::uuid, $2::uuid, $3)
@@ -1093,12 +1154,12 @@ func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *Sys
 		// An open alarm of a rule that explains this one, on a slot and
 		// member both name, is its root (#3209), set before the raise's
 		// notifications so they are written suppressed.
-		root, err := explainingRoot(ctx, tx, sys.ID, r.Name, slots)
+		root, err := systemAlarmRoot(ctx, tx, sys.ID, r.Name, slots)
 		if err != nil {
 			return err
 		}
 		a, _, err := p.raiseSystemAlarmTx(ctx, tx, "", sys, SystemAlarmSpec{Severity: r.Severity, Message: standardRuleMessage(*r),
-			DedupKey: standardRuleDedup(r.ID, identity), Slots: slots, StandardRuleID: &id, RootAlarmID: root})
+			DedupKey: standardRuleDedup(r.ID, identity), Slots: slots, StandardRuleID: &id, RootAlarmID: root, OpensAt: inputTime(at)})
 		if err != nil {
 			return err
 		}
@@ -1273,14 +1334,12 @@ func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 	return nil
 }
 
-// explainingRoot is the root the open alarm on the system whose rule
-// explains the rule named, on a slot and member the new alarm names too,
-// stands under: that alarm itself, or, when it is an unpromoted consequence
-// in a chain (root explains mid explains leaf), its own root while that root
-// is open; a cleared root leaves the explainer itself as the root. The
-// earliest explainer; "" for none.
-func explainingRoot(ctx context.Context, q querier, systemID, rule string, slots []AlarmSlot) (string, error) {
-	roots, err := explainingRoots(ctx, q, []rootAsk{{systemID, rule, slots}})
+// systemAlarmRoot is the root a new alarm on the system, of the rule named
+// and naming these slots and members, stands under (systemAlarmRoots): a
+// failing member's root, else the open alarm of a rule that explains it, or
+// that alarm's own root while it is open. "" for none.
+func systemAlarmRoot(ctx context.Context, q querier, systemID, rule string, slots []AlarmSlot) (string, error) {
+	roots, err := systemAlarmRoots(ctx, q, []rootAsk{{systemID, rule, slots}})
 	if err != nil {
 		return "", err
 	}
@@ -1288,11 +1347,13 @@ func explainingRoot(ctx context.Context, q querier, systemID, rule string, slots
 }
 
 // correlateSystemAlarms keeps the system's alarms' roots true (#3209, onto
-// ADR-2895's model): an open alarm a rule explains, with no root, is adopted
-// by the explaining alarm that opened after it; one whose root cleared is
-// re-rooted under another explaining alarm still open, or else promoted, a
-// root of its own, audited and announced as raised. Health is recomputed when
-// a cause moved.
+// ADR-2895's model, #3656): each open alarm's root is chosen again, its
+// failing members' roots first, then the explaining rules' alarms, so an
+// alarm whose failing member was adopted under a root follows it, and one
+// with no root is adopted by an explaining alarm that opened after it. One
+// whose root is gone with nothing else to root it is promoted, a root of its
+// own, audited and announced as raised. Health is recomputed when a cause
+// moved.
 func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef) error {
 	return p.correlateSystemAlarmsMany(ctx, tx, []string{sys.ID})
 }
@@ -1303,6 +1364,7 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 // call.
 func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems []string) error {
 	rows, err := tx.Query(ctx, `select a.system_id::text, a.id::text, sr.name, coalesce(r.cleared_at is not null, false), a.root_alarm_id is not null,
+			coalesce(a.root_alarm_id::text, ''),
 			coalesce(array_agg(x.slot_name) filter (where x.slot_name is not null), '{}'),
 			coalesce(array_agg(coalesce(x.component_id::text, '')) filter (where x.slot_name is not null), '{}')
 		from alarm a join system_event_rule sr on sr.id = a.system_event_rule_id
@@ -1318,12 +1380,13 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		system, id, rule string
 		rootCleared      bool
 		rooted           bool
+		root             string
 		slots, comps     []string
 	}
 	var cs []cand
 	for rows.Next() {
 		var c cand
-		if err := rows.Scan(&c.system, &c.id, &c.rule, &c.rootCleared, &c.rooted, &c.slots, &c.comps); err != nil {
+		if err := rows.Scan(&c.system, &c.id, &c.rule, &c.rootCleared, &c.rooted, &c.root, &c.slots, &c.comps); err != nil {
 			rows.Close()
 			return err
 		}
@@ -1334,54 +1397,34 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		return err
 	}
 	moved := map[string]bool{}
-	// A rule no other rule explains has no root to find: the names rules
-	// explain are read once for the batch, so an alarm of one asks nothing.
-	// The rest ask for their roots in one statement (explainingRoots).
-	var explained map[string]bool
-	var asking []cand
-	for _, c := range cs {
-		if c.rooted && !c.rootCleared {
-			continue
-		}
-		if !c.rooted {
-			if explained == nil {
-				names, err := explainedRuleNames(ctx, tx)
-				if err != nil {
-					return err
-				}
-				explained = names
-			}
-			if !explained[c.rule] {
-				continue
-			}
-		}
-		asking = append(asking, c)
-	}
-	asks := make([]rootAsk, len(asking))
-	for i, c := range asking {
+	// Every open alarm asks for its root again, in one statement a kind
+	// (systemAlarmRoots, #3656): its failing set, and each failing member's
+	// root, may have moved since it was chosen.
+	asks := make([]rootAsk, len(cs))
+	for i, c := range cs {
 		slots := make([]AlarmSlot, len(c.slots))
 		for j := range c.slots {
 			slots[j] = AlarmSlot{Slot: c.slots[j], ComponentID: c.comps[j]}
 		}
 		asks[i] = rootAsk{c.system, c.rule, slots}
 	}
-	roots, err := explainingRoots(ctx, tx, asks)
+	roots, err := systemAlarmRoots(ctx, tx, asks)
 	if err != nil {
 		return err
 	}
 	// The adopted and re-rooted, in one write.
 	adopted := map[string]string{}
-	for i, c := range asking {
+	for i, c := range cs {
 		root := roots[i]
 		if root == c.id {
 			root = ""
 		}
 		switch {
-		case root != "":
+		case root != "" && (root != c.root || c.rootCleared):
 			adopted[c.id] = root
 			moved[c.system] = true
-		case c.rooted:
-			// Its root cleared and nothing else explains it: a root of its own.
+		case root == "" && c.rooted:
+			// Nothing roots it any more: a root of its own.
 			if _, err := tx.Exec(ctx, `update alarm set promoted_at = now(), updated_at = now() where id = $1::uuid`, c.id); err != nil {
 				return fmt.Errorf("storage: promote system alarm %s: %w", c.id, err)
 			}
@@ -1410,7 +1453,7 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 			select a.root_alarm_id from alarm a join chain on chain.id = a.id where a.root_alarm_id is not null
 		)
 		select a.id::text, coalesce(a.root_alarm_id::text, ''), a.promoted_at is not null, a.cleared_at is not null,
-			coalesce(a.system_id::text, ''), a.system_id = any($1::uuid[]) and a.cleared_at is null and a.promoted_at is null
+			coalesce(a.system_id::text, ''), coalesce(a.system_id = any($1::uuid[]), false) and a.cleared_at is null and a.promoted_at is null
 		from alarm a join chain on chain.id = a.id`, systems)
 	if err != nil {
 		return fmt.Errorf("storage: chained system alarms: %w", err)

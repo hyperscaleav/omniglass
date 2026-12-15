@@ -110,3 +110,6 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
   is the declared discovery rules of #3087, so `dependency_proposal` keeps its three kinds until then.
 - **Rejected:** `function` or `service` as the kind's name (`signal` is AV's word for what flows);
   a role that changes behavior (one rule for every role keeps the correlation one function).
+- **Amended (#3656):** a system's cause is read from its own alarms: `impacted` only when every
+  alarm holding it is a consequence of a root outside the system, and its row names the root of the
+  earliest-opened holding alarm ([ADR-3331](/developer/architecture/decisions/adr-3331/)).

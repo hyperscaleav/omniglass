@@ -85,7 +85,9 @@ func TestEventRuleKindsSpeakOneShape(t *testing.T) {
 	if err := json.Unmarshal(c.do(owner, http.MethodGet, "/standards/local/sh-std/system-event-rules", nil, http.StatusOK), &eff); err != nil {
 		t.Fatal(err)
 	}
-	if len(eff.Rules) != 1 || eff.Rules[0].FireCriteria["expr"] == nil || eff.Rules[0].FireSustain != "1m30s" {
+	// The two shipped slot rules, bound at the platform (#3656), come after
+	// the standard's own.
+	if len(eff.Rules) != 3 || eff.Rules[0].FireCriteria["expr"] == nil || eff.Rules[0].FireSustain != "1m30s" {
 		t.Errorf("the standard's effective rules read %+v, want {expr} criteria and duration sustains", eff.Rules)
 	}
 }

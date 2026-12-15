@@ -100,8 +100,20 @@ func (f *healthFixture) mustLocation(t *testing.T, ctx context.Context, name, ki
 // recorded counts the health rows for one owner and returns the latest value.
 // The count is what proves the transition-only discipline: the verdict alone
 // cannot tell a write that changed something from one that wrote a duplicate.
+// settle runs the server's tick: the system rule round that turns a slot's
+// members into alarms on its system.
+func (f *healthFixture) settle(t *testing.T, ctx context.Context) {
+	t.Helper()
+	if _, err := f.gw.CalcTick(ctx); err != nil {
+		t.Fatalf("tick: %v", err)
+	}
+}
+
 func (f *healthFixture) recorded(t *testing.T, ctx context.Context, ownerKind, ownerID string) (int, string) {
 	t.Helper()
+	// A slot reaches its system's health through the slot rules' alarms
+	// (#3656), so the system tick runs before a recorded verdict is read.
+	f.settle(t, ctx)
 	col := map[string]string{"component": "component_id", "system": "system_id", "location": "location_id"}[ownerKind]
 	if col == "" {
 		t.Fatalf("unknown owner kind %q", ownerKind)
@@ -276,6 +288,7 @@ func TestHealthReportNamesTheCause(t *testing.T) {
 		t.Fatalf("raise alarm: %v", err)
 	}
 
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
@@ -313,6 +326,7 @@ func TestHealthReportNamesTheCause(t *testing.T) {
 
 	// The location report is the drill-down: it names the system at fault rather
 	// than repeating the slot detail, which the system read already answers.
+	f.settle(t, ctx)
 	loc, err := f.gw.LocationHealth(ctx, "hq", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("location health: %v", err)
@@ -539,6 +553,7 @@ func TestHealthReportOfAFreshSystem(t *testing.T) {
 		t.Fatalf("create system: %v", err)
 	}
 
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, "fresh", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
@@ -562,6 +577,7 @@ func TestHealthReportOfAFreshSystem(t *testing.T) {
 	}
 	// The opening verdict climbed to the room the system was created in, and the
 	// location report agrees with the systems it lists.
+	f.settle(t, ctx)
 	loc, err := f.gw.LocationHealth(ctx, "hq-r1", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("location health: %v", err)
@@ -648,6 +664,7 @@ func TestHealthMovesOnStandardChange(t *testing.T) {
 	if n-before != 1 {
 		t.Fatalf("recorded %d rows for the standard change, want exactly 1", n-before)
 	}
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, "fresh", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
@@ -692,6 +709,7 @@ func TestHealthIgnoresProductChange(t *testing.T) {
 	if n, v := f.recorded(t, ctx, "system", "hq-huddle"); v != "healthy" || n != before {
 		t.Fatalf("system after a product swap = %d rows / %q, want %d / healthy (product no longer moves health)", n, v, before)
 	}
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
@@ -766,6 +784,7 @@ func TestHealthMovesOnRelocation(t *testing.T) {
 	}
 	// The reports agree with the systems they list, on both ends of the move.
 	for _, tc := range []struct{ name, want string }{{"hq-r1", "healthy"}, {"hq-r2", "degraded"}} {
+		f.settle(t, ctx)
 		rep, err := f.gw.LocationHealth(ctx, tc.name, storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("location health %s: %v", tc.name, err)
@@ -870,6 +889,7 @@ func TestHealthMovesOnLocationMove(t *testing.T) {
 		{"north-b1", "healthy"}, {"north-campus", "healthy"},
 		{"south-b1", "incomplete"}, {"south-campus", "incomplete"},
 	} {
+		f.settle(t, ctx)
 		rep, err := f.gw.LocationHealth(ctx, tc.name, storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("location health %s: %v", tc.name, err)
@@ -912,6 +932,7 @@ func TestHealthReadScope(t *testing.T) {
 	// The drill-down is scoped on the system tier (#2487): a location read
 	// with no system read names no system, and a set resolved for another tier
 	// is a wiring error rather than a quietly empty drill-down.
+	f.settle(t, ctx)
 	rep, err := f.gw.LocationHealth(ctx, "hq", storage.HealthRange{}, f.all, none)
 	if err != nil {
 		t.Fatalf("location health with no system read: %v", err)
@@ -951,6 +972,7 @@ func TestAlarmImpairsComponentImpairsSlot(t *testing.T) {
 		t.Errorf("component = %q, want outage: only a critical alarm takes it down (a degraded component still occupies)", v)
 	}
 
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
@@ -992,6 +1014,7 @@ func TestDegradedOccupantStillSatisfies(t *testing.T) {
 		t.Errorf("component = %q, want degraded (a warning alarm)", v)
 	}
 
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
@@ -1046,6 +1069,7 @@ func TestAlarmOnSpareDoesNotShort(t *testing.T) {
 		t.Errorf("component = %q, want outage (a critical alarm)", v)
 	}
 
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
@@ -1095,6 +1119,7 @@ func TestShortAndUnderstaffedDivergeOnCriticalAlarm(t *testing.T) {
 			t.Fatalf("understaffed = %+v, want 0: the assignment row is untouched by a warning", slots)
 		}
 
+		f.settle(t, ctx)
 		rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("system health: %v", err)
@@ -1126,6 +1151,7 @@ func TestShortAndUnderstaffedDivergeOnCriticalAlarm(t *testing.T) {
 			t.Fatalf("understaffed = %+v, want 0: the assignment row is untouched, understaffed is health-blind", slots)
 		}
 
+		f.settle(t, ctx)
 		rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("system health: %v", err)
@@ -1190,6 +1216,7 @@ func TestLocationHealthSystemsAreAddressable(t *testing.T) {
 			t.Fatalf("create meeting in %s: %v", room, err)
 		}
 	}
+	f.settle(t, ctx)
 	rep, err := f.gw.LocationHealth(ctx, "hq", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("location health: %v", err)
