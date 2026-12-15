@@ -10,7 +10,6 @@ export const SYSTEM_PAGE_READS: readonly string[] = [
   "/location-types",
   "/locations",
   "/products",
-  "/relationship-types",
   "/severity-levels",
   "/standards",
   "/systems",

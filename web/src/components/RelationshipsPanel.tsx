@@ -5,8 +5,9 @@ import { useRead } from "../lib/read";
 import Eyebrow from "./Eyebrow";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { rel } from "../lib/format";
-import { downstreamVerb, relationshipTypesQuery, systemRelationshipsQuery, upstreamHref, type Relationship } from "../lib/relationships";
+import { systemRelationshipsQuery, upstreamHref, type Relationship } from "../lib/relationships";
 import { withBase } from "../lib/base";
+import { LEAF_POLL_MS } from "../lib/component_leaf";
 
 // RelationshipsPanel is what else a system is joined to (#3632, Epic #3624).
 // Each live relationship is one row that reads as a sentence from the
@@ -20,8 +21,9 @@ const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
 export default function RelationshipsPanel(props: { system: string }): JSX.Element {
   const now = createClock(CLOCK_TICK_MS);
-  const rels = useRead(systemRelationshipsQuery, () => [props.system] as const);
-  const types = useRead(relationshipTypesQuery);
+  // Polls while the page shows, so "last reported" keeps moving and a
+  // relationship made or ended elsewhere (the CLI) appears without a reload.
+  const rels = useRead(systemRelationshipsQuery, () => [props.system] as const, { refetchInterval: LEAF_POLL_MS });
 
   const rows = () => rels.data?.relationships ?? [];
   const hidden = () => rels.data?.hidden ?? 0;
@@ -40,7 +42,7 @@ export default function RelationshipsPanel(props: { system: string }): JSX.Eleme
                 {(r) => (
                   <li data-testid={`relationship-${r().id}`} class="flex flex-wrap items-baseline gap-x-2">
                     <span>
-                      {capital(downstreamVerb(types.data, r().type))}{" "}
+                      {capital(r().downstream_verb)}{" "}
                       <a href={withBase(upstreamHref(r()))} class="font-medium hover:underline">{r().upstream}</a>
                       <Show when={r().value}>
                         {" as "}

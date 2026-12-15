@@ -89,7 +89,6 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     "/systems/{name}/members": { members: over.members ?? [] },
     "/systems/{name}/system-event-rules": { system_event_rules: over.rules ?? [] },
     "/systems/{name}/relationships": over.relationships ?? { system: "boardroom", relationships: [], hidden: 0 },
-    "/relationship-types": { relationship_types: [{ name: "observation", upstream_verb: "observes", downstream_verb: "observed by" }] },
     "/systems": { systems: over.systems ?? [{ id: SID, name: "boardroom", label: "Boardroom", standard: "huddle-room", location_id: room, actions: over.actions ?? ["update", "delete", "rename"] }] },
     "/components": { components: [{ id: MIC, name: "mic-1", label: "", actions: [] }] },
     "/component-types": { component_types: [] },
@@ -838,7 +837,7 @@ describe("a system's Relationships panel (#3632)", () => {
     system: "boardroom",
     hidden: 1,
     relationships: [
-      { id: uuidFor("sd-rel"), type: "observation", upstream: "ucc-platform", upstream_id: uuidFor("sd-ucc"), upstream_kind: "component", upstream_instance: "R-415A", downstream: "boardroom", downstream_id: SID, downstream_kind: "system", key: "ucc-room-id", value: "R-415A", by: "manual", created_at: ago(3600_000) },
+      { id: uuidFor("sd-rel"), type: "observation", upstream: "ucc-platform", upstream_id: uuidFor("sd-ucc"), upstream_kind: "component", upstream_instance: "R-415A", downstream: "boardroom", downstream_id: SID, downstream_kind: "system", key: "ucc-room-id", value: "R-415A", upstream_verb: "observes", downstream_verb: "observed by", by: "hand", created_at: ago(3600_000) },
     ],
   };
 

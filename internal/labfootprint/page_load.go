@@ -32,7 +32,6 @@ var SystemPageReads = []string{
 	"/location-types",
 	"/locations",
 	"/products",
-	"/relationship-types",
 	"/severity-levels",
 	"/standards",
 	"/systems",

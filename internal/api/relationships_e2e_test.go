@@ -31,6 +31,8 @@ import (
 type relationshipWire struct {
 	ID               string  `json:"id"`
 	Type             string  `json:"type"`
+	UpstreamVerb     string  `json:"upstream_verb"`
+	DownstreamVerb   string  `json:"downstream_verb"`
 	Upstream         string  `json:"upstream"`
 	UpstreamKind     string  `json:"upstream_kind"`
 	UpstreamID       string  `json:"upstream_id"`
@@ -117,10 +119,15 @@ func TestRelationshipRoundTripsOverHTTP(t *testing.T) {
 		r.Key != "ucc-room-id" || r.Value != "R-100" || r.By != "hand" || r.EndedAt != nil {
 		t.Fatalf("create = %+v, want both ends named and made by hand", r)
 	}
-	if l := f.relationships(f.owner, "/systems/room-a/relationships"); len(l.Relationships) != 1 || l.Relationships[0].ID != r.ID || l.Hidden != 0 {
+	// Every row carries its type's verbs, so a reader needs no read of the type list.
+	if r.UpstreamVerb != "observes" || r.DownstreamVerb != "observed by" {
+		t.Fatalf("create verbs = %q / %q, want observes / observed by", r.UpstreamVerb, r.DownstreamVerb)
+	}
+	if l := f.relationships(f.owner, "/systems/room-a/relationships"); len(l.Relationships) != 1 || l.Relationships[0].ID != r.ID || l.Hidden != 0 ||
+		l.Relationships[0].UpstreamVerb != "observes" || l.Relationships[0].DownstreamVerb != "observed by" {
 		t.Fatalf("room-a's relationships = %+v", l)
 	}
-	if l := f.relationships(f.owner, "/relationships?type=observation&downstream_kind=system&downstream=room-a"); len(l.Relationships) != 1 {
+	if l := f.relationships(f.owner, "/relationships?type=observation&downstream_kind=system&downstream=room-a"); len(l.Relationships) != 1 || l.Relationships[0].DownstreamVerb != "observed by" {
 		t.Fatalf("the fleet list filtered to room-a = %+v", l)
 	}
 	if l := f.relationships(f.owner, "/relationships?downstream_kind=system&downstream=room-b"); len(l.Relationships) != 0 {
