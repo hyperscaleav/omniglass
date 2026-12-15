@@ -5004,6 +5004,7 @@ export const EffectiveFieldBodyFrom = {
   product: 'product',
   component: 'component',
   transport: 'transport',
+  platform: 'platform',
   standard: 'standard',
   system: 'system',
 } as const;

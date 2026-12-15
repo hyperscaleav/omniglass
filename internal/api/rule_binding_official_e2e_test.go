@@ -54,8 +54,8 @@ func TestAnOfficialBindingIsKeptOnEveryRuleKind(t *testing.T) {
 			target = "of-std"
 		}
 		c.do(owner, http.MethodPost, bindings, map[string]any{k.point: target}, http.StatusCreated)
-		// The boot seed is what writes an official binding; none of these
-		// kinds ships one today, so the test marks it as the seed would.
+		// The boot seed is what writes an official binding, so the test marks
+		// this one as the seed would.
 		if _, err := conn.Exec(f.ctx, `update `+k.table+` set official = true`); err != nil {
 			t.Fatalf("%s: mark official: %v", k.route, err)
 		}

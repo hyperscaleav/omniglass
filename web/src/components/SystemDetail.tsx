@@ -42,7 +42,7 @@ import { entityLabel } from "../lib/entities";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
-import { useSeverity } from "../lib/severity";
+import { compareSeverity, useSeverity } from "../lib/severity";
 import { uptimeOver } from "../lib/uptime";
 import TelemetryTab from "./TelemetryTab";
 import TimeRangePicker from "./TimeRangePicker";
@@ -275,17 +275,21 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     const comp = new Map((comps.data ?? []).map((c) => [c.id, c] as const));
     const prod = new Map((prods.data ?? []).map((p) => [p.name, p] as const));
     const types = new Map((ctypes.data ?? []).map((t) => [t.name, t] as const));
-    // The alarms read worst first, so a member's row says its first.
-    const alarmOf = new Map<string, string>();
+    // A member's row says its worst alarm. The list is not worst first all the
+    // way down, since a consequence is drawn under its root, so compare.
+    const worse = compareSeverity(scale().levels);
+    const worst = new Map<string, AlarmRow>();
     for (const a of alarms()) {
       const on = a.componentId ?? a.systemId;
-      if (on && !alarmOf.has(on)) alarmOf.set(on, a.message);
+      if (!on) continue;
+      const had = worst.get(on);
+      if (!had || worse(a.severity, had.severity) < 0) worst.set(on, a);
     }
     const children = new Map((health.data?.members ?? []).filter((m) => m.kind === "system").map((m) => [m.id, m.health] as const));
     const effects = slotAlarmEffects(health.data, scale());
     return {
       health: componentHealth(),
-      alarm: (cid) => alarmOf.get(cid),
+      alarm: (cid) => worst.get(cid)?.message,
       product: (cid) => {
         const h = comp.get(cid)?.product;
         return h ? entityLabel(prod.get(h) ?? { name: h }) : "";

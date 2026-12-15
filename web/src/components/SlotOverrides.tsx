@@ -55,7 +55,12 @@ export default function SlotOverrides(p: {
   const pencilName = (title: string) => `Override ${title} for ${p.slot.name}`;
   const focusPencil = (k: OverrideField) => {
     const name = pencilName(OVERRIDE_FIELDS.find((f) => f.key === k)!.title);
-    setTimeout(() => list?.querySelector<HTMLElement>(`button[aria-label="${CSS.escape(name)}"]`)?.focus(), 0);
+    setTimeout(() => {
+      // A person who moved elsewhere while the save landed keeps their place.
+      const at = document.activeElement;
+      if (at && at !== document.body && !list?.contains(at)) return;
+      list?.querySelector<HTMLElement>(`button[aria-label="${CSS.escape(name)}"]`)?.focus();
+    }, 0);
   };
 
   async function send(k: OverrideField, body: SlotOverrideInputBody) {

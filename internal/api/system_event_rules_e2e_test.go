@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -184,6 +186,41 @@ func TestSystemEventRuleAPI(t *testing.T) {
 		eff.SystemEventRules[0].Fields["severity"].From != "rule" || strings.Join(eff.SystemEventRules[0].BoundVia, ",") != "standard,system" {
 		t.Fatalf("ser-room-a's effective rules = %+v", eff)
 	}
+	// A field the platform's binding overrides says so, and the API's own
+	// contract names every level a field can come from.
+	c.do(ownerTok, http.MethodPatch, "/system-event-rules/builtin/slot-outage/bindings/platform", map[string]any{"severity": "warning"}, http.StatusOK)
+	if err := json.Unmarshal(c.do(deployer, http.MethodGet, "/systems/ser-room-a/system-event-rules", nil, http.StatusOK), &eff); err != nil {
+		t.Fatal(err)
+	}
+	from := ""
+	for _, r := range eff.SystemEventRules {
+		if r.Rule == "slot-outage" {
+			from = r.Fields["severity"].From
+		}
+	}
+	if from != "platform" {
+		t.Fatalf("slot-outage's severity comes from %q, want the platform", from)
+	}
+	raw, err := os.ReadFile("../../api/openapi.json")
+	if err != nil {
+		t.Fatalf("read openapi.json (run make gen): %v", err)
+	}
+	var spec struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct {
+					Enum []any `json:"enum"`
+				} `json:"properties"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		t.Fatalf("parse openapi.json: %v", err)
+	}
+	levels := spec.Components.Schemas["EffectiveFieldBody"].Properties["from"].Enum
+	if !slices.Contains(levels, any(from)) {
+		t.Errorf("the API says a field comes from one of %v, and a read answered %q", levels, from)
+	}
 	c.do(deployer, http.MethodGet, "/systems/ser-room-b/system-event-rules", nil, http.StatusNotFound)
 	c.do(viewer, http.MethodGet, "/standards/local/ser-std/system-event-rules", nil, http.StatusOK)
 
@@ -214,8 +251,8 @@ func TestSystemEventRuleAPI(t *testing.T) {
 		from audit_log`).Scan(&audited, &rules); err != nil {
 		t.Fatal(err)
 	}
-	if audited != 5 || rules != 2 {
-		t.Errorf("%d binding and %d rule audit rows, want 5 (two creates, one override, two deletes) and 2 (a create, a delete)", audited, rules)
+	if audited != 6 || rules != 2 {
+		t.Errorf("%d binding and %d rule audit rows, want 6 (two creates, two overrides, two deletes) and 2 (a create, a delete)", audited, rules)
 	}
 }
 

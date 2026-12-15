@@ -7922,6 +7922,7 @@
               "product",
               "component",
               "transport",
+              "platform",
               "standard",
               "system"
             ],

@@ -932,7 +932,8 @@ sustain `system_event_rule_state` (with the time the sustain runs out), the firi
 <SchemaTable
   table="system_event_rule_binding"
   notes={{
-    standard_id: 'Binds every system built to the standard; exactly one of standard_id and system_id is set',
+    platform: 'Binds every system; exactly one of platform, standard_id and system_id is set',
+    standard_id: 'Binds every system built to the standard',
     system_id: 'Binds one system',
     rule_revision_id: 'The rule version it follows; NULL follows the current one',
     enabled: 'Overrides whether the rule evaluates here; NULL inherits. The rule\'s own enabled is the global switch',
@@ -941,7 +942,7 @@ sustain `system_event_rule_state` (with the time the sustain runs out), the firi
     clear_criteria: 'Overrides the clear criteria here; NULL inherits',
     fire_sustain: 'Overrides the fire sustain here, a duration as on every rule kind; NULL inherits',
     clear_sustain: 'Overrides the clear sustain here; NULL inherits',
-    official: 'A binding the platform ships: overridden, never deleted (none ships today)',
+    official: 'A binding the platform ships: overridden, never deleted. Two ship, one each for slot-outage and slot-degraded, on every system',
   }}
 />
 

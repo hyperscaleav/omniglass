@@ -276,6 +276,27 @@ describe("one body in two hosts", () => {
     expect(row.textContent).not.toContain("Firmware update available");
   });
 
+  // Its worst alarm can be drawn below a milder one: a consequence sits under
+  // the alarm that explains it, wherever that one falls in the order.
+  it("says a member's worst alarm on its row when it is nested under another member's milder one", async () => {
+    const a = health.slots![0].alarms![0];
+    const PDU = uuidFor("sd-c-pdu");
+    await mountPage(undefined, world({
+      health: {
+        ...health,
+        slots: [{ ...health.slots![0], alarms: [
+          { ...a, id: "al-own", severity: "average", message: "Filter due" },
+          { ...a, id: "al-pdu", component: "pdu-1", component_id: PDU, severity: "warning", message: "Outlet off" },
+          { ...a, id: "al-worst", severity: "high", message: "Unreachable", consequential: true,
+            root_alarm: { id: "al-pdu", component: "pdu-1", component_id: PDU, message: "Outlet off", severity: "warning", raised_at: a.raised_at } },
+        ] }],
+      },
+    }));
+    const row = await screen.findByTestId(`member-${MIC}`);
+    await waitFor(() => expect(row.textContent).toContain("Unreachable"));
+    expect(row.textContent).not.toContain("Filter due");
+  });
+
   // The box is titled for what it holds and fits it (ADR-3203, reversing
   // #2568): nothing at all while nothing is alarming, every alarm in full up to
   // three, a scroll beyond that. web/e2e/alarms-box.spec.ts measures it.

@@ -683,6 +683,26 @@ describe("a slot's overrides on this system", () => {
     await waitFor(() => expect(document.activeElement).toBe(getByLabelText("Override Quorum for table-mic")));
   });
 
+  it("leaves the focus where the person moved it while a save was landing", async () => {
+    let land!: () => void;
+    const landing = new Promise<void>((r) => { land = r; });
+    const { getByLabelText, server } = await mount({
+      rows: [overridden],
+      routes: { [OVERRIDE]: async () => { await landing; return reply(null, 204); } },
+    });
+    const elsewhere = document.createElement("input");
+    document.body.append(elsewhere);
+    fireEvent.click(getByLabelText("Override Impact for table-mic"));
+    fireEvent.click(getByLabelText("Save Impact for table-mic"));
+    await waitFor(() => expect(server.callsTo("POST", "/systems/boardroom/slots/table-mic:override")).toHaveLength(1));
+    elsewhere.focus();
+    land();
+    await waitFor(() => expect(getByLabelText("Override Impact for table-mic")).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
   it("withdraws an override on a slot declared on this system, and calls the other value declared", async () => {
     const own: EffectiveSlot = { ...slots[2], quorum: 1, quorum_default: 2, quorum_overridden: true };
     const { getByLabelText, queryByLabelText, server } = await withOverride([own]);

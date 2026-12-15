@@ -5969,6 +5969,7 @@ components:
             - product
             - component
             - transport
+            - platform
             - standard
             - system
           type: string

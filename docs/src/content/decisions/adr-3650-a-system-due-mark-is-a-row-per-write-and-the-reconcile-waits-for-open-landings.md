@@ -39,3 +39,8 @@ refs: [3650, 3590, 3207, 3535, 3652]
   another server holds, and none on a single server. For the watermark, rereading a fixed overlap of
   ids (what the component reconcile's two marks did before #3652) was rejected: a transaction open
   longer than the overlap is still missed, and the snapshot gives the exact bound for the cost of one more column read.
+- **Amended (#3645):** a single server writes mark rows too. A system's health now comes from its rules,
+  so a write that its members' samples do not cover marks it in Postgres on any server: a value on the
+  system itself, a value on a child system its parent's rules read, and a member or child system going
+  in or out of outage. The cost named above, a row per sample for systems another server holds, is
+  unchanged for a member's own samples.
