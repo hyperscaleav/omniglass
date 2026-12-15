@@ -29,6 +29,11 @@ export function offeredChildren(system: string, slot: EffectiveSlot, slots: Effe
     .sort((a, b) => entityLabel(a).localeCompare(entityLabel(b)));
 }
 
+// childChangeable is whether the person may change a child system. Filling a
+// slot changes the child as well as the system it is in, so without this the
+// server refuses the write; the fleet's own read says it, child by child.
+export const childChangeable = (s: Pick<System, "actions"> | undefined): boolean => !!s?.actions?.includes("update");
+
 // childInSlot is the id of the child a slot names: names repeat across places,
 // so the link and the way out of the slot go by id.
 export function childInSlot(system: string, slot: string, name: string, systems: System[], health: FleetHealth | undefined): string | undefined {

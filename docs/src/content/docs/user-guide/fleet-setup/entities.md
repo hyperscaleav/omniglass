@@ -464,7 +464,8 @@ sign you picked the wrong component or that the slot needs widening.
 have a slot for that codec system. Only the system's own child systems can fill it, and the slot can name
 the standards a child must be built to. The child counts the way a component does: the slot is working
 unless the child has an outage-level alarm. Its picker lists only the child systems that fit and are not
-in a slot yet, and **Assign** puts the one you pick in. A child in a slot links to its own page. From the
+in a slot yet, and **Assign** puts the one you pick in. Filling a slot changes the child too, so a child
+you may not change is greyed, and you cannot take it out. A child in a slot links to its own page. From the
 CLI:
 
 ```sh

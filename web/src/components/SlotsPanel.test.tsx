@@ -184,7 +184,7 @@ describe("SlotsPanel", () => {
     const { getByText } = await mount({ health: hiddenOne });
     const row = slotRow(getByText("Spare panel"));
     expect(within(row).getByText("1 not visible to you")).toBeTruthy();
-    expect(within(row).queryByText("nobody yet")).toBeNull();
+    expect(within(row).queryByText("none yet")).toBeNull();
   });
 
   it("falls back to the slots read's assignment arithmetic while health has not loaded yet", async () => {
@@ -390,7 +390,7 @@ describe("SlotsPanel", () => {
 
   it("says a slot nobody fills is unfilled rather than showing an empty list", async () => {
     const { getByText } = await mount();
-    expect(within(slotRow(getByText("Spare panel"))).getByText("nobody yet")).toBeTruthy();
+    expect(within(slotRow(getByText("Spare panel"))).getByText("none yet")).toBeTruthy();
   });
 
   it("assigns the picked component to the slot", async () => {
@@ -707,7 +707,7 @@ describe("a slot that holds systems", () => {
     ...slots[0], name: "half", label: "Room half", quorum: 2, quorum_default: 2, accepted_types: [], holds: "systems",
     accepted_standards: ["divisible-half"], assigned_to: ["half-a"], positions: [1], assigned: 1, understaffed: 1,
   };
-  const sys = (n: string, over: Partial<System> = {}): System => ({ id: uuidFor(n), name: n, label: n.toUpperCase(), member_count: 1, parent_id: self, parent: "boardroom", standard: "divisible-half", ...over });
+  const sys = (n: string, over: Partial<System> = {}): System => ({ id: uuidFor(n), name: n, label: n.toUpperCase(), member_count: 1, parent_id: self, parent: "boardroom", standard: "divisible-half", actions: ["update"], ...over });
   const fleet: System[] = [
     system,
     sys("half-a"),
@@ -785,6 +785,28 @@ describe("a slot that holds systems", () => {
     const { getByText, queryByLabelText } = await mountHalf({ systems: [system, sys("half-a")] });
     expect(queryByLabelText("System to fill half")).toBeNull();
     expect(getByText("No child system left to assign. Add one under this system, built to Divisible half.")).toBeTruthy();
+  });
+
+  // Filling a slot changes the child too, so it takes update on both.
+  it("offers a child the person cannot change greyed, with why, and no way to take one out", async () => {
+    const { getByLabelText, getByRole, queryByLabelText } = await mountHalf({
+      slot: { ...half, accepted_standards: [] },
+      systems: [system, sys("half-a", { actions: [] }), sys("half-b", { actions: [] }), sys("half-c")],
+    });
+    const options = Array.from((getByLabelText("System to fill half") as HTMLSelectElement).options);
+    expect(options.map((o) => [o.textContent, o.disabled])).toEqual([["Assign a system…", false], ["HALF-B (you cannot change it)", true], ["HALF-C", false]]);
+    expect(queryByLabelText("Unassign half-a from half")).toBeNull();
+    const chip = getByRole("link", { name: "half-a" }).closest(".badge") as HTMLElement;
+    expect(await tipOf(chip)).toContain("You cannot change it, so you cannot take it out of the slot");
+  });
+
+  it("says the systems could not be read, and reads them again on Retry, instead of none left", async () => {
+    const { getByRole, queryByText, findByLabelText, server } = await mountHalf({ routes: { "/systems": () => reply({ status: 502, title: "Bad Gateway", detail: "upstream down" }, 502) } });
+    expect(getByRole("alert").textContent).toContain("The child systems could not be read: upstream down");
+    expect(queryByText(/No child system left/)).toBeNull();
+    server.set("/systems", { systems: fleet });
+    fireEvent.click(getByRole("button", { name: "Retry" }));
+    expect(await findByLabelText("System to fill half")).toBeTruthy();
   });
 
   it.each([

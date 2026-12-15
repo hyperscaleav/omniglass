@@ -12,7 +12,7 @@ import { describeError } from "../lib/format";
 import { componentsQuery, type Component as Comp } from "../lib/components";
 import { systemsQuery } from "../lib/systems";
 import { standardsQuery } from "../lib/standards";
-import { childInSlot, childRefusal, holdsSystems, offeredChildren } from "../lib/child_slots";
+import { childChangeable, childInSlot, childRefusal, holdsSystems, offeredChildren } from "../lib/child_slots";
 import { withBase } from "../lib/base";
 import {
   assignChildSystem,
@@ -169,6 +169,14 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
 
   const childrenFor = (slot: EffectiveSlot) => offeredChildren(props.system, slot, slots(), systems.data ?? [], healthQ.data);
   const childId = (slot: string, name: string) => childInSlot(props.system, slot, name, systems.data ?? [], healthQ.data);
+  const canTakeOut = (slot: EffectiveSlot, name: string) =>
+    !holdsSystems(slot) || childChangeable((systems.data ?? []).find((s) => s.id === childId(slot.name, name)));
+  // What a chip's tooltip says of who is in the slot.
+  const occupantWords = (slot: EffectiveSlot, name: string, inOutage: boolean) => {
+    if (!holdsSystems(slot)) return inOutage ? "An open alarm has put this component in outage" : "Occupying its slot";
+    const state = inOutage ? "This system is in outage" : "This system fills the slot";
+    return props.canUpdate && systems.data && !canTakeOut(slot, name) ? `${state}. You cannot change it, so you cannot take it out of the slot` : state;
+  };
   // The standards a systems slot accepts, as the operator reads them.
   const standardWords = (slot: EffectiveSlot) =>
     (slot.accepted_standards ?? []).map((n) => entityLabel((standards.data ?? []).find((x) => x.name === n) ?? { name: n })).join(" or ");
@@ -377,13 +385,13 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         </span>
         <Show
           when={(r().assigned_to ?? []).length}
-          fallback={<Show when={!hidden()}><span class="text-[11px] italic text-faint">nobody yet</span></Show>}
+          fallback={<Show when={!hidden()}><span class="text-[11px] italic text-faint">none yet</span></Show>}
         >
           <For each={r().assigned_to ?? []}>
             {(c, i) => (
               <Tooltip as="span" tabIndex={0}
                 class={[`badge badge-sm gap-1 font-data ${down().has(c) ? "badge-error badge-soft" : "badge-outline"}`, { "cursor-grab": canReorder(), "opacity-40": canReorder() && dragIdx() === i() }]}
-                content={holdsSystems(r()) ? (down().has(c) ? "This system is in outage" : "This system fills the slot") : down().has(c) ? "An open alarm has put this component in outage" : "Occupying its slot"}
+                content={occupantWords(r(), c, down().has(c))}
                 draggable={canReorder() ? "true" : "false"}
                 onDragStart={() => canReorder() && setDragIdx(i())}
                 onDragOver={(e) => { if (canReorder()) e.preventDefault(); }}
@@ -401,7 +409,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
                   {(cid) => <a href={withBase(`/systems/${cid()}`)} class="underline-offset-2 hover:underline">{c}</a>}
                 </Show>
                 <Show when={down().has(c)}> outage</Show>
-                <Show when={props.canUpdate}>
+                <Show when={props.canUpdate && canTakeOut(r(), c)}>
                   <button
                     type="button"
                     class="ml-0.5 inline-flex opacity-60 hover:opacity-100"
@@ -460,7 +468,13 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         </div>
       </Show>
 
-      <Show when={props.canUpdate && holdsSystems(r()) && !systems.isPending}>
+      <Show when={props.canUpdate && holdsSystems(r()) && systems.error && !systems.data}>
+        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs">
+          <span>The child systems could not be read: {describeError(systems.error)}</span>
+          <Button size="xs" intent="quiet" loading={systems.isFetching} onClick={() => void systems.refetch()}>Retry</Button>
+        </div>
+      </Show>
+      <Show when={props.canUpdate && holdsSystems(r()) && systems.data}>
         <Show
           when={childrenFor(r()).length}
           fallback={
@@ -478,7 +492,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             >
               <option value="">Assign a system…</option>
               <For each={childrenFor(r())} keyed={(c) => c.id}>
-                {(c) => <option value={c().id}>{entityLabel(c())}</option>}
+                {(c) => <option value={c().id} disabled={!childChangeable(c())}>{entityLabel(c())}{childChangeable(c()) ? "" : " (you cannot change it)"}</option>}
               </For>
             </select>
             <Button
