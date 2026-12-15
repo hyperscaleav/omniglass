@@ -166,7 +166,9 @@ func (m *memberNamer) add(identity string) ([]SystemRuleMember, int) {
 	out := []SystemRuleMember{}
 	for _, s := range identitySlots(identity) {
 		out = append(out, SystemRuleMember{Slot: s.Slot, ComponentID: s.ComponentID})
-		m.ids = append(m.ids, s.ComponentID)
+		if s.ComponentID != "" {
+			m.ids = append(m.ids, s.ComponentID)
+		}
 	}
 	return out, 0
 }
@@ -198,10 +200,14 @@ func (m *memberNamer) name(ctx context.Context, q querier) error {
 
 // named keeps the members the caller may read, by name, and counts the
 // rest; a slot whose member is hidden is still listed, without the member.
+// A per-slot fill names its slot alone: it has no member, so none is hidden.
 func (m *memberNamer) named(ms []SystemRuleMember) ([]SystemRuleMember, int) {
 	hidden := 0
 	for i := range ms {
 		id := ms[i].ComponentID
+		if id == "" {
+			continue
+		}
 		if n, ok := m.names[id]; ok {
 			if m.children[id] {
 				ms[i].ComponentID, ms[i].SystemID, ms[i].SystemName = "", id, n

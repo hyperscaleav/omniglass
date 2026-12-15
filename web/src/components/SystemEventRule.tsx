@@ -223,7 +223,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             <KVStacked label="Severity" value={<span class="inline-flex items-center gap-1.5"><RuleSeverity severity={r().severity} /><InfoTip label="severity" text={SYSTEM_RULE_HINTS.severity} /></span>} />
             <KVStacked label="Fires after" value={<span class="font-data text-[12px]">{r().fire_sustain === "0s" ? "at once" : r().fire_sustain}</span>} />
             <KVStacked label="Clears after" value={<span class="font-data text-[12px]">{r().clear_sustain === "0s" ? "at once" : r().clear_sustain}</span>} />
-            <KVStacked label="Slots" value={<span class="font-data text-[12px]">{(r().slots ?? []).join(", ") || "none"}</span>} />
+            <KVStacked label="Slots" value={<span data-testid="system-rule-slots" class={["text-[12px]", { "font-data": !r().per_slot }]}>{r().per_slot ? "every slot" : (r().slots ?? []).join(", ") || "none"}</span>} />
             <KVStacked label="Version" value={<span class="inline-flex items-center gap-1.5"><span class="tabular-nums" data-testid="system-rule-version">{r().version}</span><InfoTip label="version" text={SYSTEM_RULE_HINTS.version} /></span>} />
           </div>
           <Show when={r().description}>
@@ -332,10 +332,16 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
 // few rows, then a count of the rest.
 const STATE_ROWS = 8;
 
+// One system can hold several of a rule's entries, one for each slot or fill, so
+// an entry is known by its system and what it names there.
+const memberKey = (m: SystemRuleFiring["members"][number]): string => `${m.slot}:${m.component_id ?? m.system_id ?? ""}`;
+const stateKey = (it: Pick<SystemRuleFiring, "system_id" | "members">): string => [it.system_id, ...it.members.map(memberKey)].join("|");
+
 // SystemStateList renders one of a rule's live lists, the system rule's form
 // of the component blade's: each row names its system, linked, and under it
-// the members filling the slots the rule reads, each linked, a member the
-// caller may not read counted rather than named.
+// the slots the rule reads with the member filling each, linked. A slot with no
+// member to name stands alone: a rule evaluated once per slot fires on the slot
+// itself, and a member the caller may not read is counted rather than named.
 function SystemStateList<T extends Pick<SystemRuleFiring, "system" | "system_id" | "members" | "members_hidden">>(p: {
   items: T[];
   empty: string;
@@ -345,24 +351,27 @@ function SystemStateList<T extends Pick<SystemRuleFiring, "system" | "system_id"
   return (
     <Show when={p.items.length > 0} fallback={<span class="text-[12px] text-faint">{p.empty}</span>}>
       <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
-        <For each={shown()} keyed={(it) => it.system_id}>
+        <For each={shown()} keyed={stateKey}>
           {(it) => (
             <li class="flex flex-col gap-1.5 px-3 py-2 text-sm">
               <span class="flex items-center gap-2">
                 <span class="flex min-w-0 flex-col">
                   <a href={withBase(`/systems/${it().system_id}`)} class="truncate font-medium hover:underline">{it().system}</a>
                   <span class="truncate text-[11px] text-faint">
-                    <For each={it().members.filter((m) => m.component_id || m.system_id)} keyed={(m) => `${m.slot}:${m.component_id ?? m.system_id}`}>
+                    <For each={it().members} keyed={memberKey}>
                       {(m, i) => (
                         <>
                           {i() > 0 ? ", " : ""}
-                          <span class="font-data">{m().slot}</span>{" "}
-                          <a href={withBase(m().system_id ? `/systems/${m().system_id}` : `/components/${m().component_id}`)} class="hover:underline">{m().system ?? m().component}</a>
+                          <span class="font-data">{m().slot}</span>
+                          <Show when={m().component_id || m().system_id}>
+                            {" "}
+                            <a href={withBase(m().system_id ? `/systems/${m().system_id}` : `/components/${m().component_id}`)} class="hover:underline">{m().system ?? m().component}</a>
+                          </Show>
                         </>
                       )}
                     </For>
                     <Show when={it().members_hidden > 0}>
-                      {it().members.some((m) => m.component_id || m.system_id) ? "; " : ""}
+                      {it().members.length > 0 ? "; " : ""}
                       {hiddenWords(it().members_hidden, "member")}
                     </Show>
                   </span>
