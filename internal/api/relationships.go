@@ -21,10 +21,12 @@ type relationshipBody struct {
 	UpstreamVerb       string     `json:"upstream_verb" doc:"How the type reads from the upstream end, such as observes"`
 	DownstreamVerb     string     `json:"downstream_verb" doc:"How the type reads from the downstream end, such as observed by"`
 	Upstream           string     `json:"upstream" doc:"Name of the upstream end, the thing the relationship starts from (for an observation, the service that observes)"`
+	UpstreamLabel      string     `json:"upstream_label,omitempty" doc:"What an operator reads for the upstream; absent when it has no label, and the name stands in"`
 	UpstreamKind       string     `json:"upstream_kind" enum:"component,system" doc:"What kind of thing the upstream is"`
 	UpstreamID         string     `json:"upstream_id" doc:"The upstream's uuid, the address to navigate by"`
 	UpstreamInstance   string     `json:"upstream_instance" doc:"The row of the upstream the relationship is on: for an observation, the record, named by its value"`
 	Downstream         string     `json:"downstream" doc:"Name of the downstream end, the thing the relationship points to (for an observation, the system observed)"`
+	DownstreamLabel    string     `json:"downstream_label,omitempty" doc:"What an operator reads for the downstream; absent when it has no label, and the name stands in"`
 	DownstreamKind     string     `json:"downstream_kind" enum:"component,system" doc:"What kind of thing the downstream is"`
 	DownstreamID       string     `json:"downstream_id" doc:"The downstream's uuid, the address to navigate by"`
 	DownstreamInstance *string    `json:"downstream_instance,omitempty" doc:"The row of the downstream the relationship is on, when its type names one"`
@@ -40,8 +42,8 @@ func toRelationshipBody(r storage.Relationship) relationshipBody {
 	t, _ := relationship.ByName(r.Type)
 	return relationshipBody{
 		ID: r.ID, Type: r.Type, UpstreamVerb: t.UpstreamVerb, DownstreamVerb: t.DownstreamVerb,
-		Upstream: r.UpstreamName, UpstreamKind: r.UpstreamKind, UpstreamID: r.UpstreamID, UpstreamInstance: r.UpstreamInstance,
-		Downstream: r.DownstreamName, DownstreamKind: r.DownstreamKind, DownstreamID: r.DownstreamID, DownstreamInstance: r.DownstreamInstance,
+		Upstream: r.UpstreamName, UpstreamLabel: r.UpstreamLabel, UpstreamKind: r.UpstreamKind, UpstreamID: r.UpstreamID, UpstreamInstance: r.UpstreamInstance,
+		Downstream: r.DownstreamName, DownstreamLabel: r.DownstreamLabel, DownstreamKind: r.DownstreamKind, DownstreamID: r.DownstreamID, DownstreamInstance: r.DownstreamInstance,
 		Key: r.Key, Value: r.Value, By: r.By, CreatedAt: r.CreatedAt, EndedAt: r.EndedAt, LastReportedAt: r.LastReportedAt,
 	}
 }

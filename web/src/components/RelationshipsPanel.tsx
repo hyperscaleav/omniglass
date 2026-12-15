@@ -7,6 +7,7 @@ import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { rel } from "../lib/format";
 import { systemRelationshipsQuery, upstreamHref, type Relationship } from "../lib/relationships";
 import { withBase } from "../lib/base";
+import { entityLabel } from "../lib/entities";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 
 // RelationshipsPanel is what else a system is joined to (#3632, Epic #3624).
@@ -43,7 +44,7 @@ export default function RelationshipsPanel(props: { system: string }): JSX.Eleme
                   <li data-testid={`relationship-${r().id}`} class="flex flex-wrap items-baseline gap-x-2">
                     <span>
                       {capital(r().downstream_verb)}{" "}
-                      <a href={withBase(upstreamHref(r()))} class="font-medium hover:underline">{r().upstream}</a>
+                      <a href={withBase(upstreamHref(r()))} class="font-medium hover:underline">{entityLabel({ label: r().upstream_label, name: r().upstream })}</a>
                       <Show when={r().value}>
                         {" as "}
                         <span class="font-data text-xs break-all">{r().value}</span>

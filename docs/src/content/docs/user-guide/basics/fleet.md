@@ -200,8 +200,9 @@ Cause before arithmetic:
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
 - **Relationships** follow the components when the system has any: one line for each service that
-  observes it, such as **Observed by ucc-platform as R-415A** with when it **last reported**, and a
-  count of any you cannot see. The section is absent when there are none. See
+  observes it, such as **Observed by Meeting Platform as R-415A** with when it **last reported**, and a
+  count of any you cannot see. The service reads by its label, or its name when it has none, and
+  links to its page. The section is absent when there are none. See
   [relationships](/concepts/fleet/relationships/#the-relationships-panel).
 - **Event rules** and **Calc rules** follow the components: the rules evaluated on the system, each
   reaching it through its standard or bound to the system itself, read and overridden field by field

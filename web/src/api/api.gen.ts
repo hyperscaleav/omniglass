@@ -7745,6 +7745,8 @@ export type RelationshipBody = {
   downstream_instance?: string;
   /** What kind of thing the downstream is */
   downstream_kind: RelationshipBodyDownstreamKind;
+  /** What an operator reads for the downstream; absent when it has no label, and the name stands in */
+  downstream_label?: string;
   /** How the type reads from the downstream end, such as observed by */
   downstream_verb: string;
   /** When the relationship was ended; absent while it is live */
@@ -7765,6 +7767,8 @@ export type RelationshipBody = {
   upstream_instance: string;
   /** What kind of thing the upstream is */
   upstream_kind: RelationshipBodyUpstreamKind;
+  /** What an operator reads for the upstream; absent when it has no label, and the name stands in */
+  upstream_label?: string;
   /** How the type reads from the upstream end, such as observes */
   upstream_verb: string;
   /** For an observation, the record's value: the service's own id for what it observes */

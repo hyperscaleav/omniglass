@@ -55,6 +55,13 @@ describe("RelationshipsPanel", () => {
     expect(server.calls.some((c) => c.path === "/relationship-types")).toBe(false);
   });
 
+  it("names each end by its label when it has one, as the other panels do", async () => {
+    const { container } = await mount({ relationships: [obs({ upstream_label: "Meeting Platform" })] });
+    const row = within(container).getByTestId(`relationship-${uuidFor("rel-1")}`);
+    expect(row.textContent).toContain("Observed by Meeting Platform as R-415A");
+    expect(within(row).getByRole("link", { name: "Meeting Platform" }).getAttribute("href")).toContain(`/components/${UCC}`);
+  });
+
   it("says not reported yet when the service has not reported", async () => {
     const { container } = await mount({ relationships: [obs({ last_reported_at: undefined })] });
     expect(container.textContent).toContain("not reported yet");

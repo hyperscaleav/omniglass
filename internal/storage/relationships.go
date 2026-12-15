@@ -74,15 +74,19 @@ func (e *RelationshipEndError) Unwrap() error { return e.Err }
 
 // Relationship is one relationship, each end by kind, uuid and name.
 type Relationship struct {
-	ID                 string
-	Type               string
-	UpstreamKind       string
-	UpstreamID         string
-	UpstreamName       string
+	ID           string
+	Type         string
+	UpstreamKind string
+	UpstreamID   string
+	UpstreamName string
+	// UpstreamLabel and DownstreamLabel are what an operator reads for each
+	// end, empty when the end has none (the name then stands in).
+	UpstreamLabel      string
 	UpstreamInstance   string
 	DownstreamKind     string
 	DownstreamID       string
 	DownstreamName     string
+	DownstreamLabel    string
 	DownstreamInstance *string
 	// Key and Value name an observation's record: the key a registered
 	// property type, the value the service's own id for it.
@@ -168,10 +172,10 @@ func (r *Relationship) audit() relationshipAudit {
 }
 
 // observationCols reads one observation_relationship row (alias r) with both
-// ends' names, its key's name and when its record was last reported.
-const observationCols = `r.id::text, 'observation', 'component', r.upstream_component_id::text, uc.name, r.upstream_instance,
+// ends' names and labels, its key's name and when its record was last reported.
+const observationCols = `r.id::text, 'observation', 'component', r.upstream_component_id::text, uc.name, coalesce(uc.label, ''), r.upstream_instance,
 	case when r.downstream_system_id is not null then 'system' else 'component' end,
-	coalesce(r.downstream_component_id, r.downstream_system_id)::text, coalesce(ds.name, dc.name), r.downstream_instance,
+	coalesce(r.downstream_component_id, r.downstream_system_id)::text, coalesce(ds.name, dc.name), coalesce(ds.label, dc.label, ''), r.downstream_instance,
 	pt.name, r.value, r.by, r.created_at, r.ended_at, l.last_reported_at`
 
 const observationFrom = ` from observation_relationship r
@@ -183,8 +187,8 @@ const observationFrom = ` from observation_relationship r
 
 func scanRelationship(row pgx.Row, extra ...any) (*Relationship, error) {
 	var r Relationship
-	dest := append([]any{&r.ID, &r.Type, &r.UpstreamKind, &r.UpstreamID, &r.UpstreamName, &r.UpstreamInstance,
-		&r.DownstreamKind, &r.DownstreamID, &r.DownstreamName, &r.DownstreamInstance,
+	dest := append([]any{&r.ID, &r.Type, &r.UpstreamKind, &r.UpstreamID, &r.UpstreamName, &r.UpstreamLabel, &r.UpstreamInstance,
+		&r.DownstreamKind, &r.DownstreamID, &r.DownstreamName, &r.DownstreamLabel, &r.DownstreamInstance,
 		&r.Key, &r.Value, &r.By, &r.CreatedAt, &r.EndedAt, &r.LastReportedAt}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err

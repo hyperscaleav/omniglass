@@ -18465,6 +18465,10 @@
             ],
             "type": "string"
           },
+          "downstream_label": {
+            "description": "What an operator reads for the downstream; absent when it has no label, and the name stands in",
+            "type": "string"
+          },
           "downstream_verb": {
             "description": "How the type reads from the downstream end, such as observed by",
             "type": "string"
@@ -18509,6 +18513,10 @@
               "component",
               "system"
             ],
+            "type": "string"
+          },
+          "upstream_label": {
+            "description": "What an operator reads for the upstream; absent when it has no label, and the name stands in",
             "type": "string"
           },
           "upstream_verb": {

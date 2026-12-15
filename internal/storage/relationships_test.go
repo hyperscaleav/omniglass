@@ -195,12 +195,19 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 		values ($1, (select id from property_type where name = 'ucc-room-id'), 'R-415A', 3, now(), now())`, conduit); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := r.conn.Exec(r.ctx, `update component set label = 'Meeting Platform' where id = $1`, conduit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.Exec(r.ctx, `update system set label = 'Boardroom' where id = $1`, r.ids["sys-1"]); err != nil {
+		t.Fatal(err)
+	}
 	rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "observation", Upstream: "m4",
 		DownstreamKind: "system", Downstream: "sys-1", Key: "ucc-room-id", Value: "R-415A", By: relationship.BySeed}, allRelScopes())
 	if err != nil {
 		t.Fatalf("observe sys-1 on record R-415A: %v", err)
 	}
-	if rel.UpstreamInstance != "R-415A" || rel.DownstreamName != "sys-1" || rel.UpstreamName != "m4" || rel.By != "seed" {
+	if rel.UpstreamInstance != "R-415A" || rel.DownstreamName != "sys-1" || rel.UpstreamName != "m4" || rel.By != "seed" ||
+		rel.UpstreamLabel != "Meeting Platform" || rel.DownstreamLabel != "Boardroom" {
 		t.Fatalf("relationship = %+v", rel)
 	}
 	if n := count(t, r.conn, `select count(*) from unbound_identity where value = 'R-415A'`); n != 0 {
