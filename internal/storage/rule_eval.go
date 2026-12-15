@@ -1718,8 +1718,9 @@ func (p *PG) EventRuleState(ctx context.Context, name string, visible scope.Set)
 	return out, rows.Err()
 }
 
-// RuleMark is how far a reconcile pass has read each sample lane: the
-// highest sample id on each that it could see when it began.
+// RuleMark is an id on each sample lane: how far a reconcile pass has read
+// (the highest sample id on each that it could see when it began), or the
+// floor a pass reads past.
 type RuleMark struct{ Property, Metric int64 }
 
 // Min is the lower of two marks, lane by lane: the mark that rereads
@@ -1853,11 +1854,14 @@ const (
 // ruleSeries names one rule's series on one component and instance.
 type ruleSeries struct{ ruleID, rule, component, instance string }
 
-// RuleReconcileState is a reconcile loop's memory across passes: the marks
-// the last two passes read up to (a pass reads past the lower one, since a
-// batch in flight when a pass began may commit ids below that pass's mark),
-// and the series whose correction failed, with their failed tries. The zero
-// value is a fresh loop. Not safe for concurrent passes; one loop owns it.
+// RuleReconcileState is a reconcile loop's memory across passes: two marks,
+// the floor a pass reads past and the newest ids the last pass read up to, and
+// the series whose correction failed, with their failed tries. The floor
+// trails the newest ids: a sample's id is taken when its insert runs but the
+// sample is seen only at its commit, so the floor moves past an id only once
+// every transaction that could own a sample at or below it has ended (the
+// reconcile horizon, #3652). The zero value is a fresh loop. Not safe for
+// concurrent passes; one loop owns it.
 type RuleReconcileState struct {
 	// Durable keeps the marks in Postgres (#3268): a fresh state resumes from
 	// the marks the last completed pass stored, and a pass that completes
@@ -1865,9 +1869,13 @@ type RuleReconcileState struct {
 	// what that one had not. A state that is not durable starts from a
 	// lookback from the newest sample, as a restarted server does.
 	Durable bool
+	// marks is the floor, then the newest ids the last pass read up to.
 	marks   [2]RuleMark
 	started bool
 	retry   map[ruleSeries]int
+	// horizon is each lane's passes whose newest id the floor cannot move to
+	// yet, the property lane's then the metric lane's.
+	horizon [2]reconcileHorizon
 }
 
 // lookback is the mark a fresh state's first pass reads past.
@@ -1907,16 +1915,22 @@ func (st *RuleReconcileState) settle(k ruleSeries, err error) (dropped bool) {
 // drifted it costs two statements per lane with an enabled rule; a series no
 // binding of the rule reaches is not drift.
 //
+// A pass reads every sample past the floor, so a sample whose transaction
+// stays open while later passes read past higher ids is read once it commits
+// (#3652). The floor moves to a pass's newest id once the reconcile horizon
+// shows every transaction that could own a sample below it has ended, and it
+// never trails the newest id by more than reconcileSpan.
+//
 // A fresh state starts RuleReconcileLookback ids back from the newest
 // sample, not at the start of history. The marks always advance: a series
 // whose correction fails is held in a bounded retry set and tried on its own
 // for RuleReconcileRetries passes, never by rereading its range, so one
 // series that keeps failing cannot widen every later pass.
 func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) error {
-	// The newest metric id past the last mark, found through the id block
+	// The newest metric id past the last pass's, found through the id block
 	// range index (the metric table has no id btree, #1275); a fresh state
 	// starts from the id sequence's last value, past which nothing can be.
-	since := st.marks[0].Metric
+	since := st.marks[1].Metric
 	var resumed bool
 	if !st.started && st.Durable {
 		var err error
@@ -1936,7 +1950,7 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 				st.marks[i].Metric = min(st.marks[i].Metric, newest)
 			}
 		}
-		since = st.marks[0].Metric
+		since = st.marks[1].Metric
 	}
 	if !st.started && !resumed {
 		var err error
@@ -1945,12 +1959,14 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 		}
 		since = max(0, since-RuleReconcileLookback)
 	}
-	if st.started && st.marks[1].Metric < since {
-		since = st.marks[1].Metric
-	}
 	var to RuleMark
-	if err := p.pool.QueryRow(ctx, ruleMarksSQL, since).Scan(&to.Property, &to.Metric); err != nil {
+	var snap snapshotBounds
+	if err := p.pool.QueryRow(ctx, ruleMarksSQL, since).Scan(&to.Property, &to.Metric, &snap.xminText, &snap.xmaxText); err != nil {
 		return fmt.Errorf("storage: rule reconcile marks: %w", err)
+	}
+	xmin, xmax, err := snap.parse()
+	if err != nil {
+		return err
 	}
 	if !st.started {
 		start := lookback(to)
@@ -1970,6 +1986,18 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 	// reaches is saved and successive passes catch up.
 	to = RuleMark{Property: min(to.Property, st.marks[1].Property+RuleReconcileLookback), Metric: min(to.Metric, st.marks[1].Metric+RuleReconcileLookback)}
 	from := st.marks[0].Min(st.marks[1])
+	from = RuleMark{Property: max(from.Property, to.Property-reconcileSpan), Metric: max(from.Metric, to.Metric-reconcileSpan)}
+	// The floor this pass moves to: the newest ids every transaction that
+	// could own a sample at or below them has ended by, read from this pass's
+	// snapshot, at most reconcileSpan behind. The pass reads from the floor
+	// before it, so a sample that committed since the last pass, below this
+	// floor, is read now.
+	floor := RuleMark{
+		Property: max(from.Property, st.horizon[0].pass(to.Property, xmin, xmax)),
+		Metric:   max(from.Metric, st.horizon[1].pass(to.Metric, xmin, xmax)),
+	}
+	st.horizon[0].forget(floor.Property)
+	st.horizon[1].forget(floor.Metric)
 	days, err := p.metricLane(ctx, p.pool)
 	if err != nil {
 		return err
@@ -2010,7 +2038,7 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 				"component", k.component, "instance", k.instance, "tries", RuleReconcileRetries)
 		}
 	}
-	st.marks = [2]RuleMark{st.marks[1], to}
+	st.marks = [2]RuleMark{floor, to}
 	if st.Durable && ctx.Err() == nil {
 		if err := p.saveRuleMarks(ctx, st); err != nil {
 			return err
@@ -2045,8 +2073,10 @@ func (p *PG) loadRuleMarks(ctx context.Context, st *RuleReconcileState) (bool, e
 	return true, nil
 }
 
-// saveRuleMarks stores st's marks, for the pass that just completed. A pass
-// the context cut short stores nothing, so its marks are read again. Each
+// saveRuleMarks stores st's marks, for the pass that just completed: the
+// floor in the older columns and the newest ids read in the newer (#3652). A
+// server that resumes from them has no horizon, so it reads from the floor. A
+// pass the context cut short stores nothing, so its marks are read again. Each
 // mark only moves forward, so a lagging former holder's save cannot undo the
 // survivor's.
 func (p *PG) saveRuleMarks(ctx context.Context, st *RuleReconcileState) error {
@@ -2065,9 +2095,10 @@ func (p *PG) saveRuleMarks(ctx context.Context, st *RuleReconcileState) error {
 }
 
 // ruleMarksSQL reads a pass's upper marks ($1 the metric lane's lower one):
-// the newest committed sample id on each lane.
+// the newest committed sample id on each lane, and the bounds of the snapshot
+// it saw them in, for the reconcile horizon.
 const ruleMarksSQL = `select coalesce((select max(id) from property), 0),
-			coalesce((select max(id) from metric where id > $1), $1)`
+			coalesce((select max(id) from metric where id > $1), $1), ` + snapshotBoundsSQL
 
 // ruleCandidates reads, in one statement, every enabled rule's series on a
 // lane that took a sample with an id in (from, to]: the newest sample of the

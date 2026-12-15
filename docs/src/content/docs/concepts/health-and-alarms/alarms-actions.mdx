@@ -315,11 +315,15 @@ rule, since a rule is bound to the product, not selected by its type.
 
 A **reconcile pass** (#928) heals the narrow races left: a rule enabled while a batch carrying its key is
 uncommitted, or a judgement Postgres aborts on a deadlock. Once a minute, on a loop of its own, it
-re-judges each enabled rule's newest sample on every series that took one since the pass before last
-and corrects only what disagrees, each correction in its own transaction under the ingest's lock order.
-Agreement, the common case, costs no write. It finds new samples by id through each day's block range
-index, so a finished day costs a few index pages
-([ADR-1929](/developer/architecture/decisions/adr-1929/)).
+re-judges each enabled rule's newest sample on every series that took one past its floor and corrects
+only what disagrees, each correction in its own transaction under the ingest's lock order. Agreement,
+the common case, costs no write. It finds new samples by id through each day's block range index, so a
+finished day costs a few index pages ([ADR-1929](/developer/architecture/decisions/adr-1929/)). The
+floor is not the newest id. A sample takes its id when its insert runs, but it is seen only when its
+write commits, so a write that stays open while a higher id commits would land below a floor at the
+newest id and never be judged. So the floor moves past an id only once every write that could own a
+sample at or below it has ended, the same rule the system tier's reconcile follows
+([ADR-3650](/developer/architecture/decisions/adr-3650/)).
 
 ### Criteria are expressions
 

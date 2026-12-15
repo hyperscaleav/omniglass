@@ -1,4 +1,4 @@
-## watermark-at-the-newest-id (fixed for the system rule reconcile; found by #3650)
+## watermark-at-the-newest-id (fixed for both rule reconciles; found by #3650 and #3652)
 
 - **Cue:** a pass that reads rows of a sequence-fed table "since its watermark" and then moves the
   watermark to the newest id it saw (`select max(id)`, a sequence's last value), while the
@@ -12,6 +12,7 @@
 - **Fix:** move the watermark only to an id every transaction that could own a row at or below it has
   ended, read from Postgres snapshots (`pg_snapshot_xmin` of a later pass at or past the
   `pg_snapshot_xmax` of the pass after the one that saw the id), and note the rows read above the
-  watermark so the next pass reads only the late ones: `reconcileHorizon` and
-  `reconcileStandardMarks`, internal/storage/system_event_rule_eval.go, pinned by
-  `TestTheReconcileReadsARowThatCommitsAfterAHigherOne`.
+  watermark so the next pass reads only the late ones: `reconcileHorizon`
+  (internal/storage/reconcile_horizon.go), used by `reconcileStandardMarks` and `ReconcileEventRules`,
+  pinned by `TestTheReconcileReadsARowThatCommitsAfterAHigherOne` and
+  `TestTheReconcileJudgesAMetricSampleThatCommitsAfterTwoPasses`.

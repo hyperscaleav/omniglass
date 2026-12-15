@@ -6,9 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1148,11 +1146,6 @@ func standardRuleMessage(r SystemEventRule) string {
 	return r.Name
 }
 
-// standardReconcileSpan is how far back from the newest property row the
-// reconcile reads at most: where a fresh process starts, and how far the
-// watermark may trail the newest row while a transaction stays open.
-const standardReconcileSpan = 100_000
-
 // reconcileStandardMarks catches a mark lost between a sample's commit and
 // this process noting it (a dropped hook, a crash, a durable mark another
 // process spent too early), and moves the watermark (#3207, #3535, #3650). It
@@ -1174,25 +1167,20 @@ const standardReconcileSpan = 100_000
 // reads them again, passes over them and reads only the late ones.
 func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 	var hi int64
-	var xminText, xmaxText string
-	if err := p.pool.QueryRow(ctx, `select coalesce(max(id), 0),
-			pg_snapshot_xmin(pg_current_snapshot())::text, pg_snapshot_xmax(pg_current_snapshot())::text
-		from property`).Scan(&hi, &xminText, &xmaxText); err != nil {
+	var snap snapshotBounds
+	if err := p.pool.QueryRow(ctx, `select coalesce(max(id), 0), `+snapshotBoundsSQL+`
+		from property`).Scan(&hi, &snap.xminText, &snap.xmaxText); err != nil {
 		return fmt.Errorf("storage: reconcile watermark: %w", err)
 	}
-	xmin, err := strconv.ParseUint(xminText, 10, 64)
+	xmin, xmax, err := snap.parse()
 	if err != nil {
-		return fmt.Errorf("storage: reconcile snapshot: %w", err)
-	}
-	xmax, err := strconv.ParseUint(xmaxText, 10, 64)
-	if err != nil {
-		return fmt.Errorf("storage: reconcile snapshot: %w", err)
+		return err
 	}
 	// A fresh process starts from the newest row less the span, which a mark
 	// the process before it lost falls inside. A transaction open for a long
 	// time (a large backfill) holds the watermark back, and past the span it
 	// is let go, so a pass never reads more than the span.
-	wm := max(p.standardWatermark.Load(), hi-standardReconcileSpan, 0)
+	wm := max(p.standardWatermark.Load(), hi-reconcileSpan, 0)
 	safe := max(p.standardHorizon.pass(hi, xmin, xmax), wm)
 	p.standardHorizon.forget(safe)
 	if len(p.standardKeys.reads()) == 0 || hi <= wm {
@@ -1233,62 +1221,6 @@ func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 	p.standardWatermark.Store(safe)
 	p.standardNoted.forget(safe)
 	return nil
-}
-
-// reconcileHorizon is the reconcile's record of the passes whose newest id is
-// not yet safe to move the watermark to (#3650): one whose rows may still
-// include a transaction's that has not committed.
-//
-// A row at or below a pass's newest id took its id before that pass's
-// snapshot, since the row with the newest id had committed by then. Its
-// transaction gets its transaction id in the same insert, right after it takes
-// the row id, so by the next pass's snapshot it has one below that snapshot's
-// xmax. Once a later snapshot's xmin (the oldest transaction still running)
-// is at or past that xmax, every such transaction has ended: each of those
-// rows is committed and seen, or rolled back and gone, and the watermark can
-// move to the pass's newest id. Only a transaction that has written something
-// holds xmin back; a read-only one does not. It assumes no insert stalls
-// between taking a row id and writing its row for a whole housekeeping
-// interval.
-type reconcileHorizon struct {
-	mu      sync.Mutex
-	pending []horizonPass
-}
-
-// horizonPass is one pass's newest id, and the xmax of the snapshot of the
-// pass after it (0 until that pass).
-type horizonPass struct {
-	hi    int64
-	after uint64
-}
-
-// pass records a pass that saw newest id hi in a snapshot with xmin and xmax,
-// and returns the highest id the watermark can now move to (0 for none).
-func (h *reconcileHorizon) pass(hi int64, xmin, xmax uint64) int64 {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for i := range h.pending {
-		if h.pending[i].after == 0 {
-			h.pending[i].after = xmax
-		}
-	}
-	h.pending = append(h.pending, horizonPass{hi: hi})
-	var safe int64
-	n := 0
-	for n < len(h.pending) && h.pending[n].after != 0 && h.pending[n].after <= xmin {
-		safe = max(safe, h.pending[n].hi)
-		n++
-	}
-	h.pending = h.pending[n:]
-	return safe
-}
-
-// forget drops the passes whose newest id is at or below wm, which the
-// watermark has already reached.
-func (h *reconcileHorizon) forget(wm int64) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.pending = slices.DeleteFunc(h.pending, func(x horizonPass) bool { return x.hi <= wm })
 }
 
 // explainingRoot is the root the open alarm on the system whose rule
