@@ -58,3 +58,33 @@ func TestAtFleetMixWithNoFleet(t *testing.T) {
 		t.Errorf("the live volume was changed: %+v", live.Polls[0])
 	}
 }
+
+// TestAtFleetMixCallsTheRateProjectedForAnotherFleet: the fleet's measured
+// rate per system, taken for a fleet of another size, is a projection, not a
+// measurement. The rate itself is unchanged; only its source and label are.
+func TestAtFleetMixCallsTheRateProjectedForAnotherFleet(t *testing.T) {
+	live := liveFleet()
+	live.Rates = EvaluationRates{PerSystem: 0.5, CalcPerSystem: 0.1, From: EvaluationsMeasured}
+
+	got := AtFleetMix(live, Volume{SystemsByType: map[string]int{"lecture": 500}})
+	if got.Rates.From != EvaluationsProjected || got.Rates.PerSystem != 0.5 || got.Rates.CalcPerSystem != 0.1 {
+		t.Errorf("500 systems: rates = %+v, want the fleet's rate per system, projected", got.Rates)
+	}
+	if f := Model(got, fullCosts(), deployment(), nil); f.EvaluationsLabel != ProjectedLabel {
+		t.Errorf("label = %q, want %q", f.EvaluationsLabel, ProjectedLabel)
+	}
+
+	for name, req := range map[string]Volume{
+		"the fleet's own count": {SystemsByType: map[string]int{"lecture": 2}},
+		"no systems named":      {},
+	} {
+		if got := AtFleetMix(live, req); got.Rates.From != EvaluationsMeasured {
+			t.Errorf("%s: source = %q, want measured: it is the fleet's own", name, got.Rates.From)
+		}
+	}
+
+	req := Volume{SystemsByType: map[string]int{"lecture": 500}, Rates: EvaluationRates{PerSystem: 1, From: EvaluationsBench}}
+	if got := AtFleetMix(live, req); got.Rates.From != EvaluationsBench {
+		t.Errorf("rates the request names: source = %q, want bench, untouched", got.Rates.From)
+	}
+}

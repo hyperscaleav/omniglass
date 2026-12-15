@@ -193,9 +193,11 @@ withheld and reads *not enough load to estimate*, with the calibrated reference 
 the reference.
 
 **Evaluations per second** is the evaluations the forecast counts, labelled by where its rate came
-from: *measured on this install*, *at the bench's rate per system*, or *upper bound, every sample
-counted*. The calibrated reference under the ceiling is the evaluations a second at which the
-bottleneck would fill.
+from: *measured on this install*, *projected from this install's rate per system*, *at the bench's
+rate per system*, or *upper bound, every sample counted*. Projected is the what-if's label when you size
+a fleet other than this install's own: the rate measured here for each system, multiplied up to the
+systems you asked for. It is a projection, not a reading.
+The calibrated reference under the ceiling is the evaluations a second at which the bottleneck would fill.
 
 **Systems per server** is how many systems one server holds before one of its queues (ingest, the
 pipeline, the server's CPU) reaches its target. The model grows each queue with the systems: a fixed part,
@@ -267,6 +269,15 @@ would push a queue past its `max_utilization`, or the install past `max_systems`
 `PlanLimitRefusal` naming the limit, the queue and what the write would have brought it to; nothing is
 written. A queue with no forecast neither warns nor refuses. See
 [the plan limit](/admin-guide/values/settings/#the-plan-limit).
+
+Your own access comes first. The write is tried, then undone, before the check, so a write you may
+not make (at a location outside your grant, say) gets the same refusal it always gets, and no word about
+capacity. The figures are about the whole install, so you see them only if you hold `platform:read`
+across the install, the right that opens the [Platform health page](/user-guide/platform/platform-health/).
+Without it, a warning names the queue and nothing more, and a refusal says the deployment is at its
+plan limit: it still names the limit and the queue, but not the ceiling, the count of systems or any
+utilization. The fields `utilization_before`, `utilization_after` and `lower_bound` on a warning, and
+`ceiling` and `projected` on a refusal, are then left out.
 
 ## Sizing
 

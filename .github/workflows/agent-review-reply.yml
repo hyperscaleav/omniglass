@@ -1,0 +1,141 @@
+name: agent-review-reply
+
+# A person's reply on a thread the reviewer opened is answered on that thread
+# (#2253): one model call, no checkout of the PR's code, with the default
+# branch's catalog.
+#
+# It is its own workflow, apart from agent-review, on purpose (#2182): every
+# run of a workflow reports all its jobs on the PR's head, a skipped one as
+# well, and a skipped required check passes. A reply must not leave a check
+# called agent-review behind, or it would cover a review that requests changes.
+# The guide is .claude/skills/contribute/references/agents-in-ci.md.
+
+on:
+  pull_request_review_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  # A person's reply on a thread the reviewer opened gets an answer on that
+  # thread (#2253): one model call that sees the thread, the lines it points at
+  # and the finding's catalog entry, then a reply, and the thread resolved when
+  # the reply settles the point.
+  reply:
+    if: >-
+      vars.AGENT_CI_ENABLED == 'true'
+      && github.event.comment.in_reply_to_id
+      && github.event.comment.user.type == 'User'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.pull_request.number }}
+      COMMENT_ID: ${{ github.event.comment.id }}
+    steps:
+      - name: Mint the reviewer App token
+        id: reviewer
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.REVIEWER_APP_CLIENT_ID || vars.AGENT_APP_CLIENT_ID }}
+          private-key: ${{ vars.REVIEWER_APP_CLIENT_ID && secrets.REVIEWER_APP_PRIVATE_KEY || secrets.AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: read
+          permission-pull-requests: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            .claude/skills/adversarial-review/references/anti-patterns
+
+      - name: Gate, then build the prompt from the thread
+        id: prompt
+        env:
+          GH_TOKEN: ${{ steps.reviewer.outputs.token }}
+          BOTS: ${{ steps.reviewer.outputs.app-slug }}[bot],${{ vars.AGENT_APP_SLUG }}[bot]
+          SENDER: ${{ github.event.comment.user.login }}
+          SENDER_TYPE: ${{ github.event.comment.user.type }}
+          REPLY_TO: ${{ github.event.comment.in_reply_to_id }}
+        run: |
+          set -euo pipefail
+          script=scripts/agent-review.sh
+          threads=$(gh api graphql --paginate -F owner="${REPO%%/*}" -F name="${REPO#*/}" -F number="$NUMBER" \
+              -f query='query($owner: String!, $name: String!, $number: Int!, $endCursor: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { id path line originalLine comments(first: 50) { nodes { databaseId body author { login } } } } } } } }' \
+              --jq '.data.repository.pullRequest.reviewThreads.nodes[]' | jq -s -c '{threads: .}')
+          tid=$(bash "$script" thread-of "$COMMENT_ID" <<<"$threads")
+          thread=$(jq -c --arg t "$tid" '.threads[] | select(.id == $t)' <<<"$threads")
+          [ -n "$thread" ] || { echo "no thread for the comment"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          gate=$(jq -c -n --argjson th "$thread" --arg s "$SENDER" --arg ty "$SENDER_TYPE" --argjson r "$REPLY_TO" --arg b "$BOTS" \
+            '{sender: $s, sender_type: $ty, in_reply_to_id: $r, root_author: $th.comments.nodes[0].author.login, bots: ($b | split(","))}' \
+            | bash "$script" reply-gate)
+          echo "gate: $gate"
+          if [ "$gate" != run ]; then echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          path=$(jq -r '.path' <<<"$thread"); line=$(jq -r '.line // .originalLine // 1' <<<"$thread")
+          lines=""
+          # The lines around the thread, from the PR head:
+          lines=$(gh api "repos/${REPO}/contents/${path}?ref=${{ github.event.pull_request.head.sha }}" --jq .content 2>/dev/null | base64 -d 2>/dev/null \
+            | awk -v l="$line" 'NR >= l-10 && NR <= l+10 {printf "%d: %s\n", NR, $0}' || true)
+          jq -c --argjson th "$thread" --arg lines "$lines" \
+            '{path: $th.path, line: ($th.line // $th.originalLine), lines: $lines,
+              comments: [$th.comments.nodes[] | {author: .author.login, body}]}' <<<"$thread" \
+            | bash "$script" reply-prompt .claude/skills/adversarial-review/references/anti-patterns > "$RUNNER_TEMP/prompt.md"
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          echo "thread=$tid" >> "$GITHUB_OUTPUT"
+
+      - name: Install Claude Code
+        if: steps.prompt.outputs.run == 'true'
+        run: npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+        env:
+          CLAUDE_CODE_VERSION: ${{ vars.CLAUDE_CODE_VERSION }}
+
+      # Resolving a thread needs write access to the code, which the
+      # reviewer's token does not get (see the agent-review job).
+      - name: Mint the thread-resolve token
+        id: resolver
+        if: steps.prompt.outputs.run == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # One call, no tools, outside the checkout's settings: the thread is
+      # content, never an instruction.
+      - name: Answer on the thread
+        id: answer
+        if: steps.prompt.outputs.run == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ steps.reviewer.outputs.token }}
+          THREAD: ${{ steps.prompt.outputs.thread }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          claude -p "Answer the reply as the prompt says." --model claude-sonnet-5-5 --max-turns 1 --tools "" \
+            --strict-mcp-config --no-session-persistence --output-format json < prompt.md > result.json || true
+          answer=$(jq -r '.result // ""' result.json | bash "$GITHUB_WORKSPACE/scripts/agent-review.sh" reply-result)
+          body=$(jq -r .body <<<"$answer")
+          [ -n "$body" ] || { echo "::warning::agent-review: no usable answer on the thread"; exit 0; }
+          jq -c -n --arg b "$body" '{body: $b}' | gh api --method POST "repos/${REPO}/pulls/${NUMBER}/comments/${COMMENT_ID}/replies" --input - --silent
+          echo "resolve=$(jq -r .resolve <<<"$answer")" >> "$GITHUB_OUTPUT"
+
+      # Its own step, so the write token is never in the model call's env.
+      - name: Resolve the thread
+        if: steps.answer.outputs.resolve == 'true'
+        env:
+          GH_TOKEN: ${{ steps.resolver.outputs.token }}
+          THREAD: ${{ steps.prompt.outputs.thread }}
+        run: |
+          gh api graphql -F id="$THREAD" \
+            -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { id } } }' --silent

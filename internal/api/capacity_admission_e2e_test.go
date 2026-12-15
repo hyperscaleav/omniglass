@@ -25,6 +25,7 @@ type admissionRig struct {
 	gw    *storage.PG
 	c     *apiClient
 	owner string
+	dsn   string
 }
 
 // calibratedCosts prices the calc tick at 10 ms and ingest at 600 s a sample,
@@ -62,7 +63,7 @@ func newAdmissionRigOn(t *testing.T, dsn string, opts ...api.Option) *admissionR
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
-	r := &admissionRig{ctx: ctx, gw: gw, owner: bootstrapOwnerTok(t, ctx, gw)}
+	r := &admissionRig{ctx: ctx, gw: gw, owner: bootstrapOwnerTok(t, ctx, gw), dsn: dsn}
 	srv := httptest.NewServer(api.NewHandler(gw, opts...))
 	t.Cleanup(srv.Close)
 	r.c = &apiClient{t: t, ctx: ctx, base: srv.URL}

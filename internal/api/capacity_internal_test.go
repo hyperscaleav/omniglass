@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,9 +121,48 @@ func TestACapacityAnswerCarriesNoNonFiniteFigure(t *testing.T) {
 	if q := b.Queues[0]; q.ForecastUtilization != nil || q.Headroom != nil {
 		t.Errorf("forecast %v, headroom %v: want both left out", q.ForecastUtilization, q.Headroom)
 	}
-	w := warningsOf(capacity.Admission{Warnings: []capacity.QueueImpact{{Queue: capacity.QueueIngest, Before: 0.9, After: math.Inf(1)}}})
+	w := warningsOf(capacity.Admission{Warnings: []capacity.QueueImpact{{Queue: capacity.QueueIngest, Before: 0.9, After: math.Inf(1)}}}, true)
 	if _, err := json.Marshal(w); err != nil {
 		t.Fatalf("the warnings do not encode: %v", err)
+	}
+}
+
+// TestAdmissionFiguresOnlyWhenShown (#3433): without figures a warning names
+// its queue alone and a plan-limit refusal names the limit and no number; with
+// them both carry what they always did.
+func TestAdmissionFiguresOnlyWhenShown(t *testing.T) {
+	t.Parallel()
+	adm := capacity.Admission{LowerBound: true, Warnings: []capacity.QueueImpact{{Queue: capacity.QueueIngest, Before: 0.5, After: 0.9}}}
+	bare, err := json.Marshal(warningsOf(adm, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(bare) != `[{"queue":"ingest"}]` {
+		t.Errorf("bare warnings = %s, want the queue alone", bare)
+	}
+	full := warningsOf(adm, true)
+	if len(full) != 1 || full[0].UtilizationBefore == nil || *full[0].UtilizationBefore != 0.5 || full[0].UtilizationAfter == nil || *full[0].UtilizationAfter != 0.9 || !full[0].LowerBound {
+		t.Errorf("full warnings = %+v, want before 0.5, after 0.9, a lower bound", full)
+	}
+
+	for _, r := range []capacity.Refusal{
+		{Reason: capacity.RefusedSystems, Limit: 40, Projected: 41},
+		{Reason: capacity.RefusedUtilization, Queue: capacity.QueueIngest, Limit: 0.5, Projected: 0.75},
+	} {
+		var bare *PlanLimitRefusal
+		if !errors.As(planLimitRefusal(r, false), &bare) {
+			t.Fatalf("not a PlanLimitRefusal")
+		}
+		if bare.Ceiling != nil || bare.Projected != nil || strings.ContainsAny(bare.Detail, "0123456789") || bare.Limit != string(r.Reason) || bare.Queue != string(r.Queue) {
+			t.Errorf("bare refusal for %s = %+v, want the limit and queue and no figure", r.Reason, bare)
+		}
+		var full *PlanLimitRefusal
+		if !errors.As(planLimitRefusal(r, true), &full) {
+			t.Fatalf("not a PlanLimitRefusal")
+		}
+		if full.Ceiling == nil || *full.Ceiling != r.Limit || full.Projected == nil || *full.Projected != r.Projected {
+			t.Errorf("full refusal for %s = %+v, want ceiling %v and projected %v", r.Reason, full, r.Limit, r.Projected)
+		}
 	}
 }
 

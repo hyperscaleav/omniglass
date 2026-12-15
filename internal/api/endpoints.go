@@ -266,39 +266,52 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if in.Body.Transport == "" && in.Body.Driver == nil {
 			return nil, huma.Error422UnprocessableEntity("set a transport (a bare probe endpoint) or a driver (an attach)")
 		}
-		var warnings []capacityWarningBody
-		if in.Body.Driver != nil {
-			var err error
-			if warnings, err = adm.checkDriverAttach(ctx, *in.Body.Driver); err != nil {
-				return nil, err
-			}
-		}
 		use := a.secretBind(ctx)
-		it, err := gw.CreateEndpoint(ctx, actorID(ctx), storage.EndpointSpec{
-			Transport: in.Body.Transport,
-			Label:     in.Body.Label,
-			Component: in.Body.Component,
-			Outpost:   in.Body.Outpost,
-			Server:    in.Body.Server,
-			Params:    []byte(in.Body.Params),
-			Driver:    in.Body.Driver,
-			Inputs:    in.Body.Inputs.strings(),
-			OutOfBand: in.Body.OutOfBand,
-			// An attach resolves its secret references under the caller's own
-			// secret read scope and binds them under its secret:bind scope and
-			// admin tier, so it can only bind a secret the caller may itself
-			// bind (never another tenant's, never an admin-sensitive one without
-			// the tier, #2047).
-			SecretRead: use.Read,
-			SecretBind: use.Bind,
-			CanAdmin:   use.CanAdmin,
-			// component:read picks the refusal for a component outside the
-			// create scope: one the caller cannot read answers as a missing one
-			// does (#3022).
-			ComponentRead: a.scopeFor(ctx, "component", "read"),
-		}, a.scopeFor(ctx, "endpoint", "create"))
+		create := func(ctx context.Context) (*storage.Endpoint, error) {
+			it, err := gw.CreateEndpoint(ctx, actorID(ctx), storage.EndpointSpec{
+				Transport: in.Body.Transport,
+				Label:     in.Body.Label,
+				Component: in.Body.Component,
+				Outpost:   in.Body.Outpost,
+				Server:    in.Body.Server,
+				Params:    []byte(in.Body.Params),
+				Driver:    in.Body.Driver,
+				Inputs:    in.Body.Inputs.strings(),
+				OutOfBand: in.Body.OutOfBand,
+				// An attach resolves its secret references under the caller's own
+				// secret read scope and binds them under its secret:bind scope and
+				// admin tier, so it can only bind a secret the caller may itself
+				// bind (never another tenant's, never an admin-sensitive one without
+				// the tier, #2047).
+				SecretRead: use.Read,
+				SecretBind: use.Bind,
+				CanAdmin:   use.CanAdmin,
+				// component:read picks the refusal for a component outside the
+				// create scope: one the caller cannot read answers as a missing one
+				// does (#3022).
+				ComponentRead: a.scopeFor(ctx, "component", "read"),
+			}, a.scopeFor(ctx, "endpoint", "create"))
+			if err != nil {
+				return nil, a.mapEndpointWriteErr(ctx, gw, err)
+			}
+			return it, nil
+		}
+		var (
+			it       *storage.Endpoint
+			warnings []capacityWarningBody
+			err      error
+		)
+		if in.Body.Driver != nil {
+			// A driver attach is admitted, after a dry run of the attach so
+			// its scope answers first (#3433). A bare probe endpoint is not.
+			it, warnings, err = admitted(ctx, adm, create, func(ctx context.Context) ([]capacityWarningBody, error) {
+				return adm.checkDriverAttach(ctx, *in.Body.Driver)
+			})
+		} else {
+			it, err = create(ctx)
+		}
 		if err != nil {
-			return nil, a.mapEndpointWriteErr(ctx, gw, err)
+			return nil, err
 		}
 		out, err := a.endpointWithWebhook(ctx, gw, it)
 		if err != nil {

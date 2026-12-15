@@ -115,6 +115,9 @@ describe("PlatformCapacity page", () => {
     expect(within(card).getByTestId("evaluations-sub")).toHaveTextContent("measured on this install");
     expect(card).toHaveTextContent("5,600");
     cleanup();
+    await mount({ ...live, evaluations_per_second_label: "projected from this install's rate per system" });
+    expect(within(screen.getByTestId("evaluations")).getByTestId("evaluations-sub")).toHaveTextContent("projected from this install's rate per system");
+    cleanup();
     await mount({ ...live, evaluations_per_second_label: "upper bound, every sample counted" });
     expect(within(screen.getByTestId("evaluations")).getByTestId("evaluations-sub")).toHaveTextContent("upper bound, every sample counted");
   });

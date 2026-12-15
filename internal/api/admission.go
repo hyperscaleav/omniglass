@@ -29,13 +29,21 @@ import (
 // after the route's permission gate and before the write; it never blocks on
 // its own failure (a capacity read that fails admits the write and logs), and
 // a queue the unit-cost table does not yet price neither warns nor refuses.
+//
+// Scope comes first (#3433): a route runs its write as a dry run before the
+// check (admitted), so a write the caller may not make is refused for that,
+// through the same Gateway path the write takes, before any capacity figure is
+// read. And the figures are the whole install's, so only a caller who may read
+// the platform across the install (a fleet-wide platform:read, the gate of GET
+// /platform/capacity) is shown them: anyone else gets a warning that names the
+// queue alone and a refusal that says the deployment is at its plan limit.
 
 // capacityWarningBody is one queue a write loads past the forecast threshold.
 type capacityWarningBody struct {
-	Queue             string  `json:"queue" doc:"The queue the write loads: ingest, evaluation, calc_tick, outbox or database_pool" example:"calc_tick"`
-	UtilizationBefore float64 `json:"utilization_before" doc:"The queue's forecast utilization before this write, 1 meaning every worker busy"`
-	UtilizationAfter  float64 `json:"utilization_after" doc:"The queue's forecast utilization with this write, at or past its scale threshold (scale_at on GET /platform/capacity)"`
-	LowerBound        bool    `json:"lower_bound,omitempty" doc:"True when part of the write's load is counted at what a driver's spec declares because no poll of that driver has run yet to show how many rows its table returns: the utilization is at least this"`
+	Queue             string   `json:"queue" doc:"The queue the write loads: ingest, evaluation, calc_tick, outbox or database_pool" example:"calc_tick"`
+	UtilizationBefore *float64 `json:"utilization_before,omitempty" doc:"The queue's forecast utilization before this write, 1 meaning every worker busy. Left out unless the caller holds a fleet-wide platform:read, since it is a figure about the whole install"`
+	UtilizationAfter  *float64 `json:"utilization_after,omitempty" doc:"The queue's forecast utilization with this write, at or past its scale threshold (scale_at on GET /platform/capacity). Left out unless the caller holds a fleet-wide platform:read"`
+	LowerBound        bool     `json:"lower_bound,omitempty" doc:"True when part of the write's load is counted at what a driver's spec declares because no poll of that driver has run yet to show how many rows its table returns: the utilization is at least this. Left out with the utilization"`
 }
 
 // planLimitProblemType is the RFC 9457 type a plan-limit refusal carries.
@@ -46,16 +54,22 @@ const planLimitProblemType = "https://docs.omniglass.hyperscaleav.com/problems/p
 // refusal carries, plus which limit and what the write would bring it to.
 type PlanLimitRefusal struct {
 	huma.ErrorModel
-	Limit     string  `json:"limit" enum:"max_utilization,max_systems" doc:"Which part of the plan limit the write exceeds"`
-	Queue     string  `json:"queue,omitempty" doc:"For max_utilization, the queue the write would push past its ceiling"`
-	Ceiling   float64 `json:"ceiling" doc:"The configured ceiling: a utilization for max_utilization, a count of systems for max_systems"`
-	Projected float64 `json:"projected" doc:"What the write would bring it to"`
+	Limit     string   `json:"limit" enum:"max_utilization,max_systems" doc:"Which part of the plan limit the write exceeds"`
+	Queue     string   `json:"queue,omitempty" doc:"For max_utilization, the queue the write would push past its ceiling"`
+	Ceiling   *float64 `json:"ceiling,omitempty" doc:"The configured ceiling: a utilization for max_utilization, a count of systems for max_systems. Left out unless the caller holds a fleet-wide platform:read"`
+	Projected *float64 `json:"projected,omitempty" doc:"What the write would bring it to. Left out unless the caller holds a fleet-wide platform:read, since it is a figure about the whole install"`
 }
+
+// admissionAccessNote is the part of every admitted route's description that
+// says whose figures a caller sees and what answers first (#3433).
+const admissionAccessNote = " The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit."
 
 // withPlanLimitRefusal declares an operation's 409 as a PlanLimitRefusal in
 // the spec (a superset of the error model every other 409 carries), so the
-// generated client types the limit.
+// generated client types the limit, and adds admissionAccessNote to its
+// description.
 func withPlanLimitRefusal(api huma.API, op huma.Operation) huma.Operation {
+	op.Description += admissionAccessNote
 	reg := api.OpenAPI().Components.Schemas
 	errSchema := reg.Schema(reflect.TypeOf(huma.ErrorModel{}), true, "ErrorModel")
 	refusal := reg.Schema(reflect.TypeOf(PlanLimitRefusal{}), true, "PlanLimitRefusal")
@@ -73,14 +87,22 @@ func withPlanLimitRefusal(api huma.API, op huma.Operation) huma.Operation {
 	return op
 }
 
-func planLimitRefusal(r capacity.Refusal) error {
-	out := &PlanLimitRefusal{Limit: string(r.Reason), Queue: string(r.Queue), Ceiling: r.Limit, Projected: r.Projected}
+// planLimitRefusal is the 409 for r. With figures it carries the ceiling and
+// what the write would bring the install to; without, it says only that the
+// deployment is at its plan limit, and which part of it.
+func planLimitRefusal(r capacity.Refusal, figures bool) error {
+	out := &PlanLimitRefusal{Limit: string(r.Reason), Queue: string(r.Queue)}
 	var detail string
-	switch r.Reason {
-	case capacity.RefusedSystems:
+	switch {
+	case !figures:
+		detail = "this write would take the deployment past its plan limit (capacity.plan_limit), so it was not made; an administrator can tell you more"
+	case r.Reason == capacity.RefusedSystems:
 		detail = fmt.Sprintf("this write would bring the install to %d systems, past the plan limit of %d (capacity.plan_limit max_systems)", int(r.Projected), int(r.Limit))
 	default:
 		detail = fmt.Sprintf("this write would push the %s queue to a forecast utilization of %.2f, past the plan limit of %.2f (capacity.plan_limit max_utilization)", r.Queue, r.Projected, r.Limit)
+	}
+	if figures {
+		out.Ceiling, out.Projected = floatPtr(r.Limit), floatPtr(r.Projected)
 	}
 	out.ErrorModel = huma.ErrorModel{Type: planLimitProblemType, Title: "Plan limit exceeded", Status: http.StatusConflict, Detail: detail}
 	return out
@@ -95,6 +117,56 @@ type admission struct {
 	dep     capacity.Deployment
 	speed   *hostSpeed // this host's speed, retimed over time; nil when set or not read
 	log     *slog.Logger
+	// figures reports whether the caller may see the install-wide figures a
+	// warning or a refusal carries. nil shows none.
+	figures func(context.Context) bool
+}
+
+// active reports whether the admission checks anything.
+func (m *admission) active() bool { return m != nil && m.costErr == nil }
+
+// showsFigures reports whether the caller of ctx is shown the install's figures.
+func (m *admission) showsFigures(ctx context.Context) bool {
+	return m.figures != nil && m.figures(ctx)
+}
+
+// admitted runs a load-adding write behind its admission check (#3433). The
+// write runs first as a dry run (storage.WithDryRun): every step the real
+// write takes, its scope checks included, then rolled back. So a write the
+// caller may not make is refused for that, by the very Gateway path the write
+// takes, before any capacity figure is read. Then the check, then the write.
+// Under a ctx that is already a dry run (a batch's validate_only) the write
+// runs once and the check after it. write returns its error mapped as its
+// route maps it; with no active admission it runs once and check never does.
+func admitted[T any](ctx context.Context, m *admission, write func(context.Context) (T, error), check func(context.Context) ([]capacityWarningBody, error)) (T, []capacityWarningBody, error) {
+	var zero T
+	if !m.active() {
+		v, err := write(ctx)
+		return v, nil, err
+	}
+	if storage.IsDryRun(ctx) {
+		v, err := write(ctx)
+		if err != nil {
+			return zero, nil, err
+		}
+		warnings, err := check(ctx)
+		if err != nil {
+			return zero, nil, err
+		}
+		return v, warnings, nil
+	}
+	if _, err := write(storage.WithDryRun(ctx)); err != nil {
+		return zero, nil, err
+	}
+	warnings, err := check(ctx)
+	if err != nil {
+		return zero, nil, err
+	}
+	v, err := write(ctx)
+	if err != nil {
+		return zero, nil, err
+	}
+	return v, warnings, nil
 }
 
 // deployment is the deployment the model sizes, with this host's speed as
@@ -157,19 +229,25 @@ func (m *admission) checkWith(ctx context.Context, build func(*storage.CapacityI
 	}
 	readings, vol := liveVolume(in)
 	adm := capacity.Admit(vol, delta, m.costs, deploymentFor(m.deployment(), in), capacity.Calibrations(readings, m.costs), limit)
+	figures := m.showsFigures(ctx)
 	if adm.Refusal != nil {
-		return nil, planLimitRefusal(*adm.Refusal)
+		return nil, planLimitRefusal(*adm.Refusal, figures)
 	}
-	return warningsOf(adm), nil
+	return warningsOf(adm, figures), nil
 }
 
-// warningsOf is the capacity_warnings an admission answers with. A queue the
-// write would take past anything it can complete forecasts +Inf, which JSON
-// cannot carry: it reads as the largest finite figure instead.
-func warningsOf(adm capacity.Admission) []capacityWarningBody {
+// warningsOf is the capacity_warnings an admission answers with: each queue,
+// with its figures only when figures is set. A queue the write would take past
+// anything it can complete forecasts +Inf, which JSON cannot carry: it reads
+// as the largest finite figure instead.
+func warningsOf(adm capacity.Admission, figures bool) []capacityWarningBody {
 	var out []capacityWarningBody
 	for _, w := range adm.Warnings {
-		out = append(out, capacityWarningBody{Queue: string(w.Queue), UtilizationBefore: jsonSafe(w.Before), UtilizationAfter: jsonSafe(w.After), LowerBound: adm.LowerBound})
+		b := capacityWarningBody{Queue: string(w.Queue)}
+		if figures {
+			b.UtilizationBefore, b.UtilizationAfter, b.LowerBound = floatPtr(jsonSafe(w.Before)), floatPtr(jsonSafe(w.After)), adm.LowerBound
+		}
+		out = append(out, b)
 	}
 	return out
 }

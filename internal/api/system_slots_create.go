@@ -102,8 +102,9 @@ func createdComponents(made []*storage.Component, pieces []template.PlannedPiece
 }
 
 // createSystemWithSlots is POST /systems given slots: the extra permissions,
-// the plan, and the one-system planned create.
-func createSystemWithSlots(ctx context.Context, a *authenticator, gw storage.Gateway, r createSystemInputBody) (*createSystemOutput, error) {
+// the plan, and the one-system planned create, admitted (after a dry run of
+// that create, so its scope answers first).
+func createSystemWithSlots(ctx context.Context, a *authenticator, gw storage.Gateway, adm *admission, r createSystemInputBody) (*createSystemOutput, error) {
 	if err := requireAlso(ctx, a, "creating a system with components for its slots", slotsNeeds(r)); err != nil {
 		return nil, err
 	}
@@ -111,15 +112,22 @@ func createSystemWithSlots(ctx context.Context, a *authenticator, gw storage.Gat
 	if err != nil {
 		return nil, mapSlotsCreateErr(err)
 	}
-	made, err := gw.CreatePlan(ctx, actorID(ctx), storage.Plan{Systems: []storage.PlannedSystem{ps}}, planScopes(ctx, a))
+	made, warnings, err := admitted(ctx, adm, func(ctx context.Context) (*storage.Planned, error) {
+		made, err := gw.CreatePlan(ctx, actorID(ctx), storage.Plan{Systems: []storage.PlannedSystem{ps}}, planScopes(ctx, a))
+		if err != nil {
+			return nil, mapSlotsCreateErr(err)
+		}
+		return made, nil
+	}, func(ctx context.Context) ([]capacityWarningBody, error) { return adm.checkSystemCreates(ctx, r) })
 	if err != nil {
-		return nil, mapSlotsCreateErr(err)
+		return nil, err
 	}
 	so, err := a.systemOut(ctx, gw, made.Systems[0].System)
 	if err != nil {
 		return nil, err
 	}
 	out := &createSystemOutput{Body: so.Body}
+	out.Body.CapacityWarnings = warnings
 	out.Body.Components = createdComponents(made.Systems[0].Components, sp.Pieces)
 	out.Body.EmptySlots = append([]string{}, sp.EmptySlots...)
 	return out, nil
@@ -128,8 +136,10 @@ func createSystemWithSlots(ctx context.Context, a *authenticator, gw storage.Gat
 // batchCreateSystemsWithSlots is POST /systems:batchCreate when any request
 // carries slots: every request planned (a refusal named by its position), then
 // all of them landed in one transaction by the planned batch create, a request
-// without slots landing as its plain create does.
-func batchCreateSystemsWithSlots(ctx context.Context, a *authenticator, gw storage.Gateway, reqs []createSystemInputBody, validateOnly bool, id string, status int, needs [][2]string) (*batchCreateSystemsOutput, error) {
+// without slots landing as its plain create does, admitted by check (after a
+// dry run of that create, so its scope answers first).
+func batchCreateSystemsWithSlots(ctx context.Context, a *authenticator, gw storage.Gateway, adm *admission, check func(context.Context) ([]capacityWarningBody, error),
+	reqs []createSystemInputBody, validateOnly bool, id string, status int, needs [][2]string) (*batchCreateSystemsOutput, error) {
 	if err := requireAlso(ctx, a, "creating systems with components for their slots", needs); err != nil {
 		return nil, err
 	}
@@ -154,11 +164,18 @@ func batchCreateSystemsWithSlots(ctx context.Context, a *authenticator, gw stora
 		}
 		planned[i], plans[i] = ps, sp
 	}
-	made, err := gw.BatchCreatePlannedSystems(ctx, actorID(ctx), planned, planScopes(ctx, a), validateOnly)
+	made, warnings, err := admitted(ctx, adm, func(ctx context.Context) ([]storage.PlannedSystemResult, error) {
+		made, err := gw.BatchCreatePlannedSystems(ctx, actorID(ctx), planned, planScopes(ctx, a), validateOnly)
+		if err != nil {
+			return nil, batchErr(err, mapSlotsCreateErr)
+		}
+		return made, nil
+	}, check)
 	if err != nil {
-		return nil, batchErr(err, mapSlotsCreateErr)
+		return nil, err
 	}
 	out := &batchCreateSystemsOutput{Status: status}
+	out.Body.CapacityWarnings = warnings
 	out.Body.BatchID, out.Body.ValidateOnly = id, validateOnly
 	out.Body.Systems = make([]systemBody, 0, len(made))
 	minted := map[string]bool{}
