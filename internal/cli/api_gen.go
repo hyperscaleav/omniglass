@@ -9753,10 +9753,12 @@ func generatedCommands() []*cobra.Command {
 			}())
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
+					var fAcceptedStandards string
 					var fAcceptedTypes string
 					var fAlternate string
 					var fCapacity int
 					var fExpectedInput string
+					var fHolds string
 					var fImpact string
 					var fLabel string
 					var fPinnedProducts string
@@ -9776,6 +9778,9 @@ func generatedCommands() []*cobra.Command {
 							}
 							path := fmt.Sprintf("/api/v1/standards/%s/%s/slots/%s", ns0, key0, pathSegment(args[1]))
 							body := map[string]any{}
+							if cmd.Flags().Changed("accepted-standards") {
+								body["accepted_standards"] = jsonOrString(fAcceptedStandards)
+							}
 							if cmd.Flags().Changed("accepted-types") {
 								body["accepted_types"] = jsonOrString(fAcceptedTypes)
 							}
@@ -9787,6 +9792,9 @@ func generatedCommands() []*cobra.Command {
 							}
 							if cmd.Flags().Changed("expected-input") {
 								body["expected_input"] = fExpectedInput
+							}
+							if cmd.Flags().Changed("holds") {
+								body["holds"] = fHolds
 							}
 							if cmd.Flags().Changed("impact") {
 								body["impact"] = fImpact
@@ -9809,10 +9817,12 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "PATCH", path, body)
 						},
 					}
+					cmd.Flags().StringVar(&fAcceptedStandards, "accepted-standards", "", "For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask")
 					cmd.Flags().StringVar(&fAcceptedTypes, "accepted-types", "", "The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask")
 					cmd.Flags().StringVar(&fAlternate, "alternate", "", "The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422")
 					cmd.Flags().IntVar(&fCapacity, "capacity", 0, "The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded")
 					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask")
+					cmd.Flags().StringVar(&fHolds, "holds", "", "What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products")
 					cmd.Flags().StringVar(&fImpact, "impact", "", "What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display")
 					cmd.Flags().StringVar(&fLabel, "label", "", "The slot's human label; defaults to the slot name on first declare")
 					cmd.Flags().StringVar(&fPinnedProducts, "pinned-products", "", "If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask")
@@ -11083,11 +11093,54 @@ func generatedCommands() []*cobra.Command {
 				return cmd
 			}())
 			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "system-assignment",
+					Short: "Commands for the system-assignment resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						cmd := &cobra.Command{
+							Use:     "delete <name> <slot> <child>",
+							Short:   "Unassign a child system from a slot",
+							Long:    "Takes a child system out of the slot, leaving the slot short until another fills it. The child stays a child of the system; it just moves nothing any more. A child that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does. Hard delete: the row is removed.\n\nArguments:\n  <name>  The parent system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.\n  <child>  The child system: its name among the parent's children, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Example: "  omniglass system slot system-assignment delete <name> <slot> codec-a",
+							Args:    pathArgs(3),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								path := fmt.Sprintf("/api/v1/systems/%s/slots/%s/system-assignments/%s", pathSegment(args[0]), pathSegment(args[1]), pathSegment(args[2]))
+								return runAPICommand(cmd, "DELETE", path, nil)
+							},
+						}
+						return cmd
+					}()
+					return cmd
+				}())
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						cmd := &cobra.Command{
+							Use:     "update <name> <slot> <child>",
+							Short:   "Assign a child system to a slot",
+							Long:    "Puts one of this system's own child systems in a slot that holds systems. The child counts as satisfying the slot unless it has an outage-level open alarm, so the slot rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 422 naming both systems when the child is not this system's own child, when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.\n\nArguments:\n  <name>  The parent system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.\n  <child>  The child system: its name among the parent's children, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Example: "  omniglass system slot system-assignment update <name> <slot> codec-a",
+							Args:    pathArgs(3),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								path := fmt.Sprintf("/api/v1/systems/%s/slots/%s/system-assignments/%s", pathSegment(args[0]), pathSegment(args[1]), pathSegment(args[2]))
+								return runAPICommand(cmd, "PUT", path, nil)
+							},
+						}
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
+					var fAcceptedStandards string
 					var fAcceptedTypes string
 					var fAlternate string
 					var fCapacity int
 					var fExpectedInput string
+					var fHolds string
 					var fImpact string
 					var fLabel string
 					var fPinnedProducts string
@@ -11103,6 +11156,9 @@ func generatedCommands() []*cobra.Command {
 						RunE: func(cmd *cobra.Command, args []string) error {
 							path := fmt.Sprintf("/api/v1/systems/%s/slots/%s", pathSegment(args[0]), pathSegment(args[1]))
 							body := map[string]any{}
+							if cmd.Flags().Changed("accepted-standards") {
+								body["accepted_standards"] = jsonOrString(fAcceptedStandards)
+							}
 							if cmd.Flags().Changed("accepted-types") {
 								body["accepted_types"] = jsonOrString(fAcceptedTypes)
 							}
@@ -11114,6 +11170,9 @@ func generatedCommands() []*cobra.Command {
 							}
 							if cmd.Flags().Changed("expected-input") {
 								body["expected_input"] = fExpectedInput
+							}
+							if cmd.Flags().Changed("holds") {
+								body["holds"] = fHolds
 							}
 							if cmd.Flags().Changed("impact") {
 								body["impact"] = fImpact
@@ -11136,10 +11195,12 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "PATCH", path, body)
 						},
 					}
+					cmd.Flags().StringVar(&fAcceptedStandards, "accepted-standards", "", "For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask")
 					cmd.Flags().StringVar(&fAcceptedTypes, "accepted-types", "", "The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask")
 					cmd.Flags().StringVar(&fAlternate, "alternate", "", "The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422")
 					cmd.Flags().IntVar(&fCapacity, "capacity", 0, "The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded")
 					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask")
+					cmd.Flags().StringVar(&fHolds, "holds", "", "What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products")
 					cmd.Flags().StringVar(&fImpact, "impact", "", "What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display")
 					cmd.Flags().StringVar(&fLabel, "label", "", "The slot's human label; defaults to the slot name on first declare")
 					cmd.Flags().StringVar(&fPinnedProducts, "pinned-products", "", "If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask")

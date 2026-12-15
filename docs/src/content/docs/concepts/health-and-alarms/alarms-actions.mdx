@@ -458,8 +458,10 @@ Writing one, binding it and overriding it is on [standards](/admin-guide/catalog
 Two official system rules check every slot of every system, bound at the platform: `slot-outage`
 raises a `high` alarm on a slot whose impact is `outage`, and `slot-degraded` a `warning` alarm on one
 whose impact is `degraded`, when fewer members are `satisfying` than the slot's quorum and one put in
-is not. A member is satisfying unless it has an open outage-level alarm. Each runs once per slot, so
-a slot has at most one such alarm, naming every failing member in `alarm_slot`; a third member failing
+is not. A member is satisfying unless it has an open outage-level alarm; in a slot that holds systems,
+the member is a child system, counted by its own alarms the same way. Each runs once per slot, so
+a slot has at most one such alarm, naming every failing member in `alarm_slot` (a component, or a
+child system); a third member failing
 or one being replaced while another still fails keeps it open. It clears when the slot works again,
 when the slot empties, or when its choice's alternate stops being active (reason `alternate`). Unassigning
 a member drops only its `alarm_slot` row. These alarms are how a slot moves its system's

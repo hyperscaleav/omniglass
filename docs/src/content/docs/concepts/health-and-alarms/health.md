@@ -39,6 +39,9 @@ an alarm on a system, raised by a system event rule
   how loudly to tell somebody, not a second staffing threshold. The typed-slot guard (the component
   types a slot accepts, optionally pinned products) is checked once, at assignment, and plays no part in
   health.
+- A **child system** in a slot of its parent (one that holds systems) satisfies it the same way: unless
+  it has an open outage-level alarm. The parent counts the child's alarms, never its health, so health
+  never moves health. A child in no slot moves nothing above it.
 - A slot reaches its system's health only through an alarm. Two shipped rules check every slot:
   when fewer members satisfy it than its **quorum** and one put in is failing, `slot-outage` raises a
   `high` alarm on the system for a slot whose **impact** is `outage`, and `slot-degraded` a `warning`
@@ -327,7 +330,9 @@ an alarm and never moves health
 ([acknowledgement](/concepts/health-and-alarms/alarms-actions/#acknowledgement-a-fact-about-a-person)).
 
 It also lists `members`: every component bound into the system, with its own health, its open alarms and
-the slot it fills, or `outside_slot`. A member outside every slot is **shown, not rolled up**
+the slot it fills, or `outside_slot`, and every child system filling one of its slots, with `kind`
+`system` and its health by its own open alarms (what its slot counts). A child is listed only where the
+reader's system read scope admits it. A member outside every slot is **shown, not rolled up**
 ([ADR-2459](/developer/architecture/decisions/adr-2459/)):
 its alarms appear on the system so nothing is hidden, and they move nothing above the component.
 

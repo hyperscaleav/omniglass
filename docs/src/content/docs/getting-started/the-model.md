@@ -88,7 +88,7 @@ event**.
 
 ## Limits today
 
-- **A system's nesting is structural only.** A system can sit under a parent system through the API, but the console has no surface for it and a parent does not read as a group of its subsystems, such as a divisible hall and the rooms it splits into. Tracked in [#879](https://github.com/hyperscaleav/omniglass/issues/879).
+- **A system's nesting has no console surface.** A system can sit under a parent system, and a child can fill a slot of its parent, through the API and the CLI only; the console shows neither, so a divisible hall and the rooms it splits into are set up there. Tracked in [#879](https://github.com/hyperscaleav/omniglass/issues/879).
 - **No remediation flow or rollup.** An alarm does not run a flow (remediate, wait, check again, escalate), and alarms sharing an owner or a tag are not rolled up by location into one dispatch. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).
 
 Next: [your first ten minutes](/getting-started/first-ten-minutes/), on a lab with a simulated fleet.

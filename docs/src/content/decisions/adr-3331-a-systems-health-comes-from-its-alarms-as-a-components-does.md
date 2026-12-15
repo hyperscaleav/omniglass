@@ -3,10 +3,10 @@ title: "A system's health comes from its alarms, as a component's does"
 date: 2026-12-15
 status: "Accepted"
 summary: "One path decides health for components and systems: rules raise alarms, and alarms move health. A system's health is the worst of its open alarms, plus `incomplete` for a slot short of parts never put in. Two shipped per-slot rules, `slot-outage` (high) and `slot-degraded` (warning), are bound at the platform and changed through binding overrides; one system can override a slot's impact and quorum. Cause is `impacted` only when every alarm holding the system is a consequence of a root outside it. An upgraded install keeps slot counting until the slot rules have run on every marked system, then switches once."
-refs: [3331, 3645, 3656, 50, 1002, 2895, 3102, 3200, 3363, 3624]
+refs: [3331, 3645, 3656, 3657, 50, 1002, 2895, 3102, 3200, 3363, 3624]
 ---
 
-- **Date:** 2026-12-15 | **Status:** Accepted | **Pages:** [health](/concepts/health-and-alarms/health/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [standards](/admin-guide/catalog/standards/), [relationships](/concepts/fleet/relationships/#alarms)
+- **Date:** 2026-12-15 | **Status:** Accepted | **Pages:** [health](/concepts/health-and-alarms/health/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [standards](/admin-guide/catalog/standards/), [core entities](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled), [relationships](/concepts/fleet/relationships/#alarms)
 - **Context:** A component's health has one source: its alarms
   ([#3331](https://github.com/hyperscaleav/omniglass/issues/3331)'s order of stages: values,
   rules, alarms, health, KPIs). A system's had two. Slot counting (a slot short of its quorum adds its
@@ -52,6 +52,13 @@ refs: [3331, 3645, 3656, 50, 1002, 2895, 3102, 3200, 3363, 3624]
      marks every system with a slot of impact other than `none` due. Health keeps counting slots until
      no mark made at or before that time remains (a newer re-mark counts as drained), then flips once
      to alarms and recomputes every system and location. A fresh install starts switched.
+  8. **A child system fills a slot by its alarms** (#3657). A slot holds components or systems; one
+     that holds systems takes only the system's own children, and may name the standards they must be
+     built to (none named accepts any). A child in a slot is `satisfying` unless it has an open
+     outage-level alarm, the same test as a component, so health never moves health; its flip into or
+     out of outage marks its parent for its rules. A child in no slot moves nothing. A rule reads a
+     child's values through the slot, never its `health`. A child in a slot cannot be moved or deleted
+     until it is taken out; putting it in or taking it out needs `system:update` on both systems.
 - **Listed changes**, on purpose and each proved by a case in the parity test over the lab fleet:
   a root on a member inside the system reads `own`; a root on the system itself (one rule explaining
   another) reads `own`; an outside root makes any system alarm a consequence that reads `impacted`

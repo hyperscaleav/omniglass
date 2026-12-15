@@ -4527,12 +4527,22 @@
       "name": "expected_input",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "holds",
+      "type": "text",
+      "nullable": false,
+      "default": "'components'::text"
      }
     ],
     "checks": [
      {
       "name": "system_slot_capacity_check",
       "expr": "CHECK (((capacity IS NULL) OR (capacity \u003e= quorum)))"
+     },
+     {
+      "name": "system_slot_holds_check",
+      "expr": "CHECK ((holds = ANY (ARRAY['components'::text, 'systems'::text])))"
      },
      {
       "name": "system_slot_impact_check",
@@ -4583,7 +4593,7 @@
      {
       "name": "component_id",
       "type": "uuid",
-      "nullable": false,
+      "nullable": true,
       "fk": true,
       "fk_target": "component.id"
      },
@@ -4603,15 +4613,30 @@
       "name": "route_instance",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "child_system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
      }
     ],
     "checks": [
+     {
+      "name": "system_slot_assignment_member_check",
+      "expr": "CHECK ((num_nonnulls(component_id, child_system_id) = 1))"
+     },
      {
       "name": "system_slot_assignment_position_check",
       "expr": "CHECK ((\"position\" \u003e= 1))"
      }
     ],
     "uniques": [
+     {
+      "name": "system_slot_assignment_child_key",
+      "definition": "CREATE UNIQUE INDEX system_slot_assignment_child_key ON public.system_slot_assignment USING btree (system_id, child_system_id) WHERE (child_system_id IS NOT NULL)"
+     },
      {
       "name": "system_slot_assignment_component_key",
       "definition": "CREATE UNIQUE INDEX system_slot_assignment_component_key ON public.system_slot_assignment USING btree (system_id, component_id)"
@@ -4694,6 +4719,26 @@
       "pk": true,
       "fk": true,
       "fk_target": "product.id"
+     }
+    ]
+   },
+   "system_slot_standard": {
+    "columns": [
+     {
+      "name": "slot_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system_slot.id"
+     },
+     {
+      "name": "standard_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "standard.id"
      }
     ]
    },
@@ -5314,6 +5359,19 @@
       "nullable": false,
       "default": "uuidv7()",
       "pk": true
+     },
+     {
+      "name": "child_system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     }
+    ],
+    "checks": [
+     {
+      "name": "alarm_slot_member_check",
+      "expr": "CHECK ((num_nonnulls(component_id, child_system_id) \u003c= 1))"
      }
     ]
    },

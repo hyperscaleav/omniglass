@@ -686,12 +686,16 @@ export type AlarmRootBody = {
 };
 
 export type AlarmSlotBody = {
-  /** The member in it the rule evaluated, by name; absent when the caller may not read it */
+  /** The component in it the rule evaluated, by name; absent when the member is a child system or the caller may not read it */
   component?: string;
-  /** That member's uuid */
+  /** That component's uuid; absent when the member is a child system */
   component_id?: string;
   /** The slot, by name */
   slot: string;
+  /** The child system in it the rule evaluated, for a slot that holds systems (#3657), by name; absent when the member is a component or the caller may not read it */
+  system?: string;
+  /** That child system's uuid; absent when the member is a component */
+  system_id?: string;
 };
 
 /**
@@ -5153,7 +5157,23 @@ export type EffectiveSecretsOutputBody = {
   secrets: ResolvedSecretBody[] | null;
 };
 
+/**
+ * What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm
+ */
+export type EffectiveSlotBodyHolds = typeof EffectiveSlotBodyHolds[keyof typeof EffectiveSlotBodyHolds];
+
+
+export const EffectiveSlotBodyHolds = {
+  components: 'components',
+  systems: 'systems',
+} as const;
+
 export type EffectiveSlotBody = {
+  /**
+     * For a slot that holds systems: the standards a filling child system must be built to; empty accepts any child, built to a standard or not
+     * @nullable
+     */
+  accepted_standards: string[] | null;
   /**
      * The component_types a filling component's product must be classified within (self or a descendant); empty accepts any type
      * @nullable
@@ -5164,7 +5184,7 @@ export type EffectiveSlotBody = {
   /** How many components fill the slot, including any the caller may not read */
   assigned: number;
   /**
-     * The components filling this slot in this system that the caller may read (component:read), by name; assigned and understaffed count every one
+     * The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, child systems (system:read) in one that holds systems; assigned and understaffed count every one
      * @nullable
      */
   assigned_to: string[] | null;
@@ -5178,6 +5198,8 @@ export type EffectiveSlotBody = {
   expected_input_overridden?: boolean;
   /** True when the slot is inherited from the system's standard; false when declared on the system */
   from_standard: boolean;
+  /** What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm */
+  holds: EffectiveSlotBodyHolds;
   /** What an impaired slot means for its system: outage, degraded, or none */
   impact: string;
   /** The declaration's own impact, whatever this system overrides it to */
@@ -6080,16 +6102,29 @@ export type HealthAlarmBody = {
   snoozed_until?: string;
 };
 
+/**
+ * What the member is: a component, or a child system that fills a slot holding systems
+ */
+export type HealthMemberBodyKind = typeof HealthMemberBodyKind[keyof typeof HealthMemberBodyKind];
+
+
+export const HealthMemberBodyKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
 export type HealthMemberBody = {
   /**
      * The member's open alarms, newest first
      * @nullable
      */
   alarms: HealthAlarmBody[] | null;
-  /** The component's own health: healthy, degraded or outage from its open alarms, or unknown when nothing has ever observed it */
+  /** The member's own health: healthy, degraded or outage from its open alarms, or unknown when nothing has ever observed a component. A child system's is by its own open alarms only, which is what its slot counts */
   health: string;
-  /** The component's uuid */
+  /** The member's uuid: a component's, or a child system's */
   id: string;
+  /** What the member is: a component, or a child system that fills a slot holding systems */
+  kind: HealthMemberBodyKind;
   name: string;
   /** True when the member fills no slot in this system. Its open alarms are listed here and move nothing above the component (ADR-2459) */
   outside_slot: boolean;
@@ -7986,9 +8021,25 @@ export type ListStandardPropertiesOutputBody = {
   properties: StandardPropertyBody[] | null;
 };
 
+/**
+ * What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm
+ */
+export type SystemSlotBodyHolds = typeof SystemSlotBodyHolds[keyof typeof SystemSlotBodyHolds];
+
+
+export const SystemSlotBodyHolds = {
+  components: 'components',
+  systems: 'systems',
+} as const;
+
 export type SystemSlotBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * For a slot that holds systems: the standards a filling child system must be built to; empty accepts any child, built to a standard or not
+     * @nullable
+     */
+  accepted_standards: string[] | null;
   /**
      * The component_types a filling component's product must be classified within (self or a descendant); empty accepts any type
      * @nullable
@@ -8000,6 +8051,8 @@ export type SystemSlotBody = {
   capacity?: number;
   /** The input a display or projector slot is expected to show (for example hdmi1), a declaration a system event rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it */
   expected_input?: string;
+  /** What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm */
+  holds: SystemSlotBodyHolds;
   /** What an impaired slot means for its system: outage, degraded, or none */
   impact: string;
   /** The slot's human label */
@@ -11373,6 +11426,17 @@ export type SlotOverrideInputBody = {
 };
 
 /**
+ * What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products
+ */
+export type SlotSpecBodyHolds = typeof SlotSpecBodyHolds[keyof typeof SlotSpecBodyHolds];
+
+
+export const SlotSpecBodyHolds = {
+  components: 'components',
+  systems: 'systems',
+} as const;
+
+/**
  * What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display
  */
 export type SlotSpecBodyImpact = typeof SlotSpecBodyImpact[keyof typeof SlotSpecBodyImpact];
@@ -11388,6 +11452,11 @@ export type SlotSpecBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
+     * For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask
+     * @nullable
+     */
+  accepted_standards?: string[] | null;
+  /**
      * The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask
      * @nullable
      */
@@ -11401,6 +11470,8 @@ export type SlotSpecBody = {
   capacity?: number;
   /** The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask */
   expected_input?: string;
+  /** What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products */
+  holds?: SlotSpecBodyHolds;
   /** What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display */
   impact?: SlotSpecBodyImpact;
   /** The slot's human label; defaults to the slot name on first declare */
@@ -30966,6 +31037,102 @@ export const setSystemSlotRoute = async (name: string,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(setAssignmentRouteInputBody)
+  }
+);}
+
+
+
+export type unassignSystemSlotChildResponse204 = {
+  data: void
+  status: 204
+}
+
+export type unassignSystemSlotChildResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type unassignSystemSlotChildResponseSuccess = (unassignSystemSlotChildResponse204) & {
+  headers: Headers;
+};
+export type unassignSystemSlotChildResponseError = (unassignSystemSlotChildResponseDefault) & {
+  headers: Headers;
+};
+
+export type unassignSystemSlotChildResponse = (unassignSystemSlotChildResponseSuccess | unassignSystemSlotChildResponseError)
+
+export const getUnassignSystemSlotChildUrl = (name: string,
+    slot: string,
+    child: string,) => {
+
+
+
+
+  return `/systems/${name}/slots/${slot}/system-assignments/${child}`
+}
+
+/**
+ * Takes a child system out of the slot, leaving the slot short until another fills it. The child stays a child of the system; it just moves nothing any more. A child that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does. Hard delete: the row is removed.
+ * @summary Unassign a child system from a slot
+ */
+export const unassignSystemSlotChild = async (name: string,
+    slot: string,
+    child: string, options?: Parameters<typeof ogFetch>[1]): Promise<unassignSystemSlotChildResponse> => {
+
+  return ogFetch<unassignSystemSlotChildResponse>(getUnassignSystemSlotChildUrl(name,slot,child),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type assignSystemSlotChildResponse204 = {
+  data: void
+  status: 204
+}
+
+export type assignSystemSlotChildResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type assignSystemSlotChildResponseSuccess = (assignSystemSlotChildResponse204) & {
+  headers: Headers;
+};
+export type assignSystemSlotChildResponseError = (assignSystemSlotChildResponseDefault) & {
+  headers: Headers;
+};
+
+export type assignSystemSlotChildResponse = (assignSystemSlotChildResponseSuccess | assignSystemSlotChildResponseError)
+
+export const getAssignSystemSlotChildUrl = (name: string,
+    slot: string,
+    child: string,) => {
+
+
+
+
+  return `/systems/${name}/slots/${slot}/system-assignments/${child}`
+}
+
+/**
+ * Puts one of this system's own child systems in a slot that holds systems. The child counts as satisfying the slot unless it has an outage-level open alarm, so the slot rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 422 naming both systems when the child is not this system's own child, when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.
+ * @summary Assign a child system to a slot
+ */
+export const assignSystemSlotChild = async (name: string,
+    slot: string,
+    child: string, options?: Parameters<typeof ogFetch>[1]): Promise<assignSystemSlotChildResponse> => {
+
+  return ogFetch<assignSystemSlotChildResponse>(getAssignSystemSlotChildUrl(name,slot,child),
+  {
+    ...options,
+    method: 'PUT'
+
+
   }
 );}
 

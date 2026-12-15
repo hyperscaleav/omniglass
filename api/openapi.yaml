@@ -706,13 +706,19 @@ components:
       additionalProperties: false
       properties:
         component:
-          description: The member in it the rule evaluated, by name; absent when the caller may not read it
+          description: The component in it the rule evaluated, by name; absent when the member is a child system or the caller may not read it
           type: string
         component_id:
-          description: That member's uuid
+          description: That component's uuid; absent when the member is a child system
           type: string
         slot:
           description: The slot, by name
+          type: string
+        system:
+          description: The child system in it the rule evaluated, for a slot that holds systems (#3657), by name; absent when the member is a component or the caller may not read it
+          type: string
+        system_id:
+          description: That child system's uuid; absent when the member is a component
           type: string
       required:
         - slot
@@ -6145,6 +6151,13 @@ components:
     EffectiveSlotBody:
       additionalProperties: false
       properties:
+        accepted_standards:
+          description: "For a slot that holds systems: the standards a filling child system must be built to; empty accepts any child, built to a standard or not"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         accepted_types:
           description: The component_types a filling component's product must be classified within (self or a descendant); empty accepts any type
           items:
@@ -6160,7 +6173,7 @@ components:
           format: int64
           type: integer
         assigned_to:
-          description: The components filling this slot in this system that the caller may read (component:read), by name; assigned and understaffed count every one
+          description: "The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, child systems (system:read) in one that holds systems; assigned and understaffed count every one"
           items:
             type: string
           type:
@@ -6182,6 +6195,12 @@ components:
         from_standard:
           description: True when the slot is inherited from the system's standard; false when declared on the system
           type: boolean
+        holds:
+          description: "What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm"
+          enum:
+            - components
+            - systems
+          type: string
         impact:
           description: "What an impaired slot means for its system: outage, degraded, or none"
           type: string
@@ -6245,6 +6264,8 @@ components:
         - position_labels
         - accepted_types
         - pinned_products
+        - holds
+        - accepted_standards
         - impact
         - from_standard
         - impact_default
@@ -7776,10 +7797,16 @@ components:
             - array
             - "null"
         health:
-          description: "The component's own health: healthy, degraded or outage from its open alarms, or unknown when nothing has ever observed it"
+          description: "The member's own health: healthy, degraded or outage from its open alarms, or unknown when nothing has ever observed a component. A child system's is by its own open alarms only, which is what its slot counts"
           type: string
         id:
-          description: The component's uuid
+          description: "The member's uuid: a component's, or a child system's"
+          type: string
+        kind:
+          description: "What the member is: a component, or a child system that fills a slot holding systems"
+          enum:
+            - component
+            - system
           type: string
         name:
           type: string
@@ -7790,6 +7817,7 @@ components:
           description: The name of the slot the member fills in this system (as slots[].name); absent when outside_slot
           type: string
       required:
+        - kind
         - name
         - id
         - health
@@ -16472,6 +16500,13 @@ components:
           format: uri
           readOnly: true
           type: string
+        accepted_standards:
+          description: "For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         accepted_types:
           description: The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask
           items:
@@ -16489,6 +16524,12 @@ components:
           type: integer
         expected_input:
           description: The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask
+          type: string
+        holds:
+          description: "What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products"
+          enum:
+            - components
+            - systems
           type: string
         impact:
           description: "What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display"
@@ -17726,6 +17767,13 @@ components:
           format: uri
           readOnly: true
           type: string
+        accepted_standards:
+          description: "For a slot that holds systems: the standards a filling child system must be built to; empty accepts any child, built to a standard or not"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         accepted_types:
           description: The component_types a filling component's product must be classified within (self or a descendant); empty accepts any type
           items:
@@ -17742,6 +17790,12 @@ components:
           type: integer
         expected_input:
           description: The input a display or projector slot is expected to show (for example hdmi1), a declaration a system event rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it
+          type: string
+        holds:
+          description: "What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm"
+          enum:
+            - components
+            - systems
           type: string
         impact:
           description: "What an impaired slot means for its system: outage, degraded, or none"
@@ -17777,6 +17831,8 @@ components:
         - position_labels
         - accepted_types
         - pinned_products
+        - holds
+        - accepted_standards
         - impact
       type: object
     SystemTypeBody:
@@ -33109,6 +33165,84 @@ paths:
           description: Error
       summary: Set the route feeding a component in a slot
       x-omniglass-conditional-permission: component:update
+      x-omniglass-permission: system:update
+  /systems/{name}/slots/{slot}/system-assignments/{child}:
+    delete:
+      description: "Takes a child system out of the slot, leaving the slot short until another fills it. The child stays a child of the system; it just moves nothing any more. A child that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does. Hard delete: the row is removed."
+      operationId: unassign-system-slot-child
+      parameters:
+        - description: The parent system's name, or a dotted address (e.g. boi.17c.$sys.av)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The parent system's name, or a dotted address (e.g. boi.17c.$sys.av)
+            type: string
+        - description: "The slot name: one that holds systems"
+          in: path
+          name: slot
+          required: true
+          schema:
+            description: "The slot name: one that holds systems"
+            type: string
+        - description: "The child system: its name among the parent's children, or a dotted address"
+          in: path
+          name: child
+          required: true
+          schema:
+            description: "The child system: its name among the parent's children, or a dotted address"
+            examples:
+              - codec-a
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Unassign a child system from a slot
+      x-omniglass-permission: system:update
+      x-removal: hard
+    put:
+      description: "Puts one of this system's own child systems in a slot that holds systems. The child counts as satisfying the slot unless it has an outage-level open alarm, so the slot rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 422 naming both systems when the child is not this system's own child, when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403."
+      operationId: assign-system-slot-child
+      parameters:
+        - description: The parent system's name, or a dotted address (e.g. boi.17c.$sys.av)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The parent system's name, or a dotted address (e.g. boi.17c.$sys.av)
+            type: string
+        - description: "The slot name: one that holds systems"
+          in: path
+          name: slot
+          required: true
+          schema:
+            description: "The slot name: one that holds systems"
+            type: string
+        - description: "The child system: its name among the parent's children, or a dotted address"
+          in: path
+          name: child
+          required: true
+          schema:
+            description: "The child system: its name among the parent's children, or a dotted address"
+            examples:
+              - codec-a
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Assign a child system to a slot
       x-omniglass-permission: system:update
   /systems/{name}/slots/{slot}:override:
     post:

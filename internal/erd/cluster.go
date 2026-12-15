@@ -10,7 +10,7 @@ var Subsystems = []Cluster{
 		"users", "person", "machine", "user_grant", "user_group",
 		"user_group_member", "user_group_idp_mapping", "impersonation_session",
 		"role", "system_slot", "system_slot_assignment",
-		"system_slot_type", "system_slot_product",
+		"system_slot_type", "system_slot_product", "system_slot_standard",
 		"slot_choice", "choice_alternate",
 		// A system's own value of a slot declaration over its standard's
 		// (#3206): the expected input this room's slot shows.
