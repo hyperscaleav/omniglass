@@ -267,6 +267,15 @@ func TestASystemWithNoOpenAlarmIsNeverImpacted(t *testing.T) {
 	if got := f.healthOf(t, "room-101"); got != "healthy " {
 		t.Fatalf("room-101 = %q, want healthy", got)
 	}
+	// Incomplete with no alarm holding it records a cause, and it is own:
+	// an empty slot is not anyone else's outage.
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "mics", Quorum: 1}); err != nil {
+		t.Fatal(err)
+	}
+	f.settle(t)
+	if got := f.healthOf(t, "room-101"); got != "incomplete own" {
+		t.Fatalf("room-101 with an empty slot = %q, want incomplete own", got)
+	}
 }
 
 // openedAt is when an alarm opened, as text to the microsecond.
