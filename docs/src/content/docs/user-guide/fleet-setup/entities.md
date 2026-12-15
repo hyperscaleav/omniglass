@@ -31,7 +31,7 @@ reflowed to the narrower panel, so you never leave Explore to answer a question 
 entity. Switching a tab inside the blade changes only the blade; the page behind it keeps its
 own address. A blade has no breadcrumb, so where the entity sits is said by a location card
 with the path above it. Opening something from inside a blade (a system a component serves, a
-component on a system's Why) stacks another blade over it. Edit and a ⋯ menu holding Delete sit on the
+component in a system's Alarms) stacks another blade over it. Edit and a ⋯ menu holding Delete sit on the
 **Configure** tab's rail, as on the page; Delete asks first and is gated by your permissions
 on that row. A caller who can only read the entity finds the same form on a tab named **Details**, with the label, classification, placement and tags read-only: no Edit, no Delete. **Expand** still opens the page, for its breadcrumb and its shareable address.
 
@@ -445,6 +445,10 @@ Each row is one slot with **where it came from**, **who fills it**, and **how ma
   **outage**, **degraded**, or **none**. That is what turns a broken component into a system-level health
   further down this page, and it is declared on the
   [standard](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled) or on the system.
+- **Set a value for this system alone.** With `system:update`, choose **Edit** and use the pencil beside
+  a slot's impact, quorum or expected input. The value is marked **overridden here**, and its undo button
+  goes back to the standard's. See [one system can
+  differ](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled).
 - **Assign** picks a component to fill the slot; **unassign** takes it out and the slot goes back to
   understaffed. Assigning the same component twice changes nothing.
 - **A component staffing a slot cannot be deleted.** Unassign it first. The refusal is deliberate: a
@@ -457,18 +461,19 @@ guard: assign a component of the wrong type and you get both parties named
 sign you picked the wrong component or that the slot needs widening.
 
 **A slot can hold systems instead of components.** A meeting room with a codec system inside it can
-have a slot for that codec system. Only the room's own child systems can fill it, and the slot can name
+have a slot for that codec system. Only the system's own child systems can fill it, and the slot can name
 the standards a child must be built to. The child counts the way a component does: the slot is working
-unless the child has an outage-level alarm. The console does not set this up yet
-([#3645](https://github.com/hyperscaleav/omniglass/issues/3645)), so declare the slot and put the child
-in from the CLI or the API:
+unless the child has an outage-level alarm. Its picker lists only the child systems that fit and are not
+in a slot yet, and **Assign** puts the one you pick in. Filling a slot changes the child too, so a child
+you may not change is greyed, and you cannot take it out. A child in a slot links to its own page. From the
+CLI:
 
 ```sh
 omniglass system slot system-assignment update room-101 codecs codec-a
 omniglass system slot system-assignment delete room-101 codecs codec-a
 ```
 
-Both need `system:update` on the room and on the child. A child in a slot cannot be moved or deleted
+Both need `system:update` on the system and on the child. A child in a slot cannot be moved or deleted
 until you take it out.
 
 Declaring the slots is on the [Standards guide](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled);

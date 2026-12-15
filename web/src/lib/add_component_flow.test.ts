@@ -127,6 +127,10 @@ describe("slotsFor", () => {
     const got = slotsFor([slot("display", ["display"]), slot("any", null), slot("amp", ["amplifier"]), slot("dev", ["device"]), slot("pinned", null, ["other"])], product("edge-55", "display"), types);
     expect(got.map((s) => s.name)).toEqual(["display", "any", "dev"]);
   });
+  it("leaves out a slot that holds systems: no component fills one", () => {
+    const systemsSlot = { ...(slot("half", []) as object), holds: "systems" } as never;
+    expect(slotsFor([slot("display", ["display"]), systemsSlot], product("edge-55", "display"), types).map((s) => s.name)).toEqual(["display"]);
+  });
 });
 
 describe("inheritedLocation", () => {

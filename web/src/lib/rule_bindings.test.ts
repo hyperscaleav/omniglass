@@ -141,6 +141,10 @@ describe("fieldOrigin", () => {
     expect(fieldOrigin({ from: "transport" }, "component", { transport: "tcp" })).toEqual({ overridden: false, words: "from transport tcp", source: "transport tcp" });
   });
 
+  it("names a field set where the rule is bound to every system", () => {
+    expect(fieldOrigin({ from: "platform" }, "standard", {})).toEqual({ overridden: false, words: "from every system", source: "the binding to every system" });
+  });
+
   it("reads an unknown origin as the rule's own value", () => {
     expect(fieldOrigin(undefined, "product", {})).toMatchObject({ overridden: false, words: "from the rule" });
   });
@@ -206,6 +210,9 @@ describe("words", () => {
     expect(viaWords(["transport:tcp"], "component")).toBe("through transport tcp");
     expect(viaWords(["standard"], "system")).toBe("through its standard");
     expect(viaWords(["product"], "product")).toBe("bound here");
+    // The slot rules that ship are bound once, to every system (#3645).
+    expect(viaWords(["platform"], "standard")).toBe("bound to every system");
+    expect(viaWords(["platform", "standard"], "standard")).toBe("bound here and to every system");
   });
 
   it("summarizes a binding's overrides, and says nothing for one that overrides none", () => {

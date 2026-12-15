@@ -11,7 +11,7 @@ rules:
   # outage-level alarm), opens one alarm on the system. A slot short only of
   # parts never put in opens none: that reads incomplete instead.
   - name: slot-outage
-    label: Slot down
+    label: Slot outage
     description: A slot that takes its system down has fewer working members than it needs, and one put in is failing.
     per_slot: true
     fire_criteria: { expr: 'each.impact == "outage" && each.satisfying < each.quorum && len(each.assigned_to) > each.satisfying' }

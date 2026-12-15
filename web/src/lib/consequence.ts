@@ -1,4 +1,4 @@
-import type { AlarmRootBody } from "../api/api.gen";
+import type { AlarmRootBody, FleetHealthOutputBody } from "../api/api.gen";
 
 // Dependency correlation in the console (#3102, ADR-2895): a consequence of
 // an upstream's outage names its root alarm, the fleet queue groups
@@ -78,9 +78,29 @@ export function rootSuffix(root: AlarmRoot, time: (iso: string) => string): stri
   return root.raised_at ? `${what} since ${time(root.raised_at)}` : what;
 }
 
-// impactedWords is what a health header adds when the owner is impacted:
-// "impacted by <root>", null for a healthy or own health.
-export function impactedWords(h: { health?: string; cause?: string; root_alarm?: AlarmRoot } | null | undefined): string | null {
-  if (!h || h.cause !== "impacted" || !h.health || h.health === "healthy") return null;
-  return h.root_alarm ? `impacted by ${h.root_alarm.component}` : "impacted by an upstream outage";
+// HealthRoot is the far end of a system's health: the alarm the server names as
+// the root, read as a lead ("caused by", "impacted by") and what it is on. The
+// page of that component or child system is linked; "words" is a root with
+// nothing to open.
+export type HealthRoot = { lead: "caused by" | "impacted by"; name: string } & ({ kind: "component" | "system"; id: string } | { kind: "words" });
+
+type RootReport = Pick<FleetHealthOutputBody, "health"> & Partial<Pick<FleetHealthOutputBody, "owner_kind" | "cause" | "root_alarm" | "members" | "alarms">>;
+
+// healthRoot is what a health header adds beside the reason: "impacted by
+// <root>" when an upstream's outage explains all of it (#3102), and on a
+// system "caused by <root>" for its own (#3645). Null when the health is fine,
+// and when the root is the owner's own alarm, which the reason already reads.
+export function healthRoot(h: RootReport | null | undefined): HealthRoot | null {
+  if (!h?.health || h.health === "healthy") return null;
+  const impacted = h.cause === "impacted";
+  if (!impacted && h.owner_kind !== "system") return null;
+  const lead = impacted ? "impacted by" : "caused by";
+  const root = h.root_alarm;
+  if (!root) return impacted ? { lead, kind: "words", name: "an upstream outage" } : null;
+  if (root.component_id) return { lead, kind: "component", id: root.component_id, name: root.component };
+  // An alarm on a child system names no component: the member it is open on is
+  // the system to open.
+  const child = (h.members ?? []).find((m) => m.kind === "system" && (m.alarms ?? []).some((a) => a.id === root.id));
+  if (child) return { lead, kind: "system", id: child.id, name: child.name };
+  return impacted ? { lead, kind: "words", name: root.message || "an upstream outage" } : null;
 }

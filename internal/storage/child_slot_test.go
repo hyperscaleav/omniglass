@@ -472,6 +472,47 @@ func TestARulesStateNamesTheChildItFiredOnWithinSystemRead(t *testing.T) {
 	}
 }
 
+// A rule evaluated once per slot fires on the slot, not on a member of it, so
+// its state names the slot and hides nothing (#3645). A member the reader may
+// not read is still counted, and never named.
+func TestAPerSlotFiringHidesNoMember(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	a, _ := f.childRoom(t)
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all, Name: "codec-in", FireCriteria: sp(`slot.codecs.member != ""`), Severity: sp("warning")})
+	f.bind(t, "codec-in", storage.SystemEventRuleBindingSpec{System: "room-101"})
+	f.downSystem(t, a)
+	f.sweep(t)
+	state := func(rule string, read scope.Set) *storage.SystemEventRuleLive {
+		t.Helper()
+		st, err := f.gw.SystemEventRuleState(f.ctx, rule, read, f.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(st.Firings) != 1 || len(st.Firings[0].Members) != 1 || len(st.Open) != 1 || len(st.Open[0].Members) != 1 {
+			t.Fatalf("%s's state = %+v, want one firing and one open alarm, each over one slot", rule, st)
+		}
+		return st
+	}
+	want := storage.SystemRuleMember{Slot: "codecs"}
+	for what, read := range map[string]scope.Set{"every system": f.all, "room-101 alone": self(f.sysID)} {
+		st := state("slot-outage", read)
+		if k := st.Firings[0]; k.MembersHidden != 0 || k.Members[0] != want {
+			t.Errorf("to a reader of %s the per-slot firing reads %+v hiding %d members, want the codecs slot and none hidden", what, k.Members, k.MembersHidden)
+		}
+		if o := st.Open[0]; o.MembersHidden != 0 || o.Members[0] != want {
+			t.Errorf("to a reader of %s its open alarm reads %+v hiding %d members, want the codecs slot and none hidden", what, o.Members, o.MembersHidden)
+		}
+	}
+	st := state("codec-in", self(f.sysID))
+	if k := st.Firings[0]; k.MembersHidden != 1 || k.Members[0] != want {
+		t.Errorf("a firing on a child the reader may not read shows %+v hiding %d members, want 1 hidden and no name", k.Members, k.MembersHidden)
+	}
+	if o := st.Open[0]; o.MembersHidden != 1 || o.Members[0] != want {
+		t.Errorf("its open alarm shows %+v hiding %d members, want 1 hidden and no name", o.Members, o.MembersHidden)
+	}
+}
+
 // An assignment that has not committed holds what its slot holds (#3657): a
 // declaration switching the slot to the other kind waits for it, then sees
 // the member and is refused, so no member is left in a slot for the other

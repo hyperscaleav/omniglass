@@ -102,8 +102,11 @@ export function alarmOwnerName(a: Owned): string {
 // slotWords names the slots a system's alarm is about, each with the member
 // the rule evaluated there; a member outside the reader's component:read arrives
 // unnamed, and its slot is still named.
-export function slotWords(slots: { slot: string; component?: string }[] | null | undefined): string {
-  return (slots ?? []).map((s) => (s.component ? `${s.slot} (${s.component})` : s.slot)).join(", ");
+export function slotWords(slots: { slot: string; component?: string; system?: string; system_id?: string }[] | null | undefined): string {
+  return (slots ?? []).map((s) => {
+    const member = s.component || s.system;
+    return member ? `${s.slot} (${member})` : s.slot;
+  }).join(", ");
 }
 
 // ownerOf takes the older form (a component's uuid) or an AlarmOwner.

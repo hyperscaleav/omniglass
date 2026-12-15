@@ -268,10 +268,11 @@ function findRow(rows: Row[], id: string): Row | undefined {
 // A system rule's slots, the keys on each a hover away: a fleet's reads run
 // long, and the slots are what a standard must declare.
 function slotsCell(r: SystemEventRule): JSX.Element {
+  const none = r.per_slot ? "every slot" : "no slot";
   return (
     <span class="flex min-w-0 flex-col leading-snug">
-      <Tooltip as="span" tabIndex={0} class="block max-w-full truncate font-data text-[12px]" content={readsSummary(r) || "no slot"}>
-        {(r.slots ?? []).join(", ") || "no slot"}
+      <Tooltip as="span" tabIndex={0} class="block max-w-full truncate font-data text-[12px]" content={readsSummary(r) || none}>
+        {(r.slots ?? []).join(", ") || none}
       </Tooltip>
       <span class="truncate text-[11px] text-faint"><span>system</span>{" · "}{(r.slots ?? []).length === 1 ? "slot" : "slots"}</span>
     </span>

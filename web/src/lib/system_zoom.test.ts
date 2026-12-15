@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { alarmRows, componentCards, sinceOf, systemZoomVM } from "./system_zoom";
+import { alarmRows, componentCards, sinceOf, slotAlarmEffects, systemZoomVM } from "./system_zoom";
+import { severityScale } from "./severity";
 import type { FleetView } from "./fleet";
 import type { EffectiveSlot, FleetHealth } from "./system_zoom";
 import { uuidFor } from "./testids";
@@ -90,11 +91,11 @@ const declared: EffectiveSlot[] = [
   {
     name: "room-mic", label: "Room Microphone", quorum: 2, assigned: 2, impact: "degraded", from_standard: true,
     accepted_types: ["microphone", "video-bar"], pinned_products: [], assigned_to: ["videobar-1", "mic-1"],
-    positions: [1, 3], position_labels: ["Left", "", "Right"],
+    positions: [1, 3], position_labels: ["Left", "", "Right"], understaffed: 0,
   },
   {
     name: "main-display", label: "Main Display", quorum: 1, assigned: 0, impact: "outage", from_standard: true,
-    accepted_types: ["display"], pinned_products: ["samsung-qm55"], assigned_to: [], positions: [], position_labels: [],
+    accepted_types: ["display"], pinned_products: ["samsung-qm55"], assigned_to: [], positions: [], position_labels: [], understaffed: 1,
   },
   {
     name: "conf-bar", label: "Conferencing Bar", quorum: 1, assigned: 1, impact: "outage", from_standard: true,
@@ -120,11 +121,13 @@ describe("systemZoomVM", () => {
     expect(display.pinnedProducts).toEqual(["samsung-qm55"]);
   });
 
-  it("tells a commissioning gap from a failure gap", () => {
+  // The seats nobody fills are the slots read's own count (#3645), never worked
+  // out here from the quorum and who is listed.
+  it("takes a slot's empty seats from the server", () => {
     const mic = vm().unconditional.find((s) => s.name === "room-mic")!;
     const display = vm().unconditional.find((s) => s.name === "main-display")!;
-    expect(mic.gap).toBe("occupant-down");
-    expect(display.gap).toBe("unstaffed");
+    expect(mic.empty).toBe(0);
+    expect(display.empty).toBe(1);
   });
 
   it("marks each occupant's own state and position label", () => {
@@ -155,8 +158,8 @@ describe("systemZoomVM", () => {
     const mic = systemZoomVM(h, d, view, uuidFor("sz-sys")).unconditional[0];
     expect(mic.occupants.map((o) => [o.name, o.positionLabel, o.position])).toEqual([["mic-1", "Right", 3]]);
     expect(mic.hidden).toBe(2);
-    // Hidden occupants hold seats: the slot is not an unstaffed gap.
-    expect(mic.gap).toBe("occupant-down");
+    // Hidden occupants hold seats: none is empty.
+    expect(mic.empty).toBe(0);
   });
 
   it("names the other system a shared occupant serves", () => {
@@ -407,5 +410,57 @@ describe("alarmRows, the system's own alarms", () => {
     expect(ids.indexOf("sa-kid")).toBe(ids.indexOf("sa-root") + 1);
     expect(rows.find((r) => r.id === "sa-kid")).toMatchObject({ nested: true });
     expect(rows.find((r) => r.id === "sa-root")).toMatchObject({ nested: false });
+  });
+});
+
+// A slot may hold child systems (#3645): the report's members carry each one's
+// kind and id, and its alarms name the system they are on.
+describe("a slot that holds child systems", () => {
+  const A = uuidFor("sz-half-a");
+  const childAlarm = {
+    id: "al-kid", component: "", component_id: "", system: "half-a", system_id: A, severity: "high", message: "No picture", raised_at: "2026-08-15T16:00:00Z", acknowledged: false,
+  };
+  const parent = {
+    ...health,
+    slots: [{ name: "half", label: "Room Half", quorum: 2, satisfying: 1, short: 1, spare: 0, impact: "outage", impaired: true, active: true, assigned_to: ["half-a", "mic-1"], hidden: 0, down: ["half-a"], alarms: [childAlarm] }],
+    members: [
+      { kind: "system", id: A, name: "half-a", health: "outage", outside_slot: false, slot: "half", alarms: [childAlarm] },
+      // A child system may share a component's name; the two stay apart.
+      { kind: "system", id: uuidFor("sz-half-mic"), name: "mic-1", health: "healthy", outside_slot: false, slot: "half", alarms: [] },
+      { kind: "component", id: uuidFor("sz-c-mic"), name: "mic-1", health: "outage", outside_slot: true, alarms: [] },
+    ],
+    alarms: [{ id: "sa-half", severity: "high", message: "A slot has fewer working members than it needs", raised_at: "2026-08-15T16:00:00Z", raised_by_rule: "slot-outage", slots: [{ slot: "half", system: "half-a", system_id: A }] }],
+  } as unknown as FleetHealth;
+  const decl = [{ name: "half", label: "Room Half", quorum: 2, assigned: 2, understaffed: 0, impact: "outage", from_standard: true, holds: "systems", accepted_standards: [], accepted_types: [], pinned_products: [], assigned_to: ["half-a", "mic-1"], positions: [1, 2], position_labels: [] }] as unknown as EffectiveSlot[];
+
+  it("carries each child by its system id, never as a component", () => {
+    const slot = systemZoomVM(parent, decl, view, uuidFor("sz-sys")).unconditional[0];
+    expect(slot.occupants.map((o) => [o.name, o.componentId, o.systemId])).toEqual([["half-a", "", A], ["mic-1", "", uuidFor("sz-half-mic")]]);
+    expect(slot.occupants[0].down).toBe(true);
+  });
+
+  it("keeps a component beside a child system of the same name", () => {
+    const body = componentCards(systemZoomVM(parent, decl, view, uuidFor("sz-sys")));
+    expect(body.groups[0].memberCards.map((c) => c.systemId)).toEqual([A, uuidFor("sz-half-mic")]);
+    expect(body.cards.map((c) => c.componentId)).toContain(uuidFor("sz-c-mic"));
+  });
+
+  it("lists a child's alarm as that system's, once", () => {
+    const rows = alarmRows(parent, SEEDED_LEVELS).filter((r) => r.id === "al-kid");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ owner: "child", systemId: A, component: "half-a", componentId: null, where: "impairs Room Half" });
+  });
+
+  it("names the child in the slots the system's own alarm is about", () => {
+    expect(alarmRows(parent, SEEDED_LEVELS).find((r) => r.id === "sa-half")).toMatchObject({ owner: "system", slots: "half (half-a)" });
+  });
+
+  it("reads the worst open alarm on each slot", () => {
+    expect([...slotAlarmEffects(parent, severityScale(SEEDED_LEVELS))]).toEqual([["half", "outage"]]);
+  });
+
+  it("does not say a member's alarm impairs a slot the server calls whole", () => {
+    const whole = { ...parent, slots: [{ ...parent.slots![0], impaired: false, short: 0 }] } as FleetHealth;
+    expect(alarmRows(whole, SEEDED_LEVELS).find((r) => r.id === "al-kid")!.where).toBe("in Room Half");
   });
 });

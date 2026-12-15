@@ -96,7 +96,7 @@ const health: FleetHealth = {
 
 const declared = [
   {
-    name: "main-display", label: "Main Display", quorum: 1, assigned: 0, impact: "outage", from_standard: true,
+    name: "main-display", label: "Main Display", quorum: 1, assigned: 0, understaffed: 1, impact: "outage", from_standard: true,
     accepted_types: ["display"], pinned_products: [], assigned_to: [], positions: [], position_labels: [],
   },
   {
@@ -232,8 +232,8 @@ describe("the system zoom", () => {
     expect(within(screen.getByTestId(`member-${uuidFor("szp-c-bar")}`)).queryByText(/of \d/)).toBeNull();
   });
 
-  it("an unstaffed slot and a down occupant stay visually distinct: commissioning wears incomplete, failure wears the impact", async () => {
-    await mount();
+  it("an unstaffed slot and a down occupant stay visually distinct: commissioning wears incomplete, failure wears the system alarm's effect", async () => {
+    await mount(undefined, { ...health, alarms: [{ id: "own", severity: "warning", message: "A slot has no spare left", raised_at: "2026-08-15T14:20:00Z", slots: [{ slot: "room-mic" }] }] } as unknown as FleetHealth);
     expect(within(screen.getByTestId("slotgroup-main-display")).getByText("0 of 1").className).toContain("text-incomplete");
     expect(within(screen.getByTestId("slotgroup-room-mic")).getByText(/1 of 2/).className).toContain("text-warning");
     expect(within(screen.getByTestId(`member-${uuidFor("szp-c-mic")}`)).getByText("mic-1")).toBeTruthy();
@@ -264,11 +264,11 @@ describe("the system zoom", () => {
 
 
   // #785: the header answers since-when, the alarms lead, the history strip renders.
-  it("the header names the last transition and its age; slot arithmetic leads only while something is missing", async () => {
+  it("the header names the last transition and its age, and leaves what is short to the reason", async () => {
     await mount();
     const header = screen.getByTestId("system-header");
     expect(within(header).getByText(/since/)).toBeTruthy();
-    expect(within(header).getByText(/slots filled/)).toBeTruthy();
+    expect(within(header).queryByText(/slots filled/)).toBeNull();
   });
 
   it("a fully staffed room says nothing about slots: deployed is the norm, not an achievement", async () => {
@@ -291,7 +291,7 @@ describe("the system zoom", () => {
 
   it("renders the active alarms worst first, above the slots, each naming its component and slot", async () => {
     await mount();
-    const strip = screen.getByTestId("alarm-strip");
+    const strip = screen.getByTestId("alarms-box");
     expect(within(strip).getByText("No route to host")).toBeTruthy();
     expect(within(strip).getByText(/Room Microphone/)).toBeTruthy();
     expect(within(strip).getByRole("button", { name: /mic-1/ })).toBeTruthy();
@@ -314,7 +314,7 @@ describe("the system zoom", () => {
     } as unknown as FleetHealth;
     await mount(undefined, outside);
     expect(within(screen.getByTestId("system-header")).getByText("healthy")).toBeTruthy();
-    const strip = screen.getByTestId("alarm-strip");
+    const strip = screen.getByTestId("alarms-box");
     expect(within(strip).getByText("Amplifier powered off")).toBeTruthy();
     expect(within(strip).getByText(/not in a slot/)).toBeTruthy();
     expect(strip.className).not.toContain("border-error");
@@ -327,7 +327,7 @@ describe("the system zoom", () => {
 
   // The strip is where a storm is triaged from (#990): acknowledging a causing
   // alarm must not need the component's own page.
-  describe("acknowledging from the Why strip", () => {
+  describe("acknowledging from the Alarms box", () => {
     const viewer: Me = { user: { id: "u-v", kind: "person" }, person: { username: "v" }, permissions: ["system:read", "component:read", "location:read"], grants: [] };
     const responder: Me = { ...viewer, permissions: [...(viewer.permissions ?? []), "alarm:acknowledge"] };
     const withAck = (ack: object): FleetHealth => ({
@@ -337,19 +337,19 @@ describe("the system zoom", () => {
 
     it("offers Acknowledge on an unacknowledged causing alarm when the user may", async () => {
       await mount(undefined, health, [], [], responder);
-      const strip = screen.getByTestId("alarm-strip");
+      const strip = screen.getByTestId("alarms-box");
       expect(within(strip).getByRole("button", { name: "Acknowledge" })).toBeTruthy();
       expect(within(strip).queryByText(/acknowledged by/)).toBeNull();
     });
 
     it("hides Acknowledge from a user without alarm:acknowledge", async () => {
       await mount(undefined, health, [], [], viewer);
-      expect(within(screen.getByTestId("alarm-strip")).queryByRole("button", { name: "Acknowledge" })).toBeNull();
+      expect(within(screen.getByTestId("alarms-box")).queryByRole("button", { name: "Acknowledge" })).toBeNull();
     });
 
     it("shows who acknowledged and when, and no button, on an acknowledged alarm", async () => {
       await mount(undefined, withAck({ acknowledged: true, acknowledged_at: "2026-08-15T15:00:00Z", acknowledged_by: "alice" }), [], [], responder);
-      const strip = screen.getByTestId("alarm-strip");
+      const strip = screen.getByTestId("alarms-box");
       expect(within(strip).queryByRole("button", { name: "Acknowledge" })).toBeNull();
       expect(within(strip).getByText(/acknowledged by alice/)).toBeTruthy();
     });
@@ -358,7 +358,7 @@ describe("the system zoom", () => {
       const { server } = await mount(undefined, health, [], [], responder, undefined, { "POST /components/{name}/alarms/{id}:acknowledge": { id: "al-1", acknowledged: true } });
       const healthReads = () => server.calls.filter((c) => c.method === "GET" && c.path === `/systems/${uuidFor("szp-sys")}/health`).length;
       const before = healthReads();
-      fireEvent.click(within(screen.getByTestId("alarm-strip")).getByRole("button", { name: "Acknowledge" }));
+      fireEvent.click(within(screen.getByTestId("alarms-box")).getByRole("button", { name: "Acknowledge" }));
       await waitFor(() => expect(server.calls.some((c) => c.method === "POST" && c.path.endsWith("/alarms/al-1:acknowledge"))).toBe(true));
       await waitFor(() => expect(healthReads()).toBeGreaterThan(before));
     });
@@ -369,21 +369,21 @@ describe("the system zoom", () => {
   it("an alarm opens its component's blade by uuid, and its message rides that component's card", async () => {
     await mount();
     expect(within(screen.getByTestId(`member-${uuidFor("szp-c-mic")}`)).getByText("No route to host")).toBeTruthy();
-    fireEvent.click(within(screen.getByTestId("alarm-strip")).getByRole("button", { name: "mic-1" }));
+    fireEvent.click(within(screen.getByTestId("alarms-box")).getByRole("button", { name: "mic-1" }));
     const blade = await screen.findByRole("dialog");
     expect(blade.getAttribute("aria-labelledby")).toBe(`blade-title-component-${uuidFor("szp-c-mic")}`);
   });
 
   // The strip's tone and each marker's follow the catalog's outage flag (#917).
-  it("tones the alarm strip red when an alarm on it is at an outage level, amber otherwise", async () => {
-    await mount();
-    const strip = screen.getByTestId("alarm-strip");
+  it("tones the alarm strip by the health the server recorded, and each alarm by its own level", async () => {
+    await mount(undefined, { ...health, health: "outage" } as FleetHealth);
+    const strip = screen.getByTestId("alarms-box");
     expect(strip.classList.contains("border-error/40")).toBe(true);
     expect(within(strip).getByText("High").classList.contains("badge-error")).toBe(true);
     cleanup();
-    const degrading = { ...health, slots: (health.slots ?? []).map((r) => ({ ...r, alarms: (r.alarms ?? []).map((a) => ({ ...a, severity: "average" })) })) } as FleetHealth;
+    const degrading = { ...health, health: "degraded", slots: (health.slots ?? []).map((r) => ({ ...r, alarms: (r.alarms ?? []).map((a) => ({ ...a, severity: "average" })) })) } as FleetHealth;
     await mount(undefined, degrading);
-    const amber = screen.getByTestId("alarm-strip");
+    const amber = screen.getByTestId("alarms-box");
     expect(amber.classList.contains("border-warning/40")).toBe(true);
     expect(within(amber).getByText("Average").classList.contains("badge-average")).toBe(true);
   });
@@ -741,12 +741,12 @@ describe("the range picker on the system page (#2304)", () => {
 describe("the system card's header says each thing once (#872)", () => {
   // A counts line above the card repeated what its header said (slots, the
   // health's count); the header alone now carries the system's facts.
-  it("carries the health, the standard's label, the component count and the gap, with no counts line", async () => {
+  it("carries the health, the standard's label and the component count, with no counts line", async () => {
     await mount(undefined, health, [], [{ id: uuidFor("std"), name: "huddle-room", label: "Huddle Room Standard" }]);
     const header = screen.getByTestId("system-header");
     expect(within(header).getByText("Huddle Room Standard")).toBeTruthy();
     expect(within(header).getByTestId("component-count").textContent).toBe("3 components");
-    expect(within(header).getAllByText(/slots filled/).length).toBe(1);
+    expect(within(header).queryByText(/slots filled/)).toBeNull();
     expect(screen.queryByTestId("counts-line")).toBeNull();
   });
 });
@@ -1026,7 +1026,7 @@ describe("a configure select takes its value when its catalog lands (#782)", () 
 // A monitoring console's system view moves as its members' health moves
 // (#940): the system's own reads follow its topic on the tab's one live
 // stream (#2731), so a member's alarm opening lands as the degraded health
-// and the alarm in Why without a reload. A notice is one request per read,
+// and the alarm in the Alarms box without a reload. A notice is one request per read,
 // and nothing it refetches grows with the fleet. Nothing on them polls.
 describe("the system view refreshes (#940)", () => {
   afterEach(() => {
@@ -1072,7 +1072,7 @@ describe("the system view refreshes (#940)", () => {
   });
   const calmMembers = () => memberRowsOf(view, uuidFor("szp-sys"), { "mic-1": "healthy" });
 
-  it("follows its topic, so a member's alarm moves the health and Why without a reload or a poll, one request per read", async () => {
+  it("follows its topic, so a member's alarm moves the health and the Alarms box without a reload or a poll, one request per read", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
     vi.setSystemTime(FROZEN_NOW);
     let alarmed = false;
@@ -1084,11 +1084,9 @@ describe("the system view refreshes (#940)", () => {
     const gets = () => server.calls.map((c) => c.path);
     // The reads the mount made land on the page.
     await vi.advanceTimersByTimeAsync(100);
-    // Before the notice: healthy, nothing in Why, the mic's light quiet.
+    // Before the notice: healthy, no alarm in the box, the mic's light quiet.
     expect(screen.getByTestId("system-header").textContent).toContain("healthy");
-    expect(screen.queryByTestId("alarm-strip")).toBeNull();
-    // The Why slot is held while it is quiet, so the strip landing moves nothing (#2006).
-    expect(screen.getByTestId("alarm-strip-clear").textContent).toContain("No active alarms");
+    expect(screen.queryByTestId("alarms-box")).toBeNull();
     const micLight = () => within(screen.getByTestId(`member-${uuidFor("szp-c-mic")}`)).getByRole("img").getAttribute("aria-label");
     expect(micLight()).toBe("healthy");
 
@@ -1108,8 +1106,7 @@ describe("the system view refreshes (#940)", () => {
     await vi.advanceTimersByTimeAsync(300);
 
     expect(screen.getByTestId("system-header").textContent).toContain("degraded");
-    expect(screen.getByTestId("alarm-strip").textContent).toContain("Reachability lost");
-    expect(screen.queryByTestId("alarm-strip-clear")).toBeNull();
+    expect(screen.getByTestId("alarms-box").textContent).toContain("Reachability lost");
     expect(micLight()).toBe("outage");
     // Each of the system's own reads refetched once, as one request, not one
     // per member or per slot.
@@ -1146,7 +1143,7 @@ describe("the system view refreshes (#940)", () => {
     await vi.advanceTimersByTimeAsync(300);
 
     // No member is read on its own, and Overview reads no alarm history: the
-    // Why strip is the current report's.
+    // Alarms box is the current report's.
     expect(gets().filter((g) => g.startsWith("/components/"))).toEqual([]);
     // The whole refetch: health (the current report, which Uptime and the
     // header both read), slots and members, and At a glance's one view read

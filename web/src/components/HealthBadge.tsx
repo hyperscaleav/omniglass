@@ -36,10 +36,10 @@ import Tooltip from "./ui/Tooltip";
 // was removed from, so the cell passes only the health.
 
 const LOOK: Record<HealthState, { badge: string; icon: Component<{ size?: number }>; hint: string }> = {
-  healthy: { badge: "badge-healthy", icon: CircleCheck, hint: "Every slot this system needs is filled." },
-  incomplete: { badge: "badge-incomplete", icon: CircleDashed, hint: "A slot is short because its hardware was never installed. A commissioning gap, not a fault: no alarm will ever fire for it." },
-  degraded: { badge: "badge-warning", icon: TriangleAlert, hint: "A slot is impaired, but the system is still up." },
-  outage: { badge: "badge-error", icon: OctagonX, hint: "An impaired slot takes this out of service." },
+  healthy: { badge: "badge-healthy", icon: CircleCheck, hint: "Nothing open here affects health." },
+  incomplete: { badge: "badge-incomplete", icon: CircleDashed, hint: "A slot is short because nothing was ever put in it. Setup is not finished; this is not a fault, so it opens no alarm." },
+  degraded: { badge: "badge-warning", icon: TriangleAlert, hint: "An open alarm leaves this working, but not fully." },
+  outage: { badge: "badge-error", icon: OctagonX, hint: "An open alarm takes this out of service." },
 };
 
 export default function HealthBadge(props: {

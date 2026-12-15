@@ -13,6 +13,7 @@ import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { confirmAction } from "../lib/confirm";
 import { useRead } from "../lib/read";
+import { useSeverity } from "../lib/severity";
 import {
   ENTITIES,
   KINDS,
@@ -58,6 +59,9 @@ const GROUP_HINTS: Record<RuleKind, string> = {
   "system-calc": "The calc rules computed on the system: each folds its members' values into one of its own.",
 };
 
+const HEALTH_RULES_HINT =
+  "The rules that decide the health of every system built to this standard. While a rule holds on a system it opens an alarm there, and the alarm's severity says what that does to the system's health. Two ship with Omniglass and are bound to every system: open one to change or turn it off for this standard.";
+
 // A bind's target on this entity: its uuid, which every bind route reads.
 const targetOf = (e: EntityRef) => e.id;
 
@@ -68,6 +72,9 @@ export default function EffectiveRules(
     parent?: string;
     kinds?: RuleKind[];
     testid?: string;
+    // Lists the system event rules whose alarm moves health first, as the
+    // health rules (#3645), and the rest after them.
+    healthRules?: boolean;
   } & EffectiveRulesSlots,
 ): JSX.Element {
   const kinds = () => p.kinds ?? ENTITIES[p.entity.kind].kinds;
@@ -79,7 +86,7 @@ export default function EffectiveRules(
 }
 
 function RuleGroup(
-  p: { kind: RuleKind; entity: EntityRef; parent?: string } & EffectiveRulesSlots,
+  p: { kind: RuleKind; entity: EntityRef; parent?: string; healthRules?: boolean } & EffectiveRulesSlots,
 ): JSX.Element {
   // Overridden inline: a focus refetch would rebuild a row under an edit.
   const q = useRead(effectiveQuery, () => [p.kind, p.entity.kind, p.entity.id, p.entity.namespace] as const, { refetchOnFocus: false });
@@ -94,7 +101,20 @@ function RuleGroup(
   // The server says whether the caller may bind, override and unbind here
   // (the read's actions, the writes' own checks); the group never works it out.
   const canEdit = () => !!q.data?.actions.includes("bind");
-  const keys = createMemo(() => rows().map((r) => `${r.namespace}/${r.rule}`));
+  // The rows as the lists that show them: one, or with healthRules the rules
+  // whose severity moves health and then the others, each only when it has any.
+  const scale = useSeverity();
+  const split = () => !!p.healthRules && p.kind === "system-event";
+  const movesHealth = (r: EffectiveRule) => !!r.severity && scale().effect(r.severity) !== "none";
+  const title = () => (split() ? "Health rules" : KINDS[p.kind].title);
+  const lists = createMemo(() => {
+    const keys = (rs: EffectiveRule[]) => rs.map((r) => `${r.namespace}/${r.rule}`);
+    if (!split()) return [{ label: title(), keys: keys(rows()) }];
+    return [
+      { label: title(), keys: keys(rows().filter(movesHealth)) },
+      { label: "Other event rules", keys: keys(rows().filter((r) => !movesHealth(r))) },
+    ];
+  });
   // How a rule reaches here, when every row reaches the same way, is said once
   // under the list rather than on each row.
   const sharedVia = createMemo(() => {
@@ -133,8 +153,8 @@ function RuleGroup(
   return (
     <section class="flex flex-col gap-2" aria-label={`${KINDS[p.kind].title} here`} data-testid={`effective-${p.kind}`}>
       <Eyebrow
-        label={`${KINDS[p.kind].title}${q.data ? ` (${rows().length})` : ""}`}
-        hint={GROUP_HINTS[p.kind]}
+        label={`${title()}${q.data ? ` (${lists()[0].keys.length})` : ""}`}
+        hint={split() ? HEALTH_RULES_HINT : GROUP_HINTS[p.kind]}
         right={
           <Show when={canEdit() && !adding() && rows().length > 0}>
             <Button size="xs" intent="quiet" icon={Plus} label={`Bind ${an(KINDS[p.kind].noun)} here`} onClick={() => { setAdding(true); setErr(null); }}>Bind a rule</Button>
@@ -159,15 +179,22 @@ function RuleGroup(
         </div>
       </Show>
       <Show when={rows().length > 0}>
-        <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
-          <For each={keys()}>
-            {(k) => (
-              <Show when={byKey().get(k)}>
-                {(r) => <RuleRow rule={r()} label={labelOf(r())} canEdit={canEdit()} viaShared={!!sharedVia()} {...p} />}
-              </Show>
-            )}
-          </For>
-        </ul>
+        <For each={lists()} keyed={(l) => l.label}>
+          {(l, i) => (
+            <Show when={l().keys.length > 0}>
+              <Show when={i() > 0}><span class="eyebrow pt-1">{l().label} ({l().keys.length})</span></Show>
+              <ul aria-label={l().label} class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
+                <For each={l().keys}>
+                  {(k) => (
+                    <Show when={byKey().get(k)}>
+                      {(r) => <RuleRow rule={r()} label={labelOf(r())} canEdit={canEdit()} viaShared={!!sharedVia()} {...p} />}
+                    </Show>
+                  )}
+                </For>
+              </ul>
+            </Show>
+          )}
+        </For>
         <Show when={sharedVia()}>
           {(w) => <span data-testid="rule-via-shared" class="text-[11px] text-faint">Each {w()}.</span>}
         </Show>
@@ -208,7 +235,10 @@ function RuleRow(
   // a point name, which another placement may share.
   const mine = () => p.rule.hereId;
   const boundHere = () => p.rule.boundVia.includes(here());
-  const overridden = () => overriddenHere(p.rule.from, here());
+  // Turned off by this entity's own binding: said in words, so the count of
+  // overrides is of the others.
+  const offHere = () => !p.rule.enabled && p.rule.from.enabled?.from === here();
+  const overridden = () => overriddenHere(p.rule.from, here()) - (offHere() ? 1 : 0);
   const label = () => (p.label ? p.label : entityLabel({ name: p.rule.rule, label: p.rule.label }));
 
   async function write(body: Record<string, unknown>) {
@@ -248,47 +278,52 @@ function RuleRow(
   return (
     <li class="flex flex-col gap-1.5 px-3 py-2" data-testid={`effective-rule-${p.rule.rule}`}>
       <div class="flex flex-wrap items-center gap-2">
-        <span class="flex min-w-48 flex-1 flex-col">
+        <span class="flex min-w-32 flex-1 flex-col">
           <span class="text-sm">{ruleLink()}</span>
           <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[11px] text-faint">
             <span class="truncate font-data">{p.rule.rule}</span>
             {/* Each key it reads is kept whole, so a long list wraps between keys. */}
-            <span class="inline-flex min-w-0 flex-wrap items-baseline gap-x-1">
+            <Show when={p.rule.subject || !p.rule.description}><span class="inline-flex min-w-0 flex-wrap items-baseline gap-x-1">
               {KINDS[p.kind].subjectVerb}
               <For each={subjectParts()}>
                 {(k, i) => <span data-testid="rule-read" class="whitespace-nowrap font-data text-muted">{k}{i() < subjectParts().length - 1 ? "," : ""}</span>}
               </For>
-            </span>
+            </span></Show>
             <Show when={!p.viaShared}>
               <span data-testid="rule-via">{viaWords(p.rule.boundVia, here())}</span>
             </Show>
           </span>
         </span>
-        <Show when={KINDS[p.kind].fields.some((f) => f.control === "severity")}>
-          <RuleSeverity severity={p.rule.severity} />
-        </Show>
-        {/* Enabled is the quiet state and takes no space: only disabled says so. */}
-        <Show when={!p.rule.enabled}>
-          <span class="badge badge-sm badge-ghost shrink-0">disabled</span>
-        </Show>
-        <Show when={overridden() > 0}>
-          <Tooltip as="span" tabIndex={0} class="badge badge-sm badge-soft badge-info shrink-0" content="Fields set by this entity's own binding, not inherited">
-            {overridden()} overridden here
-          </Tooltip>
-        </Show>
-        {p.rowActions?.(p.rule)}
-        <Button
-          square
-          size="xs"
-          icon={ChevronDown}
-          label={`${open() ? "Hide" : "Show"} how ${p.rule.rule} applies here`}
-          title={open() ? "Hide" : p.canEdit ? "Show and override its fields here" : "Show its fields here"}
-          expanded={open()}
-          controls={panelId}
-          class={open() ? "rotate-180" : ""}
-          onClick={() => setOpen(!open())}
-        />
+        {/* One group, so on a phone it wraps below the name whole. */}
+        <span class="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <Show when={KINDS[p.kind].fields.some((f) => f.control === "severity")}>
+            <RuleSeverity severity={p.rule.severity} />
+          </Show>
+          {/* Enabled is the quiet state and takes no space: only disabled says so. */}
+          <Show when={!p.rule.enabled}>
+            <span class="badge badge-sm badge-ghost shrink-0">{offHere() ? "disabled here" : "disabled"}</span>
+          </Show>
+          <Show when={overridden() > 0}>
+            <Tooltip as="span" tabIndex={0} class="badge badge-sm badge-soft badge-info shrink-0" content="Fields set by this entity's own binding, not inherited">
+              {overridden()} overridden here
+            </Tooltip>
+          </Show>
+          {p.rowActions?.(p.rule)}
+          <Button
+            square
+            size="xs"
+            icon={ChevronDown}
+            label={`${open() ? "Hide" : "Show"} how ${p.rule.rule} applies here`}
+            title={open() ? "Hide" : p.canEdit ? "Show and override its fields here" : "Show its fields here"}
+            expanded={open()}
+            controls={panelId}
+            class={open() ? "rotate-180" : ""}
+            onClick={() => setOpen(!open())}
+          />
+        </span>
       </div>
+      {/* At the row's full width, so it never shares a narrow drawer with the badges. */}
+      <Show when={p.rule.description}>{(d) => <p class="text-xs text-base-content/75">{d()}</p>}</Show>
       <Show when={p.rule.problem}>
         {(m) => <div role="alert" class="alert alert-warning alert-soft py-1 text-xs"><span>Does not compile here, so it evaluates nothing: {m()}</span></div>}
       </Show>

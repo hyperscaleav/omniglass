@@ -24,18 +24,18 @@ const TONE: Record<NonNullable<MemberGroup["tone"]>, string> = {
   outage: "text-error",
 };
 
-function Row(props: { row: MemberRow; depth: number; onOpen: (id: string) => void }) {
+function Row(props: { row: MemberRow; depth: number; onOpen: (id: string, kind: MemberRow["kind"]) => void }) {
   const r = () => props.row;
   return (
     <button
       type="button"
       data-testid={`member-${r().id}`}
-      class={`grid w-full ${MEMBER_COLS} h-9 cursor-pointer items-center px-4 text-left outline-none hover:bg-base-content/[0.03] focus-visible:shadow-[inset_0_0_0_1px_var(--color-primary)]`}
-      onClick={() => props.onOpen(r().id)}
+      class={`grid w-full ${MEMBER_COLS} h-9 cursor-pointer items-center px-4 text-left text-[13px] outline-none hover:bg-base-content/[0.03] focus-visible:shadow-[inset_0_0_0_1px_var(--color-primary)]`}
+      onClick={() => props.onOpen(r().id, r().kind)}
     >
       <span class="flex min-w-0 items-center gap-2 pr-4" style={{ "padding-left": `${props.depth * 22}px` }}>
-        <span class="flex-none text-faint"><Dynamic component={resolveIcon(r().icon)} size={16} /></span>
-        <span data-label class="min-w-[4rem] truncate font-data text-[13px]">{r().label}</span>
+        <span class="flex-none text-faint"><Dynamic component={r().kind === "system" ? LayoutDashboard : resolveIcon(r().icon)} size={16} /></span>
+        <span data-label class="min-w-[4rem] truncate font-data">{r().label}</span>
         {/* The chip gives way first, so the name stays readable beside it: it
             shrinks before the name does (a flex-none chip once squeezed the name
             to nothing), and in a narrow table it is a bare count whose tooltip
@@ -55,11 +55,16 @@ function Row(props: { row: MemberRow; depth: number; onOpen: (id: string) => voi
   );
 }
 
-export default function MemberRows(props: { rows: MemberRow[]; groups: MemberGroup[]; onOpen: (id: string) => void }) {
+// hasSystems is whether a child system sits in one of the slots (#3645): the
+// list is then of components and systems, and is named so.
+export const hasSystems = (m: { rows: MemberRow[]; groups: MemberGroup[] }): boolean =>
+  [...m.rows, ...m.groups.flatMap((g) => g.members)].some((r) => r.kind === "system");
+
+export default function MemberRows(props: { rows: MemberRow[]; groups: MemberGroup[]; onOpen: (id: string, kind: MemberRow["kind"]) => void }) {
   return (
     <div data-testid="member-rows" class={`${OUTLINE_FRAME} rounded-box border border-base-300 bg-base-100`}>
       <div class={`grid ${MEMBER_COLS} h-8 items-center border-b border-base-300 px-4 text-xs font-medium text-faint`} aria-hidden="true">
-        <span style={{ "padding-left": "24px" }}>Component</span>
+        <span style={{ "padding-left": "24px" }}>{hasSystems(props) ? "Name" : "Component"}</span>
         <span class={ROOMY_ONLY}>Slot</span>
         <span class={WIDE_ONLY}>Product</span>
         <span class={NARROW_HIDDEN}>Detail</span>
@@ -98,7 +103,7 @@ export default function MemberRows(props: { rows: MemberRow[]; groups: MemberGro
                 <div data-testid="empty-slot" class={`grid ${MEMBER_COLS} h-9 items-center px-4`}>
                   <span class="flex items-center gap-2 pr-4" style={{ "padding-left": "22px" }}>
                     <span class="h-4 w-4 flex-none rounded border border-dashed border-base-content/30" aria-hidden="true" />
-                    <span class={["text-[13px] italic", { [TONE[g.tone ?? "incomplete"]]: true }]}>empty slot</span>
+                    <span class={["text-[13px] italic", { [TONE.incomplete]: g.tone !== null, "text-muted": g.tone === null }]}>empty slot</span>
                   </span>
                   <span class={ROOMY_ONLY} />
                   <span class={WIDE_ONLY} />

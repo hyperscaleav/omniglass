@@ -325,7 +325,7 @@ own open alarms, and every slot it needs filled as information: for each, who fi
 on which alarm ("`mic-pod-2` went out on a `high` alarm raised at 14:02" tells the operator where to
 walk), and whether it counts.
 Each causing alarm carries `acknowledged`, `acknowledged_at` and `acknowledged_by`, so the system page's
-Why strip shows who has seen it and offers **Acknowledge** on the rest (#990); acknowledgement annotates
+Alarms box shows who has seen it and offers **Acknowledge** on the rest (#990); acknowledgement annotates
 an alarm and never moves health
 ([acknowledgement](/concepts/health-and-alarms/alarms-actions/#acknowledgement-a-fact-about-a-person)).
 

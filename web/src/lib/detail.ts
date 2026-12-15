@@ -1,5 +1,6 @@
 import { ancestors, childrenIndex, locationIndex, type FleetSystem, type FleetView } from "./fleet";
 import { countWord } from "./outline";
+import { componentSlots } from "./child_slots";
 import { entityLabel } from "./entities";
 import type { HealthState } from "./health";
 import type { SystemBody, ComponentCard } from "./system_zoom";
@@ -76,18 +77,21 @@ export function isRoomOf(view: FleetView, locationId: string | null | undefined,
 // The slots a component staffs in one system, by label: read from the
 // system's declared slots, since a membership says THAT a component belongs,
 // and the slot says what it does there.
-export function slotsOf(componentName: string, declared: { name: string; label?: string; assigned_to?: string[] | null }[]): string[] {
-  return declared.filter((r) => (r.assigned_to ?? []).includes(componentName)).map((r) => entityLabel({ name: r.name, label: r.label }));
+export function slotsOf(componentName: string, declared: { name: string; label?: string; holds?: string; assigned_to?: string[] | null }[]): string[] {
+  return componentSlots(declared).filter((r) => (r.assigned_to ?? []).includes(componentName)).map((r) => entityLabel({ name: r.name, label: r.label }));
 }
 
 // A system's components as rows (#872), the outline's row idiom rather than a
 // grid of cards. A member reads its slot in a column; a slot earns a group
 // (a header with its arithmetic, its occupants beneath, its gap as empty
 // slots) only where it says something a column cannot: a quorum beyond one,
-// a shortfall, or nobody staffing it. An unstaffed slot is a commissioning
-// gap and reads incomplete; a short staffed one reads its impact.
+// a shortfall, or nobody staffing it. An empty seat reads incomplete; a slot
+// with the system's own alarm open on it reads what that alarm does to the
+// system (#3645). Neither is worked out here.
 
 export type MemberRow = {
+  // What the row opens: a child system in a slot is a system (#3645).
+  kind: "component" | "system";
   id: string;
   name: string;
   label: string;
@@ -117,10 +121,15 @@ export type MemberContext = {
   product: (id: string) => string;
   label: (id: string, name: string) => string;
   icon: (id: string) => string;
+  // A child system's label and recorded health.
+  system?: (id: string, name: string) => { label: string; health: HealthState | null };
+  // What the system's open alarm on a slot does to the system, if one is open.
+  slotEffect?: (slot: string) => "degraded" | "outage" | undefined;
 };
 
 export function memberModel(body: SystemBody, ctx: MemberContext): { rows: MemberRow[]; groups: MemberGroup[] } {
-  const row = (c: ComponentCard, slot: string): MemberRow => ({
+  const row = (c: ComponentCard, slot: string): MemberRow => (c.systemId !== undefined ? childRow(c, c.systemId, slot) : {
+    kind: "component",
     id: c.componentId,
     name: c.name,
     label: ctx.label(c.componentId, c.name),
@@ -132,9 +141,16 @@ export function memberModel(body: SystemBody, ctx: MemberContext): { rows: Membe
     also: c.shared,
     noSlot: c.noSlot && c.slots.length === 0,
   });
+  const childRow = (c: ComponentCard, id: string, slot: string): MemberRow => ({
+    kind: "system", id, name: c.name, slot, product: "", icon: "",
+    ...(ctx.system?.(id, c.name) ?? { label: c.name, health: null }),
+    alarm: ctx.alarm(id),
+    also: [], noSlot: false,
+  });
   const rows = body.cards.map((c) => row(c, c.slots.map((r) => (r.position ? `${r.label} (${r.position})` : r.label)).join(", ")));
   const groups = body.groups.map((g) => {
-    const tone: MemberGroup["tone"] = g.short === 0 ? null : g.members.length + g.hidden === 0 ? "incomplete" : g.impact === "outage" ? "outage" : "degraded";
+    // A slot with no impact never moves the system, empty or not.
+    const tone: MemberGroup["tone"] = ctx.slotEffect?.(g.name) ?? (g.empty > 0 && g.impact !== "none" ? "incomplete" : null);
     return {
       key: g.name,
       label: g.label,
@@ -149,7 +165,7 @@ export function memberModel(body: SystemBody, ctx: MemberContext): { rows: Membe
       ].filter(Boolean).join(", "))),
       // Seats nobody staffs: a down occupant still holds its seat, and its
       // failure is the alarms' to explain, not a gap.
-      empty: Math.max(0, g.quorum - g.members.length - g.hidden),
+      empty: g.empty,
       hidden: g.hidden,
     };
   });

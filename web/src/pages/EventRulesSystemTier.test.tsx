@@ -63,7 +63,7 @@ const comp = { id: uuidFor("er-hot"), name: "too-hot", namespace: "local", offic
   firing: 0, alarms_open: 0, streaks_pending: 0, variables: [], created_at: "", updated_at: "" } as unknown as EventRule;
 
 let current: Server;
-async function mount(me: Me = admin, url = "/event-rules", list: SystemEventRule[] = rules) {
+async function mount(me: Me = admin, url = "/event-rules", list: SystemEventRule[] = rules, live: unknown = state) {
   window.history.pushState({}, "", url);
   calls = [];
   const written = (status: number) => rec((req) => reply({ ...rule({}), ...(req.body as object), ...(status === 201 ? { id: uuidFor("ser-new") } : {}) }, status));
@@ -83,7 +83,7 @@ async function mount(me: Me = admin, url = "/event-rules", list: SystemEventRule
       { applies: true, would: "fire", slots: [{ slot: "display", component: "proj-1", values: { "power-state": "on", "signal-state": "absent" } }, { slot: "codecs", system: "codec-a" }] },
     ] }] })),
     "/views/{kind}/{namespace}/{name}/bindings": rec(() => ({ bindings: [], bind_points: ["standard", "system"] })),
-    "/system-event-rules/{namespace}/{name}/state": rec(() => state),
+    "/system-event-rules/{namespace}/{name}/state": rec(() => live),
     "/event-rules/{namespace}/{name}/state": { firings: [], open: [], pending: [] },
     "POST /system-event-rules/{namespace}/{name}:rename": written(200),
     "PATCH /system-event-rules/{namespace}/{name}": written(200),
@@ -248,6 +248,21 @@ describe("Event rules page, system tier", () => {
     const pending = within(b).getByRole("region", { name: "Pending streaks" });
     expect(within(pending).getByText("huddle")).toBeTruthy();
     expect(within(pending).getByText("to fire")).toBeTruthy();
+  });
+
+  // A rule evaluated once per slot (#3645) names no slot of its own, and its
+  // firing is on a slot, not on a member.
+  it("shows a per-slot rule's slots as every slot, and the slot each firing is on", async () => {
+    const on = (slot: string) => ({ system: "boardroom", system_id: uuidFor("sys-boardroom"), members: [{ slot }], members_hidden: 0, since: ago(300) });
+    const perSlot = rule({ id: uuidFor("ser-per-slot"), name: "slot-low", label: "Slot low", per_slot: true, slots: [] });
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fslot-low", [perSlot], { firings: [on("display"), on("codecs")], open: [], pending: [] });
+    const b = await blade();
+    const firing = within(b).getByRole("region", { name: "Firing" });
+    await waitFor(() => expect(within(firing).getAllByRole("listitem")).toHaveLength(2));
+    expect(within(firing).getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("boardroomdisplay"), expect.stringContaining("boardroomcodecs")]);
+    expect(firing.textContent).not.toContain("cannot read");
+    expect(b.querySelector('[data-testid="system-rule-slots"]')?.textContent).toBe("every slot");
+    expect(screen.getByText("Slot low", { selector: "tr *" }).closest("tr")!.textContent).not.toContain("no slot");
   });
 
   it("shows a system rule's version and the criteria's warnings, as a component rule's blade does", async () => {

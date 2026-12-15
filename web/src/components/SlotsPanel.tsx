@@ -5,10 +5,17 @@ import { createStore } from "solid-js";
 import { revalidated, useRead } from "../lib/read";
 import Button from "./Button";
 import { Check, GripVertical, Pencil, Trash, X } from "./icons";
-import { SlotDeclareRow, SlotEditForm, type SlotOwner } from "./SlotEditor";
+import { SlotDeclareRow, SlotEditForm, accepts, type SlotOwner } from "./SlotEditor";
+import SlotOverrides from "./SlotOverrides";
+import CatalogRef from "./CatalogRef";
 import { describeError } from "../lib/format";
 import { componentsQuery, type Component as Comp } from "../lib/components";
+import { systemsQuery } from "../lib/systems";
+import { standardsQuery } from "../lib/standards";
+import { childChangeable, childInSlot, childRefusal, holdsSystems, offeredChildren } from "../lib/child_slots";
+import { withBase } from "../lib/base";
 import {
+  assignChildSystem,
   assignSlot,
   deleteSystemSlot,
   staffingLabel,
@@ -16,12 +23,12 @@ import {
   swapSlotPositions,
   systemSlotsKeys,
   systemSlotsQuery,
+  unassignChildSystem,
   unassignSlot,
   type EffectiveSlot,
 } from "../lib/system_slots";
 import {
   activeSlots as activeSlotsOf,
-  impactPhrase,
   inactiveSlots as inactiveSlotsOf,
   quorumLabel,
   systemHealthKeys,
@@ -79,8 +86,14 @@ import Tooltip from "./ui/Tooltip";
 // the caller passes canUpdate (the system detail computes it as "in edit mode AND
 // holding system:update"), which keeps view read-only per the console invariant.
 
-const IMPACT_BADGE: Record<string, string> = { outage: "badge-error", degraded: "badge-warning" };
-const impactBadgeClass = (impact: string) => IMPACT_BADGE[impact] ?? "badge-ghost";
+// What a slot asks for on this system (impact, quorum, expected input) reads
+// and is overridden in SlotOverrides (#3645). What being short does to the
+// system is not said here: the shipped slot rules decide it, and the Overview's
+// Alarms box shows the alarm they open.
+//
+// A slot that holds systems (#3645) takes this system's own child systems. Its
+// picker offers those alone, its occupants link to their own pages, and no
+// component control is on it.
 
 // props.system is the owning system's address (#627: the console addresses a
 // system by uuid now, since its name is scoped to placement, not reliably
@@ -88,6 +101,8 @@ const impactBadgeClass = (impact: string) => IMPACT_BADGE[impact] ?? "badge-ghos
 export default function SlotsPanel(props: { system: string; canUpdate: boolean }): JSX.Element {
   const q = useRead(systemSlotsQuery, () => [props.system] as const, { refetchOnFocus: false });
   const components = useRead(componentsQuery);
+  const systems = useRead(systemsQuery);
+  const standards = useRead(standardsQuery);
   // The health read carries the occupancy-aware arithmetic (short, spare,
   // satisfying, down, impact) this panel needs; the slots read alone is
   // health-blind. See the header note above and health.ts's own warning
@@ -123,7 +138,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   // is unioned across every slot.
   const staffedHere = createMemo(() => {
     const held = new Map<string, string>();
-    for (const r of slots()) for (const c of r.assigned_to ?? []) held.set(c, entityLabel(r));
+    for (const r of slots()) if (!holdsSystems(r)) for (const c of r.assigned_to ?? []) held.set(c, entityLabel(r));
     return held;
   });
 
@@ -152,7 +167,21 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   // occupants from candidates(), so any hit here is necessarily a DIFFERENT slot.
   const heldElsewhere = (c: Comp): string | null => staffedHere().get(c.name) ?? null;
 
-  async function run(slot: string, write: () => Promise<void>) {
+  const childrenFor = (slot: EffectiveSlot) => offeredChildren(props.system, slot, slots(), systems.data ?? [], healthQ.data);
+  const childId = (slot: string, name: string) => childInSlot(props.system, slot, name, systems.data ?? [], healthQ.data);
+  const canTakeOut = (slot: EffectiveSlot, name: string) =>
+    !holdsSystems(slot) || childChangeable((systems.data ?? []).find((s) => s.id === childId(slot.name, name)));
+  // What a chip's tooltip says of who is in the slot.
+  const occupantWords = (slot: EffectiveSlot, name: string, inOutage: boolean) => {
+    if (!holdsSystems(slot)) return inOutage ? "An open alarm has put this component in outage" : "Occupying its slot";
+    const state = inOutage ? "This system is in outage" : "This system fills the slot";
+    return props.canUpdate && systems.data && !canTakeOut(slot, name) ? `${state}. You cannot change it, so you cannot take it out of the slot` : state;
+  };
+  // The standards a systems slot accepts, as the operator reads them.
+  const standardWords = (slot: EffectiveSlot) =>
+    (slot.accepted_standards ?? []).map((n) => entityLabel((standards.data ?? []).find((x) => x.name === n) ?? { name: n })).join(" or ");
+
+  async function run(slot: string, write: () => Promise<void>, say: (e: unknown) => string = describeError) {
     setBusy(true);
     setErrs((e) => { e[slot] = undefined; });
     try {
@@ -161,7 +190,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     } catch (e) {
       // The server's 422 names both parties: what the component is, and what
       // the slot wants. That message IS the answer, so it is shown as sent.
-      { const msg = describeError(e); setErrs((errs) => { errs[slot] = msg; }); }
+      { const msg = say(e); setErrs((errs) => { errs[slot] = msg; }); }
     } finally {
       // Both queries invalidate here, not just on success: a reorder issues
       // several independent server-committed swaps in sequence (swapPath),
@@ -192,6 +221,12 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     if (!component) return;
     return run(slot, () => assignSlot(props.system, slot, component));
   };
+  const assignChild = (slot: string) => {
+    const child = picked[slot];
+    if (!child) return;
+    return run(slot, () => assignChildSystem(props.system, slot, child), childRefusal);
+  };
+  const unassignChild = (slot: string, name: string) => run(slot, () => unassignChildSystem(props.system, slot, childId(slot, name) ?? name), childRefusal);
   const unassign = (slot: string, component: string) => run(slot, () => unassignSlot(props.system, slot, component));
 
   // Reorders a slot's occupants by dragging one onto another's slot. The
@@ -220,6 +255,8 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     // per-component fact (task 9 re-review: reading down() from the active
     // map alone over-corrected C5 into hiding it here too).
     const down = () => new Set(h()?.down ?? inactiveHealth()?.down ?? []);
+    // Occupants the reader may not open: counted, never named (#3033).
+    const hidden = () => h()?.hidden ?? inactiveHealth()?.hidden ?? 0;
     // Drag-to-reorder the occupant list: only worth wiring, and only sound to
     // wire, once there is more than one position to reorder, the caller can
     // write, AND the wire's positions array is actually usable (defends a
@@ -230,10 +267,11 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     const [dragIdx, setDragIdx] = createSignal<number | null>(null);
     const canReorder = () =>
       props.canUpdate &&
+      !holdsSystems(r()) &&
       (r().assigned_to ?? []).length > 1 &&
       (r().positions ?? []).length === (r().assigned_to ?? []).length;
     return (
-    <div class={["flex flex-col gap-1.5 px-3 py-2.5", { "border-t border-base-300": !first() }]}>
+    <div data-slot={r().name} class={["flex flex-col gap-1.5 px-3 py-2.5", { "border-t border-base-300": !first() }]}>
       <div class="flex flex-wrap items-baseline gap-2">
         <span class="text-sm font-medium">{entityLabel(r())}</span>
         <span class="font-data text-[11px] text-faint">{r().name}</span>
@@ -281,9 +319,6 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
               <Show when={hr().spare > 0}>
                 <span class="badge badge-ghost badge-sm">spare {hr().spare}</span>
               </Show>
-              <Show when={hr().impaired}>
-                <span class={`badge badge-soft badge-sm ${impactBadgeClass(hr().impact)}`}>{impactPhrase(hr().impact)}</span>
-              </Show>
             </>
           )}
         </Show>
@@ -301,11 +336,11 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="text-[10.5px] uppercase tracking-wide text-faint">accepts</span>
           <Show
-            when={(r().accepted_types ?? []).length}
-            fallback={<span class="text-[11px] italic text-faint">any type</span>}
+            when={accepts(r()).length}
+            fallback={<span class="text-[11px] italic text-faint">{holdsSystems(r()) ? "any standard" : "any type"}</span>}
           >
-            <For each={r().accepted_types ?? []}>
-              {(c) => <span class="badge badge-ghost badge-sm font-data">{c}</span>}
+            <For each={accepts(r())}>
+              {(c) => <span class="badge badge-ghost badge-sm font-data"><Show when={holdsSystems(r())} fallback={c}><CatalogRef kind="standard" name={c} /></Show></span>}
             </For>
           </Show>
         </div>
@@ -342,19 +377,21 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         />
       </Show>
 
+      <SlotOverrides system={props.system} slot={r()} canUpdate={props.canUpdate} onWritten={refreshSlots} />
+
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="text-[10.5px] uppercase tracking-wide text-faint">
           filled by{canReorder() ? " · drag to reorder" : ""}
         </span>
         <Show
           when={(r().assigned_to ?? []).length}
-          fallback={<span class="text-[11px] italic text-faint">nobody yet</span>}
+          fallback={<Show when={!hidden()}><span class="text-[11px] italic text-faint">none yet</span></Show>}
         >
           <For each={r().assigned_to ?? []}>
             {(c, i) => (
               <Tooltip as="span" tabIndex={0}
                 class={[`badge badge-sm gap-1 font-data ${down().has(c) ? "badge-error badge-soft" : "badge-outline"}`, { "cursor-grab": canReorder(), "opacity-40": canReorder() && dragIdx() === i() }]}
-                content={down().has(c) ? "An active alarm has taken this component down" : "Occupying its slot"}
+                content={occupantWords(r(), c, down().has(c))}
                 draggable={canReorder() ? "true" : "false"}
                 onDragStart={() => canReorder() && setDragIdx(i())}
                 onDragOver={(e) => { if (canReorder()) e.preventDefault(); }}
@@ -368,15 +405,17 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
                 <Show when={canReorder()}>
                   <GripVertical size={10} />
                 </Show>
-                {c}
-                <Show when={down().has(c)}> down</Show>
-                <Show when={props.canUpdate}>
+                <Show when={holdsSystems(r()) && childId(r().name, c)} fallback={c}>
+                  {(cid) => <a href={withBase(`/systems/${cid()}`)} class="underline-offset-2 hover:underline">{c}</a>}
+                </Show>
+                <Show when={down().has(c)}> outage</Show>
+                <Show when={props.canUpdate && canTakeOut(r(), c)}>
                   <button
                     type="button"
                     class="ml-0.5 inline-flex opacity-60 hover:opacity-100"
                     aria-label={`Unassign ${c} from ${r().name}`}
                     disabled={busy()}
-                    onClick={() => void unassign(r().name, c)}
+                    onClick={() => void (holdsSystems(r()) ? unassignChild(r().name, c) : unassign(r().name, c))}
                   >
                     <X size={11} />
                   </button>
@@ -385,9 +424,10 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             )}
           </For>
         </Show>
+        <Show when={hidden()}><span class="text-[11px] italic text-muted">{hidden()} not visible to you</span></Show>
       </div>
 
-      <Show when={props.canUpdate}>
+      <Show when={props.canUpdate && !holdsSystems(r())}>
         <div class="flex items-center gap-1.5">
           <select
             class="select select-bordered select-sm min-w-0 flex-1"
@@ -426,6 +466,47 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             onClick={() => void assign(r().name)}
           />
         </div>
+      </Show>
+
+      <Show when={props.canUpdate && holdsSystems(r()) && systems.error && !systems.data}>
+        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs">
+          <span>The child systems could not be read: {describeError(systems.error)}</span>
+          <Button size="xs" intent="quiet" loading={systems.isFetching} onClick={() => void systems.refetch()}>Retry</Button>
+        </div>
+      </Show>
+      <Show when={props.canUpdate && holdsSystems(r()) && systems.data}>
+        <Show
+          when={childrenFor(r()).length}
+          fallback={
+            <p class="text-[11px] text-muted">
+              No child system left to assign. Add one under this system{standardWords(r()) ? `, built to ${standardWords(r())}` : ""}.
+            </p>
+          }
+        >
+          <div class="flex items-center gap-1.5">
+            <select
+              class="select select-bordered select-sm min-w-0 flex-1"
+              aria-label={`System to fill ${r().name}`}
+              value={picked[r().name] ?? ""}
+              onChange={(e) => { const v = e.currentTarget.value; setPicked((p) => { p[r().name] = v; }); }}
+            >
+              <option value="">Assign a system…</option>
+              <For each={childrenFor(r())} keyed={(c) => c.id}>
+                {(c) => <option value={c().id} disabled={!childChangeable(c())}>{entityLabel(c())}{childChangeable(c()) ? "" : " (you cannot change it)"}</option>}
+              </For>
+            </select>
+            <Button
+              square
+              size="sm"
+              intent="action"
+              icon={Check}
+              label={`Assign to ${r().name}`}
+              title="Assign"
+              disabled={busy() || !picked[r().name]}
+              onClick={() => void assignChild(r().name)}
+            />
+          </div>
+        </Show>
       </Show>
 
       {/* The refusal, verbatim: what the component is, and what the slot wants. */}

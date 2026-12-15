@@ -20,7 +20,7 @@ describe("OutsideSlotNotice", () => {
     const n = screen.getByTestId("outside-slot-notice");
     expect(n.textContent).toContain("2 components are not in a slot: amp-1, rack-1.");
     expect(n.textContent).toContain("Their alarms show here, but they do not count toward this system's health until placed in a slot");
-    expect(n.textContent).toContain("only from rules someone declared");
+    expect(n.textContent).toContain("from the health rules bound to it");
     expect(n.textContent).toContain("1 of them has an open alarm now.");
     expect(n.textContent).not.toContain("disp-1");
     expect(screen.getByTestId("place-in-slot").getAttribute("href")).toBe("/systems/s1?tab=configure");

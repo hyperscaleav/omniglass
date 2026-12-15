@@ -6,6 +6,8 @@ import CatalogRef from "./CatalogRef";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
 import { componentTypesQuery } from "../lib/component_types";
 import { productsQuery } from "../lib/products";
+import { standardsQuery } from "../lib/standards";
+import SegmentedControl from "./ui/SegmentedControl";
 import { useRead } from "../lib/read";
 import {
   deleteStandardSlot,
@@ -14,6 +16,7 @@ import {
   setSystemSlot,
   standardSlotsQuery,
   type DeclaredSlot,
+  type EffectiveSlot,
   type SlotSpec,
 } from "../lib/system_slots";
 import { useMe, can } from "../lib/auth";
@@ -60,6 +63,9 @@ import { confirmAction } from "../lib/confirm";
 // narrowed only where SlotSpec needs the literal union.
 type Impact = "outage" | "degraded" | "none";
 
+// What fills a slot (#3645): components, or child systems of the system.
+type Holds = DeclaredSlot["holds"];
+
 // The draft a row (or the add row) edits: everything a SlotSpec carries. Every
 // field the write body accepts belongs here; a field added to SlotSpec but not
 // here is silently cleared on every unrelated edit, which is exactly the bug
@@ -68,6 +74,10 @@ type Impact = "outage" | "degraded" | "none";
 export type SlotDraft = {
   display: string;
   quorum: string;
+  holds: Holds;
+  // The guard of a slot that holds systems; the next two guard one that holds
+  // components. The draft keeps both, so switching holds and back loses nothing.
+  acceptedStandards: string[];
   acceptedTypes: string[];
   pinnedProducts: string[];
   impact: Impact;
@@ -78,9 +88,16 @@ export type SlotDraft = {
   positionLabels: string[];
 };
 
+const HOLDS_OPTIONS: { value: Holds; label: string }[] = [
+  { value: "components", label: "Components" },
+  { value: "systems", label: "Systems" },
+];
+
 export const emptyDraft = (): SlotDraft => ({
   display: "",
   quorum: "1",
+  holds: "components",
+  acceptedStandards: [],
   acceptedTypes: [],
   pinnedProducts: [],
   impact: "degraded",
@@ -90,7 +107,7 @@ export const emptyDraft = (): SlotDraft => ({
 
 // What an impaired slot means for its system: the same three values the
 // health chain folds worst-wins.
-const IMPACT_OPTIONS: { value: Impact; label: string }[] = [
+export const IMPACT_OPTIONS: { value: Impact; label: string }[] = [
   { value: "outage", label: "Outage" },
   { value: "degraded", label: "Degraded" },
   { value: "none", label: "None" },
@@ -109,6 +126,8 @@ const EDITOR_FIELDS = [
   "quorum",
   "capacity",
   "position_labels",
+  "holds",
+  "accepted_standards",
   "accepted_types",
   "pinned_products",
   "impact",
@@ -119,22 +138,28 @@ const EDITOR_FIELDS = [
 // whole number is reported rather than sent malformed. A blank capacity is a
 // capacity CLEARED, since the mask names the field and the body carries no
 // value for it, which is the one thing the old wholesale PUT could not express.
+// Only the guard of what the slot holds is sent: the server refuses component
+// types and products on a slot that holds systems, and standards on one that
+// holds components.
 export function buildSpec(draft: SlotDraft): SlotSpec | string {
+  const systems = draft.holds === "systems";
   const text = draft.quorum.trim();
   const quorum = text === "" ? 1 : Number(text);
-  if (!Number.isInteger(quorum) || quorum < 1) return `"${text}" is not a whole number of components.`;
+  if (!Number.isInteger(quorum) || quorum < 1) return `"${text}" is not a whole number of ${draft.holds}.`;
   const capText = draft.capacity.trim();
   let capacity: number | undefined;
   if (capText !== "") {
     capacity = Number(capText);
-    if (!Number.isInteger(capacity) || capacity < 1) return `"${capText}" is not a whole number of components.`;
+    if (!Number.isInteger(capacity) || capacity < 1) return `"${capText}" is not a whole number of ${draft.holds}.`;
   }
   return {
     update_mask: [...EDITOR_FIELDS],
     quorum,
     label: draft.display.trim() || undefined,
-    accepted_types: draft.acceptedTypes,
-    pinned_products: draft.pinnedProducts,
+    holds: draft.holds,
+    accepted_standards: systems ? draft.acceptedStandards : [],
+    accepted_types: systems ? [] : draft.acceptedTypes,
+    pinned_products: systems ? [] : draft.pinnedProducts,
     impact: draft.impact,
     capacity,
     position_labels: draft.positionLabels,
@@ -155,15 +180,25 @@ export function withdrawSlot(owner: SlotOwner, slot: string): Promise<void> {
   return owner.kind === "standard" ? deleteStandardSlot({ namespace: owner.namespace, id: owner.id }, slot) : deleteSystemSlot(owner.name, slot);
 }
 
-// draftOf opens a declared slot as a draft. Structural over the fields a
-// standard's line and a system's resolved slot share, so either feeds it.
-export function draftOf(r: Pick<DeclaredSlot, "label" | "quorum" | "impact" | "capacity" | "accepted_types" | "pinned_products" | "position_labels">): SlotDraft {
+// EditableSlot is the fields a standard's line and a system's resolved slot
+// share, so either can be edited. On a resolved slot, quorum and impact are the
+// values in force, which an override may have set; the *_default pair is what
+// the declaration itself says.
+type EditableSlot = Pick<DeclaredSlot, "label" | "quorum" | "impact" | "capacity" | "holds" | "accepted_standards" | "accepted_types" | "pinned_products" | "position_labels">
+  & Partial<Pick<EffectiveSlot, "quorum_default" | "impact_default">>;
+
+// draftOf opens a declared slot as a draft of its declaration. An override is
+// not part of it: a save writes every field, so a value taken from an override
+// would be written into the declaration.
+export function draftOf(r: EditableSlot): SlotDraft {
   return {
     display: r.label ?? "",
-    quorum: String(r.quorum),
+    quorum: String(r.quorum_default ?? r.quorum),
+    holds: r.holds,
+    acceptedStandards: [...(r.accepted_standards ?? [])],
     acceptedTypes: [...(r.accepted_types ?? [])],
     pinnedProducts: [...(r.pinned_products ?? [])],
-    impact: (r.impact as Impact) || "degraded",
+    impact: ((r.impact_default ?? r.impact) as Impact) || "degraded",
     capacity: r.capacity != null ? String(r.capacity) : "",
     positionLabels: [...(r.position_labels ?? [])],
   };
@@ -273,62 +308,92 @@ function LabelSet(p: { labels: string[]; placeholder: string; removeLabel: (v: s
 function SlotDraftFields(p: {
   draft: SlotDraft;
   onDraft: (next: SlotDraft) => void;
-  names: { display: string; quorum: string; capacity: string; impact: string };
+  names: { display: string; quorum: string; capacity: string; impact: string; holds: string };
   actions: JSX.Element;
 }): JSX.Element {
   const typeCatalog = useRead(componentTypesQuery);
   const productCatalog = useRead(productsQuery);
+  const standardCatalog = useRead(standardsQuery);
   return (
     <>
-      <div class="flex items-center gap-2">
+      {/* The name keeps a readable floor: in a drawer the rest goes below it. */}
+      <div class="flex flex-wrap items-center gap-2">
         <input
-          class="input input-bordered input-sm min-w-0 flex-1"
+          class="input input-bordered input-sm min-w-40 flex-1"
           placeholder="name, e.g. Table microphone"
           aria-label={p.names.display}
           value={p.draft.display}
           onInput={(e) => p.onDraft({ ...p.draft, display: e.currentTarget.value })}
         />
-        <input
-          class="input input-bordered input-sm w-20 shrink-0 tnum"
-          type="number"
-          aria-label={p.names.quorum}
-          value={p.draft.quorum}
-          onInput={(e) => p.onDraft({ ...p.draft, quorum: e.currentTarget.value })}
-        />
-        <input
-          class="input input-bordered input-sm w-20 shrink-0 tnum"
-          type="number"
-          placeholder="cap"
-          aria-label={p.names.capacity}
-          value={p.draft.capacity}
-          onInput={(e) => p.onDraft({ ...p.draft, capacity: e.currentTarget.value })}
-        />
-        <select
-          class="select select-bordered select-sm w-28 shrink-0"
-          aria-label={p.names.impact}
-          value={p.draft.impact}
-          onChange={(e) => p.onDraft({ ...p.draft, impact: e.currentTarget.value as Impact })}
-        >
-          <For each={IMPACT_OPTIONS}>{(o) => <option value={o.value}>{o.label}</option>}</For>
-        </select>
-        {p.actions}
+        <div class="flex flex-wrap items-center gap-2">
+          <input
+            class="input input-bordered input-sm w-20 shrink-0 tnum"
+            type="number"
+            aria-label={p.names.quorum}
+            value={p.draft.quorum}
+            onInput={(e) => p.onDraft({ ...p.draft, quorum: e.currentTarget.value })}
+          />
+          <input
+            class="input input-bordered input-sm w-20 shrink-0 tnum"
+            type="number"
+            placeholder="cap"
+            aria-label={p.names.capacity}
+            value={p.draft.capacity}
+            onInput={(e) => p.onDraft({ ...p.draft, capacity: e.currentTarget.value })}
+          />
+          <select
+            class="select select-bordered select-sm w-28 shrink-0"
+            aria-label={p.names.impact}
+            value={p.draft.impact}
+            onChange={(e) => p.onDraft({ ...p.draft, impact: e.currentTarget.value as Impact })}
+          >
+            <For each={IMPACT_OPTIONS}>{(o) => <option value={o.value}>{o.label}</option>}</For>
+          </select>
+          <span class="flex items-center gap-2">{p.actions}</span>
+        </div>
       </div>
-      <TokenSet
-        picked={p.draft.acceptedTypes}
-        options={typeCatalog.data ?? []}
-        placeholder="Accept a component type…"
-        emptyLabel="any type"
-        removeLabel={(c) => `Stop accepting ${c}`}
-        onChange={(next) => p.onDraft({ ...p.draft, acceptedTypes: next })}
-      />
-      <TokenSet
-        picked={p.draft.pinnedProducts}
-        options={productCatalog.data ?? []}
-        placeholder="Pin a product…"
-        emptyLabel="any product of an accepted type"
-        removeLabel={(c) => `Stop pinning ${c}`}
-        onChange={(next) => p.onDraft({ ...p.draft, pinnedProducts: next })}
-      />
+      <div class="flex items-center gap-2">
+        <span class="text-xs text-muted" aria-hidden="true">Holds</span>
+        <SegmentedControl
+          size="xs"
+          label={p.names.holds}
+          options={HOLDS_OPTIONS}
+          value={p.draft.holds}
+          onChange={(v) => p.onDraft({ ...p.draft, holds: v as Holds })}
+        />
+      </div>
+      <Show
+        when={p.draft.holds === "systems"}
+        fallback={
+          <>
+            <TokenSet
+              picked={p.draft.acceptedTypes}
+              options={typeCatalog.data ?? []}
+              placeholder="Accept a component type…"
+              emptyLabel="any type"
+              removeLabel={(c) => `Stop accepting ${c}`}
+              onChange={(next) => p.onDraft({ ...p.draft, acceptedTypes: next })}
+            />
+            <TokenSet
+              picked={p.draft.pinnedProducts}
+              options={productCatalog.data ?? []}
+              placeholder="Pin a product…"
+              emptyLabel="any product of an accepted type"
+              removeLabel={(c) => `Stop pinning ${c}`}
+              onChange={(next) => p.onDraft({ ...p.draft, pinnedProducts: next })}
+            />
+          </>
+        }
+      >
+        <TokenSet
+          picked={p.draft.acceptedStandards}
+          options={standardCatalog.data ?? []}
+          placeholder="Accept a standard…"
+          emptyLabel="any standard"
+          removeLabel={(c) => `Stop accepting ${c}`}
+          onChange={(next) => p.onDraft({ ...p.draft, acceptedStandards: next })}
+        />
+      </Show>
       <LabelSet
         labels={p.draft.positionLabels}
         placeholder="Label a position, e.g. Left channel…"
@@ -351,7 +416,7 @@ const ErrorAlert = (p: { message: string | null }): JSX.Element => (
 // closes the form, on Cancel and after a successful save.
 export function SlotEditForm(p: {
   owner: SlotOwner;
-  slot: Pick<DeclaredSlot, "name" | "label" | "quorum" | "impact" | "capacity" | "accepted_types" | "pinned_products" | "position_labels">;
+  slot: EditableSlot & { name: string };
   onWritten: () => unknown;
   onClose: () => void;
 }): JSX.Element {
@@ -385,6 +450,7 @@ export function SlotEditForm(p: {
           quorum: `Quorum for ${p.slot.name}`,
           capacity: `Capacity for ${p.slot.name}`,
           impact: `Impact for ${p.slot.name}`,
+          holds: `What ${p.slot.name} holds`,
         }}
         actions={
           <>
@@ -451,6 +517,7 @@ export function SlotDeclareRow(p: { owner: SlotOwner; onWritten: () => unknown }
             quorum: "Quorum for the new slot",
             capacity: "Capacity for the new slot",
             impact: "Impact for the new slot",
+            holds: "What the new slot holds",
           }}
           actions={
             <>
@@ -464,6 +531,10 @@ export function SlotDeclareRow(p: { owner: SlotOwner; onWritten: () => unknown }
     </div>
   );
 }
+
+// accepts is what a slot lets in, by what it holds: standards or component types.
+export const accepts = (r: Pick<DeclaredSlot, "holds" | "accepted_standards" | "accepted_types">): string[] =>
+  (r.holds === "systems" ? r.accepted_standards : r.accepted_types) ?? [];
 
 export default function SlotEditor(props: { namespace: string; id: string; official: boolean }): JSX.Element {
   const me = useMe();
@@ -530,9 +601,9 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
         </span>
       </div>
       <p class="text-[11px] text-faint">
-        A slot is a slot every system conforming to this standard needs filled. A component may fill one only if its
-        product's type falls within an accepted type (any type, if none are named), and, if products are pinned, only
-        if its product is one of them.
+        Every system built to this standard needs these slots filled. A slot holds components or child systems. A
+        component must be an accepted type and, where products are pinned, one of those products. A child system must be
+        built to an accepted standard.
       </p>
 
       <Show when={err()}>
@@ -558,8 +629,6 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                       <span class="ml-2 text-[11px] text-faint">{r().label}</span>
                     </Show>
                   </span>
-                  <span class="badge badge-ghost badge-sm shrink-0 tnum">{r().quorum} wanted</span>
-                  <span class="badge badge-ghost badge-sm shrink-0 capitalize">{r().impact} impact</span>
                   <Show when={canDeclare() && editing() !== r().name}>
                     <Button square size="xs" icon={Pencil} label={`Edit ${r().name}`} title="Edit" onClick={() => { setEditing(r().name); setErr(null); }} />
                   </Show>
@@ -575,12 +644,17 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                   fallback={
                     <div class="flex flex-col gap-1">
                       <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="badge badge-ghost badge-sm tnum">{r().quorum} wanted</span>
+                        <span class="badge badge-ghost badge-sm">{r().impact} impact</span>
+                        <Show when={r().holds === "systems"}><span class="badge badge-ghost badge-sm">holds systems</span></Show>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-1.5">
                         <span class="text-[10.5px] uppercase tracking-wide text-faint">accepts</span>
                         <Show
-                          when={(r().accepted_types ?? []).length}
-                          fallback={<span class="text-[11px] italic text-faint">any type</span>}
+                          when={accepts(r()).length}
+                          fallback={<span class="text-[11px] italic text-faint">{r().holds === "systems" ? "any standard" : "any type"}</span>}
                         >
-                          <For each={r().accepted_types ?? []}>{(c) => <span class="badge badge-ghost badge-sm"><CatalogRef kind="component_type" name={c} /></span>}</For>
+                          <For each={accepts(r())}>{(c) => <span class="badge badge-ghost badge-sm"><CatalogRef kind={r().holds === "systems" ? "standard" : "component_type"} name={c} /></span>}</For>
                         </Show>
                       </div>
                       <Show when={(r().pinned_products ?? []).length}>
