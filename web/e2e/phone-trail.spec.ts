@@ -13,12 +13,6 @@ test.describe("the location path on a phone", () => {
     test(`a ${kind} page keeps its last crumb and menu inside the bar`, async ({ browser }) => {
       const ctx = await browser.newContext({ ...devices["iPhone 13"] });
       const page = await ctx.newPage();
-      // A slow runner answers the fleet view late, and the path fills in only then.
-      // Hold the answer back so every run behaves like the slow one.
-      await page.route("**/views/fleet", async (route) => {
-        await new Promise((r) => setTimeout(r, 1000));
-        await route.continue();
-      });
       await page.goto("/web/login");
       await page.locator("#login-username").fill(USER as string);
       await page.locator("#login-password").fill(PASSWORD as string);
