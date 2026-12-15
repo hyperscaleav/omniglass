@@ -317,6 +317,12 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		if err != nil {
 			return err
 		}
+		// Read before the new verdicts are recorded: the staffed systems'
+		// marks compare each verdict with the last one recorded.
+		staffed, err := p.staffedMarkingOutageFlips(ctx, q, comps, values)
+		if err != nil {
+			return err
+		}
 		recs := make([]healthRecord, len(comps))
 		for i, id := range comps {
 			recs[i] = healthRecord{id: id, value: values[id], cause: causes[id]}
@@ -326,10 +332,6 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		}
 		for _, id := range comps {
 			p.noteChange(q, "component", id)
-		}
-		staffed, err := systemsStaffedByMany(ctx, q, comps)
-		if err != nil {
-			return err
 		}
 		affected.add(staffed...)
 	}
@@ -391,6 +393,61 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		}
 	}
 	return nil
+}
+
+// staffedMarkingOutageFlips is the systems comps staff, in name order, as
+// systemsStaffedByMany reads them, and in the same statement marks due the
+// systems staffed by a component whose verdict now (values) is in outage
+// where the last one recorded was not, or the reverse. A member going into
+// or out of outage moves whether it counts toward its slot, which a system
+// rule reading the slot whole reads (#3655): the mark is durable, so the
+// skip's fingerprint, which reads no health, does not pass over the system.
+// It is written before any system's health lock, the order an evaluation
+// spending its mark takes them in, and costs no statement of its own.
+func (p *PG) staffedMarkingOutageFlips(ctx context.Context, q txQuerier, comps []string, values map[string]health.Value) ([]ownerRef, error) {
+	out := make([]bool, len(comps))
+	for i, id := range comps {
+		out[i] = values[id] == health.Outage
+	}
+	rows, err := q.Query(ctx, `
+		with x as (
+			select c.id, c.out, coalesce((select p.value #>> '{}' from property p
+				where p.component_id = c.id and p.property_type_id = (select id from property_type_in_effect() property_type where name = $3::text)
+				  and p.instance = '' and p.provenance = 'calculated'
+				order by p.id desc limit 1), '') = $4::text as was
+			from unnest($1::uuid[], $2::bool[]) as c(id, out)),
+		staffed as (
+			select ra.system_id, bool_or(x.was <> x.out) as flipped
+			from system_slot_assignment ra join x on x.id = ra.component_id
+			group by ra.system_id),
+		due as (
+			insert into system_event_rule_due (system_id)
+			select s.id from system s join staffed f on f.system_id = s.id and f.flipped
+			where exists (select 1 from system_event_rule_binding b where b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
+			   or exists (select 1 from system_event_rule_firing rf where rf.system_id = s.id)
+			   or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null)
+			on conflict (system_id) do nothing
+			returning system_id)
+		select s.id, s.name, (select count(*) from due) from system s join staffed f on f.system_id = s.id
+		order by s.name`, comps, out, healthKey, health.Outage.String())
+	if err != nil {
+		return nil, fmt.Errorf("storage: systems staffed by %d components: %w", len(comps), err)
+	}
+	defer rows.Close()
+	var refs []ownerRef
+	var marked int64
+	for rows.Next() {
+		var r ownerRef
+		if err := rows.Scan(&r.ID, &r.Name, &marked); err != nil {
+			return nil, fmt.Errorf("storage: scan systems staffed by: %w", err)
+		}
+		refs = append(refs, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: iterate systems staffed by: %w", err)
+	}
+	standardRuleMarks.Add(marked)
+	return refs, nil
 }
 
 // healthDeferral is what a composite write passes down its ...Tx bodies so the

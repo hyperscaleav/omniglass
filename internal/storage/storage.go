@@ -1696,6 +1696,15 @@ type PG struct {
 	// evaluation takes its rules' locks (lockSystemRulesShared): round counts
 	// from 1.
 	ruleLockRoundHook func(systemID string, round int)
+	// bindingWriteHook is a test seam on a system event rule binding's
+	// write, once it holds its rule (lockRuleForBindingWrite): an error
+	// fails the write.
+	bindingWriteHook func(ruleID string) error
+	// wideBindingWrites is a test seam: a binding write on a rule bound at
+	// the platform takes the rule's evaluating lock exclusive, as every
+	// binding write did before #3655, so a test can see that lock hold up
+	// other systems' rule rounds.
+	wideBindingWrites bool
 	// batchHook is a test seam on the pipeline's batches: it is called as a
 	// series batch ("series") and a calc batch ("calc") begins, and an error
 	// fails the batch (eval_fallback_forget_export_test.go).

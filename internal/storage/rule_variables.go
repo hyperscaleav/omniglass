@@ -564,7 +564,7 @@ func (p *PG) markVariableSystemsDue(ctx context.Context, tx pgx.Tx, name, kind, 
 		return nil // a system's cascade holds no component
 	}
 	rows, err := tx.Query(ctx, `select distinct s.id::text from system s
-		join system_event_rule_binding b on b.system_id = s.id or b.standard_id = s.standard_id
+		join system_event_rule_binding b on (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 		where `+systemsUnderSQL(kind)+`
 		  and b.rule_id in (select rule_id from system_event_rule_variable_read where variable_name = $1)
 		order by 1`, name, nullIfEmpty(ownerID))
@@ -742,7 +742,7 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 		}
 		if len(movedSystems) > 0 {
 			srows, err := tx.Query(ctx, `select distinct s.id::text from system s
-				join system_event_rule_binding b on b.system_id = s.id or b.standard_id = s.standard_id
+				join system_event_rule_binding b on (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 				where s.id = any($1::uuid[]) and b.rule_id in (select rule_id from system_event_rule_variable_read)
 				order by 1`, movedSystems)
 			if err != nil {

@@ -11673,13 +11673,14 @@ func generatedCommands() []*cobra.Command {
 					var fEnabled bool
 					var fFireCriteria string
 					var fFireSustain string
+					var fPlatform bool
 					var fSeverity string
 					var fStandard string
 					var fSystem string
 					cmd := &cobra.Command{
 						Use:     "create <name>",
 						Short:   "Bind a system event rule",
-						Long:    "Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.",
+						Long:    "Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes system:update and component:read on an all-scope grant. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.",
 						Example: "  omniglass system-event-rule binding create no-picture-main-display",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -11704,6 +11705,9 @@ func generatedCommands() []*cobra.Command {
 							if cmd.Flags().Changed("fire-sustain") {
 								body["fire_sustain"] = fFireSustain
 							}
+							if cmd.Flags().Changed("platform") {
+								body["platform"] = fPlatform
+							}
 							if cmd.Flags().Changed("severity") {
 								body["severity"] = fSeverity
 							}
@@ -11721,8 +11725,9 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Override whether the rule evaluates here")
 					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "Override the fire criteria here, {expr}")
 					cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "Override the fire sustain here, a Go duration")
+					cmd.Flags().BoolVar(&fPlatform, "platform", false, "Bind every system, now and later; give exactly one of platform, standard and system. Criteria in force at the platform read only each and system, since no slot is on every system")
 					cmd.Flags().StringVar(&fSeverity, "severity", "", "Override the severity level the system's alarm opens at here, by name")
-					cmd.Flags().StringVar(&fStandard, "standard", "", "Bind every system built to this standard, by name or uuid; give exactly one of standard and system")
+					cmd.Flags().StringVar(&fStandard, "standard", "", "Bind every system built to this standard, by name or uuid; give exactly one of platform, standard and system")
 					cmd.Flags().StringVar(&fSystem, "system", "", "Bind this system, by name")
 					return cmd
 				}()
@@ -11754,7 +11759,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <name>",
 						Short:   "List a system event rule's bindings",
-						Long:    "Lists where a rule is bound: its standard bindings (every system built to the standard) and its system bindings on systems the caller may read, each with its overrides. Gated by rule:read.",
+						Long:    "Lists where a rule is bound: its platform binding (every system), its standard bindings (every system built to the standard) and its system bindings on systems the caller may read, each with its overrides. Gated by rule:read.",
 						Example: "  omniglass system-event-rule binding list no-picture-main-display",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -11839,6 +11844,8 @@ func generatedCommands() []*cobra.Command {
 				var fMessage string
 				var fName string
 				var fNamespace string
+				var fPerSlot bool
+				var fPlatform bool
 				var fSeverity string
 				var fStandard string
 				var fSystem string
@@ -11890,6 +11897,12 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("namespace") {
 							body["namespace"] = fNamespace
 						}
+						if cmd.Flags().Changed("per-slot") {
+							body["per_slot"] = fPerSlot
+						}
+						if cmd.Flags().Changed("platform") {
+							body["platform"] = fPlatform
+						}
 						if cmd.Flags().Changed("severity") {
 							body["severity"] = fSeverity
 						}
@@ -11916,6 +11929,8 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fName, "name", "", "The rule's name (lowercase kebab)")
 				_ = cmd.MarkFlagRequired("name")
 				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows")
+				cmd.Flags().BoolVar(&fPerSlot, "per-slot", false, "Run the rule once per slot of a system that has a member, reading that slot as each; false on create")
+				cmd.Flags().BoolVar(&fPlatform, "platform", false, "Bind the new rule at the platform (every system) in the same write; its criteria then read only each and system. Takes what a platform binding takes: rule:read and system:update on an all-scope grant")
 				cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone")
 				cmd.Flags().StringVar(&fStandard, "standard", "", "Bind the new rule to this standard, by name or uuid, in the same write: a standard that does not declare a slot the rule reads refuses the create (422 naming the slot) and leaves no rule. Takes what a standard binding takes: rule:read and standard:update with an all-scope grant")
 				cmd.Flags().StringVar(&fSystem, "system", "", "Bind the new rule to this system, by name, in the same write, as standard does; takes what a system binding takes: rule:read and system:update over the system")
@@ -11988,12 +12003,13 @@ func generatedCommands() []*cobra.Command {
 				var fClearNegates bool
 				var fFireCriteria string
 				var fName string
+				var fPerSlot bool
 				var fStandard string
 				var fSystem string
 				cmd := &cobra.Command{
 					Use:     "preview",
 					Short:   "Preview a system event rule",
-					Long:    "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system built to a standard, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview; one built to no standard a 422). Per system, compiled against its standard, for each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
+					Long:    "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview). Per system, compiled against its slots (its standard's and its own), for each fill (one per member of a multi-member slot, one per slot of a per-slot rule) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
 					Example: "  omniglass system-event-rule preview",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12011,6 +12027,9 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("name") {
 							body["name"] = fName
 						}
+						if cmd.Flags().Changed("per-slot") {
+							body["per_slot"] = fPerSlot
+						}
 						if cmd.Flags().Changed("standard") {
 							body["standard"] = fStandard
 						}
@@ -12024,8 +12043,9 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().BoolVar(&fClearNegates, "clear-negates", false, "Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the clear criteria in force")
 				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule")
 				cmd.Flags().StringVar(&fName, "name", "", "A saved rule to preview, by name: evaluated where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule")
+				cmd.Flags().BoolVar(&fPerSlot, "per-slot", false, "Preview it run once per slot (true) or not (false), in place of the saved rule's setting")
 				cmd.Flags().StringVar(&fStandard, "standard", "", "Evaluate it on the systems built to this standard, by name or uuid")
-				cmd.Flags().StringVar(&fSystem, "system", "", "Evaluate it on this system, by name or dotted address; it must be built to a standard")
+				cmd.Flags().StringVar(&fSystem, "system", "", "Evaluate it on this system, by name or dotted address")
 				return cmd
 			}()
 			return cmd
@@ -12100,6 +12120,7 @@ func generatedCommands() []*cobra.Command {
 				var fFireSustain string
 				var fLabel string
 				var fMessage string
+				var fPerSlot bool
 				var fSeverity string
 				cmd := &cobra.Command{
 					Use:     "update <name>",
@@ -12150,6 +12171,9 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("message") {
 							body["message"] = fMessage
 						}
+						if cmd.Flags().Changed("per-slot") {
+							body["per_slot"] = fPerSlot
+						}
 						if cmd.Flags().Changed("severity") {
 							body["severity"] = fSeverity
 						}
@@ -12168,6 +12192,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "How long fire must hold before the rule fires, a Go duration; empty is 0s")
 				cmd.Flags().StringVar(&fLabel, "label", "", "The rule's label")
 				cmd.Flags().StringVar(&fMessage, "message", "", "The message its events and alarm carry")
+				cmd.Flags().BoolVar(&fPerSlot, "per-slot", false, "Run the rule once per slot of a system that has a member, reading that slot as each; false on create")
 				cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone")
 				return cmd
 			}()

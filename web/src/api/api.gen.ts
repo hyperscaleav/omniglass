@@ -4553,9 +4553,11 @@ export type CreateSystemEventRuleBindingInputBody = {
   fire_criteria?: ExprInput;
   /** Override the fire sustain here, a Go duration */
   fire_sustain?: string;
+  /** Bind every system, now and later; give exactly one of platform, standard and system. Criteria in force at the platform read only each and system, since no slot is on every system */
+  platform?: boolean;
   /** Override the severity level the system's alarm opens at here, by name */
   severity?: string;
-  /** Bind every system built to this standard, by name or uuid; give exactly one of standard and system */
+  /** Bind every system built to this standard, by name or uuid; give exactly one of platform, standard and system */
   standard?: string;
   /** Bind this system, by name */
   system?: string;
@@ -4599,6 +4601,10 @@ export type CreateSystemEventRuleInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
+  /** Run the rule once per slot of a system that has a member, reading that slot as each; false on create */
+  per_slot?: boolean;
+  /** Bind the new rule at the platform (every system) in the same write; its criteria then read only each and system. Takes what a platform binding takes: rule:read and system:update on an all-scope grant */
+  platform?: boolean;
   /** The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone */
   severity?: string;
   /** Bind the new rule to this standard, by name or uuid, in the same write: a standard that does not declare a slot the rule reads refuses the create (422 naming the slot) and leaves no rule. Takes what a standard binding takes: rule:read and standard:update with an all-scope grant */
@@ -5202,7 +5208,7 @@ export type EffectiveSlotBody = {
 };
 
 /**
- * Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by the binding at that point (standard, system)
+ * Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by the binding at that point (platform, standard, system)
  */
 export type EffectiveSystemEventRuleBodyFields = {[key: string]: EffectiveFieldBody};
 
@@ -5215,7 +5221,7 @@ export type SystemEventRuleReadBody = {
 
 export type EffectiveSystemEventRuleBody = {
   /**
-     * The points binding the rule here: standard, system
+     * The points binding the rule here: platform, standard, system
      * @nullable
      */
   bound_via: string[] | null;
@@ -5231,7 +5237,7 @@ export type EffectiveSystemEventRuleBody = {
   enabled: boolean;
   /** @nullable */
   explains: string[] | null;
-  /** Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by the binding at that point (standard, system) */
+  /** Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by the binding at that point (platform, standard, system) */
   fields: EffectiveSystemEventRuleBodyFields;
   fire_criteria: CriteriaBody;
   fire_event_type: string;
@@ -8058,12 +8064,13 @@ export type SystemOverridesBody = {
 };
 
 /**
- * What the binding names: a standard (every system built to it) or a system
+ * What the binding names: the platform (every system), a standard (every system built to it) or a system
  */
 export type SystemEventRuleBindingBodyPoint = typeof SystemEventRuleBindingBodyPoint[keyof typeof SystemEventRuleBindingBodyPoint];
 
 
 export const SystemEventRuleBindingBodyPoint = {
+  platform: 'platform',
   standard: 'standard',
   system: 'system',
 } as const;
@@ -8071,7 +8078,7 @@ export const SystemEventRuleBindingBodyPoint = {
 export type SystemEventRuleBindingBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** The binding's address in the bindings routes: its point and name (standard:<name>, system:<name>) */
+  /** The binding's address in the bindings routes: platform, or its point and name (standard:<name>, system:<name>) */
   address: string;
   created_at: string;
   /** The binding's uuid */
@@ -8080,11 +8087,11 @@ export type SystemEventRuleBindingBody = {
   official: boolean;
   /** What the binding overrides of its rule; an absent field inherits */
   overrides: SystemOverridesBody;
-  /** What the binding names: a standard (every system built to it) or a system */
+  /** What the binding names: the platform (every system), a standard (every system built to it) or a system */
   point: SystemEventRuleBindingBodyPoint;
-  /** The point's uuid (a standard's or a system's). Two systems may share a name, so a client matches a point by this */
+  /** The point's uuid (a standard's or a system's; empty for the platform). Two systems may share a name, so a client matches a point by this */
   point_id: string;
-  /** The point, by name */
+  /** The point, by name (platform for the platform) */
   point_name: string;
   /** The rule it binds, by name */
   rule: string;
@@ -8134,7 +8141,7 @@ export type SystemEventRuleBody = {
      * @nullable
      */
   explains: string[] | null;
-  /** When the rule fires, {expr}: an expression over a standard's slots, reading slot.<name>["<key>"] (a member's current value, by the property's exact name), slot.<name>["<key>"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member */
+  /** When the rule fires, {expr}: an expression over a system's slots, reading slot.<name>["<key>"] (a member's current value, by the property's exact name), slot.<name>["<key>"][<instance>] (one instance of it), slot.<name>.expected_input, .route_instance and .member; a slot whole as slot.<name>.members (each member's values, m["<key>"], and m.satisfying), .satisfying, .quorum, .assigned_to and .impact; the system's own values as system["<key>"]; and, in a per-slot rule, the slot it checks as each */
   fire_criteria: CriteriaBody;
   /** The event type the rule writes on the system when it fires, by name */
   fire_event_type: string;
@@ -8157,6 +8164,8 @@ export type SystemEventRuleBody = {
   open_alarms: number;
   /** How many of the rule's streaks are waiting out a sustain right now, on the systems the caller's system:read admits */
   pending_streaks: number;
+  /** The rule runs once per slot of a system that has a member, reading that slot as each; its firing is about the slot */
+  per_slot: boolean;
   /**
      * The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system
      * @nullable
@@ -9809,9 +9818,11 @@ export type PreviewSystemEventRuleInputBody = {
   fire_criteria?: ExprInput;
   /** A saved rule to preview, by name: evaluated where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule */
   name?: string;
+  /** Preview it run once per slot (true) or not (false), in place of the saved rule's setting */
+  per_slot?: boolean;
   /** Evaluate it on the systems built to this standard, by name or uuid */
   standard?: string;
-  /** Evaluate it on this system, by name or dotted address; it must be built to a standard */
+  /** Evaluate it on this system, by name or dotted address */
   system?: string;
 };
 
@@ -12380,6 +12391,8 @@ export type UpdateSystemEventRuleInputBody = {
   label?: string;
   /** The message its events and alarm carry */
   message?: string;
+  /** Run the rule once per slot of a system that has a member, reading that slot as each; false on create */
+  per_slot?: boolean;
   /** The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone */
   severity?: string;
 };
@@ -29048,7 +29061,7 @@ export const getListSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Lists where a rule is bound: its standard bindings (every system built to the standard) and its system bindings on systems the caller may read, each with its overrides. Gated by rule:read.
+ * Lists where a rule is bound: its platform binding (every system), its standard bindings (every system built to the standard) and its system bindings on systems the caller may read, each with its overrides. Gated by rule:read.
  * @summary List a system event rule's bindings
  */
 export const listSystemEventRuleBinding = async (namespace: string,
@@ -29094,7 +29107,7 @@ export const getCreateSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.
+ * Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes system:update and component:read on an all-scope grant. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.
  * @summary Bind a system event rule
  */
 export const createSystemEventRuleBinding = async (namespace: string,
@@ -29330,7 +29343,7 @@ export const getPreviewSystemEventRuleUrl = () => {
 }
 
 /**
- * Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system built to a standard, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview; one built to no standard a 422). Per system, compiled against its standard, for each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.
+ * Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview). Per system, compiled against its slots (its standard's and its own), for each fill (one per member of a multi-member slot, one per slot of a per-slot rule) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.
  * @summary Preview a system event rule
  */
 export const previewSystemEventRule = async (previewSystemEventRuleInputBody: NonReadonly<PreviewSystemEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewSystemEventRuleResponse> => {

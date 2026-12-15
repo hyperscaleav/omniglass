@@ -36,6 +36,7 @@ type systemBatch struct {
 	rules     map[string]SystemEventRule               // rule id -> rule
 	slots     map[string]map[string]*ruleSlot          // system -> slot name -> slot
 	values    map[string]map[string]map[string]string  // component -> key -> instance -> value
+	own       map[string]map[string]string             // system -> key -> its own value the rules read
 	vars      map[string]map[string]float64            // system -> number variables the rules read
 }
 
@@ -123,11 +124,14 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 			return fmt.Errorf("storage: keep %d systems due: %w", len(unlocked), err)
 		}
 	}
+	if err := p.readBatchSlots(ctx, tx, live, b); err != nil {
+		return err
+	}
 	evaluated, err := b.compile(ctx, tx, live, unlocked)
 	if err != nil {
 		return err
 	}
-	if err := p.readBatchSlots(ctx, tx, live, evaluated, b); err != nil {
+	if err := p.readBatchValues(ctx, tx, live, evaluated, b); err != nil {
 		return err
 	}
 	if err := readSystemStreaks(ctx, tx, live, writes); err != nil {
@@ -182,8 +186,8 @@ func systemStandards(ctx context.Context, tx pgx.Tx, systems []string) (map[stri
 // system's bindings by rule, most specific first.
 func systemsBindingsReaching(ctx context.Context, tx pgx.Tx, systems []string) (map[string]map[string][]systemBindingRow, error) {
 	rows, err := tx.Query(ctx, `select s.id::text, `+systemBindingRowCols+` from system_event_rule_binding b
-		join system s on s.id = any($1::uuid[]) and (b.system_id = s.id or b.standard_id = s.standard_id)
-		order by s.id, b.rule_id, b.system_id is null`, systems)
+		join system s on s.id = any($1::uuid[]) and (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
+		order by s.id, b.rule_id, b.system_id is null, b.standard_id is null`, systems)
 	if err != nil {
 		return nil, fmt.Errorf("storage: bindings reaching %d systems: %w", len(systems), err)
 	}
@@ -321,9 +325,6 @@ func (p *PG) lockBatchRules(ctx context.Context, tx pgx.Tx, systems []string, b 
 func (b *systemBatch) compile(ctx context.Context, tx pgx.Tx, systems, unlocked []string) (map[string][]evaluatedRule, error) {
 	bound := map[string]bool{}
 	for _, id := range systems {
-		if b.standards[id] == "" {
-			continue
-		}
 		for r := range b.by[id] {
 			bound[r] = true
 		}
@@ -343,17 +344,16 @@ func (b *systemBatch) compile(ctx context.Context, tx pgx.Tx, systems, unlocked 
 	}
 	out := make(map[string][]evaluatedRule, len(systems))
 	for _, id := range systems {
-		std := b.standards[id]
-		if std == "" {
-			continue
-		}
 		var mine []SystemEventRule
 		for _, r := range rs {
 			if _, ok := b.by[id][r.ID]; ok {
 				mine = append(mine, r)
 			}
 		}
-		ev, err := compileBound(ctx, tx, id, std, b.by[id], mine)
+		if len(mine) == 0 {
+			continue
+		}
+		ev, err := compileBound(ctx, tx, id, slotNamesOf(b.slots[id]), b.by[id], mine)
 		if err != nil {
 			return nil, err
 		}
@@ -365,19 +365,17 @@ func (b *systemBatch) compile(ctx context.Context, tx pgx.Tx, systems, unlocked 
 	return out, nil
 }
 
-// readBatchSlots reads the slots of the systems that have a rule to evaluate,
-// and the values of the keys those rules read, of every member of a slot they
-// read: one statement each (and the choice a slot is on, for the rare system
-// with one).
-func (p *PG) readBatchSlots(ctx context.Context, tx pgx.Tx, systems []string, evaluated map[string][]evaluatedRule, b *systemBatch) error {
+// readBatchSlots reads the slots of the systems a rule is bound to, which its
+// rules compile against: one statement (and the choice a slot is on, for the
+// rare system with one).
+func (p *PG) readBatchSlots(ctx context.Context, tx pgx.Tx, systems []string, b *systemBatch) error {
 	var withRules []string
 	for _, id := range systems {
-		if len(evaluated[id]) > 0 {
+		if len(b.by[id]) > 0 {
 			withRules = append(withRules, id)
 		}
 	}
 	b.slots = map[string]map[string]*ruleSlot{}
-	b.values = map[string]map[string]map[string]string{}
 	if len(withRules) == 0 {
 		return nil
 	}
@@ -396,26 +394,60 @@ func (p *PG) readBatchSlots(ctx context.Context, tx pgx.Tx, systems []string, ev
 		}
 	}
 	b.slots = slots
+	return nil
+}
+
+// readBatchValues reads, for the systems that have a rule to evaluate, the
+// values of the keys those rules read, of every member of a slot they read,
+// and of the systems themselves, and whether each member counts toward its
+// slot when a rule reads one whole: one statement each.
+func (p *PG) readBatchValues(ctx context.Context, tx pgx.Tx, systems []string, evaluated map[string][]evaluatedRule, b *systemBatch) error {
+	var withRules []string
+	for _, id := range systems {
+		if len(evaluated[id]) > 0 {
+			withRules = append(withRules, id)
+		}
+	}
+	b.values = map[string]map[string]map[string]string{}
+	b.own = map[string]map[string]string{}
+	if len(withRules) == 0 {
+		return nil
+	}
+	slots := b.slots
 	comps, props, metrics := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	var whole []map[string]*ruleSlot
+	var all []evaluatedRule
 	for _, id := range withRules {
 		for _, r := range evaluated[id] {
 			for _, c := range componentIDsOf(r.evaluate, slots[id]) {
 				comps[c] = true
 			}
-			for _, rd := range r.evaluate.Reads() {
-				if rd.Metric {
-					metrics[rd.Key] = true
-				} else {
-					props[rd.Key] = true
-				}
+			ps, ms := memberKeysRead(r.evaluate)
+			for _, k := range ps {
+				props[k] = true
+			}
+			for _, k := range ms {
+				metrics[k] = true
 			}
 		}
+		if readsWhole(evaluated[id]) {
+			whole = append(whole, slots[id])
+		}
+		all = append(all, evaluated[id]...)
 	}
 	values, err := p.memberValuesOf(ctx, tx, sortedKeys(comps), sortedKeys(props), sortedKeys(metrics))
 	if err != nil {
 		return err
 	}
 	b.values = values
+	if err := markSatisfying(ctx, tx, whole...); err != nil {
+		return err
+	}
+	if sp, sm := systemKeysRead(all); len(sp)+len(sm) > 0 {
+		if b.own, err = p.systemOwnValues(ctx, tx, withRules, sp, sm); err != nil {
+			return err
+		}
+	}
 	// The number variables the rules read, resolved down each system's
 	// cascade (#3255), one statement for the batch (#3356).
 	names := map[string]bool{}
@@ -495,7 +527,7 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 		vars := b.vars[systemID]
 		for _, r := range evaluated {
 			evaluating[r.ID] = true
-			for _, f := range fillsOf(r.evaluate, slots, b.values) {
+			for _, f := range fillsOf(r.evaluate, slots, b.values, b.own[systemID]) {
 				if len(f.members) < len(r.evaluate.SlotsRead()) {
 					continue // a read slot with no member: no fill, nothing to evaluate
 				}
@@ -505,7 +537,7 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 				evalRuleCounted(ctx, r.ID)
 				action := rules.Hold
 				if f.missing == "" {
-					a, _, err := r.evaluate.Decide(f.values, vars)
+					a, _, err := r.evaluate.DecideFill(f.fill, vars)
 					if err != nil {
 						slog.Warn("system event rule could not evaluate a fill", "facility", "rules", "rule", r.Name, "system", systemID, "error", err.Error())
 					} else {
