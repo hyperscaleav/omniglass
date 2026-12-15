@@ -174,6 +174,8 @@ location becomes `?tab=configure&edit=location` on its system).
 
 Cause before arithmetic:
 
+- The top of the page gives the health, the reason the server recorded for it, and **caused by** with a
+  link to the component or system it started at, when that is known and you may open it.
 - **Why** leads, worst first: severity, message, the down component (click it to open its
   panel), the slot it impairs, and how long it has been raised.
 - **At a glance** comes next, its values picked the way [a component's](#at-a-glance) are. The
@@ -188,7 +190,8 @@ Cause before arithmetic:
   members' values together here.
 - **Components** follow, as rows in the outline's idiom: the component, the **slot** it
   fills, its product, the alarm behind a red light, and its health (healthy a muted green,
-  trouble in its own colour). Click a row to open its panel.
+  trouble in its own colour). Click a row to open its panel. When a slot holds child systems the list
+  is **Components and systems**, and a child system's row opens that system's page.
 - **Slot chrome appears only where it says something a column cannot.** A slot that wants
   more than one occupant, is short, or is unstaffed heads a group with its arithmetic ("1
   of 2, 1 spare") and its occupants beneath; a seat nobody staffs draws as an **empty

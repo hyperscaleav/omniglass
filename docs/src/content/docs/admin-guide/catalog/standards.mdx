@@ -157,13 +157,13 @@ The standard's blade carries a **Slots** panel beside its contract. Each slot ha
   but not a display;
 - an **impact**, what the room loses when this slot is not being filled properly.
 
-**A slot can hold systems.** Set **holds** to `systems` and the slot is filled by one of the system's own
+**A slot can hold systems.** Set **Holds** to **Systems** and the slot is filled by one of the system's own
 child systems instead of a component: a codec system inside a meeting room, say. Instead of types and
 products, such a slot can name **accepted standards**, the standards a child must be built to; none named
 accepts any child. The child counts the way a component does: it is a working member unless it has an
 outage-level alarm, so a child's trouble reaches its parent only through the slot rules. What a slot holds
-changes only while no system fills it. The console does not set these up yet
-([#3645](https://github.com/hyperscaleav/omniglass/issues/3645)), so use the CLI:
+changes only while no system fills it. In the console, a slot set to hold systems asks for accepted
+standards in place of types and products. The same from the CLI:
 
 ```bash
 omniglass standard slot update meeting-room codecs --holds systems --accepted-standards codec-kit
@@ -207,7 +207,13 @@ least 1 and no more than the slot's capacity. Each field is set or withdrawn on 
 never drops another. **BREAKING (#3656):** a write with no `expected_input` used to withdraw the whole
 override; it now leaves `expected_input` as it is, and `--withdraw expected_input` withdraws it.
 Lowering a slot's capacity below a system's quorum override is refused, naming the system when you may
-read it. Overriding needs `system:update`, is audited, and recomputes the system's health:
+read it. Overriding needs `system:update`, is audited, and recomputes the system's health.
+
+In the console, open the system's **Configure** tab, choose **Edit**, and find the slot under **Slots**.
+**Impact**, **Quorum** and **Expected input** each have a pencil. A value set for this system is marked
+**overridden here**, with the standard's value beside it, and its undo button puts the standard's value
+back. Without `system:update` you see the values and no buttons. A slot declared on the system itself has
+no standard behind it, so you edit the slot instead. From the CLI:
 
 ```bash
 omniglass system slot override room-101 confidence-display --impact none
@@ -232,8 +238,9 @@ members report against it. The set is small and fixed:
 - **`expected_input`**, on the slot: the input a display or projector slot is expected to show, for
   example `hdmi1` for a classroom's `projection` slot. A system can **override** it (a room whose
   projector is cabled to `hdmi3`), and the override survives a change of the standard's default, the
-  same live conformance the contract has. The system's Slots read shows the input in force, the
-  declaration's own, and whether the room overrides it.
+  same live conformance the contract has. The system's **Slots** panel shows the input in force, marks it
+  when the system overrides it, and shows the standard's own value beside it. The override is
+  [set there](#slots-what-a-conforming-system-needs-filled), like impact and quorum.
 - **`route_instance`**, on a system's **assignment**: the control processor output feeding that member
   (`out1`, `out2`), because output numbering is per installation and the two displays of a training room
   are fed by different outputs.
@@ -409,8 +416,12 @@ binding does not reach. A
 member you may not read is not named, nothing it reports is shown, and a fill holding one is not
 evaluated for you, so a draft cannot read it back.
 
-**The Rules panel.** A standard's blade lists the rules bound to it under **Rules**, the **Event
-rules** and the **Calc rules**, each as the standard's binding makes it, with its label, its severity
+**The Rules panel.** A standard's blade lists the rules that apply to it under **Rules**, in three lists.
+**Health rules** are the event rules that decide the health of a system built to this standard, because
+their alarm's severity moves it; [the two slot rules that ship](#the-slot-rules-that-ship) are among them.
+**Other event rules** move no health, and **Calc rules** work out values. Each rule says what it checks and
+where it is bound: **every system**, this standard, or both. One this standard switched off reads **turned
+off here**. Each is shown as the standard's binding makes it, with its label, its severity
 (or **informational**: events only, no alarm), **disabled** when it is, how many fields are overridden here, the keys it reads
 slot by slot and its fire criteria (when every rule is bound here, one line under the list says so); a rule that does not compile against this standard carries a
 warning saying why. Opening a rule shows each field as it applies here, those set here marked
@@ -497,8 +508,9 @@ when the slot works again, when it empties, or when its alternate stops being ac
 
 They are **bound at the platform**, so they apply to every system, a one-off system included. Turn one
 off or change it for a standard or a system with a binding override, as for any shipped rule; a
-standard's override reaches every system built to it, a system's reaches that system alone. A
-standard's rule list (`GET /standards/{namespace}/{id}/system-event-rules`, the one the Rules panel
+standard's override reaches every system built to it, a system's reaches that system alone. In the
+console, open the rule under **Health rules** on the standard, or under **Event rules** on the system's
+**Overview**, and use **Override** or **Disable here**. A standard's rule list (`GET /standards/{namespace}/{id}/system-event-rules`, the one the Rules panel
 reads) includes them, bound at the platform. A member counts as working unless it has an open
 outage-level alarm, so the rules read alarms, never `health`.
 
@@ -522,7 +534,11 @@ with where it came from.
    room's **[health](/user-guide/daily-work/alarms/#health-on-a-system-or-location)** asks the second question,
    of the components that **are** assigned, how many can currently do the job; when too few can, the
    [slot rules](#the-slot-rules-that-ship) raise an alarm at the slot's impact.
-4. **Unassign when a component moves out.** The slot goes back to understaffed until something else
+4. **Put a child system in a slot that holds systems.** Such a slot offers this system's own child
+   systems instead of components: only those built to a standard it accepts, and not already in a slot.
+   It takes `system:update` over both systems. If the server refuses, the slot says why and stays as it
+   was. Taking the child out leaves it a child of this system, in no slot.
+5. **Unassign when a component moves out.** The slot goes back to understaffed until something else
    fills it. A component that is currently staffing a slot **cannot be deleted**; unassign it first, so
    the system never silently loses a slot.
 
