@@ -117,6 +117,17 @@ func slotHolds(ctx context.Context, q querier, slotID string) (holds string, sta
 	return holds, standards, nil
 }
 
+// lockSlotHolds is slotHolds with the slot's row locked FOR SHARE until
+// commit, so a declaration switching what the slot holds waits for the
+// assignment and then sees its member (SetSystemSlot's empty check), and an
+// assignment behind such a switch reads what it committed.
+func lockSlotHolds(ctx context.Context, tx pgx.Tx, slotID string) (string, []slotRef, error) {
+	if _, err := tx.Exec(ctx, `select 1 from system_slot where id = $1 for share`, slotID); err != nil {
+		return "", nil, fmt.Errorf("storage: lock slot %s for staffing: %w", slotID, err)
+	}
+	return slotHolds(ctx, tx, slotID)
+}
+
 // resolveChild resolves the system a child assignment names: first by name
 // among the parent's own children, else as any system reference. Either way
 // it is resolved in the caller's system:read, then must be inside its
@@ -164,7 +175,8 @@ func childAssignmentImage(ctx context.Context, q txQuerier, systemID, slotID, ch
 //
 // Lock order: the parent's staffing lock, its slot's position lock, then
 // the child's row FOR SHARE, so a move or delete of the child waits for the
-// assignment, and one that committed first is seen; then the parent's due
+// assignment, and one that committed first is seen; then the slot's row FOR
+// SHARE, so what it holds stays put (lockSlotHolds); then the parent's due
 // mark, then its health lock (recomputeChain). The child's own health is
 // not touched: the parent counts it by its alarms.
 func (p *PG) AssignChildSystem(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error {
@@ -206,7 +218,7 @@ func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName,
 	if parentID == nil || *parentID != sys.ID {
 		return &ChildSystemShortfall{Child: child.Name, Parent: sys.Name}
 	}
-	holds, standards, err := slotHolds(ctx, tx, slotID)
+	holds, standards, err := lockSlotHolds(ctx, tx, slotID)
 	if err != nil {
 		return err
 	}

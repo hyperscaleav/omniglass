@@ -711,7 +711,7 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	}
 	// A slot that holds systems takes a child system, never a component
 	// (#3657).
-	if holds, _, err := slotHolds(ctx, tx, slotID); err != nil {
+	if holds, _, err := lockSlotHolds(ctx, tx, slotID); err != nil {
 		return err
 	} else if holds != SlotHoldsComponents {
 		return &SlotHoldsShortfall{Slot: slotName, Holds: holds, Member: componentName, Kind: "component"}

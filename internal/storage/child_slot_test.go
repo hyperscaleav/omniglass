@@ -471,3 +471,50 @@ func TestARulesStateNamesTheChildItFiredOnWithinSystemRead(t *testing.T) {
 		}
 	}
 }
+
+// An assignment that has not committed holds what its slot holds (#3657): a
+// declaration switching the slot to the other kind waits for it, then sees
+// the member and is refused, so no member is left in a slot for the other
+// kind. The assignment is kept open by holding its system's health lock.
+func TestAnOpenAssignmentHoldsWhatItsSlotHolds(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		what, slot, to string
+		assign         func(f *sysAlarmFixture) error
+	}{
+		{"a child system", "codecs", "components", func(f *sysAlarmFixture) error {
+			return f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "codec-a", f.all, f.all)
+		}},
+		{"a component", "spare", "systems", func(f *sysAlarmFixture) error {
+			return f.gw.AssignSlot(f.ctx, "", "room-101", "spare", "spare-1", f.all, f.all, f.all, f.all)
+		}},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			f := newSysAlarmFixture(t)
+			f.childRoom(t)
+			if err := f.gw.UnassignChildSystem(f.ctx, "", "room-101", "codecs", "codec-a", f.all, f.all); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", f.sysID, storage.SystemSlotSpec{Name: "spare", Quorum: 1, Impact: "none"}); err != nil {
+				t.Fatal(err)
+			}
+			f.component(t, "spare-1")
+			held := holdSystemHealthLock(t, f, f.sysID)
+			assigned, switched := make(chan error, 1), make(chan error, 1)
+			go func() { assigned <- c.assign(f) }()
+			held.waitFor(1, "the assignment")
+			go func() {
+				_, err := f.gw.SetSystemSlot(f.ctx, "", "system", f.sysID, storage.SystemSlotSpec{Name: c.slot, Holds: c.to})
+				switched <- err
+			}()
+			held.waitFor(2, "the declaration")
+			held.release()
+			finish(t, map[string]chan error{"the assignment": assigned})
+			if err := <-switched; !errors.Is(err, storage.ErrSlotHoldsChange) {
+				wrong := f.rows(t, `select r.name || ' holds ' || r.holds from system_slot r join system_slot_assignment a on a.slot_id = r.id where r.name = $1`, c.slot)
+				t.Fatalf("switching a slot %s is being assigned to = %v, want refused; now %v", c.what, err, wrong)
+			}
+		})
+	}
+}
