@@ -40,7 +40,7 @@
 # LAB_IMAGE, LAB_DSN, LAB_SERVER, LAB_OUTPOST (the first site's), LAB_OUTPOSTS (every one);
 # and LAB_LABEL_ARGS, the --label flags a helper container carries.
 
-LAB_PWIMG=mcr.microsoft.com/playwright:v1.65.1-jammy
+LAB_PWIMG=mcr.microsoft.com/playwright:v1.66.0-jammy
 LAB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 LAB_BIN="$LAB_ROOT/bin/omniglass"
 
