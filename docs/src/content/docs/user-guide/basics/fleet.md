@@ -199,6 +199,10 @@ Cause before arithmetic:
   slot reads the impact it declared. Same arithmetic, different cause.
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
+- **Relationships** follow the components when the system has any: one line for each service that
+  observes it, such as **Observed by ucc-platform as R-415A** with when it **last reported**, and a
+  count of any you cannot see. The section is absent when there are none. See
+  [relationships](/concepts/fleet/relationships/#the-relationships-panel).
 - **Event rules** and **Calc rules** follow the components: the rules evaluated on the system, each
   reaching it through its standard or bound to the system itself, read and overridden field by field
   on this system alone with update on it, the same editor a
