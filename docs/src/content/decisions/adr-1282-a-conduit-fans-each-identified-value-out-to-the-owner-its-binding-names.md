@@ -25,6 +25,11 @@ refs: [1282, 456, 1024, 510, 422, 161]
      scoped to the conduit write onto systems it cannot update. Moving a binding to another owner
      costs update on the owner it leaves as well. Consent is given at write: a binding persists if
      its author later loses scope, as a membership does, and deleting either end deletes it.
+     **Amended (#3624, built in #3632):** a live observation relationship is the second store that
+     authorizes a fanned write. It costs the same two ends (update on the service component and
+     update on the system it observes), and one record is held by one store only: a binding and an
+     observation relationship never hold the same record. See
+     [ADR-3624](/developer/architecture/decisions/adr-3624/).
   3. **Where it lives** (decision 2). Under the conduit,
      `/components/{name}/identity-bindings/{key}/{value}`, beside the unbound inbox it is bound from;
      an owner-side read is later. The list names an owner only inside the caller's read on its tier
