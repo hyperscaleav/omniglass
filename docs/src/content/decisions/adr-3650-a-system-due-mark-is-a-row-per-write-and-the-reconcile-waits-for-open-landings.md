@@ -3,10 +3,10 @@ title: "A system due mark is a row per write, and the reconcile waits for open l
 date: 2026-12-15
 status: Accepted
 summary: "A system's due mark is a row per write, and an evaluation deletes only the marks it sees, so a mark from a landing not yet committed outlives it. The reconcile moves its watermark only past ids whose transactions have all ended, read from Postgres snapshots, so a row that commits after a higher id is still read"
-refs: [3650, 3590, 3207, 3535]
+refs: [3650, 3590, 3207, 3535, 3652]
 ---
 
-- **Date:** 2026-12-15 | **Status:** Accepted | **Pages:** [state placement](/developer/architecture/state-placement/)
+- **Date:** 2026-12-15 | **Status:** Accepted | **Pages:** [state placement](/developer/architecture/state-placement/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/)
 - **Decision:** Two changes to how a system's event rules are marked due, so an alarm is never lost
   when two servers share the work:
   - **A due mark is a row per write** (`system_event_rule_due` keyed by system and a mark id). A write
@@ -20,6 +20,11 @@ refs: [3650, 3590, 3207, 3535]
     that could own a row at or below that id has ended. The rows a pass reads above the watermark
     are noted, so the next pass skips them and reads only the late ones. The watermark never trails
     the newest id by more than 100,000 ids, so a long-open transaction cannot grow a pass.
+  - **The component rule reconcile moves its floor the same way** (#3652). It used to reread from the
+    older of its last two marks, so a sample whose write stayed open longer than one pass was never
+    evaluated. Its floor now moves only as the same snapshot check allows, on the property and metric
+    lanes alike, with the same 100,000-id cap. It keeps no list of rows it already read: a pass evaluates
+    each series in memory, so reading one more pass of ids costs only that scan.
 - **Context:** #3590's test failed about one CI run in eight once #3584 made calc outputs write a
   property row every second. Two holes lined up (#3650). A landing for a system another server held
   wrote its mark with `on conflict do nothing`, a no-op when an old mark was there; the holder could
@@ -32,5 +37,5 @@ refs: [3650, 3590, 3207, 3535]
   between every landing and evaluation of the same system, and this code has already had deadlocks
   over mark rows (#3375). A row per write costs at most one mark row per sample row, only for systems
   another server holds, and none on a single server. For the watermark, rereading a fixed overlap of
-  ids (the component reconcile's two marks) was rejected: a transaction open longer than the overlap
-  is still missed, and the snapshot gives the exact bound for the cost of one more column read.
+  ids (what the component reconcile's two marks did before #3652) was rejected: a transaction open
+  longer than the overlap is still missed, and the snapshot gives the exact bound for the cost of one more column read.
