@@ -57,7 +57,7 @@ That is why the two are independent, and the panel shows both facts at once:
 - a cleared alarm that was **never acknowledged** says so in the history: it came and went with
   nobody looking, which is worth spotting later.
 
-Wherever an alarm is read (a component's **Why** strip, the alarms panel, the Alarms page and its drawer,
+Wherever an alarm is read (the **Alarms** box on a component's or a system's page, the alarms panel, the Alarms page and its drawer,
 a blade), what you can do with it is **one button group** on one line: **Acknowledge** (the eye),
 **Snooze**, **Clear** where the surface offers it, the omnibot button and the timeline clock, all the same
 height. On a narrow container the group wraps under the alarm's message as a whole, never member by member,
@@ -76,7 +76,7 @@ There is no un-acknowledge.
 
 **Snoozing stops the people an alarm notifies from being told about it, for a bounded time.** It is
 for the alarm that flaps or that you are already working on: **Snooze** beside the alarm (in the
-**Why** strip of a component or a system, in the system blade, and the alarms panel, active or recently cleared) offers 15 minutes, 1 hour, 4 hours
+**Alarms** box of a component or a system, in the system blade, and the alarms panel, active or recently cleared) offers 15 minutes, 1 hour, 4 hours
 or 24 hours. While it holds, every notification about that alarm, a raise or a clear, on a
 webhook, by email or in an inbox, is recorded instead of sent, and each one stays on the alarm's
 timeline reading **snoozed**, with the reason. The alarm wears a **snoozed until** chip naming the time, and its tooltip
@@ -106,7 +106,7 @@ changes nothing and is not an error.
 
 ### Reading an alarm's timeline
 
-The **clock** button on an alarm row (in the **Why** strip at the top of a component's or a system's
+The **clock** button on an alarm row (in the **Alarms** box at the top of a component's or a system's
 page, and in the alarms panel, active or recently cleared) opens the alarm's **timeline** under the row: everything recorded about it, oldest first. An **event** line is what a rule saw (its
 `rule-fired` when it fired and raised the alarm, its `rule-cleared`
 when it cleared and resolved it), named by the rule and the endpoint, and it is also how a rule's own raise and clear read; an **audit** line is what a person
@@ -125,7 +125,7 @@ From the CLI: `omniglass component alarm list <name> [--include-cleared] [--unac
 
 ### Troubleshooting an alarm with omnibot
 
-The **bot** button on an active alarm (in the **Why** strip and the alarms panel) asks
+The **bot** button on an active alarm (in the **Alarms** box and the alarms panel) asks
 [omnibot](/developer/integration/agents/#omnibot-in-the-console) to troubleshoot it: the panel opens and runs the
 triage-alarm skill the server ships on that alarm, in a new conversation of its own: an earlier
 conversation stays stored and the triage does not run on top of it. Omnibot is handed the alarm **by reference**, its
@@ -203,7 +203,7 @@ blade open where its bindings and a preview sit. **Acknowledge** and **Snooze** 
 alarm; there is no omnibot or command button on it, since it has no component, and its drawer shows the
 system and the slots in place of a component timeline.
 
-On the system's page the same alarm leads the **Why** strip, reading **on the system** with its slots
+On the system's page the same alarm leads the **Alarms** box, reading **on the system** with its slots
 by name (hover them for the members) and the rule's label, a link to the standard's rules, where the
 label says more than the message (the label is read from the rules bound to the system). A routing mismatch and the no-picture alarm it explains read as one
 root with its consequence: the consequence sits indented directly under its root, and in the queue it
@@ -247,7 +247,7 @@ the outline:
 the system (or the component, or the location) down is a consequence of that upstream's outage, and for
 a system that upstream is outside it: the room is out, and the fix is the switch, not the room. A room
 with a fault of its own besides, or whose switch or PDU is a member of the room, reads its health
-without it, as its own. The **Why** strip names the cause on each alarm the same way: **upstream switch-1: Reachability lost since
+without it, as its own. The **Alarms** box names the cause on each alarm the same way: **upstream switch-1: Reachability lost since
 14:02**.
 
 **`incomplete` is not a fault.** It means a slot is short because nobody has put the hardware in
@@ -272,7 +272,7 @@ over the slot's members or the system's own values; its alarm sits on the system
 members behind it.
 
 **The system's view is the answer to "why".** A bare "degraded" gives you nothing to do, so the
-view names the chain instead: **Why** leads its Overview, each alarm naming its slot and the down
+view names the chain instead: **Alarms** leads its Overview, each alarm naming its slot and the down
 component behind it, and the component rows beneath carry the arithmetic. Read together they are this
 chain:
 

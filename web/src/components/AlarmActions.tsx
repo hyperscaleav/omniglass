@@ -62,7 +62,7 @@ export default function AlarmActions(props: {
   // The snooze menu's surface key (a createUniqueId the list owns).
   surface?: string;
   // A surface with a narrow slot lets the buttons wrap (and end-align) instead of
-  // overflowing it (the system page's Why slot on a phone, #2568).
+  // overflowing it (the Alarms box on a phone).
   wrap?: boolean;
   show: AlarmActionsShow;
   allow?: { ack?: boolean; snooze?: boolean };

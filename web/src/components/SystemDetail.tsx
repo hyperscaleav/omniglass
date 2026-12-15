@@ -1,12 +1,10 @@
 import Tooltip from "./ui/Tooltip";
-import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
-import AlarmInstance from "./AlarmInstance";
+import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 
 import { revalidate } from "@solidjs/router";
 import { useRead } from "../lib/read";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
-import { rootSuffix, rootWords } from "../lib/consequence";
 import HealthHistory from "./HealthHistory";
 import Eyebrow from "./Eyebrow";
 import EffectiveRules from "./EffectiveRules";
@@ -16,6 +14,7 @@ import MemberRows, { hasSystems } from "./MemberRows";
 import HealthReason from "./HealthReason";
 import OutsideSlotNotice from "./OutsideSlotNotice";
 import AddComponentLink from "./AddComponentLink";
+import AlarmsBox from "./AlarmsBox";
 import AtAGlance from "./AtAGlance";
 import { orderMembers, starredOf, systemGlanceLive } from "../lib/glance";
 import SystemEmpty from "./SystemEmpty";
@@ -44,10 +43,6 @@ import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
 import { useSeverity } from "../lib/severity";
-import AlarmTimeline, { createTimelineToggles } from "./AlarmTimeline";
-import SeverityBadge from "./SeverityBadge";
-import AlarmActions from "./AlarmActions";
-import { SnoozedBadge } from "./SnoozeButton";
 import { uptimeOver } from "../lib/uptime";
 import TelemetryTab from "./TelemetryTab";
 import TimeRangePicker from "./TimeRangePicker";
@@ -71,7 +66,7 @@ import { useNavigate, withBase } from "../lib/base";
 // pieces of systems. So this one view is what an operator lands on from a
 // room: the location as a card of context, then the system itself (health,
 // since-when, standard, slots only while something is missing) with its
-// four tabs (#3097), a component's: Overview reads top-down: why (cause
+// four tabs (#3097), a component's: Overview reads top-down: the alarms (cause
 // before arithmetic), the components as rows, the standard's map, Uptime.
 // Telemetry lists the system's own values; the Timeline is the history, the
 // events and the logs on one axis; Configure is the one form.
@@ -83,7 +78,7 @@ import { useNavigate, withBase } from "../lib/base";
 //
 // It refreshes on its own while open (#940), the way a component's view does
 // (#934): the system's own reads (its health report, which carries the
-// health, Why and the slots' staffing; its declared slots; its members, each
+// health, the open alarms and the slots' staffing; its declared slots; its members, each
 // with its own health; its data) poll at the leaf's cadence. The fleet view
 // is read once, for the location, the path and who the members are; nothing
 // polled grows with the fleet. useRead holds every poll while the tab is
@@ -103,14 +98,6 @@ const UPTIME_WINDOW_MS = 30 * 24 * 3600_000;
 // query. Seams for the work that lands here: the Telemetry list's members'
 // aggregation (#3070), the Timeline's occurrence rows (#2425, #2437), the
 // Configure faces (#2439).
-
-// The Why slot's fixed height (#2568), sized by layout rather than by a guessed
-// one-alarm row: room for three one-line alarm rows from the small breakpoint up,
-// two wrapped rows (message over the action buttons) on a phone, the list
-// scrolling inside beyond that. Quiet or alarmed, the slot is this tall, so the
-// Components section and the map below it never move when an alarm opens. An
-// open alarm timeline releases it, since that is an operator's own action.
-const WHY_SLOT = "h-60 sm:h-36";
 
 // The retired tab addresses and the tab each now lands on (#3097): Activity
 // (and its old history, events and logs addresses) is the Timeline; the old
@@ -174,17 +161,10 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   });
 
   const scale = useSeverity();
-  const alarms = createMemo(() => (health.data ? alarmRows(health.data, scale().levels) : []));
-  // Each alarm row in the Why strip opens its timeline in place (#950).
-  const timelines = createTimelineToggles();
-  const snoozeSurface = createUniqueId();
-  // The strip takes its tone from the recorded health (#3645): red in an
-  // outage, amber while degraded, neutral when the alarms on it move nothing.
-  // Each alarm wears its own severity.
+  const alarms = createMemo(() => (health.data ? alarmRows(health.data, scale().levels) : []).map((a) => (a.owner === "system" ? { ...a, systemId: id() } : a)));
+  // The Alarms box takes its tone from the recorded health (#3645): red in an
+  // outage, amber while degraded, neutral when the alarms in it move nothing.
   const recorded = () => healthOf(health.data?.health);
-  // Where an alarm is acknowledged and opened: its component, the child system
-  // it is on, or this system.
-  const alarmSystem = (a: AlarmRow) => (a.owner === "system" ? id() : a.owner === "child" ? a.systemId : undefined);
   const bodyOf = createMemo(() => (vm() ? componentCards(vm()!) : undefined));
   const standards = useRead(standardsQuery);
   const standardRow = createMemo(() => (standards.data ?? []).find((x) => x.name === standard()));
@@ -202,6 +182,29 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     const r = (standardRules.data ?? []).find((x) => x.name === name);
     return drawerHref("system_event_rule", r?.rule_namespace ? catalogAddress({ namespace: r.rule_namespace, name }) : name);
   };
+  // What an alarm is on: its component or child system, which opens over the
+  // page, or, for the system's own (#3211), the rule and the slots it evaluated.
+  const aboutAlarm = (a: () => AlarmRow) => (
+    <Show
+      when={a().owner === "system"}
+      fallback={
+        <Show when={a().componentId ?? a().systemId} fallback={<span class="font-data text-xs text-muted">{a().component}</span>}>
+          {(on) => <button type="button" class="cursor-pointer font-data text-xs text-base-content/80 hover:underline" onClick={() => openMember(on(), a().owner === "child" ? "system" : "component")}>{a().component}</button>}
+        </Show>
+      }
+    >
+      {/* The rule's label only where it adds to the message: a shipped rule's
+          label is often its message. */}
+      <Show when={a().rule && ruleWords(a().rule).trim().toLowerCase() !== a().message.trim().toLowerCase()}>
+        <a data-testid="alarm-rule" href={withBase(ruleHref(a().rule))} class="font-data text-xs text-base-content/80 hover:underline">{ruleWords(a().rule)}</a>
+      </Show>
+      {/* The slots by name: on the system's own page a slot names its member;
+          the members ride the tooltip. */}
+      <Show when={a().slotNames}>
+        <Tooltip as="span" tabIndex={0} data-testid="alarm-slots" class="font-data text-xs text-muted" content={a().slots}>{a().slotNames}</Tooltip>
+      </Show>
+    </Show>
+  );
   const mapDecl = createMemo(() => {
     const raw = (standardRow() as { map?: unknown } | undefined)?.map;
     return parseStandardMap(raw === undefined ? undefined : JSON.stringify(raw));
@@ -446,94 +449,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                 <div data-testid="overview-tab" class="flex flex-col gap-5 p-4">
                   {/* Cause before arithmetic (#785): what is wrong, on which
                       component, impairing which slot, since when. */}
-                  <Show
-                    when={alarms().length > 0}
-                    fallback={
-                      // The slot is held while quiet at the height of the alarm
-                      // strip, so an alarm opening moves nothing (#2006, #2568).
-                      <section data-testid="alarm-strip-clear" class={`flex flex-col gap-1.5 rounded-box border border-base-300 p-3 ${WHY_SLOT}`}>
-                        <h2 class="eyebrow">Why</h2>
-                        <p class="text-sm text-faint">No active alarms.</p>
-                      </section>
-                    }
-                  >
-                    <section data-testid="alarm-strip" class={["flex flex-col gap-1.5 rounded-box border p-3", { [WHY_SLOT]: !alarms().some((a) => timelines.isOpen(a.id)), "border-error/40 bg-error/5": recorded() === "outage", "border-warning/40 bg-warning/5": recorded() === "degraded", "border-base-300": recorded() !== "outage" && recorded() !== "degraded" }]}>
-                      <h2 class="eyebrow">Why</h2>
-                      <div class="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
-                      <For each={alarms()} keyed={(a) => a.id}>
-                        {(a) => (
-                          <div
-                            class={["flex flex-col gap-1.5", { "ml-3 border-l-2 border-base-300 pl-2.5": a().nested }]}
-                            data-testid={a().owner === "system" ? "why-system-alarm" : undefined}
-                            data-alarm={a().id}
-                            data-nested={a().nested ? "true" : undefined}
-                          >
-                            {/* The controls sit in one right-aligned group, so
-                                every row's buttons line up whatever the
-                                message's width. */}
-                            <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
-                              <SeverityBadge name={a().severity} />
-                              <span class="min-w-0 break-words">{a().message}<AlarmInstance instance={a().instance} /></span>
-                              <Show
-                                when={a().owner === "system"}
-                                fallback={
-                                  <Show when={a().componentId ?? a().systemId} fallback={<span class="font-mono text-xs text-muted">{a().component}</span>}>
-                                    {(on) => <button type="button" class="cursor-pointer font-mono text-xs text-base-content/80 hover:underline" onClick={() => openMember(on(), a().owner === "child" ? "system" : "component")}>{a().component}</button>}
-                                  </Show>
-                                }
-                              >
-                                {/* A standard rule's evaluation over the slots together
-                                    (#3211): the rule, then the slots and members it evaluated. */}
-                                {/* The rule's label only where it adds to the message:
-                                    a shipped rule's label is often its message. */}
-                                <Show when={a().rule && ruleWords(a().rule).trim().toLowerCase() !== a().message.trim().toLowerCase()}>
-                                  <a data-testid="why-rule" href={withBase(ruleHref(a().rule))} class="font-data text-xs text-base-content/80 hover:underline">{ruleWords(a().rule)}</a>
-                                </Show>
-                                {/* The slots by name: on the system's own page a slot
-                                    names its member; the members ride the tooltip. */}
-                                <Show when={a().slotNames}>
-                                  <Tooltip as="span" tabIndex={0} data-testid="why-slots" class="font-data text-xs text-muted" content={a().slots}>{a().slotNames}</Tooltip>
-                                </Show>
-                              </Show>
-                              <span class="text-xs text-faint">{a().where} · {durationText(now() - Date.parse(a().raisedAt))}</span>
-                              {/* Nested under its root, the indent says what explains it. */}
-                              <Show when={a().consequential && !a().nested}>
-                                <span data-testid="why-root" class="text-xs text-base-content/80">
-                                  <Show when={a().root} fallback="upstream outage">
-                                    {(r) => (
-                                      <Show when={r().component_id} fallback={<>explained by {rootWords(r(), fmtTime)}</>}>
-                                        <>upstream <button type="button" class="cursor-pointer font-mono hover:underline" onClick={() => openComponent(r().component_id)}>{r().component}</button>{rootSuffix(r(), fmtTime)}</>
-                                      </Show>
-                                    )}
-                                  </Show>
-                                </span>
-                              </Show>
-                              <Show when={a().acknowledged}>
-                                <span class="text-xs text-faint">
-                                  · acknowledged{a().acknowledgedBy ? ` by ${a().acknowledgedBy}` : ""}{a().acknowledgedAt ? ` ${fmtTime(a().acknowledgedAt!)}` : ""}
-                                </span>
-                              </Show>
-                              <span data-testid="alarm-controls" class="ml-auto flex min-w-0 max-w-full items-center gap-1">
-                                <SnoozedBadge alarm={{ id: a().id, snoozed_until: a().snoozedUntil ?? undefined, snoozed_by: a().snoozedBy }} />
-                                <AlarmActions
-                                  componentId={a().componentId ?? ""}
-                                  systemId={alarmSystem(a())}
-                                  alarm={{ id: a().id, message: a().message, component: a().component, raised_at: a().raisedAt, acknowledged: a().acknowledged, snoozed_until: a().snoozedUntil ?? undefined, snoozed_by: a().snoozedBy }}
-                                  surface={snoozeSurface}
-                                  wrap
-                                  show={{ ack: !!(a().componentId || alarmSystem(a())), snooze: !!(a().componentId || alarmSystem(a())), troubleshoot: true, command: !!a().componentId, timeline: a().componentId ? timelines : undefined }}
-                                />
-                              </span>
-                            </div>
-                            <Show when={a().componentId && timelines.isOpen(a().id)}>
-                              <AlarmTimeline component={a().componentId!} alarmId={a().id} id={timelines.panelId(a().id)} label={timelines.label(a().message)} />
-                            </Show>
-                          </div>
-                        )}
-                      </For>
-                      </div>
-                    </section>
-                  </Show>
+                  <AlarmsBox alarms={alarms()} health={recorded()} now={now()} about={aboutAlarm} onOpenComponent={openComponent} />
                   {/* At a glance (#3163, #3069): the system's own starred
                       values (a platform's fanned out to the room), then each
                       member's, in the Components section's order. The heading

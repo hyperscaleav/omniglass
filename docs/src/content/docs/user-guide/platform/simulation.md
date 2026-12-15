@@ -275,7 +275,7 @@ fault you repair stays repaired across a lab restart (`omniglass lab run --fresh
 - **The Hubble room's display shows no picture** (`hq-mr86-1-main-display-1`, a `no-sync` fault
   inside it). It answers on every protocol and its **Signal State** reads `absent`; no picture on the
   input a room expects is the room's, so the meeting room's standard raises **No picture on the Main
-  Display** on the room, its Why strip naming the slot and the display. Lift the fault in the drawer
+  Display** on the room, its Alarms box naming the slot and the display. Lift the fault in the drawer
   and the signal reads `present` again, and the room's alarm clears.
 - **The training room's presenter mic is nearly flat** (`hq-training-room-1-presenter-mic-1`, a
   `battery-low` fault inside it). Its **Battery Charge** reads 6%, so the official `battery-low` rule

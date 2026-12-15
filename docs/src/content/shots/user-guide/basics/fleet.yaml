@@ -1,18 +1,18 @@
 screenshots:
   # The component is reached the way an operator reaches it: from the
   # degraded Hall's view (the headquarters' auditorium, where the training
-  # scene unplugs the DSP) through its Why to the component the alarm names.
+  # scene unplugs the DSP) through its Alarms box to the component the alarm names.
   # The dispatch walk, exactly.
   - id: fleet-component
     path: /web/systems/hq-auditorium-1
     steps:
       - action: click
-        selector: "[data-testid=alarm-strip] button"
+        selector: "[data-testid=alarms-box] button"
       # The alarm now opens the component's blade (#799); Expand promotes the
       # walk to the component view this shot teaches.
       - action: click
         selector: "aside[data-blade] button[aria-label=Expand]"
-    alt: "A component's view: the health with its since-line, why, what it is, the systems it serves with its slot in each, collection, and its dependencies."
+    alt: "A component's view: the health with its since-line, its alarms, what it is, the systems it serves with its slot in each, collection, and its dependencies."
     # The since-line and the alarm ages count from the capture's own clock.
     #
     # A mask is painted at the size of what it resolves to, and a since-line
@@ -21,12 +21,12 @@ screenshots:
     # (`xpath=ancestor::div[1]`, stretched to its card) because the standard and
     # the size follow the since-line on the same line and move when it does.
     # The alarm's controls follow its age the same way, and their buttons cast
-    # a shadow below the row's own box, so the Why card is masked whole: a row
+    # a shadow below the row's own box, so the Alarms box is masked whole: a row
     # mask left that sliver live, moving with the age (#2117). The summary
     # card declares a box instead, since its since line ends its row.
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
-      - "[data-testid=leaf-alarms]"
+      - "[data-testid=alarms-box]"
   # The conference room's power conditioner is the world's worked dependency
   # example (#2915): the rack's PDU feeds the room outlet by outlet, and each
   # outlet is a power dependency the seed records on what it feeds. Reached

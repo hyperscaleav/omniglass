@@ -140,10 +140,10 @@ The view reads top-down:
 A location holding a system and locations beneath it lists those locations under the system, as the
 outline rooted there.
 
-The system's view refreshes on its own while it is open, every 5 seconds: its health, **Why**,
+The system's view refreshes on its own while it is open, every 5 seconds: its health, its **Alarms**,
 the slots and who is staffing them, each component's health light and its Uptime, and on **Telemetry**
 and **Timeline** what they list. A component going down shows up as the system's new
-health and the alarm in Why without a reload, and every age on the page (since when, how long an
+health and as an alarm in **Alarms** without a reload, and every age on the page (since when, how long an
 alarm has been raised) keeps counting. It reads only this system and its members, never the whole
 fleet, and stops while the browser tab is hidden.
 
@@ -176,8 +176,10 @@ Cause before arithmetic:
 
 - The top of the page gives the health, the reason the server recorded for it, and **caused by** with a
   link to the component or system it started at, when that is known and you may open it.
-- **Why** leads, worst first: severity, message, the down component (click it to open its
-  panel), the slot it impairs, and how long it has been raised.
+- **Alarms** leads, worst first: severity, message, the down component (click it to open its
+  panel), the slot it impairs, and how long it has been raised. With no alarms it is one line. It
+  shows three alarms in full and scrolls past that, so what is below it moves when an alarm opens
+  or clears ([ADR-3203](/developer/architecture/decisions/adr-3203/)). A component's page has the same box.
 - **At a glance** comes next, its values picked the way [a component's](#at-a-glance) are. The
   system's own starred values lead, under the system's name: a meeting platform's driver that
   stars a room's status and call state shows them on the room it fanned them out to. Then each
@@ -213,7 +215,7 @@ Cause before arithmetic:
   [component's rules](#a-component) use.
 - A shared component is marked **also in** the other system; a member filling no slot reads
   **not in a slot**, a normal state, and the system names those members with the way to place them.
-  Its open alarms are on the **Why** strip with every other member's, marked **not in a slot**, and
+  Its open alarms are in **Alarms** with every other member's, marked **not in a slot**, and
   they do not move the system's health: only a slot does.
 
 ## Overview: the map and the data
@@ -351,7 +353,7 @@ Timeline; Overview repeats only the starred ones.
 
 ### At a glance
 
-**At a glance** sits below Why and shows the values worth seeing first: each value whose driver
+**At a glance** sits below **Alarms** and shows the values worth seeing first: each value whose driver
 **stars** its key ([stars](/developer/integration/driver-spec/#stars)), the driver that read that
 value, as its value's source names it. A display's star might be its power and its input, a
 codec's its call state and participant count. The driver is the one that produced the value, so a

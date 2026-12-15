@@ -31,7 +31,7 @@ reflowed to the narrower panel, so you never leave Explore to answer a question 
 entity. Switching a tab inside the blade changes only the blade; the page behind it keeps its
 own address. A blade has no breadcrumb, so where the entity sits is said by a location card
 with the path above it. Opening something from inside a blade (a system a component serves, a
-component on a system's Why) stacks another blade over it. Edit and a ⋯ menu holding Delete sit on the
+component in a system's Alarms) stacks another blade over it. Edit and a ⋯ menu holding Delete sit on the
 **Configure** tab's rail, as on the page; Delete asks first and is gated by your permissions
 on that row. A caller who can only read the entity finds the same form on a tab named **Details**, with the label, classification, placement and tags read-only: no Edit, no Delete. **Expand** still opens the page, for its breadcrumb and its shareable address.
 

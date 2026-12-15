@@ -215,7 +215,7 @@ describe("one body in two hosts", () => {
     await within(blade).findByTestId("component-detail");
     const inBlade = await sectionsPerTab(() => within(blade).getByTestId("component-detail"));
     expect(inBlade).toEqual(onPage);
-    expect(onPage.Overview).toEqual(expect.arrayContaining(["leaf-header", "tab-rail", "leaf-alarms", "leaf-identity", "leaf-memberships", "leaf-collection"]));
+    expect(onPage.Overview).toEqual(expect.arrayContaining(["leaf-header", "tab-rail", "alarms-box", "leaf-identity", "leaf-memberships", "leaf-collection"]));
     // #3093: no Vitals and no metrics grid on Overview; every value is on
     // Telemetry, the charts and Activity's lists on the Timeline.
     expect(onPage.Overview).not.toContain("leaf-vitals");
@@ -232,12 +232,45 @@ describe("one body in two hosts", () => {
     expect(blade.getAttribute("data-blade-width")).toBe("wide");
   });
 
-  it("each Why row carries the rule, the actions and Troubleshoot in both hosts", async () => {
+  it("each alarm row carries the rule, the actions and Troubleshoot in both hosts", async () => {
     await mountPage();
-    const why = await screen.findByTestId("leaf-alarms");
-    expect(within(why).getByText(/by rule/).textContent).toContain("icmp-unreachable");
-    expect(within(why).getByRole("button", { name: "Troubleshoot No route to host with omnibot" })).toBeTruthy();
-    expect(within(within(why).getByTestId("alarm-controls")).getAllByRole("button").length).toBeGreaterThan(1);
+    const box = await screen.findByTestId("alarms-box");
+    expect(within(box).getByText(/by rule/).textContent).toContain("icmp-unreachable");
+    expect(within(box).getByRole("button", { name: "Troubleshoot No route to host with omnibot" })).toBeTruthy();
+    expect(within(within(box).getByTestId("alarm-controls")).getAllByRole("button").length).toBeGreaterThan(1);
+  });
+});
+
+// The component page's alarms are in the box a system page has (#3203).
+describe("the Alarms box", () => {
+  const alarms = (list: unknown[]): World => ({ over: { "/components/{name}/alarms": { health: list.length ? "outage" : "healthy", alarms: list } } });
+  const alarm = (over: object = {}) => ({ id: "al-1", component: "videobar-1", component_id: CID, severity: "high", message: "No route to host", raised_at: iso(600), active: true, acknowledged: false, raised_by_rule: "icmp-unreachable", ...over });
+
+  it("is titled Alarms, and says in one line that there are none", async () => {
+    await mountPage(undefined, alarms([]));
+    const quiet = await screen.findByTestId("alarms-box-quiet");
+    expect(within(quiet).getByRole("heading", { name: "Alarms" })).toBeTruthy();
+    expect(quiet.textContent).toBe("AlarmsNo active alarms.");
+  });
+
+  it("claims nothing while the alarms are not read", async () => {
+    await mountPage(undefined, { over: { "/components/{name}/alarms": () => reply({ title: "Bad Gateway", status: 502, detail: "upstream down" }, 502) } });
+    await screen.findByTestId("component-detail");
+    expect(screen.queryByText("No active alarms.")).toBeNull();
+  });
+
+  it("says who acknowledged an alarm and when, as a system page does", async () => {
+    await mountPage(undefined, alarms([alarm({ acknowledged: true, acknowledged_by: "alice", acknowledged_at: iso(60) })]));
+    const box = await screen.findByTestId("alarms-box");
+    expect(within(box).getByRole("heading", { name: "Alarms" })).toBeTruthy();
+    expect(box).toHaveTextContent(/acknowledged by alice/);
+  });
+
+  it("names an upstream system's rule that explains the alarm, with no link to a component", async () => {
+    await mountPage(undefined, alarms([alarm({ consequential: true, root_alarm: { id: "r", component: "", component_id: "", message: "Routing mismatch", raised_at: iso(700) } })]));
+    const root = within(await screen.findByTestId("alarms-box")).getByTestId("alarm-root");
+    expect(root).toHaveTextContent(/^explained by /);
+    expect(within(root).queryByRole("link")).toBeNull();
   });
 });
 
@@ -735,14 +768,14 @@ describe("the component's glance", () => {
     { key: "serial-number", lane: "property" as const },
   ];
 
-  it("lists the starred values below Why, in the glance's order", async () => {
+  it("lists the starred values below Alarms, in the glance's order", async () => {
     await mountPage(`/web/components/${CID}`, glancing(both));
     const glance = await screen.findByTestId("at-a-glance");
     const rows = [...glance.querySelectorAll("[data-testid^=key-row-]")].map((r) => r.getAttribute("data-testid"));
     expect(rows).toEqual(["key-row-icmp-rtt-avg", "key-row-serial-number"]);
     expect(within(glance).getByText("At a glance")).toBeTruthy();
     const order = sections(document.body);
-    expect(order.indexOf("leaf-alarms")).toBeLessThan(order.indexOf("at-a-glance"));
+    expect(order.indexOf("alarms-box")).toBeLessThan(order.indexOf("at-a-glance"));
     expect(order.indexOf("at-a-glance")).toBeLessThan(order.indexOf("leaf-identity"));
   });
 

@@ -59,7 +59,7 @@ serves the system Hubble.
 8. **Watch the alarm open.** Within about a minute the page shows a **High** alarm on the panel and
    its health changes.
 9. **Follow it to the system.** Under the systems the panel serves, open **Hubble**.
-   **Why** names the alarm, the **Touch Control** slot reads short, and the system is degraded. Home's
+   **Alarms** names the alarm, the **Touch Control** slot reads short, and the system is degraded. Home's
    **Need attention** count has gone up too.
 10. **Fix it.** Back on the panel's page, click the **x** on the fault chip. The panel is plugged back
     in; on the next reading the alarm clears, and the system and Home go back to how they were.

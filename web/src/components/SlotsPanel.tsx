@@ -89,7 +89,7 @@ import Tooltip from "./ui/Tooltip";
 // What a slot asks for on this system (impact, quorum, expected input) reads
 // and is overridden in SlotOverrides (#3645). What being short does to the
 // system is not said here: the shipped slot rules decide it, and the Overview's
-// Why shows the alarm they open.
+// Alarms box shows the alarm they open.
 //
 // A slot that holds systems (#3645) takes this system's own child systems. Its
 // picker offers those alone, its occupants link to their own pages, and no

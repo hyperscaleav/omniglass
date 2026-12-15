@@ -15,7 +15,7 @@
 #
 # The system's view refreshes on its own (#940), so it is opened in the page,
 # from the panel's Systems it serves, before the alarm opens, and the alarm
-# lands in Why while it is open: no reload. Recorded, it runs 44 to 50s.
+# lands in Alarms while it is open: no reload. Recorded, it runs 44 to 50s.
 # Following the alarm's event on Activity to the rule's blade, which lists the
 # open alarm, was measured at 57.9s, too near the budget to hold every time,
 # and plugging the panel back in to watch the alarm clear is further still
@@ -38,7 +38,7 @@ steps:
     caption: Close the simulation. The panel's page lists the systems it serves.
   - click: '[data-testid="leaf-memberships"] button:has([data-system-label]:text-is("Hubble"))'
     caption: Open the system it serves. It still reads healthy; the official rule waits for a down to hold 15s, so one failed probe never pages.
-  - wait: { selector: '[data-testid="alarm-strip"]:has-text("hq-mr86-1-touch-control-1")', timeout: 45000 }
+  - wait: { selector: '[data-testid="alarms-box"]:has-text("hq-mr86-1-touch-control-1")', timeout: 45000 }
     caption: The down held, so the rule opened a High alarm on the panel. The system's view refreshes on its own, so Why names it with no reload.
     poster: true
   - wait: { role: group, name: Touch Control }

@@ -219,7 +219,7 @@ describe("one body in two hosts", () => {
     expect(inBlade.Telemetry.filter((t) => t !== "location-path")).toEqual(onPage.Telemetry);
     expect(inBlade.Timeline.filter((t) => t !== "location-path")).toEqual(onPage.Timeline);
     expect(inBlade.Configure.filter((t) => t !== "location-path")).toEqual(onPage.Configure);
-    expect(onPage.Overview).toEqual(expect.arrayContaining(["system-header", "tab-rail", "alarm-strip", "overview-tab"]));
+    expect(onPage.Overview).toEqual(expect.arrayContaining(["system-header", "tab-rail", "alarms-box", "overview-tab"]));
     expect(onPage.Overview).toEqual(expect.arrayContaining(["uptime-kpi", "health-history-30d"]));
     expect(onPage.Telemetry).toEqual(expect.arrayContaining(["telemetry-tab", "key-row-room-temperature"]));
     expect(onPage.Timeline).toEqual(expect.arrayContaining(["timeline-tab"]));
@@ -228,11 +228,11 @@ describe("one body in two hosts", () => {
     expect(blade.getAttribute("data-blade-width")).toBe("wide");
   });
 
-  it("each Why row offers Acknowledge, the timeline and Troubleshoot in one group, in the blade too", async () => {
+  it("each alarm row offers Acknowledge, the timeline and Troubleshoot in one group, in the blade too", async () => {
     await mountBlade();
     const blade = await screen.findByRole("dialog");
-    const why = await within(blade).findByTestId("alarm-strip");
-    const controls = within(why).getByTestId("alarm-controls");
+    const box = await within(blade).findByTestId("alarms-box");
+    const controls = within(box).getByTestId("alarm-controls");
     expect(within(controls).getByRole("button", { name: /acknowledge/i })).toBeTruthy();
     expect(within(controls).getByRole("button", { name: /^Timeline of / })).toBeTruthy();
     fireEvent.click(within(controls).getByRole("button", { name: "Troubleshoot No route to host with omnibot" }));
@@ -253,25 +253,47 @@ describe("one body in two hosts", () => {
         ] }],
       },
     }));
-    const why = await screen.findByTestId("alarm-strip");
-    await waitFor(() => expect(within(why).getAllByTestId("alarm-instance")).toHaveLength(2));
-    expect(within(why).getAllByTestId("alarm-instance").map((e) => e.textContent).sort()).toEqual(["on http", "on snmp"]);
-    expect(why.textContent).toContain("Reachability lost on snmp");
+    const box = await screen.findByTestId("alarms-box");
+    await waitFor(() => expect(within(box).getAllByTestId("alarm-instance")).toHaveLength(2));
+    expect(within(box).getAllByTestId("alarm-instance").map((e) => e.textContent).sort()).toEqual(["on http", "on snmp"]);
+    expect(box.textContent).toContain("Reachability lost on snmp");
   });
 
-  // The Why slot is one fixed, layout-sized height quiet or alarmed (#2568), so an
-  // alarm opening moves nothing below it; web/e2e/system-why-slot.spec.ts measures it.
-  it("holds the Why slot at one fixed height whether the system is quiet or alarmed", async () => {
-    await mountPage();
-    const strip = await screen.findByTestId("alarm-strip");
-    expect(strip.className).toMatch(/\bh-60\b/);
-    expect(strip.className).toMatch(/sm:h-36/);
-    const quiet = world({ health: { ...health, slots: health.slots!.map((r) => ({ ...r, alarms: [] })), members: [] } });
+  // The box is titled for what it holds and fits it (ADR-3203, reversing
+  // #2568): one line while nothing is alarming, every alarm in full up to
+  // three, a scroll beyond that. web/e2e/alarms-box.spec.ts measures it.
+  const withAlarms = (n: number) => {
+    const a = health.slots![0].alarms![0];
+    const alarms = Array.from({ length: n }, (_, i) => ({ ...a, id: `al-${i}`, message: `Fault ${i}` }));
+    return world({ health: { ...health, health: n ? "degraded" : "healthy", slots: [{ ...health.slots![0], alarms }], members: [] } });
+  };
+  const heightClasses = (el: Element) => [...el.classList].filter((c) => /(^|:)(min-|max-)?h-/.test(c) && c !== "min-h-0");
+
+  it("titles the box Alarms, and says in one line that there are none, reserving no height", async () => {
+    await mountPage(undefined, withAlarms(0));
+    const quiet = await screen.findByTestId("alarms-box-quiet");
+    expect(within(quiet).getByRole("heading", { name: "Alarms" })).toBeTruthy();
+    expect(quiet.textContent).toBe("AlarmsNo active alarms.");
+    expect(heightClasses(quiet)).toEqual([]);
+    expect(quiet.classList.contains("border")).toBe(false);
+  });
+
+  it("shows three alarms in full, and scrolls the list past three", async () => {
+    await mountPage(undefined, withAlarms(3));
+    let box = await screen.findByTestId("alarms-box");
+    expect(within(box).getByRole("heading", { name: "Alarms" })).toBeTruthy();
+    expect(heightClasses(box)).toEqual([]);
+    expect(heightClasses(within(box).getByTestId("alarms-box-list"))).toEqual([]);
     cleanup();
-    await mountPage(undefined, quiet);
-    const clear = await screen.findByTestId("alarm-strip-clear");
-    expect(clear.className).toMatch(/\bh-60\b/);
-    expect(clear.className).toMatch(/sm:h-36/);
+    await Promise.resolve();
+    await mountPage(undefined, { ...withAlarms(4), "/components/{name}/alarms/{id}:timeline": { entries: [] } });
+    box = await screen.findByTestId("alarms-box");
+    const list = within(box).getByTestId("alarms-box-list");
+    expect(heightClasses(list)).not.toEqual([]);
+    expect(list.classList.contains("overflow-y-auto")).toBe(true);
+    // An open timeline is the reader's own action: the list makes room for it.
+    fireEvent.click(within(box).getAllByRole("button", { name: /^Timeline of / })[0]);
+    await waitFor(() => expect(heightClasses(list)).toEqual([]));
   });
 
   // Snooze is offered on a system's alarm as on a component's (#2448): Snooze
@@ -285,21 +307,21 @@ describe("one body in two hosts", () => {
         },
       });
     await mountPage(undefined, snoozed());
-    let controls = within(await screen.findByTestId("alarm-strip")).getByTestId("alarm-controls");
+    let controls = within(await screen.findByTestId("alarms-box")).getByTestId("alarm-controls");
     expect(within(controls).getByRole("button", { name: /^Snooze/ })).toBeTruthy();
     expect(within(controls).queryByRole("button", { name: /^Unsnooze/ })).toBeNull();
     cleanup();
     await Promise.resolve(); // a live read of the same key, left in the same tick, would be reused
     const until = ago(-3_600_000);
     await mountPage(undefined, snoozed(until));
-    controls = within(await screen.findByTestId("alarm-strip")).getByTestId("alarm-controls");
+    controls = within(await screen.findByTestId("alarms-box")).getByTestId("alarm-controls");
     expect(within(controls).getByRole("button", { name: /^Unsnooze/ })).toBeTruthy();
     expect(within(controls).queryByRole("button", { name: /^Snooze/ })).toBeNull();
     cleanup();
     await Promise.resolve();
     await mountBlade(undefined, snoozed());
     const blade = await screen.findByRole("dialog");
-    controls = within(await within(blade).findByTestId("alarm-strip")).getByTestId("alarm-controls");
+    controls = within(await within(blade).findByTestId("alarms-box")).getByTestId("alarm-controls");
     expect(await within(controls).findByRole("button", { name: /^Snooze/ })).toBeTruthy();
     expect(within(controls).getByRole("button", { name: /acknowledge/i })).toBeTruthy();
   });
@@ -307,8 +329,8 @@ describe("one body in two hosts", () => {
   it("a component opens over the system's blade, on the same stack", async () => {
     const r = await mountBlade();
     const blade = await screen.findByRole("dialog");
-    const why = await within(blade).findByTestId("alarm-strip");
-    fireEvent.click(within(why).getByRole("button", { name: "mic-1" }));
+    const box = await within(blade).findByTestId("alarms-box");
+    fireEvent.click(within(box).getByRole("button", { name: "mic-1" }));
     await waitFor(() => expect(r.controller().stack().map((x) => x.kind)).toEqual(["system", "component"]));
   });
 
@@ -669,9 +691,9 @@ describe("the page's range and the current report (#2741, #3097)", () => {
 });
 
 // A system's own alarms (#3200, #3211): a standard rule's evaluation over its
-// slots together reads in the Why strip with the rule's label, the slots and
+// slots together reads in the Alarms box with the rule's label, the slots and
 // members it evaluated, a consequence under its root, and acts on the system.
-describe("the Why strip holds the system's own alarms", () => {
+describe("the Alarms box holds the system's own alarms", () => {
   const sys = (over: Record<string, unknown>) => ({
     id: "sa-1", owner_kind: "system", component: "", component_id: "", system: "boardroom", system_id: SID,
     severity: "high", message: "No picture", dedup_key: "no-picture", raised_at: "2026-08-15T14:30:00Z",
@@ -679,6 +701,8 @@ describe("the Why strip holds the system's own alarms", () => {
     slots: [{ slot: "display", component: "proj-1", component_id: uuidFor("proj-1") }, { slot: "source" }],
     ...over,
   });
+  // The system's own rows, among its members' (the fixture's ids say whose).
+  const ownRows = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>("[data-alarm^=sa-]")];
   const root = sys({ id: "sa-root", message: "Routing mismatch", severity: "warning", raised_by_rule: "routing-mismatch" });
   const kid = sys({ id: "sa-kid", consequential: true, root_alarm: { id: "sa-root", component: "", component_id: "", message: "Routing mismatch", raised_at: "2026-08-15T14:29:00Z" } });
   const seeded = () =>
@@ -692,19 +716,19 @@ describe("the Why strip holds the system's own alarms", () => {
 
   it("names the rule by its label, the slots and members, and puts the consequence under its root", async () => {
     await mountPage(undefined, seeded());
-    const why = await screen.findByTestId("alarm-strip");
-    const rows = await within(why).findAllByTestId("why-system-alarm");
+    const box = await screen.findByTestId("alarms-box");
+    const rows = ownRows(box);
     expect(rows.map((r) => r.getAttribute("data-alarm"))).toEqual(["sa-root", "sa-kid"]);
     expect(rows[1].getAttribute("data-nested")).toBe("true");
-    expect(within(rows[1]).getByTestId("why-rule")).toHaveTextContent("No picture on the display");
+    expect(within(rows[1]).getByTestId("alarm-rule")).toHaveTextContent("No picture on the display");
     // The rule opens on its own catalog page, not the standard's (#3329).
-    expect(within(rows[1]).getByTestId("why-rule").getAttribute("href")).toMatch(/\/event-rules\?open=system%3Alocal%2Fno-picture$/);
+    expect(within(rows[1]).getByTestId("alarm-rule").getAttribute("href")).toMatch(/\/event-rules\?open=system%3Alocal%2Fno-picture$/);
     // The slots by name; their members ride the tooltip.
-    expect(within(rows[1]).getByTestId("why-slots")).toHaveTextContent(/^display, source$/);
+    expect(within(rows[1]).getByTestId("alarm-slots")).toHaveTextContent(/^display, source$/);
     // Nested under its root, it names no root: the indent says what explains it.
-    expect(within(rows[1]).queryByTestId("why-root")).toBeNull();
+    expect(within(rows[1]).queryByTestId("alarm-root")).toBeNull();
     // A rule with no label in reach reads by its name.
-    expect(within(rows[0]).getByTestId("why-rule")).toHaveTextContent("routing-mismatch");
+    expect(within(rows[0]).getByTestId("alarm-rule")).toHaveTextContent("routing-mismatch");
   });
 
   it("leaves the rule out when its label says what the message does", async () => {
@@ -715,15 +739,15 @@ describe("the Why strip holds the system's own alarms", () => {
         { rule: "no-picture", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: { expr: "x" }, fire_sustain: "0s", clear_sustain: "0s", explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
       ],
     }));
-    const row = (await within(await screen.findByTestId("alarm-strip")).findAllByTestId("why-system-alarm"))[0];
-    expect(within(row).queryByTestId("why-rule")).toBeNull();
-    expect(within(row).getByTestId("why-slots")).toHaveTextContent("display, source");
+    const row = ownRows(await screen.findByTestId("alarms-box"))[0];
+    expect(within(row).queryByTestId("alarm-rule")).toBeNull();
+    expect(within(row).getByTestId("alarm-slots")).toHaveTextContent("display, source");
   });
 
   it("acknowledges a system's alarm on the system's route, never /components//", async () => {
     const { server } = await mountPage(undefined, { ...seeded(), "POST /systems/{name}/alarms/{id}:acknowledge": {} });
-    const why = await screen.findByTestId("alarm-strip");
-    const row = (await within(why).findAllByTestId("why-system-alarm"))[0];
+    const box = await screen.findByTestId("alarms-box");
+    const row = ownRows(box)[0];
     fireEvent.click(within(row).getByRole("button", { name: "Acknowledge" }));
     await waitFor(() => expect(server.callsTo("POST", `/systems/${SID}/alarms/sa-root:acknowledge`)).toHaveLength(1));
     expect(server.calls.some((c) => c.path.includes("/components//"))).toBe(false);
@@ -746,7 +770,7 @@ describe("a system's At a glance", () => {
       },
     });
 
-  it("lists each member's starred values under the member, below Why", async () => {
+  it("lists each member's starred values under the member, below Alarms", async () => {
     await mountPage(`/web/systems/${SID}`, glancing());
     const outer = await screen.findByTestId("system-at-a-glance");
     const card = await within(outer).findByTestId("at-a-glance");
@@ -909,7 +933,7 @@ describe("a system's recorded health on its page (#3645)", () => {
   it("opens a child system from its alarm, and acknowledges it on that system", async () => {
     const { server } = await mountParent();
     server.set("POST /systems/{name}/alarms/{id}:acknowledge", { ...childAlarm, acknowledged: true });
-    const strip = screen.getByTestId("alarm-strip");
+    const strip = screen.getByTestId("alarms-box");
     const row = strip.querySelector<HTMLElement>("[data-alarm=al-kid]")!;
     fireEvent.click(within(row).getByRole("button", { name: /^Acknowledge/ }));
     await waitFor(() => expect(server.callsTo("POST", `/systems/${HALF}/alarms/al-kid:acknowledge`)).toHaveLength(1));
@@ -921,9 +945,9 @@ describe("a system's recorded health on its page (#3645)", () => {
     ["outage", "border-error/40"],
     ["degraded", "border-warning/40"],
     ["healthy", "border-base-300"],
-  ])("gives Why the tone of a recorded %s, whatever its alarms are", async (state, tone) => {
+  ])("gives the Alarms box the tone of a recorded %s, whatever its alarms are", async (state, tone) => {
     await mountParent({ health: state });
-    expect(screen.getByTestId("alarm-strip").classList.contains(tone)).toBe(true);
+    expect(screen.getByTestId("alarms-box").classList.contains(tone)).toBe(true);
   });
 
   it("names the list for what it holds, and the count too", async () => {
