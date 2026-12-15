@@ -1637,7 +1637,7 @@ func (UnimplementedGateway) AssignSlotWith(context.Context, string, string, stri
 	return nil
 }
 
-func (UnimplementedGateway) SetSlotOverride(context.Context, string, string, string, *string, scope.Set, scope.Set) error {
+func (UnimplementedGateway) SetSlotOverride(context.Context, string, string, string, SlotOverrideSpec, scope.Set, scope.Set) error {
 	return nil
 }
 

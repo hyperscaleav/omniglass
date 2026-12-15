@@ -66,7 +66,7 @@ func (p *PG) systemRuleSlots(ctx context.Context, q txQuerier, systemID string) 
 // slot active, so the health fold that decides it is not read for it).
 func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (map[string]map[string]*ruleSlot, map[string]bool, error) {
 	rows, err := q.Query(ctx, `
-		select s.id::text, r.name, coalesce(o.expected_input, r.expected_input, ''), r.quorum, r.impact,
+		select s.id::text, r.name, coalesce(o.expected_input, r.expected_input, ''), coalesce(o.quorum, r.quorum), coalesce(o.impact, r.impact),
 			coalesce(array_agg(c.id::text order by ra.position) filter (where c.id is not null), '{}'),
 			coalesce(array_agg(c.name order by ra.position) filter (where c.id is not null), '{}'),
 			coalesce(array_agg(coalesce(ra.route_instance, '') order by ra.position) filter (where c.id is not null), '{}'),
@@ -77,7 +77,7 @@ func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (
 		left join system_slot_assignment ra on ra.system_id = s.id and ra.slot_id = r.id
 		left join component c on c.id = ra.component_id
 		where s.id = any($1::uuid[])
-		group by s.id, r.id, r.name, o.expected_input, r.expected_input, r.quorum, r.impact`, systemIDs)
+		group by s.id, r.id, r.name, o.expected_input, r.expected_input, o.quorum, r.quorum, o.impact, r.impact`, systemIDs)
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: rule slots of %d systems: %w", len(systemIDs), err)
 	}

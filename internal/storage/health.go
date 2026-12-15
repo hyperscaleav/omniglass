@@ -319,7 +319,7 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		}
 		// Read before the new verdicts are recorded: the staffed systems'
 		// marks compare each verdict with the last one recorded.
-		staffed, err := p.staffedMarkingOutageFlips(ctx, q, comps, values)
+		staffed, err := p.staffedMarkingOutageFlips(ctx, q, comps, values, causes)
 		if err != nil {
 			return err
 		}
@@ -345,15 +345,25 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		if err != nil {
 			return err
 		}
-		// The systems' own alarms (#3204, ADR-3200) move each beside its
-		// slots, worst-wins.
-		own, err := systemAlarmInputsMany(ctx, q, sys)
+		// A system's health is the worst of its open alarms plus incomplete
+		// (#3656, ADR-3331). An upgraded install not yet switched keeps the
+		// legacy fold, its slots beside its own alarms (#3204, ADR-3200).
+		fromAlarms, err := systemHealthFromAlarms(ctx, q)
+		if err != nil {
+			return err
+		}
+		own, err := systemAlarmInputsMany(ctx, q, sys, fromAlarms)
 		if err != nil {
 			return err
 		}
 		recs := make([]healthRecord, len(sys))
 		for i, id := range sys {
 			unconditional, choices, _ := splitHealthSlots(slots[id])
+			if fromAlarms {
+				recs[i] = healthRecord{id: id, value: health.SystemValueFromAlarms(own[id], health.SystemIncomplete(unconditional, choices)),
+					cause: health.SystemCauseFromAlarms(own[id])}
+				continue
+			}
 			recs[i] = healthRecord{id: id, value: health.SystemValueWithAlarms(unconditional, choices, own[id]),
 				cause: health.SystemCauseWithAlarms(unconditional, choices, own[id])}
 		}
@@ -400,24 +410,29 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 // systems staffed by a component whose verdict now (values) is in outage
 // where the last one recorded was not, or the reverse. A member going into
 // or out of outage moves whether it counts toward its slot, which a system
-// rule reading the slot whole reads (#3655): the mark is durable, so the
+// rule reading the slot whole reads (#3655), and so does a member in
+// outage whose root moved (adopted or promoted), which moves the root of
+// the system's alarm on it (#3656): the mark is durable, so the
 // skip's fingerprint, which reads no health, does not pass over the system.
 // It is written before any system's health lock, the order an evaluation
 // spending its mark takes them in, and costs no statement of its own.
-func (p *PG) staffedMarkingOutageFlips(ctx context.Context, q txQuerier, comps []string, values map[string]health.Value) ([]ownerRef, error) {
+func (p *PG) staffedMarkingOutageFlips(ctx context.Context, q txQuerier, comps []string, values map[string]health.Value, causes map[string]health.Cause) ([]ownerRef, error) {
 	out := make([]bool, len(comps))
+	roots := make([]string, len(comps))
 	for i, id := range comps {
 		out[i] = values[id] == health.Outage
+		roots[i] = causes[id].Root
 	}
 	rows, err := q.Query(ctx, `
 		with x as (
-			select c.id, c.out, coalesce((select p.value #>> '{}' from property p
+			select c.id, c.out, c.root, coalesce(l.v, '') = $4::text as was, coalesce(l.r, '') as had
+			from unnest($1::uuid[], $2::bool[], $5::text[]) as c(id, out, root)
+			left join lateral (select p.value #>> '{}' as v, p.root_alarm_id::text as r from property p
 				where p.component_id = c.id and p.property_type_id = (select id from property_type_in_effect() property_type where name = $3::text)
 				  and p.instance = '' and p.provenance = 'calculated'
-				order by p.id desc limit 1), '') = $4::text as was
-			from unnest($1::uuid[], $2::bool[]) as c(id, out)),
+				order by p.id desc limit 1) l on true),
 		staffed as (
-			select ra.system_id, bool_or(x.was <> x.out) as flipped
+			select ra.system_id, bool_or(x.was <> x.out or (x.out and x.had <> x.root)) as flipped
 			from system_slot_assignment ra join x on x.id = ra.component_id
 			group by ra.system_id),
 		due as (
@@ -429,7 +444,7 @@ func (p *PG) staffedMarkingOutageFlips(ctx context.Context, q txQuerier, comps [
 			on conflict (system_id) do nothing
 			returning system_id)
 		select s.id, s.name, (select count(*) from due) from system s join staffed f on f.system_id = s.id
-		order by s.name`, comps, out, healthKey, health.Outage.String())
+		order by s.name`, comps, out, healthKey, health.Outage.String(), roots)
 	if err != nil {
 		return nil, fmt.Errorf("storage: systems staffed by %d components: %w", len(comps), err)
 	}
@@ -922,6 +937,34 @@ func (rep *HealthReport) setCause(ctx context.Context, q querier, v string, c he
 	return err
 }
 
+// setRecorded fills a report's health, cause and root from the owner's last
+// recorded row (#3656): healthy when nothing was recorded.
+func (rep *HealthReport) setRecorded(ctx context.Context, q txQuerier, ownerKind, ownerID string) error {
+	col, err := ownerColumn(ownerKind)
+	if err != nil {
+		return err
+	}
+	var value, cause, root string
+	err = q.QueryRow(ctx, `select value #>> '{}', coalesce(cause, ''), coalesce(root_alarm_id::text, '') from property
+		where `+col+` = $1::uuid and property_type_id = (select id from property_type_in_effect() property_type where name = $2)
+		  and instance = '' and provenance = 'calculated'
+		order by id desc limit 1`, ownerID, healthKey).Scan(&value, &cause, &root)
+	if errors.Is(err, pgx.ErrNoRows) {
+		rep.Verdict = health.Healthy.String()
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("storage: recorded health of %s %s: %w", ownerKind, ownerID, err)
+	}
+	rep.Verdict = value
+	if value == health.Healthy.String() {
+		return nil
+	}
+	rep.Cause, rep.RootAlarmID = cause, root
+	rep.RootComponentID, rep.RootComponentName, err = rootComponentOf(ctx, q, root)
+	return err
+}
+
 // systemsStaffedBy lists the systems this component fills a slot in, the systems
 // whose verdict its condition can move, each as an ownerRef: the query already
 // joins by id (ra.component_id = ra.system_id -> s.id), so returning the id
@@ -1181,8 +1224,11 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 			-- a slot of the system: declared on it or inherited from its
 			-- standard (slotOfSystemSQL, the same fact a system calc rule's
 			-- members read)
-			select sys.id as sys_id, r.id, r.name, coalesce(r.label, '') as label, r.quorum, r.impact, r.alternate_id
+			select sys.id as sys_id, r.id, r.name, coalesce(r.label, '') as label,
+			       -- the system's override of its impact and quorum (#3656)
+			       coalesce(o.quorum, r.quorum) as quorum, coalesce(o.impact, r.impact) as impact, r.alternate_id
 			from sys join system_slot r on `+slotOfSystemSQL("r", "sys")+`
+			left join system_slot_override o on o.system_id = sys.id and o.slot_id = r.id
 		)
 		select slots.sys_id::text, slots.id, slots.name, slots.label, slots.quorum, slots.impact,
 		       -- names for display, ids to look an assignee's own verdict up
@@ -1377,15 +1423,29 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRang
 		return nil, err
 	}
 	unconditional, choices, choicesByID := splitHealthSlots(slots)
-	own, err := systemAlarmInputs(ctx, p.pool, sys.ID)
+	fromAlarms, err := systemHealthFromAlarms(ctx, p.pool)
 	if err != nil {
 		return nil, err
 	}
-	rep.Verdict = health.SystemValueWithAlarms(unconditional, choices, own).String()
-	if err := rep.setCause(ctx, p.pool, rep.Verdict, health.SystemCauseWithAlarms(unconditional, choices, own)); err != nil {
+	own, err := systemAlarmInputs(ctx, p.pool, sys.ID, fromAlarms)
+	if err != nil {
 		return nil, err
 	}
-	rep.Reason = health.SystemReasonWithAlarms(unconditional, choices, own)
+	if fromAlarms {
+		// The recorded health, its cause and root (#3656): every write that
+		// moves a system's alarms or slots records it, so the page reads what
+		// the history holds. The reason names the alarm holding it.
+		if err := rep.setRecorded(ctx, p.pool, "system", sys.ID); err != nil {
+			return nil, err
+		}
+		rep.Reason = health.SystemReasonFromAlarms(own, unconditional, choices)
+	} else {
+		rep.Verdict = health.SystemValueWithAlarms(unconditional, choices, own).String()
+		if err := rep.setCause(ctx, p.pool, rep.Verdict, health.SystemCauseWithAlarms(unconditional, choices, own)); err != nil {
+			return nil, err
+		}
+		rep.Reason = health.SystemReasonWithAlarms(unconditional, choices, own)
+	}
 	// The system's own open alarms (#3204), each naming its slots and, within
 	// compRead, the members it evaluated: what the Why strip reads.
 	if rep.Alarms, err = p.openSystemAlarms(ctx, p.pool, sys.ID, compRead); err != nil {

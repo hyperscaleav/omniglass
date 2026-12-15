@@ -146,8 +146,8 @@ func (p *PG) clearSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 // systemAlarmInputs are a system's open alarms as its health reads them: each
 // level's health effect, its message, and its root while it is a consequence
 // (named, not promoted) with the root's start.
-func systemAlarmInputs(ctx context.Context, q txQuerier, systemID string) ([]health.SystemAlarm, error) {
-	out, err := systemAlarmInputsMany(ctx, q, []string{systemID})
+func systemAlarmInputs(ctx context.Context, q txQuerier, systemID string, fromAlarms bool) ([]health.SystemAlarm, error) {
+	out, err := systemAlarmInputsMany(ctx, q, []string{systemID}, fromAlarms)
 	if err != nil {
 		return nil, err
 	}

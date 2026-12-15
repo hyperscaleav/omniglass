@@ -1299,7 +1299,7 @@ type Gateway interface {
 	AssignSlotWith(ctx context.Context, actorID, systemName, slotName, componentName string, opts AssignOptions, read, action, componentRead, componentAction scope.Set) error
 	// SetSlotOverride sets or withdraws (nil) a system's override of a
 	// slot's expected input (#3206).
-	SetSlotOverride(ctx context.Context, actorID, systemName, slotName string, expectedInput *string, read, action scope.Set) error
+	SetSlotOverride(ctx context.Context, actorID, systemName, slotName string, ov SlotOverrideSpec, read, action scope.Set) error
 	// SetAssignmentRoute sets or clears ("") an assignment's route instance
 	// (#3206).
 	SetAssignmentRoute(ctx context.Context, actorID, systemName, slotName, componentName, route string, read, action, componentRead, componentAction scope.Set) error

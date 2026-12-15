@@ -573,28 +573,95 @@ type rootAsk struct {
 	slots        []AlarmSlot
 }
 
-// explainingRoots is explainingRoot for many alarms in one statement: for each
-// ask, the open alarms of the rules that explain its rule, on a slot and
-// member both name, each with its own root while that root is open and it is
-// unpromoted, read at once; the one chooser (correlate.Choose) names the
-// root, "" for none. Each ask is answered from the rows as they stand, so a
-// set of asks never names one another's roots as an ask at a time would; a
-// caller writing them is lifted after (correlateSystemAlarmsMany), or asks for
-// one alarm a system (a round).
-func explainingRoots(ctx context.Context, q querier, asks []rootAsk) ([]string, error) {
+// systemAlarmRoots is the root of each ask, in one statement a kind, by the
+// one chooser (correlate.ChooseSystem, #3656): its failing members' roots
+// first, then the open alarms of the rules that explain its rule, on a slot
+// and member both name. "" for none. Each ask is answered from the rows as
+// they stand, so a set of asks never names one another's roots as an ask at
+// a time would; a caller writing them is lifted after
+// (correlateSystemAlarmsMany), or asks for one alarm a system (a round).
+func systemAlarmRoots(ctx context.Context, q querier, asks []rootAsk) ([]string, error) {
 	roots := make([]string, len(asks))
 	if len(asks) == 0 {
 		return roots, nil
 	}
-	fi, fs, fn := make([]int32, len(asks)), make([]string, len(asks)), make([]string, len(asks))
-	var si []int32
-	var sn, sc []string
+	members, err := failingMemberRoots(ctx, q, asks)
+	if err != nil {
+		return nil, err
+	}
+	offered, err := explainingOffers(ctx, q, asks)
+	if err != nil {
+		return nil, err
+	}
+	for i := range asks {
+		roots[i], _ = correlate.ChooseSystem(members[i], offered[i])
+	}
+	return roots, nil
+}
+
+// askArgs spreads asks over the arrays the root reads bind: one row an ask
+// (its index, system and rule), and one row a slot it names (its index,
+// slot and member, "" for none).
+func askArgs(asks []rootAsk) (fi []int32, fs, fn []string, si []int32, sn, sc []string) {
+	fi, fs, fn = make([]int32, len(asks)), make([]string, len(asks)), make([]string, len(asks))
 	for i, a := range asks {
 		fi[i], fs[i], fn[i] = int32(i), a.system, a.rule
 		for _, sl := range a.slots {
 			si, sn, sc = append(si, int32(i)), append(sn, sl.Slot), append(sc, sl.ComponentID)
 		}
 	}
+	return fi, fs, fn, si, sn, sc
+}
+
+// failingMemberRoots is, for each ask, the roots of its failing members
+// (#3656): each member it names with an open outage-level alarm (so not
+// counting toward its slot) offers the root each such alarm stands under
+// while it is an unpromoted consequence of an open root, or the alarm itself,
+// with whether that root is outside the ask's system. Outside is not on the
+// system, a member of it (in a slot or not), a system inside it at any
+// depth, or a member of one of those.
+func failingMemberRoots(ctx context.Context, q querier, asks []rootAsk) ([][]correlate.MemberRoot, error) {
+	out := make([][]correlate.MemberRoot, len(asks))
+	fi, fs, _, si, _, sc := askArgs(asks)
+	if len(si) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `with recursive ask as (select * from unnest($1::int[], $2::uuid[]) as f(i, s)),
+		inside(i, id) as (
+			select i, s from ask
+			union
+			select inside.i, c.id from inside join system c on c.parent_id = inside.id
+		),
+		member as (select distinct t.i, t.comp::uuid as comp from unnest($3::int[], $4::text[]) as t(i, comp) where t.comp <> '')
+		select distinct m.i, ro.id::text, ro.raised_at,
+			not exists (select 1 from inside where inside.i = m.i and (ro.system_id = inside.id
+				or ro.component_id in (select sm.component_id from system_member sm where sm.system_id = inside.id)))
+		from member m
+		join alarm a on a.component_id = m.comp and a.cleared_at is null
+		join severity_level l on l.name = a.severity and l.health_effect = 'outage'
+		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null and r.cleared_at is null
+		join alarm ro on ro.id = coalesce(r.id, a.id)`, fi, fs, si, sc)
+	if err != nil {
+		return nil, fmt.Errorf("storage: failing member roots of %d alarms: %w", len(asks), err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i int32
+		var m correlate.MemberRoot
+		if err := rows.Scan(&i, &m.ID, &m.Since, &m.Outside); err != nil {
+			return nil, err
+		}
+		out[i] = append(out[i], m)
+	}
+	return out, rows.Err()
+}
+
+// explainingOffers is, for each ask, the open alarms of the rules that
+// explain its rule, on a slot and member both name, each with its own root
+// while that root is open and it is unpromoted.
+func explainingOffers(ctx context.Context, q querier, asks []rootAsk) ([][]correlate.Alarm, error) {
+	offered := make([][]correlate.Alarm, len(asks))
+	fi, fs, fn, si, sn, sc := askArgs(asks)
 	rows, err := q.Query(ctx, `select distinct f.i, a.id::text, a.raised_at,
 			coalesce(case when a.promoted_at is null and ra.cleared_at is null then ra.id::text end, '')
 		from unnest($1::int[], $2::uuid[], $3::text[]) as f(i, s, n)
@@ -607,24 +674,19 @@ func explainingRoots(ctx context.Context, q querier, asks []rootAsk) ([]string, 
 	if err != nil {
 		return nil, fmt.Errorf("storage: explaining roots of %d alarms: %w", len(asks), err)
 	}
-	offered := make([][]correlate.Alarm, len(asks))
+	defer rows.Close()
 	for rows.Next() {
 		var i int32
 		var a correlate.Alarm
 		if err := rows.Scan(&i, &a.ID, &a.Since, &a.Root); err != nil {
-			rows.Close()
 			return nil, err
 		}
 		offered[i] = append(offered[i], a)
 	}
-	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: explaining roots of %d alarms: %w", len(asks), err)
 	}
-	for i := range asks {
-		roots[i], _ = correlate.Choose(nil, offered[i])
-	}
-	return roots, nil
+	return offered, nil
 }
 
 // writeSystemRound writes one round of system transitions, a statement a
@@ -661,22 +723,16 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 			evalTransitioned(ctx)
 		}
 		alarms := map[string]string{} // system/dedup -> alarm id
-		// The raises a rule explains look for their roots, one statement for
-		// the round (a round names each system once).
-		var asks []rootAsk
-		var asked []int
+		// The raises look for their roots, one statement a kind for the
+		// round (a round names each system once): a failing member's root,
+		// then an explaining rule's alarm (#3656).
+		asks := make([]rootAsk, len(fires))
 		for i, e := range fires {
-			if explained[e.r.Name] {
-				asks, asked = append(asks, rootAsk{e.sys, e.r.Name, e.slots}), append(asked, i)
-			}
+			asks[i] = rootAsk{e.sys, e.r.Name, e.slots}
 		}
-		found, err := explainingRoots(ctx, tx, asks)
+		roots, err := systemAlarmRoots(ctx, tx, asks)
 		if err != nil {
 			return err
-		}
-		roots := make([]string, len(fires))
-		for j, i := range asked {
-			roots[i] = found[j]
 		}
 		var sc, ssev, smsg, skey, srule []string
 		slotOf := map[string][]AlarmSlot{}

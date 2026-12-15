@@ -2,19 +2,102 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
-// SetSlotOverride sets (expectedInput non-nil) or withdraws (nil) a system's
-// override of one of its slots' expected input (#3206): the system's side of
-// a standard's slot (or of its own), so the override survives a change of the
+// SlotOverrideSpec is a write of a system's override of one of its slots
+// (#3206, #3656): each field set when non-nil and left as it is when nil, and
+// the fields Withdraw names returned to the declaration's. So setting one
+// never drops another.
+type SlotOverrideSpec struct {
+	// ExpectedInput is the input the slot is expected to show here.
+	ExpectedInput *string
+	// Impact is what the slot's failure means here: outage, degraded or
+	// none. none drops the slot from the shipped slot rules and from
+	// incomplete, on this system alone.
+	Impact *string
+	// Quorum is how many working members the slot needs here: at least 1,
+	// and no more than the slot's capacity.
+	Quorum *int
+	// Withdraw names the fields withdrawn: expected_input, impact, quorum.
+	Withdraw []string
+}
+
+// The fields a slot override holds, by their API names.
+const (
+	SlotOverrideExpectedInput = "expected_input"
+	SlotOverrideImpact        = "impact"
+	SlotOverrideQuorum        = "quorum"
+)
+
+// ErrSlotOverrideInvalid is an override the slot cannot take: an impact that
+// is not outage, degraded or none, a quorum below 1 or above the slot's
+// capacity, or a field to withdraw that an override does not hold.
+var ErrSlotOverrideInvalid = errors.New("storage: the slot cannot take this override")
+
+// slotOverrideRow is a system's override of one slot as stored: nil inherits.
+type slotOverrideRow struct {
+	ExpectedInput *string `json:"expected_input,omitempty"`
+	Impact        *string `json:"impact,omitempty"`
+	Quorum        *int    `json:"quorum,omitempty"`
+}
+
+func (o slotOverrideRow) empty() bool {
+	return o.ExpectedInput == nil && o.Impact == nil && o.Quorum == nil
+}
+
+// apply is the row ov makes of o, or why the slot cannot take it.
+func (o slotOverrideRow) apply(ov SlotOverrideSpec, capacity *int) (slotOverrideRow, error) {
+	for _, f := range ov.Withdraw {
+		switch f {
+		case SlotOverrideExpectedInput:
+			o.ExpectedInput = nil
+		case SlotOverrideImpact:
+			o.Impact = nil
+		case SlotOverrideQuorum:
+			o.Quorum = nil
+		default:
+			return o, fmt.Errorf("%w: %q is not a field a slot override holds (expected_input, impact, quorum)", ErrSlotOverrideInvalid, f)
+		}
+	}
+	if ov.ExpectedInput != nil {
+		o.ExpectedInput = ov.ExpectedInput
+	}
+	if ov.Impact != nil {
+		switch *ov.Impact {
+		case "outage", "degraded", "none":
+		default:
+			return o, fmt.Errorf("%w: impact %q is not outage, degraded or none", ErrSlotOverrideInvalid, *ov.Impact)
+		}
+		o.Impact = ov.Impact
+	}
+	if ov.Quorum != nil {
+		if *ov.Quorum < 1 {
+			return o, fmt.Errorf("%w: a quorum of %d is below 1", ErrSlotOverrideInvalid, *ov.Quorum)
+		}
+		if capacity != nil && *ov.Quorum > *capacity {
+			return o, fmt.Errorf("%w: a quorum of %d is above the slot's capacity of %d", ErrSlotOverrideInvalid, *ov.Quorum, *capacity)
+		}
+		o.Quorum = ov.Quorum
+	}
+	return o, nil
+}
+
+// SetSlotOverride writes a system's override of one of its slots (#3206,
+// #3656): its expected input, impact and quorum, each set and withdrawn on
+// its own (SlotOverrideSpec), so the override survives a change of the
 // declaration's default, as a contract property's does. Audited; read and
 // action are the caller's system:read and system:update sets (a system it
 // may read but not update is ErrSystemForbidden). An unknown slot is
-// ErrSlotNotFound.
-func (p *PG) SetSlotOverride(ctx context.Context, actorID, systemName, slotName string, expectedInput *string, read, action scope.Set) error {
+// ErrSlotNotFound, an override it cannot take ErrSlotOverrideInvalid. The
+// system's rules are marked due and its health recomputed: an impact or
+// quorum moves what its slot rules check and whether it is incomplete.
+func (p *PG) SetSlotOverride(ctx context.Context, actorID, systemName, slotName string, ov SlotOverrideSpec, read, action scope.Set) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin slot override: %w", err)
@@ -28,28 +111,52 @@ func (p *PG) SetSlotOverride(ctx context.Context, actorID, systemName, slotName 
 	if err != nil {
 		return err
 	}
-	var before *string
-	_ = tx.QueryRow(ctx, `select expected_input from system_slot_override where system_id = $1::uuid and slot_id = $2`, sys.ID, slotID).Scan(&before)
-	if expectedInput == nil {
+	var capacity *int
+	if err := tx.QueryRow(ctx, `select capacity from system_slot where id = $1`, slotID).Scan(&capacity); err != nil {
+		return fmt.Errorf("storage: read slot %s/%s: %w", systemName, slotName, err)
+	}
+	var before slotOverrideRow
+	err = tx.QueryRow(ctx, `select expected_input, impact, quorum from system_slot_override where system_id = $1::uuid and slot_id = $2 for update`,
+		sys.ID, slotID).Scan(&before.ExpectedInput, &before.Impact, &before.Quorum)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("storage: read slot override %s/%s: %w", systemName, slotName, err)
+	}
+	after, err := before.apply(ov, capacity)
+	if err != nil {
+		return err
+	}
+	if after.empty() {
 		if _, err := tx.Exec(ctx, `delete from system_slot_override where system_id = $1::uuid and slot_id = $2`, sys.ID, slotID); err != nil {
 			return fmt.Errorf("storage: withdraw slot override %s/%s: %w", systemName, slotName, err)
 		}
-	} else if _, err := tx.Exec(ctx, `insert into system_slot_override (system_id, slot_id, expected_input) values ($1::uuid, $2, $3)
-		on conflict (system_id, slot_id) do update set expected_input = excluded.expected_input, updated_at = now()`,
-		sys.ID, slotID, *expectedInput); err != nil {
+	} else if _, err := tx.Exec(ctx, `insert into system_slot_override (system_id, slot_id, expected_input, impact, quorum) values ($1::uuid, $2, $3, $4, $5)
+		on conflict (system_id, slot_id) do update set expected_input = excluded.expected_input, impact = excluded.impact,
+			quorum = excluded.quorum, updated_at = now()`,
+		sys.ID, slotID, after.ExpectedInput, after.Impact, after.Quorum); err != nil {
 		return fmt.Errorf("storage: set slot override %s/%s: %w", systemName, slotName, err)
 	}
-	image := func(v *string) map[string]any {
+	image := func(o slotOverrideRow) map[string]any {
 		m := map[string]any{"system": sys.Name, "slot": slotName}
-		if v != nil {
-			m["expected_input"] = *v
+		if o.ExpectedInput != nil {
+			m[SlotOverrideExpectedInput] = *o.ExpectedInput
+		}
+		if o.Impact != nil {
+			m[SlotOverrideImpact] = *o.Impact
+		}
+		if o.Quorum != nil {
+			m[SlotOverrideQuorum] = *o.Quorum
 		}
 		return m
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "system_slot_override", slotID, image(before), image(expectedInput)); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "update", "system_slot_override", slotID, image(before), image(after)); err != nil {
 		return err
 	}
+	// The due mark before the health lock, the order every writer keeps
+	// (system_event_rule_eval.go).
 	if err := p.markStandardRulesDue(ctx, tx, sys.ID); err != nil {
+		return err
+	}
+	if err := p.recomputeChain(ctx, tx, nil, []ownerRef{{ID: sys.ID, Name: sys.Name}}, nil); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
