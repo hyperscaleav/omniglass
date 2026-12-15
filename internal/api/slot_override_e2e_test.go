@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
@@ -81,5 +82,50 @@ func TestASlotOverrideSetsEachFieldOnItsOwn(t *testing.T) {
 	c.do(owner, http.MethodPost, override, map[string]any{"withdraw": []string{"impact", "quorum"}}, http.StatusNoContent)
 	if got := read(); got.ImpactOverridden || got.QuorumOverridden || got.Impact != "outage" || got.Quorum != 1 {
 		t.Fatalf("after withdrawing the rest = %+v, want the declaration's own", got)
+	}
+}
+
+// Lowering a standard slot's capacity below a system's quorum override is a
+// 409 that names the system only to a caller who may read it (#3656, #1216).
+func TestLoweringCapacityBelowAQuorumOverrideIsAConflict(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := seededDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	t.Cleanup(gw.Close)
+	owner := bootstrapOwnerTok(t, ctx, gw)
+	srv := httptest.NewServer(api.NewHandler(gw))
+	t.Cleanup(srv.Close)
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+
+	c.do(owner, http.MethodPost, "/standards", map[string]any{"name": "cap-std", "label": "Cap"}, http.StatusCreated)
+	slot := "/standards/local/cap-std/slots/mics"
+	c.do(owner, http.MethodPatch, slot, map[string]any{"label": "Mics", "quorum": 1, "capacity": 4}, http.StatusOK)
+	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "cap-room", "standard_id": "cap-std"}, http.StatusCreated)
+	c.do(owner, http.MethodPost, "/systems/cap-room/slots/mics:override", map[string]any{"quorum": 3}, http.StatusNoContent)
+
+	var problem struct {
+		Detail string `json:"detail"`
+	}
+	if err := json.Unmarshal(c.do(owner, http.MethodPatch, slot, map[string]any{"capacity": 2}, http.StatusConflict), &problem); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(problem.Detail, "cap-room") || !strings.Contains(problem.Detail, "quorum") {
+		t.Fatalf("owner's refusal = %q, want it to name cap-room and its quorum", problem.Detail)
+	}
+	// An admin over another location edits standards but cannot read
+	// cap-room: refused, nothing named.
+	c.do(owner, http.MethodPost, "/locations", map[string]any{"name": "elsewhere", "location_type": "campus"}, http.StatusCreated)
+	admin := userWithGrants(t, ctx, dsn, "cap-admin", []grant{{role: "admin", scopeKind: "location", scopeID: entityID(t, c, owner, "/locations", "elsewhere")}})
+	c.do(admin, http.MethodGet, "/systems/cap-room", nil, http.StatusNotFound)
+	raw := string(c.do(admin, http.MethodPatch, slot, map[string]any{"capacity": 2}, http.StatusConflict))
+	if strings.Contains(raw, "cap-room") {
+		t.Fatalf("admin's refusal = %s, want no system named", raw)
 	}
 }

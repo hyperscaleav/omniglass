@@ -392,6 +392,13 @@ func (p *PG) SetSystemSlot(ctx context.Context, actorID, ownerKind, ownerID stri
 				Slot: prior.Label, System: excess[0].System, Have: excess[0].Have, Want: *capacity, Exceeding: excess,
 			}
 		}
+		// A system's quorum override above the new capacity is refused the
+		// same way (#3656): it would leave the system incomplete for good.
+		// SetSlotOverride reads capacity under FOR SHARE, so the two writes
+		// serialize on this slot's row.
+		if err := quorumOverridesFit(ctx, tx, prior.ID, prior.Label, *capacity); err != nil {
+			return nil, err
+		}
 	}
 
 	// The UPDATE branch is built from the write set: a field it names takes

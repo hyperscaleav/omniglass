@@ -437,6 +437,24 @@ func (e *CapacityShortfall) Error() string {
 		e.Slot, e.System, e.Have, e.Want)
 }
 
+// QuorumOverrideShortfall is the declaration refusal when a new capacity
+// would sit below a quorum some system overrides the slot to (#3656). Each
+// entry of Exceeding carries the override's quorum as Have; like
+// CapacityShortfall, the list is fleet-wide and the API names only a system
+// the caller may read (#1216). An empty System means none is nameable.
+type QuorumOverrideShortfall struct {
+	Slot      string
+	System    string
+	Quorum    int
+	Want      int
+	Exceeding []CapacityExcess
+}
+
+func (e *QuorumOverrideShortfall) Error() string {
+	return fmt.Sprintf("storage: slot %q in system %q has its quorum overridden to %d; capacity cannot be lowered to %d",
+		e.Slot, e.System, e.Quorum, e.Want)
+}
+
 // CapacityFullShortfall is the assignment refusal when a slot already holds
 // as many components as its declared capacity allows. It is checked
 // explicitly, before a position is even computed, rather than left to

@@ -112,7 +112,9 @@ func (p *PG) SetSlotOverride(ctx context.Context, actorID, systemName, slotName 
 		return err
 	}
 	var capacity *int
-	if err := tx.QueryRow(ctx, `select capacity from system_slot where id = $1`, slotID).Scan(&capacity); err != nil {
+	// FOR SHARE holds the capacity until commit, so a declaration lowering it
+	// waits and then sees this override (quorumOverridesFit).
+	if err := tx.QueryRow(ctx, `select capacity from system_slot where id = $1 for share`, slotID).Scan(&capacity); err != nil {
 		return fmt.Errorf("storage: read slot %s/%s: %w", systemName, slotName, err)
 	}
 	var before slotOverrideRow
@@ -220,4 +222,29 @@ func (p *PG) SetAssignmentRoute(ctx context.Context, actorID, systemName, slotNa
 		return fmt.Errorf("storage: commit set route: %w", err)
 	}
 	return nil
+}
+
+// quorumOverridesFit refuses a capacity below any system's quorum override
+// of the slot, listing every such system, the highest quorum first, fleet-wide
+// (the API names only those the caller may read, #1216).
+func quorumOverridesFit(ctx context.Context, tx pgx.Tx, slotID, label string, capacity int) error {
+	rows, err := tx.Query(ctx, `
+		select s.id, s.name, o.quorum from system_slot_override o
+		  join system s on s.id = o.system_id
+		 where o.slot_id = $1 and o.quorum > $2
+		 order by o.quorum desc, s.name, s.id`, slotID, capacity)
+	if err != nil {
+		return fmt.Errorf("storage: quorum override precheck %s: %w", slotID, err)
+	}
+	excess, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (CapacityExcess, error) {
+		var e CapacityExcess
+		return e, r.Scan(&e.SystemID, &e.System, &e.Have)
+	})
+	if err != nil {
+		return fmt.Errorf("storage: quorum override precheck %s: %w", slotID, err)
+	}
+	if len(excess) == 0 {
+		return nil
+	}
+	return &QuorumOverrideShortfall{Slot: label, System: excess[0].System, Quorum: excess[0].Have, Want: capacity, Exceeding: excess}
 }

@@ -664,28 +664,46 @@ func redactRefusalSystem(ctx context.Context, a *authenticator, gw storage.Gatew
 	}
 	var short *storage.CapacityShortfall
 	if errors.As(err, &short) && len(short.Exceeding) > 0 {
-		ids := make([]string, len(short.Exceeding))
-		for i, e := range short.Exceeding {
-			ids[i] = e.SystemID
-		}
-		// A failed scope check fails closed: a 500 names nothing, where a
-		// guessed redaction would tell a caller who reads every system that
-		// it reads none of them.
-		readable, serr := gw.InScopeIDs(ctx, "system", ids, a.scopeFor(ctx, "system", "read"))
-		if serr != nil {
-			return serr
+		e, rerr := firstReadable(ctx, a, gw, short.Exceeding)
+		if rerr != nil {
+			return rerr
 		}
 		redacted := *short
-		redacted.System, redacted.Have = "", 0
-		for _, e := range short.Exceeding {
-			if readable[e.SystemID] {
-				redacted.System, redacted.Have = e.System, e.Have
-				break
-			}
+		redacted.System, redacted.Have = e.System, e.Have
+		return &redacted
+	}
+	var quorum *storage.QuorumOverrideShortfall
+	if errors.As(err, &quorum) && len(quorum.Exceeding) > 0 {
+		e, rerr := firstReadable(ctx, a, gw, quorum.Exceeding)
+		if rerr != nil {
+			return rerr
 		}
+		redacted := *quorum
+		redacted.System, redacted.Quorum = e.System, e.Have
 		return &redacted
 	}
 	return err
+}
+
+// firstReadable is the first of a refusal's systems the caller may read, or
+// the zero value when it may read none. A failed scope check fails closed: a
+// 500 names nothing, where a guessed redaction would tell a caller who reads
+// every system that it reads none of them.
+func firstReadable(ctx context.Context, a *authenticator, gw storage.Gateway, exceeding []storage.CapacityExcess) (storage.CapacityExcess, error) {
+	ids := make([]string, len(exceeding))
+	for i, e := range exceeding {
+		ids[i] = e.SystemID
+	}
+	readable, err := gw.InScopeIDs(ctx, "system", ids, a.scopeFor(ctx, "system", "read"))
+	if err != nil {
+		return storage.CapacityExcess{}, err
+	}
+	for _, e := range exceeding {
+		if readable[e.SystemID] {
+			return e, nil
+		}
+	}
+	return storage.CapacityExcess{}, nil
 }
 
 // mapSlotErr translates the slot sentinels into HTTP status. The one that
@@ -747,6 +765,17 @@ func mapSlotErr(err error) error {
 		return huma.Error409Conflict(fmt.Sprintf(
 			"slot %q in system %q is filled by %d components; capacity cannot be lowered to %d",
 			capShort.Slot, capShort.System, capShort.Have, capShort.Want))
+	}
+	var quorumShort *storage.QuorumOverrideShortfall
+	if errors.As(err, &quorumShort) {
+		if quorumShort.System == "" {
+			return huma.Error409Conflict(fmt.Sprintf(
+				"slot %q has its quorum overridden above %d in a system you cannot read; capacity cannot be lowered to %d until someone who can read it withdraws or lowers that override",
+				quorumShort.Slot, quorumShort.Want, quorumShort.Want))
+		}
+		return huma.Error409Conflict(fmt.Sprintf(
+			"slot %q in system %q has its quorum overridden to %d; capacity cannot be lowered to %d",
+			quorumShort.Slot, quorumShort.System, quorumShort.Quorum, quorumShort.Want))
 	}
 	var capFull *storage.CapacityFullShortfall
 	if errors.As(err, &capFull) {
