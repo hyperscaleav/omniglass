@@ -680,6 +680,11 @@
       "labelled": false
     },
     {
+      "table": "system_health_switch",
+      "shape": "id only",
+      "labelled": false
+    },
+    {
       "table": "system_member",
       "shape": "id only",
       "labelled": false
