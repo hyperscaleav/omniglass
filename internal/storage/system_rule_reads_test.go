@@ -160,6 +160,25 @@ func TestARuleReadsItsSystemsOwnCalcOutput(t *testing.T) {
 	if got != "1" {
 		t.Fatalf("sys-1 has %s open alarms, want the rule's one on its own avg-temp of 35", got)
 	}
+	// The system's health is the rule's alarm while it is open, and healthy
+	// again once the value falls back (#1002).
+	health := func() string {
+		t.Helper()
+		return scalar(t, r.conn, `select p.value #>> '{}' from property p join property_type pt on pt.id = p.property_type_id
+			where p.system_id = '`+r.ids["sys-1"]+`' and pt.name = 'health' order by p.id desc limit 1`)
+	}
+	if h := health(); h != "outage" {
+		t.Errorf("sys-1 reads %s with a high alarm open on its own avg-temp, want outage", h)
+	}
+	r.temp("m1", "", 20)
+	r.drain()
+	if _, err := r.gw.CalcTick(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	got = scalar(t, r.conn, `select count(*)::text from alarm where system_id = '`+r.ids["sys-1"]+`' and cleared_at is null`)
+	if h := health(); got != "0" || h != "healthy" {
+		t.Errorf("with avg-temp back at 20, sys-1 has %s open alarms and reads %s, want none and healthy", got, h)
+	}
 }
 
 // A per-slot rule bound at the platform fires once per slot it matches, its

@@ -39,7 +39,7 @@ steps:
   - click: '[data-testid="leaf-memberships"] button:has([data-system-label]:text-is("Hubble"))'
     caption: Open the system it serves. It still reads healthy; the official rule waits for a down to hold 15s, so one failed probe never pages.
   - wait: { selector: '[data-testid="alarms-box"]:has-text("hq-mr86-1-touch-control-1")', timeout: 45000 }
-    caption: The down held, so the rule opened a High alarm on the panel. The system's view refreshes on its own, so Why names it with no reload.
+    caption: The down held, so the rule opened a High alarm on the panel. The system's view refreshes on its own, so Alarms names it with no reload.
     poster: true
   - wait: { role: group, name: Touch Control }
     caption: The alarm takes the panel out, so Touch Control is short and the system reads degraded.
