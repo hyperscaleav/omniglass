@@ -130,6 +130,7 @@ async function mount(opts: { rows?: EffectiveSlot[]; canUpdate?: boolean; health
     // The declare and edit forms offer these catalogs for the typed-slot guard.
     "/component-types": { component_types: [] },
     "/products": { products: [] },
+    "/standards": { standards: [] },
     "/systems/{name}/health": opts.health === null ? never : (opts.health ?? health),
     "PUT /systems/{name}/slots/{slot}/assignments/{component}": () => reply(null, 204),
     "DELETE /systems/{name}/slots/{slot}/assignments/{component}": () => reply(null, 204),

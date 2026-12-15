@@ -23,6 +23,16 @@ const declared: DeclaredSlot[] = [
   { name: "main-display", label: "Main display", quorum: 1, accepted_types: ["display"], pinned_products: ["samsung-qm55"], holds: "components", accepted_standards: [], position_labels: [], impact: "outage" },
 ];
 
+// A slot filled by child systems of the conforming system (#3645).
+const childSlot: DeclaredSlot = {
+  name: "half", label: "Room half", quorum: 2, accepted_types: [], pinned_products: [], holds: "systems", accepted_standards: ["divisible-half"], position_labels: [], impact: "degraded",
+};
+
+const standardCatalog = [
+  { id: uuidFor("std-half"), name: "divisible-half", label: "Divisible half", namespace: "local", official: false },
+  { id: uuidFor("std-huddle"), name: "huddle", label: "Huddle space", namespace: "builtin", official: true },
+];
+
 const typeCatalog: ComponentType[] = [
   { id: uuidFor("t-video-bar"), name: "video-bar", label: "Video Bar", namespace: "builtin", official: true, forked: false, default_tags: [] },
   { id: uuidFor("t-display"), name: "display", label: "Display", namespace: "builtin", official: true, forked: false, default_tags: [] },
@@ -45,6 +55,7 @@ async function mount(opts: { me?: Me; namespace?: string; official?: boolean; ro
     "/standards/{namespace}/{id}/slots": { slots: opts.rows ?? declared },
     "/component-types": { component_types: typeCatalog },
     "/products": { products: productCatalog },
+    "/standards": { standards: standardCatalog },
     "/auth/me": opts.me ?? owner,
     ...opts.routes,
   });
@@ -108,7 +119,7 @@ describe("SlotEditor on a standard", () => {
     await waitFor(() => expect(patch).toBeTruthy());
     const body = patch!.body as { update_mask: string[]; pinned_products: string[] };
     expect([...body.update_mask].sort()).toEqual([
-      "accepted_types", "capacity", "impact", "label", "pinned_products", "position_labels", "quorum",
+      "accepted_standards", "accepted_types", "capacity", "holds", "impact", "label", "pinned_products", "position_labels", "quorum",
     ]);
     expect(body.pinned_products).toEqual([]);
   });
@@ -134,7 +145,9 @@ describe("SlotEditor on a standard", () => {
     await waitFor(() => expect(put).toBeTruthy());
     expect(put!.path).toBe("/standards/local/meeting-room/slots/camera");
     expect(put!.body).toEqual({
-      update_mask: ["label", "quorum", "capacity", "position_labels", "accepted_types", "pinned_products", "impact"],
+      update_mask: ["label", "quorum", "capacity", "position_labels", "holds", "accepted_standards", "accepted_types", "pinned_products", "impact"],
+      holds: "components",
+      accepted_standards: [],
       quorum: 3,
       label: "Room camera",
       accepted_types: ["video-bar"],
@@ -165,7 +178,9 @@ describe("SlotEditor on a standard", () => {
     await waitFor(() => expect(put).toBeTruthy());
     expect(put!.path).toBe("/standards/local/meeting-room/slots/main-display");
     expect(put!.body).toEqual({
-      update_mask: ["label", "quorum", "capacity", "position_labels", "accepted_types", "pinned_products", "impact"],
+      update_mask: ["label", "quorum", "capacity", "position_labels", "holds", "accepted_standards", "accepted_types", "pinned_products", "impact"],
+      holds: "components",
+      accepted_standards: [],
       quorum: 2,
       label: "Main display",
       accepted_types: ["display"],
@@ -284,5 +299,72 @@ describe("SlotEditor drafts die with the edit session", () => {
     edit.begin();
     await Promise.resolve();
     expect(queryByLabelText("Name for main-display")).toBeNull();
+  });
+});
+
+// A slot holds components or child systems (#3645), and the two take
+// different guards: component types and products, or standards.
+describe("a slot that holds systems", () => {
+  const captured = () => {
+    const seen: Req[] = [];
+    return { seen, routes: { [`PATCH ${SLOT}`]: (req: Req) => { seen.push(req); return { ...childSlot }; } } as Table };
+  };
+  type Body = { holds: string; accepted_standards: string[]; accepted_types: string[]; pinned_products: string[]; update_mask: string[] };
+
+  it("says what it holds and which standards it accepts, and nothing about component types", async () => {
+    const { getByText } = await mount({ rows: [childSlot], editing: false });
+    const row = slotRow(getByText("half"));
+    expect(within(row).getByText("holds systems")).toBeTruthy();
+    expect(within(row).getByRole("link", { name: "Divisible half" })).toBeTruthy();
+    expect(within(row).queryByText("any type")).toBeNull();
+  });
+
+  it("keeps holding systems when only its quorum changes", async () => {
+    const { seen, routes } = captured();
+    const { getByLabelText } = await mount({ rows: [childSlot], routes });
+    fireEvent.click(getByLabelText("Edit half"));
+    fireEvent.input(getByLabelText("Quorum for half"), { target: { value: "1" } });
+    fireEvent.click(getByLabelText("Save half"));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    const body = seen[0].body as Body;
+    expect(body.holds).toBe("systems");
+    expect(body.accepted_standards).toEqual(["divisible-half"]);
+    expect(body.update_mask).toContain("holds");
+    expect(body.update_mask).toContain("accepted_standards");
+  });
+
+  it("offers standards and no component controls while it holds systems", async () => {
+    const { getByLabelText, queryByLabelText } = await mount({ rows: [childSlot] });
+    fireEvent.click(getByLabelText("Edit half"));
+    expect(getByLabelText("Accept a standard…")).toBeTruthy();
+    expect(queryByLabelText("Accept a component type…")).toBeNull();
+    expect(queryByLabelText("Pin a product…")).toBeNull();
+  });
+
+  it("switching a slot to systems drops its component types and products, which the server refuses there", async () => {
+    const { seen, routes } = captured();
+    const { getByLabelText, findByLabelText, getByRole } = await mount({ routes });
+    fireEvent.click(getByLabelText("Edit main-display"));
+    fireEvent.click(within(getByRole("radiogroup", { name: "What main-display holds" })).getByRole("radio", { name: "Systems" }));
+    fireEvent.change(await findByLabelText("Accept a standard…"), { target: { value: "huddle" } });
+    fireEvent.click(getByLabelText("Save main-display"));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    const body = seen[0].body as Body;
+    expect(body.holds).toBe("systems");
+    expect(body.accepted_standards).toEqual(["huddle"]);
+    expect(body.accepted_types).toEqual([]);
+    expect(body.pinned_products).toEqual([]);
+  });
+
+  it("shows the server's refusal to change what a filled slot holds", async () => {
+    const { getByLabelText, getByRole } = await mount({
+      rows: [childSlot],
+      routes: { [`PATCH ${SLOT}`]: () => reply({ status: 409, detail: "the slot has members; unassign them before changing what it holds" }, 409) },
+    });
+    fireEvent.click(getByLabelText("Edit half"));
+    fireEvent.click(within(getByRole("radiogroup", { name: "What half holds" })).getByRole("radio", { name: "Components" }));
+    await waitFor(() => expect(getByLabelText("Accept a component type…")).toBeTruthy());
+    fireEvent.click(getByLabelText("Save half"));
+    await waitFor(() => expect(getByRole("alert").textContent).toBe("the slot has members; unassign them before changing what it holds"));
   });
 });
