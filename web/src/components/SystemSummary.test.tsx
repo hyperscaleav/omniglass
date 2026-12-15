@@ -74,7 +74,7 @@ describe("SystemSummary", () => {
     render(() => <SystemSummary systemId={sys} />);
     await server.settle();
     const card = screen.getByTestId(`system-summary-${sys}`);
-    expect(card).toHaveTextContent("incomplete: slot display is short 1 (never installed)");
+    expect(card).toHaveTextContent("slot display is short 1 (never installed)");
     expect(card).not.toHaveTextContent("slots filled");
     expect(within(card).getByText("display")).toBeTruthy();
   });

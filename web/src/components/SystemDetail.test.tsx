@@ -908,7 +908,7 @@ describe("a system's recorded health on its page (#3645)", () => {
   it("reads the health, the server's reason and its root, linked", async () => {
     await mountParent();
     const header = screen.getByTestId("system-header");
-    expect(within(header).getByTestId("health-reason")).toHaveTextContent("outage: alarm on slot halves: A slot has fewer working members than it needs");
+    expect(within(header).getByTestId("health-reason")).toHaveTextContent(/^alarm on slot halves: A slot has fewer working members than it needs$/);
     expect(within(header).getByTestId("impacted-by")).toHaveTextContent("caused by half-display");
     expect(within(header).getByRole("link", { name: "half-display" })).toHaveAttribute("href", `/web/components/${root.component_id}`);
     // What is wrong first, then where it starts.
