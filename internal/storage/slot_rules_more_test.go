@@ -348,3 +348,47 @@ func TestASlotAlarmNeverOpensBeforeTheSystemsLastChange(t *testing.T) {
 		t.Fatalf("the slot alarm opened again at %s, before the last one cleared at %s", got, cleared)
 	}
 }
+
+// A root on the system itself, one rule's alarm explaining another's, reads
+// own and names the explaining alarm (listed change 2).
+func TestARulePairOnTheSystemReadsOwn(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "no-picture", noPictureFire, noPictureClear)
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
+		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
+	f.report(t, "core-1", "selected-source#out1", "hdmi2")
+	f.sweep(t)
+	var routing string
+	for _, a := range f.open(t) {
+		if *a.RaisedByRule == "routing" {
+			routing = a.ID
+		}
+	}
+	if got, want := f.health(t), "outage own "+routing; got != want {
+		t.Fatalf("health = %q, want %q: a root on the system itself is the system's own", got, want)
+	}
+}
+
+// A slot alarm shows in the system's alarm list and its rule writes fired
+// and cleared events like any rule (listed change 8).
+func TestASlotAlarmIsListedAndWritesEvents(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	dead := f.down(t, f.projectorN)
+	f.sweep(t)
+	open := f.open(t)
+	if len(open) != 1 || open[0].RaisedByRule == nil || *open[0].RaisedByRule != "slot-outage" {
+		t.Fatalf("listed alarms = %+v, want the slot-outage alarm", open)
+	}
+	if err := f.gw.ClearAlarm(f.ctx, "", f.projectorN, dead.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired +alarm,rule-cleared +alarm" {
+		t.Fatalf("events = %s, want the slot rule's fired and cleared, naming its alarm", got)
+	}
+}
