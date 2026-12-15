@@ -241,11 +241,6 @@ stream, plus the second and a half the end waits for the server's counters. A ru
 server's memory and the network. The step's `pool` is the gateway pools' acquires over the window, how
 many found the pool empty and waited, and the time those waits took.
 
-`-scenario` and `-standard` pick the fleet. `-scenario` is `corporate` by default or `university`.
-`-standard` makes every system of the fleet one of that standard (`medium-classroom` in the university
-scenario), so a capacity run shows how many of it one server holds. A fleet of one standard runs only the
-rules its standard and products bind.
-
 The bench keeps two candidates:
 
 1. `per-mark-serial`: the earlier evaluators, event rules evaluated in the landing. It stays in the code as the bench's correctness reference, and every other candidate's digest is held to it.
@@ -315,10 +310,10 @@ A change that claims to make evaluation faster or cheaper needs a before and an 
 `make perf-ab BASE=<ref> PERF_HEAD=<ref>` does that. It builds the bench at each ref, runs each on its own
 throwaway Postgres at three fixed points, and writes a side-by-side report. It takes about 2 to 3 hours with the default three repeats of each ref.
 
-- **The load is fixed in the repo** (`internal/perfab/points.go`): medium classroom systems of the university
-  scenario, at 100, 700 and 1500 systems, one replica, no burst. Each point has a 2-minute
-  warm-up and a 5-minute steady window. The three sizes are a small fleet, a middle one and one near
-  saturation.
+- **The load is fixed in the repo** (`internal/perfab/points.go`): the bench's `-scenario university
+  -standard medium-classroom` fleet (see the flags above), at 100, 700 and 1500 systems, one replica, no
+  burst. Each point has a 2-minute warm-up and a 5-minute steady window. The three sizes are a small
+  fleet, a middle one and a large one.
 - **Each ref runs three times by default**, alternating (base, head, base, head, ...), so a slow drift of the host lands
   on both. Fewer cannot see
   small changes: with two repeats each side, the 99% interval on a difference is so wide (the t value is between
@@ -328,7 +323,9 @@ throwaway Postgres at three fixed points, and writes a side-by-side report. It t
   gives, per point: each queue's depth and delay, the calc tick, sweep and ingest lag (p50 and p99), tick
   and sweep busy share, each pipeline phase's time per pass, passes, statements, commits and database time,
   the evaluator's and Postgres's CPU, the memory of the bench process and of the Postgres container, the bytes sent and received between them, connection-pool
-  waits (how many acquires waited, and for how long), and the lateness of each rule kind.
+  waits (how many acquires waited, and for how long), and the lateness of each rule kind. A figure only one
+  build records (an older base has no pool waits, memory or network figures) is left out of the table, and a
+  note under the point names it. It is never shown as 0.
 - **The noise test** sits next to every difference. Each figure's difference of means gets a 99% Welch t interval
   from the repeats' sample variances. A difference whose interval excludes zero is marked "outside noise"; one
   whose interval includes zero reads as no change. The report also shows each interval's half-width as the
@@ -347,7 +344,7 @@ To try the command quickly, shorten the windows: `make perf-ab BASE=HEAD PERF_HE
 PERF_AB_ARGS="-repeats 1 -warmup 20s -duration 40s -steps 100"`. A shortened run is a smoke test, not a
 measurement. To rebuild a report from raw files already on disk, run nothing and compare them:
 `go run ./cmd/perfab -base-reports base-1.json,base-2.json -head-reports head-1.json,head-2.json`
-(`-base-correctness` and `-head-correctness` add the correctness reports). Both refs must be committed, and both must carry the bench's `-warmup`, `-capacity-steps`, `-scenario` and `-standard` flags, so a ref from before this command cannot be the base.
+(`-base-correctness` and `-head-correctness` add the correctness reports). Both refs must be committed, and both must carry the bench's `-warmup`, `-capacity-steps`, `-scenario` and `-standard` flags, so a ref from before those flags cannot be the base.
 
 ## Capacity
 

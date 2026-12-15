@@ -276,3 +276,44 @@ func TestATinyDifferenceBetweenSteadyRepeatsIsNotFlagged(t *testing.T) {
 		}
 	}
 }
+
+// An older base build records fewer figures than the head (no pool waits, no
+// memory, no network). A figure only one build records is left out and a note
+// says so: no false zero, no crash.
+func TestAFigureOnlyOneBuildRecordsIsLeftOutWithANote(t *testing.T) {
+	old := func() evalbench.CapacityStep {
+		st := stepOf(700, 100, 0.30, 450)
+		st.EvaluatorHeapPeakBytes, st.EvaluatorHeapMeanBytes = 0, 0
+		st.PostgresMemPeakBytes, st.NetSentBytesPerS, st.NetReceivedBytesPerS = nil, nil, nil
+		st.Pool = nil
+		return st
+	}
+	oldRun := Run{Ref: "old", Repeats: []evalbench.Report{reportOf(old()), reportOf(old())}}
+	newRun := Run{Ref: "new", Repeats: []evalbench.Report{reportOf(stepOf(700, 100, 0.30, 450)), reportOf(stepOf(700, 101, 0.30, 452))}}
+	for _, c := range []struct {
+		name       string
+		base, head Run
+	}{{"old base", oldRun, newRun}, {"old head", newRun, oldRun}} {
+		res, err := Compare(c.base, c.head)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		p := res.Points[0]
+		for _, name := range []string{"bench process heap peak bytes", "bench process heap mean bytes", "postgres container memory peak bytes", "net sent bytes per s", "pool mean wait ms"} {
+			for _, f := range p.Figures {
+				if f.Name == name {
+					t.Fatalf("%s: %q compared against a build that does not record it: %+v", c.name, name, f)
+				}
+			}
+		}
+		notes := strings.Join(p.Notes, "\n")
+		for _, want := range []string{"heap", "pool", "network"} {
+			if !strings.Contains(notes, want) {
+				t.Fatalf("%s: no note naming %q in %q", c.name, want, notes)
+			}
+		}
+		if !strings.Contains(Markdown(res), "left out") {
+			t.Fatalf("%s: markdown does not carry the note", c.name)
+		}
+	}
+}

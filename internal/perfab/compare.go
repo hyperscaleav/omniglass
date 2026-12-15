@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 
 	"github.com/hyperscaleav/omniglass/internal/evalbench"
 )
@@ -157,8 +158,14 @@ func samplesOf(st evalbench.CapacityStep) []sample {
 	if st.PostgresMillicores != nil {
 		add("process", "postgres millicores", *st.PostgresMillicores)
 	}
-	add("memory", "bench process heap peak bytes", st.EvaluatorHeapPeakBytes)
-	add("memory", "bench process heap mean bytes", st.EvaluatorHeapMeanBytes)
+	// A heap in use is never 0, so 0 is a build that does not record it.
+	pos := func(group, name string, v float64) {
+		if v > 0 {
+			add(group, name, v)
+		}
+	}
+	pos("memory", "bench process heap peak bytes", st.EvaluatorHeapPeakBytes)
+	pos("memory", "bench process heap mean bytes", st.EvaluatorHeapMeanBytes)
 	opt := func(group, name string, v *float64) {
 		if v != nil {
 			add(group, name, *v)
@@ -312,6 +319,9 @@ func Compare(base, head Run) (Result, error) {
 				p.Notes = append(p.Notes, fmt.Sprintf("%s: the point held in %d of %d repeats, so its figures mix held and not held runs", sd.name, sd.s.heldN, sd.s.n))
 			}
 		}
+		if n := oneSided(b, h); n != "" {
+			p.Notes = append(p.Notes, n)
+		}
 		for _, sm := range b.order {
 			hv, ok := h.values[sm.name]
 			if !ok {
@@ -335,6 +345,31 @@ func Compare(base, head Run) (Result, error) {
 	res.ReferenceMatch = append(referenceMatches(base), referenceMatches(head)...)
 	res.ReferenceCheck = referenceCheck(res.ReferenceMatch)
 	return res, nil
+}
+
+// oneSided is the note for figures only one ref recorded (an older build
+// lacks some readings): they are left out of the table, never read as 0.
+// Empty when both refs recorded the same figures.
+func oneSided(b, h side) string {
+	var only []string
+	for _, x := range []struct {
+		who      string
+		have, no side
+	}{{"base", b, h}, {"head", h, b}} {
+		var names []string
+		for _, sm := range x.have.order {
+			if _, ok := x.no.values[sm.name]; !ok {
+				names = append(names, sm.name+" ("+sm.group+")")
+			}
+		}
+		if len(names) > 0 {
+			only = append(only, "only "+x.who+" records "+strings.Join(names, ", "))
+		}
+	}
+	if len(only) == 0 {
+		return ""
+	}
+	return "figures left out because only one build records them: " + strings.Join(only, "; ")
 }
 
 // referenceMatches reads a ref's correctness runs: the production
