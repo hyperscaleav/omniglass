@@ -652,7 +652,7 @@
     {
       "table": "system_event_rule_due",
       "shape": "id only",
-      "reason": "a system whose system event rules a write moved (#3207); the sweep's work list, never named",
+      "reason": "one mark per write that moved a system's system event rules (#3207, #3650); the sweep's work list, never named",
       "labelled": false
     },
     {
