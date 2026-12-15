@@ -1,0 +1,15 @@
+title: A rule can no longer read health
+description: Saving an event rule that reads health is refused, because an alarm moves health and the rule could keep itself firing.
+steps:
+  - goto: /event-rules
+    caption: Rules turn readings into alarms, and alarms move health.
+  - cli:
+      run: omniglass event-rule create --name watch-health --sample-key health --fire-criteria '{"expr":"value == \"outage\""}' --fire-event-type rule-fired --severity high
+      shows: health may not be an input
+      exits: 1
+    caption: A rule that reads health is refused. Its own alarm could keep health bad, so it would never clear.
+  - cli:
+      run: omniglass system-event-rule create --name projector-health --fire-criteria '{"expr":"slot.projection[\"health\"] == \"outage\""}' --fire-event-type rule-fired
+      shows: computed from alarms
+      exits: 1
+    caption: A system rule reading a member's health is refused the same way.
