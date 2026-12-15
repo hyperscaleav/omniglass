@@ -1595,6 +1595,11 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
+	// healthSwitched is set once this gateway has seen system health come
+	// from alarms alone (SwitchHealthWhenDrained, #3656); the switch never
+	// goes back.
+	healthSwitched atomic.Bool
+
 	// placementHook, when set, is called by a placement write's secret guard
 	// after its snapshots are read and before it commits. Only tests set it.
 	placementHook func()

@@ -201,7 +201,10 @@ func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string, fromA
 // systemHealthFromAlarms reports whether a system's health comes from its
 // alarms alone (#3656): true on a fresh install, and on an upgraded one once
 // its switch has flipped (system_health_switch).
-func systemHealthFromAlarms(ctx context.Context, q txQuerier) (bool, error) {
+func (p *PG) systemHealthFromAlarms(ctx context.Context, q txQuerier) (bool, error) {
+	if p.healthSwitched.Load() {
+		return true, nil
+	}
 	var mode string
 	if err := q.QueryRow(ctx, `select coalesce((select mode from system_health_switch), 'alarms')`).Scan(&mode); err != nil {
 		return false, fmt.Errorf("storage: read the health switch: %w", err)

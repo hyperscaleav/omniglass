@@ -348,7 +348,7 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		// A system's health is the worst of its open alarms plus incomplete
 		// (#3656, ADR-3331). An upgraded install not yet switched keeps the
 		// legacy fold, its slots beside its own alarms (#3204, ADR-3200).
-		fromAlarms, err := systemHealthFromAlarms(ctx, q)
+		fromAlarms, err := p.systemHealthFromAlarms(ctx, q)
 		if err != nil {
 			return err
 		}
@@ -1423,7 +1423,7 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRang
 		return nil, err
 	}
 	unconditional, choices, choicesByID := splitHealthSlots(slots)
-	fromAlarms, err := systemHealthFromAlarms(ctx, p.pool)
+	fromAlarms, err := p.systemHealthFromAlarms(ctx, p.pool)
 	if err != nil {
 		return nil, err
 	}
