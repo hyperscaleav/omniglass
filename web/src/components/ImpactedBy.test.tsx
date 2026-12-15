@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { render, screen } from "../testing/render";
 import ImpactedBy from "./ImpactedBy";
+import { uuidFor } from "../lib/testids";
 
 // An impacted owner names the upstream outage behind it (#3102), linked; a
 // root the reader cannot open is said without a name; an own outage adds
@@ -29,10 +30,10 @@ describe("ImpactedBy", () => {
   });
   it("links a child system to its system page, never a component's", () => {
     mount({
-      owner_kind: "system", health: "outage", cause: "own", root_alarm: { id: "a", component: "", component_id: "", message: "" },
-      members: [{ kind: "system", id: "s-a", name: "half-a", health: "outage", outside_slot: false, slot: "half", alarms: [{ id: "a", component: "", component_id: "", system: "half-a", system_id: "s-a", severity: "high", message: "", raised_at: "", acknowledged: false }] }],
+      owner_kind: "system", health: "outage", cause: "own", root_alarm: { id: uuidFor("al"), component: "", component_id: "", message: "" },
+      members: [{ kind: "system", id: uuidFor("half-a"), name: "half-a", health: "outage", outside_slot: false, slot: "half", alarms: [{ id: uuidFor("al"), component: "", component_id: "", system: "half-a", system_id: uuidFor("half-a"), severity: "high", message: "", raised_at: "", acknowledged: false }] }],
     });
-    expect(screen.getByRole("link", { name: "half-a" })).toHaveAttribute("href", "/systems/s-a");
+    expect(screen.getByRole("link", { name: "half-a" })).toHaveAttribute("href", `/systems/${uuidFor("half-a")}`);
   });
   it("adds nothing to a component's own outage", () => {
     mount({ health: "outage", cause: "own", root_alarm: { id: "a", component: "switch-1", component_id: "c-sw", message: "down" } });

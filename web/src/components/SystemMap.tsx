@@ -73,7 +73,10 @@ export default function SystemMap(props: {
   };
   type Occupant = NonNullable<MapMarker["occupant"]>;
   const child = (o: Occupant) => (o.systemId !== undefined ? (props.member?.system?.(o.systemId, o.name) ?? { label: o.name, health: null }) : undefined);
-  const occupantLabel = (o: Occupant) => child(o)?.label ?? props.member?.label(o.componentId, o.name) ?? o.name;
+  const occupantLabel = (o: Occupant) => {
+    const c = child(o);
+    return c ? c.label : (props.member?.label(o.componentId, o.name) ?? o.name);
+  };
   const labelOf = (m: MapMarker) => (m.occupant ? occupantLabel(m.occupant) : slotOf(m));
   // The box is cropped to what it holds, so a system with a few members is a
   // small map rather than a mostly empty room (#2465). Markers below are the

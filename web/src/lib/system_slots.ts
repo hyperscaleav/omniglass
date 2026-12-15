@@ -109,10 +109,10 @@ export async function overrideSlot(system: string, slot: string, body: SlotOverr
 
 // A slot's three overridable values, in the order every surface lists them.
 export type OverrideField = "expected_input" | "impact" | "quorum";
-export const OVERRIDE_FIELDS: { key: OverrideField; label: string }[] = [
-  { key: "impact", label: "Impact" },
-  { key: "quorum", label: "Quorum" },
-  { key: "expected_input", label: "Expected input" },
+export const OVERRIDE_FIELDS: { key: OverrideField; title: string }[] = [
+  { key: "impact", title: "Impact" },
+  { key: "quorum", title: "Quorum" },
+  { key: "expected_input", title: "Expected input" },
 ];
 
 // overrideValue reads one value as it stands here, what the declaration says,

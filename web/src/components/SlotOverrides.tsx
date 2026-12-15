@@ -66,14 +66,14 @@ export default function SlotOverrides(p: {
   };
   const close = () => { setEditing(null); setErr(null); };
 
-  const Control = (q: { k: OverrideField; label: string }) => (
+  const Control = (q: { k: OverrideField; title: string }) => (
     <Show
       when={q.k === "impact"}
       fallback={
         <input
           class={`input input-bordered input-xs ${q.k === "quorum" ? "w-16 tnum" : "w-32 font-data"}`}
           type={q.k === "quorum" ? "number" : "text"}
-          aria-label={`${q.label} for ${p.slot.name}`}
+          aria-label={`${q.title} for ${p.slot.name}`}
           placeholder={q.k === "quorum" ? undefined : "hdmi1"}
           value={draft()}
           onInput={(e) => setDraft(e.currentTarget.value)}
@@ -81,7 +81,7 @@ export default function SlotOverrides(p: {
         />
       }
     >
-      <select class="select select-bordered select-xs w-28" aria-label={`${q.label} for ${p.slot.name}`} value={draft()} onChange={(e) => setDraft(e.currentTarget.value)}>
+      <select class="select select-bordered select-xs w-28" aria-label={`${q.title} for ${p.slot.name}`} value={draft()} onChange={(e) => setDraft(e.currentTarget.value)}>
         <For each={IMPACT_OPTIONS}>{(o) => <option value={o.value}>{o.label}</option>}</For>
       </select>
     </Show>
@@ -93,7 +93,7 @@ export default function SlotOverrides(p: {
         <For each={fields()} keyed={(f) => f.key}>
           {(f) => (
             <li data-testid={`slot-${f().key}`} class="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
-              <span class={`text-[10.5px] uppercase tracking-wide text-faint ${canSet() ? "w-28 shrink-0" : ""}`}>{f().label}</span>
+              <span class={`text-[10.5px] uppercase tracking-wide text-faint ${canSet() ? "w-28 shrink-0" : ""}`}>{f().title}</span>
               <Show
                 when={canSet() && editing() === f().key}
                 fallback={
@@ -107,13 +107,13 @@ export default function SlotOverrides(p: {
                     </Show>
                     <Show when={canSet()}>
                       <span class="flex items-center gap-1">
-                        <Button square size="xs" icon={Pencil} label={`Override ${f().label} for ${p.slot.name}`} title={`Set ${f().label.toLowerCase()} for this system`} disabled={busy()} onClick={() => begin(f().key)} />
+                        <Button square size="xs" icon={Pencil} label={`Override ${f().title} for ${p.slot.name}`} title={`Set ${f().title.toLowerCase()} for this system`} disabled={busy()} onClick={() => begin(f().key)} />
                         <Show when={at(f().key).overridden}>
                           <Button
                             square
                             size="xs"
                             icon={RotateCcw}
-                            label={`Use the standard's ${f().label} for ${p.slot.name}`}
+                            label={`Use the standard's ${f().title} for ${p.slot.name}`}
                             title="Use the standard's value"
                             disabled={busy()}
                             onClick={() => void send({ withdraw: [f().key] })}
@@ -124,9 +124,9 @@ export default function SlotOverrides(p: {
                   </>
                 }
               >
-                <Control k={f().key} label={f().label} />
-                <Button square size="xs" intent="action" icon={Check} label={`Save ${f().label} for ${p.slot.name}`} title="Save" loading={busy()} onClick={() => save(f().key)} />
-                <Button square size="xs" icon={X} label={`Cancel ${f().label} for ${p.slot.name}`} title="Cancel" onClick={close} />
+                <Control k={f().key} title={f().title} />
+                <Button square size="xs" intent="action" icon={Check} label={`Save ${f().title} for ${p.slot.name}`} title="Save" loading={busy()} onClick={() => save(f().key)} />
+                <Button square size="xs" icon={X} label={`Cancel ${f().title} for ${p.slot.name}`} title="Cancel" onClick={close} />
                 <span class="text-[11px] text-muted">standard: {at(f().key).declared || "none set"}</span>
               </Show>
             </li>

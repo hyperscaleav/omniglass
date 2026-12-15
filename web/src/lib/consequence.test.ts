@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { groupByRoot, healthRoot, rootWords, type QueueAlarm } from "./consequence";
+import { uuidFor } from "./testids";
 
 // The storm's console words (#3102, ADR-2895): a consequence names its root,
 // the queue groups consequences under their root, and an owner pulled down
@@ -67,17 +68,17 @@ describe("a system's own alarm as the root (#3209)", () => {
 // answer; the console only finds what to link it to.
 describe("healthRoot", () => {
   const sys = (over: object) => ({ owner_kind: "system", owner: "s1", health: "outage", reason: "alarm on slot display: A slot has fewer working members than it needs", ...over }) as never;
-  const sw = { id: "r", component: "switch-1", component_id: "c-sw", message: "" };
+  const sw = { id: "r", component: "switch-1", component_id: uuidFor("switch-1"), message: "" };
 
   it("is the component the root alarm is on, for an own outage and an impacted one", () => {
-    expect(healthRoot(sys({ cause: "own", root_alarm: sw }))).toEqual({ lead: "caused by", kind: "component", id: "c-sw", name: "switch-1" });
-    expect(healthRoot(sys({ cause: "impacted", root_alarm: sw }))).toEqual({ lead: "impacted by", kind: "component", id: "c-sw", name: "switch-1" });
+    expect(healthRoot(sys({ cause: "own", root_alarm: sw }))).toEqual({ lead: "caused by", kind: "component", id: uuidFor("switch-1"), name: "switch-1" });
+    expect(healthRoot(sys({ cause: "impacted", root_alarm: sw }))).toEqual({ lead: "impacted by", kind: "component", id: uuidFor("switch-1"), name: "switch-1" });
   });
 
   it("is the child system when the root alarm is on one", () => {
-    const root_alarm = { id: "r2", component: "", component_id: "", message: "No picture" };
-    const members = [{ kind: "system", id: "s-a", name: "half-a", health: "outage", outside_slot: false, slot: "half", alarms: [{ id: "r2", component: "", component_id: "", system: "half-a", system_id: "s-a" }] }];
-    expect(healthRoot(sys({ cause: "own", root_alarm, members }))).toEqual({ lead: "caused by", kind: "system", id: "s-a", name: "half-a" });
+    const root_alarm = { id: uuidFor("al"), component: "", component_id: "", message: "No picture" };
+    const members = [{ kind: "system", id: uuidFor("half-a"), name: "half-a", health: "outage", outside_slot: false, slot: "half", alarms: [{ id: uuidFor("al"), component: "", component_id: "", system: "half-a", system_id: uuidFor("half-a") }] }];
+    expect(healthRoot(sys({ cause: "own", root_alarm, members }))).toEqual({ lead: "caused by", kind: "system", id: uuidFor("half-a"), name: "half-a" });
   });
 
   it("says nothing when the root is the system's own alarm, which the reason already reads out", () => {
