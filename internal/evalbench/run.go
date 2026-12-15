@@ -47,7 +47,10 @@ const (
 
 // Config is one run's knobs.
 type Config struct {
-	Systems int
+	// serverPID is the host pid of the throwaway Postgres container's
+	// postmaster, 0 on a DSN run.
+	serverPID int
+	Systems   int
 	// Scenario is the shipped scenario the fleet is resolved from; empty is
 	// Scenario (corporate). The university's standards are the reference set
 	// (#3618).
@@ -238,6 +241,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			return Report{}, err
 		}
 		defer db.stop()
+		cfg.serverPID = db.hostPID(ctx)
 	} else {
 		conn = "dsn"
 		if cfg.StandbyDSN != "" {

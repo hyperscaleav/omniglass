@@ -40,6 +40,8 @@ type loop struct {
 	// reps are the replicas: one, or two holding disjoint evaluation keys. ev is
 	// the first's, the one prime drives.
 	reps []replica
+	// poolFrom are the replicas' pool stats at the measured window's start.
+	poolFrom []storage.PoolStat
 	// mu guards what the replicas' goroutines share: the timings, counts
 	// and lags below.
 	mu sync.Mutex
@@ -164,8 +166,10 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	if err != nil {
 		return Candidate{}, 0, err
 	}
-	l.res = newMeter(ctx, obs)
+	l.res = newMeter(ctx, obs, cfg.serverPID)
+	defer l.res.stop()
 	l.res.begin(ctx)
+	l.poolFrom = poolStats(l.reps)
 	// With a warm-up, the readings above restart when the measured window
 	// begins (beginSteady).
 	l.onSteady = func(ctx context.Context) error {
@@ -180,6 +184,7 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 			return err
 		}
 		l.res.begin(ctx)
+		l.poolFrom = poolStats(l.reps)
 		return nil
 	}
 	var wall, drain time.Duration
@@ -198,6 +203,7 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	l.c.WALBytes = w1 - w0
 	l.c.DrainSeconds = round2(drain.Seconds())
 	l.c.Resources = l.res.end(ctx)
+	l.c.Pool = poolFigures(l.poolFrom, poolStats(l.reps))
 	if l.c.Resources != nil {
 		cfg.logf("candidate %s: %s", name, l.c.Resources)
 	}
