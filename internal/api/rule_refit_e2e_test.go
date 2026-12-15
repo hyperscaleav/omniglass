@@ -97,7 +97,7 @@ func TestARuleEditRefusalNamesOnlyReadableBindings(t *testing.T) {
 	}
 	sfire, fired := `slot.projection["power-state"] == "on"`, "rule-fired"
 	if _, err := gw.CreateSystemEventRule(ctx, "", storage.SystemEventRuleSpec{Name: "room-check", FireCriteria: &sfire, FireEventType: &fired,
-		ComponentRead: all}, all); err != nil {
+		ComponentRead: all, SystemRead: all}, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateSystemEventRuleBinding(ctx, "", "room-check", storage.SystemEventRuleBindingSpec{System: "w-room"}, all, all, all); err != nil {
@@ -109,8 +109,9 @@ func TestARuleEditRefusalNamesOnlyReadableBindings(t *testing.T) {
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 	author := userWithGrants(t, ctx, dsn, "east-author", []grant{{role: "rule-author", scopeKind: "all"}, {role: "viewer", scopeKind: "location", scopeID: east}})
-	// A system rule's criteria take an all-scope component read to write at
-	// all, so this author reads every component and only the east's systems.
+	// A system rule's criteria take an all-scope component read and system
+	// read to write at all (#3657), so this author, who reads every component
+	// and only the east's systems, is refused before any binding is checked.
 	sysAuthor := userWithGrants(t, ctx, dsn, "east-system-author", []grant{{role: "rule-author", scopeKind: "all"},
 		{role: "member-reader", scopeKind: "all"}, {role: "viewer", scopeKind: "location", scopeID: east}})
 
@@ -129,13 +130,13 @@ func TestARuleEditRefusalNamesOnlyReadableBindings(t *testing.T) {
 		{"system", "/system-event-rules/local/room-check", "system w-room",
 			map[string]any{"clear_criteria": map[string]any{"expr": `slot.audio["power-state"] == "off"`}}, true},
 	} {
-		who := author
+		who, status, why := author, http.StatusUnprocessableEntity, "no longer fits"
 		if e.system {
-			who = sysAuthor
+			who, status, why = sysAuthor, http.StatusForbidden, "system:read"
 		}
-		raw := string(c.do(who, http.MethodPatch, e.path, e.body, http.StatusUnprocessableEntity))
-		if strings.Contains(raw, "w-1") || strings.Contains(raw, "w-room") || !strings.Contains(raw, "no longer fits") {
-			t.Errorf("%s tier, the east author's 422 = %s, want a refusal naming no binding", e.tier, raw)
+		raw := string(c.do(who, http.MethodPatch, e.path, e.body, status))
+		if strings.Contains(raw, "w-1") || strings.Contains(raw, "w-room") || !strings.Contains(raw, why) {
+			t.Errorf("%s tier, the east author's %d = %s, want a refusal naming no binding", e.tier, status, raw)
 		}
 		raw = string(c.do(ownerTok, http.MethodPatch, e.path, e.body, http.StatusUnprocessableEntity))
 		if !strings.Contains(raw, e.named) {

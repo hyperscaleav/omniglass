@@ -43,7 +43,9 @@ the builtins it admits, and its run budget. The table below is generated from th
   A slot also reads **whole**: `slot.<name>.members` is the list of its members, each reading its own
   values by name inside a list function (`#["temperature"]`) and `.satisfying`,
   whether it counts toward the slot. Beside it are `slot.<name>.satisfying` (how many count), `.quorum`
-  (how many the slot needs), `.assigned_to` (the members' names) and `.impact`. The list functions fold
+  (how many the slot needs), `.assigned_to` (the members' names) and `.impact`. In a slot that holds
+  systems, each member is a child system: it reads the child's own values (a calc rule's output on it,
+  say), never its `health`, and it is `satisfying` unless it has an open outage-level alarm. The list functions fold
   it: `sum(slot.sensors.members, #["temperature"]) / len(slot.sensors.members)` is an average, and
   `count(slot.mics.members, !.satisfying)` counts failed members. A **per-slot** rule reads the slot it
   is checking as `each`, with the same fields and `each.name`, and fires once for each slot. `.quorum`

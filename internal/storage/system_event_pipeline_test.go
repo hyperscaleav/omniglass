@@ -217,7 +217,7 @@ func varRule(t *testing.T, hold time.Duration) *sysAlarmFixture {
 		Value: json.RawMessage("100"), OwnerRead: f.all}, f.all); err != nil {
 		t.Fatal(err)
 	}
-	spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "slow-projector",
+	spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "slow-projector",
 		FireCriteria: sp(`slot.projection["light-source-hours"] > var["max-rtt"]`), Severity: sp("high"), VariableRead: f.all}
 	if hold > 0 {
 		spec.FireSustain = &hold
@@ -496,7 +496,7 @@ func statementsRaising(t *testing.T, systems int, explains bool) int {
 	t.Helper()
 	r := newSysTickRig(t, systems, 0)
 	if explains {
-		if _, err := createBoundRule(r.ctx, r.gw, "bench-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "input-nine",
+		if _, err := createBoundRule(r.ctx, r.gw, "bench-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "input-nine",
 			FireCriteria: sp(`slot.projection["video-input"] == "hdmi9"`), ClearCriteria: sp(`slot.projection["video-input"] != "hdmi9"`),
 			Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
 			t.Fatal(err)

@@ -181,7 +181,7 @@ export function fromSystemEventPreview(r: PreviewSystemEventRuleOutputBody, c: {
         badge: fillOutcome(b),
         tone: b.error ? "warn" : b.applies ? VERDICT_TONE[b.would] ?? "quiet" : "quiet",
         stacked: true,
-        text: slots.map((s) => `${s.slot}: ${s.component || "no member in reach"}`).join("; "),
+        text: slots.map((s) => `${s.slot}: ${s.system || s.component || "no member in reach"}`).join("; "),
         ...(parts.length > 0 ? { parts } : {}),
       };
     });

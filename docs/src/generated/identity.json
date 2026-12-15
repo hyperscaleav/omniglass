@@ -711,6 +711,12 @@
       "labelled": false
     },
     {
+      "table": "system_slot_standard",
+      "shape": "id only",
+      "reason": "a standard a slot that holds systems accepts (#3657), keyed by the slot and the standard; written and read through the slot",
+      "labelled": false
+    },
+    {
       "table": "system_slot_type",
       "shape": "id only",
       "labelled": false

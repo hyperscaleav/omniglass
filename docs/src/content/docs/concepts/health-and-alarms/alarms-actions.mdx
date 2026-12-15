@@ -39,7 +39,7 @@ evaluation over the system's slots together, bound to the system's standard or t
 its identity is `(system, dedup_key)`, and it names the slots it is about with the member it evaluated
 in each. It is read by whoever reads its system (`system:read`, on the system's alarm list, its
 health report and the fleet queue), each member named only where the reader's `component:read`
-admits it, so a reader with the room but not the projector sees the slot `projection`, never the
+(`system:read` for a child system) admits it, so a reader with the room but not the projector sees the slot `projection`, never the
 projector. Action rules route it like any alarm: its facts name `System`, `SystemLabel` and the
 `Slots`, the component facts read empty, and a person is told only when their system read admits
 the system. A system's alarm is acknowledged and snoozed on its system
@@ -441,7 +441,8 @@ the model: a namespaced catalog entry, bound where it applies, overridden per bi
   (`system_event_rule_due`) so they are never skipped: a member's alarm that moves it into or out of
   outage, a severity level whose effect changes, a slot assignment or override, and a value written on
   the system itself (a calc rule's output, or a sample pushed or fanned onto it) of a key a rule reads
-  as `system["<key>"]`; the evaluation tick
+  as `system["<key>"]`. A durable mark written while the system is being evaluated stays, so that change is
+  evaluated on the next tick. The evaluation tick
   (every second) evaluates the marked systems in batches, each once however many samples marked it. A
   streak waiting out its sustain carries the time it runs out, so a hold that ends with no further
   sample fires on the first tick after it: the outcome lands within the hold plus one tick, and a system
@@ -458,8 +459,10 @@ Writing one, binding it and overriding it is on [standards](/admin-guide/catalog
 Two official system rules check every slot of every system, bound at the platform: `slot-outage`
 raises a `high` alarm on a slot whose impact is `outage`, and `slot-degraded` a `warning` alarm on one
 whose impact is `degraded`, when fewer members are `satisfying` than the slot's quorum and one put in
-is not. A member is satisfying unless it has an open outage-level alarm. Each runs once per slot, so
-a slot has at most one such alarm, naming every failing member in `alarm_slot`; a third member failing
+is not. A member is satisfying unless it has an open outage-level alarm; in a slot that holds systems,
+the member is a child system, counted by its own alarms the same way. Each runs once per slot, so
+a slot has at most one such alarm, naming every failing member in `alarm_slot` (a component, or a
+child system); a third member failing
 or one being replaced while another still fails keeps it open. It clears when the slot works again,
 when the slot empties, or when its choice's alternate stops being active (reason `alternate`). Unassigning
 a member drops only its `alarm_slot` row. These alarms are how a slot moves its system's
@@ -783,6 +786,14 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   `root_alarm` keeps the outage that once explained it. A hand-raised consequence, which no rule
   judges again, is promoted by the first sweep after its root clears. If another upstream is still in
   outage, the consequence moves under that root instead.
+  A system alarm follows the same rule, with the `fire_sustain` in force on its system. So when a
+  failed projector recovers and the system's rule is still holding its clear, nobody is paged.
+  Until the alarm is promoted or closes, it keeps its cleared root, and health keeps naming that
+  root as the cause.
+  A system alarm can also lose its root without the root clearing: the failed member leaves its
+  slot or is deleted, its alarm's severity stops meaning outage, or a rule is edited and no longer
+  explains this one. Nothing explains the alarm then, so it is promoted the next time its system is
+  evaluated, with no wait, unless its rule is holding its clear.
 - **The root is named at read time, never stored on the row.** A notification row is read under its
   own alarm's component scope, so its reason is neutral ("a consequence of an upstream outage") and
   its `root_alarm` is resolved through the alarm when it is read, named only to a reader who may open
@@ -819,6 +830,7 @@ not mutually exclusive.
     raised_by_rule_id: 'The event rule that raised it; NULL for a hand-raised alarm or once the rule is deleted',
     dedup_key: 'The alarm\'s identity (ADR-0075): one open alarm per (component, dedup_key), or per (system, dedup_key) for a system\'s own, each enforced by a partial unique index while open',
     root_alarm_id: 'The root alarm an upstream\'s outage makes this one a consequence of (ADR-2895); NULL for a root',
+    root_gone: 'True once the root alarm this one stood under was deleted, so it is told apart from an alarm that never had a root',
     promoted_at: 'When a consequence whose root cleared, still failing past its rule\'s fire sustain, became a root of its own (#3101)',
     raised_at: 'When the alarm was raised',
     cleared_at: 'NULL while open; the one-open index keys on it',

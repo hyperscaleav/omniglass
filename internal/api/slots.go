@@ -34,16 +34,18 @@ import (
 // non-disclosing 404 rather than a forbidden or a silent write.
 
 type systemSlotBody struct {
-	Name           string   `json:"name" doc:"The slot's name within its owner (the address)"`
-	Label          string   `json:"label" doc:"The slot's human label"`
-	Quorum         int      `json:"quorum" doc:"How many components must fill the slot"`
-	Capacity       *int     `json:"capacity,omitempty" doc:"The most components the slot will accept; null means no upper bound beyond quorum"`
-	PositionLabels []string `json:"position_labels" doc:"Human labels for each position within the slot, by index; empty when unlabeled"`
-	AcceptedTypes  []string `json:"accepted_types" doc:"The component_types a filling component's product must be classified within (self or a descendant); empty accepts any type"`
-	PinnedProducts []string `json:"pinned_products" doc:"If set, a filling component's product must be one of these; empty accepts any product of an accepted type"`
-	Impact         string   `json:"impact" doc:"What an impaired slot means for its system: outage, degraded, or none"`
-	Alternate      string   `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626); absent when the slot is unconditional. The same form the write body takes, so a read round-trips into a write"`
-	ExpectedInput  string   `json:"expected_input,omitempty" doc:"The input a display or projector slot is expected to show (for example hdmi1), a declaration a system event rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it"`
+	Name              string   `json:"name" doc:"The slot's name within its owner (the address)"`
+	Label             string   `json:"label" doc:"The slot's human label"`
+	Quorum            int      `json:"quorum" doc:"How many components must fill the slot"`
+	Capacity          *int     `json:"capacity,omitempty" doc:"The most components the slot will accept; null means no upper bound beyond quorum"`
+	PositionLabels    []string `json:"position_labels" doc:"Human labels for each position within the slot, by index; empty when unlabeled"`
+	AcceptedTypes     []string `json:"accepted_types" doc:"The component_types a filling component's product must be classified within (self or a descendant); empty accepts any type"`
+	PinnedProducts    []string `json:"pinned_products" doc:"If set, a filling component's product must be one of these; empty accepts any product of an accepted type"`
+	Holds             string   `json:"holds" enum:"components,systems" doc:"What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm"`
+	AcceptedStandards []string `json:"accepted_standards" doc:"For a slot that holds systems: the standards a filling child system must be built to; empty accepts any child, built to a standard or not"`
+	Impact            string   `json:"impact" doc:"What an impaired slot means for its system: outage, degraded, or none"`
+	Alternate         string   `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626); absent when the slot is unconditional. The same form the write body takes, so a read round-trips into a write"`
+	ExpectedInput     string   `json:"expected_input,omitempty" doc:"The input a display or projector slot is expected to show (for example hdmi1), a declaration a system event rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it"`
 }
 
 func toSystemSlotBody(r *storage.SystemSlot) systemSlotBody {
@@ -58,16 +60,18 @@ func toSystemSlotBody(r *storage.SystemSlot) systemSlotBody {
 		labels = []string{}
 	}
 	return systemSlotBody{
-		Name:           r.Name,
-		Label:          r.Label,
-		Quorum:         r.Quorum,
-		Capacity:       r.Capacity,
-		PositionLabels: labels,
-		AcceptedTypes:  types,
-		PinnedProducts: products,
-		Impact:         r.Impact,
-		Alternate:      r.Alternate,
-		ExpectedInput:  r.ExpectedInput,
+		Name:              r.Name,
+		Label:             r.Label,
+		Quorum:            r.Quorum,
+		Capacity:          r.Capacity,
+		PositionLabels:    labels,
+		AcceptedTypes:     types,
+		PinnedProducts:    products,
+		Holds:             slotHoldsOf(r.Holds),
+		AcceptedStandards: nonNil(r.AcceptedStandards),
+		Impact:            r.Impact,
+		Alternate:         r.Alternate,
+		ExpectedInput:     r.ExpectedInput,
 	}
 }
 
@@ -75,17 +79,19 @@ func toSystemSlotBody(r *storage.SystemSlot) systemSlotBody {
 // came from, and its staffing today. assigned and understaffed are served rather
 // than left to the client so every surface reads staffing the same way.
 type effectiveSlotBody struct {
-	Name           string   `json:"name"`
-	Label          string   `json:"label"`
-	Quorum         int      `json:"quorum"`
-	Capacity       *int     `json:"capacity,omitempty" doc:"The most components the slot will accept; null means no upper bound beyond quorum"`
-	PositionLabels []string `json:"position_labels" doc:"Human labels for each position within the slot, by index; empty when unlabeled"`
-	AcceptedTypes  []string `json:"accepted_types" doc:"The component_types a filling component's product must be classified within (self or a descendant); empty accepts any type"`
-	PinnedProducts []string `json:"pinned_products" doc:"If set, a filling component's product must be one of these; empty accepts any product of an accepted type"`
-	Impact         string   `json:"impact" doc:"What an impaired slot means for its system: outage, degraded, or none"`
-	Alternate      string   `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626); absent when the slot is unconditional. The same form the write body takes, so a read round-trips into a write"`
-	FromStandard   bool     `json:"from_standard" doc:"True when the slot is inherited from the system's standard; false when declared on the system"`
-	ExpectedInput  string   `json:"expected_input,omitempty" doc:"The input this slot is expected to show in this system: the system's override when it has one, else the declaration's; absent when neither declares one"`
+	Name              string   `json:"name"`
+	Label             string   `json:"label"`
+	Quorum            int      `json:"quorum"`
+	Capacity          *int     `json:"capacity,omitempty" doc:"The most components the slot will accept; null means no upper bound beyond quorum"`
+	PositionLabels    []string `json:"position_labels" doc:"Human labels for each position within the slot, by index; empty when unlabeled"`
+	AcceptedTypes     []string `json:"accepted_types" doc:"The component_types a filling component's product must be classified within (self or a descendant); empty accepts any type"`
+	PinnedProducts    []string `json:"pinned_products" doc:"If set, a filling component's product must be one of these; empty accepts any product of an accepted type"`
+	Holds             string   `json:"holds" enum:"components,systems" doc:"What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm"`
+	AcceptedStandards []string `json:"accepted_standards" doc:"For a slot that holds systems: the standards a filling child system must be built to; empty accepts any child, built to a standard or not"`
+	Impact            string   `json:"impact" doc:"What an impaired slot means for its system: outage, degraded, or none"`
+	Alternate         string   `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626); absent when the slot is unconditional. The same form the write body takes, so a read round-trips into a write"`
+	FromStandard      bool     `json:"from_standard" doc:"True when the slot is inherited from the system's standard; false when declared on the system"`
+	ExpectedInput     string   `json:"expected_input,omitempty" doc:"The input this slot is expected to show in this system: the system's override when it has one, else the declaration's; absent when neither declares one"`
 	// The declaration's own value and whether this system overrides it
 	// (#3206), so a surface can say the room differs from its standard.
 	ExpectedInputDefault    string `json:"expected_input_default,omitempty" doc:"The declaration's own expected input, whatever this system overrides it to"`
@@ -97,7 +103,7 @@ type effectiveSlotBody struct {
 	QuorumDefault    int      `json:"quorum_default" doc:"The declaration's own quorum, whatever this system overrides it to"`
 	QuorumOverridden bool     `json:"quorum_overridden,omitempty" doc:"True when this system overrides the slot's quorum"`
 	RouteInstances   []string `json:"route_instances" doc:"assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A system event rule reads it as slot.<name>.route_instance"`
-	AssignedTo       []string `json:"assigned_to" doc:"The components filling this slot in this system that the caller may read (component:read), by name; assigned and understaffed count every one"`
+	AssignedTo       []string `json:"assigned_to" doc:"The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, child systems (system:read) in one that holds systems; assigned and understaffed count every one"`
 	// Positions is index-for-index with AssignedTo: Positions[i] is
 	// AssignedTo[i]'s own 1-based position. A gap left by an unassign is
 	// never compacted (#626), so the array is not assumed dense; a caller
@@ -144,6 +150,8 @@ func toEffectiveSlotBody(e *storage.EffectiveSlot) effectiveSlotBody {
 		PositionLabels:          labels,
 		AcceptedTypes:           types,
 		PinnedProducts:          products,
+		Holds:                   slotHoldsOf(e.Holds),
+		AcceptedStandards:       nonNil(e.AcceptedStandards),
 		Impact:                  e.Impact,
 		Alternate:               e.Alternate,
 		FromStandard:            e.FromStandard,
@@ -189,14 +197,16 @@ type listSystemSlotsOutput struct {
 // what writes it regardless, which is the only way to CLEAR one, since a
 // cleared field and an omitted field carry the same empty value on the wire.
 type slotSpecBody struct {
-	UpdateMask     []string `json:"update_mask,omitempty" doc:"Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement, where every field the body omits goes back to its default. A field this resource does not patch is a 422 naming it"`
-	Label          string   `json:"label,omitempty" doc:"The slot's human label; defaults to the slot name on first declare"`
-	Quorum         int      `json:"quorum,omitempty" minimum:"0" doc:"How many components must fill the slot; one on first declare"`
-	Capacity       *int     `json:"capacity,omitempty" minimum:"1" doc:"The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded"`
-	PositionLabels []string `json:"position_labels,omitempty" doc:"Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask"`
-	AcceptedTypes  []string `json:"accepted_types,omitempty" doc:"The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask"`
-	PinnedProducts []string `json:"pinned_products,omitempty" doc:"If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask"`
-	Impact         string   `json:"impact,omitempty" enum:"outage,degraded,none" doc:"What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display"`
+	UpdateMask        []string `json:"update_mask,omitempty" doc:"Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement, where every field the body omits goes back to its default. A field this resource does not patch is a 422 naming it"`
+	Label             string   `json:"label,omitempty" doc:"The slot's human label; defaults to the slot name on first declare"`
+	Quorum            int      `json:"quorum,omitempty" minimum:"0" doc:"How many components must fill the slot; one on first declare"`
+	Capacity          *int     `json:"capacity,omitempty" minimum:"1" doc:"The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded"`
+	PositionLabels    []string `json:"position_labels,omitempty" doc:"Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask"`
+	AcceptedTypes     []string `json:"accepted_types,omitempty" doc:"The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask"`
+	PinnedProducts    []string `json:"pinned_products,omitempty" doc:"If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask"`
+	Holds             string   `json:"holds,omitempty" enum:"components,systems" doc:"What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products"`
+	AcceptedStandards []string `json:"accepted_standards,omitempty" doc:"For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask"`
+	Impact            string   `json:"impact,omitempty" enum:"outage,degraded,none" doc:"What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display"`
 	// Alternate is *string, not string, because the empty string is the
 	// explicit DETACH here rather than an absent value: a slot's alternate
 	// silently detaching on an unrelated edit (#626) took a shipped
@@ -250,6 +260,14 @@ type slotAssignmentPathInput struct {
 	Name      string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
 	Slot      string `path:"slot" doc:"The slot name"`
 	Component string `path:"component" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
+}
+
+// slotChildPathInput addresses a child system's place in a slot of its
+// parent (#3657).
+type slotChildPathInput struct {
+	Name  string `path:"name" doc:"The parent system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
+	Slot  string `path:"slot" doc:"The slot name: one that holds systems"`
+	Child string `path:"child" doc:"The child system: its name among the parent's children, or a dotted address" example:"codec-a"`
 }
 
 // setAssignmentRouteInput is the assignment's :setRoute verb (#3206).
@@ -509,6 +527,36 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
+		OperationID:   "assign-system-slot-child",
+		Method:        http.MethodPut,
+		Path:          "/systems/{name}/slots/{slot}/system-assignments/{child}",
+		DefaultStatus: http.StatusNoContent,
+		Summary:       "Assign a child system to a slot",
+		Description:   "Puts one of this system's own child systems in a slot that holds systems. The child counts as satisfying the slot unless it has an outage-level open alarm, so the slot rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 422 naming both systems when the child is not this system's own child, when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.",
+	}, "system", "update"), func(ctx context.Context, in *slotChildPathInput) (*struct{}, error) {
+		if err := gw.AssignChildSystem(ctx, actorID(ctx), in.Name, in.Slot, in.Child,
+			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update")); err != nil {
+			return nil, mapSlotErr(err)
+		}
+		return nil, nil
+	})
+
+	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
+		OperationID:   "unassign-system-slot-child",
+		Method:        http.MethodDelete,
+		Path:          "/systems/{name}/slots/{slot}/system-assignments/{child}",
+		DefaultStatus: http.StatusNoContent,
+		Summary:       "Unassign a child system from a slot",
+		Description:   "Takes a child system out of the slot, leaving the slot short until another fills it. The child stays a child of the system; it just moves nothing any more. A child that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does.",
+	}), "system", "update"), func(ctx context.Context, in *slotChildPathInput) (*struct{}, error) {
+		if err := gw.UnassignChildSystem(ctx, actorID(ctx), in.Name, in.Slot, in.Child,
+			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update")); err != nil {
+			return nil, mapSlotErr(err)
+		}
+		return nil, nil
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
 		OperationID:   "swap-slot-positions",
 		Method:        http.MethodPost,
 		Path:          "/systems/{name}/slots/{slot}:swapPositions",
@@ -540,16 +588,18 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 // pure function here keeps slotSpec testable without a database.
 func slotSpec(name string, body slotSpecBody, altID *string) storage.SystemSlotSpec {
 	return storage.SystemSlotSpec{
-		Name:           name,
-		Label:          body.Label,
-		Quorum:         body.Quorum,
-		Capacity:       body.Capacity,
-		PositionLabels: body.PositionLabels,
-		AcceptedTypes:  body.AcceptedTypes,
-		PinnedProducts: body.PinnedProducts,
-		Impact:         body.Impact,
-		AlternateID:    altID,
-		ExpectedInput:  body.ExpectedInput,
+		Name:              name,
+		Label:             body.Label,
+		Quorum:            body.Quorum,
+		Capacity:          body.Capacity,
+		PositionLabels:    body.PositionLabels,
+		AcceptedTypes:     body.AcceptedTypes,
+		PinnedProducts:    body.PinnedProducts,
+		Holds:             body.Holds,
+		AcceptedStandards: body.AcceptedStandards,
+		Impact:            body.Impact,
+		AlternateID:       altID,
+		ExpectedInput:     body.ExpectedInput,
 	}
 }
 
@@ -777,6 +827,24 @@ func mapSlotErr(err error) error {
 			"slot %q in system %q has its quorum overridden to %d; capacity cannot be lowered to %d",
 			quorumShort.Slot, quorumShort.System, quorumShort.Quorum, quorumShort.Want))
 	}
+	var holdsShort *storage.SlotHoldsShortfall
+	if errors.As(err, &holdsShort) {
+		return huma.Error422UnprocessableEntity(fmt.Sprintf(
+			"slot %q holds %s; %q is a %s", holdsShort.Slot, holdsShort.Holds, holdsShort.Member, holdsShort.Kind))
+	}
+	var childShort *storage.ChildSystemShortfall
+	if errors.As(err, &childShort) {
+		return huma.Error422UnprocessableEntity(fmt.Sprintf(
+			"system %q is not a child of %q; only a system's own child can fill its slot", childShort.Child, childShort.Parent))
+	}
+	var stdShort *storage.StandardShortfall
+	if errors.As(err, &stdShort) {
+		return huma.Error422UnprocessableEntity(strings.TrimPrefix(stdShort.Error(), "storage: "))
+	}
+	var childAssigned *storage.ChildSystemAssigned
+	if errors.As(err, &childAssigned) {
+		return huma.Error409Conflict(strings.TrimPrefix(childAssigned.Error(), "storage: "))
+	}
 	var capFull *storage.CapacityFullShortfall
 	if errors.As(err, &capFull) {
 		return huma.Error409Conflict(fmt.Sprintf(
@@ -790,12 +858,20 @@ func mapSlotErr(err error) error {
 		return huma.Error422UnprocessableEntity("slot name must be lowercase letters, digits, and hyphens, starting with a letter or digit")
 	case errors.Is(err, storage.ErrSlotNotFound):
 		return huma.Error404NotFound("slot not found")
+	case errors.Is(err, storage.ErrChildAssignmentMissing):
+		return huma.Error404NotFound("system is not filling this slot")
 	case errors.Is(err, storage.ErrAssignmentMissing):
 		return huma.Error404NotFound("component is not filling this slot")
 	case errors.Is(err, storage.ErrSlotExists):
 		return huma.Error409Conflict("a slot with this name is already declared here")
 	case errors.Is(err, storage.ErrSlotRefNotFound):
 		return huma.Error422UnprocessableEntity("unknown owner, type, or product")
+	case errors.Is(err, storage.ErrSlotHolds):
+		return huma.Error422UnprocessableEntity("holds must be components or systems")
+	case errors.Is(err, storage.ErrSlotHoldsMismatch):
+		return huma.Error422UnprocessableEntity("a slot that holds systems takes accepted_standards, not accepted_types or pinned_products; a slot that holds components takes no accepted_standards")
+	case errors.Is(err, storage.ErrSlotHoldsChange):
+		return huma.Error409Conflict("the slot has members; unassign them before changing what it holds")
 	case errors.Is(err, storage.ErrSlotImpact):
 		return huma.Error422UnprocessableEntity("impact must be outage, degraded, or none")
 	case errors.Is(err, storage.ErrSlotOverrideInvalid):
@@ -824,4 +900,12 @@ func mapSlotErr(err error) error {
 	default:
 		return huma.Error500InternalServerError("slot operation failed")
 	}
+}
+
+// slotHoldsOf is a slot's holds as served: components when unset.
+func slotHoldsOf(h string) string {
+	if h == "" {
+		return storage.SlotHoldsComponents
+	}
+	return h
 }

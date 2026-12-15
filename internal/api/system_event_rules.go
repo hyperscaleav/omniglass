@@ -161,6 +161,8 @@ type systemRuleMemberBody struct {
 	Slot        string `json:"slot" doc:"A slot the rule reads"`
 	Component   string `json:"component,omitempty" doc:"The slot's member in the fill, by name; absent when the caller may not read it"`
 	ComponentID string `json:"component_id,omitempty" doc:"The member's uuid; absent when the caller may not read it"`
+	System      string `json:"system,omitempty" doc:"The slot's member when it is a child system (a slot that holds systems), by name; absent for a component, or when the caller may not read it"`
+	SystemID    string `json:"system_id,omitempty" doc:"That child system's uuid"`
 }
 
 type systemRuleFiringBody struct {
@@ -204,7 +206,7 @@ type systemEventRuleStateOutput struct {
 func toSystemRuleMembers(ms []storage.SystemRuleMember) []systemRuleMemberBody {
 	out := make([]systemRuleMemberBody, 0, len(ms))
 	for _, m := range ms {
-		out = append(out, systemRuleMemberBody{Slot: m.Slot, Component: m.ComponentName, ComponentID: m.ComponentID})
+		out = append(out, systemRuleMemberBody{Slot: m.Slot, Component: m.ComponentName, ComponentID: m.ComponentID, System: m.SystemName, SystemID: m.SystemID})
 	}
 	return out
 }
@@ -225,6 +227,8 @@ type systemEventRuleSlotReadingBody struct {
 	Slot          string                       `json:"slot"`
 	Component     string                       `json:"component,omitempty" doc:"The member the fill evaluates, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown)"`
 	ComponentID   string                       `json:"component_id,omitempty"`
+	System        string                       `json:"system,omitempty" doc:"The member when it is a child system (a slot that holds systems), by name; absent for a component, or when the caller may not read it"`
+	SystemID      string                       `json:"system_id,omitempty" doc:"That child system's uuid"`
 	ExpectedInput string                       `json:"expected_input,omitempty"`
 	RouteInstance string                       `json:"route_instance,omitempty"`
 	Values        map[string]string            `json:"values,omitempty" doc:"The member's current value of each key the rule reads as one value"`
@@ -299,7 +303,7 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Path:          "/system-event-rules",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a system event rule",
-		Description:   "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind to a standard takes the bind's own system scopes. Audited. Gated by rule:create, with an all-scope grant.",
+		Description:   "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read and, for the child systems that fill slots, system:read, each on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind to a standard takes the bind's own system scopes. Audited. Gated by rule:create, with an all-scope grant.",
 	}, "rule", "create"), func(ctx context.Context, in *createSystemEventRuleInput) (*systemEventRuleOutput, error) {
 		spec, err := in.Body.spec(in.Body.Name)
 		if err != nil {
@@ -338,7 +342,7 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodPatch,
 		Path:        "/system-event-rules/{namespace}/{name}",
 		Summary:     "Update a system event rule",
-		Description: "Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding when the caller reads the system it is on (a standard's to any rule editor), and no binding otherwise. Every system the rule reaches or holds anything on is evaluated again in place, as a component event rule's edit is: a firing whose condition still holds under the edit keeps its open alarm, one that no longer holds clears as resolved on the next evaluation, a severity turned off resolves the open alarms and keeps the firings, one turned on opens an alarm for each firing (neither writes an event), and a change from one level to another leaves an open alarm at the level it was raised at. Disabling it ends what it holds (its firings, each with its clear event, and its open alarms, reason rule). A changed criteria also takes component:read on an all-scope grant (else a 403), as on create. An official rule is read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
+		Description: "Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding when the caller reads the system it is on (a standard's to any rule editor), and no binding otherwise. Every system the rule reaches or holds anything on is evaluated again in place, as a component event rule's edit is: a firing whose condition still holds under the edit keeps its open alarm, one that no longer holds clears as resolved on the next evaluation, a severity turned off resolves the open alarms and keeps the firings, one turned on opens an alarm for each firing (neither writes an event), and a change from one level to another leaves an open alarm at the level it was raised at. Disabling it ends what it holds (its firings, each with its clear event, and its open alarms, reason rule). A changed criteria also takes component:read and system:read on all-scope grants (else a 403), as on create. An official rule is read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
 	}, "rule", "update"), func(ctx context.Context, in *updateSystemEventRuleInput) (*systemEventRuleOutput, error) {
 		spec, err := in.Body.spec("")
 		if err != nil {
@@ -352,7 +356,7 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 			spec.ClearCriteria = &none
 		}
 		spec.VariableRead = a.scopeFor(ctx, "variable", "read")
-		spec.ComponentRead = a.scopeFor(ctx, "component", "read")
+		spec.ComponentRead, spec.SystemRead = a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read")
 		r, err := gw.UpdateSystemEventRule(ctx, actorID(ctx), in.Name, spec, a.scopeFor(ctx, "rule", "update"))
 		if err != nil {
 			if e := a.unfitBindings(ctx, gw, err); e != nil {
@@ -433,7 +437,7 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodPost,
 		Path:        "/system-event-rules:preview",
 		Summary:     "Preview a system event rule",
-		Description: "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview). Per system, compiled against its slots (its standard's and its own), for each fill (one per member of a multi-member slot, one per slot of a per-slot rule) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
+		Description: "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview). Per system, compiled against its slots (its standard's and its own), for each fill (one per member of a multi-member slot, one per slot of a per-slot rule) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read, or a child system outside system:read, is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *previewSystemEventRuleInput) (*previewSystemEventRuleOutput, error) {
 		b := in.Body
 		spec := storage.SystemEventRulePreviewSpec{Name: b.Name, Standard: b.Standard, System: b.System, PerSlot: b.PerSlot}
@@ -463,7 +467,7 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 			for _, fl := range pv.Fills {
 				fb := systemEventRuleFillBody{Applies: fl.Applies, Missing: fl.Missing, Would: fl.Would, Error: fl.Error, Slots: []systemEventRuleSlotReadingBody{}}
 				for _, sl := range fl.Slots {
-					fb.Slots = append(fb.Slots, systemEventRuleSlotReadingBody{Slot: sl.Slot, Component: sl.Component, ComponentID: sl.ComponentID,
+					fb.Slots = append(fb.Slots, systemEventRuleSlotReadingBody{Slot: sl.Slot, Component: sl.Component, ComponentID: sl.ComponentID, System: sl.System, SystemID: sl.SystemID,
 						ExpectedInput: sl.ExpectedInput, RouteInstance: sl.RouteInstance, Values: sl.Values, Instances: sl.Instances})
 				}
 				ob.Fills = append(ob.Fills, fb)
@@ -506,7 +510,7 @@ func mapSystemEventRuleErr(err error) error {
 	case errors.Is(err, storage.ErrCriteriaVariableForbidden):
 		return huma.Error403Forbidden("criteria that read a variable take variable:read over every component or system they evaluate on: all-scope for a rule or a product, transport or standard binding")
 	case errors.Is(err, storage.ErrSystemEventRuleCriteriaForbidden):
-		return huma.Error403Forbidden("a rule's criteria evaluate over the members of every system it is bound to, now and later, so writing them takes component:read on an all-scope grant")
+		return huma.Error403Forbidden("a rule's criteria evaluate over the members of every system it is bound to, now and later, so writing them takes component:read and system:read on all-scope grants")
 	case errors.Is(err, storage.ErrSystemNotConforming):
 		return huma.Error422UnprocessableEntity("the system is built to no standard, so it has no slots for a system event rule to read")
 	case errors.Is(err, storage.ErrEntityNameIsUUID):

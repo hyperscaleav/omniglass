@@ -129,7 +129,8 @@ type SystemEventRuleSpec struct {
 	ComponentRead scope.Set
 	// SystemRead and SystemUpdate are the caller's system read and update
 	// scopes, the point scopes the create's bind is held to, as a bind on
-	// its own is.
+	// its own is. Criteria also read the child systems filling slots (#3657),
+	// so writing them takes an all-scope system read too.
 	SystemRead, SystemUpdate scope.Set
 }
 
@@ -534,7 +535,7 @@ func (p *PG) createSystemEventRuleTx(ctx context.Context, tx pgx.Tx, actorID str
 	if spec.FireCriteria == nil || strings.TrimSpace(*spec.FireCriteria) == "" {
 		return nil, invalidSystemRule("fire_criteria is required")
 	}
-	if err := holdRuleToMemberRead(spec.ComponentRead, ErrSystemEventRuleCriteriaForbidden); err != nil {
+	if err := holdRuleToMemberRead(memberRead{spec.ComponentRead, spec.SystemRead}, ErrSystemEventRuleCriteriaForbidden); err != nil {
 		return nil, err
 	}
 	// The names its criteria read, locked before any row (rule_variables.go).
@@ -663,7 +664,7 @@ func (p *PG) updateSystemEventRule(ctx context.Context, actorID, ref string, spe
 	// can still be relabeled or disabled.
 	compile := r.FireCriteria != before.FireCriteria || r.ClearCriteria != before.ClearCriteria || r.PerSlot != before.PerSlot
 	if compile {
-		if err := holdRuleToMemberRead(spec.ComponentRead, ErrSystemEventRuleCriteriaForbidden); err != nil {
+		if err := holdRuleToMemberRead(memberRead{spec.ComponentRead, spec.SystemRead}, ErrSystemEventRuleCriteriaForbidden); err != nil {
 			return nil, err
 		}
 	}
@@ -1032,7 +1033,7 @@ func markRuleSystemsDue(ctx context.Context, q txQuerier, ruleID string) error {
 			and (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 		union
 		select system_id from system_event_rule_firing where rule_id = $1::uuid
-		on conflict (system_id) do nothing`, ruleID)
+		order by 1`+remarkDueSQL, ruleID)
 	if err != nil {
 		return fmt.Errorf("storage: mark a rule's systems due: %w", err)
 	}
@@ -1096,13 +1097,17 @@ type SystemEventRuleFill struct {
 // PreviewMemberHidden is why a preview fill is not evaluated for a caller who
 // may not read one of its members: the same words whatever the member
 // reports.
-const PreviewMemberHidden = "a member of this fill is outside your component read"
+const PreviewMemberHidden = "a member of this fill is outside your read scope"
 
 // SystemEventRuleSlotReading is one slot of a fill as a preview shows it.
 type SystemEventRuleSlotReading struct {
-	Slot          string
-	Component     string // empty when the reader may not read it
-	ComponentID   string
+	Slot        string
+	Component   string // empty when the reader may not read it
+	ComponentID string
+	// System and SystemID are the member when it is a child system (#3657),
+	// empty when the reader may not read it.
+	System        string
+	SystemID      string
 	ExpectedInput string
 	RouteInstance string
 	Values        map[string]string
@@ -1117,7 +1122,7 @@ type SystemEventRuleSlotReading struct {
 // its position); against a system's standard it may still not compile
 // there, which that system's Error says. Systems resolve in read (a system
 // point that does not exist or is out of scope is ErrSystemEventRuleInvalid
-// naming it, one built to no standard ErrSystemNotConforming); members are named only within compRead; criteria
+// naming it, one built to no standard ErrSystemNotConforming); members are named only within compRead, child systems within read; criteria
 // reading variables evaluate only on a system varRead covers (its Error says
 // so on another).
 func (p *PG) PreviewSystemEventRule(ctx context.Context, spec SystemEventRulePreviewSpec, read, compRead, varRead scope.Set) (*SystemEventRulePreviewSet, error) {
@@ -1161,7 +1166,7 @@ func (p *PG) PreviewSystemEventRule(ctx context.Context, spec SystemEventRulePre
 			set.Truncated = true
 			break
 		}
-		pv, err := p.previewOnSystem(ctx, r, sys.id, sys.name, sys.standardID, spec, compRead, varRead)
+		pv, err := p.previewOnSystem(ctx, r, sys.id, sys.name, sys.standardID, spec, read, compRead, varRead)
 		if err != nil {
 			return nil, err
 		}
@@ -1224,7 +1229,7 @@ func previewSystems(ctx context.Context, q querier, ruleID string, spec SystemEv
 
 // previewOnSystem is one system's reading of the preview's rule.
 func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sysName, standardID string, draft SystemEventRulePreviewSpec,
-	compRead, varRead scope.Set) (*SystemEventRulePreview, error) {
+	read, compRead, varRead scope.Set) (*SystemEventRulePreview, error) {
 	pv := &SystemEventRulePreview{SystemID: sysID, System: sysName, Fills: []SystemEventRuleFill{}}
 	e := *r
 	if r.ID != "" {
@@ -1284,11 +1289,11 @@ func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sys
 	if err != nil {
 		return nil, err
 	}
-	readable, err := readableMembers(ctx, p.pool, slots, compRead)
+	readable, err := readableMembers(ctx, p.pool, slots, memberRead{compRead, read})
 	if err != nil {
 		return nil, err
 	}
-	values, err := p.memberValues(ctx, p.pool, componentIDsOf(j, slots), j)
+	values, err := p.memberValues(ctx, p.pool, componentIDsOf(j, slots), childrenIn(slots), j)
 	if err != nil {
 		return nil, err
 	}
@@ -1305,7 +1310,7 @@ func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sys
 	}
 	for _, b := range fillsOf(j, slots, values, own[sysID]) {
 		pb := SystemEventRuleFill{Applies: b.missing == "", Missing: b.missing, Would: "hold"}
-		// A fill naming a member outside compRead is never evaluated for
+		// A fill naming a member the caller may not read is never evaluated for
 		// this caller: its outcome, its reason and its error are all
 		// functions of what that member reports, so any of them would read
 		// the hidden values back (a draft criteria over them is an oracle).
@@ -1329,7 +1334,7 @@ func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sys
 			rd := SystemEventRuleSlotReading{Slot: s, ExpectedInput: sm.ExpectedInput, RouteInstance: sm.RouteInstance,
 				Values: sm.Values, Instances: sm.Instances}
 			if readable[m.componentID] {
-				rd.Component, rd.ComponentID = m.name, m.componentID
+				rd.name(m)
 			} else {
 				// A member the reader may not read is not named, and
 				// neither is anything it reports.
@@ -1347,7 +1352,7 @@ func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sys
 			for i, m := range ws.members {
 				rd := SystemEventRuleSlotReading{Slot: ws.name, RouteInstance: m.route}
 				if readable[m.componentID] {
-					rd.Component, rd.ComponentID = m.name, m.componentID
+					rd.name(m)
 					if i < len(listed.Members) {
 						rd.Values = listed.Members[i].Values
 					}
@@ -1371,29 +1376,27 @@ func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sys
 	return pv, nil
 }
 
-// readableMembers is which of a system's members compRead admits.
-func readableMembers(ctx context.Context, q querier, slots map[string]*ruleSlot, compRead scope.Set) (map[string]bool, error) {
-	readable := map[string]bool{}
-	var all []string
+// name puts the member in the reading, as a component or as a child system.
+func (rd *SystemEventRuleSlotReading) name(m ruleMember) {
+	if m.child {
+		rd.System, rd.SystemID = m.name, m.componentID
+		return
+	}
+	rd.Component, rd.ComponentID = m.name, m.componentID
+}
+
+// readableMembers is which of a system's members the caller may read: the
+// components by their component read, the child systems by their system read.
+func readableMembers(ctx context.Context, q querier, slots map[string]*ruleSlot, read memberRead) (map[string]bool, error) {
+	var comps, children []string
 	for _, s := range slots {
 		for _, m := range s.members {
-			all = append(all, m.componentID)
+			if m.child {
+				children = append(children, m.componentID)
+			} else {
+				comps = append(comps, m.componentID)
+			}
 		}
 	}
-	if len(all) == 0 {
-		return readable, nil
-	}
-	cf := newReadFilter(componentTable, compRead, 2)
-	rows, err := q.Query(ctx, cf.With+`select id::text from component where id = any($1::uuid[]) and `+cf.Pred("id"), append([]any{all}, cf.Args...)...)
-	if err != nil {
-		return nil, fmt.Errorf("storage: preview readable members: %w", err)
-	}
-	ids, err := scanNames(rows, "readable members")
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range ids {
-		readable[id] = true
-	}
-	return readable, nil
+	return read.admits(ctx, q, comps, children)
 }

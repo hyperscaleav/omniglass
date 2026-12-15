@@ -26,6 +26,8 @@ const slots: EffectiveSlot[] = [
     quorum_default: 2,
     accepted_types: ["video-bar"],
     pinned_products: [],
+    holds: "components",
+    accepted_standards: [],
     position_labels: [],
     route_instances: [],
     from_standard: true,
@@ -44,6 +46,8 @@ const slots: EffectiveSlot[] = [
     quorum_default: 1,
     accepted_types: ["display"],
     pinned_products: [],
+    holds: "components",
+    accepted_standards: [],
     position_labels: [],
     route_instances: [],
     from_standard: true,
@@ -62,6 +66,8 @@ const slots: EffectiveSlot[] = [
     quorum_default: 1,
     accepted_types: ["touch-panel"],
     pinned_products: [],
+    holds: "components",
+    accepted_standards: [],
     position_labels: [],
     route_instances: [],
     from_standard: false,
@@ -264,7 +270,7 @@ describe("SlotsPanel", () => {
   describe("declaring a slot on the system", () => {
     const lectern: EffectiveSlot = {
       name: "lectern-mic", label: "Lectern mic", quorum: 1, impact: "degraded", impact_default: "degraded", quorum_default: 1,
-      accepted_types: [], pinned_products: [], position_labels: [], route_instances: [], from_standard: false,
+      accepted_types: [], pinned_products: [], holds: "components", accepted_standards: [], position_labels: [], route_instances: [], from_standard: false,
       assigned_to: [], positions: [], assigned: 0, understaffed: 1,
     };
 

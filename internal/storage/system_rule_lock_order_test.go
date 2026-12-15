@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -145,7 +146,7 @@ func TestTurningARuleOffOnTwoSystemsWhileAMemberRaisesNeverDeadlocks(t *testing.
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.secondRoom(t)
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: f.all, Name: "staffed", PerSlot: boolp(true),
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all, Name: "staffed", PerSlot: boolp(true),
 		FireCriteria: sp(`each.satisfying > 0`), ClearCriteria: sp(`each.satisfying == 0`), Severity: sp("warning")})
 	f.bind(t, "staffed", storage.SystemEventRuleBindingSpec{Platform: true, VariableRead: f.all})
 	f.sweep(t)
@@ -157,7 +158,7 @@ func TestTurningARuleOffOnTwoSystemsWhileAMemberRaisesNeverDeadlocks(t *testing.
 	off := false
 	turnedOff := make(chan error, 1)
 	go func() {
-		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "staffed", storage.SystemEventRuleSpec{ComponentRead: f.all, Enabled: &off}, f.all)
+		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "staffed", storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all, Enabled: &off}, f.all)
 		turnedOff <- err
 	}()
 	held.waitFor(1, "turning the rule off")
@@ -169,4 +170,121 @@ func TestTurningARuleOffOnTwoSystemsWhileAMemberRaisesNeverDeadlocks(t *testing.
 	held.waitFor(2, "the member's alarm")
 	held.release()
 	finish(t, map[string]chan error{"turning the rule off": turnedOff, "the member's alarm": raised})
+}
+
+// A write that changes what a system's rules read is never lost to an
+// evaluation already running (#3657 review). The system is already due; the
+// member goes down and marks it due again, but has not committed when an
+// evaluation reads the system, sees nothing wrong, and finishes. The mark
+// must still be there afterwards, or the outage waits for some later change.
+//
+// The write is held open by holding the system's health lock, which it takes
+// after its mark; the evaluation raises nothing, so it never takes it.
+func TestAnEvaluationKeepsTheMarkOfAWriteItDidNotSee(t *testing.T) {
+	t.Parallel()
+	for what, evaluate := range map[string]func(f *sysAlarmFixture) error{
+		"a batch": func(f *sysAlarmFixture) error {
+			return f.gw.ExportEvaluateSystemBatch(f.ctx, []string{f.sysID}, time.Now())
+		},
+		"one at a time": func(f *sysAlarmFixture) error { return f.gw.ExportEvaluateSystemRules(f.ctx, f.sysID, time.Now()) },
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			f := newSysAlarmFixture(t)
+			f.sweep(t)
+			f.exec(t, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, f.sysID)
+			held := holdSystemHealthLock(t, f, f.sysID)
+			raised := make(chan error, 1)
+			go func() {
+				_, err := f.gw.RaiseAlarm(f.ctx, "", f.projectorN, storage.AlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
+				raised <- err
+			}()
+			held.waitFor(1, "the member going down")
+			evaluated := make(chan error, 1)
+			go func() { evaluated <- evaluate(f) }()
+			finish(t, map[string]chan error{"the evaluation": evaluated})
+			held.release()
+			finish(t, map[string]chan error{"the member going down": raised})
+			if due := f.rows(t, `select system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(due) != 1 {
+				t.Fatalf("room-101 has %d due marks after its member went down behind an evaluation, want 1", len(due))
+			}
+			f.sweep(t)
+			if got := f.slotAlarms(t, "room-101"); len(got) != 1 {
+				t.Fatalf("open slot alarms = %v, want slot-outage's one", got)
+			}
+			if due := f.rows(t, `select system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(due) != 0 {
+				t.Fatalf("room-101 is still due once its member's outage was evaluated")
+			}
+		})
+	}
+}
+
+// A slot edit on a shared standard and an evaluation whose child system goes
+// into outage never deadlock (#3657 review). The evaluation is of the child
+// and of a second system of the standard; the child's outage marks its
+// parent, the first system of the standard, due. The slot edit marks both
+// systems of the standard due. An evaluation that held the second system's
+// mark while it wrote the parent's would cross it.
+//
+// The evaluation is held, after it has read what it evaluates, on the row of
+// the rule that takes the child down.
+func TestASlotEditAndAChildsOutageNeverDeadlock(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	child, _ := f.childRoom(t)
+	f.roomTwo(t)
+	second := f.rows(t, `select id::text from system where name = 'room-102'`)[0]
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", child, storage.SystemSlotSpec{Name: "unit", Quorum: 1, Impact: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	f.component(t, "unit-1")
+	if err := f.gw.AssignSlot(f.ctx, "", "codec-a", "unit", "unit-1", f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all, Name: "unit-in", FireCriteria: sp(`slot.unit.member != ""`), Severity: sp("high")})
+	f.bind(t, "unit-in", storage.SystemEventRuleBindingSpec{System: "codec-a"})
+	f.exec(t, `delete from system_event_rule_due where system_id = $1::uuid`, f.sysID)
+	f.exec(t, `insert into system_event_rule_due (system_id) select unnest($1::uuid[]) on conflict (system_id) do nothing`, []string{child, second})
+	deadlocks := func() string {
+		return f.rows(t, `select deadlocks::text from pg_stat_database where datname = current_database()`)[0]
+	}
+	before := deadlocks()
+	holder, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Close(f.ctx)
+	rule, err := holder.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rule.Rollback(f.ctx) }()
+	if _, err := rule.Exec(f.ctx, `select 1 from system_event_rule where name = 'unit-in' for update`); err != nil {
+		t.Fatal(err)
+	}
+	batch := []string{child, second}
+	slices.Sort(batch)
+	evaluated := make(chan error, 1)
+	go func() { evaluated <- f.gw.ExportEvaluateSystemBatch(f.ctx, batch, time.Now()) }()
+	waitForWaiters(t, f.ctx, rule, 1, nil)
+	edited := make(chan error, 1)
+	go func() {
+		_, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Label: "Picture"})
+		edited <- err
+	}()
+	waitForWaiters(t, f.ctx, rule, 2, func() bool { return len(edited) == 1 })
+	if err := rule.Rollback(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	finish(t, map[string]chan error{"the evaluation": evaluated, "the slot edit": edited})
+	if after := deadlocks(); after != before {
+		t.Fatalf("the database counted %s deadlocks, %s before", after, before)
+	}
+	if got := f.slotAlarms(t, "codec-a"); len(got) != 0 {
+		t.Logf("codec-a's slot alarms: %v", got)
+	}
+	if due := f.rows(t, `select system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(due) != 1 {
+		t.Fatalf("room-101 has %d due marks after its child went into outage, want 1", len(due))
+	}
 }

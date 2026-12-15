@@ -693,7 +693,7 @@ func metricPrints(ctx context.Context, tx pgx.Tx, p *PG, systems, keys []string)
 	if len(systems) == 0 || len(keys) == 0 {
 		return out, nil
 	}
-	rows, err := tx.Query(ctx, `select system_id::text, component_id::text from system_slot_assignment where system_id = any($1::uuid[])`, systems)
+	rows, err := tx.Query(ctx, `select system_id::text, component_id::text from system_slot_assignment where system_id = any($1::uuid[]) and component_id is not null`, systems)
 	if err != nil {
 		return nil, fmt.Errorf("storage: system fingerprint members: %w", err)
 	}
@@ -1393,19 +1393,30 @@ func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states
 // rules read the key written beside it on the system itself (#3655): a value
 // a system calc rule just wrote, or a sample pushed or fanned onto the
 // system. The skip's fingerprint reads no system value, so the mark is
-// durable.
+// durable. A value written on a child in a slot that holds systems marks
+// its parent too, when the parent's rules read the key on that slot's
+// members (#3657).
 func (p *PG) markSystemValueReaders(ctx context.Context, tx txQuerier, systems, keys []string) error {
 	if len(systems) == 0 {
 		return nil
 	}
 	tag, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id)
-		select distinct s.id from unnest($1::uuid[], $2::text[]) as w(system_id, key)
-		join system s on s.id = w.system_id
-		join system_event_rule_read rr on rr.reach = 'system' and rr.key = w.key
-		join system_event_rule_binding b on b.rule_id = rr.rule_id and `+bindingReachesSQL("b", "s")+`
-			and (rr.binding_id is null or rr.binding_id = b.id)
-		order by s.id
-		on conflict (system_id) do nothing`, systems, keys)
+		select id from (
+			select s.id from unnest($1::uuid[], $2::text[]) as w(system_id, key)
+			join system s on s.id = w.system_id
+			join system_event_rule_read rr on rr.reach = 'system' and rr.key = w.key
+			join system_event_rule_binding b on b.rule_id = rr.rule_id and `+bindingReachesSQL("b", "s")+`
+				and (rr.binding_id is null or rr.binding_id = b.id)
+			union
+			select s.id from unnest($1::uuid[], $2::text[]) as w(system_id, key)
+			join system_slot_assignment a on a.child_system_id = w.system_id
+			join system s on s.id = a.system_id
+			join system_slot sl on sl.id = a.slot_id and `+slotOfSystemSQL("sl", "s")+`
+			join system_event_rule_read rr on rr.key = w.key and rr.slot_name in (sl.name, '') and rr.reach <> 'system'
+			join system_event_rule_binding b on b.rule_id = rr.rule_id and `+bindingReachesSQL("b", "s")+`
+				and (rr.binding_id is null or rr.binding_id = b.id)
+		) m
+		order by id`+remarkDueSQL, systems, keys)
 	if err != nil {
 		return fmt.Errorf("storage: mark the systems whose rules read a value written on them: %w", err)
 	}

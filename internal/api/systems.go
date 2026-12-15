@@ -538,6 +538,13 @@ func mapSystemErr(err error) error {
 	if msg, ok := slotCollisionMessage(err); ok {
 		return huma.Error409Conflict(msg)
 	}
+	// A child filling a slot on its parent (#3657). The parent goes unnamed:
+	// a caller may read the child and not the parent.
+	var childAssigned *storage.ChildSystemAssigned
+	if errors.As(err, &childAssigned) {
+		return huma.Error409Conflict(fmt.Sprintf(
+			"system %q fills slot %q on its parent; unassign it from the slot first", childAssigned.Child, childAssigned.Slot))
+	}
 	switch {
 	case errors.Is(err, storage.ErrSystemNotFound):
 		return huma.Error404NotFound("system not found")

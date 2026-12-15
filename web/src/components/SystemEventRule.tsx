@@ -352,17 +352,17 @@ function SystemStateList<T extends Pick<SystemRuleFiring, "system" | "system_id"
                 <span class="flex min-w-0 flex-col">
                   <a href={withBase(`/systems/${it().system_id}`)} class="truncate font-medium hover:underline">{it().system}</a>
                   <span class="truncate text-[11px] text-faint">
-                    <For each={it().members.filter((m) => m.component_id)} keyed={(m) => `${m.slot}:${m.component_id}`}>
+                    <For each={it().members.filter((m) => m.component_id || m.system_id)} keyed={(m) => `${m.slot}:${m.component_id ?? m.system_id}`}>
                       {(m, i) => (
                         <>
                           {i() > 0 ? ", " : ""}
                           <span class="font-data">{m().slot}</span>{" "}
-                          <a href={withBase(`/components/${m().component_id}`)} class="hover:underline">{m().component}</a>
+                          <a href={withBase(m().system_id ? `/systems/${m().system_id}` : `/components/${m().component_id}`)} class="hover:underline">{m().system ?? m().component}</a>
                         </>
                       )}
                     </For>
                     <Show when={it().members_hidden > 0}>
-                      {it().members.some((m) => m.component_id) ? "; " : ""}
+                      {it().members.some((m) => m.component_id || m.system_id) ? "; " : ""}
                       {hiddenWords(it().members_hidden, "member")}
                     </Show>
                   </span>

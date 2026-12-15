@@ -196,12 +196,12 @@ func TestAPerSlotRuleFiresOncePerSlot(t *testing.T) {
 func TestAPlatformBindingIsHeldToEveryRead(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "dark", FireCriteria: sp(darkFire), Severity: sp("high")})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "dark", FireCriteria: sp(darkFire), Severity: sp("high")})
 	_, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{Platform: true, VariableRead: f.all}, f.all, f.all, f.all)
 	if !errors.Is(err, storage.ErrSystemEventRuleBindingUnfit) || !strings.Contains(err.Error(), `slot "projection"`) {
 		t.Fatalf("a rule naming a slot bound at the platform = %v, want unfit naming the slot", err)
 	}
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "any-off",
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "any-off",
 		FireCriteria: sp(`any(each.members, #["power-state"] == "off")`), PerSlot: boolp(true), Severity: sp("high")})
 	some := scope.Set{IDs: []string{f.sysID}}
 	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "any-off", storage.SystemEventRuleBindingSpec{Platform: true, VariableRead: f.all}, f.all, some, f.all); !errors.Is(err, storage.ErrSystemEventRuleForbidden) {
@@ -237,7 +237,7 @@ func TestHealthIsRefusedThroughEveryNewRead(t *testing.T) {
 		"each":    {fire: `any(each.members, #["health"] == "outage")`, perSlot: true},
 	} {
 		perSlot := c.perSlot
-		_, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, Name: "h-" + name,
+		_, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "h-" + name,
 			FireCriteria: sp(c.fire), PerSlot: &perSlot, FireEventType: sp("rule-fired")}, all)
 		if !errors.Is(err, storage.ErrSystemEventRuleInvalid) || !strings.Contains(err.Error(), "health may not be an input") {
 			t.Errorf("%s: a rule reading health = %v, want refused", name, err)
@@ -254,14 +254,14 @@ func TestHealthIsRefusedThroughEveryNewRead(t *testing.T) {
 		Inputs: []rules.CalcInput{healthFold("previous(day)")}, Reduce: rules.CalcReduce{Expr: "avail * 100"}, OutputKey: "availability"}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := r.gw.CreateSystemEventRule(r.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, Name: "unavailable",
+	_, err := r.gw.CreateSystemEventRule(r.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "unavailable",
 		FireCriteria: sp(`system["availability"] < 90`), FireEventType: sp("rule-fired")}, all)
 	if !errors.Is(err, storage.ErrSystemEventRuleInvalid) || !strings.Contains(err.Error(), "made from health") {
 		t.Fatalf("a rule reading a value made from health = %v, want refused", err)
 	}
 	// A calc edit making a value an event rule reads from health closes the
 	// loop the other way.
-	if _, err := r.gw.CreateSystemEventRule(r.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, Name: "warm",
+	if _, err := r.gw.CreateSystemEventRule(r.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "warm",
 		FireCriteria: sp(`system["avg-temp"] > 30`), FireEventType: sp("rule-fired")}, all); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestTurningAPlatformRuleOffForOneSystemHoldsUpNoOther(t *testing.T) {
 			t.Parallel()
 			f := newRuleFixture(t)
 			f.secondRoom(t)
-			f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "any-off",
+			f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "any-off",
 				FireCriteria: sp(`any(each.members, #["power-state"] == "off")`), PerSlot: boolp(true), Severity: sp("high")})
 			f.bind(t, "any-off", storage.SystemEventRuleBindingSpec{Platform: true, VariableRead: f.all})
 			f.sweep(t)

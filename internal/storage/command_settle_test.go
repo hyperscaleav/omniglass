@@ -764,7 +764,7 @@ func TestAReplyObservationMarksItsSystemForEvaluation(t *testing.T) {
 		t.Fatal(err)
 	}
 	fire, clear, sev := `slot.switching["video-input"] == "hdmi3"`, `slot.switching["video-input"] != "hdmi3"`, "high"
-	if _, err := createBoundRule(r.ctx, r.gw, "reply-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "on-hdmi3",
+	if _, err := createBoundRule(r.ctx, r.gw, "reply-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "on-hdmi3",
 		FireCriteria: &fire, ClearCriteria: &clear, Severity: &sev}); err != nil {
 		t.Fatal(err)
 	}

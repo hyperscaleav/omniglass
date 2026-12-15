@@ -41,13 +41,25 @@ import (
 //     first landing writes the fleet's seeded value first, one row more),
 //     not an outcome.
 //   - deliveries: per action rule, owner (a component's or system's name),
-//     transition, channel and status, how many notification rows the action
-//     rules wrote and where each stood at the end. Sent and suppressed are
-//     hashed as one settled state: whether a row is suppressed or sent is
-//     decided again when it is delivered (#3100), so the same outcome can
-//     end either way by timing alone. Queued, failed and any other status
+//     transition, channel, target and person, and status, how many alarms
+//     the action rules wrote a notice of. An alarm told twice counts once: one
+//     whose root clears while it is still failing is told as raised again
+//     when it is promoted, and whether a run reaches that depends on when its
+//     ticks fell (#3656). An alarm no notice was written of, or one sent to
+//     another target, differs. Sent and suppressed are hashed as one settled
+//     state: whether a row is suppressed or sent is decided again when it is
+//     delivered (#3100), so the same outcome can end either way by timing
+//     alone. So this section cannot tell an alarm held quiet for good from
+//     one that was told; untold does. Queued, failed and any other status
 //     stay apart, so a run that queued a row the others did not, or left
 //     one undelivered, differs.
+//   - untold: each alarm open at the end that should have been told by then
+//     and was not, per action rule, target and person it has a raised notice
+//     for (untoldSQL). A correct run has none. It lists only the untold,
+//     since listing the told would turn on timing: an alarm whose root has
+//     just cleared is promoted, and told, a tick sooner or later. Cleared
+//     alarms are left out, as whether their raise was sent is the timing
+//     deliveries describes.
 //   - component_event_firings and system_event_firings: per rule and owner
 //     (and instance, on a component), the firings held at the end.
 //
@@ -62,7 +74,7 @@ import (
 // DigestVersion is what the digest covers, bumped whenever a section is
 // added or a section's rows change: digests of two versions are never
 // compared.
-const DigestVersion = 5
+const DigestVersion = 6
 
 // calcValueSQL is a calc state's value, rounded to its output metric's
 // precision (six places when the type names none), else its text.
@@ -111,6 +123,39 @@ const alarmInstanceSQL = `case
 			left join component fc on fc.id::text = split_part(f.part, '=', 2)), '')
 		else a.dedup_key end`
 
+// promotionGrace is how long past its due time an alarm may wait to be
+// promoted before the digest calls it untold. It is past the margin by which
+// a wall-clock run may lag and still be compared (holdMargin, 10 seconds at
+// the default ticks), so a correct run that is late is void, never untold.
+const promotionGrace = `interval '30 seconds'`
+
+// untoldSQL is the alarms open at the end that stand on their own, with a
+// raised notice to a target or person that was never sent. An alarm stands on
+// its own with no root, or promoted, or once its promotion is overdue: its
+// root cleared, its rule's fire sustain run since and promotionGrace more (a
+// system rule's is the longest of its own and its bindings', so the test never
+// calls one early), no clear pending, and no member of it still waiting under
+// the same root. A notice still queued is on its way, and deliveries hashes it
+// apart.
+const untoldSQL = `select n.rule_name, coalesce(c.name, s.name, ''), coalesce(cr.name, sr.name, ''), ` + alarmInstanceSQL + `,
+			n.channel, n.target_name, coalesce(n.recipient_name, '')
+		from alarm a join notification n on n.alarm_id = a.id and n.transition = 'raised'
+		left join alarm r on r.id = a.root_alarm_id
+		left join component c on c.id = a.component_id left join system s on s.id = a.system_id
+		left join component_event_rule cr on cr.id = a.raised_by_rule_id left join system_event_rule sr on sr.id = a.system_event_rule_id
+		where a.cleared_at is null and (a.root_alarm_id is null or a.promoted_at is not null or (
+			r.cleared_at + greatest(interval '0', cr.fire_sustain, sr.fire_sustain,
+				(select max(b.fire_sustain) from system_event_rule_binding b where b.rule_id = sr.id)) + ` + promotionGrace + ` < now()
+			and not exists (select 1 from component_event_rule_state st where st.rule_id = cr.id and st.component_id = a.component_id
+				and st.pending = 'clear' and st.instance = regexp_replace(a.dedup_key, '^rule:[0-9a-f-]{36}:?', ''))
+			and not exists (select 1 from system_event_rule_state st where st.rule_id = sr.id and st.system_id = a.system_id
+				and st.pending = 'clear' and st.identity = regexp_replace(a.dedup_key, '^standard-rule:[0-9a-f-]{36}:', ''))
+			and not exists (select 1 from alarm_slot x join alarm m on m.component_id = x.component_id or m.system_id = x.child_system_id
+				where x.alarm_id = a.id and m.root_alarm_id = a.root_alarm_id and m.cleared_at is null and m.promoted_at is null)))
+		group by 1, 2, 3, 4, 5, 6, 7, a.id
+		having not bool_or(n.status in ('sent', 'queued'))
+		order by 1, 2, 3, 4, 5, 6, 7`
+
 // digestSections are the sections and the query each reads; every query
 // returns text columns, ordered.
 var digestSections = []struct{ name, sql string }{
@@ -137,9 +182,11 @@ var digestSections = []struct{ name, sql string }{
 		order by 1, 2`},
 	{"component_calc_output", calcOutputSQL("component_calc_rule", "component", "component_id", assertedCalcSQL)},
 	{"system_calc_output", calcOutputSQL("system_calc_rule", "system", "system_id", "true")},
-	{"deliveries", `select n.rule_name, coalesce(c.name, s.name, ''), n.transition, n.channel, ` + settledStatusSQL + `, count(*)::text
+	{"deliveries", `select n.rule_name, coalesce(c.name, s.name, ''), n.transition, n.channel, n.target_name, coalesce(n.recipient_name, ''), ` + settledStatusSQL + `,
+			count(distinct n.alarm_id)::text
 		from notification n left join component c on c.id = n.component_id left join system s on s.id = n.system_id
-		group by 1, 2, 3, 4, 5 order by 1, 2, 3, 4, 5`},
+		group by 1, 2, 3, 4, 5, 6, 7 order by 1, 2, 3, 4, 5, 6, 7`},
+	{"untold", untoldSQL},
 	{"component_event_firings", `select r.name, c.name, f.instance
 		from component_event_rule_firing f join component_event_rule r on r.id = f.rule_id join component c on c.id = f.component_id
 		order by 1, 2, 3`},

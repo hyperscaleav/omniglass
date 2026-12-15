@@ -67,8 +67,15 @@ type SystemSlot struct {
 	// slot.<name>.expected_input, empty when none is declared. On a system's
 	// read of a standard's slot, the system's override when it has one.
 	ExpectedInput string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// Holds is what fills the slot (#3657): components, or systems, each a
+	// child of the system the slot is in.
+	Holds string
+	// AcceptedStandards is the standards a child filling a slot that holds
+	// systems must be built to; empty accepts any child, one built to no
+	// standard among them.
+	AcceptedStandards []string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // The field names a slot declaration patches, spelled the way the wire body
@@ -86,6 +93,10 @@ const (
 	SlotFieldImpact         = "impact"
 	SlotFieldAlternate      = "alternate"
 	SlotFieldExpectedInput  = "expected_input"
+	SlotFieldHolds          = "holds"
+	// SlotFieldAcceptedStandards is the standards a slot that holds systems
+	// accepts (#3657).
+	SlotFieldAcceptedStandards = "accepted_standards"
 )
 
 // SlotPatchFields is every field a slot declaration lets a write set, in the
@@ -93,6 +104,7 @@ const (
 var SlotPatchFields = []string{
 	SlotFieldLabel, SlotFieldQuorum, SlotFieldCapacity, SlotFieldPositionLabels,
 	SlotFieldAcceptedTypes, SlotFieldPinnedProducts, SlotFieldImpact, SlotFieldAlternate, SlotFieldExpectedInput,
+	SlotFieldHolds, SlotFieldAcceptedStandards,
 }
 
 // SystemSlotSpec is the declaration input. Which of its fields a write writes
@@ -131,6 +143,12 @@ type SystemSlotSpec struct {
 	// ExpectedInput is the slot's expected input declaration (#3206); empty
 	// leaves it unset, and a masked empty value clears it.
 	ExpectedInput string
+	// Holds is what fills the slot (#3657): components or systems; empty
+	// leaves it, and a new slot holds components.
+	Holds string
+	// AcceptedStandards is the standards a child filling a slot that holds
+	// systems must be built to, by name; written whole.
+	AcceptedStandards []string
 	// Write is the resolved update_mask (#666): the fields this write
 	// writes. NIL means the caller sent no mask, which AIP-134 reads as the
 	// implied mask of the fields the spec populated, and which is what every
@@ -166,6 +184,8 @@ func (s SystemSlotSpec) Populated() updatemask.Fields {
 	set(SlotFieldImpact, s.Impact != "")
 	set(SlotFieldAlternate, s.AlternateID != nil)
 	set(SlotFieldExpectedInput, s.ExpectedInput != "")
+	set(SlotFieldHolds, s.Holds != "")
+	set(SlotFieldAcceptedStandards, len(s.AcceptedStandards) > 0)
 	return p
 }
 
@@ -508,12 +528,22 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 	// Postgres outright (the ORDER BY expression must appear in the DISTINCT
 	// argument list), so the assigned array is resolved as its own subquery,
 	// scoped to this system, ordered by the occupant's position (#626).
+	// A slot that holds systems names its children within the caller's
+	// system:read, as one for components names them within component:read
+	// (#3657).
 	comp := newReadFilter(componentTable, compRead, 2)
-	with := `with `
-	if comp.cte != "" {
-		with = `with recursive ` + comp.cte + `, `
+	sysf := newNamedReadFilter(systemTable, read, 2+len(comp.Args), "sysvis")
+	var ctes []string
+	for _, c := range []string{comp.cte, sysf.cte} {
+		if c != "" {
+			ctes = append(ctes, c)
+		}
 	}
-	shown := comp.Pred("ra.component_id")
+	with := `with `
+	if len(ctes) > 0 {
+		with = `with recursive ` + strings.Join(ctes, ", ") + `, `
+	}
+	shown := `((ra.component_id is not null and ` + comp.Pred("ra.component_id") + `) or (ra.child_system_id is not null and ` + sysf.Pred("ra.child_system_id") + `))`
 	rows, err := p.pool.Query(ctx, with+`
 		sys as (
 			select id, name, standard_id from system where id = $1::uuid
@@ -543,17 +573,19 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 		       coalesce((select array_agg(pr.name order by pr.name)
 		                   from system_slot_product rp join product pr on pr.id = rp.product_id
 		                  where rp.slot_id = slots.id), '{}') as products,
-		       coalesce((select array_agg(ac.name order by ra.position)
-		                   from system_slot_assignment ra join component ac on ac.id = ra.component_id
+		       coalesce((select array_agg(coalesce(ac.name, cs.name) order by ra.position)
+		                   from system_slot_assignment ra left join component ac on ac.id = ra.component_id
+		                   left join system cs on cs.id = ra.child_system_id
 		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as assigned,
 		       coalesce((select array_agg(ra.position order by ra.position)
 		                   from system_slot_assignment ra
 		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as positions,
 		       (select count(*) from system_slot_assignment ra
-		         where ra.slot_id = slots.id and ra.system_id = sys.id) as assigned_count
+		         where ra.slot_id = slots.id and ra.system_id = sys.id) as assigned_count,
+		       slots.holds, `+slotStandardsSQL("slots.id")+`
 		from sys, slots
 		left join system_slot_override o on o.slot_id = slots.id and o.system_id = (select id from sys)
-		order by slots.name`, append([]any{sys.ID}, comp.Args...)...)
+		order by slots.name`, append(append([]any{sys.ID}, comp.Args...), sysf.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: effective slots %s: %w", systemName, err)
 	}
@@ -566,7 +598,7 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 			&e.Impact, &e.Alternate, &e.FromStandard, &e.CreatedAt, &e.UpdatedAt,
 			&e.ExpectedInput, &e.ExpectedInputDefault, &e.ExpectedInputOverridden,
 			&e.ImpactDefault, &e.ImpactOverridden, &e.QuorumDefault, &e.QuorumOverridden, &e.RouteInstances,
-			&e.AcceptedTypes, &e.PinnedProducts, &e.AssignedTo, &e.Positions, &e.AssignedCount); err != nil {
+			&e.AcceptedTypes, &e.PinnedProducts, &e.AssignedTo, &e.Positions, &e.AssignedCount, &e.Holds, &e.AcceptedStandards); err != nil {
 			return nil, fmt.Errorf("storage: scan effective slot: %w", err)
 		}
 		out = append(out, e)
@@ -676,6 +708,13 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	component, err := resolvePlacementWriteRef(ctx, tx, componentConfig, componentName, componentRead, componentAction)
 	if err != nil {
 		return err
+	}
+	// A slot that holds systems takes a child system, never a component
+	// (#3657).
+	if holds, _, err := lockSlotHolds(ctx, tx, slotID); err != nil {
+		return err
+	} else if holds != SlotHoldsComponents {
+		return &SlotHoldsShortfall{Slot: slotName, Holds: holds, Member: componentName, Kind: "component"}
 	}
 	if err := p.slotShortfall(ctx, tx, component.ID, componentName, slotDisplay, acceptedTypes, pinnedProducts); err != nil {
 		return err
@@ -965,9 +1004,10 @@ func assignmentImage(ctx context.Context, q txQuerier, systemID, slotID, compone
 // slot (ADR-1442), in position order: what a swap exchanges.
 func slotOccupantsImage(ctx context.Context, q txQuerier, systemID, slotID, systemName, slotName string, a, b int) (map[string]any, error) {
 	rows, err := q.Query(ctx, `
-		select ra.position, c.name
+		select ra.position, coalesce(c.name, cs.name)
 		  from system_slot_assignment ra
-		  join component c on c.id = ra.component_id
+		  left join component c on c.id = ra.component_id
+		  left join system cs on cs.id = ra.child_system_id
 		 where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.position in ($3, $4)
 		 order by ra.position`, systemID, slotID, a, b)
 	if err != nil {
@@ -1076,7 +1116,7 @@ func (p *PG) SwapPositions(ctx context.Context, actorID, systemName, slotName st
 	if a == b {
 		return nil
 	}
-	if err := requireReadableOccupants(ctx, tx, sys.ID, slotID, []int{a, b}, componentRead); err != nil {
+	if err := requireReadableOccupants(ctx, tx, sys.ID, slotID, []int{a, b}, componentRead, read); err != nil {
 		return err
 	}
 
@@ -1124,29 +1164,55 @@ func (p *PG) SwapPositions(ctx context.Context, actorID, systemName, slotName st
 // requireReadableOccupants is ErrAssignmentMissing unless every one of
 // positions holds an occupant inside componentRead: an empty position and one
 // held outside the caller's component:read are one answer (#3040). The caller
-// holds the slot's position lock, so the occupants cannot move under it.
-func requireReadableOccupants(ctx context.Context, q txQuerier, systemID, slotID string, positions []int, componentRead scope.Set) error {
+// holds the slot's position lock, so the occupants cannot move under it. A
+// child system in a slot that holds systems (#3657) is held to systemRead.
+func requireReadableOccupants(ctx context.Context, q txQuerier, systemID, slotID string, positions []int, componentRead, systemRead scope.Set) error {
 	rows, err := q.Query(ctx, `
-		select component_id::text from system_slot_assignment
+		select coalesce(component_id, child_system_id)::text, child_system_id is not null from system_slot_assignment
 		where system_id = $1::uuid and slot_id = $2 and position = any($3::int[])`,
 		systemID, slotID, positions)
 	if err != nil {
 		return fmt.Errorf("storage: read slot occupants: %w", err)
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
+	var comps, children []string
+	n := 0
+	for rows.Next() {
+		var id string
+		var child bool
+		if err := rows.Scan(&id, &child); err != nil {
+			rows.Close()
+			return fmt.Errorf("storage: read slot occupants: %w", err)
+		}
+		n++
+		if child {
+			children = append(children, id)
+		} else {
+			comps = append(comps, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
 		return fmt.Errorf("storage: read slot occupants: %w", err)
 	}
-	if len(ids) != len(positions) {
+	if n != len(positions) {
 		return ErrAssignmentMissing
 	}
-	readable, err := inScopeIDs(ctx, q, componentTable, ids, componentRead)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if !readable[id] {
-			return ErrAssignmentMissing
+	for _, set := range []struct {
+		tbl  scopeTable
+		ids  []string
+		read scope.Set
+	}{{componentTable, comps, componentRead}, {systemTable, children, systemRead}} {
+		if len(set.ids) == 0 {
+			continue
+		}
+		readable, err := inScopeIDs(ctx, q, set.tbl, set.ids, set.read)
+		if err != nil {
+			return err
+		}
+		for _, id := range set.ids {
+			if !readable[id] {
+				return ErrAssignmentMissing
+			}
 		}
 	}
 	return nil

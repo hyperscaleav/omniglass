@@ -82,6 +82,7 @@ identity: {
   system_slot_assignment: {
     shape: sql_table
     id: uuid {constraint: primary_key}
+    child_system_id: uuid {constraint: foreign_key}
     component_id: uuid {constraint: foreign_key}
     slot_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
@@ -95,6 +96,11 @@ identity: {
     shape: sql_table
     product_id: uuid {constraint: primary_key}
     slot_id: uuid {constraint: primary_key}
+  }
+  system_slot_standard: {
+    shape: sql_table
+    slot_id: uuid {constraint: primary_key}
+    standard_id: uuid {constraint: primary_key}
   }
   system_slot_type: {
     shape: sql_table
@@ -292,6 +298,7 @@ telemetry: {
     shape: sql_table
     id: uuid {constraint: primary_key}
     alarm_id: uuid {constraint: foreign_key}
+    child_system_id: uuid {constraint: foreign_key}
     component_id: uuid {constraint: foreign_key}
   }
   alarm_snooze: {
@@ -996,6 +1003,7 @@ identity.system_slot.owner_kind -> identity.choice_alternate.owner_kind
 identity.system_slot.owner_ref -> identity.choice_alternate.owner_ref
 identity.system_slot.standard_id -> catalog.standard.id
 identity.system_slot.system_id -> fleet.system.id
+identity.system_slot_assignment.child_system_id -> fleet.system.id
 identity.system_slot_assignment.component_id -> fleet.component.id
 identity.system_slot_assignment.slot_id -> identity.system_slot.id
 identity.system_slot_assignment.system_id -> fleet.system.id
@@ -1003,6 +1011,8 @@ identity.system_slot_override.slot_id -> identity.system_slot.id
 identity.system_slot_override.system_id -> fleet.system.id
 identity.system_slot_product.product_id -> catalog.product.id
 identity.system_slot_product.slot_id -> identity.system_slot.id
+identity.system_slot_standard.slot_id -> identity.system_slot.id
+identity.system_slot_standard.standard_id -> catalog.standard.id
 identity.system_slot_type.component_type_id -> catalog.component_type.id
 identity.system_slot_type.slot_id -> identity.system_slot.id
 identity.user_grant.group_id -> identity.user_group.id
@@ -1025,6 +1035,7 @@ telemetry.alarm.severity -> telemetry.severity_level.name
 telemetry.alarm.system_event_rule_id -> telemetry.system_event_rule.id
 telemetry.alarm.system_id -> fleet.system.id
 telemetry.alarm_slot.alarm_id -> telemetry.alarm.id
+telemetry.alarm_slot.child_system_id -> fleet.system.id
 telemetry.alarm_slot.component_id -> fleet.component.id
 telemetry.alarm_snooze.component_id -> fleet.component.id
 telemetry.alarm_snooze.snoozed_by -> identity.users.id

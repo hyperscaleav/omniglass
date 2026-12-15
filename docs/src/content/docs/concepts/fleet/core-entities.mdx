@@ -181,6 +181,17 @@ system gets any, or a conforming one adds more). Each carries:
 - a **typed-slot guard**: the component types a filler's product must fall within (self or a
   descendant; none listed accepts any), and optionally the exact products it may be.
 
+A slot **holds** components (the default) or systems. A slot that holds systems is filled by the
+system's own **child systems**, a codec system inside a meeting room, say, and can name the standards a
+child must be built to (none named accepts any child). It takes no types or products, and what a slot
+holds changes only while it is empty. A child fills at most one slot on its parent, and counts there by
+its alarms, as a component does: it satisfies the slot unless it has an open outage-level alarm. A
+child in a slot cannot be moved or deleted until it is taken out, and the refusal names the slot.
+Putting a child in a slot or taking it out
+(`PUT` and `DELETE /systems/{name}/slots/{slot}/system-assignments/{child}`) needs `system:update` on
+both systems and is audited. A system rule reads a child's values (a calc rule's output on it, say)
+through the slot, never its `health`.
+
 A standard can also state **choices**: an exclusive-or group of alternates (an all-in-one video bar,
 or a component-built kit), each slot joining one alternate. Health folds only the best-satisfied
 alternate's slots, so the unbuilt alternate never takes the room down.
@@ -198,9 +209,11 @@ when it still fits, and releases the rest (they keep their membership), in one a
 `EffectiveSlots(system)` is the one read: the standard's slots and the system's own, each with its
 guard, quorum, fillers and how understaffed it is.
 
-<SchemaTable table="system_slot" notes={{ quorum: 'How many fillers it wants before health degrades', impact: 'What a failing slot does to its system, through the shipped slot rules', alternate_id: 'The alternate this slot belongs to, when it is part of a choice' }} />
+<SchemaTable table="system_slot" notes={{ quorum: 'How many fillers it wants before health degrades', impact: 'What a failing slot does to its system, through the shipped slot rules', alternate_id: 'The alternate this slot belongs to, when it is part of a choice', holds: 'What fills the slot: components or systems' }} />
 
-<SchemaTable table="system_slot_assignment" notes={{ component_id: 'The filler; on delete restrict, so a filling component cannot vanish', position: 'Its position within the slot' }} />
+<SchemaTable table="system_slot_standard" notes={{ slot_id: 'A slot that holds systems', standard_id: 'A standard a child filling it may be built to' }} />
+
+<SchemaTable table="system_slot_assignment" notes={{ component_id: 'The component filling it; on delete restrict, so a filling component cannot vanish', child_system_id: 'The child system filling it, in a slot that holds systems; exactly one of the two is set', position: 'Its position within the slot' }} />
 
 ### Membership: what a slot attaches to
 

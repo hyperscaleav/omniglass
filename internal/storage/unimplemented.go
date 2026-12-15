@@ -1096,6 +1096,12 @@ func (UnimplementedGateway) AssignSlot(context.Context, string, string, string, 
 func (UnimplementedGateway) UnassignSlot(context.Context, string, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
 	return nil
 }
+func (UnimplementedGateway) AssignChildSystem(context.Context, string, string, string, string, scope.Set, scope.Set) error {
+	return nil
+}
+func (UnimplementedGateway) UnassignChildSystem(context.Context, string, string, string, string, scope.Set, scope.Set) error {
+	return nil
+}
 func (UnimplementedGateway) SwapPositions(context.Context, string, string, string, int, int, scope.Set, scope.Set, scope.Set) error {
 	return nil
 }
@@ -1192,7 +1198,7 @@ func (UnimplementedGateway) ListSystemEvents(context.Context, string, HistoryRan
 	return nil, nil
 }
 
-func (UnimplementedGateway) ListSystemAlarms(context.Context, string, AlarmRange, int, scope.Set) ([]Alarm, error) {
+func (UnimplementedGateway) ListSystemAlarms(context.Context, string, AlarmRange, int, scope.Set, scope.Set) ([]Alarm, error) {
 	return nil, nil
 }
 

@@ -41,7 +41,7 @@ func TestAPreviewIsNoOracleForAMemberOutsideComponentRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	fire, fired := `slot.projection["power-state"] == "on"`, "rule-fired"
-	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "oracle-rule",
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "oracle-rule",
 		FireCriteria: &fire, FireEventType: &fired}, all); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestAPreviewIsNoOracleForAMemberOutsideComponentRead(t *testing.T) {
 		t.Fatalf("a caller without the member's read = %+v, want no outcome and nothing the member reports", b)
 	}
 	// Its reason is the same whatever the member reports, so it says nothing.
-	if b.Missing != "a member of this fill is outside your component read" {
+	if b.Missing != "a member of this fill is outside your read scope" {
 		t.Fatalf("missing = %q", b.Missing)
 	}
 }
@@ -130,7 +130,7 @@ func TestAPreviewTakesClearNegates(t *testing.T) {
 	// The saved clear reads a key the member has not reported, so under it
 	// the rule does not apply; under the negation of fire it clears.
 	fire, clear, fired := `slot.projection["signal-state"] == "absent"`, `slot.projection["power-state"] == "on"`, "rule-fired"
-	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, Name: "negate-rule",
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "negate-rule",
 		FireCriteria: &fire, ClearCriteria: &clear, FireEventType: &fired}, all); err != nil {
 		t.Fatal(err)
 	}

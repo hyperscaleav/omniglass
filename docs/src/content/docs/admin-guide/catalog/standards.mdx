@@ -157,6 +157,19 @@ The standard's blade carries a **Slots** panel beside its contract. Each slot ha
   but not a display;
 - an **impact**, what the room loses when this slot is not being filled properly.
 
+**A slot can hold systems.** Set **holds** to `systems` and the slot is filled by one of the system's own
+child systems instead of a component: a codec system inside a meeting room, say. Instead of types and
+products, such a slot can name **accepted standards**, the standards a child must be built to; none named
+accepts any child. The child counts the way a component does: it is a working member unless it has an
+outage-level alarm, so a child's trouble reaches its parent only through the slot rules. What a slot holds
+changes only while no system fills it. The console does not set these up yet
+([#3645](https://github.com/hyperscaleav/omniglass/issues/3645)), so use the CLI:
+
+```bash
+omniglass standard slot update meeting-room codecs --holds systems --accepted-standards codec-kit
+omniglass system slot system-assignment update room-101 codecs codec-a
+```
+
 **Impact is the health knob, and it belongs to the slot.** The same broken box matters differently
 depending on the job it was doing, so the judgement lives on the slot rather than on the device:
 
@@ -461,13 +474,14 @@ reads back with its `version`, which bumps on every edit that changes it (a rena
 Each standard's and each system's rules read with every field marked inherited (`rule`) or overridden by
 the binding at `standard` or `system`. Writing a catalog rule needs `rule:create`, `rule:update` or
 `rule:delete` with an all-scope grant, as an event rule does, and writing its criteria also needs
-`component:read` with an all-scope grant, since they evaluate every member of every system it is bound
-to, now and later. Binding to a standard needs `rule:read`,
+`component:read` and `system:read` with all-scope grants, since they evaluate every member of every
+system it is bound to, now and later, and a member can be a child system. Binding to a standard needs `rule:read`,
 `standard:update` on any grant, and `system:update` on an all-scope grant, since it reaches every system
 built to the standard wherever it sits;
 binding to a system needs `rule:read` and `system:update` over that system, and an overriding criteria
-there also needs `component:read` over every member filling a slot it reads, since it evaluates them (on
-a standard binding, with an all-scope grant, as the rule's own criteria do).
+there also needs `component:read` over every component, and `system:read` over every child system,
+filling a slot it reads, since it evaluates them (on a standard binding, with all-scope grants, as the
+rule's own criteria do).
 Every binding write is audited.
 
 ### The slot rules that ship

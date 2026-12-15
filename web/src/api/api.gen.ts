@@ -686,12 +686,16 @@ export type AlarmRootBody = {
 };
 
 export type AlarmSlotBody = {
-  /** The member in it the rule evaluated, by name; absent when the caller may not read it */
+  /** The component in it the rule evaluated, by name; absent when the member is a child system or the caller may not read it */
   component?: string;
-  /** That member's uuid */
+  /** That component's uuid; absent when the member is a child system */
   component_id?: string;
   /** The slot, by name */
   slot: string;
+  /** The child system in it the rule evaluated, for a slot that holds systems (#3657), by name; absent when the member is a component or the caller may not read it */
+  system?: string;
+  /** That child system's uuid; absent when the member is a component */
+  system_id?: string;
 };
 
 /**
@@ -5153,7 +5157,23 @@ export type EffectiveSecretsOutputBody = {
   secrets: ResolvedSecretBody[] | null;
 };
 
+/**
+ * What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm
+ */
+export type EffectiveSlotBodyHolds = typeof EffectiveSlotBodyHolds[keyof typeof EffectiveSlotBodyHolds];
+
+
+export const EffectiveSlotBodyHolds = {
+  components: 'components',
+  systems: 'systems',
+} as const;
+
 export type EffectiveSlotBody = {
+  /**
+     * For a slot that holds systems: the standards a filling child system must be built to; empty accepts any child, built to a standard or not
+     * @nullable
+     */
+  accepted_standards: string[] | null;
   /**
      * The component_types a filling component's product must be classified within (self or a descendant); empty accepts any type
      * @nullable
@@ -5164,7 +5184,7 @@ export type EffectiveSlotBody = {
   /** How many components fill the slot, including any the caller may not read */
   assigned: number;
   /**
-     * The components filling this slot in this system that the caller may read (component:read), by name; assigned and understaffed count every one
+     * The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, child systems (system:read) in one that holds systems; assigned and understaffed count every one
      * @nullable
      */
   assigned_to: string[] | null;
@@ -5178,6 +5198,8 @@ export type EffectiveSlotBody = {
   expected_input_overridden?: boolean;
   /** True when the slot is inherited from the system's standard; false when declared on the system */
   from_standard: boolean;
+  /** What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm */
+  holds: EffectiveSlotBodyHolds;
   /** What an impaired slot means for its system: outage, degraded, or none */
   impact: string;
   /** The declaration's own impact, whatever this system overrides it to */
@@ -6060,9 +6082,9 @@ export type HealthAlarmBody = {
   acknowledged_at?: string;
   /** Who acknowledged it, by name; empty while unacknowledged, or once that user has been purged (the audit log keeps the name) */
   acknowledged_by?: string;
-  /** The component the alarm is on, by name */
+  /** The component the alarm is on, by name; empty when it is on a child system */
   component: string;
-  /** The component's uuid */
+  /** The component's uuid; empty when the alarm is on a child system */
   component_id: string;
   /** Whether an upstream's outage explains this alarm: it is a consequence of root_alarm. False for a root */
   consequential?: boolean;
@@ -6078,7 +6100,22 @@ export type HealthAlarmBody = {
   snoozed_by?: string;
   /** Until when the alarm (by component and dedup_key) is snoozed: its notifications are written suppressed until then. Null while it is not snoozed. Independent of acknowledged and cleared_at */
   snoozed_until?: string;
+  /** The child system the alarm is on, by name; absent when it is on a component */
+  system?: string;
+  /** That child system's uuid */
+  system_id?: string;
 };
+
+/**
+ * What the member is: a component, or a child system that fills a slot holding systems
+ */
+export type HealthMemberBodyKind = typeof HealthMemberBodyKind[keyof typeof HealthMemberBodyKind];
+
+
+export const HealthMemberBodyKind = {
+  component: 'component',
+  system: 'system',
+} as const;
 
 export type HealthMemberBody = {
   /**
@@ -6086,10 +6123,12 @@ export type HealthMemberBody = {
      * @nullable
      */
   alarms: HealthAlarmBody[] | null;
-  /** The component's own health: healthy, degraded or outage from its open alarms, or unknown when nothing has ever observed it */
+  /** The member's own health: healthy, degraded or outage from its open alarms, or unknown when nothing has ever observed a component. A child system's is by its own open alarms only, which is what its slot counts */
   health: string;
-  /** The component's uuid */
+  /** The member's uuid: a component's, or a child system's */
   id: string;
+  /** What the member is: a component, or a child system that fills a slot holding systems */
+  kind: HealthMemberBodyKind;
   name: string;
   /** True when the member fills no slot in this system. Its open alarms are listed here and move nothing above the component (ADR-2459) */
   outside_slot: boolean;
@@ -6101,25 +6140,25 @@ export type HealthSlotBody = {
   /** True for an unconditional slot, or a slot whose alternate is the one currently answering its choice. False means the slot rules do not check this slot and it never makes the system incomplete */
   active: boolean;
   /**
-     * The active alarms on those down components
+     * The active alarms on those down
      * @nullable
      */
   alarms: HealthAlarmBody[] | null;
   /** The alternate within choice this slot belongs to; absent when the slot is unconditional */
   alternate?: string;
   /**
-     * The assigned components the caller may read (component:read), by name; satisfying, short and spare count every assigned component
+     * The assigned components the caller may read (component:read), or the child systems (system:read) in a slot that holds systems, by name; satisfying, short and spare count every one assigned
      * @nullable
      */
   assigned_to: string[] | null;
   /** The choice this slot belongs to; absent when the slot is unconditional */
   choice?: string;
   /**
-     * The assigned components the caller may read whose own health is outage; empty when the slot is merely short-staffed or only degraded
+     * Those assigned that the caller may read whose own health is outage; empty when the slot is merely short-staffed or only degraded
      * @nullable
      */
   down: string[] | null;
-  /** How many assigned components the caller may not read (component:read): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count */
+  /** How many of those assigned the caller may not read (component:read, or system:read for a child system): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count */
   hidden: number;
   /** What a failing slot means for its system, after this system's own override: outage, degraded, or none. The shipped slot rules raise an alarm at the matching level when the slot fails; none means they skip it */
   impact: string;
@@ -6128,7 +6167,7 @@ export type HealthSlotBody = {
   label: string;
   name: string;
   quorum: number;
-  /** How many assigned components currently occupy the slot (their own health is not outage; a degraded component still occupies) */
+  /** How many of those assigned currently occupy the slot (their own health is not outage; a degraded one still occupies) */
   satisfying: number;
   /** How many more occupants the slot needs to reach quorum, counting only those currently occupying (own health not outage); zero once it does. Diverges from the slots read's understaffed when an assigned component is down */
   short: number;
@@ -7986,9 +8025,25 @@ export type ListStandardPropertiesOutputBody = {
   properties: StandardPropertyBody[] | null;
 };
 
+/**
+ * What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm
+ */
+export type SystemSlotBodyHolds = typeof SystemSlotBodyHolds[keyof typeof SystemSlotBodyHolds];
+
+
+export const SystemSlotBodyHolds = {
+  components: 'components',
+  systems: 'systems',
+} as const;
+
 export type SystemSlotBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * For a slot that holds systems: the standards a filling child system must be built to; empty accepts any child, built to a standard or not
+     * @nullable
+     */
+  accepted_standards: string[] | null;
   /**
      * The component_types a filling component's product must be classified within (self or a descendant); empty accepts any type
      * @nullable
@@ -8000,6 +8055,8 @@ export type SystemSlotBody = {
   capacity?: number;
   /** The input a display or projector slot is expected to show (for example hdmi1), a declaration a system event rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it */
   expected_input?: string;
+  /** What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm */
+  holds: SystemSlotBodyHolds;
   /** What an impaired slot means for its system: outage, degraded, or none */
   impact: string;
   /** The slot's human label */
@@ -9771,6 +9828,10 @@ export type SystemEventRuleSlotReadingBody = {
   instances?: SystemEventRuleSlotReadingBodyInstances;
   route_instance?: string;
   slot: string;
+  /** The member when it is a child system (a slot that holds systems), by name; absent for a component, or when the caller may not read it */
+  system?: string;
+  /** That child system's uuid */
+  system_id?: string;
   /** The member's current value of each key the rule reads as one value */
   values?: SystemEventRuleSlotReadingBodyValues;
 };
@@ -11373,6 +11434,17 @@ export type SlotOverrideInputBody = {
 };
 
 /**
+ * What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products
+ */
+export type SlotSpecBodyHolds = typeof SlotSpecBodyHolds[keyof typeof SlotSpecBodyHolds];
+
+
+export const SlotSpecBodyHolds = {
+  components: 'components',
+  systems: 'systems',
+} as const;
+
+/**
  * What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display
  */
 export type SlotSpecBodyImpact = typeof SlotSpecBodyImpact[keyof typeof SlotSpecBodyImpact];
@@ -11388,6 +11460,11 @@ export type SlotSpecBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
+     * For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask
+     * @nullable
+     */
+  accepted_standards?: string[] | null;
+  /**
      * The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask
      * @nullable
      */
@@ -11401,6 +11478,8 @@ export type SlotSpecBody = {
   capacity?: number;
   /** The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask */
   expected_input?: string;
+  /** What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products */
+  holds?: SlotSpecBodyHolds;
   /** What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display */
   impact?: SlotSpecBodyImpact;
   /** The slot's human label; defaults to the slot name on first declare */
@@ -11558,6 +11637,10 @@ export type SystemRuleMemberBody = {
   component_id?: string;
   /** A slot the rule reads */
   slot: string;
+  /** The slot's member when it is a child system (a slot that holds systems), by name; absent for a component, or when the caller may not read it */
+  system?: string;
+  /** That child system's uuid */
+  system_id?: string;
 };
 
 export type SystemRuleFiringBody = {
@@ -28915,7 +28998,7 @@ export const getCreateSystemEventRuleUrl = () => {
 }
 
 /**
- * Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>["<key>"] reads a member's current value of a property or metric by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind to a standard takes the bind's own system scopes. Audited. Gated by rule:create, with an all-scope grant.
+ * Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>["<key>"] reads a member's current value of a property or metric by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read and, for the child systems that fill slots, system:read, each on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind to a standard takes the bind's own system scopes. Audited. Gated by rule:create, with an all-scope grant.
  * @summary Create a system event rule
  */
 export const createSystemEventRule = async (createSystemEventRuleInputBody: NonReadonly<CreateSystemEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemEventRuleResponse> => {
@@ -29052,7 +29135,7 @@ export const getUpdateSystemEventRuleUrl = (namespace: string,
 }
 
 /**
- * Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding when the caller reads the system it is on (a standard's to any rule editor), and no binding otherwise. Every system the rule reaches or holds anything on is evaluated again in place, as a component event rule's edit is: a firing whose condition still holds under the edit keeps its open alarm, one that no longer holds clears as resolved on the next evaluation, a severity turned off resolves the open alarms and keeps the firings, one turned on opens an alarm for each firing (neither writes an event), and a change from one level to another leaves an open alarm at the level it was raised at. Disabling it ends what it holds (its firings, each with its clear event, and its open alarms, reason rule). A changed criteria also takes component:read on an all-scope grant (else a 403), as on create. An official rule is read-only (409). Audited. Gated by rule:update, with an all-scope grant.
+ * Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding when the caller reads the system it is on (a standard's to any rule editor), and no binding otherwise. Every system the rule reaches or holds anything on is evaluated again in place, as a component event rule's edit is: a firing whose condition still holds under the edit keeps its open alarm, one that no longer holds clears as resolved on the next evaluation, a severity turned off resolves the open alarms and keeps the firings, one turned on opens an alarm for each firing (neither writes an event), and a change from one level to another leaves an open alarm at the level it was raised at. Disabling it ends what it holds (its firings, each with its clear event, and its open alarms, reason rule). A changed criteria also takes component:read and system:read on all-scope grants (else a 403), as on create. An official rule is read-only (409). Audited. Gated by rule:update, with an all-scope grant.
  * @summary Update a system event rule
  */
 export const updateSystemEventRule = async (namespace: string,
@@ -29145,7 +29228,7 @@ export const getCreateSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes system:update and component:read on an all-scope grant. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.
+ * Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes system:update, system:read and component:read on all-scope grants. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over the components and system:read over the child systems among them, else a 403: on a system binding over every one filling a slot it reads, on a standard binding (every member of every system built to it, now and later) all-scope grants.
  * @summary Bind a system event rule
  */
 export const createSystemEventRuleBinding = async (namespace: string,
@@ -29241,7 +29324,7 @@ export const getUpdateSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the members it reads, else a 403: on a system binding every member filling a slot it reads, on a standard binding an all-scope grant.
+ * Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the components and system:read over the child systems it reads, else a 403: on a system binding every one filling a slot it reads, on a standard binding all-scope grants.
  * @summary Override a system event rule where it is bound
  */
 export const updateSystemEventRuleBinding = async (namespace: string,
@@ -29381,7 +29464,7 @@ export const getPreviewSystemEventRuleUrl = () => {
 }
 
 /**
- * Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview). Per system, compiled against its slots (its standard's and its own), for each fill (one per member of a multi-member slot, one per slot of a per-slot rule) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.
+ * Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview). Per system, compiled against its slots (its standard's and its own), for each fill (one per member of a multi-member slot, one per slot of a per-slot rule) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read, or a child system outside system:read, is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.
  * @summary Preview a system event rule
  */
 export const previewSystemEventRule = async (previewSystemEventRuleInputBody: NonReadonly<PreviewSystemEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewSystemEventRuleResponse> => {
@@ -30966,6 +31049,102 @@ export const setSystemSlotRoute = async (name: string,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(setAssignmentRouteInputBody)
+  }
+);}
+
+
+
+export type unassignSystemSlotChildResponse204 = {
+  data: void
+  status: 204
+}
+
+export type unassignSystemSlotChildResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type unassignSystemSlotChildResponseSuccess = (unassignSystemSlotChildResponse204) & {
+  headers: Headers;
+};
+export type unassignSystemSlotChildResponseError = (unassignSystemSlotChildResponseDefault) & {
+  headers: Headers;
+};
+
+export type unassignSystemSlotChildResponse = (unassignSystemSlotChildResponseSuccess | unassignSystemSlotChildResponseError)
+
+export const getUnassignSystemSlotChildUrl = (name: string,
+    slot: string,
+    child: string,) => {
+
+
+
+
+  return `/systems/${name}/slots/${slot}/system-assignments/${child}`
+}
+
+/**
+ * Takes a child system out of the slot, leaving the slot short until another fills it. The child stays a child of the system; it just moves nothing any more. A child that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does. Hard delete: the row is removed.
+ * @summary Unassign a child system from a slot
+ */
+export const unassignSystemSlotChild = async (name: string,
+    slot: string,
+    child: string, options?: Parameters<typeof ogFetch>[1]): Promise<unassignSystemSlotChildResponse> => {
+
+  return ogFetch<unassignSystemSlotChildResponse>(getUnassignSystemSlotChildUrl(name,slot,child),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type assignSystemSlotChildResponse204 = {
+  data: void
+  status: 204
+}
+
+export type assignSystemSlotChildResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type assignSystemSlotChildResponseSuccess = (assignSystemSlotChildResponse204) & {
+  headers: Headers;
+};
+export type assignSystemSlotChildResponseError = (assignSystemSlotChildResponseDefault) & {
+  headers: Headers;
+};
+
+export type assignSystemSlotChildResponse = (assignSystemSlotChildResponseSuccess | assignSystemSlotChildResponseError)
+
+export const getAssignSystemSlotChildUrl = (name: string,
+    slot: string,
+    child: string,) => {
+
+
+
+
+  return `/systems/${name}/slots/${slot}/system-assignments/${child}`
+}
+
+/**
+ * Puts one of this system's own child systems in a slot that holds systems. The child counts as satisfying the slot unless it has an outage-level open alarm, so the slot rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 422 naming both systems when the child is not this system's own child, when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.
+ * @summary Assign a child system to a slot
+ */
+export const assignSystemSlotChild = async (name: string,
+    slot: string,
+    child: string, options?: Parameters<typeof ogFetch>[1]): Promise<assignSystemSlotChildResponse> => {
+
+  return ogFetch<assignSystemSlotChildResponse>(getAssignSystemSlotChildUrl(name,slot,child),
+  {
+    ...options,
+    method: 'PUT'
+
+
   }
 );}
 
