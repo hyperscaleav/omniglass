@@ -122,12 +122,14 @@ for what each count means.
 A write that adds load (creating a system, binding a standard to one, attaching a driver) is checked
 against the [capacity model](/user-guide/platform/platform-health/) first. By default it is never
 refused: a write that takes a queue to its scale threshold or past it (its measured target, or with none 80 percent
-of its forecast utilization, 60 for rule evaluation, the calc tick and the sweep) lands, and its
-response carries `capacity_warnings` naming each queue with its utilization before and after. Setting
+of its forecast utilization) lands, and its response carries `capacity_warnings` naming each queue with
+its utilization before and after. Today only the ingest queue has a forecast a write is checked against
+(see below), so it is the only queue that warns or refuses. Setting
 `capacity.plan_limit` makes the limit a refusal. It holds either or both of:
 
 - `max_utilization`: the highest forecast utilization a write may push a queue to, by queue name
-  (`ingest`, `evaluation`, `calc_tick`, `outbox`, `database_pool`); `1` is every worker busy;
+  (`ingest`, `evaluation`, `calc_tick`, `outbox`, `database_pool`, `server_cpu`); `1` is every worker
+  busy. Only `ingest` refuses today: the others are accepted and refuse nothing, for the reasons below;
 - `max_systems`: the most systems the install may hold.
 
 ```sh
