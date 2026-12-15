@@ -278,9 +278,8 @@ function RuleRow(
   return (
     <li class="flex flex-col gap-1.5 px-3 py-2" data-testid={`effective-rule-${p.rule.rule}`}>
       <div class="flex flex-wrap items-center gap-2">
-        <span class="flex min-w-48 flex-1 flex-col">
+        <span class="flex min-w-32 flex-1 flex-col">
           <span class="text-sm">{ruleLink()}</span>
-          <Show when={p.rule.description}>{(d) => <span class="text-xs text-base-content/75">{d()}</span>}</Show>
           <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[11px] text-faint">
             <span class="truncate font-data">{p.rule.rule}</span>
             {/* Each key it reads is kept whole, so a long list wraps between keys. */}
@@ -320,6 +319,8 @@ function RuleRow(
           onClick={() => setOpen(!open())}
         />
       </div>
+      {/* At the row's full width, so it never shares a narrow drawer with the badges. */}
+      <Show when={p.rule.description}>{(d) => <p class="text-xs text-base-content/75">{d()}</p>}</Show>
       <Show when={p.rule.problem}>
         {(m) => <div role="alert" class="alert alert-warning alert-soft py-1 text-xs"><span>Does not compile here, so it evaluates nothing: {m()}</span></div>}
       </Show>

@@ -610,8 +610,8 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
           <For each={rows()} keyed={(x) => x.name}>
             {(r) => (
               <div class="flex flex-col gap-1.5 px-3 py-2">
-                <div class="flex items-center gap-2">
-                  <span class="min-w-0 flex-1 truncate">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="min-w-40 flex-1 truncate">
                     <span class="font-data text-sm">{r().name}</span>
                     <Show when={r().label && r().label !== r().name}>
                       <span class="ml-2 text-[11px] text-faint">{r().label}</span>

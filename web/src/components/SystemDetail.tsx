@@ -358,8 +358,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
             <div data-testid="system-header" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 px-4 py-3 text-sm">
               <Eyebrow label="System" hint="The logical group of components that makes this location work, and the thing Omniglass monitors: its health comes from the alarms open on it, which its health rules raise." />
               <HealthBadge health={health.data?.health} size="sm" />
-              <ImpactedBy health={health.data} />
               <HealthReason health={health.data?.health} reason={health.data?.reason} />
+              <ImpactedBy health={health.data} />
               <Show when={health.data && sinceOf(health.data, now())}>
                 {(sc) => <span data-testid="since-line" class="tabular-nums text-base-content/70">since {fmtTime(sc().ts)} · {durationText(sc().ms)}</span>}
               </Show>

@@ -212,7 +212,7 @@ describe("words", () => {
     expect(viaWords(["product"], "product")).toBe("bound here");
     // The slot rules that ship are bound once, to every system (#3645).
     expect(viaWords(["platform"], "standard")).toBe("bound to every system");
-    expect(viaWords(["platform", "standard"], "standard")).toBe("bound here and bound to every system");
+    expect(viaWords(["platform", "standard"], "standard")).toBe("bound here and to every system");
   });
 
   it("summarizes a binding's overrides, and says nothing for one that overrides none", () => {

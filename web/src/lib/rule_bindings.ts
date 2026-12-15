@@ -269,7 +269,7 @@ export function viaWords(via: string[], here: EntityKind): string {
     if (v === here) continue;
     if (v.startsWith("transport:")) parts.push(`through transport ${v.slice("transport:".length)}`);
     else if (v === "transport") parts.push("through its transport");
-    else if (v === "platform") parts.push("bound to every system");
+    else if (v === "platform") parts.push(parts.length ? "to every system" : "bound to every system");
     else parts.push(`through its ${v}`);
   }
   return parts.join(" and ");

@@ -92,7 +92,7 @@ export default function SlotOverrides(p: {
       <ul class={canSet() ? "flex flex-col" : "flex flex-wrap items-center gap-x-5 gap-y-1"}>
         <For each={fields()} keyed={(f) => f.key}>
           {(f) => (
-            <li data-testid={`slot-${f().key}`} class="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+            <li data-testid={`slot-${f().key}`} class="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
               <span class={`text-[10.5px] uppercase tracking-wide text-faint ${canSet() ? "w-28 shrink-0" : ""}`}>{f().label}</span>
               <Show
                 when={canSet() && editing() === f().key}
@@ -106,7 +106,7 @@ export default function SlotOverrides(p: {
                       <span class="text-[11px] text-muted">standard: {at(f().key).declared || "none set"}</span>
                     </Show>
                     <Show when={canSet()}>
-                      <span class="ml-auto flex items-center gap-1">
+                      <span class="flex items-center gap-1">
                         <Button square size="xs" icon={Pencil} label={`Override ${f().label} for ${p.slot.name}`} title={`Set ${f().label.toLowerCase()} for this system`} disabled={busy()} onClick={() => begin(f().key)} />
                         <Show when={at(f().key).overridden}>
                           <Button

@@ -887,6 +887,8 @@ describe("a system's recorded health on its page (#3645)", () => {
     expect(within(header).getByTestId("health-reason")).toHaveTextContent("outage: alarm on slot halves: A slot has fewer working members than it needs");
     expect(within(header).getByTestId("impacted-by")).toHaveTextContent("caused by half-display");
     expect(within(header).getByRole("link", { name: "half-display" })).toHaveAttribute("href", `/web/components/${root.component_id}`);
+    // What is wrong first, then where it starts.
+    expect(header.textContent).toMatch(/than it needs\W*caused by half-display/);
   });
 
   it("counts no filled slots of its own: the reason says what is short", async () => {
