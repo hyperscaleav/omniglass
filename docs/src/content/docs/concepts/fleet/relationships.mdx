@@ -78,6 +78,16 @@ history keeps the names even after an end is gone.
 relationship only when you can read both of its ends. One whose other end is outside your read is
 never named: it is counted in `hidden` instead.
 
+## The Relationships panel
+
+A system's page lists its live relationships in a **Relationships** panel, under its components.
+Each is one line that reads from the system's side, in the type's own words:
+**Observed by ucc-platform as R-415A**. The service is a link to its page, the value is the record
+it reports under, and the line ends with when the service **last reported** it, or **not reported
+yet**. A relationship whose other end you cannot read is counted ("and 2 more you cannot see"),
+never named. A system with no relationships shows no panel. The panel only reads: you make and end
+relationships through the API or the CLI.
+
 ## Relationships in a driver
 
 A driver says what relationships its components take part in. Under `provides`, it lists what a

@@ -18,6 +18,8 @@ import (
 type relationshipBody struct {
 	ID                 string     `json:"id" doc:"The relationship's uuid, its address: a relationship has no name"`
 	Type               string     `json:"type" doc:"The relationship type, such as observation (GET /relationship-types lists them)"`
+	UpstreamVerb       string     `json:"upstream_verb" doc:"How the type reads from the upstream end, such as observes"`
+	DownstreamVerb     string     `json:"downstream_verb" doc:"How the type reads from the downstream end, such as observed by"`
 	Upstream           string     `json:"upstream" doc:"Name of the upstream end, the thing the relationship starts from (for an observation, the service that observes)"`
 	UpstreamKind       string     `json:"upstream_kind" enum:"component,system" doc:"What kind of thing the upstream is"`
 	UpstreamID         string     `json:"upstream_id" doc:"The upstream's uuid, the address to navigate by"`
@@ -35,8 +37,9 @@ type relationshipBody struct {
 }
 
 func toRelationshipBody(r storage.Relationship) relationshipBody {
+	t, _ := relationship.ByName(r.Type)
 	return relationshipBody{
-		ID: r.ID, Type: r.Type,
+		ID: r.ID, Type: r.Type, UpstreamVerb: t.UpstreamVerb, DownstreamVerb: t.DownstreamVerb,
 		Upstream: r.UpstreamName, UpstreamKind: r.UpstreamKind, UpstreamID: r.UpstreamID, UpstreamInstance: r.UpstreamInstance,
 		Downstream: r.DownstreamName, DownstreamKind: r.DownstreamKind, DownstreamID: r.DownstreamID, DownstreamInstance: r.DownstreamInstance,
 		Key: r.Key, Value: r.Value, By: r.By, CreatedAt: r.CreatedAt, EndedAt: r.EndedAt, LastReportedAt: r.LastReportedAt,
