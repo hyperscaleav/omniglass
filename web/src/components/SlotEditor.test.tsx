@@ -19,8 +19,8 @@ import { SignedIn } from "../testing/signed_in";
 // edit-state affordances (#621), so the default mount enters edit mode;
 // `editing: false` witnesses the read state.
 const declared: DeclaredSlot[] = [
-  { name: "table-mic", label: "Table microphone", quorum: 2, accepted_types: ["video-bar"], pinned_products: [], position_labels: [], impact: "degraded" },
-  { name: "main-display", label: "Main display", quorum: 1, accepted_types: ["display"], pinned_products: ["samsung-qm55"], position_labels: [], impact: "outage" },
+  { name: "table-mic", label: "Table microphone", quorum: 2, accepted_types: ["video-bar"], pinned_products: [], holds: "components", accepted_standards: [], position_labels: [], impact: "degraded" },
+  { name: "main-display", label: "Main display", quorum: 1, accepted_types: ["display"], pinned_products: ["samsung-qm55"], holds: "components", accepted_standards: [], position_labels: [], impact: "outage" },
 ];
 
 const typeCatalog: ComponentType[] = [
