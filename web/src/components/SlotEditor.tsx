@@ -617,7 +617,6 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                       <span class="ml-2 text-[11px] text-faint">{r().label}</span>
                     </Show>
                   </span>
-                  <Show when={r().holds === "systems"}><span class="badge badge-ghost badge-sm shrink-0">holds systems</span></Show>
                   <span class="badge badge-ghost badge-sm shrink-0 tnum">{r().quorum} wanted</span>
                   <span class="badge badge-ghost badge-sm shrink-0 capitalize">{r().impact} impact</span>
                   <Show when={canDeclare() && editing() !== r().name}>
@@ -635,6 +634,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                   fallback={
                     <div class="flex flex-col gap-1">
                       <div class="flex flex-wrap items-center gap-1.5">
+                        <Show when={r().holds === "systems"}><span class="badge badge-ghost badge-sm">holds systems</span></Show>
                         <span class="text-[10.5px] uppercase tracking-wide text-faint">accepts</span>
                         <Show
                           when={accepts(r()).length}
