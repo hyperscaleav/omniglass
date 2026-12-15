@@ -192,3 +192,22 @@ func (p *PG) ExportHealthSwitched() bool { return p.healthSwitched.Load() }
 // ExportFailTheSwitchAfterItsRecompute makes the next flips fail after their
 // recompute, before their commit, until called again with nil.
 func (p *PG) ExportFailTheSwitchAfterItsRecompute(err error) { p.switchFailAfterRecompute = err }
+
+// ExportRaiseSystemAlarmLate raises a system's own alarm in a transaction
+// that starts, runs meanwhile, and only then raises: a batch that waited on
+// a lock after it began.
+func (p *PG) ExportRaiseSystemAlarmLate(ctx context.Context, systemID string, meanwhile func() SystemAlarmSpec) (*Alarm, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select now()`); err != nil {
+		return nil, err
+	}
+	a, _, err := p.raiseSystemAlarmTx(ctx, tx, "", ownerRef{ID: systemID}, meanwhile())
+	if err != nil {
+		return nil, err
+	}
+	return a, tx.Commit(ctx)
+}

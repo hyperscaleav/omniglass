@@ -695,12 +695,23 @@ func explainingOffers(ctx context.Context, q querier, asks []rootAsk) ([][]corre
 
 // systemAlarmOpensSQL is when a system rule's alarm opens, over a row t
 // with its system s, root and input time at (#3656): at the newest input
-// change its rule read, never before its root opened nor before the
-// system's last alarm change, so no transition goes before the one before
-// it, and never after now. With no input time known it opens now.
-const systemAlarmOpensSQL = `case when t.at is null then now() else least(now(), greatest(t.at,
+// change its rule read, capped at the wall clock (clock_timestamp, not the
+// transaction's start, which a batch that waited on a lock is long past).
+// The floor applies after the cap, so it never opens before its root
+// opened, the system's last alarm change, or the newest change on the
+// system that made its rules read something new: its creation, a slot
+// assignment, an override, a declaration of one of its slots, or a
+// member's alarm clearing (which can move a choice's active alternate).
+// With no input time known it opens now.
+const systemAlarmOpensSQL = `greatest(least(clock_timestamp(), coalesce(t.at, clock_timestamp())),
 		(select ro.raised_at from alarm ro where ro.id = nullif(t.root, '')::uuid),
-		(select max(greatest(o.raised_at, o.cleared_at)) from alarm o where o.system_id = t.s))) end`
+		(select max(greatest(o.raised_at, o.cleared_at)) from alarm o where o.system_id = t.s),
+		(select greatest(sy.created_at,
+			(select max(sa.created_at) from system_slot_assignment sa where sa.system_id = sy.id),
+			(select max(so.updated_at) from system_slot_override so where so.system_id = sy.id),
+			(select max(sl.updated_at) from system_slot sl where sl.system_id = sy.id or sl.standard_id = sy.standard_id),
+			(select max(ma.cleared_at) from system_slot_assignment sa join alarm ma on ma.component_id = sa.component_id where sa.system_id = sy.id))
+		 from system sy where sy.id = t.s))`
 
 // inputTime is a fire's input time for systemAlarmOpensSQL, nil when none
 // is known.
