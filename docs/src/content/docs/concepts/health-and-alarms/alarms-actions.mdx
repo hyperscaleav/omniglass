@@ -790,6 +790,10 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   failed projector recovers and the system's rule is still holding its clear, nobody is paged.
   Until the alarm is promoted or closes, it keeps its cleared root, and health keeps naming that
   root as the cause.
+  A system alarm can also lose its root without the root clearing: the failed member leaves its
+  slot or is deleted, its alarm's severity stops meaning outage, or a rule is edited and no longer
+  explains this one. Nothing explains the alarm then, so it is promoted the next time its system is
+  evaluated, with no wait, unless its rule is holding its clear.
 - **The root is named at read time, never stored on the row.** A notification row is read under its
   own alarm's component scope, so its reason is neutral ("a consequence of an upstream outage") and
   its `root_alarm` is resolved through the alarm when it is read, named only to a reader who may open
@@ -826,6 +830,7 @@ not mutually exclusive.
     raised_by_rule_id: 'The event rule that raised it; NULL for a hand-raised alarm or once the rule is deleted',
     dedup_key: 'The alarm\'s identity (ADR-0075): one open alarm per (component, dedup_key), or per (system, dedup_key) for a system\'s own, each enforced by a partial unique index while open',
     root_alarm_id: 'The root alarm an upstream\'s outage makes this one a consequence of (ADR-2895); NULL for a root',
+    root_gone: 'True once the root alarm this one stood under was deleted, so it is told apart from an alarm that never had a root',
     promoted_at: 'When a consequence whose root cleared, still failing past its rule\'s fire sustain, became a root of its own (#3101)',
     raised_at: 'When the alarm was raised',
     cleared_at: 'NULL while open; the one-open index keys on it',
