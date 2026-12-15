@@ -217,6 +217,7 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 	var events []compEvent
 	healthComps := refSet{}
 	var notices []alarmNotice
+	var opened []string // alarm ids this round opened, in raise order
 
 	// Fires: the firings, then the alarms they raise.
 	if len(fires) > 0 {
@@ -305,18 +306,21 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 				}
 			}
 		}
-		// The round's raises are rooted together, and what they explain
-		// adopted, by the one chooser (rootRoundTx): before the health
-		// recompute and the notifications, which read the roots.
-		opened := make([]string, 0, len(newAlarms))
+		// The alarms this round opened, in the order the round raised them:
+		// the one chooser judges them in that order once the ends are cleared.
+		isNew := make(map[string]bool, len(newAlarms))
 		for _, k := range newAlarms {
-			comp := k[:36]
-			healthComps.add(ownerRef{ID: comp})
-			notices = append(notices, alarmNotice{comp, alarms[k], TransitionRaised})
-			opened = append(opened, alarms[k])
+			isNew[k] = true
 		}
-		if _, err := rootRoundTx(ctx, tx, opened, true); err != nil {
-			return err
+		for _, e := range raising {
+			k := e.compID + "/" + ruleDedupKey(e.r.ID, e.instance)
+			if e.r.Severity == "" || !isNew[k] {
+				continue
+			}
+			isNew[k] = false
+			healthComps.add(ownerRef{ID: e.compID})
+			notices = append(notices, alarmNotice{e.compID, alarms[k], TransitionRaised})
+			opened = append(opened, alarms[k])
 		}
 		for _, e := range raising {
 			alarmID := ""
@@ -404,6 +408,13 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 		}
 	}
 
+	// The round's raises are rooted together, and what they explain adopted,
+	// by the one chooser (rootRoundTx): after the round's ends are cleared, so
+	// an alarm that ends in the same round roots nothing, and before the
+	// events, the health recompute and the notifications, which read the roots.
+	if _, err := rootRoundTx(ctx, tx, opened, true); err != nil {
+		return err
+	}
 	if err := writeRuleEvents(ctx, tx, events); err != nil {
 		return err
 	}

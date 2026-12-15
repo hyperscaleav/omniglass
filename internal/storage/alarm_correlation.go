@@ -50,8 +50,9 @@ var linkInstanceSQL = `(case when er.sample_key = '` + PortLinkKey + `' and a.de
 // and every open alarm on a component those edges name: whether its level
 // takes its component out, its port when it is a port's link alarm, and its
 // own root while that root is still open and it is unpromoted (a root cleared
-// or gone passes nothing on, so the alarm stands as a root). An edge row's
-// first column is false, an alarm row's true.
+// or gone passes nothing on, so the alarm stands as a root), and the root it
+// names as stored, open or not, with that root's component (adoption reads
+// them). An edge row's first column is false, an alarm row's true.
 var roundInputsSQL = `
 	with recursive mine as (
 		select a.id, a.component_id, l.health_effect = 'outage' as outage, ` + linkInstanceSQL + ` as port
@@ -79,12 +80,13 @@ var roundInputsSQL = `
 		union
 		select d.upstream_id from component_dependency d join up on d.component_id = up.id
 	)
-	select false, d.component_id::text, d.upstream_id::text, d.kind, coalesce(d.port, ''), null::timestamptz, false, '', false
+	select false, d.component_id::text, d.upstream_id::text, d.kind, coalesce(d.port, ''), null::timestamptz, false, '', false, '', ''
 	from component_dependency d where d.component_id in (select id from up)
 	union all
 	select true, a.id::text, a.component_id::text, ` + linkInstanceSQL + `, '', a.raised_at, l.health_effect = 'outage',
 		coalesce((select r.id::text from alarm r where r.id = a.root_alarm_id and r.cleared_at is null and a.promoted_at is null), ''),
-		a.id in (select id from adopt)
+		a.id in (select id from adopt), coalesce(a.root_alarm_id::text, ''),
+		coalesce((select r.component_id::text from alarm r where r.id = a.root_alarm_id), '')
 	from alarm a join severity_level l on l.name = a.severity
 	left join component_event_rule er on er.id = a.raised_by_rule_id
 	where a.component_id in (select id from up) and a.cleared_at is null`
@@ -92,7 +94,7 @@ var roundInputsSQL = `
 // readRound reads a round's inputs (roundInputsSQL) as the chooser takes
 // them, and each alarm's component.
 func readRound(ctx context.Context, q querier, raised []string, adopt bool) (correlate.Round, map[string]string, error) {
-	round := correlate.Round{Raised: raised}
+	round := correlate.Round{Raised: raised, Adopting: adopt}
 	comps := map[string]string{}
 	rows, err := q.Query(ctx, roundInputsSQL, raised, adopt)
 	if err != nil {
@@ -103,15 +105,15 @@ func readRound(ctx context.Context, q querier, raised []string, adopt bool) (cor
 		var isAlarm, outage, adoptable bool
 		var a, b, c, d string
 		var since *time.Time
-		var root string
-		if err := rows.Scan(&isAlarm, &a, &b, &c, &d, &since, &outage, &root, &adoptable); err != nil {
+		var root, named, namedOn string
+		if err := rows.Scan(&isAlarm, &a, &b, &c, &d, &since, &outage, &root, &adoptable, &named, &namedOn); err != nil {
 			return round, nil, fmt.Errorf("storage: the root inputs of %d alarms: %w", len(raised), err)
 		}
 		if !isAlarm {
 			round.Edges = append(round.Edges, correlate.Edge{Dependent: a, Upstream: b, Kind: c, Port: d})
 			continue
 		}
-		round.Alarms = append(round.Alarms, correlate.Alarm{ID: a, Component: b, Instance: c, Since: *since, Outage: outage, Root: root})
+		round.Alarms = append(round.Alarms, correlate.Alarm{ID: a, Component: b, Instance: c, Since: *since, Outage: outage, Root: root, Named: named, NamedOn: namedOn})
 		comps[a] = b
 		if adoptable {
 			round.Adopt = append(round.Adopt, a)
@@ -123,8 +125,9 @@ func readRound(ctx context.Context, q querier, raised []string, adopt bool) (cor
 	return round, comps, nil
 }
 
-// rootRoundTx roots a round's raised component alarms together, in sets: one
-// read (readRound), the one chooser (correlate.Decide), one write for the
+// rootRoundTx roots a round's raised component alarms, raised in the order
+// given, together, in sets: one read (readRound), the one chooser
+// (correlate.Decide, which judges them in that order), one write for the
 // raised alarms' roots (an alarm already rooted or closed since is left as it
 // is) and, with adopt, one for the open alarms below the raised alarms that
 // explain others whose roots move. The components whose alarms it adopted

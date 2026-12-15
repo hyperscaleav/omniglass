@@ -1181,11 +1181,14 @@ func (p *PG) sweepStreaksSerially(ctx context.Context, dues []dueStreak) {
 // in key order, each in one statement (the order the pipeline's batches take
 // them in), then each streak claimed and judged, and the batch's transitions
 // written set-based (flushComponentTransitions), their health and notifications
-// once for the batch, before one commit. A batch that fails is rolled back
+// once for the batch, before one commit. A batch Postgres aborts as a
+// deadlock is run again whole (retryDeadlock): its adoption can cross an
+// ingest batch adopting the same alarms in the other order, and the abort
+// comes before anything commits. A batch that still fails is rolled back
 // whole and its streaks acted on one transaction each, as before.
 func (p *PG) sweepStreaksBatched(ctx context.Context, dues []dueStreak) {
 	for batch := range slices.Chunk(dues, defaultBatchSize) {
-		if err := p.sweepStreakBatch(ctx, batch); err != nil {
+		if _, err := retryDeadlock(ctx, func() (struct{}, error) { return struct{}{}, p.sweepStreakBatch(ctx, batch) }); err != nil {
 			if ctx.Err() != nil {
 				return
 			}

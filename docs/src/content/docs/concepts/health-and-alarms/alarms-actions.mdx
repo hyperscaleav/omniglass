@@ -716,10 +716,13 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   [explains](/admin-guide/catalog/standards/) another. Today a component's alarm is rooted only
   through its dependencies, and a system's alarm only by explains. Among the alarms one step offers,
   the earliest opened is the root. Rules are evaluated in rounds, and a round roots the alarms it
-  raised together: when a PDU, the switch it powers and a display behind the switch all go down in
-  one round, the switch's alarm and the display's both name the PDU's, as they would had they opened
-  one after another. The open alarms
-  a new outage takes in are moved under it in one write for the round, however many there are.
+  raised together, in the order it raised them: when a PDU, the switch it powers and a display
+  behind the switch all go down in one round, the switch's alarm and the display's both name the
+  PDU's, as they would had they opened one after another. An alarm that clears in the same round
+  roots nothing. The open alarms a new outage takes in are moved under it in one write for the
+  round, however many there are. Where the dependencies loop (a switch powered by a PDU whose
+  management port is on that switch), the alarm that opened first stays the root: a new outage
+  never takes in an alarm that its own root leads back to, so two alarms never name each other.
 - **It stays its own row.** A consequential alarm keeps its timeline, its acknowledgement and its
   health effect; nothing is lost. What changes is who is told: its notifications are written
   `suppressed` as a consequence of an upstream outage, the

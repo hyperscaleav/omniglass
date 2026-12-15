@@ -28,7 +28,9 @@ type Edge struct {
 // of the component); Instance is what it is about within its component, so an
 // alarm on a switch's port explains the component plugged into that port.
 // Root is the alarm's own root while it is consequential (and not promoted)
-// and that root is open, "" when it is a root.
+// and that root is open, "" when it is a root. Named is the root it names
+// as stored, open or not ("" for none; Root when unset), and NamedOn that
+// root's component (found among the alarms when unset): adoption reads them.
 type Alarm struct {
 	ID        string
 	Component string
@@ -36,6 +38,8 @@ type Alarm struct {
 	Since     time.Time
 	Outage    bool
 	Root      string
+	Named     string
+	NamedOn   string
 }
 
 // rootID is the root an explaining alarm passes on: its own root when it is
@@ -92,19 +96,25 @@ func Root(component string, edges []Edge, alarms []Alarm) (string, bool) {
 }
 
 // graph indexes a round's edges and alarms once, so each component's root
-// is a walk, not a rebuild.
+// is a walk, not a rebuild. An alarm hidden is not open yet: a round's
+// raises are judged in the order they were raised.
 type graph struct {
-	up     map[string][]Edge
-	alarms []Alarm
-	byComp map[string][]int // indexes into alarms
+	up, down map[string][]Edge
+	alarms   []Alarm
+	at       map[string]int   // index into alarms, by id
+	byComp   map[string][]int // indexes into alarms
+	hidden   map[string]bool
 }
 
 func newGraph(edges []Edge, alarms []Alarm) *graph {
-	g := &graph{up: map[string][]Edge{}, alarms: alarms, byComp: map[string][]int{}}
+	g := &graph{up: map[string][]Edge{}, down: map[string][]Edge{}, alarms: alarms, at: map[string]int{},
+		byComp: map[string][]int{}, hidden: map[string]bool{}}
 	for _, e := range edges {
 		g.up[e.Dependent] = append(g.up[e.Dependent], e)
+		g.down[e.Upstream] = append(g.down[e.Upstream], e)
 	}
 	for i, a := range alarms {
+		g.at[a.ID] = i
 		g.byComp[a.Component] = append(g.byComp[a.Component], i)
 	}
 	return g
@@ -119,7 +129,8 @@ func (g *graph) root(component string) (string, bool) {
 // each upstream visited once (a cycle terminates); the first level holding an
 // explaining alarm is the one offered. Nothing on component itself ever roots
 // it: an upstream reached back through a cycle is skipped, and so is an alarm
-// whose root is an alarm of component's own.
+// whose chain of roots, followed to its end, passes an alarm of component's
+// own (a cycle across kinds would otherwise root two alarms at each other).
 func (g *graph) offered(component string) []Alarm {
 	own := map[string]bool{}
 	for _, i := range g.byComp[component] {
@@ -136,7 +147,7 @@ func (g *graph) offered(component string) []Alarm {
 					continue
 				}
 				for _, i := range g.byComp[e.Upstream] {
-					if a := g.alarms[i]; explains(a, e) && !own[a.rootID()] {
+					if a := g.alarms[i]; !g.hidden[a.ID] && explains(a, e) && !g.reachesOwn(a, own) {
 						found = append(found, a)
 					}
 				}
@@ -154,16 +165,60 @@ func (g *graph) offered(component string) []Alarm {
 	return nil
 }
 
+// reachesOwn reports whether a, or any alarm its chain of roots passes, is
+// one of own.
+func (g *graph) reachesOwn(a Alarm, own map[string]bool) bool {
+	seen := map[string]bool{}
+	for cur := a.ID; cur != "" && !seen[cur]; {
+		if own[cur] {
+			return true
+		}
+		seen[cur] = true
+		i, ok := g.at[cur]
+		if !ok {
+			return false
+		}
+		cur = g.alarms[i].Root
+	}
+	return false
+}
+
+// below is every component under comp, along the edges, at its least depth
+// (comp itself at 0), to 64 levels: on port alone at the first level when
+// port is named, as a port alarm explains only what hangs off its port.
+func (g *graph) below(comp, port string) map[string]int {
+	depth := map[string]int{comp: 0}
+	level := []string{comp}
+	for d := 1; len(level) > 0 && d <= 64; d++ {
+		var next []string
+		for _, c := range level {
+			for _, e := range g.down[c] {
+				if d == 1 && port != "" && e.Port != port {
+					continue
+				}
+				if _, seen := depth[e.Dependent]; !seen {
+					depth[e.Dependent] = d
+					next = append(next, e.Dependent)
+				}
+			}
+		}
+		level = next
+	}
+	return depth
+}
+
 // Round is what one evaluation round reads to root its component alarms: the
-// dependency edges above every component it judges, every open alarm on the
-// components those edges name, the alarms the round raised, and the open
-// alarms it may adopt (below an alarm it raised that explains others, with no
-// root or a root below that alarm).
+// dependency edges above every component it judges (and so between each raise
+// and what it may adopt), every open alarm on the components those edges
+// name, the alarms the round raised in the order it raised them, and, when it
+// is Adopting, the open alarms already standing it may adopt (below a raise
+// that explains others, with no root or a root at or below that raise).
 type Round struct {
-	Edges  []Edge
-	Alarms []Alarm
-	Raised []string
-	Adopt  []string
+	Edges    []Edge
+	Alarms   []Alarm
+	Raised   []string
+	Adopt    []string
+	Adopting bool
 }
 
 // Decision is a round's roots: each raised alarm's root (absent for none),
@@ -173,69 +228,106 @@ type Decision struct {
 	Adopted map[string]string
 }
 
-// Decide roots a round's alarms together. Every alarm the round judges (its
-// raised alarms and the ones it may adopt) reads the others as they now
-// stand, so roots raised in the same round flatten nearest first: a display
-// under a switch under a PDU, all three raised at once, names the PDU's
-// alarm, as it would had they opened one after another. The judging repeats
-// until no root moves, at most once more than there are alarms judged, so a
-// cycle terminates. An adoptable alarm nothing now roots keeps the root it
-// had.
+// Decide roots a round's alarms as if they opened one after another, in the
+// order the round raised them: each raise is rooted from what is open before
+// it, and then, when it explains others and the round is Adopting, the open
+// alarms below it with no root or a root at or below it are judged again,
+// nearest first (then by id), each component's root found once. A raise
+// earlier in the round counts among them, so roots raised in the same round
+// flatten nearest first: a display under a switch under a PDU, all three
+// raised at once, names the PDU's alarm whatever the order. An alarm keeps
+// its root unless the judging names another. Each raise is judged once, with
+// its adoption, so the work is bounded by the round, with no repeated passes.
 func Decide(r Round) Decision {
 	alarms := slices.Clone(r.Alarms)
-	at := make(map[string]int, len(alarms))
-	for i, a := range alarms {
-		at[a.ID] = i
-	}
-	raised := map[string]bool{}
-	var judged []string
+	g := newGraph(r.Edges, alarms)
+	judged := make(map[string]bool, len(r.Raised))
 	for _, id := range r.Raised {
-		if _, ok := at[id]; ok && !raised[id] {
-			raised[id] = true
-			judged = append(judged, id)
-		}
+		judged[id] = true
 	}
-	kept := map[string]string{}
-	for _, id := range r.Adopt {
-		if _, seen := kept[id]; seen || raised[id] {
+	for i := range alarms {
+		a := &alarms[i]
+		if judged[a.ID] {
+			// A raise is judged afresh: the root it names today is not kept.
+			a.Named, a.NamedOn = "", ""
 			continue
 		}
-		if i, ok := at[id]; ok {
-			kept[id] = alarms[i].Root
-			judged = append(judged, id)
+		if a.Named == "" {
+			a.Named = a.Root
+		}
+		if a.NamedOn == "" && a.Named != "" {
+			if j, ok := g.at[a.Named]; ok {
+				a.NamedOn = alarms[j].Component
+			}
 		}
 	}
-	slices.Sort(judged)
-	g := newGraph(r.Edges, alarms)
-	for range len(judged) + 1 {
-		moved := false
-		roots := map[string]string{}
-		for _, id := range judged {
-			a := &alarms[at[id]]
-			root, ok := roots[a.Component]
-			if !ok {
-				root, _ = g.root(a.Component)
-				roots[a.Component] = root
-			}
-			if root == "" || root == id {
-				root = kept[id] // "" for a raised alarm
-			}
-			if a.Root != root {
-				a.Root, moved = root, true
-			}
+	initial := map[string]string{}
+	for _, a := range alarms {
+		initial[a.ID] = a.Named
+	}
+	var order []string
+	raised := map[string]bool{}
+	for _, id := range r.Raised {
+		if _, ok := g.at[id]; ok && !raised[id] {
+			raised[id] = true
+			order = append(order, id)
+			g.hidden[id] = true
 		}
-		if !moved {
-			break
+	}
+	adoptable := map[string]bool{}
+	for _, id := range r.Adopt {
+		adoptable[id] = true
+	}
+	set := func(a *Alarm, root string) {
+		a.Root, a.Named, a.NamedOn = root, root, alarms[g.at[root]].Component
+	}
+	for _, id := range order {
+		delete(g.hidden, id)
+		x := &alarms[g.at[id]]
+		if root, ok := g.root(x.Component); ok && x.Named == "" {
+			set(x, root)
+		}
+		if !r.Adopting || (!x.Outage && x.Instance == "") {
+			continue
+		}
+		depth := g.below(x.Component, x.Instance)
+		var cands []int
+		for i, b := range alarms {
+			d, under := depth[b.Component]
+			_, rootUnder := depth[b.NamedOn]
+			if !under || d == 0 || b.ID == id || g.hidden[b.ID] || !(raised[b.ID] || adoptable[b.ID]) ||
+				(b.Named != "" && !rootUnder) {
+				continue
+			}
+			cands = append(cands, i)
+		}
+		slices.SortFunc(cands, func(i, j int) int {
+			if c := depth[alarms[i].Component] - depth[alarms[j].Component]; c != 0 {
+				return c
+			}
+			return strings.Compare(alarms[i].ID, alarms[j].ID)
+		})
+		roots := map[string]string{}
+		for _, i := range cands {
+			b := &alarms[i]
+			root, ok := roots[b.Component]
+			if !ok {
+				root, _ = g.root(b.Component)
+				roots[b.Component] = root
+			}
+			if root == "" || root == b.Named || root == b.ID {
+				continue
+			}
+			set(b, root)
 		}
 	}
 	d := Decision{Raised: map[string]string{}, Adopted: map[string]string{}}
-	for _, id := range judged {
-		root := alarms[at[id]].Root
+	for _, a := range alarms {
 		switch {
-		case raised[id] && root != "":
-			d.Raised[id] = root
-		case !raised[id] && root != kept[id]:
-			d.Adopted[id] = root
+		case raised[a.ID] && a.Named != "":
+			d.Raised[a.ID] = a.Named
+		case !raised[a.ID] && a.Named != initial[a.ID]:
+			d.Adopted[a.ID] = a.Named
 		}
 	}
 	return d
