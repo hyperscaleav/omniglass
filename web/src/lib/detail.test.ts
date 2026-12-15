@@ -82,6 +82,9 @@ describe("the slots a component fills", () => {
   it("names every slot the component staffs, by label", () => {
     expect(slotsOf("dsp-1", declared)).toEqual(["DSP", "Amplifier"]);
   });
+  it("never reads a child system of the same name as the component", () => {
+    expect(slotsOf("dsp-1", [...declared, { name: "half", label: "Half", holds: "systems", assigned_to: ["dsp-1"] }])).toEqual(["DSP", "Amplifier"]);
+  });
   it("says nothing for a member filling no slot", () => {
     expect(slotsOf("panel-1", declared)).toEqual([]);
   });

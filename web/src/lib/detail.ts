@@ -1,5 +1,6 @@
 import { ancestors, childrenIndex, locationIndex, type FleetSystem, type FleetView } from "./fleet";
 import { countWord } from "./outline";
+import { componentSlots } from "./child_slots";
 import { entityLabel } from "./entities";
 import type { HealthState } from "./health";
 import type { SystemBody, ComponentCard } from "./system_zoom";
@@ -76,8 +77,8 @@ export function isRoomOf(view: FleetView, locationId: string | null | undefined,
 // The slots a component staffs in one system, by label: read from the
 // system's declared slots, since a membership says THAT a component belongs,
 // and the slot says what it does there.
-export function slotsOf(componentName: string, declared: { name: string; label?: string; assigned_to?: string[] | null }[]): string[] {
-  return declared.filter((r) => (r.assigned_to ?? []).includes(componentName)).map((r) => entityLabel({ name: r.name, label: r.label }));
+export function slotsOf(componentName: string, declared: { name: string; label?: string; holds?: string; assigned_to?: string[] | null }[]): string[] {
+  return componentSlots(declared).filter((r) => (r.assigned_to ?? []).includes(componentName)).map((r) => entityLabel({ name: r.name, label: r.label }));
 }
 
 // A system's components as rows (#872), the outline's row idiom rather than a
