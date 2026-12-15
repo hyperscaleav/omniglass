@@ -4532,7 +4532,7 @@ export interface paths {
       query: NonNullable<Parameters<typeof og.watchViews>[0]>;
       body: never;
       bodyRequired: false;
-      data: og.watchViewsResponseSuccess["data"];
+      data: og.watchViewsResponseSuccess["stream"];
       error: og.watchViewsResponseError["data"];
     };
   };
