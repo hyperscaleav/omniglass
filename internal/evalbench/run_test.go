@@ -952,8 +952,8 @@ func TestCapacityWarmupLeavesTheMeasuredWindowToTheSteadyState(t *testing.T) {
 		t.Errorf("settings warm-up %d, stream %d, want 6 and 8", rep.Settings.WarmupSeconds, rep.Settings.SimSeconds)
 	}
 	st := rep.Capacity[0].Steps[0]
-	if st.WarmupSeconds != 6 || st.SteadySeconds < 6.5 || st.SteadySeconds > 11 || st.WallSeconds != st.SteadySeconds {
-		t.Errorf("warm-up %d s, steady %.2f s, wall %.2f s: want 6, and about the 8 s window (its last second starts at 7 s), not the 14 s stream", st.WarmupSeconds, st.SteadySeconds, st.WallSeconds)
+	if st.WarmupSeconds != 6 || st.WallSeconds < 6.5 || st.WallSeconds > 11 {
+		t.Errorf("warm-up %d s, wall %.2f s: want 6, and about the 8 s window (its last second starts at 7 s), not the 14 s stream", st.WarmupSeconds, st.WallSeconds)
 	}
 	if st.TickBusyShare < 0 || st.TickBusyShare > 1 || st.SweepBusyShare < 0 || st.SweepBusyShare > 1 {
 		t.Errorf("busy shares %v / %v, want 0 to 1", st.TickBusyShare, st.SweepBusyShare)

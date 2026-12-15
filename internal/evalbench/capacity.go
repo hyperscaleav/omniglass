@@ -71,7 +71,6 @@ type CapacityStep struct {
 	// WarmupSeconds is the warm-up before it, which no figure covers.
 	WallSeconds   float64 `json:"wall_seconds"`
 	WarmupSeconds int     `json:"warmup_seconds"`
-	SteadySeconds float64 `json:"steady_seconds"`
 	CalcTickLag   Latency `json:"calc_tick_lag"`
 	// SweepLag is the steady state's sweeps: a scripted burst's are left
 	// out (Burst has them), so the p99 of a run's sixty-odd sweeps is not
@@ -231,7 +230,7 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config, heldBusy float64
 		WallSeconds: c.WallSeconds, CalcTickLag: c.CalcTickLag, SweepLag: steadySweepLag(c), Burst: c.SweepBurst, IngestStartLag: c.IngestStartLag,
 		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{},
 		BurstOutcomes: c.Burst, PipelinePhases: c.PipelinePhases, Backlogs: c.Backlogs, Lateness: c.Lateness, DrainSeconds: c.DrainSeconds}
-	st.WarmupSeconds, st.SteadySeconds = cfg.WarmupSeconds, c.WallSeconds
+	st.WarmupSeconds = cfg.WarmupSeconds
 	st.TickBusyShare, st.SweepBusyShare, st.TickBusyAfterS, st.SweepBusyAfterS = c.TickBusyShare, c.SweepBusyShare, c.TickBusyAfterS, c.SweepBusyAfterS
 	st.HostIsolation = c.HostIsolation
 	st.BusiestHeldTickShare = heldBusy
