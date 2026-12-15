@@ -57,4 +57,25 @@ describe("SystemSummary", () => {
     expect(chips[1].className).toContain("badge-warning");
     expect(within(card).getByText("Lamp hours high")).toBeTruthy();
   });
+
+  // What is short is the server's reason (#3645), never a count made here.
+  it("reads the server's reason for an incomplete system, and the slot of the system's own alarm", async () => {
+    const server = serve({
+      "/views/fleet": view,
+      "/systems/{name}/health": {
+        ...health, health: "incomplete", reason: "slot display is short 1 (never installed)",
+        slots: [{ ...health.slots![0], assigned_to: [], alarms: [], satisfying: 0, short: 1 }],
+        alarms: [{ id: "own", severity: "warning", message: "A slot has no spare left", raised_at: "2026-10-18T10:00:00Z", slots: [{ slot: "display" }] }],
+      },
+      "/systems": { systems: [] },
+      "/standards": { standards: [] },
+      "/severity-levels": { severity_levels: SEEDED_LEVELS },
+    });
+    render(() => <SystemSummary systemId={sys} />);
+    await server.settle();
+    const card = screen.getByTestId(`system-summary-${sys}`);
+    expect(card).toHaveTextContent("incomplete: slot display is short 1 (never installed)");
+    expect(card).not.toHaveTextContent("slots filled");
+    expect(within(card).getByText("display")).toBeTruthy();
+  });
 });

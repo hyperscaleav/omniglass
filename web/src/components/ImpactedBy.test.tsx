@@ -22,7 +22,19 @@ describe("ImpactedBy", () => {
     mount({ health: "outage", cause: "impacted" });
     expect(screen.getByTestId("impacted-by")).toHaveTextContent("impacted by an upstream outage");
   });
-  it("adds nothing to an own outage", () => {
+  it("reads caused by on a system's own outage, linked", () => {
+    mount({ owner_kind: "system", health: "outage", cause: "own", root_alarm: { id: "a", component: "disp-1", component_id: "c-d", message: "" } });
+    expect(screen.getByTestId("impacted-by")).toHaveTextContent("caused by disp-1");
+    expect(screen.getByRole("link", { name: "disp-1" })).toHaveAttribute("href", "/components/c-d");
+  });
+  it("links a child system to its system page, never a component's", () => {
+    mount({
+      owner_kind: "system", health: "outage", cause: "own", root_alarm: { id: "a", component: "", component_id: "", message: "" },
+      members: [{ kind: "system", id: "s-a", name: "half-a", health: "outage", outside_slot: false, slot: "half", alarms: [{ id: "a", component: "", component_id: "", system: "half-a", system_id: "s-a", severity: "high", message: "", raised_at: "", acknowledged: false }] }],
+    });
+    expect(screen.getByRole("link", { name: "half-a" })).toHaveAttribute("href", "/systems/s-a");
+  });
+  it("adds nothing to a component's own outage", () => {
     mount({ health: "outage", cause: "own", root_alarm: { id: "a", component: "switch-1", component_id: "c-sw", message: "down" } });
     expect(screen.queryByTestId("impacted-by")).toBeNull();
   });

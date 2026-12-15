@@ -855,3 +855,78 @@ describe("a system's Relationships panel (#3632)", () => {
     expect(screen.queryByTestId("system-relationships")).toBeNull();
   });
 });
+
+// The page shows the health the server recorded, its reason and its root, and
+// works nothing out from the slots (#3645). A child system in a slot is a
+// system everywhere on the page.
+describe("a system's recorded health on its page (#3645)", () => {
+  const HALF = uuidFor("sd-half-a");
+  const root = { id: "al-root", component: "half-display", component_id: uuidFor("sd-c-half-display"), message: "Power supply failed", raised_at: "2026-08-15T14:20:00Z" };
+  const childAlarm = { id: "al-kid", component: "", component_id: "", system: "half-a", system_id: HALF, severity: "high", message: "A slot is short", raised_at: "2026-08-15T14:20:00Z", acknowledged: false };
+  const halves = {
+    name: "halves", label: "Halves", impact: "outage", quorum: 2, satisfying: 0, short: 2, spare: 0, impaired: true, active: true,
+    assigned_to: ["half-a"], hidden: 0, down: ["half-a"], alarms: [childAlarm],
+  };
+  const parent = {
+    ...health, owner_kind: "system", health: "outage", cause: "own", reason: "alarm on slot halves: A slot has fewer working members than it needs",
+    slots: [halves],
+    members: [{ kind: "system", id: HALF, name: "half-a", health: "outage", outside_slot: false, slot: "halves", alarms: [childAlarm] }],
+    root_alarm: root,
+    alarms: [{ id: "al-own", severity: "high", message: "A slot has fewer working members than it needs", raised_at: "2026-08-15T14:20:00Z", acknowledged: false, slots: [{ slot: "halves", system: "half-a", system_id: HALF }] }],
+  };
+  const slots = [{ name: "halves", label: "Halves", quorum: 2, assigned: 1, understaffed: 1, impact: "outage", from_standard: true, holds: "systems", accepted_standards: [], accepted_types: [], pinned_products: [], assigned_to: ["half-a"], positions: [1], position_labels: [] }];
+  const systems = [
+    { id: SID, name: "boardroom", label: "Boardroom", standard: "huddle-room", location_id: room, actions: ["update"] },
+    { id: HALF, name: "half-a", label: "Half A", parent_id: SID, actions: [] },
+  ];
+  const mountParent = (over: object = {}, declared = slots) => mountPage(undefined, world({ health: { ...parent, ...over }, slots: declared, systems }));
+
+  it("reads the health, the server's reason and its root, linked", async () => {
+    await mountParent();
+    const header = screen.getByTestId("system-header");
+    expect(within(header).getByTestId("health-reason")).toHaveTextContent("outage: alarm on slot halves: A slot has fewer working members than it needs");
+    expect(within(header).getByTestId("impacted-by")).toHaveTextContent("caused by half-display");
+    expect(within(header).getByRole("link", { name: "half-display" })).toHaveAttribute("href", `/web/components/${root.component_id}`);
+  });
+
+  it("counts no filled slots of its own: the reason says what is short", async () => {
+    await mountParent({ health: "incomplete", reason: "slot halves is short 1 (never installed)", alarms: [], root_alarm: undefined });
+    const header = screen.getByTestId("system-header");
+    expect(header).toHaveTextContent("slot halves is short 1 (never installed)");
+    expect(within(header).queryByTestId("slots-short")).toBeNull();
+  });
+
+  it("opens a child system from its row as a system, by its label", async () => {
+    await mountParent();
+    const row = screen.getByTestId(`member-${HALF}`);
+    expect(row).toHaveTextContent("Half A");
+    fireEvent.click(row);
+    expect((await screen.findByRole("dialog")).getAttribute("aria-labelledby")).toBe(`blade-title-system-${HALF}`);
+  });
+
+  it("opens a child system from its alarm, and acknowledges it on that system", async () => {
+    const { server } = await mountParent();
+    server.set("POST /systems/{name}/alarms/{id}:acknowledge", { ...childAlarm, acknowledged: true });
+    const strip = screen.getByTestId("alarm-strip");
+    const row = strip.querySelector<HTMLElement>("[data-alarm=al-kid]")!;
+    fireEvent.click(within(row).getByRole("button", { name: /^Acknowledge/ }));
+    await waitFor(() => expect(server.callsTo("POST", `/systems/${HALF}/alarms/al-kid:acknowledge`)).toHaveLength(1));
+    fireEvent.click(within(strip).getByRole("button", { name: "half-a" }));
+    expect((await screen.findByRole("dialog")).getAttribute("aria-labelledby")).toBe(`blade-title-system-${HALF}`);
+  });
+
+  it.each([
+    ["outage", "border-error/40"],
+    ["degraded", "border-warning/40"],
+    ["healthy", "border-base-300"],
+  ])("gives Why the tone of a recorded %s, whatever its alarms are", async (state, tone) => {
+    await mountParent({ health: state });
+    expect(screen.getByTestId("alarm-strip").classList.contains(tone)).toBe(true);
+  });
+
+  it("names the list for what it holds, and the count too", async () => {
+    await mountParent();
+    expect(screen.getByText("Components and systems")).toBeTruthy();
+    expect(screen.getByTestId("child-system-count")).toHaveTextContent("1 system");
+  });
+});

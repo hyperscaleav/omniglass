@@ -12,7 +12,7 @@ import Eyebrow from "./Eyebrow";
 import EffectiveRules from "./EffectiveRules";
 import DetailGate from "./DetailGate";
 import LocationCard from "./LocationCard";
-import MemberRows from "./MemberRows";
+import MemberRows, { hasSystems } from "./MemberRows";
 import HealthReason from "./HealthReason";
 import OutsideSlotNotice from "./OutsideSlotNotice";
 import AddComponentLink from "./AddComponentLink";
@@ -22,7 +22,7 @@ import SystemEmpty from "./SystemEmpty";
 import RelationshipsPanel from "./RelationshipsPanel";
 import OutlineWorkspace from "./OutlineWorkspace";
 import { fleetViewQuery, childrenIndex } from "../lib/fleet";
-import { systemHealthLive, healthOf } from "../lib/health";
+import { systemHealthLive, healthOf, hiddenNote } from "../lib/health";
 import { systemSlotsLive } from "../lib/system_slots";
 import { standardsQuery } from "../lib/standards";
 import { ruleLabel, systemRulesQuery } from "../lib/standard_rules";
@@ -34,8 +34,7 @@ import { createLeaveGuard } from "../lib/leave_guard";
 import TabRail from "./TabRail";
 import { configureTab, createTabState } from "../lib/tabstate";
 import ConfigureFace from "./ConfigureFace";
-import { alarmRows, componentCards, sinceOf, systemZoomVM } from "../lib/system_zoom";
-import { slotStrip } from "../lib/slot_strip";
+import { alarmRows, componentCards, sinceOf, slotAlarmEffects, systemZoomVM, type AlarmRow } from "../lib/system_zoom";
 import { systemsQuery } from "../lib/systems";
 import { componentsQuery } from "../lib/components";
 import { productsQuery } from "../lib/products";
@@ -166,7 +165,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const sole = createMemo(() => (view.data && locationId() ? systemsAtLocation(view.data, locationId()!).length === 1 : false));
   const hasBeneath = createMemo(() => (view.data && locationId() ? (childrenIndex(view.data).get(locationId()!) ?? []).length > 0 : false));
 
-  const strip = createMemo(() => (health.data ? slotStrip(health.data) : undefined));
   const systemsList = useRead(systemsQuery);
   const standard = createMemo(() => (systemsList.data ?? []).find((x) => x.id === id())?.standard);
 
@@ -180,14 +178,13 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   // Each alarm row in the Why strip opens its timeline in place (#950).
   const timelines = createTimelineToggles();
   const snoozeSurface = createUniqueId();
-  // The strip reads red when any alarm on it is at an outage level (the
-  // catalog's flag, #917), amber when they only degrade.
-  // An alarm on a member outside every slot moves nothing above it (ADR-2459),
-  // so it gives the strip no fault tone: red only for an outage-level alarm on a
-  // slotted member, amber while one of those is on it, neutral when the strip
-  // holds only alarms that do not count toward the system's health.
-  const inOutage = createMemo(() => alarms().some((a) => !a.outsideSlot && scale().outage(a.severity)));
-  const counts = createMemo(() => alarms().some((a) => !a.outsideSlot));
+  // The strip takes its tone from the recorded health (#3645): red in an
+  // outage, amber while degraded, neutral when the alarms on it move nothing.
+  // Each alarm wears its own severity.
+  const recorded = () => healthOf(health.data?.health);
+  // Where an alarm is acknowledged and opened: its component, the child system
+  // it is on, or this system.
+  const alarmSystem = (a: AlarmRow) => (a.owner === "system" ? id() : a.owner === "child" ? a.systemId : undefined);
   const bodyOf = createMemo(() => (vm() ? componentCards(vm()!) : undefined));
   const standards = useRead(standardsQuery);
   const standardRow = createMemo(() => (standards.data ?? []).find((x) => x.name === standard()));
@@ -275,7 +272,12 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     const comp = new Map((comps.data ?? []).map((c) => [c.id, c] as const));
     const prod = new Map((prods.data ?? []).map((p) => [p.name, p] as const));
     const types = new Map((ctypes.data ?? []).map((t) => [t.name, t] as const));
-    const alarmOf = new Map(alarms().filter((a) => a.componentId).map((a) => [a.componentId!, a.message] as const));
+    const alarmOf = new Map(alarms().flatMap((a) => {
+      const on = a.componentId ?? a.systemId;
+      return on ? [[on, a.message] as const] : [];
+    }));
+    const children = new Map((health.data?.members ?? []).filter((m) => m.kind === "system").map((m) => [m.id, m.health] as const));
+    const effects = slotAlarmEffects(health.data, scale());
     return {
       health: componentHealth(),
       alarm: (cid) => alarmOf.get(cid),
@@ -288,6 +290,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
         return c ? entityLabel({ name: c.name, label: c.label }) : name;
       },
       icon: (cid) => resolveComponentTypeIcon(prod.get(comp.get(cid)?.product ?? "")?.component_type, types),
+      system: (sid, name) => ({ label: entityLabel((systemsList.data ?? []).find((s) => s.id === sid) ?? { name }), health: healthOf(children.get(sid)) }),
+      slotEffect: (slot) => effects.get(slot),
     };
   });
   const members = createMemo(() => {
@@ -297,6 +301,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   // Nothing staffs any slot and no component sits loose: the empty state's cue (#2464).
   const noMembers = createMemo(() => !!bodyOf() && members().rows.length === 0 && members().groups.every((g) => g.members.length === 0 && g.hidden === 0));
   const componentCount = () => (system()?.dots ?? []).length;
+  const childCount = () => (health.data?.members ?? []).filter((m) => m.kind === "system").length;
 
   // The ambient stack (the page's own, or the stack this blade sits on):
   // every member, alarm and map marker opens the component's blade on it
@@ -308,7 +313,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   // The tab rail's right end, where Configure draws its actions (#2439).
   const [railEnd, setRailEnd] = createSignal<HTMLElement>();
   if (props.host === "blade") onCleanup(blades.guard({ kind: "system", id: props.id }, leave));
-  const openComponent = (cid: string) => blades.push({ kind: "component", id: cid });
+  const openMember = (mid: string, kind: "component" | "system") => blades.push({ kind, id: mid });
+  const openComponent = (cid: string) => openMember(cid, "component");
   const { destructive } = useEntityDelete({
     kindLabel: "system",
     id: props.id,
@@ -350,7 +356,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
           </Show>
           <section data-testid="system-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             <div data-testid="system-header" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 px-4 py-3 text-sm">
-              <Eyebrow label="System" hint="The logical group of components that makes this location work, and the thing Omniglass monitors: its health is what the components filling its slots add up to." />
+              <Eyebrow label="System" hint="The logical group of components that makes this location work, and the thing Omniglass monitors: its health comes from the alarms open on it, which its health rules raise." />
               <HealthBadge health={health.data?.health} size="sm" />
               <ImpactedBy health={health.data} />
               <HealthReason health={health.data?.health} reason={health.data?.reason} />
@@ -363,16 +369,12 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
               </Show>
               <span class="text-faint">·</span>
               <span data-testid="component-count" class="tabular-nums text-base-content/70">{componentCount()} {componentCount() === 1 ? "component" : "components"}</span>
-              {/* Slot arithmetic speaks only when hardware is MISSING: a
-                  deployed room fills every slot (#785), and a down occupant
-                  is a failure the alarms explain, not a gap. */}
-              <Show when={strip() && strip()!.empty > 0}>
+              <Show when={childCount() > 0}>
                 <span class="text-faint">·</span>
-                <span data-testid="slots-short" class="tabular-nums text-incomplete">{strip()!.filled} of {strip()!.total} slots filled</span>
+                <span data-testid="child-system-count" class="tabular-nums text-base-content/70">{childCount()} {childCount() === 1 ? "system" : "systems"}</span>
               </Show>
-              <Show when={strip() && strip()!.hidden > 0}>
-                <span class="text-faint">·</span>
-                <span data-testid="hidden-occupants-note" class="tabular-nums text-muted">{strip()!.hiddenNote}</span>
+              <Show when={hiddenNote(health.data)}>
+                {(note) => <><span class="text-faint">·</span><span data-testid="hidden-occupants-note" class="tabular-nums text-muted">{note()}</span></>}
               </Show>
             </div>
             <TabRail
@@ -453,7 +455,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       </section>
                     }
                   >
-                    <section data-testid="alarm-strip" class={["flex flex-col gap-1.5 rounded-box border p-3", { [WHY_SLOT]: !alarms().some((a) => timelines.isOpen(a.id)), "border-error/40 bg-error/5": inOutage(), "border-warning/40 bg-warning/5": counts() && !inOutage(), "border-base-300": !counts() }]}>
+                    <section data-testid="alarm-strip" class={["flex flex-col gap-1.5 rounded-box border p-3", { [WHY_SLOT]: !alarms().some((a) => timelines.isOpen(a.id)), "border-error/40 bg-error/5": recorded() === "outage", "border-warning/40 bg-warning/5": recorded() === "degraded", "border-base-300": recorded() !== "outage" && recorded() !== "degraded" }]}>
                       <h2 class="eyebrow">Why</h2>
                       <div class="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
                       <For each={alarms()} keyed={(a) => a.id}>
@@ -473,8 +475,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                               <Show
                                 when={a().owner === "system"}
                                 fallback={
-                                  <Show when={a().componentId} fallback={<span class="font-mono text-xs text-muted">{a().component}</span>}>
-                                    {(cid) => <button type="button" class="cursor-pointer font-mono text-xs text-base-content/80 hover:underline" onClick={() => openComponent(cid())}>{a().component}</button>}
+                                  <Show when={a().componentId ?? a().systemId} fallback={<span class="font-mono text-xs text-muted">{a().component}</span>}>
+                                    {(on) => <button type="button" class="cursor-pointer font-mono text-xs text-base-content/80 hover:underline" onClick={() => openMember(on(), a().owner === "child" ? "system" : "component")}>{a().component}</button>}
                                   </Show>
                                 }
                               >
@@ -513,11 +515,11 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                                 <SnoozedBadge alarm={{ id: a().id, snoozed_until: a().snoozedUntil ?? undefined, snoozed_by: a().snoozedBy }} />
                                 <AlarmActions
                                   componentId={a().componentId ?? ""}
-                                  systemId={a().owner === "system" ? id() : undefined}
+                                  systemId={alarmSystem(a())}
                                   alarm={{ id: a().id, message: a().message, component: a().component, raised_at: a().raisedAt, acknowledged: a().acknowledged, snoozed_until: a().snoozedUntil ?? undefined, snoozed_by: a().snoozedBy }}
                                   surface={snoozeSurface}
                                   wrap
-                                  show={{ ack: !!a().componentId || a().owner === "system", snooze: !!a().componentId || a().owner === "system", troubleshoot: true, command: !!a().componentId, timeline: a().componentId ? timelines : undefined }}
+                                  show={{ ack: !!(a().componentId || alarmSystem(a())), snooze: !!(a().componentId || alarmSystem(a())), troubleshoot: true, command: !!a().componentId, timeline: a().componentId ? timelines : undefined }}
                                 />
                               </span>
                             </div>
@@ -586,7 +588,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                   </section>
                   <section class="flex flex-col gap-2">
                     <div class="flex items-center justify-between gap-2">
-                      <Eyebrow label="Components" hint="The pieces of this system, each with the slot it fills. A slot gets its own header only where it says something a column cannot: more than one wanted, a shortfall, or nobody staffing it yet." />
+                      <Eyebrow label={hasSystems(members()) ? "Components and systems" : "Components"} hint="The pieces of this system, each with the slot it fills. A slot gets its own header only where it says something a column cannot: more than one wanted, a shortfall, or nobody staffing it yet." />
                       <Show when={!noMembers()}>
                         <AddComponentLink system={id()} size="xs" intent="quiet" />
                       </Show>
@@ -597,7 +599,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                     </Show>
                     {/* The standard's slots still show, empty, beneath the words. */}
                     <Show when={members().rows.length > 0 || members().groups.length > 0}>
-                      <MemberRows rows={members().rows} groups={members().groups} onOpen={openComponent} />
+                      <MemberRows rows={members().rows} groups={members().groups} onOpen={openMember} />
                     </Show>
                   </section>
                   <Show when={can(me.data, "system", "read")}>
@@ -616,7 +618,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       // SystemMap pads itself; the negative margin lines its
                       // eyebrow up with the sections around it.
                       <div class="-m-4">
-                        <SystemMap decl={decl()} markers={mapMarkers(decl(), z())} member={memberCtx()} onOpen={openComponent} />
+                        <SystemMap decl={decl()} markers={mapMarkers(decl(), z())} member={memberCtx()} onOpen={openMember} />
                       </div>
                     )}
                   </Show>

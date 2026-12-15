@@ -87,6 +87,7 @@ const view: FleetView = {
 // the card, in the server's own words, never outage.
 const lobbyHealth: FleetHealth = {
   health: "incomplete",
+  reason: "slot signage is short 1 (never installed)",
   slots: [
     {
       name: "signage",
@@ -242,7 +243,7 @@ describe("a folder location (#872)", () => {
     const lobby = screen.getByTestId(`system-summary-${uuidFor("lz-s-lobby")}`);
     expect(within(lobby).getByText("Lobby AV")).toBeTruthy();
     expect(within(lobby).getByText("incomplete")).toBeTruthy();
-    expect(within(lobby).getByText(/1 of 2 slots filled/)).toBeTruthy();
+    expect(within(lobby).getByText(/slot signage is short 1/)).toBeTruthy();
     expect(screen.getByTestId(`system-summary-${uuidFor("lz-s-sign")}`)).toBeTruthy();
     fireEvent.click(lobby);
     expect(await screen.findByTestId("system-page")).toBeTruthy();

@@ -32,6 +32,8 @@ describe("a system's alarm (#3200): owned by the system, about its slots", () =>
   it("names each slot with its member, and a slot alone when the member is out of reach", () => {
     expect(slotWords(sys.slots)).toBe("display (proj-1), source");
     expect(slotWords(null)).toBe("");
+    // A slot that holds systems names the child system in it (#3645).
+    expect(slotWords([{ slot: "half", system: "half-a", system_id: "s-a" }])).toBe("half (half-a)");
   });
 });
 

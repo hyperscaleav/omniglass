@@ -4,7 +4,7 @@ import MemberRows from "./MemberRows";
 import type { MemberRow } from "../lib/detail";
 
 const row = (over: Partial<MemberRow>): MemberRow => ({
-  id: "c1", name: "service-1", label: "Fleet Recording Service", slot: "", product: "Shinra Recording Service",
+  kind: "component", id: "c1", name: "service-1", label: "Fleet Recording Service", slot: "", product: "Shinra Recording Service",
   icon: "server", health: null, also: [], noSlot: true, ...over,
 });
 
@@ -34,5 +34,14 @@ describe("MemberRows", () => {
   it("draws no chip for a component in one system", () => {
     render(() => <MemberRows rows={[row({})]} groups={[]} onOpen={() => {}} />);
     expect(screen.getByTestId("member-c1").querySelector("[data-also-in]")).toBeNull();
+  });
+
+  it("opens each row as what it is, a component or a child system (#3645)", () => {
+    const opened: string[][] = [];
+    render(() => <MemberRows rows={[row({}), row({ kind: "system", id: "s1", label: "Half A", noSlot: false })]} groups={[]} onOpen={(id, kind) => opened.push([kind, id])} />);
+    fireEvent.click(screen.getByTestId("member-c1"));
+    fireEvent.click(screen.getByTestId("member-s1"));
+    expect(opened).toEqual([["component", "c1"], ["system", "s1"]]);
+    expect(screen.getByText("Name")).toBeTruthy();
   });
 });

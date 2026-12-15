@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { groupByRoot, impactedWords, rootWords, type QueueAlarm } from "./consequence";
+import { groupByRoot, healthRoot, rootWords, type QueueAlarm } from "./consequence";
 
 // The storm's console words (#3102, ADR-2895): a consequence names its root,
 // the queue groups consequences under their root, and an owner pulled down
@@ -55,19 +55,42 @@ describe("rootWords", () => {
   });
 });
 
-describe("impactedWords", () => {
-  it("reads only an impacted outage or degradation, naming its root", () => {
-    expect(impactedWords({ health: "outage", cause: "impacted", root_alarm: root("sw") })).toBe("impacted by c-sw");
-    expect(impactedWords({ health: "outage", cause: "impacted" })).toBe("impacted by an upstream outage");
-    expect(impactedWords({ health: "outage", cause: "own", root_alarm: root("sw") })).toBeNull();
-    expect(impactedWords({ health: "healthy" })).toBeNull();
-  });
-});
-
 describe("a system's own alarm as the root (#3209)", () => {
   it("reads as what it says, with no component to name", () => {
     const root = { id: "r", component: "", component_id: "", message: "routing mismatch", raised_at: "2026-12-01T10:00:00Z" };
     expect(rootWords(root, () => "10:00")).toBe("routing mismatch since 10:00");
     expect(rootWords({ ...root, raised_at: undefined }, () => "10:00")).toBe("routing mismatch");
+  });
+});
+
+// The report names the root of a system's health (#3645). It is the server's
+// answer; the console only finds what to link it to.
+describe("healthRoot", () => {
+  const sys = (over: object) => ({ owner_kind: "system", owner: "s1", health: "outage", reason: "alarm on slot display: A slot has fewer working members than it needs", ...over }) as never;
+  const sw = { id: "r", component: "switch-1", component_id: "c-sw", message: "" };
+
+  it("is the component the root alarm is on, for an own outage and an impacted one", () => {
+    expect(healthRoot(sys({ cause: "own", root_alarm: sw }))).toEqual({ lead: "caused by", kind: "component", id: "c-sw", name: "switch-1" });
+    expect(healthRoot(sys({ cause: "impacted", root_alarm: sw }))).toEqual({ lead: "impacted by", kind: "component", id: "c-sw", name: "switch-1" });
+  });
+
+  it("is the child system when the root alarm is on one", () => {
+    const root_alarm = { id: "r2", component: "", component_id: "", message: "No picture" };
+    const members = [{ kind: "system", id: "s-a", name: "half-a", health: "outage", outside_slot: false, slot: "half", alarms: [{ id: "r2", component: "", component_id: "", system: "half-a", system_id: "s-a" }] }];
+    expect(healthRoot(sys({ cause: "own", root_alarm, members }))).toEqual({ lead: "caused by", kind: "system", id: "s-a", name: "half-a" });
+  });
+
+  it("says nothing when the root is the system's own alarm, which the reason already reads out", () => {
+    expect(healthRoot(sys({ cause: "own", root_alarm: { id: "r3", component: "", component_id: "", message: "" }, alarms: [{ id: "r3" }] }))).toBeNull();
+    expect(healthRoot(sys({ cause: "own" }))).toBeNull();
+    expect(healthRoot(sys({ health: "healthy", cause: "own", root_alarm: sw }))).toBeNull();
+  });
+
+  it("says upstream when the reader may not open the root", () => {
+    expect(healthRoot(sys({ cause: "impacted" }))).toEqual({ lead: "impacted by", kind: "words", name: "an upstream outage" });
+  });
+
+  it("names no cause on a component's own report: its root is its own alarm", () => {
+    expect(healthRoot(sys({ owner_kind: "component", cause: "own", root_alarm: sw }))).toBeNull();
   });
 });

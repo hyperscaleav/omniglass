@@ -16,7 +16,7 @@ export type MapMarker = {
   slotLabel: string;
   position: number;
   positionLabel?: string;
-  occupant?: { name: string; componentId: string; down: boolean };
+  occupant?: { name: string; componentId: string; systemId?: string; down: boolean };
 };
 
 // parseStandardMap reads the wire's raw map value. Anything malformed is
@@ -53,7 +53,7 @@ export function mapMarkers(decl: StandardMapDecl, vm: SystemZoomVM): MapMarker[]
       slotLabel: slot.label,
       position: p.position,
       positionLabel: occ?.positionLabel,
-      occupant: occ ? { name: occ.name, componentId: occ.componentId, down: occ.down } : undefined,
+      occupant: occ ? { name: occ.name, componentId: occ.componentId, systemId: occ.systemId, down: occ.down } : undefined,
     });
   }
   return markers;

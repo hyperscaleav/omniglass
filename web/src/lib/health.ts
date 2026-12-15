@@ -8,29 +8,23 @@ import { liveRead } from "./live";
 // The health data layer: thin typed wrappers over the generated client plus the
 // pure read-time derivations the console renders.
 //
-// The model, end to end, because every surface here is a view of it:
+// The model, end to end, because every surface here is a view of it (#3645):
 //
-//   an ALARM impairs its COMPONENT's own health wholesale (#626: no longer
-//   per named capability)
-//   -> a SLOT carries a QUORUM; when too few assigned components currently
-//      occupy it (their own health is not outage; degraded still occupies),
-//      the slot is IMPAIRED
-//   -> an impaired slot contributes its IMPACT (outage, degraded, or none)
-//      UNLESS it belongs to a CHOICE (#626: an exclusive-or group, such as an
-//      all-in-one alternate versus a component-built one) whose best-satisfied
-//      alternate is a different one; the slot's own ACTIVE flag says so, and
-//      its impaired/short/spare figures are then read-only trivia, not part
-//      of why the system is what it is
-//   -> a SYSTEM takes the worst contribution among its ACTIVE slots
+//   an ALARM moves the health of the component or system it is on, by its
+//   severity level's health effect
+//   -> a SLOT is short when too few of what it holds (components, or child
+//      systems) are working. Short does nothing on its own: two rules that
+//      ship with the product read it, and they open an alarm on the SYSTEM
+//   -> a SYSTEM's health is the worst effect among its own open alarms, or
+//      incomplete while a slot that matters has a seat nobody ever filled
 //   -> a LOCATION takes the worst health among the systems placed beneath it
 //
-// The health is never computed here: the server sends it, and the console shows
-// the chain that produced it. Recomputing it in the browser is exactly how a
-// console starts disagreeing with the API it reads. The same discipline applies
-// to ACTIVE: rendering a slot's impaired figure without checking it first is
-// exactly the contradiction the field exists to prevent (a badge over an
-// impaired list that flatly disagrees with it), so every derivation below
-// filters through activeSlots rather than the raw list.
+// The health is never computed here: the server sends it with its reason and
+// its root, and the console shows them. Recomputing it in the browser is
+// exactly how a console starts disagreeing with the API it reads. A slot in a
+// CHOICE (#626) whose alternate was not the one built reads active false: its
+// own figures did not move the health, so what reads slots for display filters
+// through activeSlots rather than the raw list.
 
 export type HealthState = "healthy" | "incomplete" | "degraded" | "outage";
 export type HealthSlot = HealthSlotBody;
@@ -105,26 +99,6 @@ export function healthOf(v: string | null | undefined): HealthState | null {
   return v === "healthy" || v === "incomplete" || v === "degraded" || v === "outage" ? v : null;
 }
 
-// Worst wins, everywhere: a slot over its system, a system over its location.
-// The order is the severity ranking, matching internal/health's HealthState enum
-// exactly. incomplete sits between healthy and degraded: a commissioning gap is
-// worth surfacing above a clean system and worth burying under anything that is
-// actually broken.
-const RANK: Record<HealthState, number> = { healthy: 0, incomplete: 1, degraded: 2, outage: 3 };
-
-export function healthRank(v: HealthState): number {
-  return RANK[v];
-}
-
-export function worstHealth(list: (string | null | undefined)[]): HealthState | null {
-  let worst: HealthState | null = null;
-  for (const raw of list) {
-    const v = healthOf(raw);
-    if (v && (!worst || RANK[v] > RANK[worst])) worst = v;
-  }
-  return worst;
-}
-
 // One health as a glyph's hue (#1071, #1074): the outline's slots and the
 // map's icons. Healthy wears the muted tier, so a room or a fleet of healthy
 // glyphs reads calm and the one amber glyph does not.
@@ -171,9 +145,9 @@ export function quorumLabel(r: Pick<HealthSlot, "satisfying" | "quorum">): strin
   return `${r.satisfying} of ${r.quorum} satisfying`;
 }
 
-// What an impaired slot means for its system, in words rather than an enum.
-export function impactPhrase(impact: string): string {
-  if (impact === "outage") return "outage";
-  if (impact === "degraded") return "degraded";
-  return "no change";
+// hiddenNote counts the members in its slots the reader may not open (#3033):
+// how many, never who. Empty when there are none.
+export function hiddenNote(h: FleetHealth | undefined): string {
+  const n = activeSlots(h).reduce((sum, r) => sum + (r.hidden ?? 0), 0);
+  return n > 0 ? `${n} not visible to you` : "";
 }

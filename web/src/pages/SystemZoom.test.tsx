@@ -96,7 +96,7 @@ const health: FleetHealth = {
 
 const declared = [
   {
-    name: "main-display", label: "Main Display", quorum: 1, assigned: 0, impact: "outage", from_standard: true,
+    name: "main-display", label: "Main Display", quorum: 1, assigned: 0, understaffed: 1, impact: "outage", from_standard: true,
     accepted_types: ["display"], pinned_products: [], assigned_to: [], positions: [], position_labels: [],
   },
   {
@@ -232,8 +232,8 @@ describe("the system zoom", () => {
     expect(within(screen.getByTestId(`member-${uuidFor("szp-c-bar")}`)).queryByText(/of \d/)).toBeNull();
   });
 
-  it("an unstaffed slot and a down occupant stay visually distinct: commissioning wears incomplete, failure wears the impact", async () => {
-    await mount();
+  it("an unstaffed slot and a down occupant stay visually distinct: commissioning wears incomplete, failure wears the system alarm's effect", async () => {
+    await mount(undefined, { ...health, alarms: [{ id: "own", severity: "warning", message: "A slot has no spare left", raised_at: "2026-08-15T14:20:00Z", slots: [{ slot: "room-mic" }] }] } as unknown as FleetHealth);
     expect(within(screen.getByTestId("slotgroup-main-display")).getByText("0 of 1").className).toContain("text-incomplete");
     expect(within(screen.getByTestId("slotgroup-room-mic")).getByText(/1 of 2/).className).toContain("text-warning");
     expect(within(screen.getByTestId(`member-${uuidFor("szp-c-mic")}`)).getByText("mic-1")).toBeTruthy();
@@ -264,11 +264,11 @@ describe("the system zoom", () => {
 
 
   // #785: the header answers since-when, the alarms lead, the history strip renders.
-  it("the header names the last transition and its age; slot arithmetic leads only while something is missing", async () => {
+  it("the header names the last transition and its age, and leaves what is short to the reason", async () => {
     await mount();
     const header = screen.getByTestId("system-header");
     expect(within(header).getByText(/since/)).toBeTruthy();
-    expect(within(header).getByText(/slots filled/)).toBeTruthy();
+    expect(within(header).queryByText(/slots filled/)).toBeNull();
   });
 
   it("a fully staffed room says nothing about slots: deployed is the norm, not an achievement", async () => {
@@ -375,13 +375,13 @@ describe("the system zoom", () => {
   });
 
   // The strip's tone and each marker's follow the catalog's outage flag (#917).
-  it("tones the alarm strip red when an alarm on it is at an outage level, amber otherwise", async () => {
-    await mount();
+  it("tones the alarm strip by the health the server recorded, and each alarm by its own level", async () => {
+    await mount(undefined, { ...health, health: "outage" } as FleetHealth);
     const strip = screen.getByTestId("alarm-strip");
     expect(strip.classList.contains("border-error/40")).toBe(true);
     expect(within(strip).getByText("High").classList.contains("badge-error")).toBe(true);
     cleanup();
-    const degrading = { ...health, slots: (health.slots ?? []).map((r) => ({ ...r, alarms: (r.alarms ?? []).map((a) => ({ ...a, severity: "average" })) })) } as FleetHealth;
+    const degrading = { ...health, health: "degraded", slots: (health.slots ?? []).map((r) => ({ ...r, alarms: (r.alarms ?? []).map((a) => ({ ...a, severity: "average" })) })) } as FleetHealth;
     await mount(undefined, degrading);
     const amber = screen.getByTestId("alarm-strip");
     expect(amber.classList.contains("border-warning/40")).toBe(true);
@@ -741,12 +741,12 @@ describe("the range picker on the system page (#2304)", () => {
 describe("the system card's header says each thing once (#872)", () => {
   // A counts line above the card repeated what its header said (slots, the
   // health's count); the header alone now carries the system's facts.
-  it("carries the health, the standard's label, the component count and the gap, with no counts line", async () => {
+  it("carries the health, the standard's label and the component count, with no counts line", async () => {
     await mount(undefined, health, [], [{ id: uuidFor("std"), name: "huddle-room", label: "Huddle Room Standard" }]);
     const header = screen.getByTestId("system-header");
     expect(within(header).getByText("Huddle Room Standard")).toBeTruthy();
     expect(within(header).getByTestId("component-count").textContent).toBe("3 components");
-    expect(within(header).getAllByText(/slots filled/).length).toBe(1);
+    expect(within(header).queryByText(/slots filled/)).toBeNull();
     expect(screen.queryByTestId("counts-line")).toBeNull();
   });
 });

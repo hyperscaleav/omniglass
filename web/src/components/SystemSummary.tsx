@@ -6,19 +6,19 @@ import HealthBadge from "./HealthBadge";
 import SeverityBadge from "./SeverityBadge";
 import { useSeverity } from "../lib/severity";
 import { fleetViewQuery } from "../lib/fleet";
-import { systemHealthQuery } from "../lib/health";
+import { hiddenNote, systemHealthQuery } from "../lib/health";
+import HealthReason from "./HealthReason";
 import { standardsQuery } from "../lib/standards";
 import { systemsQuery } from "../lib/systems";
 import { alarmRows, sinceOf } from "../lib/system_zoom";
-import { slotStrip } from "../lib/slot_strip";
 import { entityLabel } from "../lib/entities";
 import { fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
 
 // SystemSummary (#872): one system at a location holding several, in brief. What
 // it is (label, standard), whether it needs somebody (health, since-when,
-// the why), its slot arithmetic only while something is missing, and how
-// many components it holds. Choosing it opens the system's own view, where
+// the why, the reason while it is incomplete), and how many components it
+// holds. Choosing it opens the system's own view, where
 // its location is the card of context.
 //
 // It takes the system's id, not its object, and reads the object itself: a
@@ -42,7 +42,6 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
   });
   const scale = useSeverity();
   const why = createMemo(() => (health.data ? alarmRows(health.data, scale().levels) : []));
-  const strip = createMemo(() => (health.data ? slotStrip(health.data) : undefined));
   const count = () => (system()?.dots ?? []).length;
   return (
     <button
@@ -61,20 +60,20 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
       <span class="flex flex-wrap items-center gap-x-2 text-muted">
         <Show when={standard()}><span>{standard()}</span><span class="text-faint">·</span></Show>
         <span class="tabular-nums">{count()} {count() === 1 ? "component" : "components"}</span>
-        <Show when={strip() && strip()!.empty > 0}>
-          <span class="text-faint">·</span>
-          <span class="tabular-nums text-incomplete">{strip()!.filled} of {strip()!.total} slots filled</span>
-        </Show>
-        <Show when={strip() && strip()!.hidden > 0}>
-          <span class="text-faint">·</span>
-          <span data-testid="summary-hidden-occupants" class="tabular-nums text-muted">{strip()!.hiddenNote}</span>
+        <Show when={hiddenNote(health.data)}>
+          {(note) => <><span class="text-faint">·</span><span data-testid="summary-hidden-occupants" class="tabular-nums text-muted">{note()}</span></>}
         </Show>
       </span>
+      {/* An incomplete system has no alarm to say what is missing: the
+          server's reason does. */}
+      <Show when={health.data?.health === "incomplete"}>
+        <HealthReason health={health.data!.health} reason={health.data!.reason} />
+      </Show>
       <For each={why()} keyed={(a) => a.id}>
         {(a) => (
           <span class="flex items-baseline gap-2 text-xs">
             <SeverityBadge name={a().severity} size="xs" />
-            <span class="font-data text-base-content/80">{a().component}</span>
+            <span class="font-data text-base-content/80">{a().component || a().slotNames}</span>
             <span class="min-w-0 flex-1 truncate text-muted">{a().message}<AlarmInstance instance={a().instance} /></span>
           </span>
         )}
