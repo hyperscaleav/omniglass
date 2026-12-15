@@ -91,7 +91,7 @@ percent) warns and lands. To refuse instead, set
 `capacity.plan_limit`:
 
 ```sh
-omniglass setting update capacity --body '{"plan_limit": {"max_utilization": {"database_pool": 0.9}, "max_systems": 500}}'
+omniglass setting update capacity --body '{"plan_limit": {"max_utilization": {"ingest": 0.9}, "max_systems": 500}}'
 ```
 
 Clear it with `{"plan_limit": null}`. The full rules are under

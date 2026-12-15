@@ -131,7 +131,7 @@ response carries `capacity_warnings` naming each queue with its utilization befo
 - `max_systems`: the most systems the install may hold.
 
 ```sh
-omniglass setting update capacity --body '{"plan_limit": {"max_utilization": {"database_pool": 0.9}, "max_systems": 500}}'
+omniglass setting update capacity --body '{"plan_limit": {"max_utilization": {"ingest": 0.9}, "max_systems": 500}}'
 omniglass setting update capacity --body '{"plan_limit": null}'    # back to no limit
 ```
 
