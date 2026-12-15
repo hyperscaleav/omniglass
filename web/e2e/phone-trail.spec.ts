@@ -13,6 +13,12 @@ test.describe("the location path on a phone", () => {
     test(`a ${kind} page keeps its last crumb and menu inside the bar`, async ({ browser }) => {
       const ctx = await browser.newContext({ ...devices["iPhone 13"] });
       const page = await ctx.newPage();
+      // A slow runner answers the fleet view late, and the path fills in only then.
+      // Hold the answer back so every run behaves like the slow one.
+      await page.route("**/views/fleet", async (route) => {
+        await new Promise((r) => setTimeout(r, 1000));
+        await route.continue();
+      });
       await page.goto("/web/login");
       await page.locator("#login-username").fill(USER as string);
       await page.locator("#login-password").fill(PASSWORD as string);
@@ -29,6 +35,10 @@ test.describe("the location path on a phone", () => {
         await page.goto(`/web/${kind}/${item.id}`);
         const nav = page.getByTestId("breadcrumb");
         await expect(nav).toBeVisible();
+        // The path is only the Explore link until the fleet view answers (the page
+        // shows a skeleton till then), and on a phone it folds once the full path
+        // is in. Count the menu only after the page has its data.
+        await expect(page.getByTestId("detail-pending")).toHaveCount(0);
         const menu = page.getByRole("button", { name: "Show hidden path" });
         if ((await menu.count()) === 0) continue;
         found = true;
