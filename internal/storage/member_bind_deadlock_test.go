@@ -24,6 +24,11 @@ func bindRound(t *testing.T, ctx context.Context, f *healthFixture, what string,
 		t.Fatal(err)
 	}
 	defer func() { _ = cascade.Rollback(ctx) }()
+	// The cascade looks for a cycle first, so it is the side Postgres aborts:
+	// a write that retries a deadlock would hide one it lost itself.
+	if _, err := cascade.Exec(ctx, `set local deadlock_timeout = '20ms'`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := cascade.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('label/recompute', 0))`); err != nil {
 		t.Fatal(err)
 	}
@@ -82,3 +87,19 @@ func TestSlotAssignmentBindNeverDeadlocksALabelCascade(t *testing.T) {
 // bindRounds is how many concurrent rounds each bind path runs: enough that the
 // defect, which deadlocks most rounds, cannot pass by luck.
 func bindRounds() int { return 50 }
+
+// TestDeletingASystemNeverDeadlocksALabelCascade: deleting a system releases
+// its members, which takes the label lock; it locks the system's own row too
+// (#3657), and must not hold that row while it waits for the label lock a
+// rename of the system's location already holds.
+func TestDeletingASystemNeverDeadlocksALabelCascade(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newHealthFixture(t)
+	bindRound(t, ctx, f, "a system delete", func() error {
+		return f.gw.DeleteSystem(ctx, "", "hq-huddle", f.all, f.all)
+	})
+	if n := f.count(t, ctx, `select count(*) from system where name = 'hq-huddle'`); n != 0 {
+		t.Fatalf("hq-huddle is still there after its delete")
+	}
+}

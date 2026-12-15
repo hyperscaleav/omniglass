@@ -609,6 +609,12 @@ var systemConfig = scopedConfig[System]{
 		if err := refusePlatformSystem(ctx, tx, before.ID); err != nil {
 			return err
 		}
+		// The label lock before any row, as a move takes it: releasing the
+		// members below needs it, and a label cascade holding it goes on to
+		// lock this system's row (see Locking in label_recompute.go).
+		if err := lockLabelRecompute(ctx, tx); err != nil {
+			return err
+		}
 		// A child filling a slot on its parent stays until it is unassigned
 		// (#3657). Its row first, so an assignment racing the delete waits
 		// or is seen.
