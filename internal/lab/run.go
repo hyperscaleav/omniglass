@@ -897,8 +897,11 @@ func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 		r.say("  Sign in    user %s, password %s", user, password)
 	}
 	r.say("")
-	if lab.Spec.Public {
-		r.say("  Stop it    press Ctrl-C here. A public lab starts over from the seed on every run.")
+	if lab.Spec.Public && cfg.PublicKeep {
+		r.say("  Stop it    press Ctrl-C here. This kept public lab's data is kept for next time;")
+		r.say("             %s brings it back, still locked down to the guest.", RestartCommand(cfg.Options))
+	} else if lab.Spec.Public {
+		r.say("  Stop it    press Ctrl-C here. A public lab starts over from the seed on every run, unless --keep keeps it.")
 	} else if lab.Spec.Ephemeral {
 		r.say("  Stop it    press Ctrl-C here. The lab is removed with its data.")
 	} else {

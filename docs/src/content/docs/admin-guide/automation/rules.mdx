@@ -121,7 +121,7 @@ down once the hold ends ([commands](/user-guide/daily-work/commands/);
 [how the hold works](/concepts/health-and-alarms/alarms-actions/#judged-as-samples-land)).
 
 A person can clear a rule's alarm by hand, and **the hand clear holds until the rule clears and
-fires again**: the rule acts on edges, not on every sample, so a component that keeps reporting `down`
+fires again**: the rule acts on transitions, not on every sample, so a component that keeps reporting `down`
 does not reopen it. The rule stays firing and the events it wrote are untouched; once the
 component reads `up` the rule clears, and the next time it goes `down` (for the sustain) the rule
 raises a new alarm.
@@ -256,7 +256,7 @@ day of its key's samples on the components it reaches that you can read, without
 anything. It answers as every rule kind's preview does, in one panel: a line saying how many components
 it evaluated, then a row per component, linked, with where it sits and what the rule would have done
 there (*would have fired twice, cleared once, in force now*, or *would not have fired*), and under it
-the series it would hold **in force** and the **edges** it would have written, fire and clear, each with
+the series it would hold **in force** and the **transitions** it would have written, fire and clear, each with
 when.
 
 The preview evaluates each sample alone and cannot wait out a sustain. When you typed one (**For at
@@ -276,7 +276,7 @@ and [system event rules](/admin-guide/catalog/standards/#system-event-rules) too
 one, and a point of its tier (`product` or `component`, `standard` or `system`); with no point a saved
 rule is evaluated where it is bound and a new one on every owner. The answer is one row per owner
 evaluated, by `owner` and `owner_id`, under `owners_judged`, `owners_total`, `owner_cap` and
-`truncated`; an event rule's row holds its `in_force`, `edges` and `state_unknown` series and whether it
+`truncated`; an event rule's row holds its `in_force`, `transitions` and `state_unknown` series and whether it
 was `evaluated` whole.
 
 A preview refuses a [trend rule](#write-a-trend-rule)'s criteria (those that read `window` or `age`):
@@ -359,17 +359,17 @@ a panel with more than two inputs, fire on **is not** `hdmi1` instead, so any ot
 
 ### Firing, and what a rule writes
 
-A rule acts on **edges**, never on every sample. It fires on a
+A rule acts on **transitions**, never on every sample. It fires on a
 component and endpoint once the fire criteria have held for the sustain, and clears there once the
 clear criteria have; while it is firing, the rule's blade lists that firing under **Firing** with when
-it fired. At each edge the rule writes one event, which shows on the component's and its system's
+it fired. At each transition the rule writes one event, which shows on the component's and its system's
 **Timeline**, naming the rule (a link to its blade) and, when the rule raised or resolved an alarm in
 the same moment, carrying that alarm (its timeline opens in place). An event outlives its rule: once a
 rule is deleted, its events keep the name it had, shown as plain text marked **(deleted)** rather than
 a link to a blade that is gone. A firing that lasts across many
 samples writes one event, not one per sample.
 
-Two behaviors follow from acting on edges:
+Two behaviors follow from acting on transitions:
 
 - **A hand clear holds until the rule clears and fires again.** Clearing a rule's alarm by hand leaves
   the firing and the events it wrote untouched, and further samples that still meet the fire criteria (a metric

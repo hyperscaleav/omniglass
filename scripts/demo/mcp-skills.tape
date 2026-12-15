@@ -37,7 +37,7 @@ Type `omniglass mcp tools | jq -r '.[].name' | sort | comm -13 - <(echo "$named"
 Enter
 Wait
 
-Type "# A skill the registry lacks is refused, naming the ones it has"
+Type "# A skill the catalog lacks is refused, naming the ones it has"
 Enter
 Wait
 Type `omniglass mcp skill no-such-skill || true`

@@ -1,0 +1,384 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/secret"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/simtest"
+	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
+	"github.com/jackc/pgx/v5"
+)
+
+// Relationships over HTTP (#3632, Epic #3624): an operator makes an
+// observation relationship (a service observes a system on one record),
+// lists it on the system and the fleet, ends it and purges it, each write
+// audited under resource relationship. The fixture is the identity binding
+// tests': a service (ucc-cloud), two rooms, a panel, and the custom roles.
+
+type relationshipWire struct {
+	ID               string  `json:"id"`
+	Type             string  `json:"type"`
+	UpstreamVerb     string  `json:"upstream_verb"`
+	DownstreamVerb   string  `json:"downstream_verb"`
+	Upstream         string  `json:"upstream"`
+	UpstreamKind     string  `json:"upstream_kind"`
+	UpstreamID       string  `json:"upstream_id"`
+	UpstreamInstance string  `json:"upstream_instance"`
+	Downstream       string  `json:"downstream"`
+	DownstreamKind   string  `json:"downstream_kind"`
+	DownstreamID     string  `json:"downstream_id"`
+	Key              string  `json:"key"`
+	Value            string  `json:"value"`
+	By               string  `json:"by"`
+	EndedAt          *string `json:"ended_at"`
+}
+
+type relationshipListWire struct {
+	Relationships []relationshipWire `json:"relationships"`
+	Hidden        int                `json:"hidden"`
+}
+
+func observeBody(service, value, system string) map[string]any {
+	return map[string]any{"type": "observation", "upstream": service, "downstream_kind": "system", "downstream": system,
+		"key": "ucc-room-id", "value": value}
+}
+
+func (f *bindingE2E) relationships(tok, path string) relationshipListWire {
+	f.t.Helper()
+	var w relationshipListWire
+	if err := json.Unmarshal(f.c.do(tok, http.MethodGet, path, nil, http.StatusOK), &w); err != nil {
+		f.t.Fatalf("decode relationships: %v", err)
+	}
+	return w
+}
+
+// relationshipAudits reads the audit rows of one relationship as
+// verb:actor:type, oldest first.
+func (f *bindingE2E) relationshipAudits(id string) []string {
+	f.t.Helper()
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	rows, err := conn.Query(f.ctx, `select verb || ':' || coalesce(actor_username, '') || ':' || coalesce(coalesce(new, old)->>'relationship_type', '')
+		from audit_log where resource = 'relationship' and resource_id = $1 order by id`, id)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			f.t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func (f *bindingE2E) historyRows(id string) int {
+	f.t.Helper()
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	var n int
+	if err := conn.QueryRow(f.ctx, `select count(*) from relationship_history where relationship_id = $1`, id).Scan(&n); err != nil {
+		f.t.Fatal(err)
+	}
+	return n
+}
+
+// An observation relationship made by hand names both ends, lists on its
+// system and the fleet, and is audited; ending it keeps its history and a
+// second end is a 409; purging a live one is a 409, and purging the ended one
+// leaves no history but an audit row naming who purged it.
+func TestRelationshipRoundTripsOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newBindingE2E(t)
+	var r relationshipWire
+	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-100", "room-a"), http.StatusCreated), &r)
+	if r.Type != "observation" || r.Upstream != "ucc-cloud" || r.UpstreamKind != "component" || r.UpstreamID != f.ids["ucc-cloud"] ||
+		r.UpstreamInstance != "R-100" || r.Downstream != "room-a" || r.DownstreamKind != "system" || r.DownstreamID != f.ids["room-a"] ||
+		r.Key != "ucc-room-id" || r.Value != "R-100" || r.By != "hand" || r.EndedAt != nil {
+		t.Fatalf("create = %+v, want both ends named and made by hand", r)
+	}
+	// Every row carries its type's verbs, so a reader needs no read of the type list.
+	if r.UpstreamVerb != "observes" || r.DownstreamVerb != "observed by" {
+		t.Fatalf("create verbs = %q / %q, want observes / observed by", r.UpstreamVerb, r.DownstreamVerb)
+	}
+	if l := f.relationships(f.owner, "/systems/room-a/relationships"); len(l.Relationships) != 1 || l.Relationships[0].ID != r.ID || l.Hidden != 0 ||
+		l.Relationships[0].UpstreamVerb != "observes" || l.Relationships[0].DownstreamVerb != "observed by" {
+		t.Fatalf("room-a's relationships = %+v", l)
+	}
+	if l := f.relationships(f.owner, "/relationships?type=observation&downstream_kind=system&downstream=room-a"); len(l.Relationships) != 1 || l.Relationships[0].DownstreamVerb != "observed by" {
+		t.Fatalf("the fleet list filtered to room-a = %+v", l)
+	}
+	if l := f.relationships(f.owner, "/relationships?downstream_kind=system&downstream=room-b"); len(l.Relationships) != 0 {
+		t.Fatalf("the fleet list filtered to room-b = %+v, want none", l)
+	}
+	if got := f.relationshipAudits(r.ID); len(got) != 1 || !strings.HasPrefix(got[0], "create:") || !strings.HasSuffix(got[0], ":observation") || got[0] == "create::observation" {
+		t.Fatalf("audit after the create = %v, want one create naming the person and the observation", got)
+	}
+
+	f.c.do(f.owner, http.MethodPost, "/relationships/"+r.ID+":purge", nil, http.StatusConflict)
+	f.c.do(f.owner, http.MethodDelete, "/relationships/"+r.ID, nil, http.StatusNoContent)
+	f.c.do(f.owner, http.MethodDelete, "/relationships/"+r.ID, nil, http.StatusConflict)
+	if l := f.relationships(f.owner, "/systems/room-a/relationships"); len(l.Relationships) != 0 {
+		t.Fatalf("an ended relationship still lists: %+v", l)
+	}
+	if n := f.historyRows(r.ID); n != 2 {
+		t.Fatalf("history after the end = %d rows, want created and ended", n)
+	}
+	f.c.do(f.owner, http.MethodPost, "/relationships/"+r.ID+":purge", nil, http.StatusNoContent)
+	if n := f.historyRows(r.ID); n != 0 {
+		t.Fatalf("history after the purge = %d rows, want none", n)
+	}
+	got := f.relationshipAudits(r.ID)
+	verbs := make([]string, len(got))
+	for i, a := range got {
+		verbs[i] = strings.SplitN(a, ":", 2)[0]
+		if strings.Contains(a, "::") {
+			t.Errorf("audit row %q names no person", a)
+		}
+	}
+	if !slices.Equal(verbs, []string{"create", "delete", "purge"}) {
+		t.Fatalf("audit verbs = %v, want create, delete, purge", got)
+	}
+	f.c.do(f.owner, http.MethodDelete, "/relationships/"+r.ID, nil, http.StatusNotFound)
+
+	var types struct {
+		RelationshipTypes []struct {
+			Name           string `json:"name"`
+			UpstreamVerb   string `json:"upstream_verb"`
+			DownstreamVerb string `json:"downstream_verb"`
+		} `json:"relationship_types"`
+	}
+	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/relationship-types", nil, http.StatusOK), &types)
+	if len(types.RelationshipTypes) != 1 || types.RelationshipTypes[0].Name != "observation" ||
+		types.RelationshipTypes[0].UpstreamVerb != "observes" || types.RelationshipTypes[0].DownstreamVerb != "observed by" {
+		t.Fatalf("relationship types = %+v", types)
+	}
+}
+
+// An observation relationship to a component is refused with its plain
+// reason, and an identity is held by a binding or a relationship, never
+// both, each refusal saying which holds it.
+func TestRelationshipRefusalsOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newBindingE2E(t)
+	body := observeBody("ucc-cloud", "D-1", "panel-1")
+	body["downstream_kind"] = "component"
+	if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", body); st != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "only to a system") {
+		t.Errorf("observing a component = %d %s, want 422 saying it points only to a system for now", st, raw)
+	}
+	f.c.do(f.owner, http.MethodPut, bindPath("ucc-cloud", "ucc-room-id", "R-1"), ownerBody("system", "room-a"), http.StatusOK)
+	if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-1", "room-a")); st != http.StatusConflict || !strings.Contains(string(raw), "identity binding") {
+		t.Errorf("observing a bound record = %d %s, want 409 naming the identity binding", st, raw)
+	}
+	f.c.do(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-2", "room-b"), http.StatusCreated)
+	if st, raw := f.c.send(f.owner, http.MethodPut, bindPath("ucc-cloud", "ucc-room-id", "R-2"), ownerBody("system", "room-b")); st != http.StatusConflict || !strings.Contains(string(raw), "observation relationship") {
+		t.Errorf("binding an observed record = %d %s, want 409 naming the observation relationship", st, raw)
+	}
+	if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-2", "room-a")); st != http.StatusConflict {
+		t.Errorf("a second subject for one record = %d %s, want 409", st, raw)
+	}
+}
+
+// Reads hide what the caller cannot read: a viewer of room-a who cannot read
+// the service sees its observation only as a hidden count, and a write needs
+// both ends: a room editor with no read on the service is a non-disclosing
+// 404 on the upstream.
+func TestRelationshipsHideAnEndTheCallerCannotRead(t *testing.T) {
+	t.Parallel()
+	f := newBindingE2E(t)
+	f.c.do(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-1", "room-a"), http.StatusCreated)
+	roomA := f.user("room-a-editor", grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]})
+	if l := f.relationships(roomA, "/systems/room-a/relationships"); len(l.Relationships) != 0 || l.Hidden != 1 {
+		t.Fatalf("room-a to a reader of room-a only = %+v, want one hidden and none named", l)
+	}
+	if l := f.relationships(roomA, "/relationships"); len(l.Relationships) != 0 || l.Hidden != 1 {
+		t.Fatalf("the fleet list to a reader of room-a only = %+v, want one hidden", l)
+	}
+	if st, raw := f.c.send(roomA, http.MethodGet, "/systems/room-b/relationships", nil); st != http.StatusNotFound {
+		t.Errorf("room-b's list to a reader of room-a only = %d %s, want 404", st, raw)
+	}
+	if st, raw := f.c.send(roomA, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-9", "room-a")); st != http.StatusNotFound || !strings.Contains(string(raw), "upstream") {
+		t.Errorf("observing from a service outside read = %d %s, want a 404 on the upstream", st, raw)
+	}
+	reader := f.user("room-a-service-reader", grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]}, grant{role: "viewer", scopeKind: "all"})
+	if st, raw := f.c.send(reader, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-9", "room-a")); st != http.StatusForbidden || !strings.Contains(string(raw), "component:update") {
+		t.Errorf("observing from a readable, unwritable service = %d %s, want 403 naming component:update", st, raw)
+	}
+	viewer := f.user("plain-viewer", grant{role: "viewer", scopeKind: "all"})
+	if st, raw := f.c.send(viewer, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-9", "room-a")); st != http.StatusForbidden {
+		t.Errorf("a viewer making a relationship = %d %s, want 403", st, raw)
+	}
+}
+
+// TestARecordLandsOnItsSystemThroughAnObservationRelationship drives the
+// whole path over the real wire (#3632): the simulated UCC platform posts its
+// signed room report to the webhook route, the bus carries the batch, and the
+// room whose record an observation relationship names lands its call state on
+// that system, readable on the system's page, with the relationship's last
+// reported time set. A room with no relationship lands nowhere until one is
+// made, which lets go of its row in the service's unbound list.
+func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres + nats-server")
+	}
+	ctx := context.Background()
+	dsn := labSeededDSN(t)
+	gw, err := storage.NewPG(ctx, dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	owner, hash, prefix, err := auth.NewBearerToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.BootstrapOwner(ctx, storage.OwnerSpec{Username: "root", SecretHash: hash, Prefix: prefix}); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "meetings-cloud"}, all, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"room-415a", "annex"} {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: s}, all, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	busSrv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)
+	if err != nil {
+		t.Fatalf("start bus: %v", err)
+	}
+	defer busSrv.Shutdown()
+	srv := httptest.NewServer(api.NewHandler(gw, api.WithTelemetryPublisher(busSrv)))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+
+	const key = "ucc-relationship-signing-key"
+	c.do(owner, http.MethodPost, "/secrets", map[string]any{
+		"name": "ucc-signing", "secret_type": "hmac-key", "owner_kind": "component", "owner": "meetings-cloud",
+		"fields": map[string]string{"key": key},
+	}, http.StatusCreated)
+	var ep webhookEndpoint
+	mustJSON(t, c.do(owner, http.MethodPost, "/endpoints", map[string]any{
+		"component": "meetings-cloud", "driver": "ucc-webhook", "inputs": map[string]string{"signing-key": "ucc-signing"},
+	}, http.StatusCreated), &ep)
+	var sec struct {
+		Fields map[string]string `json:"fields"`
+	}
+	mustJSON(t, c.do(owner, http.MethodPost, "/secrets/"+strings.ReplaceAll(ep.Webhook.Secret, "/", "%2F")+":reveal", nil, http.StatusOK), &sec)
+	hookURL := srv.URL + "/api/v1/webhooks/" + sec.Fields["token"]
+
+	var rel relationshipWire
+	mustJSON(t, c.do(owner, http.MethodPost, "/relationships", observeBody("meetings-cloud", "zr-boardroom-a", "room-415a"), http.StatusCreated), &rel)
+
+	platProfile := ""
+	for _, def := range shipped.Catalog(t).Definitions() {
+		if def.Identity().Model == "UCC Platform (account)" {
+			platProfile = def.ID()
+		}
+	}
+	engine := shipped.Engine(t)
+	engine.SetPortMap(sim.EphemeralPorts)
+	t.Cleanup(engine.StopAll)
+	if err := engine.Sync([]sim.ComponentSnapshot{{ComponentID: "ucc-plat", Hostname: "ucc-plat", LoopbackIP: simtest.ClaimLoopback(t), ProfileName: platProfile, Version: 1}}); err != nil {
+		t.Fatalf("serve the ucc platform: %v", err)
+	}
+	plat := engine.Components()[0]
+	operate := func(path string, body any) {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		if res := plat.Operate(sim.Operation{Kind: "http", Method: "POST", Path: path, Body: string(b)}); res.Status != 200 {
+			t.Fatalf("POST %s on the ucc platform = %+v", path, res)
+		}
+	}
+	operate("/api/webhooks", map[string]string{"url": hookURL, "scheme": "hmac", "secret": key})
+
+	callState := func(system string) string {
+		var out struct {
+			Properties []struct {
+				Name           string `json:"property_type_name"`
+				Source         string `json:"source"`
+				Reconciliation *struct {
+					Is json.RawMessage `json:"is"`
+				} `json:"reconciliation"`
+			} `json:"properties"`
+		}
+		_ = json.Unmarshal(c.do(owner, http.MethodGet, "/systems/"+system+"/properties", nil, http.StatusOK), &out)
+		for _, p := range out.Properties {
+			if p.Name == "call-state" && p.Reconciliation != nil {
+				var s string
+				_ = json.Unmarshal(p.Reconciliation.Is, &s)
+				return s
+			}
+		}
+		return ""
+	}
+
+	operate("/api/rooms/meetings/start", map[string]any{"room": "zr-boardroom-a", "id": "m-7"})
+	waitFor(t, "room-415a in a call through its observation relationship", func() bool { return callState("room-415a") == "active" })
+	operate("/api/rooms/report", map[string]any{})
+	var l relationshipListWire
+	waitFor(t, "the record stamped as last reported", func() bool {
+		var raw struct {
+			Relationships []struct {
+				LastReportedAt *string `json:"last_reported_at"`
+			} `json:"relationships"`
+		}
+		mustJSON(t, c.do(owner, http.MethodGet, "/systems/room-415a/relationships", nil, http.StatusOK), &raw)
+		return len(raw.Relationships) == 1 && raw.Relationships[0].LastReportedAt != nil
+	})
+	if callState("annex") != "" {
+		t.Fatal("a room with no relationship landed on a system")
+	}
+	unbound := func(value string) bool {
+		var inbox struct {
+			Identities []struct {
+				Value string `json:"value"`
+			} `json:"identities"`
+		}
+		mustJSON(t, c.do(owner, http.MethodGet, "/components/meetings-cloud/unbound-identities", nil, http.StatusOK), &inbox)
+		for _, u := range inbox.Identities {
+			if u.Value == value {
+				return true
+			}
+		}
+		return false
+	}
+	waitFor(t, "the annex room in the unbound list", func() bool { return unbound("zr-boardroom-b") })
+	if unbound("zr-boardroom-a") {
+		t.Fatal("a record its observation relationship routes is in the unbound list")
+	}
+	c.do(owner, http.MethodPost, "/relationships", observeBody("meetings-cloud", "zr-boardroom-b", "annex"), http.StatusCreated)
+	if unbound("zr-boardroom-b") {
+		t.Fatal("a new relationship left its record in the unbound list")
+	}
+	operate("/api/rooms/report", map[string]any{})
+	waitFor(t, "annex from the next report", func() bool { return callState("annex") == "active" })
+	mustJSON(t, c.do(owner, http.MethodGet, "/relationships", nil, http.StatusOK), &l)
+	if len(l.Relationships) != 2 {
+		t.Fatalf("the fleet's relationships = %+v, want both rooms' observations", l)
+	}
+}

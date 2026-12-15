@@ -199,6 +199,11 @@ Cause before arithmetic:
   slot reads the impact it declared. Same arithmetic, different cause.
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
+- **Relationships** follow the components when the system has any: one line for each service that
+  observes it, such as **Observed by Meeting Platform as R-415A** with when it **last reported**, and a
+  count of any you cannot see. The service reads by its label, or its name when it has none, and
+  links to its page. The section is absent when there are none. See
+  [relationships](/concepts/fleet/relationships/#the-relationships-panel).
 - **Event rules** and **Calc rules** follow the components: the rules evaluated on the system, each
   reaching it through its standard or bound to the system itself, read and overridden field by field
   on this system alone with update on it, the same editor a
@@ -329,7 +334,7 @@ A component is a piece of a system, so its view opens with its **location card**
 whether the location is the component's own (**set here**) or its system's standing in for one
 it does not have (**from its system**). A component placed somewhere you cannot read shows no
 location card at all, rather than its system's in its place. Then the component card: the health and since when
-(a component has no recorded edges, so since-when is what took it down: the worst active
+(a component has no recorded transitions, so since-when is what took it down: the worst active
 alarm and its age), its product, and its four tabs: **Overview**, **Telemetry**, **Timeline** and
 **Configure**.
 
@@ -496,7 +501,9 @@ not on the conduit
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)).
 The card lists the two halves, with a count of each beside its label. **Fans out to** is every
 binding: the key, the value, and the owner as a link to its page; an owner you cannot read is
-counted (**and 2 more you cannot see**) and never named. **Heard, not bound** is every identity the
+counted (**and 2 more you cannot see**) and never named. A system the conduit observes through an
+[observation relationship](/concepts/fleet/relationships/) is not on this card: it shows on that
+system's **Relationships** panel. **Heard, not bound** is every identity the
 conduit reported that no binding places, with how many times it was heard, when it was last heard
 and the keys its values carried. Those values land on no owner until a binding is made (the raw log
 line of a webhook post still lands on the conduit), and the list keeps an identity for seven days

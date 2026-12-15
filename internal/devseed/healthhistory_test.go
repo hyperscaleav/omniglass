@@ -12,7 +12,7 @@ import (
 )
 
 // #2728: a scenario's health storyline becomes the rows a lab seeds, every
-// system healthy from the window's start, and each stretch an edge away and
+// system healthy from the window's start, and each stretch a transition away and
 // back with the alarm that explains it, all ending before the lab starts.
 
 func storyline() *scenario.HealthHistory {
@@ -37,7 +37,7 @@ func TestHealthHistoryRowsMakeEverySystemHealthyAndEachStretchAnEdgeAwayAndBack(
 	at := func(daysAgo, minutes int) time.Time {
 		return end.Add(-time.Duration(daysAgo)*24*time.Hour + time.Duration(minutes)*time.Minute)
 	}
-	want := []storage.SeededHealthEdge{
+	want := []storage.SeededHealthTransition{
 		{OwnerKind: "system", OwnerID: "sys-a", TS: start, Value: "healthy"},
 		{OwnerKind: "system", OwnerID: "sys-a", TS: at(23, 0), Value: "outage"},
 		{OwnerKind: "system", OwnerID: "sys-a", TS: at(23, 47), Value: "healthy"},
@@ -45,12 +45,12 @@ func TestHealthHistoryRowsMakeEverySystemHealthyAndEachStretchAnEdgeAwayAndBack(
 		{OwnerKind: "system", OwnerID: "sys-a", TS: at(9, 18), Value: "healthy"},
 		{OwnerKind: "system", OwnerID: "sys-b", TS: start, Value: "healthy"},
 	}
-	if len(rows.Edges) != len(want) {
-		t.Fatalf("edges = %+v, want %+v", rows.Edges, want)
+	if len(rows.Transitions) != len(want) {
+		t.Fatalf("transitions = %+v, want %+v", rows.Transitions, want)
 	}
 	for i := range want {
-		if rows.Edges[i] != want[i] {
-			t.Errorf("edge %d = %+v, want %+v", i, rows.Edges[i], want[i])
+		if rows.Transitions[i] != want[i] {
+			t.Errorf("transition %d = %+v, want %+v", i, rows.Transitions[i], want[i])
 		}
 	}
 	wantAlarms := []storage.SeededAlarm{
@@ -65,9 +65,9 @@ func TestHealthHistoryRowsMakeEverySystemHealthyAndEachStretchAnEdgeAwayAndBack(
 			t.Errorf("alarm %d = %+v, want %+v", i, rows.Alarms[i], wantAlarms[i])
 		}
 	}
-	for _, e := range rows.Edges {
+	for _, e := range rows.Transitions {
 		if !e.TS.Before(end) {
-			t.Errorf("edge %+v is not before the lab started", e)
+			t.Errorf("transition %+v is not before the lab started", e)
 		}
 	}
 }

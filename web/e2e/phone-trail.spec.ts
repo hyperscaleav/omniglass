@@ -29,6 +29,10 @@ test.describe("the location path on a phone", () => {
         await page.goto(`/web/${kind}/${item.id}`);
         const nav = page.getByTestId("breadcrumb");
         await expect(nav).toBeVisible();
+        // The path is only the Explore link until the fleet view answers (the page
+        // shows a skeleton till then), and on a phone it folds once the full path
+        // is in. Count the menu only after the page has its data.
+        await expect(page.getByTestId("detail-pending")).toHaveCount(0);
         const menu = page.getByRole("button", { name: "Show hidden path" });
         if ((await menu.count()) === 0) continue;
         found = true;

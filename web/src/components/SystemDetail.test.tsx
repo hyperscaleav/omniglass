@@ -71,7 +71,7 @@ const noGlance = { keys: [], properties: [], metrics: [], instances: [], members
 
 // What the API answers for this system and its place. A test that wants the page
 // to read something else passes it here (or sets a route on the server later).
-function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; fleet?: unknown; systems?: unknown[]; locations?: unknown[]; standards?: unknown[]; glance?: unknown; members?: unknown[]; rules?: unknown[]; me?: Me } = {}): Table {
+function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; fleet?: unknown; systems?: unknown[]; locations?: unknown[]; standards?: unknown[]; glance?: unknown; members?: unknown[]; rules?: unknown[]; relationships?: unknown; me?: Me } = {}): Table {
   return {
     "/auth/me": over.me ?? me,
     "/severity-levels": { severity_levels: SEEDED_LEVELS },
@@ -88,6 +88,7 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     },
     "/systems/{name}/members": { members: over.members ?? [] },
     "/systems/{name}/system-event-rules": { system_event_rules: over.rules ?? [] },
+    "/systems/{name}/relationships": over.relationships ?? { system: "boardroom", relationships: [], hidden: 0 },
     "/systems": { systems: over.systems ?? [{ id: SID, name: "boardroom", label: "Boardroom", standard: "huddle-room", location_id: room, actions: over.actions ?? ["update", "delete", "rename"] }] },
     "/components": { components: [{ id: MIC, name: "mic-1", label: "", actions: [] }] },
     "/component-types": { component_types: [] },
@@ -639,9 +640,9 @@ describe("the page's range and the current report (#2741, #3097)", () => {
     await waitFor(() => expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 7 days"));
   });
 
-  // The header's since-when is the current report's last edge, whatever
+  // The header's since-when is the current report's last transition, whatever
   // range the picker holds: an outage that began 3 h ago still reads "since
-  // then, 3h" with range=1h, though no edge falls inside that hour.
+  // then, 3h" with range=1h, though no transition falls inside that hour.
   it("the header's since-when reads the current report, not the range", async () => {
     const opened = NOW - 3 * HOUR;
     const bare = { ...hourly, carried_in: undefined, transitions: [{ ts: iso(NOW - 40 * 24 * HOUR), health: "healthy" }, { ts: iso(opened), health: "outage" }] };
@@ -828,5 +829,29 @@ describe("a system's At a glance", () => {
     cleanup();
     await mountPage(`/web/systems/${SID}?tab=timeline`, glancing({}));
     expect((await screen.findByTestId("timeline-lane-metrics")).textContent).toContain("0");
+  });
+});
+
+describe("a system's Relationships panel (#3632)", () => {
+  const observed = {
+    system: "boardroom",
+    hidden: 1,
+    relationships: [
+      { id: uuidFor("sd-rel"), type: "observation", upstream: "ucc-platform", upstream_id: uuidFor("sd-ucc"), upstream_kind: "component", upstream_instance: "R-415A", downstream: "boardroom", downstream_id: SID, downstream_kind: "system", key: "ucc-room-id", value: "R-415A", upstream_verb: "observes", downstream_verb: "observed by", by: "hand", created_at: ago(3600_000) },
+    ],
+  };
+
+  it("reads the system's relationships as sentences on its page", async () => {
+    await mountPage(`/web/systems/${SID}`, world({ relationships: observed }));
+    const panel = await screen.findByTestId("system-relationships");
+    expect(panel.textContent).toContain("Observed by ucc-platform as R-415A");
+    expect(panel.textContent).toContain("not reported yet");
+    expect(panel.textContent).toContain("and 1 more you cannot see");
+  });
+
+  it("takes no space on a system with none", async () => {
+    await mountPage();
+    await screen.findByTestId("at-a-glance").catch(() => undefined);
+    expect(screen.queryByTestId("system-relationships")).toBeNull();
   });
 });

@@ -16,7 +16,7 @@ import (
 // as stale, and never fire.
 func TestABatchJudgesEachSampleOfASeriesInOrder(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	if _, err := r.f.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{
 		Name: "hot-room", SampleKey: "room-temperature", Severity: "high",
 		Fire: criteria("gt", 30), Clear: ptrCriteria(criteria("lt", 25)),
@@ -82,7 +82,7 @@ func TestABatchJudgesEachSampleOfASeriesInOrder(t *testing.T) {
 // sample the landing carried, in order (#3309).
 func TestABatchCarryingDownThenUpFiresAndClears(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	if _, err := r.f.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{
 		Name: "port-flap", SampleKey: "video-input", Severity: "high",
 		Fire: criteria("eq", "hdmi1"), Clear: ptrCriteria(criteria("eq", "hdmi2")),

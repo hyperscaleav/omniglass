@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-13 tools.
+14 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -20,6 +20,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`validate-expression`](#validate-expression) | Validate an expression | `rule:read` | read-only, idempotent |
 | [`preview-notification-type`](#preview-notification-type) | Preview a notification type against an alarm | `notification_type:read` | read-only, idempotent |
 | [`list-notification`](#list-notification) | List notifications | `notification:read` | read-only, idempotent |
+| [`list-relationship-types`](#list-relationship-types) | List relationship types | `relationship_type:read` | read-only, idempotent |
 | [`list-secret-types`](#list-secret-types) | List secret types | `secret:read` | read-only, idempotent |
 | [`list-secrets`](#list-secrets) | List secrets | `secret:read` | read-only, idempotent |
 | [`list-tasks`](#list-tasks) | List tasks in scope | `task:read` | read-only, idempotent |
@@ -135,7 +136,7 @@ Renders the type's subject and text (or a draft of either, sent in the body) aga
 | `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 | `subject` | string | no | A draft subject to render instead of the stored one, so an editor previews before it saves |
 | `text` | string | no | A draft text to render instead of the stored one |
-| `transition` | string | no | The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise) |
+| `transition` | string | no | The transition to render for; absent reads the alarm's own state (cleared when it is, raised otherwise) |
 
 ## `list-notification`
 
@@ -154,6 +155,18 @@ The messages sent, on their way, or failed about alarms, newest first, filtered 
 | `limit` | integer | no | At most this many, newest first (default 100) |
 | `status` | string | no | Only those in this status |
 | `target` | string | no | Only those to this target, by name |
+
+## `list-relationship-types`
+
+List relationship types
+
+Lists every relationship type: its verbs, which kinds its ends may be, its instances, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.
+
+- Route: `GET /api/v1/relationship-types`
+- Gate: `relationship_type:read`
+- Assume: read-only, idempotent
+- Agent class: read
+- Arguments: none
 
 ## `list-secret-types`
 

@@ -5,7 +5,7 @@ import type { CalcPreview } from "./calc_rules";
 
 const env = { owners_judged: 4, owners_total: 4, owner_cap: 200, truncated: false };
 const owner = (name: string, o: Partial<PreviewEventOwnerBody> = {}): PreviewEventOwnerBody => ({
-  owner: name, owner_id: `id-${name}`, evaluated: true, edges: [], in_force: [], state_unknown: [], ...o,
+  owner: name, owner_id: `id-${name}`, evaluated: true, transitions: [], in_force: [], state_unknown: [], ...o,
 });
 const event = (owners: PreviewEventOwnerBody[], e: Partial<PreviewEventRuleOutputBody> = {}): PreviewEventRuleOutputBody => ({ ...env, owners, ...e });
 const ctx = { reads: "Temperature" };
@@ -22,10 +22,10 @@ describe("windowWords", () => {
 // each would do, evaluated of total, the cap, truncated. These hold the three
 // kinds' adapters to it.
 describe("one answer for every rule kind", () => {
-  it("an event rule: each component, what it would have done over the day, its edges and series in force", () => {
+  it("an event rule: each component, what it would have done over the day, its transitions and series in force", () => {
     const a = fromEventPreview(event([
-      owner("Display 1", { edges: [{ kind: "fire", at: "2026-11-22T10:00:00Z" }, { kind: "clear", at: "2026-11-22T11:00:00Z" }] }),
-      owner("Display 7", { edges: [{ kind: "fire", at: "2026-11-22T12:00:00Z", instance: "hdmi-1" }], in_force: [{ instance: "hdmi-1", since: "2026-11-22T12:00:00Z" }] }),
+      owner("Display 1", { transitions: [{ kind: "fire", at: "2026-11-22T10:00:00Z" }, { kind: "clear", at: "2026-11-22T11:00:00Z" }] }),
+      owner("Display 7", { transitions: [{ kind: "fire", at: "2026-11-22T12:00:00Z", instance: "hdmi-1" }], in_force: [{ instance: "hdmi-1", since: "2026-11-22T12:00:00Z" }] }),
       owner("Display 9"),
     ]), ctx);
     expect(a.summary).toBe("Evaluated 4 components over the last 24h: it would have fired or be in force on 2.");
@@ -82,7 +82,7 @@ describe("one answer for every rule kind", () => {
   });
 
   it("an event rule: the quiet outcome many rows share is left to the summary, not badged on each", () => {
-    const a = fromEventPreview(event([owner("Display 1", { edges: [{ kind: "fire", at: "2026-11-22T10:00:00Z" }] }), owner("Display 2"), owner("Display 3")]), ctx);
+    const a = fromEventPreview(event([owner("Display 1", { transitions: [{ kind: "fire", at: "2026-11-22T10:00:00Z" }] }), owner("Display 2"), owner("Display 3")]), ctx);
     expect(a.owners.map((o) => [o.owner, o.outcome])).toEqual([["Display 1", "would have fired once"], ["Display 2", ""], ["Display 3", ""]]);
   });
 
@@ -97,7 +97,7 @@ describe("one answer for every rule kind", () => {
   });
 
   it("puts the components where it would act before the quiet ones", () => {
-    const a = fromEventPreview(event([owner("Quiet 1"), owner("Firing", { edges: [{ kind: "fire", at: "2026-11-22T10:00:00Z" }] }), owner("Quiet 2")]), ctx);
+    const a = fromEventPreview(event([owner("Quiet 1"), owner("Firing", { transitions: [{ kind: "fire", at: "2026-11-22T10:00:00Z" }] }), owner("Quiet 2")]), ctx);
     expect(a.owners.map((o) => o.owner)).toEqual(["Firing", "Quiet 1", "Quiet 2"]);
   });
 

@@ -8,7 +8,7 @@ import type { PreviewEventOwnerBody } from "../api/api.gen";
 // under the totals, and each row carries only what is particular to it.
 
 const owner = (name: string, o: Partial<PreviewEventOwnerBody> = {}): PreviewEventOwnerBody => ({
-  owner: name, owner_id: `id-${name}`, evaluated: true, edges: [], in_force: [], state_unknown: [{}], ...o,
+  owner: name, owner_id: `id-${name}`, evaluated: true, transitions: [], in_force: [], state_unknown: [{}], ...o,
 });
 
 describe("PreviewAnswerView", () => {
@@ -23,7 +23,7 @@ describe("PreviewAnswerView", () => {
 
   it("says a note many rows share once under the totals, not on every row", () => {
     const owners = Array.from({ length: 12 }, (_, i) => owner(`display-${i + 1}`));
-    owners.push(owner("display-13", { state_unknown: [], edges: [{ kind: "fire", at: "2026-12-06T10:00:00Z" }] }));
+    owners.push(owner("display-13", { state_unknown: [], transitions: [{ kind: "fire", at: "2026-12-06T10:00:00Z" }] }));
     const answer = fromEventPreview({ owners_judged: 13, owners_total: 13, owner_cap: 200, truncated: false, owners }, { reads: "endpoint-reachable snmp" });
     render(() => <PreviewAnswerView answer={answer} />);
     const shared = screen.getAllByTestId("preview-shared");
@@ -32,7 +32,7 @@ describe("PreviewAnswerView", () => {
     const rows = screen.getAllByTestId("preview-owner");
     expect(rows).toHaveLength(13);
     expect(screen.queryByText(/started unknown/)).toBeNull();
-    // The firing row keeps its own edge.
+    // The firing row keeps its own transition.
     expect(within(rows[0]).getByTestId("preview-line")).toHaveTextContent("endpoint-reachable snmp");
     for (const r of rows.slice(1)) expect(within(r).queryAllByTestId("preview-line")).toHaveLength(0);
   });

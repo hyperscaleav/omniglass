@@ -596,7 +596,7 @@ func attachSystemPaths(ctx context.Context, q querier, ss []*System, full bool) 
 //
 // afterDelete records the room's recovery. A location's verdict is the rollup of
 // the systems in it, so deleting the system that was dragging it down improves it,
-// and that improvement is an edge an operator has to be able to read back. The
+// and that improvement is a transition an operator has to be able to read back. The
 // system's own rows go with it (cascade), but the location's history is the
 // location's, and it has to say when it got better.
 var systemConfig = scopedConfig[System]{
@@ -829,7 +829,7 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 	}
 	// A system inherits its standard's slots the instant it exists, and nobody is
 	// assigned yet, so it is usually born impaired. Recording the opening verdict is
-	// what gives its history a defined beginning: without it the first edge would be
+	// what gives its history a defined beginning: without it the first transition would be
 	// whatever a later write happened to notice.
 	//
 	// s.ID, not s.Name: the row this transaction just inserted is passed by

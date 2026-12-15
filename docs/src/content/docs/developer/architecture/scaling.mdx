@@ -182,7 +182,44 @@ renders. `EVAL_BENCH_ARGS` takes:
 - `-candidates`, `-replicas 2`, `-drop-wakes`: what to run.
 - `-actions=false`, `-burst`: leave the action rules out, to read their effect on the evaluators; fault this many units at once, midway through the stream, to fill the outbox.
 - `-clock sim`: a correctness check on a simulated clock, not a measurement.
-- `-capacity-steps 3000,6000,12000`: the capacity mode. Each size runs on the wall clock, with the fleet grown from the size before, until the p99 of a calc tick or a sweep passes its tick or ingest starts a second behind its schedule. The sweep p99 is read without the burst: the sweeps from the burst's start until its queue empties are left out and reported on their own (their slowest sweep and how long the queue took to empty), since the one sweep that raises the burst's alarms all at once would otherwise be the whole p99. A step whose burst queue never empties within the drain limit does not hold. `-capacity-abort-late` cuts a step short when ingest is that far behind. A step lands as many batches at once as the server does (its landing slots, recorded as `landing_slots`), so a step that falls behind on ingest fell behind where the server would; `-landing-slots` names another count.
+- `-capacity-steps 3000,6000,12000`: the capacity mode, which learns how the server scales. Each size runs on the wall clock, with the fleet grown from the size before. A step is marked **late** when any kind of outcome comes later than its reference limit at the p99, and the run goes on. It stops at the first step where the server **cannot keep up**: the evaluation or ingest backlog grows past what the saturation mode allows (a batch's worth, or 5 percent of what the queue finished), the stream is cut short, or a burst's queue never empties within the drain limit. Otherwise it stops when the steps run out. The run names the first late step (`falls_late_at_systems`) and the first that could not keep up (`cannot_keep_up_at_systems`). `-capacity-abort-late` cuts a step short when ingest is that far behind. A step lands as many batches at once as the server does (its landing slots, recorded as `landing_slots`), so a step that falls behind on ingest fell behind where the server would; `-landing-slots` names another count.
+- `-warmup DURATION`: run the stream this long before the measured window, with nothing measured (default 0, so a run is the same as before). A step runs for the warm-up and then `-duration`. Every rate, share and count of the step covers the steady window after the warm-up: samples and evaluations a second, the pipeline's phases and the database time a second, the tick's and the sweep's busy share, the backlogs and the lateness of outcomes. The step records `warmup_seconds`, and `wall_seconds` is the steady window. A burst lands halfway through the window, after the warm-up.
+- A step of `0` systems is an idle baseline: the server and its platform rules, with no fleet. Put it first (`-capacity-steps 0,500,1000`). Small steps such as 10, 25 and 50 work too. A run that is not a burst test can pass `-burst 0` so the report carries no burst figures.
+
+### How a capacity step is judged
+
+How late an outcome comes is a reference line a person would notice, not a reason to stop. An
+outcome's lateness is the time from the sample that set it off to the outcome, less the sustain its
+rule asks for. The reference is how often the pass that brings it runs, and two seconds more. A
+component event rule's alarm comes on the sweep, every 5 seconds, so its reference is 7 seconds. A
+system event rule's alarm and a calc rule's value come on the tick, every second, so theirs is 3
+seconds. Even an idle server spends up to one pass of it: a sample waits for the pass that reads it.
+As on the server, a landing that wakes the component event rules runs their pass at once, between
+ticks, and a calc value is timed at the start of the transaction that wrote it (its `computed_at`).
+
+Each step records, for each kind, its lateness (p50, p99 and the slowest), its reference, and any
+outcome that never came. It also records each backlog read once a second over the stream (where it
+started and ended, its deepest and how fast it grew, the burst's seconds left out), how long the ticks
+ran on after the stream, and the share of the measured window the tick and the sweep were busy. A busy
+share is the time inside the window over the window's length, on the busiest replica, so it is always
+between 0 and 1. The passes that run on after the window, while the ticks drain, are counted apart in
+`tick_busy_after_s` and `sweep_busy_after_s`.
+
+Each step also records how isolated its host was: `host_steal_share` (the share of CPU the hypervisor
+took over the window) and `host_load1_start` and `host_load1_end` (the 1-minute load average at the
+window's start and end), read from `/proc` on Linux and left out where it cannot be read. A step on a
+busy or shared host says so in its own figures.
+
+A step **holds** when no backlog grew, every outcome came, and its late outcomes are within one and a
+half times their reference, or past it only at a tick no busier than a step that held before it.
+
+Each capacity step reports `pipeline_phases`: for the production evaluator's event pass, calc drain
+and system pass, and for the sweep, how many passes ran, their time together, and the evaluations and
+transitions of each rule kind. It also reports the work behind that time: the batches (`units`), the
+systems or series read (`visited`) and the ones the input check passed over (`skips`), the database
+statements and their time (`statements`, `db_ms`), and the commits among them and their time
+(`commits`, `commit_ms`). A commit is where a synchronous standby's round trip lands, so the commits
+are what changes on a host with a faster or slower standby.
 
 The bench keeps two candidates:
 
@@ -226,8 +263,10 @@ a run with `-actions=false` shows what the evaluators cost without them:
 
 <EvalBench part="actions" />
 
-Largest fleet one evaluator holds to one tick, and what lags at the next step (the phase, its
-database time per second against all phases', and CPU), on one replica and on two:
+Largest fleet one evaluator held, and what gave out at the next step (a run before the backlogs were
+read names the phase that ran past its tick; a later one, the backlog that grew or the kind of outcome
+that came late), with its database time per second against all phases' and CPU, on one replica and on
+two:
 
 <EvalBench part="capacity" />
 
@@ -297,7 +336,7 @@ single-tenant in shape and multi-tenancy lives in orchestration.
 - **The sweep has no live reading.** The capacity page forecasts the 5 s sweep from the bench, but the server does not report how long its passes take, so the sweep shows no actual. Tracked in [#3437](https://github.com/hyperscaleav/omniglass/issues/3437).
 - **A second replica adds failover, not evaluation.** With two replicas each server evaluates every system today, so a second replica adds failover, not evaluation throughput, and the capacity model reads its rate per system from the bench's one-replica run. Tracked in [#3269](https://github.com/hyperscaleav/omniglass/issues/3269).
 - **The evaluation bench's two replicas.** The bench splits evaluation keys between two replicas by a static hash, because the placement leader that hands keys out and moves them is not built, so no key moves during a run. Tracked in [#3269](https://github.com/hyperscaleav/omniglass/issues/3269).
-- **Transitions the batch still writes one at a time.** A batch writes the firings, alarms, alarm slots and events of its transitions one statement a table, but a fire whose component has a dependency edge is written one transition at a time so the root is named before the notifications it suppresses (the sweep acts on such a component's due streaks one transaction each, where it acts on the rest up to 200 a transaction), and a location's health is recomputed one location at a time, a few statements each (a batch's components and systems are recomputed together). Tracked in [#3249](https://github.com/hyperscaleav/omniglass/issues/3249).
+- **Health the batch still recomputes one at a time.** A batch writes the firings, alarms, alarm slots and events of its transitions one statement a table, and roots a round's raises in sets: one read of the round's dependencies and open alarms, one write for the new alarms' roots and one for the open alarms they take in, before the notifications those roots suppress. The sweep acts on every due streak up to 200 a transaction. A location's health is still recomputed one location at a time, a few statements each (a batch's components and systems are recomputed together). Tracked in [#3249](https://github.com/hyperscaleav/omniglass/issues/3249).
 - **The bench's wake-ups are in process.** The evaluation bench files a wake in its replica's pipeline in process, standing in for a NATS publish between replicas, so no network hop or encoding is in `production`'s figures. The server's own wake is a core NATS publish to the holder's partition subject ([the evaluation wake](/developer/architecture/messaging/#the-evaluation-wake)), whose hop the bench does not yet measure. A sample landed on a server that does not hold the component's evaluation key is evaluated by the holder from the wake, or, if it is lost, by the holder's one-second backstop from its due mark. Tracked in [#3304](https://github.com/hyperscaleav/omniglass/issues/3304). Real partition assignment is [#3269](https://github.com/hyperscaleav/omniglass/issues/3269).
 - **A standard bind does not move the pipeline's forecast.** Once the bench has measured the pipeline's maximum, the calc tick is counted in the pipeline and the added calc rules are not, so binding a standard neither warns nor is refused by a `calc_tick` or `evaluation` plan limit. Tracked in [#3417](https://github.com/hyperscaleav/omniglass/issues/3417).
 - **One forecast threshold for every queue.** The forecast alarm's threshold and horizon are the two platform variables, the same for each queue, so the alarm does not follow each queue's measured target; the page warns at the target. Tracked in [#3371](https://github.com/hyperscaleav/omniglass/issues/3371).

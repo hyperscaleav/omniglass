@@ -66,8 +66,10 @@ type Settings struct {
 	Systems int `json:"systems"`
 	// Clock is wall or sim (ClockWall, ClockSim).
 	Clock string `json:"clock"`
-	// SimSeconds is how long the stream ran, in seconds of the run's clock.
-	SimSeconds int `json:"stream_seconds"`
+	// SimSeconds is how long the measured stream ran, in seconds of the run's
+	// clock, after WarmupSeconds of warm-up that no figure covers.
+	SimSeconds    int `json:"stream_seconds"`
+	WarmupSeconds int `json:"warmup_seconds"`
 	// LongestSustainS is the longest sustain among the driven rules, which
 	// the stream's fault hold is derived from.
 	LongestSustainS float64      `json:"longest_sustain_s"`
@@ -128,10 +130,31 @@ type Candidate struct {
 	Batches      int                `json:"batches"`
 	Refused      int                `json:"refused_groups"`
 	SamplesPerS  float64            `json:"samples_per_s"`
-	EvalsPerS    float64            `json:"evaluations_per_s"`
-	Ingest       Latency            `json:"ingest_latency"`
-	CalcTickLag  Latency            `json:"calc_tick_lag"`
-	SweepLag     Latency            `json:"sweep_lag"`
+	// Burst is a scripted burst as the outcomes saw it, on a run with one.
+	Burst     *BurstFigures `json:"burst,omitempty"`
+	EvalsPerS float64       `json:"evaluations_per_s"`
+	// PipelinePhases are the pipeline's phases and the sweep over the run:
+	// passes, wall time, and their counts by kind.
+	PipelinePhases []PipelinePhase `json:"pipeline_phases,omitempty"`
+	// TickBusyShare and SweepBusyShare are the share of the measured window
+	// (WallSeconds) the tick's phases and the sweep were busy, on the busiest
+	// replica: never over 1. TickBusyAfterS and SweepBusyAfterS are the
+	// seconds the same passes ran on after the window, in the drain.
+	TickBusyShare   float64 `json:"tick_busy_share"`
+	SweepBusyShare  float64 `json:"sweep_busy_share"`
+	TickBusyAfterS  float64 `json:"tick_busy_after_s"`
+	SweepBusyAfterS float64 `json:"sweep_busy_after_s"`
+	// HostIsolation is the host's steal share and load over the window.
+	HostIsolation
+	// Backlogs are the pipeline's and ingest's backlogs over the stream,
+	// read once a second on a capacity step, the burst left out; Lateness
+	// is each kind's outcomes past their rules' sustains, against their
+	// limits (#3454). Both are what a capacity step's verdict reads.
+	Backlogs    []StepBacklog  `json:"backlogs,omitempty"`
+	Lateness    []KindLateness `json:"lateness,omitempty"`
+	Ingest      Latency        `json:"ingest_latency"`
+	CalcTickLag Latency        `json:"calc_tick_lag"`
+	SweepLag    Latency        `json:"sweep_lag"`
 	// SteadySweepLag is the sweeps outside a scripted burst (from its start
 	// until its queue drained), and SweepBurst the burst's own; both nil
 	// with no burst. The capacity verdict reads the steady state.
@@ -181,6 +204,17 @@ type Candidate struct {
 	DigestCheck DigestCheck      `json:"digest_check"`
 	Replication []map[string]any `json:"replication,omitempty"`
 	StatStmts   *StatStatements  `json:"pg_stat_statements,omitempty"`
+}
+
+// BurstFigures are a burst's second (#3391): the samples that changed in it,
+// the outcomes those changes set that came, the longest they took (the time
+// the burst took to drain) and those that never came.
+type BurstFigures struct {
+	AtS        int     `json:"at_s"`
+	Changes    int     `json:"changes"`
+	Outcomes   int     `json:"outcomes"`
+	DrainMs    float64 `json:"drain_ms"`
+	Unresolved int     `json:"unresolved"`
 }
 
 // KindOutcome is one kind's commit-to-outcome latency and the outcomes

@@ -912,7 +912,7 @@ func resetRuleStreaks(ctx context.Context, tx pgx.Tx, ruleID string) error {
 // materialRuleChange reports whether a write changed how a rule judges:
 // its key or lane, its criteria, or its sustains. Its event
 // types are not material (#948): they change what the rule writes at an
-// edge, not when the edge falls, so a streak measured against the same
+// transition, not when the transition falls, so a streak measured against the same
 // judgment keeps running.
 func materialRuleChange(a, b EventRule) bool {
 	type judgment struct {

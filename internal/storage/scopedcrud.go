@@ -82,7 +82,7 @@ type scopedConfig[T any] struct {
 	// afterDelete runs inside the delete's transaction, after the row is gone and
 	// before the commit, receiving the entity as it was. It exists for the ripples
 	// a delete causes elsewhere: removing a degraded system improves the health of
-	// the location it sat in, and that improvement is an edge worth recording. In
+	// the location it sat in, and that improvement is a transition worth recording. In
 	// the transaction so the ripple cannot commit apart from the delete that caused
 	// it. Optional; nil for entities whose removal ripples nowhere.
 	afterDelete func(ctx context.Context, p *PG, q txQuerier, before *T) error

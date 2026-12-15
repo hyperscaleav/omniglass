@@ -228,7 +228,8 @@ func (p *PG) preloadArcs(ctx context.Context, bt *batchTx, groups []landGroup, o
 }
 
 // fanGroups is the fanned rows' fence, read once for every group: which of
-// their owners each group's conduit has bound, in one statement however many
+// their owners each group's conduit routes to (an identity binding or a live
+// observation relationship, identityRoutesSQL), in one statement however many
 // groups and conduits, held on a copy of each group's fan-out writer (the
 // caller's rows are untouched) for every lane, and each bound owner's arc
 // known without a read of its own (a binding's owner exists, by its foreign
@@ -252,7 +253,7 @@ func fanGroups(ctx context.Context, bt *batchTx, groups []landGroup) error {
 	bound := map[string]map[string]bool{}
 	if len(conduits) > 0 {
 		rows, err := bt.Query(ctx, `select b.conduit_id::text, b.owner_kind, coalesce(b.component_id, b.system_id)::text
-			from identity_binding b join unnest($1::uuid[], $2::uuid[]) as t(conduit, owner)
+			from `+identityRoutesSQL+` b join unnest($1::uuid[], $2::uuid[]) as t(conduit, owner)
 			on b.conduit_id = t.conduit and coalesce(b.component_id, b.system_id) = t.owner`, conduits, owners)
 		if err != nil {
 			return fmt.Errorf("storage: read the conduit's bindings: %w", err)

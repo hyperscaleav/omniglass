@@ -308,6 +308,7 @@ type evaluateOpts struct {
 // evaluateBatch evaluates a batch of marked series in one transaction.
 func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, o evaluateOpts) error {
 	ctx, done := beginEval(ctx, EvalComponentEvent)
+	evalVisited(ctx, len(marks))
 	defer done()
 	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -418,7 +419,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 					settled[m] = steps > 0 && !pending
 				}
 			}
-			if err := e.p.flushComponentEdges(hctx, tx, tb.comp); err != nil {
+			if err := e.p.flushComponentTransitions(hctx, tx, tb.comp); err != nil {
 				return err
 			}
 			if err := deferred.flush(ctx, e.p, tx); err != nil {
@@ -507,6 +508,7 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	// is the caller's to retry.
 	ctx, done := beginEval(ctx, EvalComponentEvent)
 	defer done()
+	evalVisited(ctx, 1)
 	evaluated, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.ts, n.value)
 	if err != nil {
 		return err
@@ -553,12 +555,13 @@ func (e *batchEvaluator) evaluateSystems(ctx context.Context, ids []string, now 
 func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, now time.Time) error {
 	ctx, done := beginEval(ctx, EvalSystemEvent)
 	defer done()
+	evalVisited(ctx, len(ids))
 	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	prints, err := systemPrints(ctx, tx, ids, now, e.p.standardKeys.variables())
+	prints, err := systemPrints(ctx, tx, e.p, ids, now, e.p.standardKeys.variables())
 	if err != nil {
 		return err
 	}
@@ -593,6 +596,39 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 	return nil
 }
 
+// systemPrintSQL is the statement systemPrints runs ($1 the systems, $2 now):
+// each eligible system's raw fingerprint. The newest value of a member's key
+// is read one series at a time through property_series_idx (the key's
+// instances walked by a skip scan, then the newest row of each), so what it
+// reads grows with the series a system has, never with their history (#3591).
+// Sorting the history of every series for its newest row cost more as history
+// grew, and the print skipped almost nothing.
+const systemPrintSQL = `select s.id::text, coalesce(s.standard_id::text, '') || '|' ||
+		(select coalesce(string_agg(r.id::text || ':' || r.version || ':' || r.updated_at::text, ',' order by r.id), '') from system_event_rule r) || '|' ||
+		(select coalesce(string_agg(b.id::text || ':' || b.updated_at::text, ',' order by b.id), '') from system_event_rule_binding b
+			where b.system_id = s.id or b.standard_id = s.standard_id) || '|' ||
+		coalesce((select string_agg(a.slot_id::text || '=' || a.component_id::text || '/' || k.name || '/' || i.instance || '=' || coalesce(x.v, ''), ','
+				order by a.slot_id, a.component_id, k.name, i.instance)
+			from system_slot_assignment a
+			cross join (select t.id, t.name from property_type_in_effect() t where t.name in (select key from system_event_rule_read)) k
+			cross join lateral (
+				with recursive i(instance) as (
+					(select p.instance from property p where p.component_id = a.component_id and p.property_type_id = k.id order by p.instance limit 1)
+					union all
+					select (select p.instance from property p where p.component_id = a.component_id and p.property_type_id = k.id and p.instance > i.instance order by p.instance limit 1)
+					from i where i.instance is not null)
+				select instance from i where instance is not null) i
+			cross join lateral (
+				select p.value #>> '{}' as v from property p
+				where p.component_id = a.component_id and p.property_type_id = k.id and p.instance = i.instance
+				order by p.ts desc, p.id desc limit 1) x
+			where a.system_id = s.id), '')
+	from system s
+	where s.id = any($1::uuid[])
+	  and not exists (select 1 from system_event_rule_state st where st.system_id = s.id and (st.due_at is null or st.due_at <= $2))
+	  and not exists (select 1 from system_event_rule_firing f where f.system_id = s.id)
+	  and not exists (select 1 from system_event_rule_due d where d.system_id = s.id)`
+
 // systemPrints fingerprints each system the skip may pass over: what its
 // rules read (each slot member's newest value of every key a system event
 // rule reads, by member, key and instance), its standard, and the rules'
@@ -604,24 +640,14 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 // What the rules read of the variables, resolved down each system's cascade, is
 // in the fingerprint, one statement for the batch and none while no rule reads
 // a variable.
-func systemPrints(ctx context.Context, tx pgx.Tx, ids []string, now time.Time, variables []string) (map[string]string, error) {
-	rows, err := tx.Query(ctx, `select s.id::text, coalesce(s.standard_id::text, '') || '|' ||
-			(select coalesce(string_agg(r.id::text || ':' || r.version || ':' || r.updated_at::text, ',' order by r.id), '') from system_event_rule r) || '|' ||
-			(select coalesce(string_agg(b.id::text || ':' || b.updated_at::text, ',' order by b.id), '') from system_event_rule_binding b
-				where b.system_id = s.id or b.standard_id = s.standard_id) || '|' ||
-			coalesce((select string_agg(a.slot_id::text || '=' || x.component_id::text || '/' || x.key || '/' || x.instance || '=' || coalesce(x.v, ''), ','
-					order by a.slot_id, x.component_id, x.key, x.instance)
-				from system_slot_assignment a cross join lateral (
-					select distinct on (t.name, p.instance) p.component_id, t.name as key, p.instance, p.value #>> '{}' as v
-					from property p join property_type_in_effect() t on t.id = p.property_type_id
-					where p.component_id = a.component_id and t.name in (select key from system_event_rule_read)
-					order by t.name, p.instance, p.ts desc, p.id desc) x
-				where a.system_id = s.id), '')
-		from system s
-		where s.id = any($1::uuid[])
-		  and not exists (select 1 from system_event_rule_state st where st.system_id = s.id and (st.due_at is null or st.due_at <= $2))
-		  and not exists (select 1 from system_event_rule_firing f where f.system_id = s.id)
-		  and not exists (select 1 from system_event_rule_due d where d.system_id = s.id)`, ids, now)
+func systemPrints(ctx context.Context, tx pgx.Tx, p *PG, ids []string, now time.Time, variables []string) (map[string]string, error) {
+	// Postgres prices the skip scan far above what it costs and, with its
+	// default on, compiles the statement to match: more time than the read
+	// itself. The batch's statements are short reads, so none is compiled.
+	if _, err := tx.Exec(ctx, `set local jit = off`); err != nil {
+		return nil, fmt.Errorf("storage: system fingerprints: %w", err)
+	}
+	rows, err := tx.Query(ctx, systemPrintSQL, ids, now)
 	if err != nil {
 		return nil, fmt.Errorf("storage: system fingerprints: %w", err)
 	}
@@ -645,9 +671,62 @@ func systemPrints(ctx context.Context, tx pgx.Tx, ids []string, now time.Time, v
 			return nil, err
 		}
 	}
+	mets, err := metricPrints(ctx, tx, p, slices.Collect(maps.Keys(raws)), slices.Collect(maps.Keys(p.standardKeys.reads())))
+	if err != nil {
+		return nil, err
+	}
 	out := make(map[string]string, len(raws))
 	for id, raw := range raws {
-		out[id] = ownerPrint(raw + "|" + vars[id])
+		out[id] = ownerPrint(raw + "|" + vars[id] + "|" + mets[id])
+	}
+	return out, nil
+}
+
+// metricPrints is, for each system, its members' newest value of each key a
+// rule reads that is a live metric, by member, key and instance, for a
+// fingerprint to hold: a metric crossing a threshold moves no property, and
+// its mark must not be passed over (#3608). Read the way the evaluation reads
+// metrics (addMetricMemberValues), one statement for the batch; a key that
+// is no metric reads nothing.
+func metricPrints(ctx context.Context, tx pgx.Tx, p *PG, systems, keys []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(systems) == 0 || len(keys) == 0 {
+		return out, nil
+	}
+	rows, err := tx.Query(ctx, `select system_id::text, component_id::text from system_slot_assignment where system_id = any($1::uuid[])`, systems)
+	if err != nil {
+		return nil, fmt.Errorf("storage: system fingerprint members: %w", err)
+	}
+	members := map[string][]string{}
+	var comps []string
+	for rows.Next() {
+		var sys, comp string
+		if err := rows.Scan(&sys, &comp); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		members[sys] = append(members[sys], comp)
+		comps = append(comps, comp)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	values := map[string]map[string]map[string]string{}
+	if err := p.addMetricMemberValues(ctx, tx, values, comps, keys); err != nil {
+		return nil, err
+	}
+	for sys, cs := range members {
+		slices.Sort(cs)
+		var b strings.Builder
+		for _, c := range slices.Compact(cs) {
+			for _, k := range slices.Sorted(maps.Keys(values[c])) {
+				for _, inst := range slices.Sorted(maps.Keys(values[c][k])) {
+					b.WriteString(c + "/" + k + "/" + inst + "=" + values[c][k][inst] + ",")
+				}
+			}
+		}
+		out[sys] = b.String()
 	}
 	return out, nil
 }
@@ -778,6 +857,7 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 	if err != nil {
 		return 0, 0, nil, err
 	}
+	evalVisited(ctx, len(claims))
 	if len(claims) == 0 {
 		if rekeyed > 0 {
 			if err := tx.Commit(ctx); err != nil {

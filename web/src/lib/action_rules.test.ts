@@ -28,10 +28,10 @@ const note = (over: Partial<Notification>): Notification => ({
 });
 
 describe("actionRuleDraftErrors", () => {
-  it("passes a named draft with an edge and a target", () => {
+  it("passes a named draft with a transition and a target", () => {
     expect(actionRuleDraftErrors({ ...emptyActionRuleDraft(), name: "page-ops", targets: ["ops-chat"] })).toEqual({});
   });
-  it("asks for a name, an edge and a target", () => {
+  it("asks for a name, a transition and a target", () => {
     const e = actionRuleDraftErrors({ ...emptyActionRuleDraft(), on: [] });
     expect(Object.keys(e).sort()).toEqual(["name", "on", "targets"]);
   });

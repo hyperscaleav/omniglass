@@ -326,7 +326,7 @@ func (p *PG) releaseRuleInstance(ctx context.Context, tx pgx.Tx, actorID string,
 	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, comp.ID, instance)); err != nil {
 		return err
 	}
-	if err := p.endFiring(ctx, tx, actorID, r, &comp, instance, edgeSample{}, clearCause{}); err != nil {
+	if err := p.endFiring(ctx, tx, actorID, r, &comp, instance, transitionSample{}, clearCause{}); err != nil {
 		return err
 	}
 	return dropRuleStreak(ctx, tx, r, comp.ID, instance)

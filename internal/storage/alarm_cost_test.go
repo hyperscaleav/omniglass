@@ -179,13 +179,15 @@ func TestAlarmRecomputeCostIsFlatInAlarmCount(t *testing.T) {
 	// 29 in #674, plus #618's savepointed read of the action rules, plus the
 	// platform flag read first (#1987): a fleet transition skips the shipped
 	// platform rule on it, rather than reading the facts its when is judged on.
-	// A raise pays two more for dependency correlation (#3100): three reads
-	// (its upstream edges, whether it can explain others, the open alarms
-	// downstream it may explain), less the component lookup its recompute no
-	// longer makes (#3102). A clear pays none. Each system recomputed reads
-	// its own open alarms (#3204), one statement per staffed system.
+	// A raise pays one statement to choose its root (#3632): one read of the
+	// round's inputs (its upstream edges, whether it explains others, the open
+	// alarms it may adopt), which balances the component lookup its recompute
+	// no longer makes (#3102). The root and adoption writes run only when there
+	// is something to write. Before #3632 correlation read three times, a net
+	// two (#3100). A clear pays none. Each system recomputed reads its own open
+	// alarms (#3204), one statement per staffed system.
 	const ceiling = 33
-	const correlation = 2
+	const correlation = 0
 
 	quiet, qc := alarmProbe(t, 1, 1)
 	lonelyRaise, lonelyClear, lonelyOpen := measureRaiseClear(t, quiet, qc, 0)
@@ -238,12 +240,14 @@ func TestAlarmRecomputeCostGrowsWithTheOwnersItTouches(t *testing.T) {
 			raise, clear, _ := measureRaiseClear(t, gw, counter, 0)
 			// The constant carries #1987's platform flag, read once per
 			// transition so a fleet component skips the shipped rule's facts.
-			// A raise also pays dependency correlation's net two (#3100).
+			// A raise's root choosing nets zero (#3632): its one read balances
+			// the component lookup its recompute no longer makes (#3102).
+			// Before #3632 #3100's correlation cost a raise a net two.
 			want := 21 + 4*(tc.rooms+2)
-			if raise != want+2 || clear != want {
-				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear (21 + 4*locations, #674, #3447's batched systems, #3204's system alarm read, #618's savepointed action rule read and #1987's platform flag, and a net 2 for #3100's correlation on a raise).\n"+
+			if raise != want || clear != want {
+				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear (21 + 4*locations, #674, #3447's batched systems, #3204's system alarm read, #618's savepointed action rule read and #1987's platform flag; a raise's root choosing nets zero, #3632).\n"+
 					"If this failed because the write path was REDUCED, that is a fix and this pin should move with it, stating the new equation. If a term grew, the write path got worse in a dimension nothing else measures.",
-					raise, clear, tc.staffs, tc.rooms+2, want+2, want)
+					raise, clear, tc.staffs, tc.rooms+2, want, want)
 			}
 		})
 	}

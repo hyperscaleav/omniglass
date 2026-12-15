@@ -1,7 +1,7 @@
 # Read Omniglass's own health in one call
 #
 # omniglass view platform list (GET /views/platform, gated outpost:read) is the read behind the
-# Platform health page: the platform system's verdict, the build each server runs and when it
+# Platform health page: the platform system's health, the build each server runs and when it
 # started, the outpost table's column groups with each key's catalog facts, and one row per outpost with
 # its current platform figures. A key the outpost never reported is absent, never 0 (#1644, ADR-1644).
 
@@ -13,10 +13,10 @@ Type "clear"
 Enter
 Wait
 Show
-Type "# One call: the platform system's verdict, and whether this caller reaches the figures"
+Type "# One call: the platform system's health, and whether this caller reaches the figures"
 Enter
 Wait
-Type `omniglass view platform list | jq -c '{lab, system: (.system | {name, verdict}), figures_read}'`
+Type `omniglass view platform list | jq -c '{lab, system: (.system | {name, health}), figures_read}'`
 Enter
 Wait
 Type "# The build each server runs, and how long it has been up at the server's own read time"
@@ -37,10 +37,10 @@ Type "clear"
 Enter
 Wait
 Show
-Type "# One row per outpost: its verdict and its current figures"
+Type "# One row per outpost: its health and its current figures"
 Enter
 Wait
-Type `omniglass view platform list | jq -c '.outposts[] | {name, verdict, figures: (.figures | map_values(.value))}'`
+Type `omniglass view platform list | jq -c '.outposts[] | {name, health, figures: (.figures | map_values(.value))}'`
 Enter
 Wait
 Type "# A key the outpost has not reported is absent, never 0: the page reads it as not reported"

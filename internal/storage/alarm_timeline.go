@@ -93,7 +93,7 @@ func (p *PG) AlarmTimeline(ctx context.Context, componentID, alarmID string, vie
 		return nil, fmt.Errorf("storage: alarm %s timeline: %w", alarmID, err)
 	}
 	// A notification sits at the moment it was queued (the transition's own
-	// transaction, so the same instant as the edge that caused it, after it),
+	// transaction, so the same instant as the transition that caused it, after it),
 	// reading its status as it stands.
 	rows, err := p.pool.Query(ctx, `select at, kind, what, actor, rule, instance, message, nid, transition, target, attempts, error,
 			channel, personal, recipient, rid from (

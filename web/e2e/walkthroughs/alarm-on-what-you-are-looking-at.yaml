@@ -32,7 +32,7 @@ steps:
   - click: { role: button, name: Preview, exact: true }
     caption: Preview evaluates the draft against the last day of samples, writing nothing.
   - wait: { selector: '[data-testid="preview-owner"]', timeout: 15000 }
-    caption: A row per component it reaches, what the rule would have done there, and the series and edges that say why.
+    caption: A row per component it reaches, what the rule would have done there, and the series and transitions that say why.
   - wait: { selector: '[data-testid="preview-note"]' }
     caption: The 30 seconds is named, and why the preview cannot apply it, so the counts read as the most the rule would have done.
     poster: true

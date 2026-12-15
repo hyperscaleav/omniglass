@@ -1,4 +1,4 @@
-# A fault planted inside a simulated device, and lifted
+# A fault planted inside a simulated component, and lifted
 #
 # A simulated component's family declares the faults that go wrong inside it, the ones an AV team
 # chases on a device that still answers (#3175, ADR-3175). The Hall's projector offers three: its

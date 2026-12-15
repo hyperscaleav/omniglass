@@ -35,8 +35,8 @@ Paths are derivable, not special-cased:
 - **Standard methods** are `POST` to create, `GET` to read, `PATCH` to update part of a row, `DELETE`
   to remove. There is no upsert.
 - **Removal has one verb per kind.**
-  `DELETE` is soft where the row is kept (an alarm clear, an instance end, a property clear's
-  tombstone, a user's archive) and hard where it is not; `:undelete` brings a soft-deleted resource
+  `DELETE` is soft where the row is kept (an alarm clear, an instance end, a relationship's end, a
+  property clear's tombstone, a user's archive) and hard where it is not; `:undelete` brings a soft-deleted resource
   back; `:purge` removes one permanently, and exists only beside a soft `DELETE`. A custom verb never
   does a standard method's job. Every route declares its kind where it is registered, so the spec
   carries it as `x-removal` (`soft`, `hard` or `purge`) and the

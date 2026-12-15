@@ -9,6 +9,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/sim/component"
@@ -17,15 +18,16 @@ import (
 
 // A plan's webhook sender (#1747) is an outside actor that speaks for systems
 // as a component of its own: a meeting platform account whose rooms are the
-// systems it covers (the whole fleet's, #2790). It seeds as that component, one webhook endpoint of the
-// driver its simulator profile names (server hosted, so on no outpost), a
-// signing secret minted for this seed alone, and one identity binding per
-// system, named for the system, on the driver's room identity. The simulator
-// learns the bound names from the bindings and adds each as a room, so its
-// report names every system. The account keeps the rooms its profile ships
-// with too, and those land in the conduit's unbound inbox (#1756). Everything
-// is read from the profile and the driver spec: nothing here knows the
-// platform by name.
+// systems it covers (the whole fleet's, #2790). It seeds as that component,
+// one webhook endpoint of the driver its simulator profile names (server
+// hosted, so on no outpost), a signing secret minted for this seed alone, and
+// one route per system, named for the system, on the driver's room identity:
+// an observation relationship for a key in observedKeys (#3632), else an
+// identity binding. The simulator learns the routed names and adds each as a
+// room, so its report names every system. The account keeps the rooms its
+// profile ships with too, and those land in the conduit's unbound inbox
+// (#1756). Everything is read from the profile and the driver spec: nothing
+// here knows the platform by name.
 
 // senderRow is a sender of a plan: the index of its component in the plan's
 // components, and the systems it speaks for.
@@ -140,6 +142,7 @@ func mintSecretValue() (string, error) {
 func seedPlanSenders(ctx context.Context, gw storage.Gateway, actorID string, senders []plannedSender, compIDs []string, sysIDs map[string]string) (int, error) {
 	all := scope.Set{All: true}
 	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	rsc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
 	for _, s := range senders {
 		st, err := gw.GetSecretType(ctx, s.SecretType)
 		if err != nil {
@@ -173,6 +176,12 @@ func seedPlanSenders(ctx context.Context, gw storage.Gateway, actorID string, se
 			if !ok {
 				return 0, fmt.Errorf("devseed: sender %s speaks for system %q, which the plan does not seed", s.Component, sys)
 			}
+			if observedKeys[s.Key] {
+				if err := seedObservation(ctx, gw, actorID, comp, s.Key, sys, id, rsc); err != nil {
+					return 0, fmt.Errorf("devseed: observe %s %s=%s on its system: %w", s.Component, s.Key, sys, err)
+				}
+				continue
+			}
 			if _, err := gw.PutIdentityBinding(ctx, actorID, comp, s.Key, sys, storage.IdentityBindingOwner{Kind: "system", Name: id}, sc); err != nil {
 				return 0, fmt.Errorf("devseed: bind %s %s=%s to its system: %w", s.Component, s.Key, sys, err)
 			}
@@ -195,6 +204,12 @@ type serviceRow struct {
 // where the seed is told.
 var componentKeys = map[string]bool{"ucc-device-id": true}
 
+// observedKeys are the room keys a service's records reach their system by
+// through an observation relationship (#3632) in place of an identity
+// binding: the meeting platform's room record. Every other room key still
+// binds (phase 1 of #3624 moves the rest).
+var observedKeys = map[string]bool{"ucc-room-id": true}
+
 // seedPlanServices binds each polled service's ids as an installer would, on
 // the match key each of its drivers' polls names (ADR-1282): a room id (the
 // system's name, the id the simulator's world gives the room) to its system,
@@ -209,6 +224,7 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 	}
 	all := scope.Set{All: true}
 	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	rsc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
 	drivers := map[string]string{}
 	for _, p := range fleetProducts() {
 		drivers[p.Name] = p.Driver
@@ -251,6 +267,12 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 				if !ok {
 					return 0, fmt.Errorf("devseed: service %s covers system %q, which the plan does not seed", c.Key, sys)
 				}
+				if observedKeys[key] {
+					if err := seedObservation(ctx, gw, actorID, compIDs[sr.Comp], key, sys, id, rsc); err != nil {
+						return 0, fmt.Errorf("devseed: observe %s %s=%s on its system: %w", c.Key, key, sys, err)
+					}
+					continue
+				}
 				if _, err := gw.PutIdentityBinding(ctx, actorID, compIDs[sr.Comp], key, sys, storage.IdentityBindingOwner{Kind: "system", Name: id}, sc); err != nil {
 					return 0, fmt.Errorf("devseed: bind %s %s=%s to its system: %w", c.Key, key, sys, err)
 				}
@@ -258,4 +280,21 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 		}
 	}
 	return len(rows.Services), nil
+}
+
+// seedObservation makes the observation relationship by which a service's
+// room record (key=value, the system's name) lands on that system, named by
+// its uuid since a name is unique only within a location, made by the seed so
+// it writes no audit row. A re-seed finds the record
+// already observed and keeps it; a lab seeded before #3632 finds the record
+// bound and keeps that binding, since a record is held by one or the other.
+func seedObservation(ctx context.Context, gw storage.Gateway, actorID, upstream, key, value, systemID string, sc storage.RelationshipScopes) error {
+	_, err := gw.CreateRelationship(ctx, actorID, storage.RelationshipSpec{
+		Type: relationship.TypeObservation, UpstreamKind: relationship.KindComponent, Upstream: upstream,
+		DownstreamKind: relationship.KindSystem, Downstream: systemID, Key: key, Value: value, By: relationship.BySeed,
+	}, sc)
+	if errors.Is(err, storage.ErrRelationshipRecordTaken) || errors.Is(err, storage.ErrRelationshipIdentityBound) {
+		return nil
+	}
+	return err
 }

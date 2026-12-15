@@ -52,7 +52,7 @@ import CatalogKey from "../components/CatalogKey";
 // person's own subscriptions are theirs alone and live on their profile.
 
 export const ACTION_RULE_HINTS = {
-  on: "Which edges of an alarm send: when it is raised, when it clears, or both. Acknowledging an alarm never sends anything.",
+  on: "Which transitions of an alarm send: when it is raised, when it clears, or both. Acknowledging an alarm never sends anything.",
   when: "A predicate over the alarm's facts (component, location, severity, severity_rank, message, rule and more). Empty always holds: every alarm transition sends. severity_rank >= 40 is high and above.",
   targets: "Where it sends: one notification per target, per transition. A disabled target is skipped.",
   type: "What the message says. The official one for the transition (alarm-raised, alarm-cleared) unless you pick your own from Notifications.",

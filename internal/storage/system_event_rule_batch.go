@@ -147,7 +147,7 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 		}
 		seenBy[id] = seen
 	}
-	if err := p.flushSystemEdges(ctx, tx, tb.sys); err != nil {
+	if err := p.flushSystemTransitions(ctx, tx, tb.sys); err != nil {
 		return err
 	}
 	if err := p.correlateSystemAlarmsMany(immediate(ctx), tx, live); err != nil {

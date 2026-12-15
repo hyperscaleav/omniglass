@@ -1079,6 +1079,133 @@
      }
     ]
    },
+   "observation_relationship": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "upstream_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "upstream_instance",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "downstream_component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "downstream_system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "downstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "key_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "value",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "by",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "observation_relationship_by_check",
+      "expr": "CHECK ((by = ANY (ARRAY['hand'::text, 'proposal'::text, 'match'::text, 'derived'::text, 'seed'::text])))"
+     },
+     {
+      "name": "observation_relationship_downstream_check",
+      "expr": "CHECK (((downstream_component_id IS NULL) \u003c\u003e (downstream_system_id IS NULL)))"
+     },
+     {
+      "name": "observation_relationship_downstream_instance_check",
+      "expr": "CHECK ((downstream_instance IS NULL))"
+     },
+     {
+      "name": "observation_relationship_ended_check",
+      "expr": "CHECK (((ended_at IS NULL) OR (ended_at \u003e= created_at)))"
+     },
+     {
+      "name": "observation_relationship_not_itself_check",
+      "expr": "CHECK (((downstream_component_id IS NULL) OR (downstream_component_id \u003c\u003e upstream_component_id)))"
+     },
+     {
+      "name": "observation_relationship_record_instance_check",
+      "expr": "CHECK ((upstream_instance = value))"
+     },
+     {
+      "name": "observation_relationship_upstream_instance_check",
+      "expr": "CHECK (((char_length(upstream_instance) \u003e= 1) AND (char_length(upstream_instance) \u003c= 256)))"
+     },
+     {
+      "name": "observation_relationship_value_check",
+      "expr": "CHECK (((char_length(value) \u003e= 1) AND (char_length(value) \u003c= 256)))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "observation_relationship_live_record_key",
+      "definition": "CREATE UNIQUE INDEX observation_relationship_live_record_key ON public.observation_relationship USING btree (upstream_component_id, key_id, value) WHERE (ended_at IS NULL)"
+     }
+    ]
+   },
+   "observation_relationship_live": {
+    "columns": [
+     {
+      "name": "relationship_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "observation_relationship.id"
+     },
+     {
+      "name": "last_reported_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ]
+   },
    "outpost": {
     "columns": [
      {
@@ -1418,6 +1545,215 @@
      {
       "name": "property_observed_owner_arc_check",
       "expr": "CHECK ((num_nonnulls(component_id, system_id, location_id, outpost_id) = 1))"
+     }
+    ]
+   },
+   "relationship_history": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "bigint",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "relationship_type",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "relationship_id",
+      "type": "uuid",
+      "nullable": false
+     },
+     {
+      "name": "change",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "upstream_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "upstream_id",
+      "type": "uuid",
+      "nullable": false
+     },
+     {
+      "name": "upstream_name",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "upstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "downstream_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "downstream_id",
+      "type": "uuid",
+      "nullable": false
+     },
+     {
+      "name": "downstream_name",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "downstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "by",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "extra",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'{}'::jsonb"
+     }
+    ],
+    "checks": [
+     {
+      "name": "relationship_history_change_check",
+      "expr": "CHECK ((change = ANY (ARRAY['created'::text, 'updated'::text, 'ended'::text, 'deleted'::text])))"
+     }
+    ]
+   },
+   "relationship_type": {
+    "columns": [
+     {
+      "name": "name",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "upstream_verb",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "downstream_verb",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "upstream_kinds",
+      "type": "ARRAY",
+      "nullable": false
+     },
+     {
+      "name": "downstream_kinds",
+      "type": "ARRAY",
+      "nullable": false
+     },
+     {
+      "name": "upstream_instances",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::text[]"
+     },
+     {
+      "name": "downstream_instances",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::text[]"
+     },
+     {
+      "name": "per_upstream_instance",
+      "type": "integer",
+      "nullable": true
+     },
+     {
+      "name": "per_downstream",
+      "type": "integer",
+      "nullable": true
+     },
+     {
+      "name": "extra_columns",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::text[]"
+     },
+     {
+      "name": "upstream_permission",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "on_delete_upstream",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "on_delete_downstream",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "quorum_allowed",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "fills_slots",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "proposals",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "freshness",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "behaviors",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'[]'::jsonb"
+     }
+    ],
+    "checks": [
+     {
+      "name": "relationship_type_limits_check",
+      "expr": "CHECK ((((per_upstream_instance IS NULL) OR (per_upstream_instance \u003e= 1)) AND ((per_downstream IS NULL) OR (per_downstream \u003e= 1))))"
+     },
+     {
+      "name": "relationship_type_on_delete_check",
+      "expr": "CHECK (((on_delete_upstream = ANY (ARRAY['removed'::text, 'refused_while_filling'::text, 'refused'::text])) AND (on_delete_downstream = ANY (ARRAY['removed'::text, 'refused_while_filling'::text, 'refused'::text]))))"
+     },
+     {
+      "name": "relationship_type_upstream_permission_check",
+      "expr": "CHECK ((upstream_permission = ANY (ARRAY['read'::text, 'update'::text])))"
      }
     ]
    },

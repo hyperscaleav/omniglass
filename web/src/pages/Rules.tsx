@@ -136,9 +136,9 @@ export const RULE_HINTS = {
   expression:
     "An expression over the arriving sample that is true or false: value, key, instance and component (its name and type), with comparisons, and, or and a few functions. It is checked as you type against what the rule reads, and a mistake is pointed at by line and column.",
   previewSaved:
-    "Runs the rule against the last day of its key's samples without writing anything: at the product or component you pick, else on the components its bindings reach that you can read. For each, the edges it would have written and what it would hold in force now. It cannot wait out a sustain, so its counts are the most it would have done.",
+    "Runs the rule against the last day of its key's samples without writing anything: at the product or component you pick, else on the components its bindings reach that you can read. For each, the transitions it would have written and what it would hold in force now. It cannot wait out a sustain, so its counts are the most it would have done.",
   preview:
-    "Runs this draft against the last day of its key's samples, on the components you can read, without saving or writing anything: the edges it would have written and what it would hold in force now. It cannot wait out a sustain, so a sustain you typed is not in the counts; it says so when you have typed one.",
+    "Runs this draft against the last day of its key's samples, on the components you can read, without saving or writing anything: the transitions it would have written and what it would hold in force now. It cannot wait out a sustain, so a sustain you typed is not in the counts; it says so when you have typed one.",
   sustain:
     "How long it must hold. A value has to keep meeting the criteria for this long before the alarm opens (or clears); one contrary sample starts the wait over. Blank acts at once.",
   severity:
