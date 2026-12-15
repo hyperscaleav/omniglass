@@ -34,8 +34,8 @@ import (
 var standardRuleMarks, standardRuleEvaluations atomic.Int64
 
 // StandardRuleMarkCount is how many due marks writes have made, a system
-// marked again counted again, so a test
-// can prove a sample no rule reads does no standard-rule work.
+// marked again counted again, so a test can prove a sample no rule reads does
+// no standard-rule work.
 func StandardRuleMarkCount() int64 { return standardRuleMarks.Load() }
 
 // StandardRuleEvaluationCount is how many system evaluations the sweep has made.

@@ -20,8 +20,8 @@ import (
 // of the keys the bound rules read, and their streaks. The locks are taken
 // per statement rather than per system (the systems' evaluating locks, then
 // every rule's shared, each in id order), the due marks are spent in one
-// statement at the end (spendSystemMarks), and the alarm correlation reads and lifts once for the batch. A
-// transition (a rule firing or ending on a fill) still writes its own rows,
+// statement at the end (spendSystemMarks), and the alarm correlation reads
+// and lifts once for the batch. A transition (a rule firing or ending on a fill) still writes its own rows,
 // as the set-based writes of #3351 will batch. Lock order is the one
 // evaluateSystemRules documents: a batch never waits for a lock of a level
 // above one it holds, and takes a rule's evaluating lock only in the one
