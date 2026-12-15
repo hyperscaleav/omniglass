@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,7 +23,7 @@ import (
 
 // Evaluating a system event rule (#3207, #3253, ADR-3200). A write that
 // could move a system's rules marks the system due (system_event_rule_due,
-// one row per system): a member's sample of a key a rule reads, found through
+// a row per write, ADR-3650): a member's sample of a key a rule reads, found through
 // the dispatch index from (component, key) to the systems a binding of a
 // rule reading it reaches, a membership or declaration change, and a rule or
 // binding write. The rule sweep, on its tick, evaluates
@@ -51,8 +53,7 @@ func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ..
 		select s.id from system s where s.id = any($1::uuid[])
 		  and (exists (select 1 from system_event_rule_binding b where b.system_id = s.id or b.standard_id = s.standard_id)
 		    or exists (select 1 from system_event_rule_firing f where f.system_id = s.id)
-		    or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null))
-		on conflict (system_id) do nothing`, systemIDs)
+		    or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null))`, systemIDs)
 	if err != nil {
 		return fmt.Errorf("storage: mark standard rules due: %w", err)
 	}
@@ -147,10 +148,11 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 	return nil
 }
 
-// notedRows is the property rows whose systems this process's landings
-// marked (or found none to mark) since the reconcile last read: the rows the
-// reconcile passes over (#3535). It holds one housekeeping interval of the
-// rows any standard rule reads, emptied up to the watermark each pass.
+// notedRows is the property rows whose systems this process has marked (or
+// found none to mark) above the reconcile's watermark: the rows its landings
+// noted and the rows the reconcile already read, which the reconcile passes
+// over (#3535, #3650). It holds the rows any standard rule reads since the
+// watermark, a pass or two of them, emptied up to the watermark each pass.
 type notedRows struct {
 	mu  sync.Mutex
 	ids map[int64]struct{}
@@ -386,7 +388,7 @@ func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping
 				select distinct s.id from system_event_rule_read rr
 				join system_event_rule_binding b on b.rule_id = rr.rule_id and (rr.binding_id is null or rr.binding_id = b.id)
 				join system s on s.id = b.system_id or s.standard_id = b.standard_id
-				where rr.key = any($1::text[]) on conflict (system_id) do nothing`, gained); err != nil {
+				where rr.key = any($1::text[])`, gained); err != nil {
 				return nil, fmt.Errorf("storage: mark systems for gained keys: %w", err)
 			}
 		}
@@ -679,8 +681,12 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 			return false, err
 		}
 	}
-	// This evaluation spends the system's durable mark; it commits with it,
-	// so a failure leaves the mark for the next tick.
+	// This evaluation spends the system's durable marks; it commits with
+	// them, so a failure leaves them for the next tick. It deletes only the
+	// marks it sees, each from a write already committed, so every value
+	// such a write landed is read below. A mark from a write not yet
+	// committed is not seen and outlives this evaluation, and the next tick
+	// reads that write's values (#3650).
 	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = $1::uuid`, systemID); err != nil {
 		return false, fmt.Errorf("storage: spend the standard rule mark of %s: %w", systemID, err)
 	}
@@ -702,7 +708,7 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 		// A rule a binding added after the locks were taken is not
 		// evaluated here; the system stays due, so the next tick does.
 		if unlocked {
-			if _, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, systemID); err != nil {
+			if _, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) values ($1::uuid)`, systemID); err != nil {
 				return false, fmt.Errorf("storage: keep %s due: %w", systemID, err)
 			}
 		}
@@ -1142,61 +1148,147 @@ func standardRuleMessage(r SystemEventRule) string {
 	return r.Name
 }
 
+// standardReconcileSpan is how far back from the newest property row the
+// reconcile reads at most: where a fresh process starts, and how far the
+// watermark may trail the newest row while a transaction stays open.
+const standardReconcileSpan = 100_000
+
 // reconcileStandardMarks catches a mark lost between a sample's commit and
-// this process noting it (a dropped hook, a crash), and moves the watermark
-// (#3207, #3535). It reads only the rows the landings did not note, of the
-// keys some standard rule reads, landed since the watermark, and marks the
-// systems those rows reach. A row a landing noted was marked with it, so a
-// pass with nothing lost marks nothing, and with no rule reading any key it
-// reads no rows at all. A fresh process starts from the newest row less a
-// margin, so a mark the process before it lost is caught too. A mark lost
-// in a running process is caught on its next housekeeping pass, within
+// this process noting it (a dropped hook, a crash, a durable mark another
+// process spent too early), and moves the watermark (#3207, #3535, #3650). It
+// reads only the rows the landings did not note, of the keys some standard
+// rule reads, landed since the watermark, and marks the systems those rows
+// reach. A row a landing noted was marked with it, so a pass with nothing lost
+// marks nothing, and with no rule reading any key it reads no rows at all. A
+// fresh process starts from the newest row less a margin, so a mark the
+// process before it lost is caught too. A mark lost in a running process is
+// caught on its next housekeeping pass after its row commits, within
 // standardHousekeepingEvery and a tick.
+//
+// The watermark is not the newest id. A row's id is taken when its insert
+// runs, but the row is seen only when its transaction commits, so a row still
+// open when a higher id commits would fall below a watermark at the newest id
+// and never be read. So the watermark moves only to an id every transaction
+// that could own a row at or below it has ended (reconcileHorizon), and the
+// rows a pass reads above the watermark are noted, so the next pass, which
+// reads them again, passes over them and reads only the late ones.
 func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 	var hi int64
-	if err := p.pool.QueryRow(ctx, `select coalesce(max(id), 0) from property`).Scan(&hi); err != nil {
+	var xminText, xmaxText string
+	if err := p.pool.QueryRow(ctx, `select coalesce(max(id), 0),
+			pg_snapshot_xmin(pg_current_snapshot())::text, pg_snapshot_xmax(pg_current_snapshot())::text
+		from property`).Scan(&hi, &xminText, &xmaxText); err != nil {
 		return fmt.Errorf("storage: reconcile watermark: %w", err)
 	}
-	wm := p.standardWatermark.Load()
-	if !p.standardReconciled.Load() {
-		// A fresh process: start from the newest row less a margin, which
-		// a mark the process before it lost falls inside.
-		wm = max(hi-100000, 0)
+	xmin, err := strconv.ParseUint(xminText, 10, 64)
+	if err != nil {
+		return fmt.Errorf("storage: reconcile snapshot: %w", err)
 	}
+	xmax, err := strconv.ParseUint(xmaxText, 10, 64)
+	if err != nil {
+		return fmt.Errorf("storage: reconcile snapshot: %w", err)
+	}
+	// A fresh process starts from the newest row less the span, which a mark
+	// the process before it lost falls inside. A transaction open for a long
+	// time (a large backfill) holds the watermark back, and past the span it
+	// is let go, so a pass never reads more than the span.
+	wm := max(p.standardWatermark.Load(), hi-standardReconcileSpan, 0)
+	safe := max(p.standardHorizon.pass(hi, xmin, xmax), wm)
+	p.standardHorizon.forget(safe)
 	if len(p.standardKeys.reads()) == 0 || hi <= wm {
 		// No rule reads any key: no row can mark a system. A key gained
-		// later marks every system whose rules read it (dueStandardSystems).
-		p.standardWatermark.Store(max(hi, wm))
-		p.standardReconciled.Store(true)
-		p.standardNoted.forget(hi)
+		// later marks every system whose rules read it (dueStandardSystems),
+		// and the rows above the watermark are read once a rule reads a key.
+		p.standardWatermark.Store(safe)
+		p.standardNoted.forget(safe)
 		return nil
 	}
 	noted := p.standardNoted.within(wm, hi)
 	var systems []string
+	var read []int64
 	p.reconcileReads.Add(1)
 	if err := p.pool.QueryRow(ctx, `
 		with fresh as materialized (
-			select p.component_id, t.name as key from property p join property_type t on t.id = p.property_type_id
+			select p.id, p.component_id, t.name as key from property p join property_type t on t.id = p.property_type_id
 			where p.id > $1 and p.id <= $2 and p.component_id is not null and p.provenance = 'observed'
 				and t.name in (select rr.key from system_event_rule_read rr)
 				and not exists (select 1 from unnest($3::bigint[]) n(id) where n.id = p.id)
 		)
-		select coalesce(array_agg(distinct a.system_id::text), '{}') from fresh f
+		select coalesce((select array_agg(f.id) from fresh f), '{}'),
+			coalesce((select array_agg(distinct a.system_id::text) from fresh f
 			join system_slot_assignment a on a.component_id = f.component_id
 			join system s on s.id = a.system_id
 			join system_slot sl on sl.id = a.slot_id and sl.owner_kind = 'standard' and sl.standard_id = s.standard_id
 			join system_event_rule_read rr on rr.slot_name = sl.name and rr.key = f.key
 			join system_event_rule_binding b on b.rule_id = rr.rule_id and (b.system_id = s.id or b.standard_id = s.standard_id)
-				and (rr.binding_id is null or rr.binding_id = b.id)`,
-		wm, hi, noted).Scan(&systems); err != nil {
+				and (rr.binding_id is null or rr.binding_id = b.id)), '{}')`,
+		wm, hi, noted).Scan(&read, &systems); err != nil {
 		return fmt.Errorf("storage: standard rule reconcile: %w", err)
 	}
-	p.standardWatermark.Store(hi)
-	p.standardReconciled.Store(true)
-	p.standardNoted.forget(hi)
+	// The systems are marked before the rows are noted: a row noted is one
+	// whose systems are marked.
 	p.reconcileMarks.Add(int64(len(systems)))
 	p.standardDue.add(systems...)
+	p.standardNoted.add(read...)
+	p.standardWatermark.Store(safe)
+	p.standardNoted.forget(safe)
 	return nil
+}
+
+// reconcileHorizon is the reconcile's record of the passes whose newest id is
+// not yet safe to move the watermark to (#3650): one whose rows may still
+// include a transaction's that has not committed.
+//
+// A row at or below a pass's newest id took its id before that pass's
+// snapshot, since the row with the newest id had committed by then. Its
+// transaction gets its transaction id in the same insert, right after it takes
+// the row id, so by the next pass's snapshot it has one below that snapshot's
+// xmax. Once a later snapshot's xmin (the oldest transaction still running)
+// is at or past that xmax, every such transaction has ended: each of those
+// rows is committed and seen, or rolled back and gone, and the watermark can
+// move to the pass's newest id. Only a transaction that has written something
+// holds xmin back; a read-only one does not. It assumes no insert stalls
+// between taking a row id and writing its row for a whole housekeeping
+// interval.
+type reconcileHorizon struct {
+	mu      sync.Mutex
+	pending []horizonPass
+}
+
+// horizonPass is one pass's newest id, and the xmax of the snapshot of the
+// pass after it (0 until that pass).
+type horizonPass struct {
+	hi    int64
+	after uint64
+}
+
+// pass records a pass that saw newest id hi in a snapshot with xmin and xmax,
+// and returns the highest id the watermark can now move to (0 for none).
+func (h *reconcileHorizon) pass(hi int64, xmin, xmax uint64) int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i := range h.pending {
+		if h.pending[i].after == 0 {
+			h.pending[i].after = xmax
+		}
+	}
+	h.pending = append(h.pending, horizonPass{hi: hi})
+	var safe int64
+	n := 0
+	for n < len(h.pending) && h.pending[n].after != 0 && h.pending[n].after <= xmin {
+		safe = max(safe, h.pending[n].hi)
+		n++
+	}
+	h.pending = h.pending[n:]
+	return safe
+}
+
+// forget drops the passes whose newest id is at or below wm, which the
+// watermark has already reached.
+func (h *reconcileHorizon) forget(wm int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pending = slices.DeleteFunc(h.pending, func(x horizonPass) bool { return x.hi <= wm })
 }
 
 // explainingRoot is the root the open alarm on the system whose rule

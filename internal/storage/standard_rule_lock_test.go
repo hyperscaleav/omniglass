@@ -213,10 +213,10 @@ func TestAnEditAndAnUnassignThatClearTheSameMembersAlarmsNeverDeadlock(t *testin
 
 // A binding that lands while an evaluation is under way, its rule then
 // edited, never deadlocks the evaluation and the edit (#3253 review): the
-// evaluation holds every rule it evaluates shared, so a rule whose binding
-// landed after it read its rule set is locked too before it is evaluated, and
-// the edit waits for the evaluation rather than holding the rule's row
-// against the evaluation's raise.
+// evaluation acts only on the rules it holds shared, so a rule whose binding
+// landed after it took its locks is not evaluated (the system is kept due),
+// and the edit never holds that rule's row against a raise the evaluation
+// makes.
 func TestABindingLandingMidEvaluationThenAnEditNeverDeadlocks(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
@@ -280,11 +280,37 @@ func TestABindingLandingMidEvaluationThenAnEditNeverDeadlocks(t *testing.T) {
 		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "z-late", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Severity: sp("average")}, f.all)
 		edited <- err
 	}()
-	waitFor(2, "the edit")
+	// The edit either finishes while the evaluation waits (the evaluation
+	// left z-late unlocked and kept the system due; a due mark waits on no
+	// one, #3650) or waits itself; either way it is under way before the
+	// evaluation goes on.
+	editDone := make(chan error, 1)
+	deadline := time.Now().Add(10 * time.Second)
+	for waiting := false; !waiting; {
+		if time.Now().After(deadline) {
+			t.Fatal("the edit neither finished nor waited on a lock")
+		}
+		select {
+		case err := <-edited:
+			editDone <- err
+			waiting = true
+		default:
+			var got int
+			if err := probe.QueryRow(f.ctx, `select count(*) from pg_stat_activity where datname = current_database()
+				and wait_event_type = 'Lock'`).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got >= 2 {
+				editDone = edited
+				waiting = true
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
 	if err := blocker.Rollback(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	for what, ch := range map[string]chan error{"the evaluation": evaluated, "the edit": edited} {
+	for what, ch := range map[string]chan error{"the evaluation": evaluated, "the edit": editDone} {
 		select {
 		case err := <-ch:
 			if err != nil {
@@ -435,7 +461,7 @@ func TestASystemBatchAndABindingWriteNeverDeadlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer probe.Close(f.ctx)
-	if _, err := probe.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, f.sysID); err != nil {
+	if _, err := probe.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid)`, f.sysID); err != nil {
 		t.Fatal(err)
 	}
 	deadlocks := func() int64 {
@@ -479,7 +505,7 @@ func TestASystemBatchAndABindingWriteNeverDeadlock(t *testing.T) {
 	}
 	marked := make(chan error, 1)
 	go func() {
-		_, err := wtx.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, f.sysID)
+		_, err := wtx.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid)`, f.sysID)
 		if err == nil {
 			err = wtx.Commit(f.ctx)
 		}
@@ -530,7 +556,7 @@ func TestASystemBatchMarksAHandedOffSystemAfterItsRuleLocks(t *testing.T) {
 	if _, err := probe.Exec(f.ctx, `delete from system_event_rule_due where system_id = $1::uuid`, other.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := probe.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, f.sysID); err != nil {
+	if _, err := probe.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid)`, f.sysID); err != nil {
 		t.Fatal(err)
 	}
 	deadlocks := func() int64 {
@@ -576,7 +602,7 @@ func TestASystemBatchMarksAHandedOffSystemAfterItsRuleLocks(t *testing.T) {
 	}
 	marked := make(chan error, 1)
 	go func() {
-		_, err := wtx.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, other.ID)
+		_, err := wtx.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid)`, other.ID)
 		if err == nil {
 			err = wtx.Commit(f.ctx)
 		}

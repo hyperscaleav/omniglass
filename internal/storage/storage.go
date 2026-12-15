@@ -1675,14 +1675,17 @@ type PG struct {
 	// they hold in memory (eval_moves.go, #3340).
 	evalWatch evalWatch
 	// standardWatermark is how far the reconcile has read the property lane
-	// (#3207): a mark lost to a crash is caught on the next tick.
-	// standardReconciled is whether it has read once (a fresh process starts
-	// from the newest row less a margin).
-	standardWatermark  atomic.Int64
-	standardReconciled atomic.Bool
-	// standardNoted is the property rows the landings noted since the
-	// reconcile last read, which it passes over (#3535).
+	// (#3207): every row at or below it that will ever commit has been read,
+	// so a mark lost to a crash is caught on the next tick. A fresh process
+	// starts from the newest row less a margin.
+	standardWatermark atomic.Int64
+	// standardNoted is the property rows the landings noted, and the rows
+	// the reconcile read, above the watermark, which it passes over (#3535).
 	standardNoted notedRows
+	// standardHorizon is the reconcile passes whose newest id the watermark
+	// cannot move to yet: a transaction that may own a row below it is still
+	// running (#3650).
+	standardHorizon reconcileHorizon
 	// dropStandardMarks is a test's injected loss of in-memory marks.
 	dropStandardMarks atomic.Bool
 	// reconcileReads counts the reconcile's reads of property rows, and
