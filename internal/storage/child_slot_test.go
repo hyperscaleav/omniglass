@@ -1,0 +1,243 @@
+package storage_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// A child system can fill a slot on its parent (#3657): it counts by its
+// alarms, as a component does, so health never moves health.
+
+// childRoom is room-101 with a slot that holds systems ("codecs", impact
+// outage) and two children: codec-a, assigned to it, and codec-b, in no
+// slot. It returns the children's ids.
+func (f *sysAlarmFixture) childRoom(t *testing.T) (a, b string) {
+	t.Helper()
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", f.sysID, storage.SystemSlotSpec{
+		Name: "codecs", Quorum: 1, Impact: "outage", Holds: "systems"}); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, n := range []string{"codec-a", "codec-b"} {
+		s, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: n, ParentName: strptr("room-101")}, f.all, f.all, f.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[n] = s.ID
+	}
+	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "codec-a", f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	return ids["codec-a"], ids["codec-b"]
+}
+
+// downSystem raises an outage-level alarm on a system.
+func (f *sysAlarmFixture) downSystem(t *testing.T, systemID string) *storage.Alarm {
+	t.Helper()
+	a, _, err := f.gw.ExportRaiseSystemAlarm(f.ctx, systemID, storage.SystemAlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// A child system assigned to its parent's slot counts in that slot by its
+// alarms: in outage it opens slot-outage on the parent, which reads outage
+// and names the child in the alarm's slot. A child in no slot moves nothing,
+// and the child clearing clears the parent.
+func TestAChildSystemInItsParentsSlotCountsByItsAlarms(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	a, b := f.childRoom(t)
+	f.sweep(t)
+	if got := f.healthOf(t, "room-101"); got != "healthy " {
+		t.Fatalf("room-101 with its child in the slot = %q, want healthy", got)
+	}
+	f.downSystem(t, b)
+	f.sweep(t)
+	if got := f.slotAlarms(t, "room-101"); len(got) != 0 {
+		t.Fatalf("a child in no slot going down opened %v on its parent, want nothing", got)
+	}
+	if got := f.healthOf(t, "room-101"); got != "healthy " {
+		t.Fatalf("room-101 with a child in no slot down = %q, want healthy", got)
+	}
+	down := f.downSystem(t, a)
+	f.sweep(t)
+	if got := f.slotAlarms(t, "room-101"); strings.Join(got, ",") != "slot-outage slot:codecs" {
+		t.Fatalf("open slot alarms = %v, want slot-outage's one about the codecs slot", got)
+	}
+	if got := f.healthOf(t, "room-101"); got != "outage own" {
+		t.Fatalf("room-101 with its slotted child down = %q, want outage own", got)
+	}
+	named := f.rows(t, `select coalesce(x.child_system_id::text, '') from alarm_slot x join alarm al on al.id = x.alarm_id
+		where al.system_id = $1::uuid and al.cleared_at is null and x.slot_name = 'codecs'`, f.sysID)
+	if len(named) != 1 || named[0] != a {
+		t.Fatalf("the slot alarm names %v in codecs, want codec-a", named)
+	}
+	if _, err := f.gw.ExportClearSystemAlarm(f.ctx, a, down.ID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	if got := f.slotAlarms(t, "room-101"); len(got) != 0 {
+		t.Fatalf("after codec-a recovered, open slot alarms = %v, want none", got)
+	}
+}
+
+// Only a system's own child can be assigned, only to a slot that holds
+// systems, and only if the slot accepts its standard: a slot naming no
+// standards accepts any child, and one naming standards accepts only a
+// child built to one of them. A component cannot fill a slot that holds
+// systems.
+func TestOnlyAnOwnChildBuiltToAnAcceptedStandardFillsASlotForSystems(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.childRoom(t)
+	std := "classroom-std"
+	for _, s := range []storage.SystemSpec{
+		{Name: "elsewhere"},
+		{Name: "codec-std", ParentName: strptr("room-101"), StandardID: &std},
+	} {
+		if _, err := f.gw.CreateSystem(f.ctx, "", s, f.all, f.all, f.all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var notChild *storage.ChildSystemShortfall
+	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "elsewhere", f.all, f.all); !errors.As(err, &notChild) {
+		t.Fatalf("assigning a system that is not room-101's child = %v, want refused as not its child", err)
+	}
+	var holds *storage.SlotHoldsShortfall
+	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "projection", "codec-b", f.all, f.all); !errors.As(err, &holds) {
+		t.Fatalf("assigning a child to a slot that holds components = %v, want refused", err)
+	}
+	if err := f.gw.AssignSlot(f.ctx, "", "room-101", "codecs", f.projectorN, f.all, f.all, f.all, f.all); !errors.As(err, &holds) {
+		t.Fatalf("assigning a component to a slot that holds systems = %v, want refused", err)
+	}
+	// The slot names no standard: a child built to one fills it.
+	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "codec-std", f.all, f.all); err != nil {
+		t.Fatalf("a child built to a standard, in a slot naming none = %v, want assigned", err)
+	}
+	if err := f.gw.UnassignChildSystem(f.ctx, "", "room-101", "codecs", "codec-std", f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	// Name a standard: a child built to none is refused, one built to it fills it.
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", f.sysID, storage.SystemSlotSpec{Name: "codecs",
+		AcceptedStandards: []string{"classroom-std"}}); err != nil {
+		t.Fatal(err)
+	}
+	var wrong *storage.StandardShortfall
+	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "codec-b", f.all, f.all); !errors.As(err, &wrong) {
+		t.Fatalf("a child built to no standard, in a slot naming one = %v, want refused", err)
+	}
+	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "codec-std", f.all, f.all); err != nil {
+		t.Fatalf("a child built to the slot's standard = %v, want assigned", err)
+	}
+	slot := effectiveSlot(t, f, "codecs")
+	if slot.Holds != "systems" || strings.Join(slot.AcceptedStandards, ",") != "classroom-std" ||
+		strings.Join(slot.AssignedTo, ",") != "codec-a,codec-std" {
+		t.Fatalf("the codecs slot reads holds %q, standards %v, assigned %v; want systems, classroom-std, codec-a and codec-std",
+			slot.Holds, slot.AcceptedStandards, slot.AssignedTo)
+	}
+}
+
+// Moving or deleting an assigned child is refused, naming the slot.
+// system:update on only one of the two systems is refused. Each assignment
+// writes its audit row.
+func TestAnAssignedChildCannotBeMovedOrDeletedAndBothSystemsNeedUpdate(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	a, b := f.childRoom(t)
+	if _, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-102"}, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	var held *storage.ChildSystemAssigned
+	_, err := f.gw.MoveSystem(f.ctx, "", "codec-a", storage.SystemMove{ParentName: strptr("room-102")}, f.all, f.all, f.all)
+	if !errors.As(err, &held) || !strings.Contains(err.Error(), "codecs") {
+		t.Fatalf("moving an assigned child = %v, want refused naming the codecs slot", err)
+	}
+	if err := f.gw.DeleteSystem(f.ctx, "", "codec-a", f.all, f.all); !errors.As(err, &held) || !strings.Contains(err.Error(), "codecs") {
+		t.Fatalf("deleting an assigned child = %v, want refused naming the codecs slot", err)
+	}
+	parentOnly := scope.Set{SelfIDs: []string{f.sysID}}
+	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "codec-b", f.all, parentOnly); !errors.Is(err, storage.ErrSystemForbidden) {
+		t.Fatalf("assigning with system:update on the parent alone = %v, want forbidden", err)
+	}
+	childOnly := scope.Set{IDs: []string{b}}
+	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "codec-b", f.all, childOnly); !errors.Is(err, storage.ErrSystemForbidden) {
+		t.Fatalf("assigning with system:update on the child alone = %v, want forbidden", err)
+	}
+	if err := f.gw.UnassignChildSystem(f.ctx, "", "room-101", "codecs", "codec-a", f.all, parentOnly); !errors.Is(err, storage.ErrSystemForbidden) {
+		t.Fatalf("unassigning with system:update on the parent alone = %v, want forbidden", err)
+	}
+	if err := f.gw.UnassignChildSystem(f.ctx, "", "room-101", "codecs", "codec-a", f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.rows(t, `select verb || ' ' || (coalesce(new, old)->>'child_system') from audit_log
+		where resource = 'system_slot_assignment' and coalesce(new, old) ? 'child_system' order by seq`); strings.Join(got, ",") != "update codec-a,delete codec-a" {
+		t.Fatalf("audit rows for one child's assign and unassign = %v, want update then delete, each naming codec-a", got)
+	}
+	if _, err := f.gw.MoveSystem(f.ctx, "", "codec-a", storage.SystemMove{ParentName: strptr("room-102")}, f.all, f.all, f.all); err != nil {
+		t.Fatalf("moving the child once unassigned = %v, want moved", err)
+	}
+	if err := f.gw.DeleteSystem(f.ctx, "", "codec-a", f.all, f.all); err != nil {
+		t.Fatalf("deleting the child once unassigned = %v, want deleted (id %s)", err, a)
+	}
+}
+
+// A system rule reads a child system's calc output through a slot that
+// holds systems, and a new output on the child marks the parent due.
+// Reading the child's health through the slot is refused.
+func TestASystemRuleReadsAChildsCalcOutputThroughItsSlot(t *testing.T) {
+	t.Parallel()
+	r := newSystemRig(t)
+	all := scope.Set{All: true}
+	child, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "sub-1", ParentName: strptr("sys-1")}, all, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.SetSystemSlot(r.ctx, "", "system", "sub-1", storage.SystemSlotSpec{Name: "left", Quorum: 1, Impact: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	r.assign("sub-1", "left", "m1")
+	r.systemRule("sub-avg", []string{"sub-1"}, rules.CalcReduce{Expr: "avg(t)"})
+	if _, err := r.gw.SetSystemSlot(r.ctx, "", "system", "sys-1", storage.SystemSlotSpec{Name: "subs", Quorum: 1, Impact: "none", Holds: "systems"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.AssignChildSystem(r.ctx, "", "sys-1", "subs", "sub-1", all, all); err != nil {
+		t.Fatal(err)
+	}
+	for _, fire := range []string{`slot.subs["health"] == "outage"`, `any(slot.subs.members, #["health"] == "outage")`} {
+		_, err := r.gw.CreateSystemEventRule(r.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, Name: "sub-down",
+			FireCriteria: sp(fire), FireEventType: sp("rule-fired"), BindSystem: "sys-1", SystemRead: all, SystemUpdate: all, VariableRead: all}, all)
+		if !errors.Is(err, storage.ErrSystemEventRuleInvalid) || !strings.Contains(err.Error(), "health may not be an input") {
+			t.Errorf("a rule reading a child's health through %q = %v, want refused", fire, err)
+		}
+	}
+	if _, err := r.gw.CreateSystemEventRule(r.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, Name: "sub-warm",
+		FireCriteria: sp(`any(slot.subs.members, #["avg-temp"] > 30)`), Severity: sp("high"), FireEventType: sp("rule-fired"),
+		BindSystem: "sys-1", SystemRead: all, SystemUpdate: all, VariableRead: all}, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.CalcTick(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.Exec(r.ctx, `delete from system_event_rule_due`); err != nil {
+		t.Fatal(err)
+	}
+	r.temp("m1", "", 35)
+	r.drain()
+	if due := scalar(t, r.conn, `select count(*)::text from system_event_rule_due where system_id = '`+r.ids["sys-1"]+`'`); due != "1" {
+		t.Fatalf("a new avg-temp on its child left %s due marks on sys-1, want one", due)
+	}
+	if _, err := r.gw.CalcTick(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := scalar(t, r.conn, `select count(*)::text from alarm where system_id = '`+r.ids["sys-1"]+`' and cleared_at is null`)
+	if got != "1" {
+		t.Fatalf("sys-1 has %s open alarms, want the rule's one on its child %s's avg-temp of 35", got, child.ID)
+	}
+}

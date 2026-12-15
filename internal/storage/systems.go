@@ -609,6 +609,15 @@ var systemConfig = scopedConfig[System]{
 		if err := refusePlatformSystem(ctx, tx, before.ID); err != nil {
 			return err
 		}
+		// A child filling a slot on its parent stays until it is unassigned
+		// (#3657). Its row first, so an assignment racing the delete waits
+		// or is seen.
+		if _, err := tx.Exec(ctx, `select 1 from system where id = $1 for update`, before.ID); err != nil {
+			return fmt.Errorf("storage: lock system %s for delete: %w", before.ID, err)
+		}
+		if err := refuseAssignedChild(ctx, tx, before.ID); err != nil {
+			return err
+		}
 		return p.releaseSystemMembers(ctx, tx, before.ID)
 	},
 	afterDelete: func(ctx context.Context, p *PG, q txQuerier, before *System) error {
@@ -1452,6 +1461,14 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 		before.ID, locationPatch, parentPatch, namePatch, ordinalPatch))
 	if err != nil {
 		return nil, mapSystemWriteErr(err)
+	}
+	// A child filling a slot on its parent cannot leave it (#3657). Checked
+	// after the update holds the row, so an assignment racing the move is
+	// seen or waits.
+	if !sameOptional(before.ParentID, after.ParentID) {
+		if err := refuseAssignedChild(ctx, tx, after.ID); err != nil {
+			return nil, err
+		}
 	}
 	// A relocate changes .LocationLabel, which a rule reads (#685). This was
 	// the one write path on these three tiers that stamped no label at all,
