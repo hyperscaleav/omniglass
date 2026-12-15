@@ -41,8 +41,12 @@ import (
 //     first landing writes the fleet's seeded value first, one row more),
 //     not an outcome.
 //   - deliveries: per action rule, owner (a component's or system's name),
-//     transition, channel and status, how many notification rows the action
-//     rules wrote and where each stood at the end. Sent and suppressed are
+//     transition, channel and status, how many alarms the action rules told
+//     each target or person of, and where each stood at the end. An alarm told
+//     twice counts once: one whose root clears while it is still failing is
+//     told as raised again when it is promoted, and whether a run reaches that
+//     depends on when its ticks fell (#3656). An alarm, or a target, one run
+//     told and another never did still differs. Sent and suppressed are
 //     hashed as one settled state: whether a row is suppressed or sent is
 //     decided again when it is delivered (#3100), so the same outcome can
 //     end either way by timing alone. Queued, failed and any other status
@@ -62,7 +66,7 @@ import (
 // DigestVersion is what the digest covers, bumped whenever a section is
 // added or a section's rows change: digests of two versions are never
 // compared.
-const DigestVersion = 5
+const DigestVersion = 6
 
 // calcValueSQL is a calc state's value, rounded to its output metric's
 // precision (six places when the type names none), else its text.
@@ -137,7 +141,8 @@ var digestSections = []struct{ name, sql string }{
 		order by 1, 2`},
 	{"component_calc_output", calcOutputSQL("component_calc_rule", "component", "component_id", assertedCalcSQL)},
 	{"system_calc_output", calcOutputSQL("system_calc_rule", "system", "system_id", "true")},
-	{"deliveries", `select n.rule_name, coalesce(c.name, s.name, ''), n.transition, n.channel, ` + settledStatusSQL + `, count(*)::text
+	{"deliveries", `select n.rule_name, coalesce(c.name, s.name, ''), n.transition, n.channel, ` + settledStatusSQL + `,
+			count(distinct (n.alarm_id, n.target_name, n.recipient_user_id))::text
 		from notification n left join component c on c.id = n.component_id left join system s on s.id = n.system_id
 		group by 1, 2, 3, 4, 5 order by 1, 2, 3, 4, 5`},
 	{"component_event_firings", `select r.name, c.name, f.instance
