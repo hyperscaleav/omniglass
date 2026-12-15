@@ -178,7 +178,7 @@ Cause before arithmetic:
   link to the component or system it started at, when that is known and you may open it.
 - **Alarms** leads, worst first: severity, message, the down component (click it to open its
   panel), the slot it impairs, and how long it has been raised. It is there
-  only while something is alarming, shows three alarms in full, and past that scrolls and says how
+  only while something is alarming, shows up to three alarms in full, and past that scrolls and says how
   many there are. What is below it moves when an alarm opens or clears
   ([ADR-3203](/developer/architecture/decisions/adr-3203/)). A component's page has the same box.
 - **At a glance** comes next, its values picked the way [a component's](#at-a-glance) are. The
