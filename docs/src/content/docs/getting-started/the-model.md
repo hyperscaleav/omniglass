@@ -48,7 +48,10 @@ drift.
 
 An **event rule** watches signals and fires when its criteria hold: a display unreachable for two
 minutes, a temperature over its line. A rule that carries a **severity level** raises an **alarm**
-on the component, which stays raised until the criteria clear.
+on the component, which stays raised until the criteria clear. A **system event rule** does the same
+for a whole system: it reads the system's slots together (no picture on the input the system expects,
+the average of a slot's temperature sensors) and the system's own values, and raises its alarm on the
+system.
 
 Health then rolls up. A slot with fewer working components than it wants is impaired, and contributes
 what the standard says losing it means. The system takes the worst contribution, and a location the
@@ -85,7 +88,6 @@ event**.
 ## Limits today
 
 - **A system's nesting is structural only.** A system can sit under a parent system through the API, but the console has no surface for it and a parent does not read as a group of its subsystems, such as a divisible hall and the rooms it splits into. Tracked in [#879](https://github.com/hyperscaleav/omniglass/issues/879).
-- **No rule evaluates a system's own samples.** A system event rule raises a system's own alarm from its members' readings, but no rule evaluates a sample the system itself owns, such as a system calc rule's result, so that value crossing a threshold raises nothing. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **No remediation flow or rollup.** An alarm does not run a flow (remediate, wait, check again, escalate), and alarms sharing an owner or a tag are not rolled up by location into one dispatch. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).
 
 Next: [your first ten minutes](/getting-started/first-ten-minutes/), on a lab with a simulated fleet.

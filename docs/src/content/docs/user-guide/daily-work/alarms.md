@@ -263,8 +263,11 @@ needs filled, and the line beside it names the slots behind it. A component in t
 it does not count toward the system's health. A system's health comes only from rules somebody
 declared, its slots and what each slot's impact says losing it costs, never from an alarm merely
 existing: an alarm that should not move the system (a touch panel's firmware being out of date, say)
-stays on the component until somebody places it in a slot. A system-level rule such as "any open alarm
-on a member degrades this system" is something you would declare, and is designed under #1002.
+stays on the component until somebody places it in a slot. A system-level rule such as "more than one
+microphone has failed" or "the lecture hall is too hot" is a
+[system event rule](/admin-guide/catalog/standards/#system-event-rules) somebody writes over the
+slot's members or the system's own values; its alarm sits on the system and names the members behind
+it.
 
 **The system's view is the answer to "why".** A bare "degraded" gives you nothing to do, so the
 view names the chain instead: **Why** leads its Overview, each alarm naming the down component
