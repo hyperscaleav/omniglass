@@ -38,10 +38,12 @@ relationship_types:
     upstream_permission: update
     on_delete: { upstream: refused_while_filling, downstream: removed }
     quorum_allowed: false
-    fills_slots: true
+    # Phase 4 of #3624 turns slot filling on: fills_slots true and the
+    # slot_fill scope of explains. Until then an observation fills no slot.
+    fills_slots: false
     proposals: true
     freshness: observer_record
     behaviors:
       - name: explains
-        scopes: [routed_values, slot_fill]
+        scopes: [routed_values]
       - name: routes_values

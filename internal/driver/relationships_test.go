@@ -24,7 +24,7 @@ func TestAUCCPlatformsProvidesParsesAndValidates(t *testing.T) {
 	raw := `{"version": 1, "transport": "tcp",
 		"polls": [{"name": "status", "schedule": {"every": "30s"}, "request": {"line": "GET"},
 			"emits": [{"name": "uptime", "extract": {"regex": "^(\\d+)"}}]}],
-		"provides": [{"type": "observation", "serves": "meeting", "instances": "records", "for": "system",
+		"provides": [{"type": "observation", "instances": "records", "for": "system",
 			"values": ["call-state", "participant-count"], "record_key": {"key": "ucc-room-id", "unique": true},
 			"expect_every": "5m", "record_every": "10m"}],
 		"uses": [{"type": "observation"}]}`
@@ -33,7 +33,7 @@ func TestAUCCPlatformsProvidesParsesAndValidates(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 	if len(s.Provides) != 1 || s.Provides[0].RecordKey == nil || s.Provides[0].RecordKey.Key != "ucc-room-id" || !s.Provides[0].RecordKey.Unique ||
-		s.Provides[0].For != "system" || s.Provides[0].Serves != "meeting" || len(s.Uses) != 1 {
+		s.Provides[0].For != "system" || len(s.Uses) != 1 {
 		t.Fatalf("parsed %+v", s)
 	}
 	if err := s.Validate(relCatalog()); err != nil {
@@ -50,7 +50,7 @@ func TestProvidesAndUsesAreHeldToTheCatalog(t *testing.T) {
 	t.Parallel()
 	good := func() *driver.Spec {
 		s := validSpec()
-		s.Provides = []driver.Provide{{Type: "observation", Instances: "records", For: "system", Serves: "booking",
+		s.Provides = []driver.Provide{{Type: "observation", Instances: "records", For: "system",
 			Values: []string{"call-state"}, RecordKey: &driver.RecordKey{Key: "ucc-room-id", Unique: true}, ExpectEvery: "2m"}}
 		s.Uses = []driver.Use{{Type: "observation"}}
 		return s
@@ -63,19 +63,20 @@ func TestProvidesAndUsesAreHeldToTheCatalog(t *testing.T) {
 		mut  func(*driver.Spec)
 		want string
 	}{
-		"a type not built":             {func(s *driver.Spec) { s.Provides[0].Type = "power" }, "does not build"},
-		"no instances":                 {func(s *driver.Spec) { s.Provides[0].Instances = "" }, "names no instances"},
-		"an instance the type lacks":   {func(s *driver.Spec) { s.Provides[0].Instances = "outlets" }, `instances "outlets"`},
-		"no for":                       {func(s *driver.Spec) { s.Provides[0].For = "" }, "names no for"},
-		"a location downstream":        {func(s *driver.Spec) { s.Provides[0].For = "location" }, `for "location"`},
-		"an unknown serves":            {func(s *driver.Spec) { s.Provides[0].Serves = "lunch" }, `serves "lunch"`},
+		"a type not built":           {func(s *driver.Spec) { s.Provides[0].Type = "power" }, "does not build"},
+		"no instances":               {func(s *driver.Spec) { s.Provides[0].Instances = "" }, "names no instances"},
+		"an instance the type lacks": {func(s *driver.Spec) { s.Provides[0].Instances = "outlets" }, `instances "outlets"`},
+		"no for":                     {func(s *driver.Spec) { s.Provides[0].For = "" }, "names no for"},
+		"a location downstream":      {func(s *driver.Spec) { s.Provides[0].For = "location" }, `for "location"`},
+		// Slot filling arrives in phase 4 of #3624; until then no type fills one.
+		"a serves on observation":      {func(s *driver.Spec) { s.Provides[0].Serves = "meeting" }, "fills no slot"},
 		"a value in no catalog":        {func(s *driver.Spec) { s.Provides[0].Values = []string{"no-such"} }, "in no catalog"},
 		"a value twice":                {func(s *driver.Spec) { s.Provides[0].Values = []string{"call-state", "call-state"} }, "twice"},
 		"a state not among the values": {func(s *driver.Spec) { s.Provides[0].State = &driver.ProvideState{Key: "uptime", Off: []string{"0"}} }, "not one of its values"},
 		"a state with no off":          {func(s *driver.Spec) { s.Provides[0].State = &driver.ProvideState{Key: "call-state"} }, "means off"},
 		"records with no record_key":   {func(s *driver.Spec) { s.Provides[0].RecordKey = nil }, "names no record_key"},
 		"a record_key on card slots": {func(s *driver.Spec) {
-			s.Provides[0].Instances, s.Provides[0].Serves, s.Provides[0].ExpectEvery = "card-slots", "", ""
+			s.Provides[0].Instances, s.Provides[0].ExpectEvery = "card-slots", ""
 		}, "not records"},
 		"a record_key no property":       {func(s *driver.Spec) { s.Provides[0].RecordKey.Key = "uptime" }, "not a registered property type"},
 		"an expect_every not a time":     {func(s *driver.Spec) { s.Provides[0].ExpectEvery = "soon" }, "expect_every"},

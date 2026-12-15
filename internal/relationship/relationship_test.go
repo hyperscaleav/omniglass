@@ -42,11 +42,18 @@ func TestTheShippedCatalogHoldsObservation(t *testing.T) {
 	if o.OnDelete.Upstream != relationship.OnDeleteRefusedWhileFilling || o.OnDelete.Downstream != relationship.OnDeleteRemoved {
 		t.Errorf("on delete = %+v", o.OnDelete)
 	}
-	if o.QuorumAllowed || !o.FillsSlots || !o.Proposals || o.Freshness != "observer_record" {
+	// Slot filling arrives in phase 4 of #3624: until then observation fills
+	// no slot and explains only the values it routes.
+	if o.QuorumAllowed || o.FillsSlots || !o.Proposals || o.Freshness != "observer_record" {
 		t.Errorf("quorum %v fills %v proposals %v freshness %q", o.QuorumAllowed, o.FillsSlots, o.Proposals, o.Freshness)
 	}
 	if !o.Has(relationship.BehaviorExplains) || !o.Has(relationship.BehaviorRoutesValues) || len(o.Behaviors) != 2 {
 		t.Errorf("behaviors = %+v", o.Behaviors)
+	}
+	for _, b := range o.Behaviors {
+		if b.Name == relationship.BehaviorExplains && strings.Join(b.Scopes, ",") != "routed_values" {
+			t.Errorf("explains scopes = %v, want routed_values alone", b.Scopes)
+		}
 	}
 	if o.Table() != "observation_relationship" {
 		t.Errorf("table = %q", o.Table())
