@@ -13,6 +13,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/accesspath"
 )
 
 // relFixture is a seeded gateway with a service component (ucc-cloud), its
@@ -505,5 +506,103 @@ func TestARelationshipEndsIntoHistoryAndPurgesWithIt(t *testing.T) {
 	}
 	if got := history(seeded.ID); !slices.Equal(got, []string{"created:ucc-cloud:room-b", "deleted:ucc-cloud:room-b"}) {
 		t.Fatalf("history of a relationship its system's delete removed = %v", got)
+	}
+}
+
+// A relationship list puts the caller's read scope in its SQL (#3632): the
+// statement that names rows returns only rows whose both ends the caller can
+// read, and the hidden count is counted by the database, so a narrowly scoped
+// reader never loads another place's relationships or their names.
+func TestRelationshipListsReadOnlyTheCallersScope(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelFixture(t)
+	for _, room := range []string{"room-a", "room-b"} {
+		if _, err := f.gw.CreateRelationship(f.ctx, f.actor, observe("zr-"+room, room), allRelScopes()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, none := scope.Set{All: true}, scope.Set{}
+	roomA := scope.Set{IDs: []string{f.rooms["room-a"]}}
+	run := func(sql string, args []any) (n int) {
+		rows, err := f.conn.Query(f.ctx, sql, args...)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, sql)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			n++
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	count := func(sql string, args []any) (n int) {
+		if err := f.conn.QueryRow(f.ctx, sql, args...).Scan(&n); err != nil {
+			t.Fatalf("%v\n%s", err, sql)
+		}
+		return n
+	}
+	for name, c := range map[string]struct {
+		sc                     storage.RelationshipScopes
+		fleetRows, fleetHidden int
+		sysRows, sysHidden     int
+	}{
+		"every place":               {storage.RelationshipScopes{ComponentRead: all, SystemRead: all}, 2, 0, 1, 0},
+		"one room and its service":  {storage.RelationshipScopes{ComponentRead: all, SystemRead: roomA}, 1, 0, 1, 0},
+		"one room, not the service": {storage.RelationshipScopes{ComponentRead: none, SystemRead: roomA}, 0, 1, 0, 1},
+	} {
+		rows, hidden, args := storage.ExportRelationshipsSQL("", "", c.sc)
+		if got, h := run(rows, args), count(hidden, args); got != c.fleetRows || h != c.fleetHidden {
+			t.Errorf("%s: the fleet statements return %d rows and count %d hidden, want %d and %d", name, got, h, c.fleetRows, c.fleetHidden)
+		}
+		rows, hidden, args = storage.ExportSystemRelationshipsSQL(f.rooms["room-a"], c.sc)
+		if got, h := run(rows, args), count(hidden, args); got != c.sysRows || h != c.sysHidden {
+			t.Errorf("%s: room-a's statements return %d rows and count %d hidden, want %d and %d", name, got, h, c.sysRows, c.sysHidden)
+		}
+		list, err := f.gw.ListRelationships(f.ctx, storage.RelationshipFilter{}, c.sc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list.Relationships) != c.fleetRows || list.Hidden != c.fleetHidden {
+			t.Errorf("%s: the fleet list names %d and hides %d, want %d and %d", name, len(list.Relationships), list.Hidden, c.fleetRows, c.fleetHidden)
+		}
+	}
+}
+
+// A system's relationships, and the fleet list narrowed to one downstream
+// system, search the type table's own downstream index rather than scanning
+// every row ended or live (#3632). The accesspath instrument asks whether the
+// index is reachable at all, not whether the planner prefers it.
+func TestRelationshipListsSearchTheDownstreamIndex(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelFixture(t)
+	for _, sc := range []storage.RelationshipScopes{
+		allRelScopes(),
+		{ComponentRead: scope.Set{IDs: []string{f.conduit}}, SystemRead: scope.Set{IDs: []string{f.rooms["room-a"]}}},
+	} {
+		sysRows, sysHidden, sysArgs := storage.ExportSystemRelationshipsSQL(f.rooms["room-a"], sc)
+		fleetRows, fleetHidden, fleetArgs := storage.ExportRelationshipsSQL("system", f.rooms["room-a"], sc)
+		for name, q := range map[string]struct {
+			sql  string
+			args []any
+		}{
+			"a system's rows": {sysRows, sysArgs}, "a system's hidden count": {sysHidden, sysArgs},
+			"the fleet's rows by downstream": {fleetRows, fleetArgs}, "the fleet's hidden count by downstream": {fleetHidden, fleetArgs},
+		} {
+			plan, err := accesspath.Explain(f.ctx, f.conn, q.sql, q.args...)
+			if err != nil {
+				t.Fatalf("explain %s: %v", name, err)
+			}
+			if ok, why := plan.MustReach("observation_relationship", "observation_relationship_downstream_system_idx"); !ok {
+				t.Errorf("%s: %s", name, why)
+			}
+		}
 	}
 }

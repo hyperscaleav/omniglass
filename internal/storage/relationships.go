@@ -560,15 +560,7 @@ func (p *PG) ListRelationships(ctx context.Context, f RelationshipFilter, sc Rel
 			return nil, ErrRelationshipTypeUnknown
 		}
 	}
-	var where []string
-	var args []any
-	add := func(cond string, v any) {
-		args = append(args, v)
-		where = append(where, fmt.Sprintf(cond, len(args)))
-	}
-	if f.Type != "" {
-		add("rv.relationship_type = $%d", f.Type)
-	}
+	ids := map[string]string{}
 	for _, end := range []struct{ name, kind, ref string }{{"upstream", f.UpstreamKind, f.Upstream}, {"downstream", f.DownstreamKind, f.Downstream}} {
 		if end.ref == "" {
 			continue
@@ -577,9 +569,17 @@ func (p *PG) ListRelationships(ctx context.Context, f RelationshipFilter, sc Rel
 		if err != nil {
 			return nil, err
 		}
-		add("rv."+end.name+"_kind = '"+end.kind+"' and rv."+end.name+"_id = $%d::uuid", id)
+		ids[end.name] = id
 	}
-	return p.listRelationships(ctx, where, args, "downstream", sc)
+	// Observation is the one type built (phase 0): a filter on another type,
+	// or on an end kind observation never has, selects nothing.
+	obs, _ := relationship.ByName(relationship.TypeObservation)
+	if (f.Type != "" && f.Type != obs.Name) ||
+		(ids["upstream"] != "" && !obs.AllowsEnd("upstream", f.UpstreamKind)) ||
+		(ids["downstream"] != "" && !obs.AllowsEnd("downstream", f.DownstreamKind)) {
+		return &RelationshipList{Relationships: []Relationship{}}, nil
+	}
+	return p.runRelationshipList(ctx, fleetRelationshipsQuery(f.UpstreamKind, ids["upstream"], f.DownstreamKind, ids["downstream"], sc))
 }
 
 // ListSystemRelationships is one system's relationships: the system resolves
@@ -591,57 +591,96 @@ func (p *PG) ListSystemRelationships(ctx context.Context, system string, sc Rela
 	if err != nil {
 		return nil, err
 	}
-	return p.listRelationships(ctx, []string{`((rv.upstream_kind = 'system' and rv.upstream_id = $1::uuid)
-		or (rv.downstream_kind = 'system' and rv.downstream_id = $1::uuid))`}, []any{s.ID}, "", sc)
+	return p.runRelationshipList(ctx, systemRelationshipsQuery(s.ID, sc))
 }
 
-// listRelationships reads the live relationships the conditions select from
-// the relationship view, each end's visibility judged in the one query by
-// its kind's read scope. With anchor set to an end, a row whose anchor end
-// the caller cannot read is dropped whole; a row whose other end it cannot
-// read is counted.
-func (p *PG) listRelationships(ctx context.Context, where []string, args []any, anchor string, sc RelationshipScopes) (*RelationshipList, error) {
+// relationshipListQuery is a relationship list's two statements over one
+// type's own table: Rows names the live rows whose both ends the caller can
+// read, and Hidden counts the rest the list selects. Both carry the caller's
+// read scope in their WHERE, so the database never returns a row or a name
+// outside it. Args binds both.
+type relationshipListQuery struct {
+	Rows, Hidden string
+	Args         []any
+}
+
+// fleetRelationshipsQuery is the fleet list's statements: every live
+// observation whose downstream the caller can read, narrowed to the ends
+// given by id (each of the kind named beside it).
+func fleetRelationshipsQuery(upstreamKind, upstreamID, downstreamKind, downstreamID string, sc RelationshipScopes) relationshipListQuery {
+	var conds []string
+	var args []any
+	for _, e := range []struct{ end, kind, id string }{{"upstream", upstreamKind, upstreamID}, {"downstream", downstreamKind, downstreamID}} {
+		if e.id == "" {
+			continue
+		}
+		args = append(args, e.id)
+		conds = append(conds, fmt.Sprintf("r.%s = $%d::uuid", relationship.EndColumn(e.end, e.kind), len(args)))
+	}
+	return observationListQuery(conds, args, true, sc)
+}
+
+// systemRelationshipsQuery is one system's list statements. An observation's
+// upstream is always a component, so the system is its downstream, read by
+// the table's own column so the downstream index serves it.
+func systemRelationshipsQuery(systemID string, sc RelationshipScopes) relationshipListQuery {
+	return observationListQuery([]string{"r.downstream_system_id = $1::uuid"}, []any{systemID}, false, sc)
+}
+
+// observationListQuery renders a list's statements over observation_relationship
+// for the conditions conds (bound from $1 by args). With anchorDownstream, a
+// row whose downstream the caller cannot read is left out of both statements;
+// a row whose other end it cannot read is counted, never named.
+func observationListQuery(conds []string, args []any, anchorDownstream bool, sc RelationshipScopes) relationshipListQuery {
 	cf := newNamedReadFilter(componentTable, sc.ComponentRead, len(args)+1, "vis_comp")
 	sf := newNamedReadFilter(systemTable, sc.SystemRead, len(args)+1+len(cf.Args), "vis_sys")
 	args = append(append(args, cf.Args...), sf.Args...)
-	vis := func(end string) string {
-		return `(case rv.` + end + `_kind when 'component' then ` + cf.Pred("rv."+end+"_id") + ` else ` + sf.Pred("rv."+end+"_id") + ` end)`
+	up := cf.Pred("r.upstream_component_id")
+	down := `((r.downstream_component_id is not null and ` + cf.Pred("r.downstream_component_id") + `)
+		or (r.downstream_system_id is not null and ` + sf.Pred("r.downstream_system_id") + `))`
+	where := "r.ended_at is null"
+	for _, c := range conds {
+		where += " and " + c
 	}
-	cond := "true"
-	for _, w := range where {
-		cond += " and " + w
+	if anchorDownstream {
+		where += " and " + down
 	}
-	sql := joinReadFilters(cf, sf) + `
-		select ` + observationCols + `, ` + vis("upstream") + `, ` + vis("downstream") + `
-		from relationship rv
-		join observation_relationship r on r.id = rv.id
-		join component uc on uc.id = r.upstream_component_id
-		left join component dc on dc.id = r.downstream_component_id
-		left join system ds on ds.id = r.downstream_system_id
-		join property_type pt on pt.id = r.key_id
-		left join observation_relationship_live l on l.relationship_id = r.id
-		where ` + cond + `
-		order by rv.relationship_type, coalesce(ds.name, dc.name), uc.name, r.value, r.id`
-	rows, err := p.pool.Query(ctx, sql, args...)
+	visible := "(" + up + " and " + down + ")"
+	with := joinReadFilters(cf, sf)
+	return relationshipListQuery{
+		Rows: with + `
+		select ` + observationCols + observationFrom + `
+		where ` + where + ` and ` + visible + `
+		order by coalesce(ds.name, dc.name), uc.name, pt.name, r.value, r.id`,
+		Hidden: with + `
+		select count(*) from observation_relationship r
+		where ` + where + ` and not ` + visible,
+		Args: args,
+	}
+}
+
+// runRelationshipList runs a list's two statements in one round trip.
+func (p *PG) runRelationshipList(ctx context.Context, q relationshipListQuery) (*RelationshipList, error) {
+	b := &pgx.Batch{}
+	b.Queue(q.Hidden, q.Args...)
+	b.Queue(q.Rows, q.Args...)
+	br := p.pool.SendBatch(ctx, b)
+	defer func() { _ = br.Close() }()
+	out := &RelationshipList{Relationships: []Relationship{}}
+	if err := br.QueryRow().Scan(&out.Hidden); err != nil {
+		return nil, fmt.Errorf("storage: count hidden relationships: %w", err)
+	}
+	rows, err := br.Query()
 	if err != nil {
 		return nil, fmt.Errorf("storage: list relationships: %w", err)
 	}
 	defer rows.Close()
-	out := &RelationshipList{Relationships: []Relationship{}}
 	for rows.Next() {
-		var upVis, downVis bool
-		r, err := scanRelationship(rows, &upVis, &downVis)
+		r, err := scanRelationship(rows)
 		if err != nil {
 			return nil, fmt.Errorf("storage: scan relationship: %w", err)
 		}
-		if anchor == "downstream" && !downVis {
-			continue
-		}
-		if upVis && downVis {
-			out.Relationships = append(out.Relationships, *r)
-		} else {
-			out.Hidden++
-		}
+		out.Relationships = append(out.Relationships, *r)
 	}
 	return out, rows.Err()
 }

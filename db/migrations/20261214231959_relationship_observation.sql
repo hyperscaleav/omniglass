@@ -75,10 +75,11 @@ CREATE TABLE IF NOT EXISTS public.observation_relationship (
 -- one index is also the one live relationship per pair of ends and instance.
 CREATE UNIQUE INDEX IF NOT EXISTS observation_relationship_live_record_key ON public.observation_relationship
     (upstream_component_id, key_id, value) WHERE ended_at IS NULL;
--- The downstream ends' cascades and per-system reads search these.
-CREATE INDEX IF NOT EXISTS observation_relationship_downstream_component_idx ON public.observation_relationship (downstream_component_id)
+-- A downstream's relationships, live (ended_at IS NULL) or all of them for
+-- its delete's cascade, are searched by these.
+CREATE INDEX IF NOT EXISTS observation_relationship_downstream_component_idx ON public.observation_relationship (downstream_component_id, ended_at)
     WHERE downstream_component_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS observation_relationship_downstream_system_idx ON public.observation_relationship (downstream_system_id)
+CREATE INDEX IF NOT EXISTS observation_relationship_downstream_system_idx ON public.observation_relationship (downstream_system_id, ended_at)
     WHERE downstream_system_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS observation_relationship_key_idx ON public.observation_relationship (key_id);
 
