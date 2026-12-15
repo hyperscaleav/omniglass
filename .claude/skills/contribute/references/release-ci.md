@@ -122,13 +122,14 @@ queues it with one click. The queue builds a temporary branch of the PR on top o
 when they pass; when they fail, the PR leaves the queue and `main` is untouched. That is the
 up-to-date rule met on the commit that actually lands, without a rebase loop or the admin bypass.
 
-The queue waits for each required check (`test`, `e2e`, `gen-drift`, `smoke-lab` and `lint`) to
-report on the queue entry, so every workflow that reports one also runs on `merge_group`. A
+The queue waits for each required check (`test`, `e2e`, `gen-drift`, `smoke-lab`, `lint` and
+`agent-review`) to report on the queue entry, so every workflow that reports one also runs on `merge_group`. A
 queue entry has its own ref, so the workflows' `github.ref` concurrency groups give each entry a
 run of its own. Three lints have nothing to read there: `pr-title.yml`, `pr-body.yml` and `regression-test.yml` checked
 the PR's title and body before it could be queued, so on `merge_group` their `lint` job passes
 without reading a PR. `image.yml` runs only the arm64 smoke in the queue and publishes no image, since
-a queue entry's commit may never land; the publish runs on `main` pushes. A queue entry runs
+a queue entry's commit may never land; the publish runs on `main` pushes. `agent-review.yml` reads
+the ruling already given on the PR's head there, and reviews nothing. A queue entry runs
 every job in full: the path selection below applies to a PR push only.
 
 A guard test, `internal/build/merge_group_guard_test.go`, reads `.github/workflows/` and fails when

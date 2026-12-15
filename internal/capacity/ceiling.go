@@ -16,6 +16,10 @@ const (
 	// MeasuredLabel qualifies evaluations per second read from this
 	// install's own evaluation pipeline.
 	MeasuredLabel = "measured on this install"
+	// ProjectedLabel qualifies evaluations per second a what-if scales from
+	// this install's measured rate per system to a fleet that is not the
+	// install's own.
+	ProjectedLabel = "projected from this install's rate per system"
 	// BenchRateLabel qualifies evaluations per second priced at the bench's
 	// rate per system, for an install with no rate of its own.
 	BenchRateLabel = "at the bench's rate per system"

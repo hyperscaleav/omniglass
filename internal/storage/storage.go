@@ -335,6 +335,7 @@ type Gateway interface {
 	// that location's own, so the placement resolves within the scope that says
 	// whether this caller may READ it (#700). read is the caller's system:read,
 	// which decides only which refusal a parent outside create is owed (#1964).
+	// CreateSystem and UpdateSystem honor WithDryRun.
 	CreateSystem(ctx context.Context, actorID string, spec SystemSpec, read, create, locationRead scope.Set) (*System, error)
 	UpdateSystem(ctx context.Context, actorID, name string, patch SystemPatch, read, action scope.Set) (*System, error)
 	// RenameSystem moves the system's name, scoped exactly as the update is. Its
@@ -498,6 +499,7 @@ type Gateway interface {
 	ListProductsDeclaring(ctx context.Context, lane, name string) ([]Product, error)
 	GetProduct(ctx context.Context, id string) (*Product, error)
 	CreateProduct(ctx context.Context, actorID string, m Product) (*Product, error)
+	// UpdateProduct honors WithDryRun.
 	UpdateProduct(ctx context.Context, actorID, id string, patch ProductPatch) (*Product, error)
 	DeleteProduct(ctx context.Context, actorID, id string) error
 
@@ -517,6 +519,7 @@ type Gateway interface {
 	// and then checked exactly as a uuid is.
 	ListEndpoints(ctx context.Context, read scope.Set) ([]Endpoint, error)
 	GetEndpoint(ctx context.Context, ref string, read scope.Set) (*Endpoint, error)
+	// CreateEndpoint honors WithDryRun.
 	CreateEndpoint(ctx context.Context, actorID string, spec EndpointSpec, create scope.Set) (*Endpoint, error)
 	UpdateEndpoint(ctx context.Context, actorID, ref string, patch EndpointPatch, read, action scope.Set) (*Endpoint, error)
 	// RetryEndpoint is an operator's retry of the endpoint's held session
@@ -950,10 +953,11 @@ type Gateway interface {
 	WithSimAddressLock(ctx context.Context, fn func() error) error
 	// CreateSimSystem creates a simulated system whole (the system, its
 	// components, their endpoints and slot assignments) in one transaction.
+	// It honors WithDryRun, as CreatePlan does.
 	CreateSimSystem(ctx context.Context, actorID string, spec SimSystemSpec, sc SimSystemScopes) (*SimSystem, error)
 	// CreatePlan lands a planned set of places, systems and components whole,
 	// in one transaction, each piece the ordinary create in the caller's
-	// scope with its own audit row (#827).
+	// scope with its own audit row (#827). It honors WithDryRun.
 	CreatePlan(ctx context.Context, actorID string, plan Plan, sc PlanScopes) (*Planned, error)
 	// BatchCreatePlannedSystems lands planned systems (each with the
 	// components of its slots) in order, in one transaction (#3289).
@@ -961,7 +965,8 @@ type Gateway interface {
 	// BatchCreateLocations, BatchCreateSystems and BatchCreateComponents run
 	// the single create for each row, in order, in one transaction (#2368): a
 	// refused row refuses the batch as a BatchError naming it, and
-	// validateOnly rolls the transaction back.
+	// validateOnly rolls the transaction back, as WithDryRun does for them
+	// and for BatchCreatePlannedSystems.
 	BatchCreateLocations(ctx context.Context, actorID string, specs []LocationSpec, read, create scope.Set, validateOnly bool) ([]*Location, error)
 	BatchCreateSystems(ctx context.Context, actorID string, specs []SystemSpec, read, create, locationRead scope.Set, validateOnly bool) ([]*System, error)
 	BatchCreateComponents(ctx context.Context, actorID string, specs []ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set, validateOnly bool) ([]*Component, error)

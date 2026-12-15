@@ -34,6 +34,9 @@ const (
 	// EvaluationsMeasured is this install's own rate, read from what its
 	// evaluation pipeline ran.
 	EvaluationsMeasured EvaluationSource = "measured"
+	// EvaluationsProjected is this install's measured rate per system,
+	// scaled to a fleet that is not the install's own.
+	EvaluationsProjected EvaluationSource = "projected"
 	// EvaluationsBench is the evaluation bench's rate per system, from the
 	// generated unit-cost table.
 	EvaluationsBench EvaluationSource = "bench"
@@ -60,7 +63,7 @@ type EvaluationRates struct {
 
 // Known reports whether the rates came from a measurement.
 func (r EvaluationRates) Known() bool {
-	return r.From == EvaluationsMeasured || r.From == EvaluationsBench
+	return r.From == EvaluationsMeasured || r.From == EvaluationsProjected || r.From == EvaluationsBench
 }
 
 // PollState says whether a poll task's samples per poll is known.

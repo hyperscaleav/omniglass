@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -316,20 +317,18 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 		Summary:       "Create a system",
 		Description:   "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it.",
 	}), "system", "create"), "secret", "bind"), func(ctx context.Context, in *createSystemInput) (*createSystemOutput, error) {
-		warnings, err := adm.checkSystemCreates(ctx, in.Body)
+		if len(in.Body.Slots) > 0 {
+			return createSystemWithSlots(ctx, a, gw, adm, in.Body)
+		}
+		s, warnings, err := admitted(ctx, adm, func(ctx context.Context) (*storage.System, error) {
+			s, err := gw.CreateSystem(ctx, actorID(ctx), systemSpecOf(in.Body), a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
+			if err != nil {
+				return nil, mapSystemErr(err)
+			}
+			return s, nil
+		}, func(ctx context.Context) ([]capacityWarningBody, error) { return adm.checkSystemCreates(ctx, in.Body) })
 		if err != nil {
 			return nil, err
-		}
-		if len(in.Body.Slots) > 0 {
-			out, err := createSystemWithSlots(ctx, a, gw, in.Body)
-			if out != nil {
-				out.Body.CapacityWarnings = warnings
-			}
-			return out, err
-		}
-		s, err := gw.CreateSystem(ctx, actorID(ctx), systemSpecOf(in.Body), a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
-		if err != nil {
-			return nil, mapSystemErr(err)
 		}
 		so, err := a.systemOut(ctx, gw, s)
 		if err != nil {
@@ -347,26 +346,43 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 		Summary:     "Update a system",
 		Description: "Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split.",
 	}), "system", "update"), func(ctx context.Context, in *updateSystemInput) (*systemOutput, error) {
-		var warnings []capacityWarningBody
-		// A system the caller cannot read is left to the write to refuse (404),
-		// so a limit never answers before the scope does.
-		if in.Body.StandardID != nil && *in.Body.StandardID != "" {
+		update := func(ctx context.Context) (*storage.System, error) {
+			s, err := gw.UpdateSystem(ctx, actorID(ctx), in.Name, storage.SystemPatch{
+				Label: in.Body.Label,
+				// Deliberately NOT emptyPtrToNil: that collapses an explicit "" into
+				// "omitted", which would make clearing (declassify) impossible. The
+				// storage layer reads "" as clear. Same for SystemTypeID.
+				StandardID:   in.Body.StandardID,
+				SystemTypeID: in.Body.SystemTypeID,
+			}, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"))
+			if err != nil {
+				return nil, mapSystemErr(err)
+			}
+			return s, nil
+		}
+		// The load a new standard adds, worked out from the system as the
+		// caller reads it; one it cannot read adds none here and is left to
+		// the update to refuse. Only an edit that adds load is admitted, and
+		// that runs the update as a dry run first, so its scope answers before
+		// the limit does (#3433).
+		var delta capacity.Volume
+		if adm.active() && in.Body.StandardID != nil && *in.Body.StandardID != "" {
 			if cur, err := gw.GetSystem(ctx, in.Name, a.scopeFor(ctx, "system", "read")); err == nil {
-				if warnings, err = adm.check(ctx, adm.standardBindDelta(ctx, cur, *in.Body.StandardID)); err != nil {
-					return nil, err
-				}
+				delta = adm.standardBindDelta(ctx, cur, *in.Body.StandardID)
 			}
 		}
-		s, err := gw.UpdateSystem(ctx, actorID(ctx), in.Name, storage.SystemPatch{
-			Label: in.Body.Label,
-			// Deliberately NOT emptyPtrToNil: that collapses an explicit "" into
-			// "omitted", which would make clearing (declassify) impossible. The
-			// storage layer reads "" as clear. Same for SystemTypeID.
-			StandardID:   in.Body.StandardID,
-			SystemTypeID: in.Body.SystemTypeID,
-		}, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"))
+		var (
+			s        *storage.System
+			warnings []capacityWarningBody
+			err      error
+		)
+		if empty(delta) {
+			s, err = update(ctx)
+		} else {
+			s, warnings, err = admitted(ctx, adm, update, func(ctx context.Context) ([]capacityWarningBody, error) { return adm.check(ctx, delta) })
+		}
 		if err != nil {
-			return nil, mapSystemErr(err)
+			return nil, err
 		}
 		out, err := a.systemOut(ctx, gw, s)
 		if err != nil {

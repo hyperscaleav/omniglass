@@ -505,6 +505,8 @@ func evaluationsLabel(s EvaluationSource) string {
 	switch s {
 	case EvaluationsMeasured:
 		return MeasuredLabel
+	case EvaluationsProjected:
+		return ProjectedLabel
 	case EvaluationsBench:
 		return BenchRateLabel
 	}

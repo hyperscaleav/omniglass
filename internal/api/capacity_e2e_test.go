@@ -479,3 +479,43 @@ func TestCapacityViewPutsAGrowingBacklogFirst(t *testing.T) {
 		t.Errorf("host facts = %+v, want the cores and a speed ratio", w.HostFacts)
 	}
 }
+
+// TestCapacityWhatIfLabelsAnotherFleetsRateProjected: the live view says the
+// evaluation rate was measured on this install. A what-if for a fleet other
+// than the install's scales that measured rate per system, so it says
+// projected, not measured (#3617).
+func TestCapacityWhatIfLabelsAnotherFleetsRateProjected(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r, admin := sizeFleetRig(t)
+	gw, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := gw.RecordPlatformMetrics(r.ctx, []storage.PlatformMetric{
+		{ComponentID: r.server, Key: writerclass.QueueArrivalRate, Instance: "evaluation:threshold", Value: 4, TS: now},
+		{ComponentID: r.server, Key: writerclass.QueueServiceTime, Instance: "evaluation:threshold", Value: 5, TS: now},
+		{ComponentID: r.server, Key: writerclass.QueueWorkers, Instance: "evaluation:threshold", Value: 1, TS: now},
+	}); err != nil {
+		t.Fatalf("record queue figures: %v", err)
+	}
+	var live capacityWire
+	if err := json.Unmarshal(r.c.do(admin, http.MethodGet, "/platform/capacity", nil, http.StatusOK), &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.EvaluationsPerSecondLabel != capacity.MeasuredLabel {
+		t.Fatalf("live label = %q, want %q", live.EvaluationsPerSecondLabel, capacity.MeasuredLabel)
+	}
+	var w capacityWire
+	body := map[string]any{"systems_by_type": map[string]int{"classroom": 500}}
+	if err := json.Unmarshal(r.c.do(admin, http.MethodPost, "/platform/capacity:size", body, http.StatusOK), &w); err != nil {
+		t.Fatal(err)
+	}
+	if w.EvaluationsPerSecondLabel != capacity.ProjectedLabel {
+		t.Errorf("what-if for 500 systems label = %q, want %q", w.EvaluationsPerSecondLabel, capacity.ProjectedLabel)
+	}
+}

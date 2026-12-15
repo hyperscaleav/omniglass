@@ -148,7 +148,14 @@ product, which gives every component of the product its polls. The calc tick is 
 rules actually bound, the server counting each enabled system and component rule once per system or
 component it reaches. A driver whose poll reads a table of rows is counted at the samples a poll of the same driver
 was last seen to return; until one has run it is counted at the emits its spec declares, and the
-warning carries `lower_bound: true`, meaning the real load is at least what it says. The setting is empty by default. It is a platform setting, changed with `settings:update` and
+warning carries `lower_bound: true`, meaning the real load is at least what it says.
+
+The numbers in a warning or a refusal describe the whole install, so only someone who holds
+`platform:read` across the install sees them. Anyone else, such as a field tech who may build at one
+site, gets a warning that names the queue alone and a refusal that says the deployment is at its plan
+limit, naming the limit and the queue but no number. And a write that person may not make at all is
+refused for that first, before any capacity check, so the plan limit never answers in place of their
+access. The setting is empty by default. It is a platform setting, changed with `settings:update` and
 `platform:update`.
 
 ## Limits today
