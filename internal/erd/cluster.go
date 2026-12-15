@@ -36,6 +36,9 @@ var Subsystems = []Cluster{
 		// The property time-in-state rollup (#3169), the trend tier's twin.
 		"property_state_trend", "property_state_trend_dirty", "property_state_trend_end", "property_state_trend_mark",
 		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "component_event_rule", "component_event_rule_state", "component_event_rule_live", "component_event_due", "evaluation_partition_pass", "health_recompute_due",
+		// The switch to health from alarms alone (#3656): one row, kept only on
+		// an install upgraded from health worked out from slots.
+		"system_health_switch",
 		"component_event_rule_firing", "component_event_rule_binding", "component_event_rule_variable_read", "rule_reconcile_mark", "calc_fold_dirty",
 		// Calc rules by tier (#3256): each catalog with its inputs, pending
 		// marks, state, kept fold hours, bindings and variable reads.

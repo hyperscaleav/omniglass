@@ -175,9 +175,9 @@ system gets any, or a conforming one adds more). Each carries:
 
 - a **quorum**, how many fillers it wants (two ceiling mics is one slot with quorum 2), and an
   optional **capacity** at or above it;
-- an **impact**, `outage`, `degraded` or `none`: what the slot being impaired means for its system's
-  [health](/concepts/health-and-alarms/health/). It lives on the slot because the same broken box matters
-  differently per slot;
+- an **impact**, `outage`, `degraded` or `none`: what the slot failing means for its system's
+  [health](/concepts/health-and-alarms/health/), raised as an alarm by the shipped slot rules. It lives on
+  the slot because the same broken box matters differently per slot, and one system can override it;
 - a **typed-slot guard**: the component types a filler's product must fall within (self or a
   descendant; none listed accepts any), and optionally the exact products it may be.
 
@@ -198,7 +198,7 @@ when it still fits, and releases the rest (they keep their membership), in one a
 `EffectiveSlots(system)` is the one read: the standard's slots and the system's own, each with its
 guard, quorum, fillers and how understaffed it is.
 
-<SchemaTable table="system_slot" notes={{ quorum: 'How many fillers it wants before health degrades', impact: 'What an impaired slot does to its system', alternate_id: 'The alternate this slot belongs to, when it is part of a choice' }} />
+<SchemaTable table="system_slot" notes={{ quorum: 'How many fillers it wants before health degrades', impact: 'What a failing slot does to its system, through the shipped slot rules', alternate_id: 'The alternate this slot belongs to, when it is part of a choice' }} />
 
 <SchemaTable table="system_slot_assignment" notes={{ component_id: 'The filler; on delete restrict, so a filling component cannot vanish', position: 'Its position within the slot' }} />
 

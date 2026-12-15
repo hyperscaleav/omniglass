@@ -44,7 +44,7 @@ projector. Action rules route it like any alarm: its facts name `System`, `Syste
 `Slots`, the component facts read empty, and a person is told only when their system read admits
 the system. A system's alarm is acknowledged and snoozed on its system
 (`POST /systems/{name}/alarms/{id}:acknowledge`, `:snooze`, `:unsnooze`), under `alarm:acknowledge` and
-`alarm:snooze` resolved on the system tier, and moves its system's health directly by its level ([health](/concepts/health-and-alarms/health/#a-systems-own-alarm),
+`alarm:snooze` resolved on the system tier, and moves its system's health directly by its level ([health](/concepts/health-and-alarms/health/#a-systems-health-comes-from-its-alarms),
 [ADR-3200](/developer/architecture/decisions/adr-3200/)).
 
 Raising or clearing an alarm recomputes health in the same transaction, and the rollup records the
@@ -375,8 +375,8 @@ The official rules, what each watches and its thresholds are listed on
 [rules](/admin-guide/automation/rules/#the-rules-that-ship), rendered from the seed. `reachability-lost` is the one that
 closes the monitoring loop with no operator: it is bound to every transport whose probe reports
 `endpoint-reachable`, so an endpoint on any of them reading `down` for the sustain opens an alarm
-on its component at a level that takes it out of its slots, and whether that takes a system out is the
-slot's impact and quorum. `outpost-silent` reads the `checkin-age` the server writes every 15 s
+on its component at a level that takes it out of its slots, and whether that takes a system out is for
+the [slot rules](#the-shipped-slot-rules), by the slot's impact and quorum. `outpost-silent` reads the `checkin-age` the server writes every 15 s
 ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
 `outpost-upgrade-required` (high) and `outpost-version-differs` (warning) read the `release-skew` the server writes
 beside it: 2 when an outpost runs a version that does not work with the server, 1 when it is a patch apart.
@@ -447,7 +447,25 @@ the model: a namespaced catalog entry, bound where it applies, overridden per bi
   sample fires on the first tick after it: the outcome lands within the hold plus one tick, and a system
   whose members read as they did while its streak waits is passed over until then.
 
+- **When its alarm opens.** A system rule's alarm opens at the newest input change its rule read (a
+  member's alarm opening, say), never before its root opened and never before the system's last alarm
+  change, so the history reads in order.
+
 Writing one, binding it and overriding it is on [standards](/admin-guide/catalog/standards/#system-event-rules).
+
+### The shipped slot rules
+
+Two official system rules check every slot of every system, bound at the platform: `slot-outage`
+raises a `high` alarm on a slot whose impact is `outage`, and `slot-degraded` a `warning` alarm on one
+whose impact is `degraded`, when fewer members are `satisfying` than the slot's quorum and one put in
+is not. A member is satisfying unless it has an open outage-level alarm. Each runs once per slot, so
+a slot has at most one such alarm, naming every failing member in `alarm_slot`; a third member failing
+or one being replaced while another still fails keeps it open. It clears when the slot works again,
+when the slot empties, or when its choice's alternate stops being active (reason `alternate`). Unassigning
+a member drops only its `alarm_slot` row. These alarms are how a slot moves its system's
+[health](/concepts/health-and-alarms/health/#a-systems-health-comes-from-its-alarms); the rules, and
+how to turn them off for a standard or a system, are on
+[standards](/admin-guide/catalog/standards/#the-slot-rules-that-ship).
 
 ## Severity: a catalog of named levels
 
@@ -735,9 +753,12 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   A root already named is kept, except that a chain flattens to its new root. The graph is read as
   declared and accepted; nothing is inferred from alarm timing.
 - **One chooser names every root.** Roots are chosen in one place, in one order: first a root
-  through the dependencies, then a rule that
-  [explains](/admin-guide/catalog/standards/) another. Today a component's alarm is rooted only
-  through its dependencies, and a system's alarm only by explains. Among the alarms one step offers,
+  through the dependencies (for a system alarm, its failing members' roots), then a rule that
+  [explains](/admin-guide/catalog/standards/) another. A component's alarm is rooted through its
+  dependencies. A system alarm is rooted through its failing members first: a slot alarm whose
+  members all sit under one outside outage is that outage's consequence, and one with a member that
+  failed on its own, or under a root inside the system, names the earliest such root instead. It is
+  rooted again whenever its failing members change. Among the alarms one step offers,
   the earliest opened is the root. Rules are evaluated in rounds, and a round roots the alarms it
   raised together, in the order it raised them: when a PDU, the switch it powers and a display
   behind the switch all go down in one round, the switch's alarm and the display's both name the
@@ -801,7 +822,7 @@ not mutually exclusive.
     promoted_at: 'When a consequence whose root cleared, still failing past its rule\'s fire sustain, became a root of its own (#3101)',
     raised_at: 'When the alarm was raised',
     cleared_at: 'NULL while open; the one-open index keys on it',
-    cleared_reason: 'Why the evaluator cleared it when it had a cause (expired, operator, table_gone, endpoint_gone, or a system rule\'s resolved, replaced or rule); NULL on a plain clear, a person\'s (their audit row names them) and any alarm cleared before #3357',
+    cleared_reason: 'Why the evaluator cleared it when it had a cause (expired, operator, table_gone, endpoint_gone, or a system rule\'s resolved, replaced, rule or alternate); NULL on a plain clear, a person\'s (their audit row names them) and any alarm cleared before #3357',
     owner_kind: 'component or system: which of component_id and system_id the alarm is about (ADR-3200)',
     component_id: 'The component the alarm is about; NULL on a system\'s own alarm',
     system_id: 'The system a system event rule raised the alarm on, about its slots together (ADR-3200); NULL on a component\'s alarm',

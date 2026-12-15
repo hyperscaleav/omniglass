@@ -8217,6 +8217,14 @@
             "description": "What an impaired slot means for its system: outage, degraded, or none",
             "type": "string"
           },
+          "impact_default": {
+            "description": "The declaration's own impact, whatever this system overrides it to",
+            "type": "string"
+          },
+          "impact_overridden": {
+            "description": "True when this system overrides the slot's impact",
+            "type": "boolean"
+          },
           "label": {
             "type": "string"
           },
@@ -8258,6 +8266,15 @@
             "format": "int64",
             "type": "integer"
           },
+          "quorum_default": {
+            "description": "The declaration's own quorum, whatever this system overrides it to",
+            "format": "int64",
+            "type": "integer"
+          },
+          "quorum_overridden": {
+            "description": "True when this system overrides the slot's quorum",
+            "type": "boolean"
+          },
           "route_instances": {
             "description": "assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A system event rule reads it as slot.<name>.route_instance",
             "items": {
@@ -8283,6 +8300,8 @@
           "pinned_products",
           "impact",
           "from_standard",
+          "impact_default",
+          "quorum_default",
           "route_instances",
           "assigned_to",
           "positions",
@@ -9750,7 +9769,7 @@
             "type": "string"
           },
           "alarms": {
-            "description": "A system's own open alarms (#3200): a system event rule's evaluations over its slots together, each naming its slots and, within the caller's component:read, the members it evaluated. They move the health beside the slots, by their level's health effect. Absent for a location and a component",
+            "description": "A system's own open alarms (#3200), each raised by a system event rule (the shipped slot rules among them), naming its slots and, within the caller's component:read, the members it evaluated. They decide the system's health, by their level's health effect. Absent for a location and a component",
             "items": {
               "$ref": "#/components/schemas/AlarmBody"
             },
@@ -9764,7 +9783,7 @@
             "type": "string"
           },
           "cause": {
-            "description": "Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)",
+            "description": "Why the health is what it is: impacted when every alarm holding the owner at its health is a consequence of a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)",
             "enum": [
               "own",
               "impacted"
@@ -9777,7 +9796,7 @@
             "type": "string"
           },
           "health": {
-            "description": "healthy, incomplete, degraded, or outage: the rollup of the slots or systems served beside it. incomplete is a commissioning gap, a slot short because the hardware was never installed rather than because installed hardware is failing, and it ranks between healthy and degraded",
+            "description": "healthy, incomplete, degraded, or outage, as last recorded. A system's is the worst of its open alarms, or incomplete when a slot is short of parts never put in; a slot moves it only through the alarm of a rule that checks the slot, such as the shipped slot rules. A location's is the worst of the systems beneath it. incomplete is a commissioning gap, a slot short because the hardware was never installed rather than because installed hardware is failing, and it ranks between healthy and degraded",
             "type": "string"
           },
           "members": {
@@ -9797,15 +9816,15 @@
             "type": "string"
           },
           "reason": {
-            "description": "A system's health in words: the slots behind it, worst first (for example: slot display is impaired (0 of 1 occupying)), or that no slot is impaired. It never names a member outside a slot. Absent for a location",
+            "description": "A system's health in words: the earliest-opened alarm holding it, with its slots (for example: alarm on slot display: ...), else each slot short of parts never put in (slot mics is short 1 (never installed)), else that nothing holds it. Absent for a location",
             "type": "string"
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "The earliest root alarm the owner sits under, impacted or mixed: the alarm whose outage explains it. Absent for none, and when its component is outside the caller's component:read (cause still says impacted)"
+            "description": "The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none, and when its component is outside the caller's component:read (cause still says impacted)"
           },
           "slots": {
-            "description": "The contributing slots; empty for a location",
+            "description": "Every slot the system needs filled, as information: who fills it, how many satisfy it and whether it counts. It does not decide the health; the alarms do. Empty for a location",
             "items": {
               "$ref": "#/components/schemas/HealthSlotBody"
             },
@@ -10348,7 +10367,7 @@
             "type": "string"
           },
           "outside_slot": {
-            "description": "True when the member fills no slot in this system. Its open alarms are listed here and move nothing above the component: only a slot decides the system's health (ADR-2459)",
+            "description": "True when the member fills no slot in this system. Its open alarms are listed here and move nothing above the component (ADR-2459)",
             "type": "boolean"
           },
           "slot": {
@@ -10396,7 +10415,7 @@
         "additionalProperties": false,
         "properties": {
           "active": {
-            "description": "True for an unconditional slot, or a slot whose alternate is the one currently answering its choice. False means this slot's own impaired/short/spare figures did not contribute to the system's health",
+            "description": "True for an unconditional slot, or a slot whose alternate is the one currently answering its choice. False means the slot rules do not check this slot and it never makes the system incomplete",
             "type": "boolean"
           },
           "alarms": {
@@ -10443,7 +10462,7 @@
             "type": "integer"
           },
           "impact": {
-            "description": "What an impaired slot means for its system: outage, degraded, or none",
+            "description": "What a failing slot means for its system, after this system's own override: outage, degraded, or none. The shipped slot rules raise an alarm at the matching level when the slot fails; none means they skip it",
             "type": "string"
           },
           "impaired": {
@@ -22049,8 +22068,37 @@
             "type": "string"
           },
           "expected_input": {
-            "description": "The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); null or absent withdraws the override, returning the slot to the declaration's",
+            "description": "The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); absent leaves it as it is",
             "type": "string"
+          },
+          "impact": {
+            "description": "What a failing slot means for this system, overriding the declaration's: outage, degraded, or none (the shipped slot rules skip the slot here, and it never reads incomplete); absent leaves it as it is",
+            "enum": [
+              "outage",
+              "degraded",
+              "none"
+            ],
+            "type": "string"
+          },
+          "quorum": {
+            "description": "How many working members the slot needs in this system, overriding the declaration's; at least 1 and at most the slot's capacity; absent leaves it as it is",
+            "format": "int64",
+            "type": "integer"
+          },
+          "withdraw": {
+            "description": "The fields whose override this write withdraws, returning each to the declaration's; withdrawing one leaves the others",
+            "items": {
+              "enum": [
+                "expected_input",
+                "impact",
+                "quorum"
+              ],
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -23265,7 +23313,7 @@
         "additionalProperties": false,
         "properties": {
           "health": {
-            "description": "healthy, degraded, or outage",
+            "description": "healthy, incomplete, degraded, or outage: the last recorded health",
             "type": "string"
           },
           "system": {
@@ -45560,7 +45608,7 @@
     },
     "/systems/{name}/health": {
       "get": {
-        "description": "The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+        "description": "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, or incomplete when a slot is short of parts never put in. A slot moves the health only through an alarm, raised by a rule that checks it, such as the shipped slot-outage and slot-degraded. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its impact, quorum, who fills it, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up (ADR-2459). Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
         "operationId": "get-system-health",
         "parameters": [
           {
@@ -46723,7 +46771,7 @@
     },
     "/systems/{name}/slots/{slot}:override": {
       "post": {
-        "description": "Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system event rules bound to it evaluate by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.",
+        "description": "Sets how this system differs from the slot's declaration (the standard's, or the system's own): its expected_input (a room whose projector is cabled to hdmi3 while its standard expects hdmi1), its impact (a confidence monitor that should never take this one system down: none) or its quorum. Each field present is set, each named in withdraw goes back to the declaration's, and every other field is left as it is, so setting one never drops another. An override survives a change of the declaration's default; the system's rules evaluate by it and its health is recomputed. A quorum below 1 or above the slot's capacity is a 422. Audited. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.",
         "operationId": "override-system-slot",
         "parameters": [
           {
@@ -46772,7 +46820,7 @@
             "description": "Error"
           }
         },
-        "summary": "Override a slot's expected input in a system",
+        "summary": "Override a slot's expected input, impact or quorum in a system",
         "x-omniglass-permission": "system:update"
       }
     },

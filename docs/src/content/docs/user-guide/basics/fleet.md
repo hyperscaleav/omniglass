@@ -195,8 +195,8 @@ Cause before arithmetic:
   slot**. A down occupant still holds its seat: that is a failure the alarms explain, not a
   gap.
 - **A deployed system fills every slot**, so slot arithmetic appears only while hardware is
-  missing. An unstaffed slot reads **incomplete** (a commissioning gap); a short staffed
-  slot reads the impact it declared. Same arithmetic, different cause.
+  missing. An unstaffed slot reads **incomplete** (a commissioning gap); a staffed slot with
+  a failing member raises an alarm at the impact it declared. Same arithmetic, different cause.
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
 - **Relationships** follow the components when the system has any: one line for each service that

@@ -5180,6 +5180,10 @@ export type EffectiveSlotBody = {
   from_standard: boolean;
   /** What an impaired slot means for its system: outage, degraded, or none */
   impact: string;
+  /** The declaration's own impact, whatever this system overrides it to */
+  impact_default: string;
+  /** True when this system overrides the slot's impact */
+  impact_overridden?: boolean;
   label: string;
   name: string;
   /**
@@ -5198,6 +5202,10 @@ export type EffectiveSlotBody = {
      */
   positions: number[] | null;
   quorum: number;
+  /** The declaration's own quorum, whatever this system overrides it to */
+  quorum_default: number;
+  /** True when this system overrides the slot's quorum */
+  quorum_overridden?: boolean;
   /**
      * assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A system event rule reads it as slot.<name>.route_instance
      * @nullable
@@ -6035,7 +6043,7 @@ export type FleetDotBody = {
 };
 
 /**
- * Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)
+ * Why the health is what it is: impacted when every alarm holding the owner at its health is a consequence of a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)
  */
 export type FleetHealthOutputBodyCause = typeof FleetHealthOutputBodyCause[keyof typeof FleetHealthOutputBodyCause];
 
@@ -6083,14 +6091,14 @@ export type HealthMemberBody = {
   /** The component's uuid */
   id: string;
   name: string;
-  /** True when the member fills no slot in this system. Its open alarms are listed here and move nothing above the component: only a slot decides the system's health (ADR-2459) */
+  /** True when the member fills no slot in this system. Its open alarms are listed here and move nothing above the component (ADR-2459) */
   outside_slot: boolean;
   /** The name of the slot the member fills in this system (as slots[].name); absent when outside_slot */
   slot?: string;
 };
 
 export type HealthSlotBody = {
-  /** True for an unconditional slot, or a slot whose alternate is the one currently answering its choice. False means this slot's own impaired/short/spare figures did not contribute to the system's health */
+  /** True for an unconditional slot, or a slot whose alternate is the one currently answering its choice. False means the slot rules do not check this slot and it never makes the system incomplete */
   active: boolean;
   /**
      * The active alarms on those down components
@@ -6113,7 +6121,7 @@ export type HealthSlotBody = {
   down: string[] | null;
   /** How many assigned components the caller may not read (component:read): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count */
   hidden: number;
-  /** What an impaired slot means for its system: outage, degraded, or none */
+  /** What a failing slot means for its system, after this system's own override: outage, degraded, or none. The shipped slot rules raise an alarm at the matching level when the slot fails; none means they skip it */
   impact: string;
   /** True when satisfying is below quorum */
   impaired: boolean;
@@ -6166,17 +6174,17 @@ export type FleetHealthOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * A system's own open alarms (#3200): a system event rule's evaluations over its slots together, each naming its slots and, within the caller's component:read, the members it evaluated. They move the health beside the slots, by their level's health effect. Absent for a location and a component
+     * A system's own open alarms (#3200), each raised by a system event rule (the shipped slot rules among them), naming its slots and, within the caller's component:read, the members it evaluated. They decide the system's health, by their level's health effect. Absent for a location and a component
      * @nullable
      */
   alarms?: AlarmBody[] | null;
   /** The health in force when the range opened: the last recorded transition before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it */
   carried_in?: string;
-  /** Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102) */
+  /** Why the health is what it is: impacted when every alarm holding the owner at its health is a consequence of a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102) */
   cause?: FleetHealthOutputBodyCause;
   /** When this owner's health was first recorded; absent if never. How long it has been watched, whatever the range */
   first_recorded_at?: string;
-  /** healthy, incomplete, degraded, or outage: the rollup of the slots or systems served beside it. incomplete is a commissioning gap, a slot short because the hardware was never installed rather than because installed hardware is failing, and it ranks between healthy and degraded */
+  /** healthy, incomplete, degraded, or outage, as last recorded. A system's is the worst of its open alarms, or incomplete when a slot is short of parts never put in; a slot moves it only through the alarm of a rule that checks the slot, such as the shipped slot rules. A location's is the worst of the systems beneath it. incomplete is a commissioning gap, a slot short because the hardware was never installed rather than because installed hardware is failing, and it ranks between healthy and degraded */
   health: string;
   /**
      * Every member of a system with its own health, its open alarms, and whether it fills a slot; empty for a location
@@ -6185,12 +6193,12 @@ export type FleetHealthOutputBody = {
   members: HealthMemberBody[] | null;
   owner: string;
   owner_kind: string;
-  /** A system's health in words: the slots behind it, worst first (for example: slot display is impaired (0 of 1 occupying)), or that no slot is impaired. It never names a member outside a slot. Absent for a location */
+  /** A system's health in words: the earliest-opened alarm holding it, with its slots (for example: alarm on slot display: ...), else each slot short of parts never put in (slot mics is short 1 (never installed)), else that nothing holds it. Absent for a location */
   reason?: string;
-  /** The earliest root alarm the owner sits under, impacted or mixed: the alarm whose outage explains it. Absent for none, and when its component is outside the caller's component:read (cause still says impacted) */
+  /** The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none, and when its component is outside the caller's component:read (cause still says impacted) */
   root_alarm?: AlarmRootBody;
   /**
-     * The contributing slots; empty for a location
+     * Every slot the system needs filled, as information: who fills it, how many satisfy it and whether it counts. It does not decide the health; the alarms do. Empty for a location
      * @nullable
      */
   slots: HealthSlotBody[] | null;
@@ -11327,11 +11335,41 @@ export type SimulationOutputBody = {
   last_seen?: string;
 };
 
+/**
+ * What a failing slot means for this system, overriding the declaration's: outage, degraded, or none (the shipped slot rules skip the slot here, and it never reads incomplete); absent leaves it as it is
+ */
+export type SlotOverrideInputBodyImpact = typeof SlotOverrideInputBodyImpact[keyof typeof SlotOverrideInputBodyImpact];
+
+
+export const SlotOverrideInputBodyImpact = {
+  outage: 'outage',
+  degraded: 'degraded',
+  none: 'none',
+} as const;
+
+export type SlotOverrideInputBodyWithdrawItem = typeof SlotOverrideInputBodyWithdrawItem[keyof typeof SlotOverrideInputBodyWithdrawItem];
+
+
+export const SlotOverrideInputBodyWithdrawItem = {
+  expected_input: 'expected_input',
+  impact: 'impact',
+  quorum: 'quorum',
+} as const;
+
 export type SlotOverrideInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); null or absent withdraws the override, returning the slot to the declaration's */
+  /** The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); absent leaves it as it is */
   expected_input?: string;
+  /** What a failing slot means for this system, overriding the declaration's: outage, degraded, or none (the shipped slot rules skip the slot here, and it never reads incomplete); absent leaves it as it is */
+  impact?: SlotOverrideInputBodyImpact;
+  /** How many working members the slot needs in this system, overriding the declaration's; at least 1 and at most the slot's capacity; absent leaves it as it is */
+  quorum?: number;
+  /**
+     * The fields whose override this write withdraws, returning each to the declaration's; withdrawing one leaves the others
+     * @nullable
+     */
+  withdraw?: SlotOverrideInputBodyWithdrawItem[] | null;
 };
 
 /**
@@ -11650,7 +11688,7 @@ export type SystemGlanceBody = {
 };
 
 export type SystemHealthEntryBody = {
-  /** healthy, degraded, or outage */
+  /** healthy, incomplete, degraded, or outage: the last recorded health */
   health: string;
   /** The system's uuid */
   system: string;
@@ -30064,7 +30102,7 @@ export const getGetSystemHealthUrl = (name: string,
 }
 
 /**
- * The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, or incomplete when a slot is short of parts never put in. A slot moves the health only through an alarm, raised by a rule that checks it, such as the shipped slot-outage and slot-degraded. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its impact, quorum, who fills it, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up (ADR-2459). Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary Read a system's health
  */
 export const getSystemHealth = async (name: string,
@@ -30962,8 +31000,8 @@ export const getOverrideSystemSlotUrl = (name: string,
 }
 
 /**
- * Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system event rules bound to it evaluate by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.
- * @summary Override a slot's expected input in a system
+ * Sets how this system differs from the slot's declaration (the standard's, or the system's own): its expected_input (a room whose projector is cabled to hdmi3 while its standard expects hdmi1), its impact (a confidence monitor that should never take this one system down: none) or its quorum. Each field present is set, each named in withdraw goes back to the declaration's, and every other field is left as it is, so setting one never drops another. An override survives a change of the declaration's default; the system's rules evaluate by it and its health is recomputed. A quorum below 1 or above the slot's capacity is a 422. Audited. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.
+ * @summary Override a slot's expected input, impact or quorum in a system
  */
 export const overrideSystemSlot = async (name: string,
     slot: string,

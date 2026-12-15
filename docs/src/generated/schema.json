@@ -4654,6 +4654,26 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "impact",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "quorum",
+      "type": "integer",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "system_slot_override_impact_check",
+      "expr": "CHECK (((impact IS NULL) OR (impact = ANY (ARRAY['outage'::text, 'degraded'::text, 'none'::text]))))"
+     },
+     {
+      "name": "system_slot_override_quorum_check",
+      "expr": "CHECK (((quorum IS NULL) OR (quorum \u003e= 1)))"
      }
     ]
    },
@@ -9701,6 +9721,42 @@
      {
       "name": "system_event_rule_variable_read_entry_key",
       "definition": "CREATE UNIQUE INDEX system_event_rule_variable_read_entry_key ON public.system_event_rule_variable_read USING btree (rule_id, binding_id, variable_name) NULLS NOT DISTINCT"
+     }
+    ]
+   },
+   "system_health_switch": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true",
+      "pk": true
+     },
+     {
+      "name": "mode",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "slot_rules_bound_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "switched_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "system_health_switch_id_check",
+      "expr": "CHECK (id)"
+     },
+     {
+      "name": "system_health_switch_mode_check",
+      "expr": "CHECK ((mode = ANY (ARRAY['slots'::text, 'alarms'::text])))"
      }
     ]
    },

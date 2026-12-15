@@ -655,6 +655,10 @@ telemetry: {
     binding_id: uuid {constraint: foreign_key}
     rule_id: uuid {constraint: foreign_key}
   }
+  system_health_switch: {
+    shape: sql_table
+    id: boolean {constraint: primary_key}
+  }
   telemetry_receipt: {
     shape: sql_table
     batch_id: text {constraint: primary_key}

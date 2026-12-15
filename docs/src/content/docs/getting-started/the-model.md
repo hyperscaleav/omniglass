@@ -53,9 +53,10 @@ for a whole system: it reads the system's slots together (no picture on the inpu
 the average of a slot's temperature sensors) and the system's own values, and raises its alarm on the
 system.
 
-Health then rolls up. A slot with fewer working components than it wants is impaired, and contributes
-what the standard says losing it means. The system takes the worst contribution, and a location the
-worst of everything in it. A system's health is one of four values:
+Health then rolls up. Two shipped system rules check every slot: when a slot has fewer working
+components than it wants, they raise an alarm on the system at what the standard says losing the slot
+means. A system's health is the worst of its open alarms, and a location's the worst of everything in
+it. A system's health is one of four values:
 
 - **healthy**: everything is present and well;
 - **incomplete**: still missing a component its standard requires (commissioning, not a fault);
