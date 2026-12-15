@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -117,5 +118,45 @@ func TestASlotAlarmNeverOpensBeforeTheImpactOverrideThatArmedIt(t *testing.T) {
 	overridden := f.rows(t, `select to_char(updated_at, 'YYYY-MM-DD HH24:MI:SS.US') from system_slot_override where system_id = $1::uuid`, f.sysID)[0]
 	if got := f.openedAt(t, ids[0]); got < overridden {
 		t.Fatalf("slot alarm opened at %s, before the override at %s", got, overridden)
+	}
+}
+
+// Two first overrides of one slot, one setting impact and one quorum, both
+// survive: the second waits for the first rather than reading the empty row
+// beside it (#3656).
+func TestTwoFirstOverridesOfASlotKeepBothFields(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Capacity: intp(3)}); err != nil {
+		t.Fatal(err)
+	}
+	// Each write, once it has read the row, waits a moment for the other to
+	// read it too: without a lock before the read, both read none.
+	var reads sync.WaitGroup
+	reads.Add(2)
+	f.gw.ExportOnSlotOverrideRead(func() {
+		reads.Done()
+		done := make(chan struct{})
+		go func() { reads.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(300 * time.Millisecond):
+		}
+	})
+	none := "none"
+	errs := make(chan error, 2)
+	go func() {
+		errs <- f.gw.SetSlotOverride(f.ctx, "", "room-101", "projection", storage.SlotOverrideSpec{Impact: &none}, f.all, f.all)
+	}()
+	go func() {
+		errs <- f.gw.SetSlotOverride(f.ctx, "", "room-101", "projection", storage.SlotOverrideSpec{Quorum: intp(2)}, f.all, f.all)
+	}()
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := effectiveSlot(t, f, "projection"); got.Impact != "none" || !got.ImpactOverridden || got.Quorum != 2 || !got.QuorumOverridden {
+		t.Fatalf("after two first overrides = impact %q (%v), quorum %d (%v), want both kept", got.Impact, got.ImpactOverridden, got.Quorum, got.QuorumOverridden)
 	}
 }

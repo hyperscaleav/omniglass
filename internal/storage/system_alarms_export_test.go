@@ -211,3 +211,7 @@ func (p *PG) ExportRaiseSystemAlarmLate(ctx context.Context, systemID string, me
 	}
 	return a, tx.Commit(ctx)
 }
+
+// ExportOnSlotOverrideRead runs fn in every slot override write, after it
+// reads the row it will replace.
+func (p *PG) ExportOnSlotOverrideRead(fn func()) { p.slotOverrideRead = fn }

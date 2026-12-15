@@ -1607,6 +1607,9 @@ type PG struct {
 	// switchFailAfterRecompute, set only by a test, fails the flip after
 	// its recompute and before its commit.
 	switchFailAfterRecompute error
+	// slotOverrideRead, set only by a test, runs after a slot override write
+	// reads the row it will replace.
+	slotOverrideRead func()
 
 	// placementHook, when set, is called by a placement write's secret guard
 	// after its snapshots are read and before it commits. Only tests set it.

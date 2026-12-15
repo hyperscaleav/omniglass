@@ -117,11 +117,20 @@ func (p *PG) SetSlotOverride(ctx context.Context, actorID, systemName, slotName 
 	if err := tx.QueryRow(ctx, `select capacity from system_slot where id = $1 for share`, slotID).Scan(&capacity); err != nil {
 		return fmt.Errorf("storage: read slot %s/%s: %w", systemName, slotName, err)
 	}
+	// FOR UPDATE locks nothing while no row exists, so two first writes to
+	// one slot would each read none and the later one would drop the
+	// other's field. The lock on (system, slot) is taken before the read.
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "slot-override:"+sys.ID+"/"+slotID); err != nil {
+		return fmt.Errorf("storage: lock slot override %s/%s: %w", systemName, slotName, err)
+	}
 	var before slotOverrideRow
 	err = tx.QueryRow(ctx, `select expected_input, impact, quorum from system_slot_override where system_id = $1::uuid and slot_id = $2 for update`,
 		sys.ID, slotID).Scan(&before.ExpectedInput, &before.Impact, &before.Quorum)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("storage: read slot override %s/%s: %w", systemName, slotName, err)
+	}
+	if p.slotOverrideRead != nil {
+		p.slotOverrideRead()
 	}
 	after, err := before.apply(ov, capacity)
 	if err != nil {
