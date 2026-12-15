@@ -1,6 +1,6 @@
-# Snooze an alarm's condition to suppress its notifications
+# Snooze an alarm to suppress its notifications
 #
-# A snooze is a fact about an alarm's condition (its component and dedup key), not about one alarm
+# A snooze is a fact about an alarm's identity (its component and dedup key), not about one alarm
 # row. Ops is told in the console inbox about anything on the Hubble room's touch panel. Its touch surface flaps, so
 # ops snoozes the condition for an hour: the clear and the re-raise are written suppressed on the
 # alarm's timeline and nothing reaches the inbox, while another condition on the panel still does.
