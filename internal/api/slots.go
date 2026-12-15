@@ -88,10 +88,16 @@ type effectiveSlotBody struct {
 	ExpectedInput  string   `json:"expected_input,omitempty" doc:"The input this slot is expected to show in this system: the system's override when it has one, else the declaration's; absent when neither declares one"`
 	// The declaration's own value and whether this system overrides it
 	// (#3206), so a surface can say the room differs from its standard.
-	ExpectedInputDefault    string   `json:"expected_input_default,omitempty" doc:"The declaration's own expected input, whatever this system overrides it to"`
-	ExpectedInputOverridden bool     `json:"expected_input_overridden,omitempty" doc:"True when this system overrides the slot's expected input"`
-	RouteInstances          []string `json:"route_instances" doc:"assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A system event rule reads it as slot.<name>.route_instance"`
-	AssignedTo              []string `json:"assigned_to" doc:"The components filling this slot in this system that the caller may read (component:read), by name; assigned and understaffed count every one"`
+	ExpectedInputDefault    string `json:"expected_input_default,omitempty" doc:"The declaration's own expected input, whatever this system overrides it to"`
+	ExpectedInputOverridden bool   `json:"expected_input_overridden,omitempty" doc:"True when this system overrides the slot's expected input"`
+	// The declaration's impact and quorum and whether this system overrides
+	// each (#3656): impact and quorum above are the ones in force here.
+	ImpactDefault    string   `json:"impact_default" doc:"The declaration's own impact, whatever this system overrides it to"`
+	ImpactOverridden bool     `json:"impact_overridden,omitempty" doc:"True when this system overrides the slot's impact"`
+	QuorumDefault    int      `json:"quorum_default" doc:"The declaration's own quorum, whatever this system overrides it to"`
+	QuorumOverridden bool     `json:"quorum_overridden,omitempty" doc:"True when this system overrides the slot's quorum"`
+	RouteInstances   []string `json:"route_instances" doc:"assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A system event rule reads it as slot.<name>.route_instance"`
+	AssignedTo       []string `json:"assigned_to" doc:"The components filling this slot in this system that the caller may read (component:read), by name; assigned and understaffed count every one"`
 	// Positions is index-for-index with AssignedTo: Positions[i] is
 	// AssignedTo[i]'s own 1-based position. A gap left by an unassign is
 	// never compacted (#626), so the array is not assumed dense; a caller
@@ -144,6 +150,10 @@ func toEffectiveSlotBody(e *storage.EffectiveSlot) effectiveSlotBody {
 		ExpectedInput:           e.ExpectedInput,
 		ExpectedInputDefault:    e.ExpectedInputDefault,
 		ExpectedInputOverridden: e.ExpectedInputOverridden,
+		ImpactDefault:           e.ImpactDefault,
+		ImpactOverridden:        e.ImpactOverridden,
+		QuorumDefault:           e.QuorumDefault,
+		QuorumOverridden:        e.QuorumOverridden,
 		RouteInstances:          routes,
 		Positions:               positions,
 		AssignedTo:              to,
@@ -252,12 +262,16 @@ type setAssignmentRouteInput struct {
 	} `required:"false"`
 }
 
-// slotOverrideInput sets a system's override of a slot's expected input.
+// slotOverrideInput sets a system's override of a slot: its expected input,
+// impact and quorum, each set or withdrawn on its own (#3656).
 type slotOverrideInput struct {
 	Name string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
 	Slot string `path:"slot" doc:"The slot name: one the system's standard declares, or the system's own"`
 	Body struct {
-		ExpectedInput *string `json:"expected_input,omitempty" doc:"The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); null or absent withdraws the override, returning the slot to the declaration's"`
+		ExpectedInput *string  `json:"expected_input,omitempty" doc:"The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); absent leaves it as it is"`
+		Impact        *string  `json:"impact,omitempty" enum:"outage,degraded,none" doc:"What a failing slot means for this system, overriding the declaration's: outage, degraded, or none (the shipped slot rules skip the slot here, and it never reads incomplete); absent leaves it as it is"`
+		Quorum        *int     `json:"quorum,omitempty" doc:"How many working members the slot needs in this system, overriding the declaration's; at least 1 and at most the slot's capacity; absent leaves it as it is"`
+		Withdraw      []string `json:"withdraw,omitempty" enum:"expected_input,impact,quorum" doc:"The fields whose override this write withdraws, returning each to the declaration's; withdrawing one leaves the others"`
 	}
 }
 
@@ -464,10 +478,11 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Method:        http.MethodPost,
 		Path:          "/systems/{name}/slots/{slot}:override",
 		DefaultStatus: http.StatusNoContent,
-		Summary:       "Override a slot's expected input in a system",
-		Description:   "Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system event rules bound to it evaluate by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.",
+		Summary:       "Override a slot's expected input, impact or quorum in a system",
+		Description:   "Sets how this system differs from the slot's declaration (the standard's, or the system's own): its expected_input (a room whose projector is cabled to hdmi3 while its standard expects hdmi1), its impact (a confidence monitor that should never take this one room down: none) or its quorum. Each field present is set, each named in withdraw goes back to the declaration's, and every other field is left as it is, so setting one never drops another. An override survives a change of the declaration's default; the system's rules evaluate by it and its health is recomputed. A quorum below 1 or above the slot's capacity is a 422. Audited. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.",
 	}, "system", "update"), func(ctx context.Context, in *slotOverrideInput) (*struct{}, error) {
-		if err := gw.SetSlotOverride(ctx, actorID(ctx), in.Name, in.Slot, storage.SlotOverrideSpec{ExpectedInput: in.Body.ExpectedInput},
+		if err := gw.SetSlotOverride(ctx, actorID(ctx), in.Name, in.Slot, storage.SlotOverrideSpec{ExpectedInput: in.Body.ExpectedInput,
+			Impact: in.Body.Impact, Quorum: in.Body.Quorum, Withdraw: in.Body.Withdraw},
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update")); err != nil {
 			return nil, mapSlotErr(err)
 		}
@@ -754,6 +769,8 @@ func mapSlotErr(err error) error {
 		return huma.Error422UnprocessableEntity("unknown owner, type, or product")
 	case errors.Is(err, storage.ErrSlotImpact):
 		return huma.Error422UnprocessableEntity("impact must be outage, degraded, or none")
+	case errors.Is(err, storage.ErrSlotOverrideInvalid):
+		return huma.Error422UnprocessableEntity(strings.TrimPrefix(err.Error(), "storage: "))
 	case errors.Is(err, storage.ErrComponentAlreadyStaffed):
 		return huma.Error409Conflict("component already fills a different slot in this system")
 	case errors.Is(err, storage.ErrSlotPositionTaken):
