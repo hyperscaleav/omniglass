@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hyperscaleav/omniglass/internal/health"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
@@ -23,6 +22,10 @@ import (
 type ruleMember struct {
 	componentID, name, route string
 	satisfying               bool
+	// failedAt is when the newest of its open outage-level alarms opened,
+	// zero while it is satisfying: the change time of its satisfying
+	// (#3656).
+	failedAt time.Time
 }
 
 // ruleSlot is one of a system's slots as its rules read it: whether it
@@ -246,14 +249,34 @@ func markSatisfying(ctx context.Context, q txQuerier, slots ...map[string]*ruleS
 	if len(ids) == 0 {
 		return nil
 	}
-	values, _, err := componentHealthCauses(ctx, q, distinctIDs(ids))
+	// A member satisfies its slot unless it has an open outage-level
+	// alarm; the newest such alarm's open time is when it stopped.
+	rows, err := q.Query(ctx, `select a.component_id::text, max(a.raised_at)
+		from alarm a join severity_level l on l.name = a.severity and l.health_effect = 'outage'
+		where a.component_id = any($1::uuid[]) and a.cleared_at is null
+		group by a.component_id`, distinctIDs(ids))
 	if err != nil {
-		return err
+		return fmt.Errorf("storage: the failing members of %d components: %w", len(ids), err)
+	}
+	failed := map[string]time.Time{}
+	for rows.Next() {
+		var id string
+		var at time.Time
+		if err := rows.Scan(&id, &at); err != nil {
+			rows.Close()
+			return err
+		}
+		failed[id] = at
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("storage: the failing members of %d components: %w", len(ids), err)
 	}
 	for _, ss := range slots {
 		for _, s := range ss {
 			for i := range s.members {
-				s.members[i].satisfying = values[s.members[i].componentID] != health.Outage
+				at, down := failed[s.members[i].componentID]
+				s.members[i].satisfying, s.members[i].failedAt = !down, at
 			}
 		}
 	}
@@ -395,6 +418,25 @@ func (b slotFill) componentIDs() []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// failedAt is when the newest of a fill's failing members failed, zero
+// when none is failing: the newest satisfying change it read.
+func (b slotFill) failedAt() time.Time {
+	var at time.Time
+	for _, m := range b.members {
+		if m.failedAt.After(at) {
+			at = m.failedAt
+		}
+	}
+	for _, s := range b.whole {
+		for _, m := range s.members {
+			if m.failedAt.After(at) {
+				at = m.failedAt
+			}
+		}
+	}
+	return at
 }
 
 // perSlotIdentity is a per-slot fill's identity: the slot (#3655). It has no

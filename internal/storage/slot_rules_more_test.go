@@ -268,3 +268,83 @@ func TestASystemWithNoOpenAlarmIsNeverImpacted(t *testing.T) {
 		t.Fatalf("room-101 = %q, want healthy", got)
 	}
 }
+
+// openedAt is when an alarm opened, as text to the microsecond.
+func (f *sysAlarmFixture) openedAt(t *testing.T, alarmID string) string {
+	t.Helper()
+	return f.rows(t, `select to_char(raised_at, 'YYYY-MM-DD HH24:MI:SS.US') from alarm where id = $1::uuid`, alarmID)[0]
+}
+
+// A slot alarm opens at the newest input change it read, its member's
+// failure, not when the tick evaluated it.
+func TestASlotAlarmOpensWhenItsMemberFailed(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.sweep(t)
+	dead := f.down(t, f.projectorN)
+	f.sweep(t)
+	ids := f.slotAlarmIDs(t, "room-101")
+	if len(ids) != 1 {
+		t.Fatalf("slot alarms = %v, want one", ids)
+	}
+	if got, want := f.openedAt(t, ids[0]), f.openedAt(t, dead.ID); got != want {
+		t.Fatalf("slot alarm opened at %s, want %s, when the projector failed", got, want)
+	}
+}
+
+// A slot alarm never opens before its root: a projector that failed before
+// the outside PDU that took it down opens the system's alarm at the PDU's.
+func TestASlotAlarmNeverOpensBeforeItsRoot(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.component(t, "pdu-1")
+	f.powers(t, "pdu-1", f.projectorN, 1)
+	f.sweep(t)
+	f.down(t, f.projectorN)
+	pdu := f.down(t, "pdu-1")
+	f.settle(t)
+	ids := f.slotAlarmIDs(t, "room-101")
+	if len(ids) != 1 {
+		t.Fatalf("slot alarms = %v, want one", ids)
+	}
+	if got, want := f.openedAt(t, ids[0]), f.openedAt(t, pdu.ID); got != want {
+		t.Fatalf("slot alarm opened at %s, want %s, when its root opened", got, want)
+	}
+}
+
+// A slot alarm that opens again never opens before the system's last
+// alarm change: a quorum raised over a member that failed long ago opens
+// it no earlier than the clear before it.
+func TestASlotAlarmNeverOpensBeforeTheSystemsLastChange(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	cap3 := 3
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Quorum: 2, Capacity: &cap3}); err != nil {
+		t.Fatal(err)
+	}
+	f.projectorIn(t, "proj-2", "room-101")
+	f.sweep(t)
+	f.down(t, "proj-2")
+	f.sweep(t)
+	first := f.slotAlarmIDs(t, "room-101")
+	if len(first) != 1 {
+		t.Fatalf("slot alarms = %v, want one", first)
+	}
+	one, two := 1, 2
+	if err := f.gw.SetSlotOverride(f.ctx, "", "room-101", "projection", storage.SlotOverrideSpec{Quorum: &one}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	cleared := f.rows(t, `select to_char(cleared_at, 'YYYY-MM-DD HH24:MI:SS.US') from alarm where id = $1::uuid`, first[0])[0]
+	if err := f.gw.SetSlotOverride(f.ctx, "", "room-101", "projection", storage.SlotOverrideSpec{Quorum: &two}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	again := f.slotAlarmIDs(t, "room-101")
+	if len(again) != 1 || again[0] == first[0] {
+		t.Fatalf("slot alarms = %v, want a new one", again)
+	}
+	if got := f.openedAt(t, again[0]); got < cleared {
+		t.Fatalf("the slot alarm opened again at %s, before the last one cleared at %s", got, cleared)
+	}
+}

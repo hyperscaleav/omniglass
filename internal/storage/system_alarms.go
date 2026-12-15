@@ -36,6 +36,10 @@ type SystemAlarmSpec struct {
 	StandardRuleID *string
 	// RootAlarmID is the open alarm that explains it (#3209), "" for none.
 	RootAlarmID string
+	// OpensAt is the newest input change its rule read (#3656), nil for
+	// now: it opens then, never before its root nor the system's last
+	// alarm change (systemAlarmOpensSQL).
+	OpensAt *time.Time
 }
 
 // Clear reasons a system alarm carries in its audit image (#3207): resolved
@@ -62,10 +66,11 @@ func (p *PG) raiseSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 	}
 	var id string
 	err := tx.QueryRow(ctx, `
-		insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id)
-		values ('system', $1::uuid, $2, $3, $4, $5::uuid, nullif($6, '')::uuid)
+		insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id, raised_at)
+		select 'system', t.s, $2, $3, $4, $5::uuid, nullif(t.root, '')::uuid, `+systemAlarmOpensSQL+`
+		from (select $1::uuid as s, $6::text as root, $7::timestamptz as at) t
 		on conflict (system_id, dedup_key) where cleared_at is null and system_id is not null do nothing
-		returning id`, sys.ID, spec.Severity, spec.Message, spec.DedupKey, spec.StandardRuleID, spec.RootAlarmID).Scan(&id)
+		returning id`, sys.ID, spec.Severity, spec.Message, spec.DedupKey, spec.StandardRuleID, spec.RootAlarmID, spec.OpensAt).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		existing, gerr := scanAlarm(tx.QueryRow(ctx, `select `+alarmCols+` from alarm a
 			where a.system_id = $1::uuid and a.dedup_key = $2 and a.cleared_at is null`, sys.ID, spec.DedupKey))

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -86,6 +87,9 @@ type sysTransition struct {
 	identity string
 	// fire
 	slots []AlarmSlot
+	// at is the newest input change the fire read, zero for none known: its
+	// alarm opens then, never before its root (#3656).
+	at time.Time
 	// end
 	alarmID string
 	firing  bool
@@ -689,6 +693,24 @@ func explainingOffers(ctx context.Context, q querier, asks []rootAsk) ([][]corre
 	return offered, nil
 }
 
+// systemAlarmOpensSQL is when a system rule's alarm opens, over a row t
+// with its system s, root and input time at (#3656): at the newest input
+// change its rule read, never before its root opened nor before the
+// system's last alarm change, so no transition goes before the one before
+// it, and never after now. With no input time known it opens now.
+const systemAlarmOpensSQL = `case when t.at is null then now() else least(now(), greatest(t.at,
+		(select ro.raised_at from alarm ro where ro.id = nullif(t.root, '')::uuid),
+		(select max(greatest(o.raised_at, o.cleared_at)) from alarm o where o.system_id = t.s))) end`
+
+// inputTime is a fire's input time for systemAlarmOpensSQL, nil when none
+// is known.
+func inputTime(at time.Time) *time.Time {
+	if at.IsZero() {
+		return nil
+	}
+	return &at
+}
+
 // writeSystemRound writes one round of system transitions, a statement a
 // table: the firings, the alarms (each explained raise under its root) and
 // their slots, the ended firings and cleared alarms, and the events. It adds
@@ -735,18 +757,20 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 			return err
 		}
 		var sc, ssev, smsg, skey, srule []string
+		var sat []*time.Time
 		slotOf := map[string][]AlarmSlot{}
 		for _, e := range fires {
 			key := standardRuleDedup(e.r.ID, e.identity)
 			sc, ssev, smsg, skey, srule = append(sc, e.sys), append(ssev, e.r.Severity), append(smsg, standardRuleMessage(*e.r)), append(skey, key), append(srule, e.r.ID)
+			sat = append(sat, inputTime(e.at))
 			slotOf[e.sys+"/"+key] = e.slots
 		}
 		if len(sc) > 0 {
-			rows, err := tx.Query(ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id)
-				select 'system', t.s, t.sev, t.msg, t.k, t.r, nullif(t.root, '')::uuid
-				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[]) as t(s, sev, msg, k, r, root)
+			rows, err := tx.Query(ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id, raised_at)
+				select 'system', t.s, t.sev, t.msg, t.k, t.r, nullif(t.root, '')::uuid, `+systemAlarmOpensSQL+`
+				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[], $7::timestamptz[]) as t(s, sev, msg, k, r, root, at)
 				on conflict (system_id, dedup_key) where cleared_at is null and system_id is not null do nothing
-				returning id::text, system_id::text, dedup_key`, sc, ssev, smsg, skey, srule, roots)
+				returning id::text, system_id::text, dedup_key`, sc, ssev, smsg, skey, srule, roots, sat)
 			if err != nil {
 				return alarmSeverityErr(fmt.Errorf("storage: raise %d system alarms: %w", len(sc), err))
 			}

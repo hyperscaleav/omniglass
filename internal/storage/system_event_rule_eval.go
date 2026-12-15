@@ -1082,7 +1082,15 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 	}
 	switch effect {
 	case rules.Fire:
-		return p.fireSystemRule(ctx, tx, sys, &r.SystemEventRule, identity, slots, b)
+		// The newest input change the fire read: a member's failure, or a
+		// sample the batch read (#3363, #3656).
+		at := b.failedAt()
+		if writes != nil {
+			if n := writes.newestOf(b.componentIDs()); n.After(at) {
+				at = n
+			}
+		}
+		return p.fireSystemRule(ctx, tx, sys, &r.SystemEventRule, identity, slots, b, at)
 	case rules.Clear:
 		return p.endSystemFiring(ctx, tx, "", &r.SystemEventRule, sys, identity, h.alarmID, h.firing, &b, ClearReasonResolved, "its rule's clear held")
 	}
@@ -1127,9 +1135,9 @@ func streakDueAt(s rules.Streak, fireSustain, clearSustain time.Duration) time.T
 // fireSystemRule fires a rule on one fill of a system: its firing recorded,
 // the system's alarm opened when the rule (as it applies there) carries a
 // severity, and its fire event written owned by the system, naming the alarm.
-func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *SystemEventRule, identity string, slots []AlarmSlot, b slotFill) error {
+func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *SystemEventRule, identity string, slots []AlarmSlot, b slotFill, at time.Time) error {
 	if tb := transitionsFrom(ctx); tb != nil {
-		tb.sys = append(tb.sys, sysTransition{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b)})
+		tb.sys = append(tb.sys, sysTransition{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b), at: at})
 		return nil
 	}
 	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity) values ($1::uuid, $2::uuid, $3)
@@ -1151,7 +1159,7 @@ func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *Sys
 			return err
 		}
 		a, _, err := p.raiseSystemAlarmTx(ctx, tx, "", sys, SystemAlarmSpec{Severity: r.Severity, Message: standardRuleMessage(*r),
-			DedupKey: standardRuleDedup(r.ID, identity), Slots: slots, StandardRuleID: &id, RootAlarmID: root})
+			DedupKey: standardRuleDedup(r.ID, identity), Slots: slots, StandardRuleID: &id, RootAlarmID: root, OpensAt: inputTime(at)})
 		if err != nil {
 			return err
 		}
