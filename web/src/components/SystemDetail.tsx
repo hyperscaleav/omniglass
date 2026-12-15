@@ -367,8 +367,10 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                 <span class="text-faint">·</span>
                 <span data-testid="standard" class="text-base-content/70">{standardRow() ? entityLabel(standardRow()!) : standard()}</span>
               </Show>
-              <span class="text-faint">·</span>
-              <span data-testid="component-count" class="tabular-nums text-base-content/70">{componentCount()} {componentCount() === 1 ? "component" : "components"}</span>
+              <Show when={componentCount() > 0 || childCount() === 0}>
+                <span class="text-faint">·</span>
+                <span data-testid="component-count" class="tabular-nums text-base-content/70">{componentCount()} {componentCount() === 1 ? "component" : "components"}</span>
+              </Show>
               <Show when={childCount() > 0}>
                 <span class="text-faint">·</span>
                 <span data-testid="child-system-count" class="tabular-nums text-base-content/70">{childCount()} {childCount() === 1 ? "system" : "systems"}</span>

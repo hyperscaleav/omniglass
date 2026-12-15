@@ -307,38 +307,41 @@ function SlotDraftFields(p: {
   const standardCatalog = useRead(standardsQuery);
   return (
     <>
-      <div class="flex items-center gap-2">
+      {/* The name keeps a readable floor: in a drawer the rest goes below it. */}
+      <div class="flex flex-wrap items-center gap-2">
         <input
-          class="input input-bordered input-sm min-w-0 flex-1"
+          class="input input-bordered input-sm min-w-40 flex-1"
           placeholder="name, e.g. Table microphone"
           aria-label={p.names.display}
           value={p.draft.display}
           onInput={(e) => p.onDraft({ ...p.draft, display: e.currentTarget.value })}
         />
-        <input
-          class="input input-bordered input-sm w-20 shrink-0 tnum"
-          type="number"
-          aria-label={p.names.quorum}
-          value={p.draft.quorum}
-          onInput={(e) => p.onDraft({ ...p.draft, quorum: e.currentTarget.value })}
-        />
-        <input
-          class="input input-bordered input-sm w-20 shrink-0 tnum"
-          type="number"
-          placeholder="cap"
-          aria-label={p.names.capacity}
-          value={p.draft.capacity}
-          onInput={(e) => p.onDraft({ ...p.draft, capacity: e.currentTarget.value })}
-        />
-        <select
-          class="select select-bordered select-sm w-28 shrink-0"
-          aria-label={p.names.impact}
-          value={p.draft.impact}
-          onChange={(e) => p.onDraft({ ...p.draft, impact: e.currentTarget.value as Impact })}
-        >
-          <For each={IMPACT_OPTIONS}>{(o) => <option value={o.value}>{o.label}</option>}</For>
-        </select>
-        {p.actions}
+        <div class="flex flex-wrap items-center gap-2">
+          <input
+            class="input input-bordered input-sm w-20 shrink-0 tnum"
+            type="number"
+            aria-label={p.names.quorum}
+            value={p.draft.quorum}
+            onInput={(e) => p.onDraft({ ...p.draft, quorum: e.currentTarget.value })}
+          />
+          <input
+            class="input input-bordered input-sm w-20 shrink-0 tnum"
+            type="number"
+            placeholder="cap"
+            aria-label={p.names.capacity}
+            value={p.draft.capacity}
+            onInput={(e) => p.onDraft({ ...p.draft, capacity: e.currentTarget.value })}
+          />
+          <select
+            class="select select-bordered select-sm w-28 shrink-0"
+            aria-label={p.names.impact}
+            value={p.draft.impact}
+            onChange={(e) => p.onDraft({ ...p.draft, impact: e.currentTarget.value as Impact })}
+          >
+            <For each={IMPACT_OPTIONS}>{(o) => <option value={o.value}>{o.label}</option>}</For>
+          </select>
+          {p.actions}
+        </div>
       </div>
       <div class="flex items-center gap-2">
         <span class="text-xs text-muted" aria-hidden="true">Holds</span>
@@ -610,15 +613,13 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
           <For each={rows()} keyed={(x) => x.name}>
             {(r) => (
               <div class="flex flex-col gap-1.5 px-3 py-2">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="min-w-40 flex-1 truncate">
+                <div class="flex items-center gap-2">
+                  <span class="min-w-0 flex-1 truncate">
                     <span class="font-data text-sm">{r().name}</span>
                     <Show when={r().label && r().label !== r().name}>
                       <span class="ml-2 text-[11px] text-faint">{r().label}</span>
                     </Show>
                   </span>
-                  <span class="badge badge-ghost badge-sm shrink-0 tnum">{r().quorum} wanted</span>
-                  <span class="badge badge-ghost badge-sm shrink-0 capitalize">{r().impact} impact</span>
                   <Show when={canDeclare() && editing() !== r().name}>
                     <Button square size="xs" icon={Pencil} label={`Edit ${r().name}`} title="Edit" onClick={() => { setEditing(r().name); setErr(null); }} />
                   </Show>
@@ -634,6 +635,8 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                   fallback={
                     <div class="flex flex-col gap-1">
                       <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="badge badge-ghost badge-sm tnum">{r().quorum} wanted</span>
+                        <span class="badge badge-ghost badge-sm">{r().impact} impact</span>
                         <Show when={r().holds === "systems"}><span class="badge badge-ghost badge-sm">holds systems</span></Show>
                         <span class="text-[10.5px] uppercase tracking-wide text-faint">accepts</span>
                         <Show

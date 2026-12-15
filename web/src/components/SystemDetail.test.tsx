@@ -931,4 +931,11 @@ describe("a system's recorded health on its page (#3645)", () => {
     expect(screen.getByText("Components and systems")).toBeTruthy();
     expect(screen.getByTestId("child-system-count")).toHaveTextContent("1 system");
   });
+
+  it("counts no components on a system that holds only systems", async () => {
+    const childrenOnly = { ...view, systems: [{ ...view.systems![0], dots: [] }] };
+    await mountPage(undefined, world({ health: parent, slots, systems, fleet: childrenOnly }));
+    expect(screen.getByTestId("child-system-count")).toHaveTextContent("1 system");
+    expect(screen.queryByTestId("component-count")).toBeNull();
+  });
 });
