@@ -15,8 +15,9 @@
   (`TestLandBatchTakesItsRuleRowsBeforeAnyHealthLock`).
 - **Instance (#3100):** an outage raise adopts other components' open alarm rows inside an ingest
   that may already hold health locks, the reverse of ClearAlarm's row-then-health order. Fixed by
-  taking those rows `FOR NO KEY UPDATE SKIP LOCKED` (`adoptDependentsTx`): a skipped row is judged
-  again later rather than waited on.
+  taking those rows `FOR NO KEY UPDATE SKIP LOCKED` (the `adopt` step of `roundInputsSQL`, read by
+  `rootRoundTx`, internal/storage/alarm_correlation.go): a skipped row is judged again later rather
+  than waited on.
 - **Instance (#3102):** the outage raise then recomputed the adopted components' health in its own
   chain, waiting on their health locks while still holding the alarm rows it had skip-locked. Fixed
   by marking them (`health_recompute_due`, plain inserts) for the sweep to recompute in its own
