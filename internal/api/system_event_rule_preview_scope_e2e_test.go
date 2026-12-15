@@ -97,7 +97,7 @@ func TestAPreviewIsNoOracleForAMemberOutsideComponentRead(t *testing.T) {
 		t.Fatalf("a caller without the member's read = %+v, want no outcome and nothing the member reports", b)
 	}
 	// Its reason is the same whatever the member reports, so it says nothing.
-	if b.Missing != "a member of this fill is outside your component read" {
+	if b.Missing != "a member of this fill is outside your read scope" {
 		t.Fatalf("missing = %q", b.Missing)
 	}
 }

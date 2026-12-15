@@ -161,6 +161,8 @@ type systemRuleMemberBody struct {
 	Slot        string `json:"slot" doc:"A slot the rule reads"`
 	Component   string `json:"component,omitempty" doc:"The slot's member in the fill, by name; absent when the caller may not read it"`
 	ComponentID string `json:"component_id,omitempty" doc:"The member's uuid; absent when the caller may not read it"`
+	System      string `json:"system,omitempty" doc:"The slot's member when it is a child system (a slot that holds systems), by name; absent for a component, or when the caller may not read it"`
+	SystemID    string `json:"system_id,omitempty" doc:"That child system's uuid"`
 }
 
 type systemRuleFiringBody struct {
@@ -204,7 +206,7 @@ type systemEventRuleStateOutput struct {
 func toSystemRuleMembers(ms []storage.SystemRuleMember) []systemRuleMemberBody {
 	out := make([]systemRuleMemberBody, 0, len(ms))
 	for _, m := range ms {
-		out = append(out, systemRuleMemberBody{Slot: m.Slot, Component: m.ComponentName, ComponentID: m.ComponentID})
+		out = append(out, systemRuleMemberBody{Slot: m.Slot, Component: m.ComponentName, ComponentID: m.ComponentID, System: m.SystemName, SystemID: m.SystemID})
 	}
 	return out
 }
@@ -225,6 +227,8 @@ type systemEventRuleSlotReadingBody struct {
 	Slot          string                       `json:"slot"`
 	Component     string                       `json:"component,omitempty" doc:"The member the fill evaluates, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown)"`
 	ComponentID   string                       `json:"component_id,omitempty"`
+	System        string                       `json:"system,omitempty" doc:"The member when it is a child system (a slot that holds systems), by name; absent for a component, or when the caller may not read it"`
+	SystemID      string                       `json:"system_id,omitempty" doc:"That child system's uuid"`
 	ExpectedInput string                       `json:"expected_input,omitempty"`
 	RouteInstance string                       `json:"route_instance,omitempty"`
 	Values        map[string]string            `json:"values,omitempty" doc:"The member's current value of each key the rule reads as one value"`
@@ -433,7 +437,7 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodPost,
 		Path:        "/system-event-rules:preview",
 		Summary:     "Preview a system event rule",
-		Description: "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview). Per system, compiled against its slots (its standard's and its own), for each fill (one per member of a multi-member slot, one per slot of a per-slot rule) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
+		Description: "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview). Per system, compiled against its slots (its standard's and its own), for each fill (one per member of a multi-member slot, one per slot of a per-slot rule) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read, or a child system outside system:read, is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *previewSystemEventRuleInput) (*previewSystemEventRuleOutput, error) {
 		b := in.Body
 		spec := storage.SystemEventRulePreviewSpec{Name: b.Name, Standard: b.Standard, System: b.System, PerSlot: b.PerSlot}
@@ -463,7 +467,7 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 			for _, fl := range pv.Fills {
 				fb := systemEventRuleFillBody{Applies: fl.Applies, Missing: fl.Missing, Would: fl.Would, Error: fl.Error, Slots: []systemEventRuleSlotReadingBody{}}
 				for _, sl := range fl.Slots {
-					fb.Slots = append(fb.Slots, systemEventRuleSlotReadingBody{Slot: sl.Slot, Component: sl.Component, ComponentID: sl.ComponentID,
+					fb.Slots = append(fb.Slots, systemEventRuleSlotReadingBody{Slot: sl.Slot, Component: sl.Component, ComponentID: sl.ComponentID, System: sl.System, SystemID: sl.SystemID,
 						ExpectedInput: sl.ExpectedInput, RouteInstance: sl.RouteInstance, Values: sl.Values, Instances: sl.Instances})
 				}
 				ob.Fills = append(ob.Fills, fb)

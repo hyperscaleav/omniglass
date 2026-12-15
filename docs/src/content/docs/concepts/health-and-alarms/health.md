@@ -338,9 +338,9 @@ its alarms appear on the system so nothing is hidden, and they move nothing abov
 
 The explanation names only what its reader may open. Every component it names, among the members and in
 a slot's assigned components, the ones down and their alarms, is one the caller's component read scope
-admits. The health, the reason and each slot's counts are the system's own, counted over every assigned
-component, so they are the same for everyone who may read the system. A reader who cannot open the
-component at fault sees its slot impaired with no name in `down`, and its `hidden` count says how many assigned components the
+admits. A child system in a slot is named by the caller's system read scope the same way. The health, the reason and each slot's counts are the system's own, counted over every one
+assigned, so they are the same for everyone who may read the system. A reader who cannot open the
+component at fault sees its slot impaired with no name in `down`, and its `hidden` count says how many of those assigned the
 reader may not open: a number, never a name or an id, so the console draws those occupants as "N not
 visible to you" rather than as empty (#3021, #3033; the rule a
 location's explanation follows for the systems beneath it).

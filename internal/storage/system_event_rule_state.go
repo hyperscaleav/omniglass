@@ -17,12 +17,14 @@ import (
 // and a move of its name that leaves everything holding its uuid in place.
 
 // SystemRuleMember is one read slot of a fill a system event rule holds: the
-// slot, and its member by uuid and name, the member left out when the
-// caller's component read does not admit it.
+// slot, and its member by uuid and name, a component or a child system
+// (#3657), the member left out when the caller may not read it.
 type SystemRuleMember struct {
 	Slot          string
 	ComponentID   string
 	ComponentName string
+	SystemID      string
+	SystemName    string
 }
 
 // SystemRuleFiring is one fill a system event rule is firing on: the system,
@@ -69,7 +71,8 @@ type SystemEventRuleLive struct {
 
 // SystemEventRuleState reads a rule's live state by ref: its firings, its
 // open alarms and its streaks waiting out a sustain, each on a system the
-// visible system read admits, a fill's members named only within compRead.
+// visible system read admits, a fill's components named only within compRead
+// and its child systems within visible.
 func (p *PG) SystemEventRuleState(ctx context.Context, ref string, visible, compRead scope.Set) (*SystemEventRuleLive, error) {
 	r, err := getSystemEventRule(ctx, p.pool, ref, false)
 	if err != nil {
@@ -78,7 +81,7 @@ func (p *PG) SystemEventRuleState(ctx context.Context, ref string, visible, comp
 	out := &SystemEventRuleLive{Firings: []SystemRuleFiring{}, Open: []SystemRuleOpenAlarm{}, Pending: []SystemRuleStreak{}, CriteriaError: r.CriteriaError}
 	f := newReadFilter(systemTable, visible, 2)
 	args := append([]any{r.ID}, f.Args...)
-	members := newMemberNamer(compRead)
+	members := newMemberNamer(memberRead{compRead, visible})
 	read := func(sql, what string, each func(row pgx.Row) error) error {
 		rows, err := p.pool.Query(ctx, f.With+sql, args...)
 		if err != nil {
@@ -148,14 +151,15 @@ func (p *PG) SystemEventRuleState(ctx context.Context, ref string, visible, comp
 }
 
 // memberNamer gathers the members a state's fills name, then names those the
-// component read admits in one read and leaves the rest out, counted.
+// caller may read in one read and leaves the rest out, counted.
 type memberNamer struct {
-	read  scope.Set
-	ids   []string
-	names map[string]string
+	read     memberRead
+	ids      []string
+	names    map[string]string
+	children map[string]bool
 }
 
-func newMemberNamer(read scope.Set) *memberNamer { return &memberNamer{read: read} }
+func newMemberNamer(read memberRead) *memberNamer { return &memberNamer{read: read} }
 
 // add reads a fill's identity (slot=member,...) into its members, by uuid.
 func (m *memberNamer) add(identity string) ([]SystemRuleMember, int) {
@@ -168,34 +172,42 @@ func (m *memberNamer) add(identity string) ([]SystemRuleMember, int) {
 }
 
 func (m *memberNamer) name(ctx context.Context, q querier) error {
-	m.names = map[string]string{}
+	m.names, m.children = map[string]string{}, map[string]bool{}
 	if len(m.ids) == 0 {
 		return nil
 	}
-	f := newReadFilter(componentTable, m.read, 2)
-	rows, err := q.Query(ctx, f.With+`select id::text, name from component where id::text = any($1::text[]) and `+f.Pred("id"),
-		append([]any{m.ids}, f.Args...)...)
+	cf := newNamedReadFilter(componentTable, m.read.components, 2, "vis_comp")
+	sf := newNamedReadFilter(systemTable, m.read.systems, 2+len(cf.Args), "vis_sys")
+	rows, err := q.Query(ctx, joinReadFilters(cf, sf)+` select id::text, name, false from component where id = any($1::uuid[]) and `+cf.Pred("id")+`
+		union all select id::text, name, true from system where id = any($1::uuid[]) and `+sf.Pred("id"),
+		append(append([]any{uuidRoots(m.ids)}, cf.Args...), sf.Args...)...)
 	if err != nil {
 		return fmt.Errorf("storage: name a rule's members: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id, n string
-		if err := rows.Scan(&id, &n); err != nil {
+		var child bool
+		if err := rows.Scan(&id, &n, &child); err != nil {
 			return err
 		}
-		m.names[id] = n
+		m.names[id], m.children[id] = n, child
 	}
 	return rows.Err()
 }
 
-// named keeps the members the component read admits, by name, and counts the
+// named keeps the members the caller may read, by name, and counts the
 // rest; a slot whose member is hidden is still listed, without the member.
 func (m *memberNamer) named(ms []SystemRuleMember) ([]SystemRuleMember, int) {
 	hidden := 0
 	for i := range ms {
-		if n, ok := m.names[ms[i].ComponentID]; ok {
-			ms[i].ComponentName = n
+		id := ms[i].ComponentID
+		if n, ok := m.names[id]; ok {
+			if m.children[id] {
+				ms[i].ComponentID, ms[i].SystemID, ms[i].SystemName = "", id, n
+			} else {
+				ms[i].ComponentName = n
+			}
 			continue
 		}
 		ms[i].ComponentID = ""

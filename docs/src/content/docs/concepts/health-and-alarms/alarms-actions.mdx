@@ -39,7 +39,7 @@ evaluation over the system's slots together, bound to the system's standard or t
 its identity is `(system, dedup_key)`, and it names the slots it is about with the member it evaluated
 in each. It is read by whoever reads its system (`system:read`, on the system's alarm list, its
 health report and the fleet queue), each member named only where the reader's `component:read`
-admits it, so a reader with the room but not the projector sees the slot `projection`, never the
+(`system:read` for a child system) admits it, so a reader with the room but not the projector sees the slot `projection`, never the
 projector. Action rules route it like any alarm: its facts name `System`, `SystemLabel` and the
 `Slots`, the component facts read empty, and a person is told only when their system read admits
 the system. A system's alarm is acknowledged and snoozed on its system

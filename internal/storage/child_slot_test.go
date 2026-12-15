@@ -394,3 +394,80 @@ func TestCriteriaReadingAChildAreHeldToSystemRead(t *testing.T) {
 		t.Errorf("a rule edited by a writer who reads one system = %v, want refused", err)
 	}
 }
+
+// A preview evaluates a fill holding a child system for a reader who may read
+// the child, however few components they may read, and not for one who may
+// not (#3657).
+func TestAPreviewEvaluatesAFillHoldingAChildWithinSystemRead(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	a, _ := f.childRoom(t)
+	f.downSystem(t, a)
+	perSlot := true
+	codecs := func(read, compRead scope.Set) (storage.SystemEventRuleFill, storage.SystemEventRuleSlotReading) {
+		t.Helper()
+		set, err := f.gw.PreviewSystemEventRule(f.ctx, storage.SystemEventRulePreviewSpec{System: "room-101", PerSlot: &perSlot,
+			FireCriteria: sp(`each.satisfying < each.quorum`)}, read, compRead, f.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(set.Owners) != 1 || set.Owners[0].Error != "" {
+			t.Fatalf("preview at room-101 = %+v, want one system and no error", set)
+		}
+		for _, fl := range set.Owners[0].Fills {
+			for _, s := range fl.Slots {
+				if s.Slot == "codecs" {
+					return fl, s
+				}
+			}
+		}
+		t.Fatalf("no fill checks the codecs slot: %+v", set.Owners[0].Fills)
+		return storage.SystemEventRuleFill{}, storage.SystemEventRuleSlotReading{}
+	}
+	for what, compRead := range map[string]scope.Set{"every component": f.all, "no component": {}} {
+		if fl, s := codecs(f.all, compRead); !fl.Applies || fl.Would != "fire" || s.System != "codec-a" || s.SystemID != a || s.ComponentID != "" {
+			t.Errorf("for a reader of every system and %s, the fill = applies %v (%q) would %s naming %+v, want it to fire naming codec-a", what, fl.Applies, fl.Missing, fl.Would, s)
+		}
+	}
+	if fl, s := codecs(self(f.sysID), f.all); fl.Applies || fl.Would != "hold" || s.Component+s.ComponentID+s.System+s.SystemID != "" {
+		t.Errorf("for a reader of room-101 alone, the fill = applies %v would %s naming %+v, want it not evaluated and the child unnamed", fl.Applies, fl.Would, s)
+	}
+}
+
+// A rule's live state names the child system a firing read for a reader who
+// may read it, and counts it as hidden for one who may not (#3657).
+func TestARulesStateNamesTheChildItFiredOnWithinSystemRead(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", f.sysID, storage.SystemSlotSpec{Name: "codecs", Quorum: 1, Impact: "none", Holds: "systems"}); err != nil {
+		t.Fatal(err)
+	}
+	child, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "codec-a", ParentName: strptr("room-101")}, f.all, f.all, f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "codec-a", f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all, Name: "codec-in", FireCriteria: sp(`slot.codecs.member != ""`)})
+	f.bind(t, "codec-in", storage.SystemEventRuleBindingSpec{System: "room-101"})
+	f.sweep(t)
+	for what, c := range map[string]struct {
+		read   scope.Set
+		hidden int
+	}{"every system": {f.all, 0}, "room-101 alone": {self(f.sysID), 1}} {
+		st, err := f.gw.SystemEventRuleState(f.ctx, "codec-in", c.read, f.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(st.Firings) != 1 || len(st.Firings[0].Members) != 1 {
+			t.Fatalf("the rule's state = %+v, want one firing over one member", st)
+		}
+		if got := st.Firings[0].MembersHidden; got != c.hidden {
+			t.Errorf("to a reader of %s the firing hides %d members, want %d (child %s)", what, got, c.hidden, child.ID)
+		}
+		if m := st.Firings[0].Members[0]; (m.SystemName == "codec-a" && m.SystemID == child.ID) != (c.hidden == 0) || m.ComponentID != "" {
+			t.Errorf("to a reader of %s the firing's member reads %+v", what, m)
+		}
+	}
+}

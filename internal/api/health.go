@@ -77,8 +77,10 @@ func historyRange(since, until time.Time, window time.Duration) (storage.History
 
 type healthAlarmBody struct {
 	ID          string    `json:"id"`
-	Component   string    `json:"component" doc:"The component the alarm is on, by name"`
-	ComponentID string    `json:"component_id" doc:"The component's uuid"`
+	Component   string    `json:"component" doc:"The component the alarm is on, by name; empty when it is on a child system"`
+	ComponentID string    `json:"component_id" doc:"The component's uuid; empty when the alarm is on a child system"`
+	System      string    `json:"system,omitempty" doc:"The child system the alarm is on, by name; absent when it is on a component"`
+	SystemID    string    `json:"system_id,omitempty" doc:"That child system's uuid"`
 	Severity    string    `json:"severity"`
 	Message     string    `json:"message"`
 	Instance    string    `json:"instance,omitempty" doc:"What a rule's alarm is about within its component: the instance of the sample its rule judged, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that judges one series per component"`
@@ -104,7 +106,7 @@ type healthSlotBody struct {
 	Label      string `json:"label"`
 	Impact     string `json:"impact" doc:"What a failing slot means for its system, after this system's own override: outage, degraded, or none. The shipped slot rules raise an alarm at the matching level when the slot fails; none means they skip it"`
 	Quorum     int    `json:"quorum"`
-	Satisfying int    `json:"satisfying" doc:"How many assigned components currently occupy the slot (their own health is not outage; a degraded component still occupies)"`
+	Satisfying int    `json:"satisfying" doc:"How many of those assigned currently occupy the slot (their own health is not outage; a degraded one still occupies)"`
 	// Short and Spare are occupancy-aware, unlike the slots read's
 	// understaffed (Quorum minus len(assigned_to), health-blind): a slot can
 	// report understaffed 0 here and still be short if an assigned
@@ -114,10 +116,10 @@ type healthSlotBody struct {
 	Short      int               `json:"short" doc:"How many more occupants the slot needs to reach quorum, counting only those currently occupying (own health not outage); zero once it does. Diverges from the slots read's understaffed when an assigned component is down"`
 	Spare      int               `json:"spare" doc:"How many occupants the slot has beyond quorum; zero at or below quorum"`
 	Impaired   bool              `json:"impaired" doc:"True when satisfying is below quorum"`
-	AssignedTo []string          `json:"assigned_to" doc:"The assigned components the caller may read (component:read), by name; satisfying, short and spare count every assigned component"`
-	Hidden     int               `json:"hidden" doc:"How many assigned components the caller may not read (component:read): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count"`
-	Down       []string          `json:"down" doc:"The assigned components the caller may read whose own health is outage; empty when the slot is merely short-staffed or only degraded"`
-	Alarms     []healthAlarmBody `json:"alarms" doc:"The active alarms on those down components"`
+	AssignedTo []string          `json:"assigned_to" doc:"The assigned components the caller may read (component:read), or the child systems (system:read) in a slot that holds systems, by name; satisfying, short and spare count every one assigned"`
+	Hidden     int               `json:"hidden" doc:"How many of those assigned the caller may not read (component:read, or system:read for a child system): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count"`
+	Down       []string          `json:"down" doc:"Those assigned that the caller may read whose own health is outage; empty when the slot is merely short-staffed or only degraded"`
+	Alarms     []healthAlarmBody `json:"alarms" doc:"The active alarms on those down"`
 	// Choice, Alternate and Active are the #626 grouping: a slot can belong
 	// to an exclusive-or group instead of contributing unconditionally.
 	// Choice and Alternate are empty for an unconditional slot (it always
@@ -285,6 +287,8 @@ func toHealthAlarmBodies(alarms []storage.Alarm) []healthAlarmBody {
 			ID:          a.ID,
 			Component:   a.ComponentName,
 			ComponentID: a.ComponentID,
+			System:      a.SystemName,
+			SystemID:    a.SystemID,
 			Severity:    a.Severity,
 			Message:     a.Message,
 			Instance:    a.Instance(),

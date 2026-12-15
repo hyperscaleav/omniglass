@@ -300,6 +300,23 @@ type memberRead struct {
 	components, systems scope.Set
 }
 
+// admits is which of the components and child systems the caller may read, by
+// id: one statement for each kind given.
+func (r memberRead) admits(ctx context.Context, q querier, comps, children []string) (map[string]bool, error) {
+	out, err := inScopeIDs(ctx, q, componentTable, comps, r.components)
+	if err != nil {
+		return nil, err
+	}
+	kids, err := inScopeIDs(ctx, q, systemTable, children, r.systems)
+	if err != nil {
+		return nil, err
+	}
+	for id := range kids {
+		out[id] = true
+	}
+	return out, nil
+}
+
 // componentsOnly is the memberRead of a rule that never reads a child system:
 // a calc rule's members are components, so no system read is asked for.
 func componentsOnly(compRead scope.Set) memberRead {

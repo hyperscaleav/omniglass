@@ -1519,7 +1519,7 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRang
 	// The slots name only the assignees the reader may read, a component by
 	// compRead (#3021) and a child system by read (#3657), as the members do
 	// (#458): one statement per kind, never a check per name. The counts and the verdict above stay over every assignee.
-	readable, err := readableAssignees(ctx, p.pool, slots, compRead, read)
+	readable, err := readableAssignees(ctx, p.pool, slots, memberRead{compRead, read})
 	if err != nil {
 		return nil, err
 	}
@@ -1751,9 +1751,8 @@ func (p *PG) ComponentHealthReport(ctx context.Context, componentName string, rn
 }
 
 // readableAssignees is the ids, among every slot's assignees, that the reader
-// may read: a component by compRead, a child system by sysRead (#3657). One
-// statement for each kind the slots hold (inScopeIDs).
-func readableAssignees(ctx context.Context, q querier, slots []resolvedSlot, compRead, sysRead scope.Set) (map[string]bool, error) {
+// may read (memberRead).
+func readableAssignees(ctx context.Context, q querier, slots []resolvedSlot, read memberRead) (map[string]bool, error) {
 	var comps, children []string
 	for _, r := range slots {
 		for i, id := range r.AssignedIDs {
@@ -1764,18 +1763,7 @@ func readableAssignees(ctx context.Context, q querier, slots []resolvedSlot, com
 			}
 		}
 	}
-	out, err := inScopeIDs(ctx, q, componentTable, comps, compRead)
-	if err != nil {
-		return nil, err
-	}
-	kids, err := inScopeIDs(ctx, q, systemTable, children, sysRead)
-	if err != nil {
-		return nil, err
-	}
-	for id := range kids {
-		out[id] = true
-	}
-	return out, nil
+	return read.admits(ctx, q, comps, children)
 }
 
 // explainSlot turns a resolved slot into the report row, adding the causing chain
