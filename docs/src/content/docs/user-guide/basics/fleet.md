@@ -216,8 +216,8 @@ Cause before arithmetic:
   [component's rules](#a-component) use.
 - A shared component is marked **also in** the other system; a member filling no slot reads
   **not in a slot**, a normal state, and the system names those members with the way to place them.
-  Its open alarms are in **Alarms** with every other member's, marked **not in a slot**, and
-  they do not move the system's health: only a slot does.
+  Its open alarms are in **Alarms** with every other member's, marked **not in a slot**. They
+  do not move the system's health, which is the worst of the alarms open on the system itself.
 
 ## Overview: the map and the data
 
