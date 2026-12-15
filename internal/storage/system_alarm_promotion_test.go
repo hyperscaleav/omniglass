@@ -50,7 +50,7 @@ func promotionRoom(t *testing.T, perSlot bool, clear string, over storage.System
 
 // eachKind runs a test for a rule that names its slot and for a per-slot one.
 func eachKind(t *testing.T, run func(t *testing.T, perSlot bool)) {
-	t.Parallel()
+	t.Helper()
 	for name, perSlot := range map[string]bool{"named-slot": false, "per-slot": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -91,6 +91,7 @@ func (f *sysAlarmFixture) idle(t *testing.T) {
 // The projector recovers and the rule holds its clear for an hour: nobody is
 // paged while it holds, nor when the alarm then clears.
 func TestARecoveryHoldingItsClearPagesNobody(t *testing.T) {
+	t.Parallel()
 	eachKind(t, func(t *testing.T, perSlot bool) {
 		hour := time.Hour
 		f, dead, alarm := promotionRoom(t, perSlot, `.satisfying > 0`, storage.SystemEventRuleOverrides{ClearSustain: &hour})
@@ -125,6 +126,7 @@ func TestARecoveryHoldingItsClearPagesNobody(t *testing.T) {
 // room-101's own binding sets has run since the recovery, the alarm stands on
 // its own and is told once.
 func TestAnAlarmOutlastingItsRootIsToldOnceAfterItsSustain(t *testing.T) {
+	t.Parallel()
 	eachKind(t, func(t *testing.T, perSlot bool) {
 		ten := 10 * time.Minute
 		f, dead, alarm := promotionRoom(t, perSlot, `.satisfying > 1`, storage.SystemEventRuleOverrides{FireSustain: &ten})
@@ -161,6 +163,7 @@ func TestAnAlarmOutlastingItsRootIsToldOnceAfterItsSustain(t *testing.T) {
 // The projector recovers and goes down again before the alarm is due: the
 // alarm moves under the new outage and says nothing, however long it stays.
 func TestAnAlarmTakenOverBeforeItIsDueIsNotTold(t *testing.T) {
+	t.Parallel()
 	eachKind(t, func(t *testing.T, perSlot bool) {
 		ten := 10 * time.Minute
 		f, dead, alarm := promotionRoom(t, perSlot, `.satisfying > 1`, storage.SystemEventRuleOverrides{FireSustain: &ten})
