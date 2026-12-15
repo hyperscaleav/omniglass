@@ -33,12 +33,48 @@ import (
 
 var standardRuleMarks, standardRuleEvaluations atomic.Int64
 
-// StandardRuleMarkCount is how many systems a write has marked due, so a test
+// StandardRuleMarkCount is how many due marks writes have made, a system
+// marked again counted again, so a test
 // can prove a sample no rule reads does no standard-rule work.
 func StandardRuleMarkCount() int64 { return standardRuleMarks.Load() }
 
 // StandardRuleEvaluationCount is how many system evaluations the sweep has made.
 func StandardRuleEvaluationCount() int64 { return standardRuleEvaluations.Load() }
+
+// remarkDueSQL ends every write of a system's due mark. A system already due
+// keeps its marked_at (how long it has waited, and what the health switch
+// waits on), but its row is written all the same: the new row version is how
+// an evaluation already running learns that something changed after it read
+// the system (spendSystemMarks). Doing nothing on conflict lost the change:
+// the evaluation deleted the old mark, having read the state from before the
+// write committed (#3657 review). A statement marking several systems marks
+// each once, in id order, so two of them never wait on each other.
+const remarkDueSQL = ` on conflict (system_id) do update set marked_at = system_event_rule_due.marked_at`
+
+// spendSystemMarks deletes the due marks an evaluation has answered: those
+// still the row version (its xmin) the evaluation read before it read
+// anything else. A mark written again since, or held now by a write that has
+// not committed, is for a change the evaluation may not have seen, so it
+// stays and the next tick evaluates the system. It waits on nobody (skip
+// locked), so it can run last, after the health locks, and an evaluation
+// holds no mark while it works.
+func spendSystemMarks(ctx context.Context, tx pgx.Tx, marks map[string]string) error {
+	if len(marks) == 0 {
+		return nil
+	}
+	ids, versions := make([]string, 0, len(marks)), make([]string, 0, len(marks))
+	for id, v := range marks {
+		ids, versions = append(ids, id), append(versions, v)
+	}
+	if _, err := tx.Exec(ctx, `
+		with free as (select d.system_id, d.xmin::text as version from system_event_rule_due d
+			where d.system_id = any($1::uuid[]) for update skip locked)
+		delete from system_event_rule_due d using free f, unnest($1::uuid[], $2::text[]) as m(id, version)
+		where d.system_id = f.system_id and m.id = f.system_id and m.version = f.version`, ids, versions); err != nil {
+		return fmt.Errorf("storage: spend the standard rule marks: %w", err)
+	}
+	return nil
+}
 
 // markStandardRulesDue marks the systems given due to have their rules
 // evaluated: those a binding reaches, and those a rule holds anything on
@@ -53,7 +89,7 @@ func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ..
 		  and (exists (select 1 from system_event_rule_binding b where b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 		    or exists (select 1 from system_event_rule_firing f where f.system_id = s.id)
 		    or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null))
-		on conflict (system_id) do nothing`, systemIDs)
+		order by s.id`+remarkDueSQL, systemIDs)
 	if err != nil {
 		return fmt.Errorf("storage: mark standard rules due: %w", err)
 	}
@@ -450,7 +486,7 @@ func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping
 				select distinct s.id from system_event_rule_read rr
 				join system_event_rule_binding b on b.rule_id = rr.rule_id and (rr.binding_id is null or rr.binding_id = b.id)
 				join system s on `+bindingReachesSQL("b", "s")+`
-				where rr.key = any($1::text[]) on conflict (system_id) do nothing`, gained); err != nil {
+				where rr.key = any($1::text[]) order by s.id`+remarkDueSQL, gained); err != nil {
 				return nil, fmt.Errorf("storage: mark systems for gained keys: %w", err)
 			}
 		}
@@ -463,7 +499,7 @@ func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping
 		}
 	}
 	// The durable marks are read here and spent by the evaluation that
-	// commits (evaluateSystemRules deletes its own), so a failed evaluation,
+	// commits (spendSystemMarks), so a failed evaluation,
 	// or a system another process holds, keeps its mark for a later tick.
 	rows, err := p.pool.Query(ctx, `
 		select system_id::text from system_event_rule_due
@@ -678,8 +714,14 @@ func standardRuleDedup(ruleID, identity string) string {
 //     clear takes, in whatever order the rules interleave them.
 //
 // A system's due mark (its system_event_rule_due row) is taken before that
-// system's health lock, by every writer (#3655 review). An evaluation spends
-// its mark under level 2, before it raises or clears; a member going into or
+// system's health lock, by every writer (#3655 review), and a writer marking
+// several systems takes their marks in id order, in one statement. An
+// evaluation holds no mark of its own while it works: it reads its mark's
+// row version under level 2, before what it evaluates, and spends the mark
+// last, only if it is still that version and nobody holds it, so spending
+// never waits (spendSystemMarks, #3657 review). The marks it does take are
+// its children's parents' (markParentsOfOutageFlips), before its health
+// locks, in that same order. A component member going into or
 // out of outage marks its systems in its component recompute, before the
 // systems' health locks (staffedMarkingOutageFlips); a rule or binding write
 // that settles what a rule held (settleSystemRule), and a rule delete, mark
@@ -765,19 +807,18 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 			return false, err
 		}
 	}
-	// This evaluation spends the system's durable mark; it commits with it,
-	// so a failure leaves the mark for the next tick.
-	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = $1::uuid`, systemID); err != nil {
-		return false, fmt.Errorf("storage: spend the standard rule mark of %s: %w", systemID, err)
-	}
 	standardRuleEvaluations.Add(1)
 	sys := ownerRef{ID: systemID}
-	var exists bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from system where id = $1::uuid)`, systemID).Scan(&exists); err != nil {
-		return false, fmt.Errorf("storage: read system %s: %w", systemID, err)
-	}
-	if !exists {
+	// The version of the system's durable mark, read before anything it
+	// evaluates. The mark is spent at the end (spendSystemMarks) and commits
+	// with the evaluation, so a failure leaves it for the next tick.
+	var mark *string
+	err = tx.QueryRow(ctx, `select (select d.xmin::text from system_event_rule_due d where d.system_id = s.id) from system s where s.id = $1::uuid`, systemID).Scan(&mark)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("storage: read system %s: %w", systemID, err)
 	}
 	// Its rules compile against its slots: its standard's and its own (a
 	// system built to no standard has only its own, #3655).
@@ -788,6 +829,7 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 	// A rule a binding added after the locks were taken is not evaluated
 	// here; the system stays due, so the next tick does.
 	if unlocked {
+		mark = nil
 		if _, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, systemID); err != nil {
 			return false, fmt.Errorf("storage: keep %s due: %w", systemID, err)
 		}
@@ -870,6 +912,11 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 	if _, err := tx.Exec(ctx, `delete from system_event_rule_state where system_id = $1::uuid
 		and not ('standard-rule:' || rule_id::text || ':' || identity = any($2::text[]))`, systemID, keysOfSet(seen)); err != nil {
 		return false, fmt.Errorf("storage: drop stale standard rule streaks: %w", err)
+	}
+	if mark != nil {
+		if err := spendSystemMarks(ctx, tx, map[string]string{systemID: *mark}); err != nil {
+			return false, err
+		}
 	}
 	return true, nil
 }

@@ -20,7 +20,7 @@ import (
 // of the keys the bound rules read, and their streaks. The locks are taken
 // per statement rather than per system (the systems' evaluating locks, then
 // every rule's shared, each in id order), the due marks are spent in one
-// statement, and the alarm correlation reads and lifts once for the batch. A
+// statement at the end (spendSystemMarks), and the alarm correlation reads and lifts once for the batch. A
 // transition (a rule firing or ending on a fill) still writes its own rows,
 // as the set-based writes of #3351 will batch. Lock order is the one
 // evaluateSystemRules documents: a batch never waits for a lock of a level
@@ -86,7 +86,10 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	}
 	b := &systemBatch{}
 	var err error
-	if b.standards, err = systemStandards(ctx, tx, mine); err != nil {
+	// Each system's due mark is read with its standard, before anything the
+	// batch evaluates, and spent at the end.
+	var marks map[string]string
+	if b.standards, marks, err = systemStandards(ctx, tx, mine); err != nil {
 		return err
 	}
 	live := make([]string, 0, len(mine))
@@ -95,10 +98,10 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 			live = append(live, id) // a system gone since it was marked has nothing to evaluate
 		}
 	}
-	// Level 3: the rules' shared locks, before the marks are spent, as
+	// Level 3: the rules' shared locks, before the batch writes any mark, as
 	// evaluateSystemRulesIn takes them. A binding write holds its rule
-	// exclusive and then marks the systems it reaches due; a mark spent first
-	// would hold that write's insert while the batch waits on its rule.
+	// exclusive and then marks the systems it reaches due; a mark written
+	// first would hold that write's insert while the batch waits on its rule.
 	var unlocked []string
 	if len(live) > 0 {
 		if unlocked, err = p.lockBatchRules(ctx, tx, live, b); err != nil {
@@ -108,18 +111,18 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	if err := p.markStandardRulesDue(ctx, tx, elsewhere...); err != nil {
 		return err
 	}
-	// This evaluation spends the systems' durable marks; it commits with them,
-	// so a failure leaves the marks for the next tick.
-	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = any($1::uuid[])`, mine); err != nil {
-		return fmt.Errorf("storage: spend the standard rule marks: %w", err)
-	}
 	if len(live) == 0 {
 		return nil
 	}
 	standardRuleEvaluations.Add(int64(len(live)))
 	if len(unlocked) > 0 {
 		// A rule a binding added after the locks were taken is not evaluated
-		// here; its system stays due, so the next tick evaluates it.
+		// here; its system stays due, its mark not spent, so the next tick
+		// evaluates it. A mark already there is left as it is, so this waits
+		// on no write re-marking it.
+		for _, id := range unlocked {
+			delete(marks, id)
+		}
 		if _, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) select unnest($1::uuid[]) on conflict (system_id) do nothing`, unlocked); err != nil {
 			return fmt.Errorf("storage: keep %d systems due: %w", len(unlocked), err)
 		}
@@ -160,26 +163,35 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	if err := deferred.flush(ctx, p, tx); err != nil {
 		return err
 	}
-	return dropStaleStreaks(ctx, tx, seenBy, writes)
+	if err := dropStaleStreaks(ctx, tx, seenBy, writes); err != nil {
+		return err
+	}
+	return spendSystemMarks(ctx, tx, marks)
 }
 
-// systemStandards reads each system's standard ("" for none); a system not
-// found is absent.
-func systemStandards(ctx context.Context, tx pgx.Tx, systems []string) (map[string]string, error) {
-	rows, err := tx.Query(ctx, `select id::text, coalesce(standard_id::text, '') from system where id = any($1::uuid[])`, systems)
+// systemStandards reads each system's standard ("" for none), and the
+// version of its due mark where it has one (spendSystemMarks), in one
+// snapshot; a system not found is absent.
+func systemStandards(ctx context.Context, tx pgx.Tx, systems []string) (standards, marks map[string]string, err error) {
+	rows, err := tx.Query(ctx, `select s.id::text, coalesce(s.standard_id::text, ''), d.xmin::text
+		from system s left join system_event_rule_due d on d.system_id = s.id where s.id = any($1::uuid[])`, systems)
 	if err != nil {
-		return nil, fmt.Errorf("storage: standards of %d systems: %w", len(systems), err)
+		return nil, nil, fmt.Errorf("storage: standards of %d systems: %w", len(systems), err)
 	}
 	defer rows.Close()
-	out := make(map[string]string, len(systems))
+	standards, marks = make(map[string]string, len(systems)), map[string]string{}
 	for rows.Next() {
 		var id, std string
-		if err := rows.Scan(&id, &std); err != nil {
-			return nil, err
+		var mark *string
+		if err := rows.Scan(&id, &std, &mark); err != nil {
+			return nil, nil, err
 		}
-		out[id] = std
+		standards[id] = std
+		if mark != nil {
+			marks[id] = *mark
+		}
 	}
-	return out, rows.Err()
+	return standards, marks, rows.Err()
 }
 
 // systemsBindingsReaching is systemBindingsReaching for a batch: each

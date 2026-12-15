@@ -518,3 +518,57 @@ func TestAnOpenAssignmentHoldsWhatItsSlotHolds(t *testing.T) {
 		})
 	}
 }
+
+// Three levels of systems (#3657): a grandchild's only component dies, so the
+// grandchild opens its slot alarm, so the child it fills a slot on does, so
+// the top system does. The top system's outage is its own: the component is
+// inside it, two systems down. The same outage with an outside power unit as
+// its root is not the top system's own: it is impacted, as the two below are.
+func TestAnOutageThreeSystemsDownIsTheTopSystemsOwnUnlessItsRootIsOutside(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ what, dies, want string }{
+		{"its own component", "box-1", "outage own"},
+		{"an outside power unit", "pdu-1", "outage impacted"},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			f := newSysAlarmFixture(t)
+			child, _ := f.childRoom(t)
+			if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", child, storage.SystemSlotSpec{Name: "parts", Quorum: 1, Impact: "outage", Holds: "systems"}); err != nil {
+				t.Fatal(err)
+			}
+			grand, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "part-a", ParentName: strptr("codec-a")}, f.all, f.all, f.all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.gw.AssignChildSystem(f.ctx, "", "codec-a", "parts", "part-a", f.all, f.all); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", grand.ID, storage.SystemSlotSpec{Name: "box", Quorum: 1, Impact: "outage"}); err != nil {
+				t.Fatal(err)
+			}
+			f.component(t, "box-1")
+			if err := f.gw.AssignSlot(f.ctx, "", "part-a", "box", "box-1", f.all, f.all, f.all, f.all); err != nil {
+				t.Fatal(err)
+			}
+			f.component(t, "pdu-1")
+			f.powers(t, "pdu-1", "box-1", 1)
+			f.sweep(t)
+			root := f.down(t, c.dies)
+			if c.dies != "box-1" {
+				f.down(t, "box-1")
+			}
+			for range 4 {
+				f.sweep(t) // one level a tick
+			}
+			for _, s := range []string{"part-a", "codec-a", "room-101"} {
+				if got := f.healthOf(t, s); got != c.want {
+					t.Errorf("%s = %q, want %q", s, got, c.want)
+				}
+			}
+			if rep := f.healthReport(t, f.all); rep.RootAlarmID != root.ID {
+				t.Errorf("room-101's root alarm = %q, want %s's", rep.RootAlarmID, c.dies)
+			}
+		})
+	}
+}

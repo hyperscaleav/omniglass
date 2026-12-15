@@ -622,7 +622,7 @@ func (p *PG) settleSystemRule(ctx context.Context, tx pgx.Tx, actorID string, sy
 	if len(systems) == 0 {
 		return nil
 	}
-	tag, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) select unnest($1::uuid[]) on conflict (system_id) do nothing`, systems)
+	tag, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) select distinct id from unnest($1::uuid[]) as id order by id`+remarkDueSQL, systems)
 	if err != nil {
 		return fmt.Errorf("storage: mark a rule's systems due: %w", err)
 	}

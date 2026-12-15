@@ -214,9 +214,9 @@ func TestAnEditAndAnUnassignThatClearTheSameMembersAlarmsNeverDeadlock(t *testin
 // A binding that lands while an evaluation is under way, its rule then
 // edited, never deadlocks the evaluation and the edit (#3253 review): the
 // evaluation holds every rule it evaluates shared, so a rule whose binding
-// landed after it read its rule set is locked too before it is evaluated, and
-// the edit waits for the evaluation rather than holding the rule's row
-// against the evaluation's raise.
+// landed after it read its rule set is locked too before it is evaluated, or
+// left for the next tick, and the edit never holds the rule's row against the
+// evaluation's raise.
 func TestABindingLandingMidEvaluationThenAnEditNeverDeadlocks(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
@@ -280,7 +280,11 @@ func TestABindingLandingMidEvaluationThenAnEditNeverDeadlocks(t *testing.T) {
 		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "z-late", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Severity: sp("average")}, f.all)
 		edited <- err
 	}()
-	waitFor(2, "the edit")
+	// The edit waits only where it needs what the evaluation holds: z-late's
+	// binding landed after the evaluation locked its rules, so the evaluation
+	// leaves z-late and the system's due mark alone, and the edit may finish
+	// first (#3657 review).
+	waitForWaiters(t, f.ctx, blocker, 2, func() bool { return len(edited) == 1 })
 	if err := blocker.Rollback(f.ctx); err != nil {
 		t.Fatal(err)
 	}

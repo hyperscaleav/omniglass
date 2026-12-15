@@ -431,8 +431,8 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 // outage whose root moved (adopted or promoted), which moves the root of
 // the system's alarm on it (#3656): the mark is durable, so the
 // skip's fingerprint, which reads no health, does not pass over the system.
-// It is written before any system's health lock, the order an evaluation
-// spending its mark takes them in, and costs no statement of its own.
+// It is written before any system's health lock, the order every writer of
+// a mark takes them in, and costs no statement of its own.
 func (p *PG) staffedMarkingOutageFlips(ctx context.Context, q txQuerier, comps []string, values map[string]health.Value, causes map[string]health.Cause) ([]ownerRef, error) {
 	out := make([]bool, len(comps))
 	roots := make([]string, len(comps))
@@ -458,7 +458,7 @@ func (p *PG) staffedMarkingOutageFlips(ctx context.Context, q txQuerier, comps [
 			where exists (select 1 from system_event_rule_binding b where b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 			   or exists (select 1 from system_event_rule_firing rf where rf.system_id = s.id)
 			   or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null)
-			on conflict (system_id) do nothing
+			order by s.id`+remarkDueSQL+`
 			returning system_id)
 		select s.id, s.name, (select count(*) from due) from system s join staffed f on f.system_id = s.id
 		order by s.name`, comps, out, healthKey, health.Outage.String(), roots)

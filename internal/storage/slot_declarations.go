@@ -243,6 +243,13 @@ func (p *PG) ListSystemSlots(ctx context.Context, ownerKind, ownerID string) ([]
 // An owner, type, or product that does not exist is ErrSlotRefNotFound (a
 // request fault), never a server error.
 func (p *PG) SetSystemSlot(ctx context.Context, actorID, ownerKind, ownerID string, spec SystemSlotSpec) (*SystemSlot, error) {
+	// It marks every system of a standard due, its event rules' marks and
+	// then its calc rules', where a calc tick holds its own marks and then
+	// marks systems: Postgres aborts one, and the edit runs again.
+	return retryDeadlock(ctx, func() (*SystemSlot, error) { return p.setSystemSlotOnce(ctx, actorID, ownerKind, ownerID, spec) })
+}
+
+func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID string, spec SystemSlotSpec) (*SystemSlot, error) {
 	if err := ValidateName("system_slot", spec.Name); err != nil {
 		return nil, err
 	}
@@ -585,6 +592,14 @@ func (p *PG) SetSystemSlot(ctx context.Context, actorID, ownerKind, ownerID stri
 // owner does not declare is ErrSlotNotFound, so withdrawing twice is an
 // explicit miss rather than a silent no-op.
 func (p *PG) DeleteSystemSlot(ctx context.Context, actorID, ownerKind, ownerID, name string) error {
+	// Run again on a deadlock, as SetSystemSlot is.
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.deleteSystemSlotOnce(ctx, actorID, ownerKind, ownerID, name)
+	})
+	return err
+}
+
+func (p *PG) deleteSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID, name string) error {
 	col, err := slotOwnerColumn(ownerKind)
 	if err != nil {
 		return err
