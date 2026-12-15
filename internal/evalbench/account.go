@@ -2,6 +2,7 @@ package evalbench
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -69,12 +70,22 @@ type drainCall struct{ statements, nanos atomic.Int64 }
 
 type queryStart struct{}
 
+// stmtStart is what a statement's start leaves on its context for its end:
+// when it began and whether it is a commit.
+type stmtStart struct {
+	at     time.Time
+	commit bool
+}
+
 // bucket is one phase and kind's totals.
 type bucket struct {
 	statements, dbNanos             atomic.Int64
 	calls, evaluations, transitions atomic.Int64
-	skips                           atomic.Int64
+	skips, visited                  atomic.Int64
 	evalNanos                       atomic.Int64
+	// commits and commitNanos are the statements that committed a
+	// transaction and their time: where a synchronous standby's wait lands.
+	commits, commitNanos atomic.Int64
 }
 
 // add adds o's totals to b.
@@ -85,7 +96,10 @@ func (b *bucket) add(o *bucket) {
 	b.evaluations.Add(o.evaluations.Load())
 	b.transitions.Add(o.transitions.Load())
 	b.skips.Add(o.skips.Load())
+	b.visited.Add(o.visited.Load())
 	b.evalNanos.Add(o.evalNanos.Load())
+	b.commits.Add(o.commits.Load())
+	b.commitNanos.Add(o.commitNanos.Load())
 }
 
 // ledger is a run's accounting: a tracer for the gateway's pool and an
@@ -96,6 +110,8 @@ type ledger struct {
 	// cls the evaluations and wall time of each kind in each class.
 	classes map[string]string
 	cls     [nKinds][nClasses]classBucket
+	// pipe is the pipeline's phases' totals (pipeline.go).
+	pipe pipeLedger
 }
 
 // classBucket is one kind's evaluations in one window class.
@@ -144,6 +160,9 @@ func (l *ledger) bookClasses(c storage.EvalCost) {
 // on puts phase and its account on ctx.
 func (l *ledger) on(ctx context.Context, p Phase) context.Context {
 	ctx = context.WithValue(ctx, phaseKey{}, p)
+	if p == PhaseCalc {
+		ctx = storage.WithPipelineObserver(ctx, l)
+	}
 	return storage.WithEvalAccount(ctx, phaseAccount{l, p})
 }
 
@@ -153,11 +172,12 @@ func phaseOf(ctx context.Context) (Phase, bool) {
 }
 
 // TraceQueryStart stamps the statement's start on its context.
-func (l *ledger) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+func (l *ledger) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
 	if _, ok := phaseOf(ctx); !ok {
 		return ctx
 	}
-	return context.WithValue(ctx, queryStart{}, time.Now())
+	st := stmtStart{at: time.Now(), commit: strings.EqualFold(strings.TrimSpace(d.SQL), "commit")}
+	return context.WithValue(ctx, queryStart{}, st)
 }
 
 // TraceQueryEnd counts the statement and its time in its bucket.
@@ -167,8 +187,9 @@ func (l *ledger) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQuer
 		return
 	}
 	var took int64
-	if t, ok := ctx.Value(queryStart{}).(time.Time); ok {
-		took = int64(time.Since(t))
+	st, _ := ctx.Value(queryStart{}).(stmtStart)
+	if !st.at.IsZero() {
+		took = int64(time.Since(st.at))
 	}
 	if dc, ok := ctx.Value(drainCallKey{}).(*drainCall); ok {
 		dc.statements.Add(1)
@@ -183,6 +204,10 @@ func (l *ledger) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQuer
 	b := &l.b[p][ki]
 	b.statements.Add(1)
 	b.dbNanos.Add(took)
+	if st.commit {
+		b.commits.Add(1)
+		b.commitNanos.Add(took)
+	}
 }
 
 // bookDrain books one call of the outbox worker: its statements to a
@@ -215,6 +240,7 @@ func (a phaseAccount) Evaluated(c storage.EvalCost) {
 	b.evaluations.Add(int64(c.Evaluations))
 	b.transitions.Add(int64(c.Transitions))
 	b.skips.Add(int64(c.Skips))
+	b.visited.Add(int64(c.Visited))
 	b.evalNanos.Add(int64(c.Took))
 	a.l.bookClasses(c)
 }

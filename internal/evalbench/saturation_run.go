@@ -25,6 +25,9 @@ func runSaturation(ctx context.Context, cfg Config, rep Report, db *database, ad
 	if err := validSteps(cfg.CapacitySteps); err != nil {
 		return Report{}, err
 	}
+	if cfg.CapacitySteps[0] < 1 {
+		return Report{}, fmt.Errorf("saturation: steps %v: a saturation run needs fleets of at least 1 system", cfg.CapacitySteps)
+	}
 	paces := slices.Clone(cfg.SaturatePaces)
 	for i, p := range paces {
 		if p <= 0 || (i > 0 && p <= paces[i-1]) {
@@ -93,7 +96,7 @@ func saturationLevel(ctx context.Context, cfg Config, db *database, admin *pgx.C
 		return SaturationLevel{}, err
 	}
 	c := cfg
-	c.Systems, c.SimSeconds, c.DrainLimit, c.AbortLate = size, cfg.SaturateSeconds, 0, 0
+	c.Systems, c.SimSeconds, c.WarmupSeconds, c.DrainLimit, c.AbortLate = size, cfg.SaturateSeconds, 0, 0, 0
 	c.pace, c.probe, c.ingestWorkers = pace, true, capacity.DefaultDeployment().IngestSlots
 	c.Stream.BurstUnits, c.Stream.BurstAt = 0, 0
 	c.Stream.FaultHold = faultHold(fleet.LongestSustain, cfg.CalcEvery, cfg.SweepEvery, cfg.Stream.Cadence) * int(math.Ceil(pace))

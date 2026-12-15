@@ -50,6 +50,10 @@ type Config struct {
 	Systems int
 	// Clock is ClockWall or ClockSim.
 	Clock string
+	// WarmupSeconds is how long the stream runs before the measured window
+	// (-warmup): the same stream, unmeasured, so a figure covers the steady
+	// state and not the start (beginSteady). 0 measures from the start.
+	WarmupSeconds int
 	// SimSeconds is how long the measured stream runs, in seconds of the
 	// run's clock.
 	SimSeconds int
@@ -97,6 +101,10 @@ type Config struct {
 	pace          float64
 	ingestWorkers int
 	probe         bool
+	// probeBacklog reads the queues' backlogs every second as probe does,
+	// without the saturation mode's unbounded hand-off to the landing
+	// slots: a capacity step's verdict reads them (#3454).
+	probeBacklog bool
 	// AbortLate is how far behind its schedule ingest may start before a
 	// capacity step's stream is cut short; zero takes defaultAbortLate in the
 	// capacity mode and never aborts otherwise.
@@ -146,7 +154,7 @@ func (c Config) logf(format string, a ...any) {
 // Run seeds (or finds) the fleet, then runs each candidate on a fresh copy
 // of it, and returns the report.
 func Run(ctx context.Context, cfg Config) (Report, error) {
-	if cfg.Systems < 1 || cfg.SimSeconds < 1 || cfg.BatchRows < 1 || cfg.Stream.Cadence < 1 || cfg.Speed < 0 || cfg.CalcEvery < 1 || cfg.SweepEvery < 1 ||
+	if cfg.Systems < 1 || cfg.SimSeconds < 1 || cfg.WarmupSeconds < 0 || cfg.BatchRows < 1 || cfg.Stream.Cadence < 1 || cfg.Speed < 0 || cfg.CalcEvery < 1 || cfg.SweepEvery < 1 ||
 		cfg.DropWakes < 0 || cfg.DropWakes > 100 {
 		return Report{}, fmt.Errorf("evalbench: config %+v: need systems, seconds, batch rows, a cadence and tick cadences of at least 1, a speed of 0 or more, and wakes dropped between 0 and 100 percent", cfg)
 	}
@@ -157,7 +165,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if cfg.Stream.BurstUnits > 0 && cfg.Stream.BurstAt == 0 {
 		// The burst lands mid-stream, a recovery's hold before the end at
 		// the latest, so the queue is seen to empty.
-		cfg.Stream.BurstAt = cfg.SimSeconds / 2
+		cfg.Stream.BurstAt = cfg.WarmupSeconds + cfg.SimSeconds/2
 	}
 	if len(cfg.CapacitySteps) > 0 || len(cfg.SaturatePaces) > 0 {
 		if cfg.Clock != ClockWall {
@@ -206,7 +214,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		Host:          Host{Host: statebench.ReadHost()},
 		Measurement:   cfg.Clock == ClockWall,
 		DigestVersion: DigestVersion,
-		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
+		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, WarmupSeconds: cfg.WarmupSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
 			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Actions: cfg.Actions, Connection: conn, Candidates: names,
 			DrainLimitS: cfg.DrainLimit},
 		Accounting:  measureOverhead(100000),
