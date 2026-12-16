@@ -102,14 +102,13 @@ type HealthReport struct {
 	// FirstRecorded is when the owner's health was first recorded (nil if
 	// never): how long it has been watched, whatever the range.
 	FirstRecorded *time.Time
-	// Reason (system reports) is the verdict in words, computed by
-	// health.SystemReason from the same slots as the verdict: the slots behind
-	// it, worst first. It never names a member outside a slot (ADR-2459).
+	// Reason (system reports) is the health in words, computed by
+	// health.SystemReason from the same alarms as the health: the
+	// earliest-opened alarm holding it, with its slots.
 	Reason string
 	// Members (system reports) is every component bound into the system with
 	// its own health, its open alarms, and the slot it fills, so a reader sees
-	// every alarm in the system, the ones that move nothing above their
-	// component included (#2459).
+	// every alarm in the system, the ones a spare covers for included (#2459).
 	Members []HealthMember
 	// Cause is why the verdict is what it is (#3102, ADR-2895): "impacted"
 	// when every alarm pulling the owner down is a consequence of an upstream
@@ -122,15 +121,18 @@ type HealthReport struct {
 	RootComponentName string
 	// Alarms (system reports) are the system's own open alarms (#3204,
 	// ADR-3200): a standard rule's evaluations over its slots together, each
-	// naming its slots and the members it evaluated within the reader's
-	// component read. They move the health state beside the slots.
+	// naming the slots and the members behind it within the reader's
+	// component read. They alone decide the health (#3697).
 	Alarms []Alarm
 }
 
 // HealthMember is one member of a system as its health report carries it.
-// OutsideSlot is true when it fills no slot in this system: its alarms are
-// shown on the system and move nothing above the component (ADR-2459).
+// OutsideSlot is true when it fills no slot in this system: nothing covers for
+// it, so its faults always count (#3697).
 type HealthMember struct {
+	// Kind is what the member is: a component, or a child system filling a
+	// slot that holds systems (#3657).
+	Kind        string
 	Name        string
 	ID          string
 	Health      string
@@ -141,12 +143,11 @@ type HealthMember struct {
 	Alarms []Alarm
 }
 
-// HealthSlot is one contributing slot, with the causing chain when it is
-// impaired. Down and Alarms are what turn a verdict into something an
-// operator can act on: which assigned components are not occupying their
-// slot, and the alarms that took them down. A satisfied slot carries
-// neither, and a slot that is merely short-staffed (nobody down, just nobody
-// assigned) carries Down empty too.
+// HealthSlot is one contributing slot. Down and Alarms are what an operator can
+// act on: which assigned components are in outage, and the alarms that put them
+// there. They are named whether or not the slot still meets its quorum. A slot
+// that is merely short-staffed (nobody down, just nobody assigned) carries
+// both empty.
 //
 // Choice, Alternate and Active are the #626 grouping, carried onto the
 // report so a consumer can group what the verdict already groups: Choice
@@ -160,16 +161,16 @@ type HealthMember struct {
 type HealthSlot struct {
 	Name       string
 	Label      string
-	Impact     string
 	Quorum     int
-	Satisfying int
+	Satisfying int // occupants with no open alarm that means outage
+	Healthy    int // occupants with none that means outage or degraded
 	Short      int // how many more occupants the slot needs to reach quorum
 	Spare      int // how many occupants the slot has beyond quorum
 	Impaired   bool
 	AssignedTo []string
 	Hidden     int      // assignees the caller may not read: counted, never named (#3033)
-	Down       []string // assigned components whose own verdict is outage
-	Alarms     []Alarm  // the active alarms on those down components
+	Down       []string // assignees in outage: components, or child systems in a slot that holds them
+	Alarms     []Alarm  // the active alarms on those down assignees
 	Choice     string   // the choice this slot belongs to; empty when unconditional
 	Alternate  string   // the alternate within Choice; empty when unconditional
 	Active     bool     // true for an unconditional slot, or a slot in its choice's active alternate
@@ -213,7 +214,6 @@ type resolvedSlot struct {
 	Name     string
 	Label    string
 	Quorum   int
-	Impact   string
 	Assigned []health.Component
 	// AssignedIDs is Assigned's own component id, index for index: the pure
 	// health.Component the rollup and the report both consume carries only a
@@ -222,11 +222,14 @@ type resolvedSlot struct {
 	// here rather than the name Assigned carries, which #627 no longer
 	// guarantees is unique.
 	AssignedIDs []string
+	// AssignedChild says, index for index, which assignees are child systems
+	// (#3657): a child is read by the system read, not the component read.
+	AssignedChild []bool
 	// ChoiceID, ChoiceName, AlternateID, AlternateName and AlternatePos are
 	// set when this slot joins one alternate of a choice (#626); nil means
 	// unconditional (system_slot.alternate_id is NULL), always folded
-	// directly rather than grouped. splitHealthSlots is what turns these
-	// back into health.SystemValueWith's shape.
+	// directly rather than grouped. activeAlternates
+	// groups them.
 	ChoiceID      *string
 	ChoiceName    *string
 	AlternateID   *string
@@ -284,10 +287,14 @@ type ownerRef struct {
 // marks'), so health is always the last lock a batch takes.
 //
 // Each owner is recomputed once per call, however many of its descendants the
-// call touches, and from its direct inputs only: a system from its slots, a
+// call touches, and from its direct inputs only: a system from its alarms, a
 // location from its children's recorded verdicts (locationHealth). So the
 // cost of a write is its chain's length, not the size of the fleet under it
 // (#1562).
+//
+// A write that moves more than maxHealthLocks owners takes the one lock over
+// every owner instead (healthFleetLock, #3697), which each recompute shares
+// ahead of its owners' own. It is taken before any owner's lock, never after.
 //
 // The order holds within one call only. A transaction that recomputes twice
 // takes the second call's component and system locks after the first call's
@@ -304,16 +311,35 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		d.locations.add(locations...)
 		return nil
 	}
+	// Too many owners to lock one by one: every owner at once, before any lock
+	// of its own (healthFleetLock).
+	var err error
+	if len(components)+len(systems)+len(locations) > maxHealthLocks {
+		if ctx, err = lockHealthFleet(ctx, q); err != nil {
+			return err
+		}
+	}
 	affected := newRefSet(systems)
+	// Only a system named here can have had its own alarms move: a system
+	// reached through a member component's flip has the same alarms it had.
+	named := refIDs(newRefSet(systems).sorted())
 
 	// The components, then the systems, each kind as one batch (#3447): its
 	// health locks in id order in one statement, what its verdicts read read
 	// once, and its transitions recorded in one statement.
 	if comps := refIDs(newRefSet(components).sorted()); len(comps) > 0 {
-		if err := lockHealthOwners(ctx, q, "component", comps); err != nil {
+		// A component shared by a great many systems names few owners and
+		// moves many, so its systems are counted before it is locked.
+		if ctx, err = lockHealthComponents(ctx, q, comps, len(systems)+len(locations)); err != nil {
 			return err
 		}
 		values, causes, err := componentHealthCauses(ctx, q, comps)
+		if err != nil {
+			return err
+		}
+		// Read before the new verdicts are recorded: the staffed systems'
+		// marks compare each verdict with the last one recorded.
+		staffed, err := p.staffedMarkingFaults(ctx, q, comps, values)
 		if err != nil {
 			return err
 		}
@@ -327,33 +353,35 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		for _, id := range comps {
 			p.noteChange(q, "component", id)
 		}
-		staffed, err := systemsStaffedByMany(ctx, q, comps)
-		if err != nil {
-			return err
-		}
 		affected.add(staffed...)
 	}
 
 	systemRefs := affected.sorted()
 	if sys := refIDs(systemRefs); len(sys) > 0 {
+		// A child in a slot whose own alarms moved marks its parent, as a
+		// member component does: before any system's health lock. Only a
+		// system named here can have had its own alarms move.
+		if len(named) > 0 {
+			if err := p.markParentsOfFaults(ctx, q, named); err != nil {
+				return err
+			}
+		}
 		if err := lockHealthOwners(ctx, q, "system", sys); err != nil {
 			return err
 		}
-		slots, err := p.resolveHealthSlotsMany(ctx, q, sys)
+		// A system's health is the worst of its open alarms (#3697). Its slots
+		// and members reach it through the alarms its rules raise.
+		write, err := p.systemsToRecord(ctx, q, sys)
 		if err != nil {
 			return err
 		}
-		// The systems' own alarms (#3204, ADR-3200) move each beside its
-		// slots, worst-wins.
-		own, err := systemAlarmInputsMany(ctx, q, sys)
+		own, err := systemAlarmInputsMany(ctx, q, write)
 		if err != nil {
 			return err
 		}
-		recs := make([]healthRecord, len(sys))
-		for i, id := range sys {
-			unconditional, choices, _ := splitHealthSlots(slots[id])
-			recs[i] = healthRecord{id: id, value: health.SystemValueWithAlarms(unconditional, choices, own[id]),
-				cause: health.SystemCauseWithAlarms(unconditional, choices, own[id])}
+		recs := make([]healthRecord, len(write))
+		for i, id := range write {
+			recs[i] = healthRecord{id: id, value: health.SystemValue(own[id]), cause: health.SystemCause(own[id])}
 		}
 		if err := recordHealthMany(ctx, q, "system", recs); err != nil {
 			return err
@@ -391,6 +419,61 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		}
 	}
 	return nil
+}
+
+// staffedMarkingFaults is the systems comps are members of, in a slot or
+// not, in name order, and in the same statement marks due those with a member
+// whose health now (values) or as last recorded is not healthy. Such a
+// member's open alarms are what the system's rules read (#3696): an alarm on
+// it opening, clearing, or changing level or root may move what a rule
+// decides, which members its alarm names, or the alarm's own root, and the
+// member's health does not always move with it (the second of two alarms
+// clearing). The mark is durable, so the skip's fingerprint, which reads no
+// alarm, does not pass over the system. It costs no statement of its own.
+func (p *PG) staffedMarkingFaults(ctx context.Context, q txQuerier, comps []string, values map[string]health.Value) ([]ownerRef, error) {
+	faulty := make([]bool, len(comps))
+	for i, id := range comps {
+		faulty[i] = values[id] != health.Healthy
+	}
+	rows, err := q.Query(ctx, `
+		with x as (
+			select c.id, c.faulty or coalesce(l.v, $4::text) <> $4::text as faulty
+			from unnest($1::uuid[], $2::bool[]) as c(id, faulty)
+			left join lateral (select p.value #>> '{}' as v from property p
+				where p.component_id = c.id and p.property_type_id = (select id from property_type_in_effect() property_type where name = $3::text)
+				  and p.instance = '' and p.provenance = 'calculated'
+				order by p.id desc limit 1) l on true),
+		staffed as (
+			select m.system_id, bool_or(x.faulty) as faulty
+			from system_member m join x on x.id = m.component_id
+			group by m.system_id),
+		due as (
+			insert into system_event_rule_due (system_id, by_change)
+			select s.id, $5 from system s join staffed f on f.system_id = s.id and f.faulty
+			where exists (select 1 from system_event_rule_binding b where b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
+			   or exists (select 1 from system_event_rule_firing rf where rf.system_id = s.id)
+			   or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null)
+			returning system_id)
+		select s.id, s.name, (select count(*) from due) from system s join staffed f on f.system_id = s.id
+		order by s.name`, comps, faulty, healthKey, health.Healthy.String(), byChange(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("storage: systems staffed by %d components: %w", len(comps), err)
+	}
+	defer rows.Close()
+	var refs []ownerRef
+	var marked int64
+	for rows.Next() {
+		var r ownerRef
+		if err := rows.Scan(&r.ID, &r.Name, &marked); err != nil {
+			return nil, fmt.Errorf("storage: scan systems staffed by: %w", err)
+		}
+		refs = append(refs, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: iterate systems staffed by: %w", err)
+	}
+	standardRuleMarks.Add(marked)
+	return refs, nil
 }
 
 // healthDeferral is what a composite write passes down its ...Tx bodies so the
@@ -542,10 +625,7 @@ func bottomUp(locations []ownerRef, parents map[string]string) []ownerRef {
 // (that is the point of taking txQuerier), so there is always a transaction to
 // scope it to.
 func lockHealthOwner(ctx context.Context, q txQuerier, ownerKind, ownerID string) error {
-	if err := lockAdvisory(ctx, q, healthLockKey(ownerKind, ownerID)); err != nil {
-		return fmt.Errorf("storage: lock health %s/%s: %w", ownerKind, ownerID, err)
-	}
-	return nil
+	return lockHealthOwners(ctx, q, ownerKind, []string{ownerID})
 }
 
 // healthLockKey is the string one owner's health lock hashes: `health/<kind>/<id>`.
@@ -865,13 +945,32 @@ func (rep *HealthReport) setCause(ctx context.Context, q querier, v string, c he
 	return err
 }
 
-// systemsStaffedBy lists the systems this component fills a slot in, the systems
-// whose verdict its condition can move, each as an ownerRef: the query already
-// joins by id (ra.component_id = ra.system_id -> s.id), so returning the id
-// alongside the name costs nothing and is what lets recomputeChain's caller
-// avoid a second, ambiguity-prone name lookup for every system it just found.
-func (p *PG) systemsStaffedBy(ctx context.Context, q txQuerier, componentID string) ([]ownerRef, error) {
-	return systemsStaffedByMany(ctx, q, []string{componentID})
+// setRecorded fills a report's health, cause and root from the owner's last
+// recorded row (#3656): healthy when nothing was recorded.
+func (rep *HealthReport) setRecorded(ctx context.Context, q txQuerier, ownerKind, ownerID string) error {
+	col, err := ownerColumn(ownerKind)
+	if err != nil {
+		return err
+	}
+	var value, cause, root string
+	err = q.QueryRow(ctx, `select value #>> '{}', coalesce(cause, ''), coalesce(root_alarm_id::text, '') from property
+		where `+col+` = $1::uuid and property_type_id = (select id from property_type_in_effect() property_type where name = $2)
+		  and instance = '' and provenance = 'calculated'
+		order by id desc limit 1`, ownerID, healthKey).Scan(&value, &cause, &root)
+	if errors.Is(err, pgx.ErrNoRows) {
+		rep.Verdict = health.Healthy.String()
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("storage: recorded health of %s %s: %w", ownerKind, ownerID, err)
+	}
+	rep.Verdict = value
+	if value == health.Healthy.String() {
+		return nil
+	}
+	rep.Cause, rep.RootAlarmID = cause, root
+	rep.RootComponentID, rep.RootComponentName, err = rootComponentOf(ctx, q, root)
+	return err
 }
 
 // conformingSystems lists the systems a standard's declaration reaches, each as
@@ -1092,7 +1191,7 @@ func (p *PG) SystemHealths(ctx context.Context, read scope.Set) ([]SystemHealthE
 // resolveHealthSlots resolves a system's slots from both arcs (inherited from its
 // standard, declared on the system) with each assigned component's own current
 // verdict. It is the resolution EffectiveSlots does, carried far enough for the
-// verdict: the quorum, the impact, and who occupies the slot today. Takes the
+// verdict: the quorum and who occupies the slot today. Takes the
 // system's id directly (see activeAlarmSeverities).
 func (p *PG) resolveHealthSlots(ctx context.Context, q txQuerier, systemID string) ([]resolvedSlot, error) {
 	out, err := p.resolveHealthSlotsMany(ctx, q, []string{systemID})
@@ -1124,18 +1223,26 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 			-- a slot of the system: declared on it or inherited from its
 			-- standard (slotOfSystemSQL, the same fact a system calc rule's
 			-- members read)
-			select sys.id as sys_id, r.id, r.name, coalesce(r.label, '') as label, r.quorum, r.impact, r.alternate_id
+			select sys.id as sys_id, r.id, r.name, coalesce(r.label, '') as label,
+			       -- the system's override of its quorum (#3656)
+			       coalesce(o.quorum, r.quorum) as quorum, r.alternate_id
 			from sys join system_slot r on `+slotOfSystemSQL("r", "sys")+`
+			left join system_slot_override o on o.system_id = sys.id and o.slot_id = r.id
 		)
-		select slots.sys_id::text, slots.id, slots.name, slots.label, slots.quorum, slots.impact,
+		select slots.sys_id::text, slots.id, slots.name, slots.label, slots.quorum,
 		       -- names for display, ids to look an assignee's own verdict up
 		       -- unambiguously (#627): both come off the same
 		       -- ra.component_id = ac.id join.
-		       coalesce((select array_agg(ac.name order by ra.position)
-		                   from system_slot_assignment ra join component ac on ac.id = ra.component_id
+		       -- A child system fills a slot that holds systems (#3657).
+		       coalesce((select array_agg(coalesce(ac.name, cs.name) order by ra.position)
+		                   from system_slot_assignment ra left join component ac on ac.id = ra.component_id
+		                   left join system cs on cs.id = ra.child_system_id
 		                  where ra.slot_id = slots.id and ra.system_id = slots.sys_id), '{}'),
-		       coalesce((select array_agg(ac.id order by ra.position)
-		                   from system_slot_assignment ra join component ac on ac.id = ra.component_id
+		       coalesce((select array_agg(coalesce(ra.component_id, ra.child_system_id)::text order by ra.position)
+		                   from system_slot_assignment ra
+		                  where ra.slot_id = slots.id and ra.system_id = slots.sys_id), '{}'),
+		       coalesce((select array_agg(ra.child_system_id is not null order by ra.position)
+		                   from system_slot_assignment ra
 		                  where ra.slot_id = slots.id and ra.system_id = slots.sys_id), '{}'),
 		       slots.alternate_id, ca.name, ca.position, rc.id, rc.name
 		from slots
@@ -1151,18 +1258,25 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 		system      string
 		assignedTo  []string
 		assignedIDs []string
+		isChild     []bool
 	}
 	var raw []rawSlot
-	var assigned []string
+	var assigned, children []string
 	for rows.Next() {
 		var r rawSlot
-		if err := rows.Scan(&r.system, &r.ID, &r.Name, &r.Label, &r.Quorum, &r.Impact,
-			&r.assignedTo, &r.assignedIDs, &r.AlternateID, &r.AlternateName, &r.AlternatePos, &r.ChoiceID, &r.ChoiceName); err != nil {
+		if err := rows.Scan(&r.system, &r.ID, &r.Name, &r.Label, &r.Quorum,
+			&r.assignedTo, &r.assignedIDs, &r.isChild, &r.AlternateID, &r.AlternateName, &r.AlternatePos, &r.ChoiceID, &r.ChoiceName); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("storage: scan health slot: %w", err)
 		}
 		raw = append(raw, r)
-		assigned = append(assigned, r.assignedIDs...)
+		for i, id := range r.assignedIDs {
+			if r.isChild[i] {
+				children = append(children, id)
+			} else {
+				assigned = append(assigned, id)
+			}
+		}
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -1172,123 +1286,92 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 
 	// Each assignee's own verdict, read once for every system: keyed by id,
 	// not name, since two components could share a name once #627 lands.
-	values, causes, err := componentHealthCauses(ctx, q, distinctIDs(assigned))
+	values, _, err := componentHealthCauses(ctx, q, distinctIDs(assigned))
 	if err != nil {
 		return nil, err
+	}
+	// A child counts by its open alarms, never by its recorded health
+	// (#3657): health does not move health.
+	if len(children) > 0 {
+		own, err := systemAlarmInputsMany(ctx, q, distinctIDs(children))
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range children {
+			values[id] = health.SystemValue(own[id])
+		}
 	}
 	for _, r := range raw {
 		slot := r.resolvedSlot
 		slot.Assigned = make([]health.Component, 0, len(r.assignedTo))
 		slot.AssignedIDs = append([]string(nil), r.assignedIDs...)
+		slot.AssignedChild = r.isChild
 		for i, name := range r.assignedTo {
 			id := r.assignedIDs[i]
-			slot.Assigned = append(slot.Assigned, health.Component{Name: name, Value: values[id], Cause: causes[id]})
+			slot.Assigned = append(slot.Assigned, health.Component{Name: name, Value: values[id]})
 		}
 		out[r.system] = append(out[r.system], slot)
 	}
 	return out, nil
 }
 
-// splitHealthSlots partitions a system's resolved slots into the two shapes
-// health.SystemValueWith takes (#626): the slots that always count
-// (system_slot.alternate_id is NULL) and the slots grouped by the choice and
-// alternate they belong to, each alternate's slots ordered by
-// choice_alternate.position (internal/health.Choice.Active's tie-break).
-// Flattening every slot through a single fold, the way the pre-#626
-// healthSlots did, is not merely incomplete once a choice exists: an
-// all-in-one room's satisfied video-bar alternate would still take the
-// system to outage over its component-system alternate's five unstaffed
-// slots, because nothing would tell the fold those five are optional.
-//
-// Building this from a map rather than relying on the query's ORDER BY
-// keeping same-choice rows contiguous is deliberate: the query orders by
-// slots.name (for the unrelated per-slot report this same read serves), not
-// by choice or position, so grouping has to happen here regardless of scan
-// order. Choices are then sorted by name and each choice's alternates by
-// position for a deterministic, map-iteration-free result.
-//
-// byID is choices again, keyed by choice_id rather than indexed by name:
-// health.Choice carries only a Name (the pure package has no notion of a
-// storage id), but two DISTINCT choices can share one, a system inheriting
-// a standard-owned "conferencing" while also declaring its own ad-hoc
-// "conferencing" (slot_choice_name_key is scoped to one owner arc, not
-// globally). A caller building a name-keyed lookup from choices alone would
-// silently collapse the two; byID is what lets explainSlot (SystemHealth)
-// resolve a slot's active status by the same id resolvedSlot already
-// carries instead.
-func splitHealthSlots(rs []resolvedSlot) (unconditional []health.Slot, choices []health.Choice, byID map[string]health.Choice) {
-	type altGroup struct {
-		name  string
-		pos   int
-		slots []health.Slot
+// activeAlternates is, for each choice a system's slots belong to (by the
+// choice's id), the name of the alternate in use (#626, health.Choice.Active):
+// each alternate's slots grouped, the alternates in choice_alternate.position
+// order, which breaks a tie. Keyed by id, not name: a system can reach two
+// choices of one name, its standard's and its own.
+func activeAlternates(rs []resolvedSlot) map[string]string {
+	type group struct {
+		pos int
+		alt health.Alternate
 	}
-	choiceNames := map[string]string{}              // choice id -> name
-	choiceAlts := map[string]map[string]*altGroup{} // choice id -> alternate id -> group
-
+	alts := map[string]map[string]*group{} // choice id -> alternate id -> group
 	for _, r := range rs {
-		slot := health.Slot{Name: r.Name, Quorum: r.Quorum, Impact: r.Impact, Assigned: r.Assigned}
 		if r.ChoiceID == nil {
-			unconditional = append(unconditional, slot)
 			continue
 		}
 		cid, aid := *r.ChoiceID, *r.AlternateID
-		choiceNames[cid] = *r.ChoiceName
-		if choiceAlts[cid] == nil {
-			choiceAlts[cid] = map[string]*altGroup{}
+		if alts[cid] == nil {
+			alts[cid] = map[string]*group{}
 		}
-		g := choiceAlts[cid][aid]
+		g := alts[cid][aid]
 		if g == nil {
-			pos := 0
+			g = &group{alt: health.Alternate{Name: *r.AlternateName}}
 			if r.AlternatePos != nil {
-				pos = *r.AlternatePos
+				g.pos = *r.AlternatePos
 			}
-			g = &altGroup{name: *r.AlternateName, pos: pos}
-			choiceAlts[cid][aid] = g
+			alts[cid][aid] = g
 		}
-		g.slots = append(g.slots, slot)
+		g.alt.Slots = append(g.alt.Slots, health.Slot{Name: r.Name, Quorum: r.Quorum, Assigned: r.Assigned})
 	}
-
-	cids := make([]string, 0, len(choiceNames))
-	for cid := range choiceNames {
-		cids = append(cids, cid)
-	}
-	sort.Slice(cids, func(i, j int) bool { return choiceNames[cids[i]] < choiceNames[cids[j]] })
-
-	for _, cid := range cids {
-		groups := choiceAlts[cid]
-		alts := make([]altGroup, 0, len(groups))
+	out := map[string]string{}
+	for cid, groups := range alts {
+		gs := make([]*group, 0, len(groups))
 		for _, g := range groups {
-			alts = append(alts, *g)
+			gs = append(gs, g)
 		}
-		sort.Slice(alts, func(i, j int) bool { return alts[i].pos < alts[j].pos })
-		out := health.Choice{Name: choiceNames[cid]}
-		for _, g := range alts {
-			out.Alternates = append(out.Alternates, health.Alternate{Name: g.name, Slots: g.slots})
+		sort.Slice(gs, func(i, j int) bool { return gs[i].pos < gs[j].pos })
+		var c health.Choice
+		for _, g := range gs {
+			c.Alternates = append(c.Alternates, g.alt)
 		}
-		choices = append(choices, out)
-		if byID == nil {
-			byID = make(map[string]health.Choice, len(cids))
+		if a, ok := c.Active(); ok {
+			out[cid] = a.Name
 		}
-		byID[cid] = out
 	}
-	return unconditional, choices, byID
+	return out
 }
 
-// SystemHealth reports a system's current verdict, the slots that produced it,
+// SystemHealth reports a system's current verdict, its open alarms and slots,
 // and its recorded transitions inside window, counted back from the DATABASE's
 // clock rather than the server's (#719, tsSince); a zero window returns the
 // whole history. The system must be in the read scope; out of scope is the
 // non-disclosing ErrSystemNotFound.
 //
-// The verdict is the rollup of the slots served beside it, not the last recorded
-// value. The two agree whenever the trigger set is complete, and where they would
-// disagree the resolved slots are the honest answer: a system that conforms to a
-// standard whose slots nobody has staffed is broken from the moment it exists.
-// "The slots served beside it" is the flat list, not the fold's inputs
-// directly: a choice's non-active alternate still serves its slots here
-// (each with Active false, HealthSlot), so the verdict can be healthy while
-// the list beside it shows impaired rows, and Active is what tells the two
-// apart rather than that being a disagreement.
+// The verdict is the last one recorded: every write that moves a system's
+// alarms records it (recomputeChain). The slots beside it are information,
+// not its inputs: which are short, and who is down. A choice's alternate not
+// in use still lists its slots (each with Active false).
 //
 // read admits the system; compRead decides which components the report may
 // name. Every component name, id and alarm it carries, in the members and in
@@ -1319,49 +1402,48 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRang
 	if err != nil {
 		return nil, err
 	}
-	unconditional, choices, choicesByID := splitHealthSlots(slots)
-	own, err := systemAlarmInputs(ctx, p.pool, sys.ID)
+	own, err := systemAlarmInputsMany(ctx, p.pool, []string{sys.ID})
 	if err != nil {
 		return nil, err
 	}
-	rep.Verdict = health.SystemValueWithAlarms(unconditional, choices, own).String()
-	if err := rep.setCause(ctx, p.pool, rep.Verdict, health.SystemCauseWithAlarms(unconditional, choices, own)); err != nil {
+	// The recorded health, its cause and root (#3656): every write that moves
+	// a system's alarms records it, so the page reads what the history holds.
+	// The reason names the alarm holding it.
+	if err := rep.setRecorded(ctx, p.pool, "system", sys.ID); err != nil {
 		return nil, err
 	}
-	rep.Reason = health.SystemReasonWithAlarms(unconditional, choices, own)
+	rep.Reason = health.SystemReason(own[sys.ID])
+	if kept, err := p.keptHealthReason(ctx, p.pool, sys.ID); err != nil {
+		return nil, err
+	} else if kept != "" {
+		rep.Reason = kept
+	}
 	// The system's own open alarms (#3204), each naming its slots and, within
 	// compRead, the members it evaluated: what the Why strip reads.
-	if rep.Alarms, err = p.openSystemAlarms(ctx, p.pool, sys.ID, compRead); err != nil {
+	if rep.Alarms, err = p.openSystemAlarms(ctx, p.pool, sys.ID, compRead, read); err != nil {
 		return nil, err
 	}
 	if rep.Members, err = p.healthMembers(ctx, p.pool, sys.ID, compRead); err != nil {
 		return nil, err
 	}
-	// The same choices splitHealthSlots just grouped for the verdict name
-	// which alternate is active in each, so explainSlot can mark every slot
-	// with whether it is the reason the verdict reads what it does or a
-	// roads-not-taken alternate's slot: the report would otherwise repeat
-	// the pre-#626 contradiction the fold itself was built to fix, just one
-	// level lower, listing an unbuilt alternate's slots as impaired beside a
-	// verdict that already knows to ignore them. Keyed by choice id
-	// (choicesByID), not name: a system can reach two distinct choices that
-	// happen to share a name (its standard's and its own ad-hoc one), and a
-	// name-keyed lookup would silently collapse them.
-	activeAlt := map[string]string{} // choice id -> its active alternate's name
-	for cid, c := range choicesByID {
-		if active, ok := c.Active(); ok {
-			activeAlt[cid] = active.Name
-		}
+	children, err := p.healthChildMembers(ctx, p.pool, sys.ID, read)
+	if err != nil {
+		return nil, err
 	}
-	// The slots name only the assignees compRead admits (#3021), as the
-	// members do (#458): one statement over every assignee, never a check per
-	// name. The counts and the verdict above stay over every assignee.
-	readable, err := readableAssignees(ctx, p.pool, slots, compRead)
+	rep.Members = append(rep.Members, children...)
+	// Which alternate of each choice is in use, so explainSlot marks every
+	// slot with whether the rules read it: a slot of the alternate not taken
+	// can be short without meaning anything.
+	activeAlt := activeAlternates(slots)
+	// The slots name only the assignees the reader may read, a component by
+	// compRead (#3021) and a child system by read (#3657), as the members do
+	// (#458): one statement per kind, never a check per name. The counts and the verdict above stay over every assignee.
+	readable, err := readableAssignees(ctx, p.pool, slots, memberRead{compRead, read})
 	if err != nil {
 		return nil, err
 	}
 	for i := range slots {
-		row, err := p.explainSlot(ctx, p.pool, slots[i], activeAlt, readable)
+		row, err := p.explainSlot(ctx, p.pool, slots[i], activeAlt, readable, compRead, read)
 		if err != nil {
 			return nil, err
 		}
@@ -1490,7 +1572,7 @@ func (p *PG) healthMembers(ctx context.Context, q txQuerier, systemID string, re
 		if alarms == nil {
 			alarms = []Alarm{}
 		}
-		out = append(out, HealthMember{Name: m.name, ID: m.id, Health: h, OutsideSlot: m.slot == "", Slot: m.slot, Alarms: alarms})
+		out = append(out, HealthMember{Kind: "component", Name: m.name, ID: m.id, Health: h, OutsideSlot: m.slot == "", Slot: m.slot, Alarms: alarms})
 	}
 	return out, nil
 }
@@ -1587,33 +1669,36 @@ func (p *PG) ComponentHealthReport(ctx context.Context, componentName string, rn
 	return rep, nil
 }
 
-// readableAssignees is the set of component ids, among every slot's assignees,
-// that read admits, in one statement (inScopeIDs).
-func readableAssignees(ctx context.Context, q querier, slots []resolvedSlot, read scope.Set) (map[string]bool, error) {
-	var ids []string
+// readableAssignees is the ids, among every slot's assignees, that the reader
+// may read (memberRead).
+func readableAssignees(ctx context.Context, q querier, slots []resolvedSlot, read memberRead) (map[string]bool, error) {
+	var comps, children []string
 	for _, r := range slots {
-		ids = append(ids, r.AssignedIDs...)
+		for i, id := range r.AssignedIDs {
+			if r.AssignedChild[i] {
+				children = append(children, id)
+			} else {
+				comps = append(comps, id)
+			}
+		}
 	}
-	return inScopeIDs(ctx, q, componentTable, ids, read)
+	return read.admits(ctx, q, comps, children)
 }
 
-// explainSlot turns a resolved slot into the report row, adding the causing chain
-// when the slot is impaired: which assigned components are not occupying their
-// slot (down), and which active alarms took them down. A satisfied slot needs
-// no explanation, so it costs no alarm read. activeAlt is the choice-id to
-// active-alternate-name lookup SystemHealth built from the same
-// splitHealthSlots grouping the verdict itself folds, so a slot's Active flag
-// can never disagree with what actually decided the verdict. Keyed by id, not
-// name: two distinct choices (a system's own and its standard's) can share a
-// name, and a name-keyed lookup would answer for the wrong one.
+// explainSlot turns a resolved slot into the report row, naming the assigned
+// components or child systems in outage (down) and the active alarms that put
+// them there. A slot names them even when it has enough without them, so a dead
+// spare or an optional part never reads as working. activeAlt is the choice-id to
+// active-alternate-name lookup (activeAlternates), the one the rules read, so
+// a slot's Active flag agrees with what they check.
 //
 // readable is the assignee ids the caller may read: AssignedTo, Down and Alarms
 // name only those, and an unreadable assignee's alarms are never read (#3021).
 // Satisfying, Short, Spare and Impaired count every assignee, so the row agrees
 // with the verdict whoever reads it: a reader told of fewer names than the
 // counts imply learns that an assignee is outside its scope, never which.
-func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activeAlt map[string]string, readable map[string]bool) (HealthSlot, error) {
-	slot := health.Slot{Name: r.Name, Quorum: r.Quorum, Impact: r.Impact, Assigned: r.Assigned}
+func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activeAlt map[string]string, readable map[string]bool, compRead, sysRead scope.Set) (HealthSlot, error) {
+	slot := health.Slot{Name: r.Name, Quorum: r.Quorum, Assigned: r.Assigned}
 	var choiceName, altName string
 	active := true // unconditional: always counts
 	if r.ChoiceID != nil {
@@ -1623,9 +1708,9 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 	row := HealthSlot{
 		Name:       r.Name,
 		Label:      r.Label,
-		Impact:     r.Impact,
 		Quorum:     r.Quorum,
 		Satisfying: slot.Satisfying(),
+		Healthy:    slot.Healthy(),
 		Short:      slot.Short(),
 		Spare:      slot.Spare(),
 		Impaired:   slot.Impaired(),
@@ -1642,9 +1727,6 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 		}
 	}
 	row.Hidden = len(r.Assigned) - len(row.AssignedTo)
-	if !row.Impaired {
-		return row, nil
-	}
 
 	for i, c := range r.Assigned {
 		if c.Occupies() || !readable[r.AssignedIDs[i]] {
@@ -1654,14 +1736,18 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 		// r.AssignedIDs[i] is the same assignee: resolvedSlot keeps the two
 		// slices built together (resolveHealthSlots), so an id-by-name
 		// re-lookup here, ambiguous once #627 lands, is never needed.
-		alarms, err := p.activeAlarms(ctx, q, r.AssignedIDs[i])
+		var alarms []Alarm
+		var err error
+		if r.AssignedChild[i] {
+			alarms, err = p.openSystemAlarms(ctx, q, r.AssignedIDs[i], compRead, sysRead)
+		} else {
+			alarms, err = p.activeAlarms(ctx, q, r.AssignedIDs[i])
+		}
 		if err != nil {
 			return row, err
 		}
 		row.Alarms = append(row.Alarms, alarms...)
 	}
-	// The slot may be short-staffed rather than broken: nobody was assigned at
-	// all, so nobody is "down" and there is no alarm to name.
 	return row, nil
 }
 

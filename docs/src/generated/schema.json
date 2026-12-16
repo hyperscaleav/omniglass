@@ -4479,12 +4479,6 @@
       "default": "now()"
      },
      {
-      "name": "impact",
-      "type": "text",
-      "nullable": false,
-      "default": "'degraded'::text"
-     },
-     {
       "name": "system_id",
       "type": "uuid",
       "nullable": true,
@@ -4527,6 +4521,12 @@
       "name": "expected_input",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "holds",
+      "type": "text",
+      "nullable": false,
+      "default": "'components'::text"
      }
     ],
     "checks": [
@@ -4535,8 +4535,8 @@
       "expr": "CHECK (((capacity IS NULL) OR (capacity \u003e= quorum)))"
      },
      {
-      "name": "system_slot_impact_check",
-      "expr": "CHECK ((impact = ANY (ARRAY['outage'::text, 'degraded'::text, 'none'::text])))"
+      "name": "system_slot_holds_check",
+      "expr": "CHECK ((holds = ANY (ARRAY['components'::text, 'systems'::text])))"
      },
      {
       "name": "system_slot_owner_arc_check",
@@ -4548,7 +4548,7 @@
      },
      {
       "name": "system_slot_quorum_check",
-      "expr": "CHECK ((quorum \u003e= 1))"
+      "expr": "CHECK ((quorum \u003e= 0))"
      }
     ],
     "uniques": [
@@ -4583,7 +4583,7 @@
      {
       "name": "component_id",
       "type": "uuid",
-      "nullable": false,
+      "nullable": true,
       "fk": true,
       "fk_target": "component.id"
      },
@@ -4603,15 +4603,30 @@
       "name": "route_instance",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "child_system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
      }
     ],
     "checks": [
+     {
+      "name": "system_slot_assignment_member_check",
+      "expr": "CHECK ((num_nonnulls(component_id, child_system_id) = 1))"
+     },
      {
       "name": "system_slot_assignment_position_check",
       "expr": "CHECK ((\"position\" \u003e= 1))"
      }
     ],
     "uniques": [
+     {
+      "name": "system_slot_assignment_child_key",
+      "definition": "CREATE UNIQUE INDEX system_slot_assignment_child_key ON public.system_slot_assignment USING btree (system_id, child_system_id) WHERE (child_system_id IS NOT NULL)"
+     },
      {
       "name": "system_slot_assignment_component_key",
       "definition": "CREATE UNIQUE INDEX system_slot_assignment_component_key ON public.system_slot_assignment USING btree (system_id, component_id)"
@@ -4654,6 +4669,17 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "quorum",
+      "type": "integer",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "system_slot_override_quorum_check",
+      "expr": "CHECK (((quorum IS NULL) OR (quorum \u003e= 0)))"
      }
     ]
    },
@@ -4674,6 +4700,26 @@
       "pk": true,
       "fk": true,
       "fk_target": "product.id"
+     }
+    ]
+   },
+   "system_slot_standard": {
+    "columns": [
+     {
+      "name": "slot_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system_slot.id"
+     },
+     {
+      "name": "standard_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "standard.id"
      }
     ]
    },
@@ -5244,6 +5290,12 @@
       "name": "cleared_reason",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "root_gone",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ],
     "checks": [
@@ -5273,15 +5325,13 @@
       "name": "alarm_id",
       "type": "uuid",
       "nullable": false,
-      "pk": true,
       "fk": true,
       "fk_target": "alarm.id"
      },
      {
       "name": "slot_name",
       "type": "text",
-      "nullable": false,
-      "pk": true
+      "nullable": false
      },
      {
       "name": "component_id",
@@ -5289,6 +5339,26 @@
       "nullable": true,
       "fk": true,
       "fk_target": "component.id"
+     },
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "child_system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     }
+    ],
+    "checks": [
+     {
+      "name": "alarm_slot_member_check",
+      "expr": "CHECK ((num_nonnulls(component_id, child_system_id) \u003c= 1))"
      }
     ]
    },
@@ -9468,6 +9538,12 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "platform",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ],
     "checks": [
@@ -9481,10 +9557,14 @@
      },
      {
       "name": "system_event_rule_binding_point_check",
-      "expr": "CHECK ((num_nonnulls(standard_id, system_id) = 1))"
+      "expr": "CHECK (((num_nonnulls(standard_id, system_id) + (platform)::integer) = 1))"
      }
     ],
     "uniques": [
+     {
+      "name": "system_event_rule_binding_platform_key",
+      "definition": "CREATE UNIQUE INDEX system_event_rule_binding_platform_key ON public.system_event_rule_binding USING btree (rule_id) WHERE platform"
+     },
      {
       "name": "system_event_rule_binding_standard_key",
       "definition": "CREATE UNIQUE INDEX system_event_rule_binding_standard_key ON public.system_event_rule_binding USING btree (rule_id, standard_id) WHERE (standard_id IS NOT NULL)"
@@ -9492,6 +9572,23 @@
      {
       "name": "system_event_rule_binding_system_key",
       "definition": "CREATE UNIQUE INDEX system_event_rule_binding_system_key ON public.system_event_rule_binding USING btree (rule_id, system_id) WHERE (system_id IS NOT NULL)"
+     }
+    ]
+   },
+   "system_event_rule_change": {
+    "columns": [
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "changed_at",
+      "type": "timestamp with time zone",
+      "nullable": false
      }
     ]
    },
@@ -9516,6 +9613,12 @@
       "type": "bigint",
       "nullable": false,
       "pk": true
+     },
+     {
+      "name": "by_change",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ]
    },
@@ -9582,12 +9685,24 @@
       "nullable": true,
       "fk": true,
       "fk_target": "system_event_rule_binding.id"
+     },
+     {
+      "name": "reach",
+      "type": "text",
+      "nullable": false,
+      "default": "'slot'::text"
+     }
+    ],
+    "checks": [
+     {
+      "name": "system_event_rule_read_reach_check",
+      "expr": "CHECK (((reach = ANY (ARRAY['slot'::text, 'member'::text, 'system'::text])) AND ((reach = 'slot'::text) = (slot_name \u003c\u003e ''::text))))"
      }
     ],
     "uniques": [
      {
-      "name": "system_event_rule_read_entry_key",
-      "definition": "CREATE UNIQUE INDEX system_event_rule_read_entry_key ON public.system_event_rule_read USING btree (rule_id, binding_id, slot_name, key) NULLS NOT DISTINCT"
+      "name": "system_event_rule_read_reach_key",
+      "definition": "CREATE UNIQUE INDEX system_event_rule_read_reach_key ON public.system_event_rule_read USING btree (rule_id, binding_id, reach, slot_name, key) NULLS NOT DISTINCT"
      }
     ]
    },
@@ -9674,6 +9789,42 @@
      {
       "name": "system_event_rule_variable_read_entry_key",
       "definition": "CREATE UNIQUE INDEX system_event_rule_variable_read_entry_key ON public.system_event_rule_variable_read USING btree (rule_id, binding_id, variable_name) NULLS NOT DISTINCT"
+     }
+    ]
+   },
+   "system_health_switch": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true",
+      "pk": true
+     },
+     {
+      "name": "mode",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "rules_bound_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "switched_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "system_health_switch_id_check",
+      "expr": "CHECK (id)"
+     },
+     {
+      "name": "system_health_switch_mode_check",
+      "expr": "CHECK ((mode = ANY (ARRAY['slots'::text, 'alarms'::text])))"
      }
     ]
    },

@@ -173,8 +173,68 @@ func (p *PG) ExportFallbackAfterClaim(ctx context.Context) (int, error) {
 	return s, err
 }
 
+// ExportSetBindingWriteHook runs h in a system event rule binding's write
+// once it holds its rule (#3655); an error fails the write.
+func (p *PG) ExportSetBindingWriteHook(h func(ruleID string) error) { p.bindingWriteHook = h }
+
+// ExportSetWideBindingWrites makes a binding write on a rule bound at the
+// platform take the rule's evaluating lock exclusive, as before #3655.
+func (p *PG) ExportSetWideBindingWrites(wide bool) { p.wideBindingWrites = wide }
+
+// ExportForgetHealthSwitch has the gateway read the health switch again, for
+// a test that sets it back to slots.
+func (p *PG) ExportForgetHealthSwitch() { p.healthSwitched.Store(false) }
+
+// ExportHealthSwitched reports whether the gateway holds health as coming
+// from alarms alone, without reading the switch.
+func (p *PG) ExportHealthSwitched() bool { return p.healthSwitched.Load() }
+
+// ExportFailTheSwitchAfterItsRecompute makes the next flips fail after their
+// recompute, before their commit, until called again with nil.
+func (p *PG) ExportFailTheSwitchAfterItsRecompute(err error) { p.switchFailAfterRecompute = err }
+
+// ExportRaiseSystemAlarmLate raises a system's own alarm in a transaction
+// that starts, runs meanwhile, and only then raises: a batch that waited on
+// a lock after it began.
+func (p *PG) ExportRaiseSystemAlarmLate(ctx context.Context, systemID string, meanwhile func() SystemAlarmSpec) (*Alarm, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select now()`); err != nil {
+		return nil, err
+	}
+	a, _, err := p.raiseSystemAlarmTx(ctx, tx, "", ownerRef{ID: systemID}, meanwhile())
+	if err != nil {
+		return nil, err
+	}
+	return a, tx.Commit(ctx)
+}
+
+// ExportOnSlotOverrideRead runs fn in every slot override write, after it
+// reads the row it will replace.
+func (p *PG) ExportOnSlotOverrideRead(fn func()) { p.slotOverrideRead = fn }
+
+// ExportDueSystems is the systems a tick at now would evaluate.
+func (p *PG) ExportDueSystems(ctx context.Context, now time.Time) ([]string, error) {
+	return p.dueStandardSystems(ctx, now, false)
+}
+
 // ExportMarkStandardRulesDue writes systems' durable due marks in q, the
 // caller's transaction, as a landing on a server that does not hold them does.
 func (p *PG) ExportMarkStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ...string) error {
 	return p.markStandardRulesDue(ctx, q, systemIDs...)
+}
+
+// ExportLockHealthComponents takes the health locks of components on q, as the
+// recompute that starts from them does.
+func (p *PG) ExportLockHealthComponents(ctx context.Context, q txQuerier, ids ...string) error {
+	_, err := lockHealthComponents(ctx, q, ids, 0)
+	return err
+}
+
+// ExportLockHealth takes one owner's health lock on q, as a recompute does.
+func (p *PG) ExportLockHealth(ctx context.Context, q txQuerier, kind, id string) error {
+	return lockHealthOwner(ctx, q, kind, id)
 }

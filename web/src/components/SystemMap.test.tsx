@@ -141,3 +141,16 @@ describe("the system map's labels fit and do not collide (#1072)", () => {
     expect(parseFloat(mic.style.left)).toBeLessThan(50);
   });
 });
+
+describe("a child system on the map (#3645)", () => {
+  const kid: MapMarker = { x: 0.5, y: 0.5, slot: "half", slotLabel: "Half", position: 1, occupant: { name: "half-a", componentId: "", systemId: "s-a", down: false } };
+
+  it("reads its own label and health, and opens as a system", () => {
+    const opened: string[][] = [];
+    render(() => <SystemMap decl={decl} markers={[kid]} member={{ ...member, system: () => ({ label: "Half A", health: "outage" }) }} onOpen={(id, kind) => opened.push([kind, id])} />);
+    const marker = screen.getByTestId("mapmarker-half-1");
+    expect(marker.getAttribute("aria-label")).toBe("Half A, Half, outage");
+    marker.click();
+    expect(opened).toEqual([["system", "s-a"]]);
+  });
+});

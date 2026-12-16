@@ -22,7 +22,7 @@ steps:
     poster: true
   - goto: /components/hq-mr86-1-touch-control-1
     caption: The panel's own page shows the same chip beside its health.
-  - wait: { selector: '[data-testid="leaf-alarms"]', timeout: 50000 }
+  - wait: { selector: '[data-testid="alarms-box"]', timeout: 50000 }
     caption: The down held, so the official rule opened an alarm, with the fault chip beside it.
     hold: 1200
   - click: '[data-testid="leaf-header"] [data-testid="sim-fault-clear"] button'

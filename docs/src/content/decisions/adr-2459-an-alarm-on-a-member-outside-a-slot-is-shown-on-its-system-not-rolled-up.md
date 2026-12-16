@@ -1,12 +1,12 @@
 ---
 title: "An alarm on a member outside a slot is shown on its system, not rolled up"
 date: 2026-11-23
-status: Accepted
+status: "Superseded by [ADR-3331](/developer/architecture/decisions/adr-3331/)"
 summary: "A system's page and drawer show every open alarm on every member, slotted or not, and name the members outside every slot with the way to place them; the system health read carries the members and a reason line naming the slots behind the verdict. Health still rolls up through slots alone: an alarm on a member outside a slot moves nothing above its component, because the slot and its impact are the system-level health rule."
 refs: [2459, 1002, 3021]
 ---
 
-- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [health](/concepts/health-and-alarms/health/#reading-health), [Explore](/user-guide/basics/fleet/), [alarms](/user-guide/daily-work/alarms/)
+- **Date:** 2026-11-23 | **Status:** Superseded by [ADR-3331](/developer/architecture/decisions/adr-3331/) | **Pages:** [health](/concepts/health-and-alarms/health/#reading-health), [Explore](/user-guide/basics/fleet/), [alarms](/user-guide/daily-work/alarms/)
 - **Decision:** (#2459, ruled by the architect in the console review)
   1. **Shown.** `GET /systems/{name}/health` lists every member of the system with its own health,
      its open alarms, the slot it fills (`slot`) or `outside_slot` when it fills none, and a `reason`
@@ -41,3 +41,5 @@ refs: [2459, 1002, 3021]
     its system being degraded, such as a touch panel whose firmware is out of date, and deciding what
     an alarm costs the system is what the slot's impact is for. The platform system (outposts and
     servers, in no slot) is the same case.
+- **Amended (2026-12-16, #3697):** reversed. A component in no slot now counts: nothing covers for it, so an alarm on it
+  that means outage or degraded raises an alarm on its system. It is still shown on the system's page ([ADR-3331](/developer/architecture/decisions/adr-3331/)).

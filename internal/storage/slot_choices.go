@@ -13,9 +13,9 @@ import (
 // exclusive-or group instead of contributing to its system unconditionally.
 // slot_choice is the group; choice_alternate is one way to satisfy it;
 // system_slot.alternate_id (slot_declarations.go, slots.go) is how a slot
-// joins one. internal/health.SystemValueWith is the pure fold that reads
-// the grouping this file writes; splitHealthSlots (health.go) is what turns
-// a system's resolved slots back into that fold's shape.
+// joins one. internal/health.Choice picks
+// which alternate is in use from the grouping this file writes; a slot of an
+// alternate not in use is one no shipped rule checks.
 
 // AlternateSpec is one way to satisfy a choice, an ordered list of names.
 type AlternateSpec struct {

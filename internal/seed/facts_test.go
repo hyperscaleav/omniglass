@@ -261,3 +261,34 @@ func TestSeedFactsSeverityAndRules(t *testing.T) {
 		}
 	}
 }
+
+// TestTheFactsListTheShippedSystemRules pins the shipped system rules in the
+// seed facts (#3656), so the standards page renders them from the seed and
+// never restates them.
+func TestTheFactsListTheShippedSystemRules(t *testing.T) {
+	raw, err := FactsJSON()
+	if err != nil {
+		t.Fatalf("FactsJSON: %v", err)
+	}
+	var doc struct {
+		SystemEventRules []factsSystemEventRule `json:"system_event_rules"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("facts JSON does not parse: %v", err)
+	}
+	want := []factsSystemEventRule{
+		{Name: "component-outage", Label: "Component outage", Fire: `any(slots, .satisfying < .quorum && any(.members, .alarm_effect == "outage")) || any(unslotted, .alarm_effect == "outage")`, Severity: "high", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
+		{Name: "component-degraded", Label: "Component degraded", Fire: `any(slots, .healthy < .quorum && any(.members, .alarm_effect == "degraded")) || any(unslotted, .alarm_effect == "degraded")`, Severity: "average", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
+		{Name: "system-incomplete", Label: "System incomplete", Fire: `any(slots, len(.members) < .quorum)`, Severity: "warning", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
+	}
+	if len(doc.SystemEventRules) != len(want) {
+		t.Fatalf("system_event_rules = %+v, want the three shipped rules", doc.SystemEventRules)
+	}
+	for i, w := range want {
+		g := doc.SystemEventRules[i]
+		g.Description = ""
+		if g != w {
+			t.Errorf("system_event_rules[%d] = %+v, want %+v", i, g, w)
+		}
+	}
+}

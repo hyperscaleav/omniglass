@@ -20,7 +20,7 @@ const health = {
   health: "degraded",
   slots: [
     {
-      name: "display", label: "Display", impact: "degraded", quorum: 1, satisfying: 1, short: 0, spare: 0,
+      name: "display", label: "Display", quorum: 1, satisfying: 1, healthy: 1, short: 0, spare: 0,
       impaired: true, active: true, assigned_to: ["display-1"], down: [],
       alarms: [
         { id: "al-1", component: "display-1", component_id: uuidFor("ss-c1"), severity: "major", message: "Lamp hours high", raised_at: "2026-10-18T10:00:00Z" },
@@ -56,5 +56,47 @@ describe("SystemSummary", () => {
     expect(chips[0].classList.contains("badge-average")).toBe(true);
     expect(chips[1].className).toContain("badge-warning");
     expect(within(card).getByText("Lamp hours high")).toBeTruthy();
+  });
+
+  // Counted as the system's own page counts them (#3645).
+  it.each([
+    ["only child systems", [], /2 systems/, /component/],
+    ["both", [{ component: uuidFor("ss-c1"), name: "display-1", health: "healthy", primary: true, shared: false }], /1 component·2 systems/, /components/],
+  ])("counts child systems beside components on a system holding %s", async (_what, dots, says, never) => {
+    const child = (id: string) => ({ kind: "system", id: uuidFor(id), name: id, health: "healthy", slot: "halves", outside_slot: false, alarms: [] });
+    const server = serve({
+      "/views/fleet": { ...view, systems: [{ ...view.systems![0], dots }] },
+      "/systems/{name}/health": { ...health, members: [child("half-a"), child("half-b")] },
+      "/systems": { systems: [] },
+      "/standards": { standards: [] },
+      "/severity-levels": { severity_levels: SEEDED_LEVELS },
+    });
+    render(() => <SystemSummary systemId={sys} />);
+    await server.settle();
+    const text = screen.getByTestId(`system-summary-${sys}`).textContent!;
+    expect(text).toMatch(says);
+    expect(text).not.toMatch(never);
+  });
+
+  // A system short of components reads healthy and lists the Warning that says
+  // so, with the slot it names (#3697): never an "incomplete" health.
+  it("lists the system's own Warning with the slot it names, and offers no incomplete health", async () => {
+    const server = serve({
+      "/views/fleet": view,
+      "/systems/{name}/health": {
+        ...health, health: "healthy",
+        slots: [{ ...health.slots![0], assigned_to: [], alarms: [], satisfying: 0, healthy: 0, short: 1 }],
+        alarms: [{ id: "own", severity: "warning", message: "A slot has no spare left", raised_at: "2026-10-18T10:00:00Z", slots: [{ slot: "display" }] }],
+      },
+      "/systems": { systems: [] },
+      "/standards": { standards: [] },
+      "/severity-levels": { severity_levels: SEEDED_LEVELS },
+    });
+    render(() => <SystemSummary systemId={sys} />);
+    await server.settle();
+    const card = screen.getByTestId(`system-summary-${sys}`);
+    expect(card).toHaveTextContent("A slot has no spare left");
+    expect(card).not.toHaveTextContent("incomplete");
+    expect(within(card).getByText("display")).toBeTruthy();
   });
 });

@@ -9,16 +9,16 @@ import { uuidFor } from "./testids";
 // The need-attention count (#2438): one pure function over rows carrying their
 // verdicts as data, so the chip's number, the chip's filter and Home's card
 // cannot disagree. The fixture is the seeded fleet's shape: a healthy room, a
-// degraded system whose components are mixed, an incomplete one, a shared
+// degraded system whose components are mixed, a shared
 // component, a place holding two systems.
 
 const row = (kind: CountRow["kind"], health: CountRow["health"]): CountRow => ({ kind, health });
 
 describe("attentionCount", () => {
-  it("counts systems and components that are outage, degraded or incomplete, never healthy or unknown", () => {
+  it("counts systems and components that are outage or degraded, never healthy or unknown", () => {
     const c = attentionCount([
-      row("system", "degraded"), row("system", "incomplete"), row("system", "healthy"), row("system", null),
-      row("component", "outage"), row("component", "degraded"), row("component", "incomplete"), row("component", "healthy"), row("component", null),
+      row("system", "degraded"), row("system", "outage"), row("system", "healthy"), row("system", null),
+      row("component", "outage"), row("component", "degraded"), row("component", "outage"), row("component", "healthy"), row("component", null),
     ]);
     expect(c).toEqual({ systems: 2, components: 3, total: 5 });
   });
@@ -56,12 +56,12 @@ describe("the chip's number is the number of rows its filter leaves", () => {
   const view = {
     locations: [loc("hq", "Headquarters", "campus"), loc("br", "Briefing Room", "room", "hq"), loc("lab", "Lab", "room", "hq"), loc("ok", "Quiet", "room", "hq")],
     systems: [
-      sys("s-br", "Briefing Room", "br", "outage", [dot("disp-1", "outage"), dot("dsp-1", "degraded"), dot("tp-1"), dot("shared-mic", "incomplete", true)]),
+      sys("s-br", "Briefing Room", "br", "outage", [dot("disp-1", "outage"), dot("dsp-1", "degraded"), dot("tp-1"), dot("shared-mic", "degraded", true)]),
       // two systems in one place: the place is no system, each system is
-      sys("s-a", "Lab A", "lab", "degraded", [dot("shared-mic", "incomplete", true), dot("cam-1")]),
+      sys("s-a", "Lab A", "lab", "degraded", [dot("shared-mic", "degraded", true), dot("cam-1")]),
       sys("s-b", "Lab B", "lab", "healthy", [dot("cam-2")]),
       sys("s-q", "Quiet", "ok", "healthy", [dot("q-1")]),
-      sys("s-nowhere", "Nowhere AV", "", "incomplete"),
+      sys("s-nowhere", "Nowhere AV", "", "outage"),
     ],
   } as unknown as FleetView;
   const input = {

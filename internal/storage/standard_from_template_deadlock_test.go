@@ -21,7 +21,7 @@ func TestATemplateStartCrossingARenameIsRetriedOnDeadlock(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	all := scope.Set{All: true}
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "big-dark", FireCriteria: sp(darkFire)})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "big-dark", FireCriteria: sp(darkFire)})
 
 	conn, rename := rawTx(t, f)
 	defer conn.Close(f.ctx)

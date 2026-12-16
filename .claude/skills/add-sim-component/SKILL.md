@@ -149,7 +149,7 @@ Write each test before the code it needs; watch it fail for the right reason.
    `internal/template/catalog/standards.yaml` declares, else validation says `standard "x" declares no
    slot`; `control:` lists slots that also get a second face). Lab layout reference: [lab-manifest.mdx](../../../docs/src/content/docs/developer/contributing/lab/manifest.mdx).
    Prefer a product class an existing slot already accepts. **Placing in a shared standard:** a new slot
-   on a shared standard makes every system of it incomplete until it is filled, so also:
+   on a shared standard opens a `system-incomplete` Warning on every system of it until it is filled, so also:
    - add the slot to the plan's expectations in `internal/devseed/plan_test.go`;
    - move the lab component counts: `TestLabRunScenarioPlanPreflight` in `internal/cli/lab_test.go` and the
      preflight numbers in `docs/src/content/docs/developer/contributing/lab/running.mdx` and `developer/contributing/lab/scale.mdx`.

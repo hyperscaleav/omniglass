@@ -17,7 +17,7 @@ Type `s='demo-huddle'`
 Enter
 Wait
 Hide
-Type `demo_hush 'for side in left right; do omniglass component create --name "huddle-panel-$side" --product generic-device --location regional-01-main-5-01 >/dev/null && omniglass system slot update "$s" "$side" --quorum 1 --impact none >/dev/null && omniglass system slot assignment update "$s" "$side" "huddle-panel-$side" >/dev/null; done'`
+Type `demo_hush 'for side in left right; do omniglass component create --name "huddle-panel-$side" --product generic-device --location regional-01-main-5-01 >/dev/null && omniglass system slot update "$s" "$side" --quorum 1 >/dev/null && omniglass system slot assignment update "$s" "$side" "huddle-panel-$side" >/dev/null; done'`
 Enter
 Wait
 Show

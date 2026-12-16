@@ -285,12 +285,12 @@ func templateSlot(ctx context.Context, tx pgx.Tx, standardID string, r TemplateS
 	if err := ValidateName("system_slot", r.Name); err != nil {
 		return err
 	}
-	impact := r.Impact
-	if impact == "" {
-		impact = "degraded"
+	quorum := 1
+	if r.Quorum != nil {
+		quorum = *r.Quorum
 	}
-	if !slotImpacts[impact] {
-		return ErrSlotImpact
+	if quorum < 0 {
+		return ErrSlotQuorum
 	}
 	var altID string
 	if r.Choice != "" || r.Alternate != "" {
@@ -306,10 +306,10 @@ func templateSlot(ctx context.Context, tx pgx.Tx, standardID string, r TemplateS
 	}
 	var id string
 	if err := tx.QueryRow(ctx, `
-		insert into system_slot (owner_kind, standard_id, name, label, quorum, capacity, position_labels, impact, alternate_id, expected_input)
-		values ('standard', $1, $2, $3, $4, $5, $6, $7, nullif($8, '')::uuid, nullif($9, ''))
+		insert into system_slot (owner_kind, standard_id, name, label, quorum, capacity, position_labels, alternate_id, expected_input)
+		values ('standard', $1, $2, $3, $4, $5, $6, nullif($7, '')::uuid, nullif($8, ''))
 		returning id`,
-		standardID, r.Name, label, max(r.Quorum, 1), r.Capacity, normalizePositionLabels(r.PositionLabels), impact, altID, r.ExpectedInput).Scan(&id); err != nil {
+		standardID, r.Name, label, quorum, r.Capacity, normalizePositionLabels(r.PositionLabels), altID, r.ExpectedInput).Scan(&id); err != nil {
 		return mapSlotWriteErr(err)
 	}
 	return insertSeededGuard(ctx, tx, id, r.AcceptedTypes, r.PinnedProducts)
@@ -352,7 +352,8 @@ func (p *PG) templateRuleTx(ctx context.Context, tx pgx.Tx, actorID string, std 
 	spec.Name = name
 	// A template's rules ship with it, so the caller who instantiates it
 	// writes none of their criteria.
-	spec.VariableRead, spec.ComponentRead = scope.Set{All: true}, scope.Set{All: true}
+	all := scope.Set{All: true}
+	spec.VariableRead, spec.ComponentRead, spec.SystemRead = all, all, all
 	r, err := p.createSystemEventRuleTx(ctx, tx, actorID, spec)
 	if err != nil {
 		return "", "", err

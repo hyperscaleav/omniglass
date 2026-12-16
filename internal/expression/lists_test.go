@@ -511,3 +511,71 @@ func TestTrendFunctionsCharged(t *testing.T) {
 		budgetErr(t, src, err)
 	}
 }
+
+// A predicate may hold another only over a list its own element carries
+// (#3696): any(slots, any(.members, ...)) walks each member once, and its
+// walk is charged. Over any other list the cost is the product of both, and
+// it is refused.
+func TestAPredicateMayWalkItsElementsOwnList(t *testing.T) {
+	t.Parallel()
+	type part struct {
+		State string `expr:"state"`
+	}
+	type group struct {
+		Need  int    `expr:"need"`
+		Parts []part `expr:"parts"`
+	}
+	type site struct {
+		Groups []group `expr:"groups"`
+		Parts  []part  `expr:"parts"`
+	}
+	env := MustEnv[site](Bool, WithBuiltins("any", "all", "count", "filter", "len"),
+		WithListFunctions("any", "sum"), WithSite("nested"))
+	in := site{Groups: []group{{Need: 1, Parts: []part{{"up"}, {"down"}}}, {Need: 2, Parts: []part{{"up"}}}}, Parts: []part{{"up"}}}
+	for src, want := range map[string]bool{
+		`any(groups, any(.parts, .state == "down"))`:                           true,
+		`any(groups, .need == 2 && any(.parts, .state == "down"))`:             false,
+		`all(groups, count(.parts, .state == "up") == 1)`:                      true,
+		`any(groups, len(filter(.parts, .state == "up")) < .need)`:             true,
+		`any(filter(groups, .need == 1), any(groups[0].parts, .state == "x"))`: false,
+	} {
+		p, err := Compile(src, env)
+		if strings.Contains(src, "groups[0]") {
+			if err == nil || !strings.Contains(err.Error(), "product of both lists") {
+				t.Errorf("%s = %v, want refused: it walks another list for each element", src, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		if got, err := p.Run(in); err != nil || got != want {
+			t.Errorf("%s = %v (%v), want %v", src, got, err, want)
+		}
+	}
+	for _, src := range []string{
+		`any(groups, any(parts, .state == "x"))`,
+		`any(groups, any(groups, .need == 1))`,
+		`any(groups, any(.parts, any(parts, .state == "x")))`,
+	} {
+		if _, err := Compile(src, env); err == nil || !strings.Contains(err.Error(), "product of both lists") {
+			t.Errorf("%s = %v, want refused", src, err)
+		}
+	}
+	// The walk is charged: ten groups of a thousand parts is past a budget
+	// of five thousand.
+	big := site{}
+	for range 10 {
+		big.Groups = append(big.Groups, group{Parts: make([]part, 1000)})
+	}
+	small := MustEnv[site](Bool, WithBuiltins("any"), WithSite("nested-small"),
+		WithBudget(Budget{Iterations: 5000, Memory: CriteriaBudget().Memory, Deadline: MaxRunDuration}))
+	p, err := Compile(`any(groups, any(.parts, .state == "down"))`, small)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Run(big); !errors.Is(err, ErrRunBudget) {
+		t.Errorf("ten thousand parts under a budget of five thousand = %v, want ErrRunBudget", err)
+	}
+}

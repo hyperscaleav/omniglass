@@ -24,7 +24,7 @@ Adds an operator severity level at a rank of its own, between two others without
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--color` | string | (none) | One of gray, blue, green, yellow, orange, red, darkred |
-| `--health-effect` | string | (none) | What an open alarm at this level does to its component; omitted, derived from rank (below 20 none, below 40 degraded, else outage) |
+| `--health-effect` | string | (none) | What an open alarm at this level does to its component; omitted, derived from rank (below 30 none, below 40 degraded, else outage) |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The level's name (lowercase kebab) |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |

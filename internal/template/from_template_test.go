@@ -142,7 +142,7 @@ func TestASystemGivenSlotsIsBuiltToTheStandardItsUUIDAddresses(t *testing.T) {
 	if _, err := gw.CreateStandard(ctx, "", storage.Standard{Name: "twin", Label: "Ours"}); err != nil {
 		t.Fatalf("the operator's standard: %v", err)
 	}
-	if _, err := gw.SetSystemSlot(ctx, "", "standard", "twin", storage.SystemSlotSpec{Name: "ours-only", Quorum: 1, AcceptedTypes: []string{"display"}}); err != nil {
+	if _, err := gw.SetSystemSlot(ctx, "", "standard", "twin", storage.SystemSlotSpec{Name: "ours-only", Quorum: new(1), AcceptedTypes: []string{"display"}}); err != nil {
 		t.Fatalf("the operator's slot: %v", err)
 	}
 	if err := gw.UpsertStandard(ctx, storage.Standard{Name: "twin", Label: "Shipped", Official: true}); err != nil {
@@ -161,7 +161,7 @@ func TestASystemGivenSlotsIsBuiltToTheStandardItsUUIDAddresses(t *testing.T) {
 	if shipped == "" {
 		t.Fatal("the shipped twin is not listed")
 	}
-	if _, err := gw.SetSystemSlot(ctx, "", "standard", shipped, storage.SystemSlotSpec{Name: "shipped-only", Quorum: 1, AcceptedTypes: []string{"display"}}); err != nil {
+	if _, err := gw.SetSystemSlot(ctx, "", "standard", shipped, storage.SystemSlotSpec{Name: "shipped-only", Quorum: new(1), AcceptedTypes: []string{"display"}}); err != nil {
 		t.Fatalf("the shipped slot: %v", err)
 	}
 

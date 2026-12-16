@@ -139,7 +139,7 @@ func TestAStandardRuleIsRefusedAtSaveNamingWhere(t *testing.T) {
 	}{
 		{`slot.projector["signal-state"] == "absent"`, `"projector" is not a slot of this standard`, 6},
 		{`slot.projection["signal_state"] == "absent"`, `"signal_state" is not a property or a metric in the catalog`, 17},
-		{`true`, `reads no slot`, 1},
+		{`true`, `reads nothing of its system`, 1},
 		{`slot.projection["signal-state"] == 3`, `mismatched types`, 0},
 		{`len(slot) > 0`, `slot is read by name`, 5},
 	} {

@@ -61,7 +61,7 @@ func probeHealthAtSize(t *testing.T, size int) {
 		t.Fatalf("standard: %v", err)
 	}
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", "probe-std", storage.SystemSlotSpec{
-		Name: "member", Label: "Member", Quorum: 1, AcceptedTypes: []string{"video-bar"}, Impact: "degraded",
+		Name: "member", Label: "Member", Quorum: new(1), AcceptedTypes: []string{"video-bar"},
 	}); err != nil {
 		t.Fatalf("slot: %v", err)
 	}

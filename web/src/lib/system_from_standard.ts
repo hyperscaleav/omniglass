@@ -174,5 +174,5 @@ export function createdNote(made: { components?: unknown[] | null; empty_slots?:
   const n = made.components?.length ?? 0;
   const empty = made.empty_slots?.length ?? (n === 0 ? emptyWhenNone : 0);
   const head = n ? `System created with ${plural(n, "component", "components")}.` : "System created.";
-  return empty ? `${head} ${plural(empty, "slot has", "slots have")} no component yet.` : head;
+  return empty ? `${head} ${plural(empty, "slot is", "slots are")} still empty.` : head;
 }

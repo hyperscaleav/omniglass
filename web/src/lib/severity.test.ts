@@ -24,7 +24,7 @@ describe("severityScale", () => {
 
   it.each([
     ["info", "Info", "badge-ghost", 10, "none"],
-    ["warning", "Warning", "badge-soft badge-warning", 20, "degraded"],
+    ["warning", "Warning", "badge-soft badge-warning", 20, "none"],
     ["average", "Average", "badge-average", 30, "degraded"],
     ["high", "High", "badge-soft badge-error", 40, "outage"],
     ["disaster", "Disaster", "badge-disaster", 50, "outage"],

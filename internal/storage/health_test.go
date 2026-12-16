@@ -3,7 +3,7 @@ package storage_test
 import (
 	"context"
 	"errors"
-	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/health"
@@ -64,10 +64,10 @@ func newHealthFixture(t *testing.T) *healthFixture {
 	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
-	// One table mic, quorum 1, an impaired one degrades its system.
+	// One table mic, quorum 1, so a dead one takes its system down.
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", "health-huddle", storage.SystemSlotSpec{
-		Name: "table-mic", Label: "Table microphone", Quorum: 1,
-		AcceptedTypes: []string{"video-bar"}, Impact: "degraded",
+		Name: "table-mic", Label: "Table microphone", Quorum: new(1),
+		AcceptedTypes: []string{"video-bar"},
 	}); err != nil {
 		t.Fatalf("declare slot: %v", err)
 	}
@@ -100,8 +100,20 @@ func (f *healthFixture) mustLocation(t *testing.T, ctx context.Context, name, ki
 // recorded counts the health rows for one owner and returns the latest value.
 // The count is what proves the transition-only discipline: the verdict alone
 // cannot tell a write that changed something from one that wrote a duplicate.
+// settle runs the server's tick: the system rule round that turns alarms on a
+// system's components into alarms on the system.
+func (f *healthFixture) settle(t *testing.T, ctx context.Context) {
+	t.Helper()
+	if _, err := f.gw.CalcTick(ctx); err != nil {
+		t.Fatalf("tick: %v", err)
+	}
+}
+
 func (f *healthFixture) recorded(t *testing.T, ctx context.Context, ownerKind, ownerID string) (int, string) {
 	t.Helper()
+	// A component reaches its system's health through the shipped rules'
+	// alarms (#3697), so the system tick runs before a recorded verdict is read.
+	f.settle(t, ctx)
 	col := map[string]string{"component": "component_id", "system": "system_id", "location": "location_id"}[ownerKind]
 	if col == "" {
 		t.Fatalf("unknown owner kind %q", ownerKind)
@@ -170,15 +182,14 @@ func TestHealthTransitionsThroughTheChain(t *testing.T) {
 
 	// Baseline. Staffing the slot already recorded a healthy start for everything
 	// in the chain, so the assertions below are on the DELTA an alarm causes.
-	// The component's own arc reads the alarm severity directly (outage, once
-	// the deciding alarm is critical); everything above it reads the slot's
-	// declared impact (degraded), a different axis entirely.
+	// The component is down, its slot has no spare, so everything above it is
+	// down too.
 	type owner struct {
 		kind, id, downWant string
 	}
 	chain := []owner{
-		{"component", "bar-1", "outage"}, {"system", "hq-huddle", "degraded"},
-		{"location", "hq-r1", "degraded"}, {"location", "hq-b1", "degraded"}, {"location", "hq", "degraded"},
+		{"component", "bar-1", "outage"}, {"system", "hq-huddle", "outage"},
+		{"location", "hq-r1", "outage"}, {"location", "hq-b1", "outage"}, {"location", "hq", "outage"},
 	}
 	before := map[owner]int{}
 	for _, o := range chain {
@@ -276,12 +287,17 @@ func TestHealthReportNamesTheCause(t *testing.T) {
 		t.Fatalf("raise alarm: %v", err)
 	}
 
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
 	}
-	if rep.Verdict != "degraded" {
-		t.Fatalf("system verdict = %q, want degraded (the slot's impact, not the alarm's severity)", rep.Verdict)
+	if rep.Verdict != "outage" {
+		t.Fatalf("system verdict = %q, want outage", rep.Verdict)
+	}
+	if len(rep.Alarms) != 1 || rep.Alarms[0].RootAlarmID != alarm.ID || len(rep.Alarms[0].Slots) != 1 ||
+		rep.Alarms[0].Slots[0].Slot != "table-mic" || rep.Alarms[0].Slots[0].ComponentName != "bar-1" {
+		t.Fatalf("system alarms = %+v, want one naming bar-1 in table-mic, under its alarm %s", rep.Alarms, alarm.ID)
 	}
 	if len(rep.Slots) != 1 {
 		t.Fatalf("slots = %+v, want the one table-mic", rep.Slots)
@@ -290,8 +306,8 @@ func TestHealthReportNamesTheCause(t *testing.T) {
 	if slot.Name != "table-mic" || !slot.Impaired || slot.Satisfying != 0 || slot.Quorum != 1 {
 		t.Fatalf("slot = %+v, want table-mic impaired with 0 of 1 satisfying", slot)
 	}
-	if slot.Impact != "degraded" {
-		t.Errorf("slot impact = %q, want degraded", slot.Impact)
+	if slot.Healthy != 0 {
+		t.Errorf("slot healthy = %d, want 0", slot.Healthy)
 	}
 	if !hasAll(slot.Down, "bar-1") || len(slot.Down) != 1 {
 		t.Errorf("down = %v, want exactly the assigned component the alarm took down (bar-1)", slot.Down)
@@ -303,130 +319,125 @@ func TestHealthReportNamesTheCause(t *testing.T) {
 		t.Errorf("alarm message = %q, want the operator's own words back", slot.Alarms[0].Message)
 	}
 	// The transitions are the transitions, oldest first, and the series tells the whole
-	// story of the fixture: healthy the moment the system was created (its standard
-	// wanted nothing yet), degraded when the slot was declared with nobody filling
-	// it, healthy once the bar was assigned, degraded again now. Four writes, four
-	// transitions, no samples in between.
-	if got := verdictSeq(rep.Transitions); !sameSeq(got, []string{"healthy", "incomplete", "healthy", "degraded"}) {
-		t.Fatalf("transitions = %v, want healthy (created), incomplete (slot declared unstaffed), healthy (staffed), degraded (alarm)", got)
+	// story of the fixture: healthy from the moment the system was created, the
+	// short slot and then the assignment moving nothing (a short slot is a
+	// Warning), and outage now.
+	if got := verdictSeq(rep.Transitions); !sameSeq(got, []string{"healthy", "outage"}) {
+		t.Fatalf("transitions = %v, want healthy (created), outage (alarm)", got)
 	}
 
 	// The location report is the drill-down: it names the system at fault rather
 	// than repeating the slot detail, which the system read already answers.
+	f.settle(t, ctx)
 	loc, err := f.gw.LocationHealth(ctx, "hq", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("location health: %v", err)
 	}
-	if loc.Verdict != "degraded" {
-		t.Errorf("location verdict = %q, want degraded", loc.Verdict)
+	if loc.Verdict != "outage" {
+		t.Errorf("location verdict = %q, want outage", loc.Verdict)
 	}
-	if len(loc.Systems) != 1 || loc.Systems[0].Name != "hq-huddle" || loc.Systems[0].Verdict != "degraded" {
-		t.Fatalf("location systems = %+v, want hq-huddle degraded", loc.Systems)
+	if len(loc.Systems) != 1 || loc.Systems[0].Name != "hq-huddle" || loc.Systems[0].Verdict != "outage" {
+		t.Fatalf("location systems = %+v, want hq-huddle in outage", loc.Systems)
 	}
 }
 
-// TestHealthImpactAndQuorum proves the two declaration-side levers actually reach
-// the verdict: a slot whose impact is outage escalates its system past degraded,
-// and one whose impact is none never escalates it at all. Both are recomputed at
-// the declaration write, so changing impact alone moves recorded health.
-func TestHealthImpactAndQuorum(t *testing.T) {
+// TestHealthFollowsTheSlotsQuorum proves a slot's quorum reaches health at the
+// declaration write, with nothing else moving: 0 makes the slot optional, so
+// the dead component in it moves nothing above itself, and 1 makes it needed
+// again.
+func TestHealthFollowsTheSlotsQuorum(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
 	ctx := context.Background()
 
-	if _, err := f.gw.RaiseAlarm(ctx, "", "bar-1", storage.AlarmSpec{
-		Severity: "high", Message: "mic dead",
-	}); err != nil {
+	if _, err := f.gw.RaiseAlarm(ctx, "", "bar-1", storage.AlarmSpec{Severity: "high", Message: "mic dead"}); err != nil {
 		t.Fatalf("raise alarm: %v", err)
 	}
-	if _, v := f.recorded(t, ctx, "system", "hq-huddle"); v != "degraded" {
-		t.Fatalf("system = %q, want degraded", v)
+	declare := func(quorum int) error {
+		_, err := f.gw.SetSystemSlot(ctx, "", "standard", "health-huddle", storage.SystemSlotSpec{
+			Name: "table-mic", Label: "Table microphone", Quorum: &quorum, AcceptedTypes: []string{"video-bar"}})
+		return err
 	}
-
-	// Re-declaring the slot with impact outage escalates the same broken component:
-	// the slot it was filling is what decides, not the component.
-	if _, err := f.gw.SetSystemSlot(ctx, "", "standard", "health-huddle", storage.SystemSlotSpec{
-		Name: "table-mic", Label: "Table microphone", Quorum: 1,
-		AcceptedTypes: []string{"video-bar"}, Impact: "outage",
-	}); err != nil {
-		t.Fatalf("re-declare slot as outage: %v", err)
+	for _, c := range []struct {
+		quorum int
+		want   string
+	}{{1, "outage"}, {0, "healthy"}, {1, "outage"}} {
+		if err := declare(c.quorum); err != nil {
+			t.Fatalf("declare the slot at quorum %d: %v", c.quorum, err)
+		}
+		for _, o := range []struct{ kind, id string }{{"system", "hq-huddle"}, {"location", "hq"}} {
+			if _, v := f.recorded(t, ctx, o.kind, o.id); v != c.want {
+				t.Errorf("%s %s at quorum %d = %q, want %s", o.kind, o.id, c.quorum, v, c.want)
+			}
+		}
+		// The component is down whatever its system needs.
+		if _, v := f.recorded(t, ctx, "component", "bar-1"); v != "outage" {
+			t.Errorf("component at quorum %d = %q, want outage", c.quorum, v)
+		}
+		// So the slot names it as down, optional or not.
+		rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
+		if err != nil {
+			t.Fatalf("system health at quorum %d: %v", c.quorum, err)
+		}
+		if len(rep.Slots) != 1 || !slices.Equal(rep.Slots[0].Down, []string{"bar-1"}) {
+			t.Errorf("slots at quorum %d = %+v, want table-mic with bar-1 down", c.quorum, rep.Slots)
+		}
 	}
-	if _, v := f.recorded(t, ctx, "system", "hq-huddle"); v != "outage" {
-		t.Fatalf("system after impact=outage = %q, want outage", v)
-	}
-	if _, v := f.recorded(t, ctx, "location", "hq"); v != "outage" {
-		t.Errorf("location after impact=outage = %q, want outage (worst-wins climbs)", v)
-	}
-
-	// impact none: the slot is still impaired, but its failure is declared not to
-	// matter, so the system reads healthy again.
-	if _, err := f.gw.SetSystemSlot(ctx, "", "standard", "health-huddle", storage.SystemSlotSpec{
-		Name: "table-mic", Label: "Table microphone", Quorum: 1,
-		AcceptedTypes: []string{"video-bar"}, Impact: "none",
-	}); err != nil {
-		t.Fatalf("re-declare slot as none: %v", err)
-	}
-	if _, v := f.recorded(t, ctx, "system", "hq-huddle"); v != "healthy" {
-		t.Fatalf("system after impact=none = %q, want healthy", v)
-	}
-	// The component itself is still alarmed: impact governs the system, never the
-	// component's own condition.
-	if _, v := f.recorded(t, ctx, "component", "bar-1"); v != "outage" {
-		t.Errorf("component = %q, want outage regardless of the slot's impact", v)
-	}
-
-	// An unknown impact is a named refusal, not a constraint violation.
-	if _, err := f.gw.SetSystemSlot(ctx, "", "standard", "health-huddle", storage.SystemSlotSpec{
-		Name: "table-mic", Quorum: 1, Impact: "catastrophic",
-	}); !errors.Is(err, storage.ErrSlotImpact) {
-		t.Errorf("bad impact: err = %v, want ErrSlotImpact", err)
+	// A negative quorum is a named refusal, not a constraint violation.
+	if err := declare(-1); !errors.Is(err, storage.ErrSlotQuorum) {
+		t.Errorf("a quorum of -1: err = %v, want ErrSlotQuorum", err)
 	}
 }
 
-// TestHealthMovesOnUnassign proves the trigger set covers the writes that REMOVE
-// a link. Unassigning the last satisfying component impairs the slot, and the
-// assignment row is already gone by then, so a recompute that walked the
-// component's assignments would silently miss the system it just left.
-func TestHealthMovesOnUnassign(t *testing.T) {
+// openRules is the shipped rules with an open alarm on a system, by name.
+func (f *healthFixture) openRules(t *testing.T, ctx context.Context, system string) string {
+	t.Helper()
+	f.settle(t, ctx)
+	var got string
+	if err := f.conn.QueryRow(ctx, `select coalesce(string_agg(r.name, ' ' order by r.name), '') from alarm a
+		join system_event_rule r on r.id = a.system_event_rule_id join system s on s.id = a.system_id
+		where s.name = $1 and a.cleared_at is null`, system).Scan(&got); err != nil {
+		t.Fatalf("read %s's open rules: %v", system, err)
+	}
+	return got
+}
+
+// TestAShortSlotWarnsAndMovesNoHealth proves the writes that remove a link wake
+// the system's rules: unassigning the only component opens the Warning that the
+// slot is short, staffing it again clears it, and health moves with neither.
+// The component going down, still assigned, is an outage.
+func TestAShortSlotWarnsAndMovesNoHealth(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
 	ctx := context.Background()
 
-	if _, v := f.recorded(t, ctx, "system", "hq-huddle"); v != "healthy" {
-		t.Fatalf("baseline system = %q, want healthy", v)
+	expect := func(when, rules, verdict string) {
+		t.Helper()
+		if got := f.openRules(t, ctx, "hq-huddle"); got != rules {
+			t.Fatalf("%s: open rules = %q, want %q", when, got, rules)
+		}
+		if _, v := f.recorded(t, ctx, "system", "hq-huddle"); v != verdict {
+			t.Fatalf("%s: system = %q, want %s", when, v, verdict)
+		}
 	}
+	expect("staffed", "", "healthy")
 	if err := f.gw.UnassignSlot(ctx, "", "hq-huddle", "table-mic", "bar-1", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("unassign: %v", err)
 	}
-	if _, v := f.recorded(t, ctx, "system", "hq-huddle"); v != "incomplete" {
-		t.Fatalf("system after unassigning the only component = %q, want incomplete (unstaffed, not broken)", v)
-	}
-	// Staffing it again recovers, which is the same trigger in the other direction.
+	expect("after unassigning the only component", "system-incomplete", "healthy")
 	if err := f.gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "bar-1", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("re-assign: %v", err)
 	}
-	if _, v := f.recorded(t, ctx, "system", "hq-huddle"); v != "healthy" {
-		t.Fatalf("system after re-staffing = %q, want healthy", v)
-	}
-
-	// An alarm is the other removal shape: the component stays assigned, but a
-	// critical one stops it occupying the slot because its own verdict went to
-	// outage.
-	alarm, err := f.gw.RaiseAlarm(ctx, "", "bar-1", storage.AlarmSpec{
-		Severity: "high", Message: "mic dead",
-	})
+	expect("after staffing it again", "", "healthy")
+	alarm, err := f.gw.RaiseAlarm(ctx, "", "bar-1", storage.AlarmSpec{Severity: "high", Message: "mic dead"})
 	if err != nil {
 		t.Fatalf("raise alarm: %v", err)
 	}
-	if _, v := f.recorded(t, ctx, "system", "hq-huddle"); v != "degraded" {
-		t.Fatalf("system after the assignee went down = %q, want degraded", v)
-	}
+	expect("after the component went down", "component-outage", "outage")
 	if err := f.gw.ClearAlarm(ctx, "", "bar-1", alarm.ID); err != nil {
 		t.Fatalf("clear alarm: %v", err)
 	}
-	if _, v := f.recorded(t, ctx, "system", "hq-huddle"); v != "healthy" {
-		t.Fatalf("system after the assignee recovered = %q, want healthy", v)
-	}
+	expect("after it recovered", "", "healthy")
 }
 
 // TestAlarmListingAndRefusals covers the alarm surface's own contract: the active
@@ -477,45 +488,31 @@ func TestAlarmListingAndRefusals(t *testing.T) {
 	}
 }
 
-// pureSlots projects a report's slot rows back onto the pure rollup's input,
-// synthesizing one satisfying component for each the report counts as satisfying.
-// It is how the consistency assertions below judge the served verdict with the
-// same function the recompute uses, against the evidence the report itself shows.
-func pureSlots(rows []storage.HealthSlot) []health.Slot {
-	out := make([]health.Slot, 0, len(rows))
-	for _, r := range rows {
-		slot := health.Slot{Name: r.Name, Quorum: r.Quorum, Impact: r.Impact}
-		for i := 0; i < r.Satisfying; i++ {
-			slot.Assigned = append(slot.Assigned, health.Component{
-				Name: fmt.Sprintf("%s-%d", r.Name, i), Value: health.Healthy,
-			})
-		}
-		// The down ones are assigned too, out of quorum: without them a slot
-		// short because its occupant failed would read as one never installed.
-		for _, d := range r.Down {
-			slot.Assigned = append(slot.Assigned, health.Component{Name: d, Value: health.Outage})
-		}
-		out = append(out, slot)
-	}
-	return out
-}
-
-// mustAgree is the invariant the report owes an operator: the headline verdict and
-// the evidence printed beside it must be the same judgement. A report that says
-// healthy next to an impaired outage slot is worse than no report, because it is
-// believed.
+// mustAgree is the invariant the report owes an operator: the headline health and
+// the evidence printed beside it must be the same answer. A report that says
+// healthy next to an outage alarm, or next to a slot whose dead component nothing
+// covers for, is worse than no report, because it is believed.
 func mustAgree(t *testing.T, rep *storage.HealthReport) {
 	t.Helper()
-	want := health.SystemValue(pureSlots(rep.Slots)).String()
-	if rep.Verdict != want {
-		t.Fatalf("verdict %q contradicts its own slots (which roll up to %q): %+v", rep.Verdict, want, rep.Slots)
+	effects := map[string]health.Value{"average": health.Degraded, "high": health.Outage, "disaster": health.Outage}
+	want := health.Healthy
+	for _, a := range rep.Alarms {
+		want = max(want, effects[a.Severity])
+	}
+	if rep.Verdict != want.String() {
+		t.Fatalf("health %q contradicts its own alarms (the worst is %q): %+v", rep.Verdict, want, rep.Alarms)
+	}
+	for _, s := range rep.Slots {
+		if s.Active && s.Satisfying < s.Quorum && len(s.Down) > 0 && rep.Verdict != "outage" {
+			t.Fatalf("health %q beside slot %s, %d of %d working with %v down", rep.Verdict, s.Name, s.Satisfying, s.Quorum, s.Down)
+		}
 	}
 }
 
-// TestHealthReportOfAFreshSystem is the regression. A system created against a
-// standard that already declares slots inherits them the instant it exists, and
-// nobody is assigned, so it is broken before anyone touches it. Reading it must
-// say so, and must not say healthy beside the impaired slot it is printing.
+// TestHealthReportOfAFreshSystem: a system created against a standard that
+// already declares slots inherits them the instant it exists, with nobody
+// assigned. Nothing in it is broken, so it reads healthy, with the Warning that
+// its slot is short beside it (#3697).
 func TestHealthReportOfAFreshSystem(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
@@ -527,8 +524,8 @@ func TestHealthReportOfAFreshSystem(t *testing.T) {
 		t.Fatalf("create standard: %v", err)
 	}
 	if _, err := f.gw.SetSystemSlot(ctx, "", "standard", "health-podium", storage.SystemSlotSpec{
-		Name: "mic", Label: "Microphone", Quorum: 1,
-		AcceptedTypes: []string{"video-bar"}, Impact: "outage",
+		Name: "mic", Label: "Microphone", Quorum: new(1),
+		AcceptedTypes: []string{"video-bar"},
 	}); err != nil {
 		t.Fatalf("declare slot: %v", err)
 	}
@@ -539,38 +536,27 @@ func TestHealthReportOfAFreshSystem(t *testing.T) {
 		t.Fatalf("create system: %v", err)
 	}
 
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, "fresh", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
 	}
-	if len(rep.Slots) != 1 || !rep.Slots[0].Impaired || rep.Slots[0].Impact != "outage" {
-		t.Fatalf("slots = %+v, want the one inherited mic slot, impaired at impact outage", rep.Slots)
+	if len(rep.Slots) != 1 || !rep.Slots[0].Impaired {
+		t.Fatalf("slots = %+v, want the one inherited mic slot, short", rep.Slots)
 	}
-	if rep.Verdict != "incomplete" {
-		t.Fatalf("verdict = %q, want incomplete: an unstaffed outage-impact slot is not healthy, and not broken either (#631)", rep.Verdict)
+	if rep.Verdict != "healthy" || len(rep.Alarms) != 1 || *rep.Alarms[0].RaisedByRule != "system-incomplete" || rep.Alarms[0].Severity != "warning" {
+		t.Fatalf("health = %q with alarms %+v, want healthy with the system-incomplete Warning", rep.Verdict, rep.Alarms)
 	}
 	mustAgree(t, rep)
 
 	// Creating it recorded the opening transition, so the history has a defined start
 	// rather than beginning at whatever later write happened to notice.
 	n, v := f.recorded(t, ctx, "system", "fresh")
-	if n != 1 || v != "incomplete" {
-		t.Fatalf("recorded = %d rows / %q, want exactly 1 / incomplete (the opening verdict)", n, v)
+	if n != 1 || v != "healthy" {
+		t.Fatalf("recorded = %d rows / %q, want exactly 1 / healthy (the opening value)", n, v)
 	}
-	if got := verdictSeq(rep.Transitions); !sameSeq(got, []string{"incomplete"}) {
+	if got := verdictSeq(rep.Transitions); !sameSeq(got, []string{"healthy"}) {
 		t.Fatalf("transitions = %v, want the single opening transition", got)
-	}
-	// The opening verdict climbed to the room the system was created in, and the
-	// location report agrees with the systems it lists.
-	loc, err := f.gw.LocationHealth(ctx, "hq-r1", storage.HealthRange{}, f.all, f.all)
-	if err != nil {
-		t.Fatalf("location health: %v", err)
-	}
-	if loc.Verdict != "incomplete" {
-		t.Fatalf("location verdict = %q, want incomplete", loc.Verdict)
-	}
-	if _, v := f.recorded(t, ctx, "location", "hq"); v != "incomplete" {
-		t.Errorf("campus = %q, want incomplete: the opening verdict rolls up like any other", v)
 	}
 }
 
@@ -605,26 +591,24 @@ func TestHealthSurvivesARename(t *testing.T) {
 	}
 }
 
-// TestHealthMovesOnStandardChange proves the standard swap is a trigger: it
-// replaces the whole inherited slot set, so the verdict can flip with no alarm and
+// TestHealthMovesOnStandardChange proves the standard swap is a trigger: the
+// standard decides which rules are in force, so health can move with no alarm and
 // no assignment involved.
 func TestHealthMovesOnStandardChange(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
 	ctx := context.Background()
 
-	if err := f.gw.UpsertStandard(ctx, storage.Standard{Name: "health-podium", Label: "Health Podium"}); err != nil {
-		t.Fatalf("create standard: %v", err)
-	}
-	if _, err := f.gw.SetSystemSlot(ctx, "", "standard", "health-podium", storage.SystemSlotSpec{
-		Name: "mic", Quorum: 1, AcceptedTypes: []string{"video-bar"}, Impact: "outage",
-	}); err != nil {
-		t.Fatalf("declare slot: %v", err)
-	}
-	// A second standard that claims nothing at all: conforming to it is what makes
-	// the system healthy again.
+	// health-plain turns component-outage off for its systems.
 	if err := f.gw.UpsertStandard(ctx, storage.Standard{Name: "health-plain", Label: "Health Plain"}); err != nil {
 		t.Fatalf("create plain standard: %v", err)
+	}
+	if _, err := f.gw.CreateSystemEventRuleBinding(ctx, "", "component-outage", storage.SystemEventRuleBindingSpec{Standard: "health-plain",
+		Overrides: storage.SystemEventRuleOverrides{Enabled: new(false)}, VariableRead: f.all}, f.all, f.all, f.all); err != nil {
+		t.Fatalf("turn component-outage off on health-plain: %v", err)
+	}
+	if err := f.gw.UpsertStandard(ctx, storage.Standard{Name: "health-podium", Label: "Health Podium"}); err != nil {
+		t.Fatalf("create standard: %v", err)
 	}
 	std, room := "health-podium", "hq-r1"
 	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{
@@ -632,9 +616,15 @@ func TestHealthMovesOnStandardChange(t *testing.T) {
 	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
+	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "fresh-amp", SystemName: new("fresh")}, f.all, f.all, all, all, all); err != nil {
+		t.Fatalf("create component: %v", err)
+	}
+	if _, err := f.gw.RaiseAlarm(ctx, "", "fresh-amp", storage.AlarmSpec{Severity: "high", Message: "dead"}); err != nil {
+		t.Fatalf("raise alarm: %v", err)
+	}
 	before, v := f.recorded(t, ctx, "system", "fresh")
-	if v != "incomplete" {
-		t.Fatalf("opening verdict = %q, want incomplete", v)
+	if v != "outage" {
+		t.Fatalf("health with its amplifier down = %q, want outage", v)
 	}
 
 	plain := "health-plain"
@@ -643,28 +633,20 @@ func TestHealthMovesOnStandardChange(t *testing.T) {
 	}
 	n, v := f.recorded(t, ctx, "system", "fresh")
 	if v != "healthy" {
-		t.Fatalf("verdict after conforming to a standard that wants nothing = %q, want healthy", v)
+		t.Fatalf("health after conforming to a standard with the rule off = %q, want healthy", v)
 	}
 	if n-before != 1 {
 		t.Fatalf("recorded %d rows for the standard change, want exactly 1", n-before)
 	}
-	rep, err := f.gw.SystemHealth(ctx, "fresh", storage.HealthRange{}, f.all, f.all)
-	if err != nil {
-		t.Fatalf("system health: %v", err)
-	}
-	if len(rep.Slots) != 0 {
-		t.Fatalf("slots = %+v, want none: the old standard's slots left with it", rep.Slots)
-	}
-	mustAgree(t, rep)
 
-	// Clearing the standard entirely (the one-off conversion) is the same trigger,
-	// and it changes no verdict here, so it must record nothing.
+	// Clearing the standard entirely (the one-off conversion) is the same trigger:
+	// the rule is in force again, so the outage counts again.
 	clear := ""
 	if _, err := f.gw.UpdateSystem(ctx, "", "fresh", storage.SystemPatch{StandardID: &clear}, f.all, f.all); err != nil {
 		t.Fatalf("clear standard: %v", err)
 	}
-	if got, _ := f.recorded(t, ctx, "system", "fresh"); got != n {
-		t.Errorf("recorded %d rows after a conversion that changed no verdict, want %d (transition-only)", got, n)
+	if got, v := f.recorded(t, ctx, "system", "fresh"); got != n+1 || v != "outage" {
+		t.Errorf("after a conversion to no standard: %d rows / %q, want %d / outage", got, v, n+1)
 	}
 }
 
@@ -692,6 +674,7 @@ func TestHealthIgnoresProductChange(t *testing.T) {
 	if n, v := f.recorded(t, ctx, "system", "hq-huddle"); v != "healthy" || n != before {
 		t.Fatalf("system after a product swap = %d rows / %q, want %d / healthy (product no longer moves health)", n, v, before)
 	}
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
@@ -736,8 +719,8 @@ func TestHealthMovesOnRelocation(t *testing.T) {
 		t.Fatalf("raise alarm: %v", err)
 	}
 	for _, name := range []string{"hq-r1", "hq-b1", "hq"} {
-		if _, v := f.recorded(t, ctx, "location", name); v != "degraded" {
-			t.Fatalf("%s = %q, want degraded before the move", name, v)
+		if _, v := f.recorded(t, ctx, "location", name); v != "outage" {
+			t.Fatalf("%s = %q, want outage before the move", name, v)
 		}
 	}
 	campus, _ := f.recorded(t, ctx, "location", "hq")
@@ -755,17 +738,18 @@ func TestHealthMovesOnRelocation(t *testing.T) {
 	}
 	// The branch it arrived in takes the verdict on.
 	for _, name := range []string{"hq-r2", "hq-b2"} {
-		if _, v := f.recorded(t, ctx, "location", name); v != "degraded" {
-			t.Errorf("%s = %q after the system arrived, want degraded", name, v)
+		if _, v := f.recorded(t, ctx, "location", name); v != "outage" {
+			t.Errorf("%s = %q after the system arrived, want outage", name, v)
 		}
 	}
 	// The campus is above both branches, so nothing about it changed and nothing may
 	// be written for it.
-	if n, v := f.recorded(t, ctx, "location", "hq"); n != campus || v != "degraded" {
-		t.Errorf("campus = %d rows / %q, want %d / degraded: the move did not change it", n, v, campus)
+	if n, v := f.recorded(t, ctx, "location", "hq"); n != campus || v != "outage" {
+		t.Errorf("campus = %d rows / %q, want %d / outage: the move did not change it", n, v, campus)
 	}
 	// The reports agree with the systems they list, on both ends of the move.
-	for _, tc := range []struct{ name, want string }{{"hq-r1", "healthy"}, {"hq-r2", "degraded"}} {
+	for _, tc := range []struct{ name, want string }{{"hq-r1", "healthy"}, {"hq-r2", "outage"}} {
+		f.settle(t, ctx)
 		rep, err := f.gw.LocationHealth(ctx, tc.name, storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("location health %s: %v", tc.name, err)
@@ -799,7 +783,7 @@ func TestHealthMovesOnLocationMove(t *testing.T) {
 	ctx := context.Background()
 
 	// north-campus > north-b1 > mover-room (the room that moves, holding a
-	// incomplete system), and south-campus > south-b1 > anchor-room (a healthy
+	// degraded system), and south-campus > south-b1 > anchor-room (a healthy
 	// system, so the arrival branch has a RECORDED healthy verdict to move off
 	// of rather than no history at all).
 	f.mustLocation(t, ctx, "north-campus", "campus", nil)
@@ -815,17 +799,22 @@ func TestHealthMovesOnLocationMove(t *testing.T) {
 	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create anchor system: %v", err)
 	}
-	// Conforming to the fixture's standard with nobody staffing its slot is
-	// what makes this system incomplete, with no alarm needed.
-	std, moverRoom := "health-huddle", "mover-room"
+	moverRoom := "mover-room"
 	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{
-		Name: "mover-sys", StandardID: &std, LocationName: &moverRoom,
+		Name: "mover-sys", LocationName: &moverRoom,
 	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create mover system: %v", err)
 	}
+	// A component in it with an Average alarm is what makes it degraded.
+	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "mover-amp", SystemName: new("mover-sys")}, f.all, f.all, all, all, all); err != nil {
+		t.Fatalf("create mover component: %v", err)
+	}
+	if _, err := f.gw.RaiseAlarm(ctx, "", "mover-amp", storage.AlarmSpec{Severity: "average", Message: "running hot"}); err != nil {
+		t.Fatalf("raise alarm: %v", err)
+	}
 
 	for _, tc := range []struct{ name, want string }{
-		{"mover-room", "incomplete"}, {"north-b1", "incomplete"}, {"north-campus", "incomplete"},
+		{"mover-room", "degraded"}, {"north-b1", "degraded"}, {"north-campus", "degraded"},
 		{"anchor-room", "healthy"}, {"south-b1", "healthy"}, {"south-campus", "healthy"},
 	} {
 		if _, v := f.recorded(t, ctx, "location", tc.name); v != tc.want {
@@ -849,27 +838,28 @@ func TestHealthMovesOnLocationMove(t *testing.T) {
 	}
 	// The chain it joined takes the verdict on, to the same depth.
 	for _, name := range []string{"south-b1", "south-campus"} {
-		if _, v := f.recorded(t, ctx, "location", name); v != "incomplete" {
-			t.Errorf("%s = %q after the room arrived, want incomplete: the ancestors of the NEW parent must be recomputed too (series %v)",
+		if _, v := f.recorded(t, ctx, "location", name); v != "degraded" {
+			t.Errorf("%s = %q after the room arrived, want degraded: the ancestors of the NEW parent must be recomputed too (series %v)",
 				name, v, f.healthSeries(t, ctx, "location", name))
 		}
 	}
 	// The moved room's own verdict folds its own subtree, which travelled with
 	// it, so nothing about it changed and nothing may be written for it. Same
 	// for the room that never moved.
-	if n, v := f.recorded(t, ctx, "location", "mover-room"); n != moverRows || v != "incomplete" {
-		t.Errorf("mover-room = %d rows / %q, want %d / incomplete: its own subtree did not change", n, v, moverRows)
+	if n, v := f.recorded(t, ctx, "location", "mover-room"); n != moverRows || v != "degraded" {
+		t.Errorf("mover-room = %d rows / %q, want %d / degraded: its own subtree did not change", n, v, moverRows)
 	}
 	if n, v := f.recorded(t, ctx, "location", "anchor-room"); n != anchorRows || v != "healthy" {
 		t.Errorf("anchor-room = %d rows / %q, want %d / healthy: an unrelated room must not be rewritten", n, v, anchorRows)
 	}
 
 	// The record and the report agree on both ends: a location cannot read
-	// healthy over a system it itself lists as incomplete.
+	// healthy over a system it itself lists as degraded.
 	for _, tc := range []struct{ name, want string }{
 		{"north-b1", "healthy"}, {"north-campus", "healthy"},
-		{"south-b1", "incomplete"}, {"south-campus", "incomplete"},
+		{"south-b1", "degraded"}, {"south-campus", "degraded"},
 	} {
+		f.settle(t, ctx)
 		rep, err := f.gw.LocationHealth(ctx, tc.name, storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("location health %s: %v", tc.name, err)
@@ -912,6 +902,7 @@ func TestHealthReadScope(t *testing.T) {
 	// The drill-down is scoped on the system tier (#2487): a location read
 	// with no system read names no system, and a set resolved for another tier
 	// is a wiring error rather than a quietly empty drill-down.
+	f.settle(t, ctx)
 	rep, err := f.gw.LocationHealth(ctx, "hq", storage.HealthRange{}, f.all, none)
 	if err != nil {
 		t.Fatalf("location health with no system read: %v", err)
@@ -927,11 +918,9 @@ func TestHealthReadScope(t *testing.T) {
 	}
 }
 
-// TestAlarmImpairsComponentImpairsSlot is the new chain end to end: alarm ->
-// component verdict -> occupied slot -> impact. table-mic wants quorum 1 and
-// bar-1 is its only occupant, so an alarm on bar-1 (naming no capability: the
-// concept is retired) takes the component down, the slot loses its only
-// occupant, and the system's verdict moves to the slot's declared impact.
+// TestAlarmImpairsComponentImpairsSlot is the chain end to end: an alarm takes
+// a component down, its slot loses its only occupant, and the component-outage
+// rule takes the system down.
 func TestAlarmImpairsComponentImpairsSlot(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
@@ -951,6 +940,7 @@ func TestAlarmImpairsComponentImpairsSlot(t *testing.T) {
 		t.Errorf("component = %q, want outage: only a critical alarm takes it down (a degraded component still occupies)", v)
 	}
 
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
@@ -965,33 +955,33 @@ func TestAlarmImpairsComponentImpairsSlot(t *testing.T) {
 	if !slot.Impaired {
 		t.Errorf("slot impaired = %v, want true: quorum 1 with 0 satisfying", slot.Impaired)
 	}
-	if rep.Verdict != "degraded" {
-		t.Fatalf("system verdict = %q, want degraded (the slot's declared impact)", rep.Verdict)
+	if rep.Verdict != "outage" {
+		t.Fatalf("system health = %q, want outage", rep.Verdict)
 	}
-	if _, v := f.recorded(t, ctx, "system", "hq-huddle"); v != "degraded" {
-		t.Errorf("recorded system = %q, want degraded", v)
+	if _, v := f.recorded(t, ctx, "system", "hq-huddle"); v != "outage" {
+		t.Errorf("recorded system = %q, want outage", v)
 	}
 }
 
-// TestDegradedOccupantStillSatisfies pins the boundary #626 and the epic both
-// state verbatim: "an occupant satisfies its slot when its component verdict
-// is not down". Down means outage; a merely degraded component (an info or
-// warning alarm) still occupies the slot it fills, so the slot stays
-// satisfied and the system's verdict does not move.
-func TestDegradedOccupantStillSatisfies(t *testing.T) {
+// TestADegradedOccupantWorksButIsNotHealthy pins the two counts a slot keeps: a
+// degraded component still works, so it satisfies its slot and the slot is not
+// short, but it is not a healthy one, so with no spare its system is degraded.
+func TestADegradedOccupantWorksButIsNotHealthy(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
 	ctx := context.Background()
 
 	if _, err := f.gw.RaiseAlarm(ctx, "", "bar-1", storage.AlarmSpec{
-		Severity: "warning", Message: "mic array a little quiet",
+		Severity: "average", Message: "mic array a little quiet",
 	}); err != nil {
 		t.Fatalf("raise alarm: %v", err)
 	}
 	if _, v := f.recorded(t, ctx, "component", "bar-1"); v != "degraded" {
-		t.Errorf("component = %q, want degraded (a warning alarm)", v)
+		t.Errorf("component = %q, want degraded (an Average alarm)", v)
 	}
-
+	if _, v := f.recorded(t, ctx, "system", "hq-huddle"); v != "degraded" {
+		t.Errorf("recorded system = %q, want degraded", v)
+	}
 	rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
@@ -999,22 +989,10 @@ func TestDegradedOccupantStillSatisfies(t *testing.T) {
 	if len(rep.Slots) != 1 {
 		t.Fatalf("slots = %+v, want the one table-mic", rep.Slots)
 	}
-	slot := rep.Slots[0]
-	if slot.Satisfying != 1 {
-		t.Errorf("satisfying = %d, want 1: a degraded occupant still occupies its slot", slot.Satisfying)
+	if s := rep.Slots[0]; s.Satisfying != 1 || s.Healthy != 0 || s.Impaired {
+		t.Errorf("slot = %d working, %d healthy, impaired %v, want 1, 0 and false", s.Satisfying, s.Healthy, s.Impaired)
 	}
-	if slot.Impaired {
-		t.Errorf("slot impaired = %v, want false: quorum 1 is still met by the degraded occupant", slot.Impaired)
-	}
-	if rep.Verdict != "healthy" {
-		t.Fatalf("system verdict = %q, want healthy: the slot never lost its occupant", rep.Verdict)
-	}
-	// A component's own verdict is recorded regardless of whether it fills a
-	// slot, but nothing about the system's own recorded arc should move: no
-	// slot went from satisfied to impaired, so no new transition is due.
-	if _, v := f.recorded(t, ctx, "system", "hq-huddle"); v != "healthy" {
-		t.Errorf("recorded system = %q, want healthy: nothing may be written for a no-op", v)
-	}
+	mustAgree(t, rep)
 }
 
 // TestAlarmOnSpareDoesNotShort proves the other half of the arithmetic: a slot
@@ -1046,6 +1024,7 @@ func TestAlarmOnSpareDoesNotShort(t *testing.T) {
 		t.Errorf("component = %q, want outage (a critical alarm)", v)
 	}
 
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
@@ -1056,6 +1035,10 @@ func TestAlarmOnSpareDoesNotShort(t *testing.T) {
 	}
 	if slot.Impaired {
 		t.Errorf("slot impaired = %v, want false: quorum 1 is still met by the spare", slot.Impaired)
+	}
+	// The slot is fine, but the component is not, so the slot still names it.
+	if !slices.Equal(slot.Down, []string{"bar-1"}) || len(slot.Alarms) != 1 {
+		t.Errorf("down = %v with %d alarms, want bar-1 and its alarm though the spare covers it", slot.Down, len(slot.Alarms))
 	}
 	if rep.Verdict != "healthy" {
 		t.Fatalf("system verdict = %q, want healthy: the down component is not the only occupant", rep.Verdict)
@@ -1069,7 +1052,7 @@ func TestAlarmOnSpareDoesNotShort(t *testing.T) {
 // (#626): the slots read's understaffed (EffectiveSlot.Understaffed, quorum
 // minus assignment rows) is health-blind assignment arithmetic, while the
 // health read's short (HealthSlot.Short, quorum minus components whose own
-// verdict is not outage) is occupancy-aware. A warning alarm degrades the
+// verdict is not outage) is occupancy-aware. An Average alarm degrades the
 // assignee but it still occupies its slot (Occupies is Verdict != Outage),
 // so the two figures agree; a critical alarm takes the assignee out of its
 // slot without touching the assignment row, so understaffed stays 0 while
@@ -1077,12 +1060,12 @@ func TestAlarmOnSpareDoesNotShort(t *testing.T) {
 // exactly what makes the divergence a feature and not a bug to reconcile.
 func TestShortAndUnderstaffedDivergeOnCriticalAlarm(t *testing.T) {
 	t.Parallel()
-	t.Run("a warning alarm does not diverge them", func(t *testing.T) {
+	t.Run("an average alarm does not diverge them", func(t *testing.T) {
 		f := newHealthFixture(t)
 		ctx := context.Background()
 
 		if _, err := f.gw.RaiseAlarm(ctx, "", "bar-1", storage.AlarmSpec{
-			Severity: "warning", Message: "mic array a little quiet",
+			Severity: "average", Message: "mic array a little quiet",
 		}); err != nil {
 			t.Fatalf("raise alarm: %v", err)
 		}
@@ -1092,9 +1075,10 @@ func TestShortAndUnderstaffedDivergeOnCriticalAlarm(t *testing.T) {
 			t.Fatalf("effective slots: %v", err)
 		}
 		if len(slots) != 1 || slots[0].Understaffed() != 0 {
-			t.Fatalf("understaffed = %+v, want 0: the assignment row is untouched by a warning", slots)
+			t.Fatalf("understaffed = %+v, want 0: the assignment row is untouched by an Average alarm", slots)
 		}
 
+		f.settle(t, ctx)
 		rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("system health: %v", err)
@@ -1126,6 +1110,7 @@ func TestShortAndUnderstaffedDivergeOnCriticalAlarm(t *testing.T) {
 			t.Fatalf("understaffed = %+v, want 0: the assignment row is untouched, understaffed is health-blind", slots)
 		}
 
+		f.settle(t, ctx)
 		rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("system health: %v", err)
@@ -1190,6 +1175,7 @@ func TestLocationHealthSystemsAreAddressable(t *testing.T) {
 			t.Fatalf("create meeting in %s: %v", room, err)
 		}
 	}
+	f.settle(t, ctx)
 	rep, err := f.gw.LocationHealth(ctx, "hq", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatalf("location health: %v", err)

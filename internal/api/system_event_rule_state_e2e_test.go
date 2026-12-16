@@ -37,7 +37,7 @@ func TestASystemEventRuleHasStateRenameVersionAndWarnings(t *testing.T) {
 	if err := gw.UpsertStandard(ctx, storage.Standard{Name: std}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{Name: "projection", Quorum: 1}); err != nil {
+	if _, err := gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{Name: "projection", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "st-room", StandardID: &std}, all, all, all); err != nil {

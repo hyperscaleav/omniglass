@@ -27,9 +27,9 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **event** | One point-in-time occurrence on a component, typed by an event type. |  |  |  |
 | **file** | Uploaded content kept with the fleet, such as a firmware image, a config dump or a runbook. | `/files` | `file` |  |
 | **fleet** | Everything an install manages, the locations, the systems in them and the components that make them up. |  |  | estate, inventory |
-| **health** | What a system, a location or a component is, one of healthy, incomplete, degraded or outage (unknown when nothing says), and the one thing an operator reads first. |  |  | verdict |
-| **healthy** | The health of a system whose components are all present and well. |  |  |  |
-| **incomplete** | The health of a system still missing a component its standard requires, shown as Commissioning. |  |  |  |
+| **health** | What a system, a location or a component is, one of healthy, degraded or outage (unknown when nothing says), and the one thing an operator reads first. |  |  | verdict |
+| **healthy** | The health of a system, a location or a component with no open alarm that affects health. |  |  |  |
+| **incomplete** | A health an older version recorded for a system short of components nobody had put in. It shows only in old history; a Warning from the system-incomplete rule says it now and changes no health. |  |  |  |
 | **instance** | One row of a value a component reports many of, such as outlet 3 of a power unit or port ge5 of a switch, read and alarmed on like any value of its own. |  |  |  |
 | **label** | The optional friendly string a person reads in place of a name. |  |  | display name, label template |
 | **location** | A place the fleet occupies, from a campus down to a room, nested under the location it sits in. | `/locations` | `location` |  |
@@ -78,6 +78,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **partition** | A fixed set of buckets that evaluation keys hash into. Each partition is evaluated by its holder. |  |  |  |
 | **product** | A concrete model a vendor sells, with the driver that collects from it and the component type it is classified under. | `/products` | `product` |  |
 | **property type** | A categorical signal in the catalog, a value a component reports or is declared to have. | `/property-types` | `property_type` |  |
+| **quorum** | How many working components a system slot needs. While a slot has them, a fault in it raises no alarm on the system, so a spare covers a failure. A quorum of 0 makes the slot optional. |  |  |  |
 | **relationship type** | The kind of a relationship, such as observation, and what it passes on. | `/relationship-types` | `relationship_type` |  |
 | **role** | A named bundle of permissions granted to users, which may inherit another role's. | `/roles` | `role` |  |
 | **row noun** | The word a table read gives its rows, such as outlet or port, which the console shows in place of instance. |  |  |  |
@@ -90,8 +91,8 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **standard** | The contract a system is built to, declaring the slots it fills and the properties every conforming system exposes. | `/standards` | `standard` | blueprint |
 | **standard window** | A named span of time resolved at the database clock, such as last_30d, month or previous(week), that a fold or a windowed read takes its span from. |  |  |  |
 | **system calc rule** | A calc rule that derives a value on each system it is bound to, from its members' values or the system's own. | `/system-calc-rules` | `rule` |  |
-| **system event rule** | A rule that evaluates a system's slots together and fires on the system when its criteria hold, opening the system's alarm if it carries a severity. | `/system-event-rules` | `rule` |  |
-| **system slot** | A position in a system a component fills, such as a main display or a table microphone, with how many it wants and what losing it means. |  |  | system role |
+| **system event rule** | A rule that evaluates a system as a whole, its components and slots together, and fires on the system when its criteria hold, opening the system's alarm if it carries a severity. | `/system-event-rules` | `rule` |  |
+| **system slot** | A position in a system a component fills, such as a main display or a table microphone, with its quorum, how many working components it needs. |  |  | system role |
 | **system type** | What a system is for, such as meeting, teaching or signage, never the space it sits in. | `/system-types` | `system_type` |  |
 | **table read** | A driver poll that reads a whole list from an endpoint, such as a power unit's outlets or a switch's ports, so each row becomes an instance and a row it stops reporting goes missing. |  |  |  |
 | **task** | An outpost's unit of collection, a poll it runs or a listener it holds on one endpoint. | `/tasks` | `task` |  |

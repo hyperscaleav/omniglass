@@ -22,7 +22,6 @@ type effectiveSlotWire struct {
 	Quorum         int      `json:"quorum"`
 	Capacity       *int     `json:"capacity"`
 	PositionLabels []string `json:"position_labels"`
-	Impact         string   `json:"impact"`
 	Alternate      string   `json:"alternate"`
 	AcceptedTypes  []string `json:"accepted_types"`
 	PinnedProducts []string `json:"pinned_products"`

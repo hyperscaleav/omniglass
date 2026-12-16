@@ -80,7 +80,31 @@ type StandardEvaluator struct {
 	clearProg *expression.Program
 	// vars are the variables the criteria read, sorted (#3255).
 	vars []string
+
+	// The reads a list adds (#3655, #3696): keys on one slot's members, on
+	// the members of the lists over the whole system, and on the system; the
+	// slots read whole by name; and which of the whole-system lists are read.
+	listReads, memberReads, systemReads []SlotRead
+	listSlots                           []string
+	lists                               map[string]bool
+	readsAlarms                         bool
+	aggField                            map[[2]string]int // (slot, aggregate) -> field index in its slot record
+	recField                            map[[2]string]int // (source, field) -> field index in its member record
+	recType                             map[string]reflect.Type
+	anySlotField                        map[string]int // aggregate -> field index in a record of slots
+	anySlotType                         reflect.Type
+	systemField                         map[string]int // key -> index
 }
+
+// Top-level fields of a standard rule's environment.
+const (
+	topSlot = iota
+	topVar
+	topMembers
+	topUnslotted
+	topSlots
+	topSystem
+)
 
 var standardCompiles atomic.Int64
 
@@ -288,6 +312,23 @@ func SlotsNamed(fire, clear string) ([]string, error) {
 	return out, nil
 }
 
+// ReadsWholeSystem reports whether criteria read a list over the whole
+// system (members, unslotted or slots), so every component in it, without
+// compiling them. A criteria that does not parse reads none: SlotsNamed
+// reports why.
+func ReadsWholeSystem(fire, clear string) bool {
+	for _, src := range []string{fire, clear} {
+		if strings.TrimSpace(src) == "" {
+			continue
+		}
+		uses, _, _ := extraUses(src)
+		if slices.ContainsFunc(uses, func(u extraUse) bool { return u.kind == "list" }) {
+			return true
+		}
+	}
+	return false
+}
+
 // CompileStandard compiles a standard rule's criteria against the
 // environment its standard generates. fire is required; clear empty clears
 // on the negation of fire, !(fire). A refusal is a *CriteriaError naming the
@@ -298,9 +339,14 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 		return nil, &CriteriaError{Field: "fire_criteria", Err: &expression.Error{Phase: expression.PhaseParse, Line: 1, Column: 1, Message: "a standard rule needs a fire criteria"}}
 	}
 	j := &StandardEvaluator{slotField: map[string]int{}, keyField: map[SlotRead]int{}, declField: map[[2]string]int{},
-		decls: map[string][]string{}, types: map[string]string{}, indexes: map[SlotRead][]indexRef{}}
+		decls: map[string][]string{}, types: map[string]string{}, indexes: map[SlotRead][]indexRef{},
+		aggField: map[[2]string]int{}, recField: map[[2]string]int{}, recType: map[string]reflect.Type{},
+		anySlotField: map[string]int{}, lists: map[string]bool{}, systemField: map[string]int{}}
 	reads := map[SlotRead]bool{}
 	slotsRead := map[string]bool{}
+	listSlots := map[string]bool{}
+	listKeys := map[[2]string]bool{} // (source, key)
+	systemKeys := map[string]bool{}
 	known := map[string]bool{}
 	for _, s := range spec.Slots {
 		known[s] = true
@@ -312,6 +358,17 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 	instanced := map[[2]string]bool{}
 	scalar := map[[2]string]bool{}
 	var varUses [][]variableUse
+	// keyType resolves a key in the catalog: its data type, and whether it is
+	// a metric (read as its current number).
+	keyType := func(key string) (string, bool, bool) {
+		if dt, ok := spec.Property(key); ok {
+			return dt, false, true
+		}
+		if spec.Metric != nil && spec.Metric(key) {
+			return "number", true, true
+		}
+		return "", false, false
+	}
 	for _, s := range srcs {
 		uses, src, bad := slotUses(s.src)
 		if bad != nil {
@@ -322,27 +379,34 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 			return nil, &CriteriaError{Field: s.field, Err: bad}
 		}
 		varUses = append(varUses, vu)
+		extra, _, bad := extraUses(s.src)
+		if bad != nil {
+			return nil, &CriteriaError{Field: s.field, Err: bad}
+		}
 		for _, u := range uses {
 			if !known[u.slot] {
 				return nil, &CriteriaError{Field: s.field, Err: posError(src, u.node, "%q is not a slot of this standard (its slots: %s)", u.slot, strings.Join(spec.Slots, ", "))}
 			}
-			slotsRead[u.slot] = true
 			if u.field == "" {
 				return nil, &CriteriaError{Field: s.field, Err: posError(src, u.node, "read a slot's key or declaration: %s[\"<key>\"] or %s.expected_input", slotRef(u.slot), slotRef(u.slot))}
 			}
+			if slices.Contains(slotAggregates, u.field) {
+				listSlots[u.slot] = true
+				if u.field == SlotSatisfying || u.field == SlotHealthy {
+					j.readsAlarms = true
+				}
+				continue
+			}
+			slotsRead[u.slot] = true
 			if slices.Contains(standardDecls, u.field) {
 				if !slices.Contains(j.decls[u.slot], u.field) {
 					j.decls[u.slot] = append(j.decls[u.slot], u.field)
 				}
 				continue
 			}
-			dt, ok := spec.Property(u.field)
-			metric := false
+			dt, metric, ok := keyType(u.field)
 			if !ok {
-				if spec.Metric == nil || !spec.Metric(u.field) {
-					return nil, &CriteriaError{Field: s.field, Err: posError(src, u.fieldNode, "%q is not a property or a metric in the catalog: a key is written by its exact name, for example %s[\"signal-state\"]", u.field, slotRef(u.slot))}
-				}
-				dt, metric = "number", true
+				return nil, &CriteriaError{Field: s.field, Err: posError(src, u.fieldNode, "%q is not a property or a metric in the catalog: a key is written by its exact name, for example %s[\"signal-state\"]", u.field, slotRef(u.slot))}
 			}
 			k := [2]string{u.slot, u.field}
 			if u.indexed {
@@ -364,28 +428,78 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 			reads[SlotRead{Slot: u.slot, Key: u.field, Instanced: u.indexed, Metric: metric}] = true
 			j.types[u.field] = dt
 		}
+		for _, u := range extra {
+			switch u.kind {
+			case "list":
+				j.lists[u.source] = true
+			case "slot":
+				if u.field == SlotSatisfying || u.field == SlotHealthy {
+					j.readsAlarms = true
+				} else if !slices.Contains(slotAggregates, u.field) {
+					return nil, &CriteriaError{Field: s.field, Err: posError(src, u.node, "a slot of slots reads name, quorum, satisfying, healthy or members, not %q", u.field)}
+				}
+			case "system":
+				dt, metric, ok := keyType(u.field)
+				if !ok {
+					return nil, &CriteriaError{Field: s.field, Err: posError(src, u.node, "%q is not a property or a metric in the catalog: a key is written by its exact name, for example system[\"room-temperature\"]", u.field)}
+				}
+				if !systemKeys[u.field] {
+					systemKeys[u.field] = true
+					j.systemReads = append(j.systemReads, SlotRead{Key: u.field, Metric: metric})
+				}
+				j.types[u.field] = dt
+			case "member":
+				if u.field == MemberAlarmEffect {
+					j.readsAlarms = true
+				}
+				if slices.Contains(memberFields, u.field) {
+					continue
+				}
+				dt, metric, ok := keyType(u.field)
+				if !ok {
+					return nil, &CriteriaError{Field: s.field, Err: posError(src, u.node, "%q is not a property or a metric in the catalog: a member's key is written by its exact name, for example #[\"temperature\"], and its fields are name, slot and alarm_effect", u.field)}
+				}
+				k := [2]string{u.source, u.field}
+				if !listKeys[k] {
+					listKeys[k] = true
+					rd := SlotRead{Key: u.field, Metric: metric}
+					if name, ok := strings.CutPrefix(u.source, slotSource("")); ok {
+						rd.Slot = name
+						j.listReads = append(j.listReads, rd)
+					} else {
+						rd.Slot = u.source
+						j.memberReads = append(j.memberReads, rd)
+					}
+				}
+				j.types[u.field] = dt
+			}
+		}
 	}
-	if len(slotsRead) == 0 {
+	if len(slotsRead) == 0 && len(listSlots) == 0 && len(systemKeys) == 0 && len(j.lists) == 0 {
 		return nil, &CriteriaError{Field: "fire_criteria", Err: &expression.Error{Phase: expression.PhaseType, Line: 1, Column: 1,
-			Message: "the rule reads no slot: a standard rule evaluates its slots, for example slot.projection[\"signal-state\"]"}}
+			Message: "the rule reads nothing of its system: it reads members, unslotted, slots, one slot or the system's own values, for example slot.projection[\"signal-state\"]"}}
 	}
 	for r := range reads {
 		j.reads = append(j.reads, r)
 	}
-	sort.Slice(j.reads, func(a, b int) bool {
-		if j.reads[a].Slot != j.reads[b].Slot {
-			return j.reads[a].Slot < j.reads[b].Slot
-		}
-		return j.reads[a].Key < j.reads[b].Key
-	})
+	sortReads(j.reads)
+	sortReads(j.listReads)
+	sortReads(j.memberReads)
+	sortReads(j.systemReads)
 	for s := range slotsRead {
 		j.slots = append(j.slots, s)
 	}
 	sort.Strings(j.slots)
+	for s := range listSlots {
+		j.listSlots = append(j.listSlots, s)
+	}
+	sort.Strings(j.listSlots)
 	j.vars = variableNames(varUses...)
 	j.top = j.envType(spec.Slots)
+	// A list over the whole system can hold thousands of members, and a
+	// system's rules run on the tick, off the ingest path: the ceiling budget.
 	env, err := expression.EnvFor(j.top, expression.Bool, expression.WithBuiltins(expression.CriteriaBuiltins()...),
-		expression.WithListFunctions(expression.ListFunctions()...), expression.WithSite("standard"))
+		expression.WithListFunctions(expression.ListFunctions()...), expression.WithSite("standard"), expression.WithBudget(expression.CeilingBudget()))
 	if err != nil {
 		return nil, fmt.Errorf("rules: standard environment: %w", err)
 	}
@@ -398,6 +512,16 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 		}
 	}
 	return j, nil
+}
+
+// sortReads orders reads by slot, then key.
+func sortReads(rs []SlotRead) {
+	sort.Slice(rs, func(a, b int) bool {
+		if rs[a].Slot != rs[b].Slot {
+			return rs[a].Slot < rs[b].Slot
+		}
+		return rs[a].Key < rs[b].Key
+	})
 }
 
 // goType is a key's type in the environment: a bool property's truth, any
@@ -418,27 +542,80 @@ func goType(dataType string, instanced bool) reflect.Type {
 
 // envType generates the environment: a slot record per standard slot (so an
 // unknown slot reads as no field of the standard's), each carrying the
-// declarations and the keys the rule reads on it.
+// declarations, the keys the rule reads on it one member at a time, and the
+// slot read whole (slotAggregates); the lists over the whole system; and the
+// system's own keys.
 func (j *StandardEvaluator) envType(slots []string) reflect.Type {
+	field := func(name string, t reflect.Type, tag string) reflect.StructField {
+		return reflect.StructField{Name: name, Type: t, Tag: reflect.StructTag(fmt.Sprintf("expr:%q", tag))}
+	}
+	// A member record: its own fields, and the keys read on its list.
+	record := func(source string, rs []SlotRead, slot string) reflect.Type {
+		var fs []reflect.StructField
+		add := func(name string, t reflect.Type) {
+			j.recField[[2]string{source, name}] = len(fs)
+			fs = append(fs, field(fmt.Sprintf("K%d", len(fs)), t, name))
+		}
+		for _, f := range memberFields {
+			add(f, reflect.TypeFor[string]())
+		}
+		for _, r := range rs {
+			if r.Slot == slot {
+				add(r.Key, goType(j.types[r.Key], false))
+			}
+		}
+		t := reflect.StructOf(fs)
+		j.recType[source] = t
+		return t
+	}
+	// The fields of a slot read whole, at fs's end; at[agg] is each one's index.
+	whole := func(fs []reflect.StructField, rec reflect.Type, at func(agg string, i int)) []reflect.StructField {
+		for _, a := range slotAggregates {
+			t := reflect.TypeFor[int]()
+			switch a {
+			case SlotMembers:
+				t = reflect.SliceOf(rec)
+			case SlotName:
+				t = reflect.TypeFor[string]()
+			}
+			at(a, len(fs))
+			fs = append(fs, field(fmt.Sprintf("A%d", len(fs)), t, a))
+		}
+		return fs
+	}
 	var slotFields []reflect.StructField
 	for i, s := range slots {
 		var fs []reflect.StructField
 		for _, d := range standardDecls {
 			j.declField[[2]string{s, d}] = len(fs)
-			fs = append(fs, reflect.StructField{Name: fmt.Sprintf("D%d", len(fs)), Type: reflect.TypeFor[string](), Tag: reflect.StructTag(fmt.Sprintf("expr:%q", d))})
+			fs = append(fs, field(fmt.Sprintf("D%d", len(fs)), reflect.TypeFor[string](), d))
 		}
 		for _, r := range j.reads {
 			if r.Slot != s {
 				continue
 			}
 			j.keyField[r] = len(fs)
-			fs = append(fs, reflect.StructField{Name: fmt.Sprintf("K%d", len(fs)), Type: goType(j.types[r.Key], r.Instanced), Tag: reflect.StructTag(fmt.Sprintf("expr:%q", r.Key))})
+			fs = append(fs, field(fmt.Sprintf("K%d", len(fs)), goType(j.types[r.Key], r.Instanced), r.Key))
 		}
+		fs = whole(fs, record(slotSource(s), j.listReads, s), func(agg string, at int) { j.aggField[[2]string{s, agg}] = at })
 		j.slotField[s] = i
-		slotFields = append(slotFields, reflect.StructField{Name: fmt.Sprintf("S%d", i), Type: reflect.StructOf(fs), Tag: reflect.StructTag(fmt.Sprintf("expr:%q", s))})
+		slotFields = append(slotFields, field(fmt.Sprintf("S%d", i), reflect.StructOf(fs), s))
 	}
-	return reflect.StructOf([]reflect.StructField{{Name: "Slot", Type: reflect.StructOf(slotFields), Tag: `expr:"slot"`},
-		{Name: "Var", Type: reflect.TypeFor[map[string]float64](), Tag: `expr:"var"`}})
+	j.anySlotType = reflect.StructOf(whole(nil, record(slotsMembersSource, j.memberReads, slotsMembersSource),
+		func(agg string, at int) { j.anySlotField[agg] = at }))
+	var sysFields []reflect.StructField
+	for _, r := range j.systemReads {
+		j.systemField[r.Key] = len(sysFields)
+		sysFields = append(sysFields, field(fmt.Sprintf("K%d", len(sysFields)), goType(j.types[r.Key], false), r.Key))
+	}
+	return reflect.StructOf([]reflect.StructField{
+		{Name: "Slot", Type: reflect.StructOf(slotFields), Tag: `expr:"slot"`},
+		{Name: "Var", Type: reflect.TypeFor[map[string]float64](), Tag: `expr:"var"`},
+		{Name: "Members", Type: reflect.SliceOf(record(ListMembers, j.memberReads, ListMembers)), Tag: `expr:"members"`},
+		{Name: "Unslotted", Type: reflect.SliceOf(record(ListUnslotted, j.memberReads, ListUnslotted)), Tag: `expr:"unslotted"`},
+		{Name: "Slots", Type: reflect.SliceOf(j.anySlotType), Tag: `expr:"slots"`},
+		{Name: "System", Type: reflect.StructOf(sysFields), Tag: `expr:"system"`},
+	})
 }
 
 // Variables are the variables the criteria read, sorted, each once (#3255).
@@ -474,6 +651,15 @@ type SlotMember struct {
 // member, a declaration it reads left unset, or a key with no current value
 // on the member. Empty when the binding applies.
 func (j *StandardEvaluator) Missing(b map[string]SlotMember) string {
+	return j.MissingFill(Fill{Members: b})
+}
+
+// MissingFill names why a fill does not apply: Missing for the members read
+// one at a time, a slot read whole that is empty or not active, a member of
+// a list that reports no value of a key the rule reads on it, and a system
+// key the system has no value of. Empty when the fill applies.
+func (j *StandardEvaluator) MissingFill(f Fill) string {
+	b := f.Members
 	for _, s := range j.slots {
 		m, ok := b[s]
 		if !ok {
@@ -513,6 +699,33 @@ func (j *StandardEvaluator) Missing(b map[string]SlotMember) string {
 			return fmt.Sprintf("slot %s's member reports no %s", r.Slot, r.Key)
 		}
 	}
+	quiet := func(st SlotState, rs []SlotRead, slot string) string {
+		for _, r := range rs {
+			if r.Slot != slot {
+				continue
+			}
+			for _, m := range st.Members {
+				if _, ok := m.Values[r.Key]; !ok {
+					return fmt.Sprintf("slot %s's member %s reports no %s", st.Name, m.Member, r.Key)
+				}
+			}
+		}
+		return ""
+	}
+	for _, s := range j.listSlots {
+		st, ok := f.Slots[s]
+		if !ok || len(st.Members) == 0 {
+			return "slot " + s + " has no member, or is on the choice not taken"
+		}
+		if why := quiet(st, j.listReads, s); why != "" {
+			return why
+		}
+	}
+	for _, r := range j.systemReads {
+		if _, ok := f.System[r.Key]; !ok {
+			return "the system reports no " + r.Key
+		}
+	}
 	return ""
 }
 
@@ -524,15 +737,21 @@ func (j *StandardEvaluator) Missing(b map[string]SlotMember) string {
 // cascade, by name; one the criteria read that vars does not hold is an
 // error, the rule unable to evaluate. Pure.
 func (j *StandardEvaluator) Decide(b map[string]SlotMember, vars map[string]float64) (action Action, applies bool, err error) {
-	if j.Missing(b) != "" {
+	return j.DecideFill(Fill{Members: b}, vars)
+}
+
+// DecideFill is Decide over everything a fill reads (Fill). Pure.
+func (j *StandardEvaluator) DecideFill(f Fill, vars map[string]float64) (action Action, applies bool, err error) {
+	if j.MissingFill(f) != "" {
 		return Hold, false, nil
 	}
 	if n := missingVariable(j.vars, vars); n != "" {
 		return Hold, true, fmt.Errorf("variable %q does not resolve to a number on this system", n)
 	}
 	in := reflect.New(j.top).Elem()
-	in.Field(1).Set(reflect.ValueOf(vars))
-	slots := in.Field(0)
+	in.Field(topVar).Set(reflect.ValueOf(vars))
+	slots := in.Field(topSlot)
+	b := f.Members
 	for s, m := range b {
 		i, ok := j.slotField[s]
 		if !ok {
@@ -545,9 +764,9 @@ func (j *StandardEvaluator) Decide(b map[string]SlotMember, vars map[string]floa
 	}
 	for _, r := range j.reads {
 		m := b[r.Slot]
-		f := slots.Field(j.slotField[r.Slot]).Field(j.keyField[r])
+		fv := slots.Field(j.slotField[r.Slot]).Field(j.keyField[r])
 		if r.Instanced {
-			mv := reflect.MakeMapWithSize(f.Type(), len(m.Instances[r.Key]))
+			mv := reflect.MakeMapWithSize(fv.Type(), len(m.Instances[r.Key]))
 			for inst, v := range m.Instances[r.Key] {
 				ev, err := typed(j.types[r.Key], v)
 				if err != nil {
@@ -555,14 +774,36 @@ func (j *StandardEvaluator) Decide(b map[string]SlotMember, vars map[string]floa
 				}
 				mv.SetMapIndex(reflect.ValueOf(inst), ev)
 			}
-			f.Set(mv)
+			fv.Set(mv)
 			continue
 		}
 		ev, err := typed(j.types[r.Key], m.Values[r.Key])
 		if err != nil {
 			return Hold, true, fmt.Errorf("slot %s %s: %w", r.Slot, r.Key, err)
 		}
-		f.Set(ev)
+		fv.Set(ev)
+	}
+	for _, s := range j.listSlots {
+		i, ok := j.slotField[s]
+		if !ok {
+			continue
+		}
+		st := f.Slots[s]
+		at := func(agg string) int { return j.aggField[[2]string{s, agg}] }
+		if err := j.setWhole(slots.Field(i), st, slotSource(s), j.listReads, s, false, at); err != nil {
+			return Hold, true, err
+		}
+	}
+	if err := j.setLists(in, f); err != nil {
+		return Hold, true, err
+	}
+	sys := in.Field(topSystem)
+	for _, r := range j.systemReads {
+		ev, err := typed(j.types[r.Key], f.System[r.Key])
+		if err != nil {
+			return Hold, true, fmt.Errorf("system %s: %w", r.Key, err)
+		}
+		sys.Field(j.systemField[r.Key]).Set(ev)
 	}
 	v := in.Interface()
 	fires, err := run(j.fireProg, v)
@@ -583,6 +824,86 @@ func (j *StandardEvaluator) Decide(b map[string]SlotMember, vars map[string]floa
 		return Clear, true, nil
 	}
 	return Hold, true, nil
+}
+
+// setLists sets the lists over the whole system the rule reads: members,
+// unslotted and slots. A member that reports no value of a key the rule
+// reads on a list is left out of that list for this rule, since a list over
+// the whole system holds components of every kind.
+func (j *StandardEvaluator) setLists(in reflect.Value, f Fill) error {
+	for _, l := range []struct {
+		source string
+		at     int
+		ms     []ListMember
+	}{{ListMembers, topMembers, f.All}, {ListUnslotted, topUnslotted, f.Unslotted}} {
+		if !j.lists[l.source] {
+			continue
+		}
+		v, err := j.memberList(l.source, j.memberReads, l.source, l.ms, true)
+		if err != nil {
+			return err
+		}
+		in.Field(l.at).Set(v)
+	}
+	if !j.lists[ListSlots] {
+		return nil
+	}
+	out := reflect.MakeSlice(reflect.SliceOf(j.anySlotType), len(f.InUse), len(f.InUse))
+	for i, st := range f.InUse {
+		if err := j.setWhole(out.Index(i), st, slotsMembersSource, j.memberReads, slotsMembersSource, true,
+			func(agg string) int { return j.anySlotField[agg] }); err != nil {
+			return err
+		}
+	}
+	in.Field(topSlots).Set(out)
+	return nil
+}
+
+// memberList is members as the records of a list: each one's own fields and
+// the keys rs reads on it (those whose Slot is slot). skipQuiet leaves out a
+// member with no value of one of them.
+func (j *StandardEvaluator) memberList(source string, rs []SlotRead, slot string, ms []ListMember, skipQuiet bool) (reflect.Value, error) {
+	rt := j.recType[source]
+	list := reflect.MakeSlice(reflect.SliceOf(rt), 0, len(ms))
+members:
+	for _, m := range ms {
+		mr := reflect.New(rt).Elem()
+		for f, v := range map[string]string{MemberName: m.Member, MemberSlot: m.Slot, MemberAlarmEffect: m.effect()} {
+			mr.Field(j.recField[[2]string{source, f}]).SetString(v)
+		}
+		for _, r := range rs {
+			if r.Slot != slot {
+				continue
+			}
+			v, ok := m.Values[r.Key]
+			if !ok && skipQuiet {
+				continue members
+			}
+			ev, err := typed(j.types[r.Key], v)
+			if err != nil {
+				return list, fmt.Errorf("member %s %s: %w", m.Member, r.Key, err)
+			}
+			mr.Field(j.recField[[2]string{source, r.Key}]).Set(ev)
+		}
+		list = reflect.Append(list, mr)
+	}
+	return list, nil
+}
+
+// setWhole sets a slot read whole into its record: its name, its quorum, how
+// many of its members are satisfying and healthy (every member counted,
+// whatever keys it reports), and its members list.
+func (j *StandardEvaluator) setWhole(rec reflect.Value, st SlotState, source string, rs []SlotRead, slot string, skipQuiet bool, at func(string) int) error {
+	list, err := j.memberList(source, rs, slot, st.Members, skipQuiet)
+	if err != nil {
+		return fmt.Errorf("slot %s: %w", st.Name, err)
+	}
+	rec.Field(at(SlotMembers)).Set(list)
+	rec.Field(at(SlotName)).SetString(st.Name)
+	rec.Field(at(SlotSatisfying)).SetInt(int64(st.Satisfying()))
+	rec.Field(at(SlotHealthy)).SetInt(int64(st.Healthy()))
+	rec.Field(at(SlotQuorum)).SetInt(int64(st.Quorum))
+	return nil
 }
 
 // typed is a current value as its key's type reads it.

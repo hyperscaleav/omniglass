@@ -66,7 +66,7 @@ func TestUnknownOwnerRefused(t *testing.T) {
 	gw, ctx, _ := newChoiceTestGateway(t)
 
 	_, err := gw.SetSystemSlot(ctx, "", "standard", "no-such-standard-at-all", storage.SystemSlotSpec{
-		Name: "ghost", Label: "Ghost", Quorum: 1,
+		Name: "ghost", Label: "Ghost", Quorum: new(1),
 	})
 	if !errors.Is(err, storage.ErrSlotRefNotFound) {
 		t.Fatalf("SetSystemSlot with a bogus standard id = %v, want ErrSlotRefNotFound", err)
@@ -76,7 +76,7 @@ func TestUnknownOwnerRefused(t *testing.T) {
 	// update) the first refused attempt: neither should have landed a row
 	// at all.
 	_, err = gw.SetSystemSlot(ctx, "", "standard", "also-no-such-standard", storage.SystemSlotSpec{
-		Name: "ghost", Label: "Ghost", Quorum: 1,
+		Name: "ghost", Label: "Ghost", Quorum: new(1),
 	})
 	if !errors.Is(err, storage.ErrSlotRefNotFound) {
 		t.Fatalf("second bogus owner = %v, want ErrSlotRefNotFound (no orphan to collide with)", err)
@@ -106,7 +106,7 @@ func TestSlotCannotJoinForeignAlternate(t *testing.T) {
 	}
 
 	_, err := gw.SetSystemSlot(ctx, "", "standard", "foreign-std-b", storage.SystemSlotSpec{
-		Name: "video-bar", Label: "Video Bar", Quorum: 1, AlternateID: strp(foreignAlt),
+		Name: "video-bar", Label: "Video Bar", Quorum: new(1), AlternateID: strp(foreignAlt),
 	})
 	if !errors.Is(err, storage.ErrSlotRefNotFound) {
 		t.Fatalf("slot on std-b joining std-a's alternate = %v, want ErrSlotRefNotFound (422, not 500)", err)
@@ -115,7 +115,7 @@ func TestSlotCannotJoinForeignAlternate(t *testing.T) {
 	// The matching owner is unaffected: the same alternate id under its own
 	// standard succeeds.
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", "foreign-std-a", storage.SystemSlotSpec{
-		Name: "video-bar", Label: "Video Bar", Quorum: 1, AlternateID: strp(foreignAlt),
+		Name: "video-bar", Label: "Video Bar", Quorum: new(1), AlternateID: strp(foreignAlt),
 	}); err != nil {
 		t.Fatalf("slot joining its own owner's alternate: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestDeletingAlternateWithSlotsRefused(t *testing.T) {
 		},
 	})
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-		Name: "video-bar", Label: "Video Bar", Quorum: 1, AlternateID: strp(alts["all-in-one"]),
+		Name: "video-bar", Label: "Video Bar", Quorum: new(1), AlternateID: strp(alts["all-in-one"]),
 	}); err != nil {
 		t.Fatalf("declare slot: %v", err)
 	}
@@ -171,7 +171,7 @@ func TestDeletingAlternateWithSlotsRefused(t *testing.T) {
 
 	// Detach the slot, then both deletes succeed.
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-		Name: "video-bar", Label: "Video Bar", Quorum: 1, AlternateID: strp(""),
+		Name: "video-bar", Label: "Video Bar", Quorum: new(1), AlternateID: strp(""),
 	}); err != nil {
 		t.Fatalf("detach slot: %v", err)
 	}
@@ -196,12 +196,12 @@ func TestDetachedSlotBecomesUnconditional(t *testing.T) {
 		Alternates: []storage.AlternateSpec{{Name: "a", Label: "A"}, {Name: "b", Label: "B"}},
 	})
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-		Name: "slot-a", Label: "Slot A", Quorum: 1, Impact: "outage", AlternateID: strp(alts["a"]),
+		Name: "slot-a", Label: "Slot A", Quorum: new(1), AlternateID: strp(alts["a"]),
 	}); err != nil {
 		t.Fatalf("declare slot-a: %v", err)
 	}
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-		Name: "slot-b", Label: "Slot B", Quorum: 1, Impact: "outage", AlternateID: strp(alts["b"]),
+		Name: "slot-b", Label: "Slot B", Quorum: new(1), AlternateID: strp(alts["b"]),
 	}); err != nil {
 		t.Fatalf("declare slot-b: %v", err)
 	}
@@ -219,29 +219,36 @@ func TestDetachedSlotBecomesUnconditional(t *testing.T) {
 
 	// Alternate b is satisfied, slot-a is unstaffed but grouped: the choice
 	// is answered through b, so the system reads healthy.
+	if _, err := gw.CalcTick(ctx); err != nil {
+		t.Fatalf("tick: %v", err)
+	}
 	rep, err := gw.SystemHealth(ctx, "detach-sys", storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
 	}
-	if rep.Verdict != "healthy" {
-		t.Fatalf("verdict with the choice satisfied via b = %q, want healthy", rep.Verdict)
+	if rep.Verdict != "healthy" || len(rep.Alarms) != 0 {
+		t.Fatalf("with the choice satisfied via b: health %q, alarms %+v, want healthy with none", rep.Verdict, rep.Alarms)
 	}
 
 	// Detach slot-a explicitly (re-declare with no alternate), the sanctioned
 	// path #626 keeps open now that deleting the alternate itself is refused.
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-		Name: "slot-a", Label: "Slot A", Quorum: 1, Impact: "outage", AlternateID: strp(""),
+		Name: "slot-a", Label: "Slot A", Quorum: new(1), AlternateID: strp(""),
 	}); err != nil {
 		t.Fatalf("detach slot-a: %v", err)
+	}
+	if _, err := gw.CalcTick(ctx); err != nil {
+		t.Fatalf("tick: %v", err)
 	}
 
 	rep, err = gw.SystemHealth(ctx, "detach-sys", storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health after detach: %v", err)
 	}
-	if rep.Verdict != "incomplete" {
-		t.Fatalf("verdict after detaching slot-a = %q, want incomplete: unstaffed, it must now count unconditionally "+
-			"even though the choice it left is still satisfied via b", rep.Verdict)
+	if len(rep.Alarms) != 1 || *rep.Alarms[0].RaisedByRule != "system-incomplete" ||
+		len(rep.Alarms[0].Slots) != 1 || rep.Alarms[0].Slots[0].Slot != "slot-a" {
+		t.Fatalf("alarms after detaching slot-a = %+v, want system-incomplete naming it: empty, it must now count "+
+			"even though the choice it left is still satisfied via b", rep.Alarms)
 	}
 }
 
@@ -273,7 +280,7 @@ func TestEditingSlotLeavesAlternateAlone(t *testing.T) {
 	// all-in-one is the only real candidate and wins the tie by default;
 	// what matters here is only that conf-bar stays grouped under it.
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-		Name: "conf-bar", Label: "Conferencing Bar", Quorum: 1, Impact: "outage",
+		Name: "conf-bar", Label: "Conferencing Bar", Quorum: new(1),
 		AcceptedTypes: []string{"video-bar"}, AlternateID: strp(alts["all-in-one"]),
 	}); err != nil {
 		t.Fatalf("declare slot: %v", err)
@@ -302,7 +309,7 @@ func TestEditingSlotLeavesAlternateAlone(t *testing.T) {
 	// what slotSpec builds from a request body whose "alternate" field was
 	// omitted).
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-		Name: "conf-bar", Label: "Conferencing Video Bar", Quorum: 1, Impact: "outage",
+		Name: "conf-bar", Label: "Conferencing Video Bar", Quorum: new(1),
 		AcceptedTypes: []string{"video-bar"},
 	}); err != nil {
 		t.Fatalf("edit label: %v", err)
@@ -358,14 +365,14 @@ func TestHealthSlotReportsChoiceAndActive(t *testing.T) {
 		},
 	})
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-		Name: "conf-bar", Label: "Conferencing Bar", Quorum: 1, Impact: "outage",
+		Name: "conf-bar", Label: "Conferencing Bar", Quorum: new(1),
 		AcceptedTypes: []string{"video-bar"}, AlternateID: strp(alts["all-in-one"]),
 	}); err != nil {
 		t.Fatalf("declare all-in-one slot: %v", err)
 	}
 	for _, name := range []string{"conf-codec", "conf-camera"} {
 		if _, err := gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-			Name: name, Label: name, Quorum: 1, Impact: "outage", AlternateID: strp(alts["component-system"]),
+			Name: name, Label: name, Quorum: new(1), AlternateID: strp(alts["component-system"]),
 		}); err != nil {
 			t.Fatalf("declare component-system slot %s: %v", name, err)
 		}
@@ -373,7 +380,7 @@ func TestHealthSlotReportsChoiceAndActive(t *testing.T) {
 	// An unconditional slot beside the choice: it must report Active true
 	// and empty Choice/Alternate, the same as before #626 existed.
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-		Name: "screen", Label: "Screen", Quorum: 1, Impact: "outage",
+		Name: "screen", Label: "Screen", Quorum: new(1),
 	}); err != nil {
 		t.Fatalf("declare unconditional slot: %v", err)
 	}
@@ -388,19 +395,19 @@ func TestHealthSlotReportsChoiceAndActive(t *testing.T) {
 	if err := gw.AssignSlot(ctx, "", "report-sys", "conf-bar", "report-bar", all, all, all, all); err != nil {
 		t.Fatalf("assign: %v", err)
 	}
+	if _, err := gw.CalcTick(ctx); err != nil {
+		t.Fatalf("tick: %v", err)
+	}
 
 	rep, err := gw.SystemHealth(ctx, "report-sys", storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health: %v", err)
 	}
-	// screen is unstaffed and unconditional, so the verdict is incomplete
-	// (#631: a box nobody installed, not a box that broke), not healthy: this
-	// pins that an unconditional slot beside a satisfied choice still counts,
-	// the same assertion TestSystemValueWithChoices makes at the pure level.
-	// It pinned outage (screen's declared impact) before the incomplete
-	// verdict landed; impact describes failure only now.
-	if rep.Verdict != "incomplete" {
-		t.Fatalf("verdict = %q, want incomplete (screen, unconditional and unstaffed, still counts)", rep.Verdict)
+	// screen is empty and outside the choice, so the Warning that a slot is
+	// short names it, and it alone: the slots of the alternate not in use do
+	// not count.
+	if rep.Verdict != "healthy" || len(rep.Alarms) != 1 || len(rep.Alarms[0].Slots) != 1 || rep.Alarms[0].Slots[0].Slot != "screen" {
+		t.Fatalf("health = %q, alarms = %+v, want healthy with one Warning naming screen alone", rep.Verdict, rep.Alarms)
 	}
 
 	byName := map[string]storage.HealthSlot{}
@@ -419,12 +426,12 @@ func TestHealthSlotReportsChoiceAndActive(t *testing.T) {
 		r := byName[name]
 		if r.Choice != "conferencing" || r.Alternate != "component-system" || r.Active || !r.Impaired {
 			t.Fatalf("%s = %+v, want choice conferencing, alternate component-system, active FALSE, impaired true "+
-				"(its alternate lost to all-in-one, so it must not read as the reason for the verdict)", name, r)
+				"(its alternate lost to all-in-one, so no alarm may name it)", name, r)
 		}
 	}
 	screen := byName["screen"]
 	if screen.Choice != "" || screen.Alternate != "" || !screen.Active || !screen.Impaired {
 		t.Fatalf("screen = %+v, want empty choice/alternate, active true, impaired true "+
-			"(unconditional and unstaffed: it IS the reason for the incomplete verdict)", screen)
+			"(outside any choice and empty: it is what the Warning names)", screen)
 	}
 }

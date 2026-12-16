@@ -45,14 +45,16 @@ func TestHealthRecordsWhetherItIsImpactedByAnUpstreamOutage(t *testing.T) {
 		t.Fatal(err)
 	}
 	impacted(comp, "bar-1")
+	f.settle(t, ctx)
 	sys, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sys.Verdict != "degraded" {
-		t.Fatalf("hq-huddle = %s, want degraded: the cause never moves the value", sys.Verdict)
+	if sys.Verdict != "outage" {
+		t.Fatalf("hq-huddle = %s, want outage: the cause never moves the value", sys.Verdict)
 	}
 	impacted(sys, "hq-huddle")
+	f.settle(t, ctx)
 	loc, err := f.gw.LocationHealth(ctx, "hq-r1", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
@@ -60,8 +62,8 @@ func TestHealthRecordsWhetherItIsImpactedByAnUpstreamOutage(t *testing.T) {
 	impacted(loc, "hq-r1")
 
 	// A second bar in the slot, down for its own reason (nothing it depends
-	// on is out): mixed reads own, naming the root the slot also sits under,
-	// recorded as a transition at the same value. Every alarm on bar-1 is a
+	// on is out): mixed reads own, naming bar-2's alarm, the root inside the
+	// system, recorded as a transition at the same value. Every alarm on bar-1 is a
 	// consequence while its switch is out, so the mix is across components.
 	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-2", ProductName: &f.bar.Name}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
@@ -69,6 +71,7 @@ func TestHealthRecordsWhetherItIsImpactedByAnUpstreamOutage(t *testing.T) {
 	if err := f.gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "bar-2", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
+	f.settle(t, ctx)
 	sys, err = f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
@@ -77,16 +80,20 @@ func TestHealthRecordsWhetherItIsImpactedByAnUpstreamOutage(t *testing.T) {
 		t.Fatalf("with bar-2 filling the slot hq-huddle = %s, want healthy", sys.Verdict)
 	}
 	before := len(sys.Transitions)
-	if _, err := f.gw.RaiseAlarm(ctx, "", "bar-2", storage.AlarmSpec{Severity: "high", Message: "fan failed", DedupKey: "fan"}); err != nil {
+	own, err := f.gw.RaiseAlarm(ctx, "", "bar-2", storage.AlarmSpec{Severity: "high", Message: "fan failed", DedupKey: "fan"})
+	if err != nil {
 		t.Fatal(err)
 	}
+	f.settle(t, ctx)
 	sys, err = f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sys.Cause != "own" || sys.RootAlarmID != root.ID || len(sys.Transitions) != before+1 {
+	// The slot's one alarm names the earliest root inside the system, bar-2's
+	// own alarm, not the switch outside it (#3656).
+	if sys.Cause != "own" || sys.RootAlarmID != own.ID || len(sys.Transitions) != before+1 {
 		t.Errorf("mixed hq-huddle = %s %q root %q with %d transitions (was %d), want own naming %s and one more transition",
-			sys.Verdict, sys.Cause, sys.RootAlarmID, len(sys.Transitions), before, root.ID)
+			sys.Verdict, sys.Cause, sys.RootAlarmID, len(sys.Transitions), before, own.ID)
 	}
 }
 
@@ -114,6 +121,7 @@ func TestAnOutageRecordsItsDependentsImpactedTheMomentItOpens(t *testing.T) {
 	if err := f.gw.SweepEventRules(ctx, time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	f.settle(t, ctx)
 	sys, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)

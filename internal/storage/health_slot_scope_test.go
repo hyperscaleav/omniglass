@@ -62,8 +62,8 @@ func TestSystemHealthSlotsStayInComponentScope(t *testing.T) {
 			t.Errorf("%s: verdict %q (%q), want %q (%q): the verdict does not depend on who reads it", r.name, rep.Verdict, rep.Reason, full.Verdict, full.Reason)
 		}
 		// With its down names withheld, the slot still reads broken, not
-		// short-staffed: the reason is counted over every assignee.
-		if rep.Reason != "slot table-mic is impaired (0 of 1 occupying)" {
+		// short of components: the reason names the outage alarm (#3697).
+		if rep.Reason != "alarm on slot table-mic: A component this system needs is down" {
 			t.Errorf("%s: reason %q, want the slot impaired by a failure, not never installed", r.name, rep.Reason)
 		}
 		s := rep.Slots[0]

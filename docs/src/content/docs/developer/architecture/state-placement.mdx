@@ -121,7 +121,10 @@ size and hit rate; and the subjects are server-only, out of reach of outpost and
 - **System event rule evaluation: process memory and Postgres.** A system's event rules are
   evaluated per system ([#3207](https://github.com/hyperscaleav/omniglass/issues/3207)). A sample's due
   mark is held in memory by the server that holds the system's evaluation key, and written to Postgres
-  (`system_event_rule_due`) for a system another server holds; correctness is the persisted state (open
+  (`system_event_rule_due`) for a system another server holds. Some writes mark durably on any server, a
+  single one included: a value written on the system itself (a sample or a calculated value), a value on
+  a child system that the parent's rules read, an alarm opening, clearing, changing severity or changing
+  its root on a member or child system, a member joining or leaving, and a rule or binding edit. Correctness is the persisted state (open
   alarms, streaks, durable marks), and a reconcile pass over the property lane's index, from its
   watermark, catches an in-memory mark lost to a crash. A durable mark is a row per write, and an
   evaluation deletes only the marks it can see before it reads the members' values, so a mark from a

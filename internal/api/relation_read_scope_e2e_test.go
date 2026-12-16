@@ -41,7 +41,7 @@ func TestRelationReadsNameOnlyWhatTheirReaderCanOpen(t *testing.T) {
 	// member of room-b as well.
 	c.do(owner, http.MethodPost, "/standards", map[string]any{"name": "relation-room", "label": "Relation Room"}, http.StatusCreated)
 	c.do(owner, http.MethodPatch, "/standards/local/relation-room/slots/display", map[string]any{
-		"label": "Display", "quorum": 3, "accepted_types": []string{"generic-device"}, "impact": "outage",
+		"label": "Display", "quorum": 3, "accepted_types": []string{"generic-device"},
 	}, http.StatusOK)
 	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "room-av", "standard_id": "relation-room"}, http.StatusCreated)
 	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "room-b"}, http.StatusCreated)

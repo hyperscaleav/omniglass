@@ -50,7 +50,7 @@ func TestHealthIncrementalMatchesFullRecompute(t *testing.T) {
 		t.Fatalf("create standard: %v", err)
 	}
 	if _, err := f.gw.SetSystemSlot(ctx, "", "standard", "eq-main", storage.SystemSlotSpec{
-		Name: "main", Label: "Main", Quorum: 1, Impact: "outage",
+		Name: "main", Label: "Main", Quorum: new(1),
 	}); err != nil {
 		t.Fatalf("declare slot: %v", err)
 	}

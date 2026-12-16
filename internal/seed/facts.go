@@ -194,6 +194,20 @@ type factsEventRule struct {
 	ClearEventType string `json:"clear_event_type,omitempty"`
 }
 
+// factsSystemEventRule is one official system event rule (#3656) as the docs
+// render it. Every one is bound at the platform, so it applies to every
+// system until a binding override turns it off.
+type factsSystemEventRule struct {
+	Name           string `json:"name"`
+	Label          string `json:"label,omitempty"`
+	Description    string `json:"description,omitempty"`
+	Fire           string `json:"fire"`
+	Clear          string `json:"clear,omitempty"`
+	Severity       string `json:"severity,omitempty"`
+	FireEventType  string `json:"fire_event_type"`
+	ClearEventType string `json:"clear_event_type,omitempty"`
+}
+
 // factsNotificationType is one shipped notification type (#618) as the docs
 // render it: its two templates as written.
 type factsNotificationType struct {
@@ -229,11 +243,14 @@ type seedFactsDoc struct {
 	LabProducts []factsProduct `json:"lab_products"`
 	// LabTemplates are the templates a lab offers beside the shipped ones:
 	// the ones that pin or fill with a lab product (ADR-3250).
-	LabTemplates    []template.Template   `json:"lab_templates"`
-	LabelRules      []factsLabelRule      `json:"label_rules"`
-	SeverityLevels  []factsSeverityLevel  `json:"severity_levels"`
-	EventRules      []factsEventRule      `json:"event_rules"`
-	PlatformFigures []factsPlatformFigure `json:"platform_figures"`
+	LabTemplates   []template.Template  `json:"lab_templates"`
+	LabelRules     []factsLabelRule     `json:"label_rules"`
+	SeverityLevels []factsSeverityLevel `json:"severity_levels"`
+	EventRules     []factsEventRule     `json:"event_rules"`
+	// SystemEventRules is the shipped system rules (#3656), bound at the
+	// platform.
+	SystemEventRules []factsSystemEventRule `json:"system_event_rules"`
+	PlatformFigures  []factsPlatformFigure  `json:"platform_figures"`
 }
 
 // eventCommandDoc covers the shared name/display/description shape of the
@@ -491,6 +508,16 @@ func FactsJSON() ([]byte, error) {
 			Fire: r.FireCriteria.Expr, Clear: clearExpr(r.ClearCriteria), FireSustain: r.FireSustain, ClearSustain: r.ClearSustain, SampleWindow: r.SampleWindow, Severity: r.Severity,
 			FireEventType: r.FireEventType, ClearEventType: r.ClearEventType, Disabled: r.Enabled != nil && !*r.Enabled}
 		doc.EventRules = append(doc.EventRules, fr)
+	}
+
+	sers, err := parseSystemEventRules(systemEventRulesYAML)
+	if err != nil {
+		return nil, fmt.Errorf("seed facts: %w", err)
+	}
+	for _, r := range sers.Rules {
+		doc.SystemEventRules = append(doc.SystemEventRules, factsSystemEventRule{Name: r.Name, Label: r.Label, Description: r.Description,
+			Fire: r.FireCriteria.Expr, Clear: clearExpr(r.ClearCriteria), Severity: r.Severity,
+			FireEventType: r.FireEventType, ClearEventType: r.ClearEventType})
 	}
 
 	ruleKeys := map[string][]string{}

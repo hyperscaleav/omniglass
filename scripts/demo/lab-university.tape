@@ -4,7 +4,7 @@
 # satellite campuses and research stations as the size grows, teaching spaces the majority at every
 # size. --plan resolves the same plan every run, every room in a refresh wave. The campus scene signs
 # in a college tech scoped to the engineering building, who sees its rooms and nothing of the next
-# college's; a lecture hall's projector is unreachable, so its alarm is raised and its room degraded;
+# college's; a lecture hall's projector is unreachable, so its alarm is raised and its system in outage;
 # its teaching spaces book by a class timetable, 50-minute periods Monday and 75-minute Tuesday.
 
 # demo-needs: docker-socket
@@ -58,7 +58,7 @@ Wait
 Type `OMNIGLASS_TOKEN=$tech omniglass location get main-arts-and-sciences || true`
 Enter
 Wait
-Type "# The lecture hall's projector stopped answering: its alarm is raised and the hall reads degraded"
+Type "# The lecture hall's projector stopped answering: its alarm is raised and the hall reads outage"
 Enter
 Wait
 Type `omniglass component alarm list main-lecture-hall-1-projection-1 | jq -c '.alarms[] | {rule: .raised_by_rule, message}'`

@@ -97,6 +97,18 @@ Under `uses`, it lists what a component running it relies on. Both are checked a
 when the driver loads, so a driver naming a type, a key or an instance kind that does not exist does
 not load.
 
+## Alarms
+
+What a system relies on decides whether its trouble started inside it or outside. A system alarm
+names the faults behind it in `alarm_slot`, one row for each failing member (a component or a child
+system), with its slot when it has one. Each failing member's open alarms that mean outage or degraded,
+and the roots they sit under, are the alarm's roots. A root is **outside**
+the system when it is not on the system, not on a member of it (in a slot or not), not on a system
+inside it at any depth, and not on a member of one of those. A system whose holding alarms are all
+rooted outside reads `impacted`; any root inside makes it `own`
+([health](/concepts/health-and-alarms/health/#health-carries-its-cause)). Today these facts come from
+slot assignments and system membership, not from relationships.
+
 ## The tables
 
 <SchemaTable

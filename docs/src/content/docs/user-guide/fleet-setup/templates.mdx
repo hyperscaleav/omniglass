@@ -75,7 +75,7 @@ one from the system type) and a **label**, and, with `endpoint:create`, an **out
 
 **Create system** writes the system, a component of each chosen product (as many as its slot needs) and
 their slot assignments together, or none of it, and lands on the new system with a note saying how many
-components it got and how many slots are still empty. Those slots read understaffed until you assign a
+components it got and how many slots are still empty. Each such slot shows a Warning on the system until you assign a
 component. With a product in any slot it needs `system:create`, `system:read`, `system:update`,
 `component:create` and `component:update`, and names what you lack before you submit; with every slot
 empty it is the plain create, which `system:create` alone admits. Products chosen in two alternates of
