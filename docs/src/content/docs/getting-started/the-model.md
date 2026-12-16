@@ -89,7 +89,7 @@ event**.
 
 ## Limits today
 
-- **The console cannot put a system under a parent.** You set a system's parent through the API or the CLI, for example for a hall that splits into smaller rooms. After that, the console can put the child system in one of its parent's slots. Tracked in [#879](https://github.com/hyperscaleav/omniglass/issues/879).
+- **Explore does not draw systems inside systems.** A system can have a parent system, and you set it in the console when you add or move a system. The parent's page lists a child system only when the child fills one of its slots, and Explore lists every system under its location, never under its parent. Tracked in [#879](https://github.com/hyperscaleav/omniglass/issues/879).
 - **No remediation flow or rollup.** An alarm does not run a flow (remediate, wait, check again, escalate), and alarms sharing an owner or a tag are not rolled up by location into one dispatch. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).
 
 Next: [your first ten minutes](/getting-started/first-ten-minutes/), on a lab with a simulated fleet.
