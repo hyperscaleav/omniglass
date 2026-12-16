@@ -1,7 +1,7 @@
 ---
 title: "A standard evaluates its slots together and raises an alarm on the system"
 date: 2026-12-05
-status: "Accepted, amended (#3224)"
+status: "Accepted, amended (#3224, #3697)"
 summary: "An alarm may be owned by a system (amending ADR-0050): a standard rule, a new standard_rule row on the standard, evaluates the system's slots together over an environment generated from the standard (slot.<name>[\"<key>\"], exact key names in brackets checked at save), raises on the system naming its slots and the member it evaluated in each, and moves the system's health directly by its level's health effect beside the slots. A multi-member slot is evaluated once per member; a slot that is empty or on the choice not taken makes a rule that reads it not apply; clear means resolved, and a member leaving its slot clears its alarm as replaced. A system alarm is read under the system's read scope, each member named only within the reader's component read, and is routed by action rules like any alarm."
 refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2895, 1002]
 ---
@@ -104,7 +104,6 @@ refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2
 - **Amended (#3356):** point 8 says each due system is evaluated once per sweep tick. Systems are now
   evaluated on the pipeline's 1 s tick, and a pending streak's `due_at` makes a system due
   ([ADR-3359](/developer/architecture/decisions/adr-3359/)).
-- **Amended (#3656):** point 2's "beside the slots" is gone: alarms and `incomplete` are a system's
-  only health inputs, a slot reaching health through the shipped slot rules' alarms, and a system
-  alarm is `impacted` only when its roots are outside the system
-  ([ADR-3331](/developer/architecture/decisions/adr-3331/)).
+- **Amended (2026-12-16, #3697):** alarms are a system's only health input. Point 2's "beside the slots" is gone. A rule that
+  reads the whole system runs once and reads the members as lists; a rule that reads one slot's member
+  still runs once for each component in the slot ([ADR-3331](/developer/architecture/decisions/adr-3331/)).

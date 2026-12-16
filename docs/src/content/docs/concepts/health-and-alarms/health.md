@@ -5,8 +5,8 @@ sidebar:
   order: 201
 ---
 
-**Health** is what a system, a location or a component is right now: `healthy`, `incomplete`,
-`degraded` or `outage`. It is the one thing an operator reads first, and it answers two questions:
+**Health** is what a system, a location or a component is right now: `healthy`, `degraded` or
+`outage`. It is the one thing an operator reads first, and it answers two questions:
 "is this working?" and "since when?". An endpoint's up or down is its **reachability**, an input to
 health rather than a health of its own. To work with health in the console, see
 [Work with an entity](/user-guide/fleet-setup/entities/) and [alarms](/user-guide/daily-work/alarms/); the alarms that drive it are
@@ -24,7 +24,7 @@ an alarm on a component
      (none, degraded or outage)
 
 an alarm on a system, raised by a system event rule
-  (the shipped slot-outage and slot-degraded check every slot)
+  (the three shipped rules pass component alarms up)
   -> the system's health moves by the effect its severity level declares
     -> a location takes the worst of the systems and locations under it
 ```
@@ -32,48 +32,54 @@ an alarm on a system, raised by a system event rule
 - An [alarm](/concepts/health-and-alarms/alarms-actions/#the-alarm-a-stateful-entity) moves its
   owner's health **wholesale**, by the `health_effect` of its
   [severity level](/concepts/health-and-alarms/alarms-actions/#severity-a-catalog-of-named-levels): `none` leaves the
-  owner healthy (the alarm is still listed), `degraded` degrades it, `outage` takes it out. An
-  alarm existing implies nothing beyond what its level declares.
-- A component **satisfies** each [system slot](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled)
-  it is assigned to unless it has an open outage-level alarm. A degraded component still counts: severity is
-  how loudly to tell somebody, not a second staffing threshold. The typed-slot guard (the component
-  types a slot accepts, optionally pinned products) is checked once, at assignment, and plays no part in
-  health.
-- A **child system** in a slot of its parent (one that holds systems) satisfies it the same way: unless
-  it has an open outage-level alarm. The parent counts the child's alarms, never its health, so health
-  never moves health. A child in no slot moves nothing above it.
-- A slot reaches its system's health only through an alarm. Two shipped rules check every slot:
-  when fewer members satisfy it than its **quorum** and one put in is failing, `slot-outage` raises a
-  `high` alarm on the system for a slot whose **impact** is `outage`, and `slot-degraded` a `warning`
-  alarm for one whose impact is `degraded`. The system takes the worst of its open alarms; a location
-  takes the worst across its subtree.
+  owner healthy (the alarm is still listed), `degraded` degrades it, `outage` takes it out. A Warning
+  has the effect `none`, so a Warning changes no health, on a component or a system. An alarm existing
+  implies nothing beyond what its level declares.
+- A component in a [system slot](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled)
+  is **working** unless it has an open alarm that means outage, and **healthy** unless it has one that
+  means outage or degraded. The typed-slot guard (the component types a slot accepts, optionally pinned
+  products) is checked once, at assignment, and plays no part in health.
+- A **child system** in a slot of its parent (one that holds systems) is working and healthy the same
+  way, by its own alarms. The parent counts the child's alarms, never its health, so health never moves
+  health. A child in no slot moves nothing above it.
+- A fault reaches its system's health only through an alarm on the system. Three shipped rules pass
+  component alarms up. The system takes the worst of its open alarms; a location takes the worst across
+  its subtree.
 
 A component's health and a system's are made the same way, from their alarms
 ([ADR-3331](/developer/architecture/decisions/adr-3331/), amending
 [ADR-0050](/developer/architecture/decisions/adr-0050/)).
-A component that fills no slot still records its own health, and moves nothing above it.
 
 ### A system's health comes from its alarms
 
-A system's health is the worst of its open alarms, plus `incomplete` for a slot short of parts that
-were never put in. Every alarm on a system is raised by a
-[system event rule](/admin-guide/catalog/standards/#system-event-rules) bound to the system, its
-standard or the platform. The shipped [slot rules](/admin-guide/catalog/standards/#the-slot-rules-that-ship)
-run once per slot and are bound at the platform, so every system has them; a standard or a system turns
-one off or changes it with a binding override, as for any shipped rule.
+A system's health is its worst open alarm, and `healthy` when no alarm on it affects health. Every alarm
+on a system is raised by a [system event rule](/admin-guide/catalog/standards/#system-event-rules) bound
+to the system, its standard or the platform. Three shipped rules are bound at the platform, so every
+system has them:
 
-A rule can say what counting slots never could. Some faults are true of no single box: the control
-processor routes `hdmi1` to the projection slot while the projector sits on `hdmi3`, or the projector is
-on, on the input the room's standard expects, and shows no picture. A rule raises such a fault **on the
-system**, naming the slots and the members it evaluated in them. A rule can also read a slot as a whole
+| Rule | Fires when | Alarm on the system | Health |
+|---|---|---|---|
+| `component-outage` | A component has a High or Disaster alarm, and its slot has fewer working components than its quorum | High | Outage |
+| `component-degraded` | A component has an Average alarm, and its slot has fewer healthy components than its quorum | Average | Degraded |
+| `system-incomplete` | Any slot has fewer components than its quorum | Warning | No change |
+
+A rule runs once for the system, not once for each slot, and opens at most one alarm. The alarm names
+only the faults that raise it, so a dead spare in another slot is not named. A standard or a system turns
+a shipped rule off or changes it, as for any shipped rule. The
+[standards page](/admin-guide/catalog/standards/#the-rules-that-ship) shows the rules in full.
+
+A rule you write can say what counting components never could. Some faults are true of no single box:
+the control processor routes `hdmi1` to the projection slot while the projector sits on `hdmi3`, or the
+projector is on, on the input the system's standard expects, and shows no picture. A rule raises such a
+fault **on the system**, naming the components it evaluated. A rule can also read a slot as a whole
 (the average of six temperature sensors, how many microphones still work) and the system's own values,
 such as a calc rule's output on it, so "the lecture hall is too hot" is a system alarm too. No rule
 reads `health` itself, by any path: a system's health is made from its alarms, so a rule that read it
 would loop, and it is refused at save. The system's health report lists its own open alarms beside its
 slots, each member named only where the reader can read it.
 
-A slot alarm opens at the time its member failed (the newest change its rule read), never before its
-root opened and never before the system's last alarm change, so a system's history reads in order.
+A system alarm opens at the time the newest change its rule read happened, never before its root opened
+and never before the system's last alarm change, so a system's history reads in order.
 
 ### A component nothing has observed
 
@@ -91,73 +97,64 @@ component was observed.
 This `unknown` is a reading of those reads alone. It never enters the rollup, so an unobserved member
 neither raises nor hides its system's health.
 
-## Impact lives on the slot
+## Quorum decides when a fault matters
 
-`impact` is a column on `system_slot`: `outage`, `degraded` or `none`, defaulting to `degraded`. It
-belongs to the slot, not to the alarm or the component, because the same broken device matters
-differently in different slots: a dead confidence monitor is not a dead main display. The shipped slot
-rules read it to choose which of them fires.
+A slot's **quorum** is how many working components it needs. It belongs to the slot, not to the alarm or
+the component, because the same broken component matters differently in different slots: a dead second
+microphone matters less than the only one. While a slot has its quorum, a fault in it shows on the
+system's page and raises no alarm on the system, so a spare covers for it. Redundancy is the gap between
+assigned and needed, with no separate vocabulary. This table is two microphones in one slot:
 
-| impact | a failing slot means | use it for |
+| A slot with two microphones | Quorum 1 | Quorum 2 |
 |---|---|---|
-| `outage` | `slot-outage` raises a `high` alarm: the system is not working | a slot the room cannot run without |
-| `degraded` | `slot-degraded` raises a `warning` alarm: the system works, worse | a slot that costs quality, not the meeting |
-| `none` | nothing | a slot you track but do not depend on |
+| One High | No change | Outage |
+| One Average | No change | Degraded |
+| One High, one Average | Degraded | Outage |
+| Both High | Outage | Outage |
 
-The shipped meeting-room templates (`meeting-room` and its sized variants) declare their **main display**
-`outage`: a meeting room whose display is dark, unreachable or on the wrong input does not work, so the
-room reads down rather than worse. Their other slots keep the default (#2736).
+- A **component in no slot always counts**, since nothing covers for it.
+- **Quorum 0 makes a slot optional.** The system does not need it, so neither an empty slot nor a fault
+  in it raises an alarm on the system. A quorum cannot be below 0 or above the slot's capacity.
+- **One system can differ.** A system can override a slot's quorum for itself alone, beside its
+  `expected_input` ([standards](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled)).
+- **"Dead, but only degraded."** The shipped rules read each component's alarm. To make one dead part only
+  degrade its system, lower that component's alarm to Average, or make the slot optional and write a
+  rule on the standard that raises Average.
+- **A choice** holds slots in groups, called setups, and a system uses one of them. What is installed
+  decides which: the setup with the most slots filled, working or not, then the one with the most working
+  slots, then the one declared first. A fault never hands the choice to another setup, so a dead video bar
+  is still how the system was built. A component in the setup not in use does not count, and its slots are
+  not checked.
 
-**Quorum is the redundancy knob.** A quorum of 1 with two components assigned tolerates one failure; a
-quorum of 2 with two assigned fails the moment either goes out. Redundancy is the gap between
-assigned and needed, with no separate vocabulary.
-
-**One system can differ.** A system can override a slot's impact and quorum for itself alone, beside
-its `expected_input`: setting one room's confidence monitor slot to `none` drops it from that room's slot
-rules and from `incomplete`, and no other room. A quorum override must be between 1 and the slot's
-capacity ([standards](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled)).
-
-## The four values
+## The three values
 
 ```text
-healthy  <  incomplete  <  degraded  <  outage
+healthy  <  degraded  <  outage
 ```
 
-The order gives "worst" a meaning. `outage`, not `down`: a device is down, a room has an outage
+The order gives "worst" a meaning. `outage`, not `down`: a component is down, a system has an outage
 ([ADR-0003](/developer/architecture/decisions/adr-0003/)).
 
-**`incomplete` is a commissioning gap, not a fault.** A slot can be short of its quorum two ways. Its
-assigned hardware can be failing, which is what `impact` describes and what an alarm fires for. Or the
-hardware was never assigned, which no alarm will ever report, because nothing exists yet to alarm on. A
-slot short for that second reason reads `incomplete`. Much of a real fleet is mid-commissioning for
-months, and folding an empty slot into `outage` would paint it red and teach operators to ignore the
-color. Ranked between `healthy` and `degraded`, a gap shows above a finished room and hides beneath
-anything actually broken.
+**An unfilled slot is not a fault.** Much of a real fleet is mid-commissioning for months, and nothing
+exists yet to alarm on in an empty slot. The `system-incomplete` rule raises a Warning for a slot with
+fewer components in it than its quorum, and a Warning changes no health. It counts the components put in
+a slot, working or not, so one broken component never raises both an incomplete alarm and an outage
+alarm. A slot both under-assigned and partly failing shows both alarms, and health follows the fault.
+Old health history can still show `incomplete`: systems recorded it before this rule existed, and those
+rows read as they did.
 
-- A slot both under-assigned and partly failing reads both: its slot rule's alarm and `incomplete`,
-  and the worse of the two wins.
-- A slot whose impact is `none` reads `healthy` when empty: an absence that does not matter is not
-  outstanding work.
-- A slot inside a **choice** whose alternate did not win is not checked by the slot rules and never
-  reads `incomplete`.
-
-Health is not severity. Severity is how urgent an alarm is; health is what an entity is. A `high` alarm on
-a component that fills no slot moves nothing above it.
+Health is not severity. Severity is how urgent an alarm is; health is what an entity is. A `high` alarm
+on a component in no slot takes its system down, because nothing covers for it.
 
 ## The rollup is a pure function
 
-The judgement lives in `internal/health`, a package with no database access: storage resolves the
+The decision lives in `internal/health`, a package with no database access: storage resolves the
 inputs (a system's open alarms with their effects and roots, its slots, assignments and choices) and
 records the answer, and the package decides. Every subtle case is a unit test there.
 
-Two defaults are deliberate safety calls pointing in opposite directions:
-
-- An **unrecognized impact counts toward `incomplete`**, never as `none`: a bad value must not make an
-  empty slot silently harmless.
-- An **unrecognized recorded value reads `healthy`**: one stray row must not paint a fleet broken.
-
-The rule behind both: fail loud about a judgement, fail quiet about a record. A system with no open
-alarm and no short slot is `healthy` (nothing is claimed about it), and a quorum below one reads as one.
+One default is a deliberate safety call: an **unrecognized recorded value reads `healthy`**, because one
+stray row must not paint a fleet broken. A system with no open alarm that affects health is `healthy`
+(nothing is claimed about it).
 
 ## Health is recorded as a transition
 
@@ -194,13 +191,12 @@ unchanged: a cause never moves a value, so an outage is an outage whoever caused
 - **A component** is impacted when every active alarm at the level of its health is a consequence.
 - **A system** is impacted when every open alarm holding it at its health is a consequence of a
   root **outside** the system. Outside means not on the system, not on a member of it (in a slot or
-  not, so a PDU in the room that fills no slot is inside), not on a system inside it, and not on a
-  member of one of those. A system alarm's roots are its failing members' roots, checked before a
-  rule it [explains](/admin-guide/catalog/standards/#system-event-rules); a slot alarm is outside only
-  when every failing member's root is. So a display down because a PDU outside the room went down
-  reads `impacted`, and a second display dead on its own beside it makes the room `own`. An
-  `incomplete` system with no alarm is `own`. The row names the root of the earliest-opened alarm
-  holding the system, `own` or `impacted` alike; an alarm that is itself a root names itself.
+  not, so a PDU in the system that fills no slot is inside), not on a system inside it at any depth, and not
+  on a member of one of those. A system alarm is a consequence of an outside root only when every
+  component alarm behind it has an outside root; otherwise it names the earliest inside root. So a display
+  down because a PDU outside the system went down reads `impacted`, and a second display dead on its own
+  beside it makes the system `own`, whichever failed first. The row names the root of the earliest-opened
+  alarm holding the system, `own` or `impacted` alike; an alarm that is itself a root names itself.
 - **A location** is impacted when every child at its health is.
 - **A dependent rooted after its own alarm opened** (an outage adopting it, the delivery tick
   catching a race) is marked and recomputed by the rule sweep, so its transition lands a sweep later.
@@ -232,11 +228,11 @@ health commit together or not at all:
 
 | the write | why it can move health |
 |---|---|
-| raise or clear an alarm; change a severity level's health effect | a component's or a system's own health can flip, and a member's change marks its systems for their slot rules |
+| raise or clear an alarm; change a severity level's health effect | a component's or a system's own health can flip, and a member's change marks its systems for the shipped rules |
 | an upstream outage explains an open alarm, or a consequence is promoted | a component's cause, and its owners', can flip |
-| assign or unassign a component | a slot reaches or falls below its quorum, or becomes `incomplete` |
+| assign or unassign a component | a slot reaches or falls below its quorum |
 | declare or withdraw a slot | a system gains or loses a slot it can be short of |
-| change a slot's quorum or impact, or one system's override of them | the same staffing crosses a different line |
+| change a slot's quorum, or one system's override of it | the same staffing crosses a different line |
 | create a system | its opening health starts its history |
 | change the standard a system conforms to | its inherited slot set is swapped, its staffing carried onto the slots that remain |
 | move a system to another location | the contribution moves, so both locations recompute |
@@ -249,8 +245,8 @@ no recompute. A component's product edit does not move health: the typed-slot gu
 assignment.
 
 A **composite write** (a planned system with its slots and components, in one transaction) recomputes
-once, before commit, over the union of what it touched. Recomputing per piece would record `incomplete`
-and then `healthy` milliseconds apart for a system born empty and filled slot by slot: a transition nobody
+once, before commit, over the union of what it touched. Recomputing per piece would record a health
+for a system born empty and then another milliseconds later as it fills slot by slot: a transition nobody
 could observe, since the write is atomic.
 
 A missing trigger is a hole in the history. That is the honest cost of this design, and why the list is
@@ -291,14 +287,12 @@ alarms it displays.
 
 ### Switching an upgraded install
 
-A fresh install counts health from alarms from its first start. An install upgraded from a release
-that counted slots switches once, when it is safe to. The upgrade marks every system with a slot of
-impact other than `none` due for its rules, and the boot seed records when it first bound the slot
-rules (`system_health_switch`). Until every mark made at or before that time is drained, health keeps
-counting slots, so no system reads healthy before its slot rules have run. Then the server flips the
-row to `alarms` and recomputes every system and location once. A mark made after that time does not
-hold the switch up. At the switch, no component's row changes; a system's or a location's changes only
-where the new cause rules or the named root say it should
+A fresh install gets its health from alarms from its first start. An upgraded install switches once, when
+it is safe to. Until every system has been evaluated against the shipped rules, each system keeps the
+health it last recorded (its health report says so in `reason`), so no system reads healthy by mistake
+in between. Then the server recomputes every component, system and location once, in sets. A
+component's, system's or location's health changes only where the new rules say it should, for example
+a Warning no longer degrades it, and a component in no slot now moves its system
 ([ADR-3331](/developer/architecture/decisions/adr-3331/)).
 
 ## Reading health
@@ -319,11 +313,11 @@ Every read is scope-injected, and an owner outside the caller's scope is a non-d
 ([API](/developer/architecture/api/)).
 
 **A system's explanation** carries its recorded health and a `reason` line naming the alarm holding
-it and its slots ("alarm on slot room-mic: A slot has fewer working members than it needs"), or the
-slots short of parts never put in ("slot room-mic is short 1 (never installed)"). It lists the system's
-own open alarms, and every slot it needs filled as information: for each, who fills it, who is down and
-on which alarm ("`mic-pod-2` went out on a `high` alarm raised at 14:02" tells the operator where to
-walk), and whether it counts.
+it and the slots behind it ("alarm on slot room-mic: A component this system needs is down"). It lists the
+system's own open alarms, the Warnings among them, and every slot it needs filled as information: for
+each, who fills it, who is down and on which alarm ("`mic-pod-2` went out on a `high` alarm raised at
+14:02" tells the operator where to walk), and its quorum (0 for an optional slot). A slot is information
+only: a fault in a slot that still has its quorum shows there and raises no alarm on the system.
 Each causing alarm carries `acknowledged`, `acknowledged_at` and `acknowledged_by`, so the system page's
 Alarms box shows who has seen it and offers **Acknowledge** on the rest (#990); acknowledgement annotates
 an alarm and never moves health
@@ -332,15 +326,15 @@ an alarm and never moves health
 It also lists `members`: every component bound into the system, with its own health, its open alarms and
 the slot it fills, or `outside_slot`, and every child system filling one of its slots, with `kind`
 `system` and its health by its own open alarms (what its slot counts). A child is listed only where the
-reader's system read scope admits it. A member outside every slot is **shown, not rolled up**
-([ADR-2459](/developer/architecture/decisions/adr-2459/)):
-its alarms appear on the system so nothing is hidden, and they move nothing above the component.
+reader's system read scope admits it. A member outside every slot **counts**: nothing covers for it, so
+an alarm on it that means outage or degraded raises an alarm on the system
+([ADR-2459](/developer/architecture/decisions/adr-2459/)).
 
 The explanation names only what its reader may open. Every component it names, among the members and in
 a slot's assigned components, the ones down and their alarms, is one the caller's component read scope
 admits. A child system in a slot is named by the caller's system read scope the same way. The health, the reason and each slot's counts are the system's own, counted over every one
 assigned, so they are the same for everyone who may read the system. A reader who cannot open the
-component at fault sees its slot impaired with no name in `down`, and its `hidden` count says how many of those assigned the
+component at fault sees the slot short with no name in `down`, and its `hidden` count says how many of those assigned the
 reader may not open: a number, never a name or an id, so the console draws those occupants as "N not
 visible to you" rather than as empty (#3021, #3033; the rule a
 location's explanation follows for the systems beneath it).
@@ -363,6 +357,7 @@ reads as the grey of an unknown health
 
 ## Limits today
 
+- **A half-built system reads healthy.** A system with empty slots reads `healthy` while the Warning from `system-incomplete` is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **Stale and unmeasured members.** A stale or never-measured member does not show in its system's health: `unknown` is a reading on the component's own reads and never enters the rollup. Tracked in [#2608](https://github.com/hyperscaleav/omniglass/issues/2608).
 - **No alarm belongs to a location.** An alarm is owned by a component or a system; a location's health comes only from the systems under it. Tracked in [#3659](https://github.com/hyperscaleav/omniglass/issues/3659).
 - **No fleet top, service levels or KPIs.** The rollup ends at a top location. There is no `global` owner, no service level target (SLO, SLA) and no KPI set; availability over a window is a system rule's fold of experienced availability, with no attributable availability or minutes lost by root. Tracked in [#2607](https://github.com/hyperscaleav/omniglass/issues/2607).

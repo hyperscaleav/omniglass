@@ -251,8 +251,8 @@ A fault inside needs no `NET_ADMIN`: the simulator holds the device's state, not
 
 Unplugging closes the monitoring loop with nobody in between. Once the component's endpoint has
 read `down` for the official reachability rule's fire sustain ([the shipped rules](/admin-guide/automation/rules/#the-rules-that-ship)),
-the rule opens an alarm at its severity on it, the component goes to outage and stops filling its slots, and a slot rule raises an alarm on its
-system (degraded or out, as the slot's impact says). **Catalog > Actions > Event rules** shows the rule's open alarm while it
+the rule opens an alarm at its severity on it, the component goes to outage and stops counting as working in its slots, and a shipped system rule raises an alarm on its
+system when its slot has no spare (a High alarm, so the system reads outage). **Catalog > Actions > Event rules** shows the rule's open alarm while it
 lasts. Repair it and the next `up` reading clears the alarm and the health recovers. The
 [rules guide](/admin-guide/automation/rules/) walks the same loop with a rule of your own.
 
@@ -264,12 +264,12 @@ fault you repair stays repaired across a lab restart (`omniglass lab run --fresh
 
 - **The Hall's DSP is unplugged** (`hq-auditorium-1-dsp-1`, in the headquarters' auditorium). The
   official reachability rule opens a **High** alarm after its sustain: the DSP goes to outage and the
-  Hall reads degraded. Its Reachability panel
+  Hall reads outage. Its Reachability panel
   reads `down`, its activity shows the rule's `rule-fired` event, and the drawer shows **Unplugged**.
 - **The signage display answers 400 ms late** (`hq-ds55-1-panel-1`, its link congested). Its **SNMP
   Response Time** sits at about 400 ms, so the scene's own `response-slow` rule (an operator's rule the
   seed adds beside the official ones; more than 250 ms, held 15 s) opens a **Warning**: the display
-  reads degraded and keeps its slot.
+  shows the alarm and its health does not change, since a Warning moves no health.
 - **The Hall's amplifier answers 400 ms late too** (`hq-auditorium-1-amplifier-1`). The same rule opens
   a second **Warning**, so the Hall carries two open alarms at once, the DSP's and the amplifier's.
 - **The Hubble room's display shows no picture** (`hq-mr86-1-main-display-1`, a `no-sync` fault

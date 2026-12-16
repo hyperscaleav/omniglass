@@ -40,17 +40,22 @@ the builtins it admits, and its run budget. The table below is generated from th
   does not declare, or a key the catalog does not hold, fails the compile with its line and column, so
   the table describes it rather than listing it. It reads the system's variables through `var` too.
 
-  A slot also reads **whole**: `slot.<name>.members` is the list of its members, each reading its own
-  values by name inside a list function (`#["temperature"]`) and `.satisfying`,
-  whether it counts toward the slot. Beside it are `slot.<name>.satisfying` (how many count), `.quorum`
-  (how many the slot needs), `.assigned_to` (the members' names) and `.impact`. In a slot that holds
+  A rule that reads one slot's member this way runs once for each component in that slot.
+
+  A rule can also read the system **whole**, as lists. `members` lists every component in the system, in
+  a slot or not, and each child system that fills a slot. `unslotted` lists those in no slot. `slots`
+  lists the slots in use: those outside any choice, and those of a choice's active setup. One slot reads
+  as `slot.<name>` (written `slot["confidence-monitor"]` when its name has a hyphen), with its
+  `members`. A member has a `name`, a `slot` (empty when it fills none), an `alarm_effect` (`outage`,
+  `degraded` or `none`, the strongest effect among its open alarms) and its own values by name inside a
+  list function (`#["temperature"]`). A component that does not report a key is left out of a list read
+  by that key. A slot also has a `name`, a `quorum`, `satisfying` (how many members have no open alarm that
+  means outage) and `healthy` (how many have none that means outage or degraded). In a slot that holds
   systems, each member is a child system: it reads the child's own values (a calc rule's output on it,
-  say), never its `health`, and it is `satisfying` unless it has an open outage-level alarm. The list functions fold
-  it: `sum(slot.sensors.members, #["temperature"]) / len(slot.sensors.members)` is an average, and
-  `count(slot.mics.members, !.satisfying)` counts failed members. A **per-slot** rule reads the slot it
-  is checking as `each`, with the same fields and `each.name`, and fires once for each slot. `.quorum`
-  and `.impact` are the system's own where it overrides them. The shipped `slot-outage` and
-  `slot-degraded` are per-slot rules of this kind.
+  say), never its `health`. The list functions fold a list: `any`, `all`, `count`, `filter`, `sum` and
+  `len`. `sum(slot.sensors.members, #["temperature"]) / len(slot.sensors.members)` is an average, and
+  `count(slot.mics.members, .alarm_effect == "outage")` counts the microphones that are down. The shipped
+  rules read the system this way: `any(slots, .satisfying < .quorum && any(.members, .alarm_effect == "outage")) || any(unslotted, .alarm_effect == "outage")`.
   `system["<key>"]` is the system's own current value of a key, such as a calc rule's output on it.
   `health` is refused through every one of these reads, at save and in preview.
 - **action**: an [action rule's](/concepts/health-and-alarms/alarms-actions/#the-action_rule-when-a-message-is-sent)

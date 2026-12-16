@@ -437,16 +437,17 @@ Each row is one slot with **where it came from**, **who fills it**, and **how ma
   [standard](/admin-guide/catalog/standards/) this system conforms to, and every conforming system has it.
   A slot declared on this system is this system's own. A **one-off system** (conforming to no standard)
   has only its own.
-- **Assigned and understaffed.** A slot has a **quorum**, how many components should fill it. Two
-  assigned against a quorum of two reads as staffed; one reads as short by one. That is true the
-  moment you enter it, with nothing collecting: staffing is a fact about your model, not a
-  measurement.
-- **Impact.** Each slot also says what the system loses when the slot is not being filled properly:
-  **outage**, **degraded**, or **none**. That is what turns a broken component into a system-level health
-  further down this page, and it is declared on the
+- **Assigned and understaffed.** A slot has a **quorum**, how many working components it needs. Two
+  assigned against a quorum of two reads as staffed; one reads as short by one, and the system shows
+  a Warning. That is true the moment you enter it, with nothing collecting: staffing is a fact about
+  your model, not a measurement.
+- **Quorum and spares.** The quorum is also what turns a broken component into a system-level health.
+  While the slot still has its quorum of working components, a fault in it raises no alarm on the system,
+  so a spare covers a failure. A quorum of 0 reads **Optional**: the system does not need the slot. It is
+  declared on the
   [standard](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled) or on the system.
 - **Set a value for this system alone.** With `system:update`, choose **Edit** and use the pencil beside
-  a slot's impact, quorum or expected input. The value is marked **overridden here**, and its undo button
+  a slot's quorum or expected input. The value is marked **overridden here**, and its undo button
   goes back to the standard's. See [one system can
   differ](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled).
 - **Assign** picks a component to fill the slot; **unassign** takes it out and the slot goes back to
@@ -463,7 +464,7 @@ sign you picked the wrong component or that the slot needs widening.
 **A slot can hold systems instead of components.** A meeting room with a codec system inside it can
 have a slot for that codec system. Only the system's own child systems can fill it, and the slot can name
 the standards a child must be built to. The child counts the way a component does: the slot is working
-unless the child has an outage-level alarm. Its picker lists only the child systems that fit and are not
+unless the child has an open alarm that means outage. Its picker lists only the child systems that fit and are not
 in a slot yet, and **Assign** puts the one you pick in. Filling a slot changes the child too, so a child
 you may not change is greyed, and you cannot take it out. A child in a slot links to its own page. From the
 CLI:
