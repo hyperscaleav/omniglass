@@ -52,16 +52,23 @@ func newHeldRule(t *testing.T, components int) *heldRule {
 	}
 	h.actor = h.one(t, `insert into users (kind) values ('machine') returning id::text`)
 	h.exec(t, `insert into component (name, product_id) select 'part-' || n, (select id from product where name = 'generic-device') from generate_series(1, $1::int) n`, components)
-	h.id = h.one(t, `insert into component_event_rule (name, namespace, label, sample_key, sample_lane, fire_criteria, clear_criteria, severity, message, enabled, official,
-			fire_event_type_id, clear_event_type_id)
-		select $1, 'local', 'Fleet wide', sample_key, sample_lane, fire_criteria, clear_criteria, 'high', 'down', true, false, fire_event_type_id, clear_event_type_id
-		from component_event_rule where name = 'reachability-lost' returning id::text`, heldRuleName)
-	h.exec(t, `insert into component_event_rule_binding (rule_id, product_id) select $1::uuid, id from product where name = 'generic-device'`, h.id)
-	h.exec(t, `insert into component_event_rule_firing (rule_id, component_id, instance, since) select $1::uuid, id, '', now() from component where name like 'part-%'`, h.id)
-	h.exec(t, `insert into alarm (owner_kind, component_id, severity, message, dedup_key, raised_by_rule_id)
-		select 'component', id, 'high', 'down', 'rule:' || $1::text, $1::text::uuid from component where name like 'part-%'`, h.id)
+	h.id = h.holds(t, heldRuleName)
 	h.exec(t, `analyze`)
 	return h
+}
+
+// holds makes one more rule with an alarm open on every component.
+func (h *heldRule) holds(t *testing.T, name string) string {
+	t.Helper()
+	id := h.one(t, `insert into component_event_rule (name, namespace, label, sample_key, sample_lane, fire_criteria, clear_criteria, severity, message, enabled, official,
+			fire_event_type_id, clear_event_type_id)
+		select $1, 'local', 'Fleet wide', sample_key, sample_lane, fire_criteria, clear_criteria, 'high', 'down', true, false, fire_event_type_id, clear_event_type_id
+		from component_event_rule where name = 'reachability-lost' returning id::text`, name)
+	h.exec(t, `insert into component_event_rule_binding (rule_id, product_id) select $1::uuid, id from product where name = 'generic-device'`, id)
+	h.exec(t, `insert into component_event_rule_firing (rule_id, component_id, instance, since) select $1::uuid, id, '', now() from component where name like 'part-%'`, id)
+	h.exec(t, `insert into alarm (owner_kind, component_id, severity, message, dedup_key, raised_by_rule_id)
+		select 'component', id, 'high', 'down', 'rule:' || $1::text, $1::text::uuid from component where name like 'part-%'`, id)
+	return id
 }
 
 func (h *heldRule) exec(t *testing.T, sql string, args ...any) {
@@ -225,5 +232,41 @@ func TestASnoozeWaitsForAWriteAnnouncingManyAlarms(t *testing.T) {
 	}
 	if got := h.one(t, `select string_agg(c.name, ', ') from notification n join alarm a on a.id = n.alarm_id join component c on c.id = a.component_id where n.status = 'suppressed'`); got != "part-1" {
 		t.Errorf("suppressed for %q, want the snoozed alarm alone", got)
+	}
+}
+
+// Two rules holding alarms on the same components are turned off at the same
+// time (#3701): neither write waits on the other for good, and each ends its own.
+func TestTwoRulesLetGoOfOneFleetAtOnce(t *testing.T) {
+	t.Parallel()
+	h := newHeldRule(t, 1200)
+	h.holds(t, "fleet-wide-too")
+	off := false
+	done := make(chan error, 2)
+	for _, name := range []string{heldRuleName, "fleet-wide-too"} {
+		go func() {
+			_, err := h.gw.UpdateEventRule(h.ctx, "", name, storage.EventRulePatch{Enabled: &off}, h.all)
+			done <- err
+		}()
+	}
+	for range 2 {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(2 * time.Minute):
+			t.Fatal("the two writes never finished")
+		}
+	}
+	for what, c := range map[string]struct{ sql, want string }{
+		"alarms open":   {`select count(*)::text from alarm where cleared_at is null`, "0"},
+		"clear events":  {`select count(*)::text from event where source_rule like 'fleet-wide%'`, "2400"},
+		"notifications": {`select count(distinct alarm_id)::text || ' of ' || count(*)::text from notification`, "2400 of 2400"},
+		"deadlocks":     {`select deadlocks::text from pg_stat_database where datname = current_database()`, "0"},
+	} {
+		if got := h.one(t, c.sql); got != c.want {
+			t.Errorf("%s = %s, want %s", what, got, c.want)
+		}
 	}
 }
