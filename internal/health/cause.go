@@ -74,59 +74,6 @@ func ComponentCause(alarms []CauseAlarm) Cause {
 	return fold(n, impacted, roots)
 }
 
-// slotPullers reads one slot's part in its system's cause: whether it pulls
-// the system to verdict, and if so whether only by impacted components.
-func slotPullers(r Slot, verdict Value) (pulls, impacted bool, roots []Cause) {
-	if verdict == Healthy || r.Contributes() != verdict {
-		return false, false, nil
-	}
-	if r.Down() == 0 || !r.Impaired() {
-		return true, false, nil // short of what was never installed: own
-	}
-	impacted = true
-	for _, c := range r.Assigned {
-		if c.Occupies() {
-			continue
-		}
-		if !c.Cause.Impacted {
-			impacted = false
-		}
-		if c.Cause.Root != "" {
-			roots = append(roots, c.Cause)
-		}
-	}
-	return true, impacted, roots
-}
-
-// SystemCause is a system's cause over the slots that count (the
-// unconditional ones and each choice's active alternate, as SystemValueWith
-// folds them): impacted when every slot pulling it to its health is short
-// only of impacted components. A slot contributing less (an incomplete one
-// beside an outage) decides nothing. Pure.
-func SystemCause(unconditional []Slot, choices []Choice) Cause {
-	verdict := SystemValueWith(unconditional, choices)
-	slots := append([]Slot(nil), unconditional...)
-	for _, ch := range choices {
-		if alt, ok := ch.Active(); ok {
-			slots = append(slots, alt.Slots...)
-		}
-	}
-	n, impacted := 0, 0
-	var roots []Cause
-	for _, r := range slots {
-		pulls, imp, rs := slotPullers(r, verdict)
-		if !pulls {
-			continue
-		}
-		n++
-		if imp {
-			impacted++
-		}
-		roots = append(roots, rs...)
-	}
-	return fold(n, impacted, roots)
-}
-
 // Valued is a child's recorded health and its cause.
 type Valued struct {
 	Value Value
