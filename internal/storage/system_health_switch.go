@@ -34,6 +34,12 @@ func (p *PG) UpsertOfficialSystemEventRules(ctx context.Context, specs []SystemE
 		return fmt.Errorf("storage: begin official system event rules: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// One server at a time, before anything is read: two starting together
+	// would each read no rule and each write it, and the second would not
+	// start. Nothing else takes this lock, so it goes before every other.
+	if err := lockAdvisory(ctx, tx, "official system event rules"); err != nil {
+		return err
+	}
 	all := scope.Set{All: true}
 	for _, spec := range specs {
 		r := SystemEventRule{Namespace: NamespaceBuiltin, Name: spec.Name, Enabled: true, Official: true}
@@ -255,10 +261,11 @@ func systemsKeepingHealth(ctx context.Context, q querier) (int, []string, error)
 // spendSystemMarks deletes the due marks it sees on systems, and returns those
 // of them it spent an upgrade's mark on after the switch: each kept the health
 // it had until now, so the caller recomputes it whether or not an alarm of its
-// moves. It also returns, by system, when the newest write a mark carries the
-// time of was made (markSystemsChanged). Spending an upgrade's mark shares the switch row to the end of the
-// transaction. A flip in progress is waited for here, before this transaction
-// holds any health lock, and one that comes later leaves the row alone.
+// moves. It also returns, by system, when the newest write whose mark carries
+// its time was made (markSystemsChanged). Spending an upgrade's mark shares
+// the switch row to the end of the transaction. A flip in progress is waited
+// for here, before this transaction holds any health lock, and one that comes
+// later leaves the row alone.
 func spendSystemMarks(ctx context.Context, tx pgx.Tx, systems []string) ([]ownerRef, map[string]time.Time, error) {
 	rows, err := tx.Query(ctx, `with spent as (
 			delete from system_event_rule_due where system_id = any($1::uuid[]) returning system_id, marked_at, by_change),
