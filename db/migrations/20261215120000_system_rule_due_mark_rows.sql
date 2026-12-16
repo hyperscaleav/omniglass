@@ -24,23 +24,7 @@ BEGIN
   END IF;
 END $$;
 
--- Whether the mark was made by a write that took something away or changed what
--- a rule asks (a component left its slot, an override was withdrawn, a rule was
--- edited). No reading carries the time of such a write, so an alarm it causes
--- opens no earlier than the mark (#3697).
-ALTER TABLE public.system_event_rule_due ADD COLUMN IF NOT EXISTS by_change boolean NOT NULL DEFAULT false;
-
--- When the newest such write on a system was, kept once its mark is spent: a
--- rule with a sustain opens its alarm some time after.
-CREATE TABLE IF NOT EXISTS public.system_event_rule_change (
-    system_id uuid PRIMARY KEY REFERENCES public.system(id) ON DELETE CASCADE,
-    changed_at timestamp with time zone NOT NULL
-);
-
 -- migrate:down
-
-DROP TABLE IF EXISTS public.system_event_rule_change;
-ALTER TABLE public.system_event_rule_due DROP COLUMN IF EXISTS by_change;
 
 -- Back to one row per system: a system's marks fold into its oldest.
 DELETE FROM public.system_event_rule_due d
