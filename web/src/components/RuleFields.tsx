@@ -8,6 +8,7 @@ import { Check, Pencil, RotateCcw, X } from "./icons";
 import { useSeverity } from "../lib/severity";
 import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
+import { focusOnMount, returnFocus } from "../lib/inline_edit_focus";
 import {
   KINDS,
   clearBody,
@@ -31,7 +32,9 @@ import {
 // With canEdit, each field offers Override (a control seeded with the value in
 // force) and, once overridden here, Inherit, which hands the field back. A
 // write lands at once, on this entity's own binding: the host's `write` makes
-// that binding when the rule only reaches here through another point.
+// that binding when the rule only reaches here through another point. Opening a
+// field puts focus in its control, and closing it puts focus back on the button
+// that opened it.
 export const RULE_FIELD_HINTS = {
   overrides:
     "What this rule does here, field by field. A field is inherited (from the rule, or from the product or standard it is bound through) until it is overridden here; the most specific binding wins, and an override changes this one alone.",
@@ -55,7 +58,11 @@ export default function RuleFields(p: {
   const value = (k: FieldKey) => p.rule.values[k] ?? "";
   const origin = (k: FieldKey) => fieldOrigin(p.rule.from[k], p.here, p.names);
 
-  async function send(body: Record<string, unknown>) {
+  // A field's first button is the one that opens or switches it.
+  let list: HTMLUListElement | undefined;
+  const backTo = (k: FieldKey) => returnFocus(() => list, (l) => l.querySelector<HTMLElement>(`[data-field="${k}"] button`));
+
+  async function send(k: FieldKey, body: Record<string, unknown>) {
     setBusy(true);
     setErr(null);
     try {
@@ -63,10 +70,23 @@ export default function RuleFields(p: {
       setEditing(null);
     } catch (e) {
       setErr(describeError(e));
+      return;
     } finally {
       setBusy(false);
     }
+    backTo(k);
   }
+  function close(k: FieldKey) {
+    setEditing(null);
+    setErr(null);
+    backTo(k);
+  }
+  const onKey = (k: FieldKey) => (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    // Not the blade's Escape too, which would close the whole panel.
+    e.stopPropagation();
+    close(k);
+  };
   function begin(f: FieldSpec) {
     setErr(null);
     setDraft(value(f.key) || (f.control === "severity" ? scale().levels[0]?.name ?? "" : ""));
@@ -75,7 +95,7 @@ export default function RuleFields(p: {
   function save(f: FieldSpec) {
     const bad = overrideError(p.rule.kind, f.key, draft());
     if (bad) { setErr(bad); return; }
-    void send(overrideBody(p.rule.kind, f.key, draft()));
+    void send(f.key, overrideBody(p.rule.kind, f.key, draft()));
   }
 
   const toggleOffered = (k: FieldKey) => {
@@ -106,15 +126,17 @@ export default function RuleFields(p: {
     switch (q.f.control) {
       case "severity":
         return (
-          <select class="select select-bordered select-xs w-40" aria-label={label()} value={draft()} onChange={(e) => setDraft(e.currentTarget.value)}>
+          <select ref={focusOnMount} onKeyDown={onKey(q.f.key)} class="select select-bordered select-xs w-40" aria-label={label()} value={draft()} onChange={(e) => setDraft(e.currentTarget.value)}>
             <SeverityOptions selected={draft()} informational={false} />
           </select>
         );
       case "expression":
-        return <textarea class="textarea textarea-bordered w-full font-data text-xs" rows={2} aria-label={label()} value={draft()} onInput={(e) => setDraft(e.currentTarget.value)} />;
+        return <textarea ref={focusOnMount} onKeyDown={onKey(q.f.key)} class="textarea textarea-bordered w-full font-data text-xs" rows={2} aria-label={label()} value={draft()} onInput={(e) => setDraft(e.currentTarget.value)} />;
       default:
         return (
           <input
+            ref={focusOnMount}
+            onKeyDown={onKey(q.f.key)}
             class="input input-bordered input-xs w-28 font-data"
             aria-label={label()}
             placeholder="30s"
@@ -127,7 +149,7 @@ export default function RuleFields(p: {
 
   return (
     <div class="flex flex-col gap-1.5" data-testid={`rule-fields-${p.rule.rule}`}>
-      <ul class="@container flex flex-col divide-y divide-base-300/60">
+      <ul ref={list} class="@container flex flex-col divide-y divide-base-300/60">
         <For each={KINDS[p.rule.kind].fields}>
           {(f) => (
             <li class="grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-0.5 py-1 text-[12px] @2xl:grid-cols-[6.5rem_1fr_auto]" data-field={f.key} data-origin={origin(f.key).overridden ? "overridden" : "inherited"}>
@@ -138,7 +160,7 @@ export default function RuleFields(p: {
                 <span class="order-3 col-span-2 flex min-w-0 flex-wrap items-center gap-1.5 @2xl:order-2 @2xl:col-span-1">
                   <Control f={f} />
                   <Button square size="xs" intent="action" icon={Check} label={`Save ${f.label} for ${p.rule.rule}`} title="Save the override" loading={busy()} onClick={() => save(f)} />
-                  <Button square size="xs" icon={X} label={`Cancel ${f.label} for ${p.rule.rule}`} title="Cancel" onClick={() => { setEditing(null); setErr(null); }} />
+                  <Button square size="xs" icon={X} label={`Cancel ${f.label} for ${p.rule.rule}`} title="Cancel" onClick={() => close(f.key)} />
                 </span>
               </Show>
               <span class="order-2 flex items-center justify-end gap-1 @2xl:order-3">
@@ -171,14 +193,14 @@ export default function RuleFields(p: {
                       label={`${value(f.key) === "true" ? "Disable" : "Enable"} ${p.rule.rule} here`}
                       title={value(f.key) === "true" ? `Disable ${ruleName()} here alone` : `Enable ${ruleName()} here`}
                       disabled={busy()}
-                      onClick={() => void send(overrideBody(p.rule.kind, "enabled", value(f.key) === "true" ? "false" : "true"))}
+                      onClick={() => void send(f.key, overrideBody(p.rule.kind, "enabled", value(f.key) === "true" ? "false" : "true"))}
                     >
                       {value(f.key) === "true" ? "Disable here" : "Enable here"}
                     </Button>
                     </Show>
                   </Show>
                   <Show when={origin(f.key).overridden}>
-                    <Button square size="xs" icon={RotateCcw} label={`Inherit ${f.label} for ${p.rule.rule}`} title="Inherit again: drop the override here" disabled={busy()} onClick={() => void send(clearBody(p.rule.kind, f.key))} />
+                    <Button square size="xs" icon={RotateCcw} label={`Inherit ${f.label} for ${p.rule.rule}`} title="Inherit again: drop the override here" disabled={busy()} onClick={() => void send(f.key, clearBody(p.rule.kind, f.key))} />
                   </Show>
                 </Show>
               </span>
