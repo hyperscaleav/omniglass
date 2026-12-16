@@ -43,6 +43,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -151,11 +152,17 @@ func runPostgresContainer(ctx context.Context) (*tcpostgres.PostgresContainer, e
 	// The module's own default command (fsync=off) plus connection headroom:
 	// a package's parallel tests share this one container, each with a pool
 	// of its own, and the stock 100 is a ceiling a wide -parallel can hit.
-	return runPostgresWith(ctx, "postgres", "-c", "fsync=off", "-c", "max_connections=400")
+	return runPostgresWith(ctx, readyLogged(), "postgres", "-c", "fsync=off", "-c", "max_connections=400")
 }
 
-// runPostgresWith starts a Postgres with the command given.
-func runPostgresWith(ctx context.Context, cmd ...string) (*tcpostgres.PostgresContainer, error) {
+// readyLogged waits for the line Postgres logs when it is up, the second time:
+// the image starts it once to set the database up.
+func readyLogged() wait.Strategy {
+	return wait.ForLog("database system is ready to accept connections").WithOccurrence(2)
+}
+
+// runPostgresWith starts a Postgres with the command given, up when ready says.
+func runPostgresWith(ctx context.Context, ready wait.Strategy, cmd ...string) (*tcpostgres.PostgresContainer, error) {
 	return tcpostgres.Run(ctx, "postgres:18",
 		testcontainers.WithCmd(cmd...),
 		// Owner labels let the next start reclaim this container if this
@@ -164,9 +171,7 @@ func runPostgresWith(ctx context.Context, cmd ...string) (*tcpostgres.PostgresCo
 		tcpostgres.WithDatabase("postgres"),
 		tcpostgres.WithUsername("omniglass"),
 		tcpostgres.WithPassword("omniglass"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).WithStartupTimeout(60*time.Second)),
+		testcontainers.WithWaitStrategyAndDeadline(60*time.Second, ready),
 	)
 }
 
@@ -448,6 +453,43 @@ func reclaimTemplate() error {
 // about those limits.
 func NewStockDSN(t testing.TB) string {
 	t.Helper()
+	dsn, _ := newOwnPostgres(t, readyLogged())
+	return dsn
+}
+
+// NewMeasuredDSN is NewStockDSN on a Postgres that records what every statement
+// costs (pg_stat_statements) and logs the plan of each one that takes a
+// millisecond or more (auto_explain), for storagetest/querycost to read. A log
+// entry opens with PlanLogPrefix.
+//
+// The log is a file in the container, which SQL reads (PlanLogFile), and never
+// the container's output: a path can log thousands of plans, and a host whose
+// Docker writes to the system journal then drops lines of every container, the
+// ones other tests wait for included.
+func NewMeasuredDSN(t testing.TB) string {
+	t.Helper()
+	dsn, _ := newOwnPostgres(t, wait.ForExec([]string{"pg_isready", "-h", "127.0.0.1", "-U", "omniglass"}),
+		"-c", "shared_preload_libraries=pg_stat_statements,auto_explain",
+		"-c", "pg_stat_statements.max=10000",
+		"-c", "auto_explain.log_min_duration=1ms",
+		"-c", "auto_explain.log_analyze=on", "-c", "auto_explain.log_timing=off",
+		"-c", "auto_explain.log_verbose=on", // it names the plan's query id
+		"-c", "log_line_prefix="+PlanLogPrefix,
+		"-c", "logging_collector=on", "-c", "log_filename="+filepath.Base(PlanLogFile),
+		"-c", "log_rotation_age=0", "-c", "log_rotation_size=0")
+	return dsn
+}
+
+// PlanLogFile is a measured Postgres's log, as pg_read_file names it.
+const PlanLogFile = "log/plans.log"
+
+// PlanLogPrefix opens every line a measured Postgres logs (NewMeasuredDSN).
+const PlanLogPrefix = "OGPLAN:"
+
+// newOwnPostgres starts and migrates a Postgres for one test, with the settings
+// it ships with and the extra ones given. ready says when it is up.
+func newOwnPostgres(t testing.TB, ready wait.Strategy, extra ...string) (string, *tcpostgres.PostgresContainer) {
+	t.Helper()
 	if err := reclaimGuard(); err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +499,7 @@ func NewStockDSN(t testing.TB) string {
 	ctx := context.Background()
 	os.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true")
 	c, err := RunWithPortRetry(ctx, func(ctx context.Context) (*tcpostgres.PostgresContainer, error) {
-		return runPostgresWith(ctx, "postgres", "-c", "fsync=off")
+		return runPostgresWith(ctx, ready, append([]string{"postgres", "-c", "fsync=off"}, extra...)...)
 	})
 	t.Cleanup(func() { _ = testcontainers.TerminateContainer(c) })
 	if err != nil {
@@ -470,7 +512,7 @@ func NewStockDSN(t testing.TB) string {
 	if err := migrate.Run(dsn); err != nil {
 		t.Fatalf("migrate a stock postgres: %v", err)
 	}
-	return dsn
+	return dsn, c
 }
 
 // NewDSN returns the DSN of a fresh, migrated, isolated Postgres database.
