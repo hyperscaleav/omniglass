@@ -139,6 +139,28 @@ describe("useRead", () => {
     await waitFor(() => expect(text("v")).toBe("ok 2"), { timeout: retryDelay(0) + 1000 });
   }, 10_000);
 
+  // The count of a page that was left midway must not cost the next visit a try.
+  it("starts the count over once every reader has left", async () => {
+    readDefaults.retry = 1;
+    const { s, get } = source("r5g", 0);
+    s.fail = 100;
+    const [on, setOn] = createSignal(true);
+    const Reader = () => {
+      const r = useRead(get, () => ["a"]);
+      return <b data-testid="v">{r.isError ? "error" : r.isPending ? "loading" : `ok ${r.data?.n}`}</b>;
+    };
+    render(() => <Show when={on()}><Reader /></Show>);
+    await waitFor(() => expect(s.calls).toBe(1));
+    await new Promise((r) => setTimeout(r, 50));
+    setOn(false);
+    await new Promise((r) => setTimeout(r, retryDelay(0) + 200));
+    expect(s.calls).toBe(1);
+
+    s.fail = 1;
+    setOn(true);
+    await waitFor(() => expect(text("v")).toBe("ok 3"), { timeout: retryDelay(0) + 1000 });
+  }, 10_000);
+
   it("a reader that never retries leaves the retries of the others alone", async () => {
     readDefaults.retry = 2;
     const { s, get } = source("r5n", 0);

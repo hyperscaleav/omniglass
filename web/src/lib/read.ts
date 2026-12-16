@@ -107,6 +107,25 @@ function retries(r: Retry, failures: number, error: unknown): boolean {
 const retrying = new Map<string, { failures: number; spentAt?: number; timer?: ReturnType<typeof setTimeout> }>();
 let sends = 0;
 
+// How many readers each key has now. A key's count goes with its last reader,
+// so a page left midway through its retries starts over when it is opened again.
+const readers = new Map<string, number>();
+
+// reading counts a reader of k in, and returns what counts it out.
+function reading(k: string): () => void {
+  readers.set(k, (readers.get(k) ?? 0) + 1);
+  return () => {
+    const left = (readers.get(k) ?? 1) - 1;
+    if (left > 0) {
+      readers.set(k, left);
+      return;
+    }
+    readers.delete(k);
+    clearTimeout(retrying.get(k)?.timer);
+    retrying.delete(k);
+  };
+}
+
 // sent is when the read went out, counted in sends.
 type Answer<T> = { key: string; sent: number } & ({ ok: true; value: T } | { ok: false; error: unknown });
 
@@ -249,7 +268,11 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
       }
       d.error = undefined;
     });
-    if (k === undefined) setFetching(false);
+    if (k === undefined) {
+      setFetching(false);
+      return;
+    }
+    return reading(k);
   });
 
   createEffect(
@@ -353,8 +376,6 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
   onSet.add(given);
   onCleanup(() => onSet.delete(given));
 
-  // A retry under way is left running: another reader may be waiting on it,
-  // and with none left it reads nothing.
   onCleanup(() => untracked?.());
 
   return {
