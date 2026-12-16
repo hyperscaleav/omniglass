@@ -171,8 +171,8 @@ func TestDigestHoldsASystemAlarmNeverPromoted(t *testing.T) {
 	root := r.alarm("proj-1", "down")
 	r.exec(`update alarm set cleared_at = now() - interval '5 minutes', raised_at = now() - interval '1 hour' where id = $1::uuid`, root)
 	r.exec(`insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id)
-		select 'system', $1::uuid, 'high', 'out', 'standard-rule:' || id::text || ':slot:projection', id, $2::uuid
-		from system_event_rule where name = 'slot-outage'`, sys.ID, root)
+		select 'system', $1::uuid, 'high', 'out', 'standard-rule:' || id::text || ':', id, $2::uuid
+		from system_event_rule where name = 'component-outage'`, sys.ID, root)
 	untold := func(what string, want int) {
 		t.Helper()
 		r.exec(`delete from notification`)
@@ -188,9 +188,9 @@ func TestDigestHoldsASystemAlarmNeverPromoted(t *testing.T) {
 	}
 	untold("its root cleared five minutes ago", 1)
 	r.exec(`insert into system_event_rule_state (rule_id, system_id, identity, pending, since)
-		select system_event_rule_id, system_id, 'slot:projection', 'clear', now() from alarm where system_id is not null`)
+		select system_event_rule_id, system_id, '', 'clear', now() from alarm where system_id is not null`)
 	untold("its rule holds its clear", 0)
 	r.exec(`delete from system_event_rule_state`)
-	r.exec(`update system_event_rule_binding set fire_sustain = interval '10 minutes' where rule_id = (select id from system_event_rule where name = 'slot-outage')`)
+	r.exec(`update system_event_rule_binding set fire_sustain = interval '10 minutes' where rule_id = (select id from system_event_rule where name = 'component-outage')`)
 	untold("the sustain its binding sets has not run", 0)
 }

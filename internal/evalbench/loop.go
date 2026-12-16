@@ -438,7 +438,8 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	l.winTo = l.winFrom.Add(wall)
 	l.hostTo = readHost()
 	// The ticks run on, with no new samples, until every awaited outcome
-	// has come and the outbox is empty by a fresh count, or the drain's
+	// has come, no system is marked for its rules and the outbox is empty by
+	// a fresh count, or the drain's
 	// limit is reached.
 	drainStart := time.Now()
 	limit := time.Duration(l.cfg.DrainLimit) * time.Second
@@ -603,7 +604,14 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 	l.winTo = l.winFrom.Add(wall)
 	l.hostTo = readHost()
 	drainStart := time.Now()
-	for extra := 0; extra < l.cfg.DrainLimit && (l.out.len() > 0 || l.act.pending()); extra++ {
+	for extra := 0; extra < l.cfg.DrainLimit; extra++ {
+		due, err := systemsDue(ctx, l.obs)
+		if err != nil {
+			return 0, 0, err
+		}
+		if !due && l.out.len() == 0 && !l.act.pending() {
+			break
+		}
 		if err := step(false, nil); err != nil {
 			return 0, 0, err
 		}
