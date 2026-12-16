@@ -787,6 +787,19 @@ describe("the Alarms box holds the system's own alarms", () => {
     expect(within(rows[2]).getByTestId("alarm-root")).toHaveTextContent(/^caused by Routing mismatch, above$/);
   });
 
+  it("names the part too when the cause is a part's alarm, since two can say the same", async () => {
+    const on = (id: string, component: string, over = {}) => ({ ...health.slots![0].alarms![0], id, component, component_id: uuidFor(component), severity: "high", message: "Reachability lost", ...over });
+    const cause = { id: "sa-bar", component: "bar-1", component_id: uuidFor("bar-1"), message: "Reachability lost", raised_at: "2026-08-15T14:29:00Z" };
+    await mountPage(undefined, world({ health: {
+      ...health,
+      slots: [{ ...health.slots![0], alarms: [on("sa-bar", "bar-1"), on("sa-panel", "panel-1", { consequential: true, root_alarm: cause })] }],
+      alarms: [sys({ id: "sa-slot", severity: "warning", consequential: true, root_alarm: cause })],
+    } }));
+    const rows = ownRows(await screen.findByTestId("alarms-box"));
+    expect(rows.map((r) => r.getAttribute("data-alarm"))).toEqual(["sa-bar", "sa-panel", "sa-slot"]);
+    expect(within(rows[2]).getByTestId("alarm-root")).toHaveTextContent(/^caused by Reachability lost on bar-1$/);
+  });
+
   it("leaves the rule out when its label says what the message does", async () => {
     await mountPage(undefined, world({
       health: { ...health, alarms: [sys({ id: "sa-same", message: "No picture on the display" })] },

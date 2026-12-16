@@ -106,11 +106,14 @@ export default function AlarmsBox<T extends BoxAlarm>(props: {
   const capped = () => shown().length > SHOWN_IN_FULL && !shown().some((a) => timelines.isOpen(a.id));
 
   // The first consequence sits right under its cause; a later one has others
-  // between, so it names the cause.
+  // between, so it names the cause, and the part it is
+  // on: two parts' alarms can say the same.
   const causeAbove = (a: T): string => {
     const list = shown();
     const before = list[list.findIndex((x) => x.id === a.id) - 1];
-    return before && before.id === a.root?.id ? "caused by the alarm above" : `caused by ${a.root?.message ?? "an alarm"}, above`;
+    if (before && before.id === a.root?.id) return "caused by the alarm above";
+    const what = a.root?.message ?? "an alarm";
+    return a.root?.component ? `caused by ${what} on ${a.root.component}` : `caused by ${what}, above`;
   };
 
   const Upstream = (p: { id: string; name: string }) => (
