@@ -39,6 +39,10 @@ import {
 import { confirmAction } from "../lib/confirm";
 import Tooltip from "./ui/Tooltip";
 
+// A badge is one line tall by default. One that holds a name grows with it, so a
+// long name on a narrow screen wraps inside its box (#3700).
+const FITS_NAME = "badge-sm h-auto min-h-5 max-w-full leading-4 [overflow-wrap:anywhere]";
+
 // SlotsPanel lists the slots a system needs filled, resolved. A SLOT is a slot:
 // a table microphone, a main display. It names the TYPED-SLOT guard (#626) a
 // filling component's product must clear and carries a QUORUM, how many
@@ -340,7 +344,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             fallback={<span class="text-[11px] italic text-faint">{holdsSystems(r()) ? "any standard" : "any type"}</span>}
           >
             <For each={accepts(r())}>
-              {(c) => <span class="badge badge-ghost badge-sm font-data"><Show when={holdsSystems(r())} fallback={c}><CatalogRef kind="standard" name={c} /></Show></span>}
+              {(c) => <span class={`badge badge-ghost font-data ${FITS_NAME}`}><Show when={holdsSystems(r())} fallback={c}><CatalogRef kind="standard" name={c} /></Show></span>}
             </For>
           </Show>
         </div>
@@ -348,7 +352,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-[10.5px] uppercase tracking-wide text-faint">pinned to</span>
             <For each={r().pinned_products ?? []}>
-              {(c) => <span class="badge badge-ghost badge-sm font-data">{c}</span>}
+              {(c) => <span class={`badge badge-ghost font-data ${FITS_NAME}`}>{c}</span>}
             </For>
           </div>
         </Show>
@@ -362,7 +366,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-[10.5px] uppercase tracking-wide text-faint">positions</span>
             <For each={r().position_labels ?? []}>
-              {(pl, i) => <span class="badge badge-ghost badge-sm">{i() + 1}. {pl}</span>}
+              {(pl, i) => <span class={`badge badge-ghost ${FITS_NAME}`}>{i() + 1}. {pl}</span>}
             </For>
           </div>
         </Show>
@@ -390,7 +394,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
           <For each={r().assigned_to ?? []}>
             {(c, i) => (
               <Tooltip as="span" tabIndex={0}
-                class={[`badge badge-sm gap-1 font-data ${down().has(c) ? "badge-error badge-soft" : "badge-outline"}`, { "cursor-grab": canReorder(), "opacity-40": canReorder() && dragIdx() === i() }]}
+                class={[`badge ${FITS_NAME} gap-1 font-data ${down().has(c) ? "badge-error badge-soft" : "badge-outline"}`, { "cursor-grab": canReorder(), "opacity-40": canReorder() && dragIdx() === i() }]}
                 content={occupantWords(r(), c, down().has(c))}
                 draggable={canReorder() ? "true" : "false"}
                 onDragStart={() => canReorder() && setDragIdx(i())}
@@ -403,7 +407,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
                 onDragEnd={() => setDragIdx(null)}
               >
                 <Show when={canReorder()}>
-                  <GripVertical size={10} />
+                  <span class="inline-flex shrink-0"><GripVertical size={10} /></span>
                 </Show>
                 <Show when={holdsSystems(r()) && childId(r().name, c)} fallback={c}>
                   {(cid) => <a href={withBase(`/systems/${cid()}`)} class="underline-offset-2 hover:underline">{c}</a>}
@@ -412,7 +416,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
                 <Show when={props.canUpdate && canTakeOut(r(), c)}>
                   <button
                     type="button"
-                    class="ml-0.5 inline-flex opacity-60 hover:opacity-100"
+                    class="ml-0.5 inline-flex shrink-0 opacity-60 hover:opacity-100"
                     aria-label={`Unassign ${c} from ${r().name}`}
                     disabled={busy()}
                     onClick={() => void (holdsSystems(r()) ? unassignChild(r().name, c) : unassign(r().name, c))}
