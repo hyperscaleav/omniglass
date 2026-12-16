@@ -20,7 +20,7 @@ func TestAnOfficialBindingIsKeptOnEveryRuleKind(t *testing.T) {
 	if err := gw.UpsertStandard(f.ctx, storage.Standard{Name: "of-std"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", "of-std", storage.SystemSlotSpec{Name: "sensor", Quorum: 1}); err != nil {
+	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", "of-std", storage.SystemSlotSpec{Name: "sensor", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	calcProduct(t, c, owner, "of-dev", []string{"builtin/room-temperature"}, nil)

@@ -9759,7 +9759,6 @@ func generatedCommands() []*cobra.Command {
 					var fCapacity int
 					var fExpectedInput string
 					var fHolds string
-					var fImpact string
 					var fLabel string
 					var fPinnedProducts string
 					var fPositionLabels string
@@ -9796,9 +9795,6 @@ func generatedCommands() []*cobra.Command {
 							if cmd.Flags().Changed("holds") {
 								body["holds"] = fHolds
 							}
-							if cmd.Flags().Changed("impact") {
-								body["impact"] = fImpact
-							}
 							if cmd.Flags().Changed("label") {
 								body["label"] = fLabel
 							}
@@ -9823,11 +9819,10 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().IntVar(&fCapacity, "capacity", 0, "The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded")
 					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask")
 					cmd.Flags().StringVar(&fHolds, "holds", "", "What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products")
-					cmd.Flags().StringVar(&fImpact, "impact", "", "What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display")
 					cmd.Flags().StringVar(&fLabel, "label", "", "The slot's human label; defaults to the slot name on first declare")
 					cmd.Flags().StringVar(&fPinnedProducts, "pinned-products", "", "If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask")
 					cmd.Flags().StringVar(&fPositionLabels, "position-labels", "", "Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask")
-					cmd.Flags().IntVar(&fQuorum, "quorum", 0, "How many components must fill the slot; one on first declare")
+					cmd.Flags().IntVar(&fQuorum, "quorum", 0, "How many working members the slot needs; 1 on first declare. 0 makes the slot optional: neither an empty slot nor a fault in it raises an alarm on the system")
 					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement, where every field the body omits goes back to its default. A field this resource does not patch is a 422 naming it")
 					return cmd
 				}()
@@ -10273,7 +10268,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "get <name>",
 						Short:   "Read a system's health",
-						Long:    "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, or incomplete when a slot is short of parts never put in. A slot moves the health only through an alarm, raised by a rule that checks it, such as the shipped slot-outage and slot-degraded. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its impact, quorum, who fills it, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up (ADR-2459). Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Three shipped rules raise them from its components: component-outage (a slot has fewer working components than its quorum, or a component in no slot is down), component-degraded (the same for healthy ones) and system-incomplete (a slot has fewer components than its quorum, a Warning that moves no health). Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass system health get <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -11027,13 +11022,12 @@ func generatedCommands() []*cobra.Command {
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
 					var fExpectedInput string
-					var fImpact string
 					var fQuorum int
 					var fWithdraw string
 					cmd := &cobra.Command{
 						Use:     "override <name> <slot>",
-						Short:   "Override a slot's expected input, impact or quorum in a system",
-						Long:    "Sets how this system differs from the slot's declaration (the standard's, or the system's own): its expected_input (a room whose projector is cabled to hdmi3 while its standard expects hdmi1), its impact (a confidence monitor that should never take this one system down: none) or its quorum. Each field present is set, each named in withdraw goes back to the declaration's, and every other field is left as it is, so setting one never drops another. An override survives a change of the declaration's default; the system's rules evaluate by it and its health is recomputed. A quorum below 1 or above the slot's capacity is a 422. Audited. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Short:   "Override a slot's expected input or quorum in a system",
+						Long:    "Sets how this system differs from the slot's declaration (the standard's, or the system's own): its expected_input (a projector cabled to hdmi3 while the standard expects hdmi1) or its quorum (a confidence monitor that should never take this one system down: 0, which makes the slot optional). Each field present is set, each named in withdraw goes back to the declaration's, and every other field is left as it is, so setting one never drops another. An override survives a change of the declaration's default; the system's rules evaluate by it and its health is recomputed. A quorum below 0 or above the slot's capacity is a 422. Audited. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass system slot override <name> <slot>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -11041,9 +11035,6 @@ func generatedCommands() []*cobra.Command {
 							body := map[string]any{}
 							if cmd.Flags().Changed("expected-input") {
 								body["expected_input"] = fExpectedInput
-							}
-							if cmd.Flags().Changed("impact") {
-								body["impact"] = fImpact
 							}
 							if cmd.Flags().Changed("quorum") {
 								body["quorum"] = fQuorum
@@ -11055,8 +11046,7 @@ func generatedCommands() []*cobra.Command {
 						},
 					}
 					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); absent leaves it as it is")
-					cmd.Flags().StringVar(&fImpact, "impact", "", "What a failing slot means for this system, overriding the declaration's: outage, degraded, or none (the shipped slot rules skip the slot here, and it never reads incomplete); absent leaves it as it is")
-					cmd.Flags().IntVar(&fQuorum, "quorum", 0, "How many working members the slot needs in this system, overriding the declaration's; at least 1 and at most the slot's capacity; absent leaves it as it is")
+					cmd.Flags().IntVar(&fQuorum, "quorum", 0, "How many working members the slot needs in this system, overriding the declaration's; at most the slot's capacity, and 0 makes the slot optional here; absent leaves it as it is")
 					cmd.Flags().StringVar(&fWithdraw, "withdraw", "", "The fields whose override this write withdraws, returning each to the declaration's; withdrawing one leaves the others")
 					return cmd
 				}()
@@ -11119,7 +11109,7 @@ func generatedCommands() []*cobra.Command {
 						cmd := &cobra.Command{
 							Use:     "update <name> <slot> <child>",
 							Short:   "Assign a child system to a slot",
-							Long:    "Puts one of this system's own child systems in a slot that holds systems. The child counts as satisfying the slot unless it has an outage-level open alarm, so the slot rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 422 naming both systems when the child is not this system's own child, when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.\n\nArguments:\n  <name>  The parent system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.\n  <child>  The child system: its name among the parent's children, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Long:    "Puts one of this system's own child systems in a slot that holds systems. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 422 naming both systems when the child is not this system's own child, when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.\n\nArguments:\n  <name>  The parent system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.\n  <child>  The child system: its name among the parent's children, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 							Example: "  omniglass system slot system-assignment update <name> <slot> codec-a",
 							Args:    pathArgs(3),
 							RunE: func(cmd *cobra.Command, args []string) error {
@@ -11141,7 +11131,6 @@ func generatedCommands() []*cobra.Command {
 					var fCapacity int
 					var fExpectedInput string
 					var fHolds string
-					var fImpact string
 					var fLabel string
 					var fPinnedProducts string
 					var fPositionLabels string
@@ -11174,9 +11163,6 @@ func generatedCommands() []*cobra.Command {
 							if cmd.Flags().Changed("holds") {
 								body["holds"] = fHolds
 							}
-							if cmd.Flags().Changed("impact") {
-								body["impact"] = fImpact
-							}
 							if cmd.Flags().Changed("label") {
 								body["label"] = fLabel
 							}
@@ -11201,11 +11187,10 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().IntVar(&fCapacity, "capacity", 0, "The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded")
 					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask")
 					cmd.Flags().StringVar(&fHolds, "holds", "", "What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products")
-					cmd.Flags().StringVar(&fImpact, "impact", "", "What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display")
 					cmd.Flags().StringVar(&fLabel, "label", "", "The slot's human label; defaults to the slot name on first declare")
 					cmd.Flags().StringVar(&fPinnedProducts, "pinned-products", "", "If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask")
 					cmd.Flags().StringVar(&fPositionLabels, "position-labels", "", "Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask")
-					cmd.Flags().IntVar(&fQuorum, "quorum", 0, "How many components must fill the slot; one on first declare")
+					cmd.Flags().IntVar(&fQuorum, "quorum", 0, "How many working members the slot needs; 1 on first declare. 0 makes the slot optional: neither an empty slot nor a fault in it raises an alarm on the system")
 					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement, where every field the body omits goes back to its default. A field this resource does not patch is a 422 naming it")
 					return cmd
 				}()
@@ -11920,7 +11905,6 @@ func generatedCommands() []*cobra.Command {
 				var fMessage string
 				var fName string
 				var fNamespace string
-				var fPerSlot bool
 				var fPlatform bool
 				var fSeverity string
 				var fStandard string
@@ -11973,9 +11957,6 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("namespace") {
 							body["namespace"] = fNamespace
 						}
-						if cmd.Flags().Changed("per-slot") {
-							body["per_slot"] = fPerSlot
-						}
 						if cmd.Flags().Changed("platform") {
 							body["platform"] = fPlatform
 						}
@@ -12005,8 +11986,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fName, "name", "", "The rule's name (lowercase kebab)")
 				_ = cmd.MarkFlagRequired("name")
 				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows")
-				cmd.Flags().BoolVar(&fPerSlot, "per-slot", false, "Run the rule once per slot of a system that has a member, reading that slot as each; false on create")
-				cmd.Flags().BoolVar(&fPlatform, "platform", false, "Bind the new rule at the platform (every system) in the same write; its criteria then read only each and system. Takes what a platform binding takes: rule:read and system:update on an all-scope grant")
+				cmd.Flags().BoolVar(&fPlatform, "platform", false, "Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:read and system:update on an all-scope grant")
 				cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone")
 				cmd.Flags().StringVar(&fStandard, "standard", "", "Bind the new rule to this standard, by name or uuid, in the same write: a standard that does not declare a slot the rule reads refuses the create (422 naming the slot) and leaves no rule. Takes what a standard binding takes: rule:read and standard:update with an all-scope grant")
 				cmd.Flags().StringVar(&fSystem, "system", "", "Bind the new rule to this system, by name, in the same write, as standard does; takes what a system binding takes: rule:read and system:update over the system")
@@ -12079,13 +12059,12 @@ func generatedCommands() []*cobra.Command {
 				var fClearNegates bool
 				var fFireCriteria string
 				var fName string
-				var fPerSlot bool
 				var fStandard string
 				var fSystem string
 				cmd := &cobra.Command{
 					Use:     "preview",
 					Short:   "Preview a system event rule",
-					Long:    "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview). Per system, compiled against its slots (its standard's and its own), for each fill (one per member of a multi-member slot, one per slot of a per-slot rule) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read, or a child system outside system:read, is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
+					Long:    "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview). Per system, compiled against its slots (its standard's and its own), for each fill (one per member of a slot the rule reads one member at a time, else one for the whole system) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read, or a child system outside system:read, is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
 					Example: "  omniglass system-event-rule preview",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12103,9 +12082,6 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("name") {
 							body["name"] = fName
 						}
-						if cmd.Flags().Changed("per-slot") {
-							body["per_slot"] = fPerSlot
-						}
 						if cmd.Flags().Changed("standard") {
 							body["standard"] = fStandard
 						}
@@ -12119,7 +12095,6 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().BoolVar(&fClearNegates, "clear-negates", false, "Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the clear criteria in force")
 				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule")
 				cmd.Flags().StringVar(&fName, "name", "", "A saved rule to preview, by name: evaluated where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule")
-				cmd.Flags().BoolVar(&fPerSlot, "per-slot", false, "Preview it run once per slot (true) or not (false), in place of the saved rule's setting")
 				cmd.Flags().StringVar(&fStandard, "standard", "", "Evaluate it on the systems built to this standard, by name or uuid")
 				cmd.Flags().StringVar(&fSystem, "system", "", "Evaluate it on this system, by name or dotted address")
 				return cmd
@@ -12196,7 +12171,6 @@ func generatedCommands() []*cobra.Command {
 				var fFireSustain string
 				var fLabel string
 				var fMessage string
-				var fPerSlot bool
 				var fSeverity string
 				cmd := &cobra.Command{
 					Use:     "update <name>",
@@ -12247,9 +12221,6 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("message") {
 							body["message"] = fMessage
 						}
-						if cmd.Flags().Changed("per-slot") {
-							body["per_slot"] = fPerSlot
-						}
 						if cmd.Flags().Changed("severity") {
 							body["severity"] = fSeverity
 						}
@@ -12268,7 +12239,6 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "How long fire must hold before the rule fires, a Go duration; empty is 0s")
 				cmd.Flags().StringVar(&fLabel, "label", "", "The rule's label")
 				cmd.Flags().StringVar(&fMessage, "message", "", "The message its events and alarm carry")
-				cmd.Flags().BoolVar(&fPerSlot, "per-slot", false, "Run the rule once per slot of a system that has a member, reading that slot as each; false on create")
 				cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone")
 				return cmd
 			}()

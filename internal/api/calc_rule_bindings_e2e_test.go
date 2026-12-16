@@ -491,7 +491,7 @@ func TestSystemCalcRuleBindingAPI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", "cs-std", storage.SystemSlotSpec{Name: "sensor", Quorum: 1}); err != nil {
+	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", "cs-std", storage.SystemSlotSpec{Name: "sensor", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	var roomA string
@@ -710,7 +710,7 @@ func TestSystemCalcRuleEditComputesAgain(t *testing.T) {
 	if err := gw.UpsertStandard(f.ctx, storage.Standard{Name: "ce-std"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", "ce-std", storage.SystemSlotSpec{Name: "sensor", Quorum: 1}); err != nil {
+	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", "ce-std", storage.SystemSlotSpec{Name: "sensor", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	std := "ce-std"
@@ -766,7 +766,7 @@ func TestAStandardOverrideTakesAnAllScopeMemberRead(t *testing.T) {
 	if err := gw.UpsertStandard(f.ctx, storage.Standard{Name: "so-std"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", "so-std", storage.SystemSlotSpec{Name: "sensor", Quorum: 1}); err != nil {
+	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", "so-std", storage.SystemSlotSpec{Name: "sensor", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	std := "so-std"

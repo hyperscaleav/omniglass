@@ -15,9 +15,9 @@ import (
 
 // TestHealthAPIOutsideSlotMember drives #2459 over HTTP as an operator would: a
 // hand-built system (no standard, so no slots) with one member and a high alarm
-// on it. The system's health read stays healthy (only slots decide it,
-// ADR-2459) and lists the member, outside a slot, with its alarm; the place
-// above stays healthy too. Skipped under -short.
+// on it. Nothing covers for a component in no slot, so the system reads outage
+// (#3697) and lists the member, outside a slot, with its alarm; the place above
+// follows. Skipped under -short.
 func TestHealthAPIOutsideSlotMember(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -54,6 +54,7 @@ func TestHealthAPIOutsideSlotMember(t *testing.T) {
 	}
 	read := func(path string) wire {
 		t.Helper()
+		tick(t, ctx, gw)
 		var w wire
 		if err := json.Unmarshal(c.do(tok, http.MethodGet, path, nil, http.StatusOK), &w); err != nil {
 			t.Fatalf("decode %s: %v", path, err)
@@ -69,10 +70,11 @@ func TestHealthAPIOutsideSlotMember(t *testing.T) {
 	}
 
 	sys := read("/systems/hand/health")
-	if sys.Health != "healthy" {
-		t.Fatalf("system health = %q, want healthy: a member outside every slot moves nothing above it", sys.Health)
+	if sys.Health != "outage" {
+		t.Fatalf("system health = %q, want outage: nothing covers for a component in no slot", sys.Health)
 	}
-	if sys.Reason != "no alarm is open and no slot is short" || strings.Contains(sys.Reason, "amp-1") {
+	// The reason is for anyone who may read the system, so it names no member.
+	if sys.Reason != "alarm: A component this system needs is down" || strings.Contains(sys.Reason, "amp-1") {
 		t.Fatalf("reason = %q, want it to name no member", sys.Reason)
 	}
 	if len(sys.Members) != 1 {
@@ -82,8 +84,8 @@ func TestHealthAPIOutsideSlotMember(t *testing.T) {
 	if m.Name != "amp-1" || m.ID == "" || !m.OutsideSlot || m.Health != "outage" || len(m.Alarms) != 1 || m.Alarms[0].ID != raised.ID {
 		t.Fatalf("member = %+v, want amp-1 outside a slot, outage, with its alarm", m)
 	}
-	if loc := read("/locations/hq/health"); loc.Health != "healthy" || loc.Reason != "" || len(loc.Members) != 0 {
-		t.Fatalf("location = %+v, want healthy, with no reason or members (a system's fields)", loc)
+	if loc := read("/locations/hq/health"); loc.Health != "outage" || loc.Reason != "" || len(loc.Members) != 0 {
+		t.Fatalf("location = %+v, want outage, with no reason or members (a system's fields)", loc)
 	}
 
 	c.do(tok, http.MethodDelete, "/components/amp-1/alarms/"+raised.ID, nil, http.StatusNoContent)
@@ -91,7 +93,7 @@ func TestHealthAPIOutsideSlotMember(t *testing.T) {
 	if sys.Health != "healthy" || len(sys.Members[0].Alarms) != 0 {
 		t.Fatalf("after clear = %+v, want healthy with no open alarms", sys)
 	}
-	if sys.Reason != "no alarm is open and no slot is short" {
+	if sys.Reason != "no open alarm affects its health" {
 		t.Fatalf("reason after clear = %q", sys.Reason)
 	}
 }

@@ -271,7 +271,7 @@ Read a system's health
 omniglass system health get <name> [flags]
 ```
 
-The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, or incomplete when a slot is short of parts never put in. A slot moves the health only through an alarm, raised by a rule that checks it, such as the shipped slot-outage and slot-degraded. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its impact, quorum, who fills it, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up (ADR-2459). Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Three shipped rules raise them from its components: component-outage (a slot has fewer working components than its quorum, or a component in no slot is down), component-degraded (the same for healthy ones) and system-incomplete (a slot has fewer components than its quorum, a Warning that moves no health). Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -907,13 +907,13 @@ omniglass system slot list <name>
 
 #### `omniglass system slot override`
 
-Override a slot's expected input, impact or quorum in a system
+Override a slot's expected input or quorum in a system
 
 ```
 omniglass system slot override <name> <slot> [flags]
 ```
 
-Sets how this system differs from the slot's declaration (the standard's, or the system's own): its expected_input (a room whose projector is cabled to hdmi3 while its standard expects hdmi1), its impact (a confidence monitor that should never take this one system down: none) or its quorum. Each field present is set, each named in withdraw goes back to the declaration's, and every other field is left as it is, so setting one never drops another. An override survives a change of the declaration's default; the system's rules evaluate by it and its health is recomputed. A quorum below 1 or above the slot's capacity is a 422. Audited. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.
+Sets how this system differs from the slot's declaration (the standard's, or the system's own): its expected_input (a projector cabled to hdmi3 while the standard expects hdmi1) or its quorum (a confidence monitor that should never take this one system down: 0, which makes the slot optional). Each field present is set, each named in withdraw goes back to the declaration's, and every other field is left as it is, so setting one never drops another. An override survives a change of the declaration's default; the system's rules evaluate by it and its health is recomputed. A quorum below 0 or above the slot's capacity is a 422. Audited. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -921,8 +921,7 @@ Arguments:
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--expected-input` | string | (none) | The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); absent leaves it as it is |
-| `--impact` | string | (none) | What a failing slot means for this system, overriding the declaration's: outage, degraded, or none (the shipped slot rules skip the slot here, and it never reads incomplete); absent leaves it as it is |
-| `--quorum` | int | `0` | How many working members the slot needs in this system, overriding the declaration's; at least 1 and at most the slot's capacity; absent leaves it as it is |
+| `--quorum` | int | `0` | How many working members the slot needs in this system, overriding the declaration's; at most the slot's capacity, and 0 makes the slot optional here; absent leaves it as it is |
 | `--withdraw` | string | (none) | The fields whose override this write withdraws, returning each to the declaration's; withdrawing one leaves the others |
 
 Example:
@@ -987,7 +986,7 @@ Assign a child system to a slot
 omniglass system slot system-assignment update <name> <slot> <child>
 ```
 
-Puts one of this system's own child systems in a slot that holds systems. The child counts as satisfying the slot unless it has an outage-level open alarm, so the slot rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 422 naming both systems when the child is not this system's own child, when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.
+Puts one of this system's own child systems in a slot that holds systems. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 422 naming both systems when the child is not this system's own child, when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.
 
 Arguments:
   <name>  The parent system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -1020,11 +1019,10 @@ Arguments:
 | `--capacity` | int | `0` | The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded |
 | `--expected-input` | string | (none) | The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask |
 | `--holds` | string | (none) | What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products |
-| `--impact` | string | (none) | What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display |
 | `--label` | string | (none) | The slot's human label; defaults to the slot name on first declare |
 | `--pinned-products` | string | (none) | If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask |
 | `--position-labels` | string | (none) | Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask |
-| `--quorum` | int | `0` | How many components must fill the slot; one on first declare |
+| `--quorum` | int | `0` | How many working members the slot needs; 1 on first declare. 0 makes the slot optional: neither an empty slot nor a fault in it raises an alarm on the system |
 | `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send ["*"] for full replacement, where every field the body omits goes back to its default. A field this resource does not patch is a 422 naming it |
 
 Example:

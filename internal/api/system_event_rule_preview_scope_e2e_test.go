@@ -25,7 +25,7 @@ func TestAPreviewIsNoOracleForAMemberOutsideComponentRead(t *testing.T) {
 	if err := f.gw.UpsertStandard(f.ctx, storage.Standard{Name: "oracle-std"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "oracle-std", storage.SystemSlotSpec{Name: "projection", Quorum: 1}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "oracle-std", storage.SystemSlotSpec{Name: "projection", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	std := "oracle-std"
@@ -113,7 +113,7 @@ func TestAPreviewTakesClearNegates(t *testing.T) {
 	if err := f.gw.UpsertStandard(f.ctx, storage.Standard{Name: "negate-std"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "negate-std", storage.SystemSlotSpec{Name: "projection", Quorum: 1}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "negate-std", storage.SystemSlotSpec{Name: "projection", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	std := "negate-std"

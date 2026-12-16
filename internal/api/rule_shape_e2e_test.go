@@ -22,7 +22,7 @@ func TestEventRuleKindsSpeakOneShape(t *testing.T) {
 	if err := gw.UpsertStandard(f.ctx, storage.Standard{Name: "sh-std"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", "sh-std", storage.SystemSlotSpec{Name: "sensor", Quorum: 1}); err != nil {
+	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", "sh-std", storage.SystemSlotSpec{Name: "sensor", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	calcProduct(t, c, owner, "sh-dev", []string{"builtin/room-temperature"}, nil)
@@ -85,9 +85,18 @@ func TestEventRuleKindsSpeakOneShape(t *testing.T) {
 	if err := json.Unmarshal(c.do(owner, http.MethodGet, "/standards/local/sh-std/system-event-rules", nil, http.StatusOK), &eff); err != nil {
 		t.Fatal(err)
 	}
-	// The two shipped slot rules, bound at the platform (#3656), come after
-	// the standard's own.
-	if len(eff.Rules) != 3 || eff.Rules[0].FireCriteria["expr"] == nil || eff.Rules[0].FireSustain != "1m30s" {
+	// The standard's own, among the three shipped rules bound at the platform
+	// (#3697).
+	own := 0
+	for _, r := range eff.Rules {
+		if r.FireCriteria["expr"] == nil {
+			t.Errorf("a rule reads no {expr}: %+v", r)
+		}
+		if r.FireSustain == "1m30s" {
+			own++
+		}
+	}
+	if len(eff.Rules) != 4 || own != 1 {
 		t.Errorf("the standard's effective rules read %+v, want {expr} criteria and duration sustains", eff.Rules)
 	}
 }
@@ -106,7 +115,7 @@ func TestEveryRuleKindPreviewsAtAPointOrItsBindings(t *testing.T) {
 	if err := gw.UpsertStandard(f.ctx, storage.Standard{Name: std}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", std, storage.SystemSlotSpec{Name: "sensor", Quorum: 1}); err != nil {
+	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", std, storage.SystemSlotSpec{Name: "sensor", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	calcProduct(t, c, owner, "pp-dev", []string{"builtin/room-temperature"}, nil)
@@ -251,7 +260,7 @@ func TestEveryRuleKindTakesOneAPIShape(t *testing.T) {
 	if err := gw.UpsertStandard(f.ctx, storage.Standard{Name: std}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", std, storage.SystemSlotSpec{Name: "sensor", Quorum: 1}); err != nil {
+	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", std, storage.SystemSlotSpec{Name: "sensor", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	calcProduct(t, c, owner, "os-dev", []string{"builtin/room-temperature"}, nil)

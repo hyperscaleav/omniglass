@@ -62,8 +62,8 @@ func TestASystemConsequenceNamesItsSystemRoot(t *testing.T) {
 
 	// The raw inserts skip the write path that recomputes health, and the
 	// health read serves what was recorded (#3656), so a write that does
-	// recompute runs first: declaring a slot that matters to nothing.
-	f.c.do(f.owner, http.MethodPatch, "/systems/root-room/slots/spare", map[string]any{"label": "Spare", "impact": "none"}, http.StatusOK)
+	// recompute runs first: declaring a slot the system does not need.
+	f.c.do(f.owner, http.MethodPatch, "/systems/root-room/slots/spare", map[string]any{"label": "Spare", "quorum": 0}, http.StatusOK)
 
 	var h struct {
 		Cause     string `json:"cause"`

@@ -88,7 +88,7 @@ func TestARuleEditRefusalNamesOnlyReadableBindings(t *testing.T) {
 	if err := gw.UpsertStandard(ctx, storage.Standard{Name: "refit-std"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.SetSystemSlot(ctx, "", "standard", "refit-std", storage.SystemSlotSpec{Name: "projection", Quorum: 1}); err != nil {
+	if _, err := gw.SetSystemSlot(ctx, "", "standard", "refit-std", storage.SystemSlotSpec{Name: "projection", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	std := "refit-std"

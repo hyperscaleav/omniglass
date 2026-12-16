@@ -712,7 +712,7 @@ components:
           description: That component's uuid; absent when the member is a child system
           type: string
         slot:
-          description: The slot, by name
+          description: The slot, by name; empty when the alarm names a member that fills no slot
           type: string
         system:
           description: The child system in it the rule evaluated, for a slot that holds systems (#3657), by name; absent when the member is a component or the caller may not read it
@@ -5134,11 +5134,8 @@ components:
           description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
           pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
-        per_slot:
-          description: Run the rule once per slot of a system that has a member, reading that slot as each; false on create
-          type: boolean
         platform:
-          description: "Bind the new rule at the platform (every system) in the same write; its criteria then read only each and system. Takes what a platform binding takes: rule:read and system:update on an all-scope grant"
+          description: "Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:read and system:update on an all-scope grant"
           type: boolean
         severity:
           description: The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone
@@ -6215,15 +6212,6 @@ components:
             - components
             - systems
           type: string
-        impact:
-          description: "What an impaired slot means for its system: outage, degraded, or none"
-          type: string
-        impact_default:
-          description: The declaration's own impact, whatever this system overrides it to
-          type: string
-        impact_overridden:
-          description: True when this system overrides the slot's impact
-          type: boolean
         label:
           type: string
         name:
@@ -6251,6 +6239,7 @@ components:
             - array
             - "null"
         quorum:
+          description: "How many working members the slot needs in this system: the system's override when it has one, else the declaration's. 0 makes the slot optional"
           format: int64
           type: integer
         quorum_default:
@@ -6280,9 +6269,7 @@ components:
         - pinned_products
         - holds
         - accepted_standards
-        - impact
         - from_standard
-        - impact_default
         - quorum_default
         - route_instances
         - assigned_to
@@ -7349,7 +7336,7 @@ components:
           description: "The component's uuid: what a renderer navigates to when a dot is clicked"
           type: string
         health:
-          description: "healthy, incomplete, degraded, or outage: the component's own health, which is the only thing that colours the dot"
+          description: "healthy, degraded, or outage: the component's own health, which is the only thing that colours the dot"
           type: string
         name:
           description: The component's name, for the dot's hover title
@@ -7378,7 +7365,7 @@ components:
           readOnly: true
           type: string
         alarms:
-          description: A system's own open alarms (#3200), each raised by a system event rule (the shipped slot rules among them), naming its slots and, within the caller's component:read, the members it evaluated. They decide the system's health, by their level's health effect. Absent for a location and a component
+          description: A system's own open alarms (#3200), each raised by a system event rule (the shipped ones among them), naming the slots and, within the caller's component:read, the members behind it. They decide the system's health, by their level's health effect. Absent for a location and a component
           items:
             $ref: "#/components/schemas/AlarmBody"
           type:
@@ -7398,7 +7385,7 @@ components:
           format: date-time
           type: string
         health:
-          description: healthy, incomplete, degraded, or outage, as last recorded. A system's is the worst of its open alarms, or incomplete when a slot is short of parts never put in; a slot moves it only through the alarm of a rule that checks the slot, such as the shipped slot rules. A location's is the worst of the systems beneath it. incomplete is a commissioning gap, a slot short because the hardware was never installed rather than because installed hardware is failing, and it ranks between healthy and degraded
+          description: healthy, degraded, or outage, as last recorded. A system's is the worst of its open alarms, by their level's health effect, and healthy when none affects health; a fault in a component moves it only through the alarm of a rule that reads it, such as the shipped component-outage and component-degraded. A location's is the worst of the systems beneath it
           type: string
         members:
           description: Every member of a system with its own health, its open alarms, and whether it fills a slot; empty for a location
@@ -7412,13 +7399,13 @@ components:
         owner_kind:
           type: string
         reason:
-          description: "A system's health in words: the earliest-opened alarm holding it, with its slots (for example: alarm on slot display: ...), else each slot short of parts never put in (slot mics is short 1 (never installed)), else that nothing holds it. Absent for a location"
+          description: "A system's health in words: the earliest-opened alarm holding it, with its slots (for example: alarm on slot display: ...), else that nothing holds it. Absent for a location"
           type: string
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
           description: The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none, and when its component is outside the caller's component:read (cause still says impacted)
         slots:
-          description: "Every slot the system needs filled, as information: who fills it, how many satisfy it and whether it counts. It does not decide the health; the alarms do. Empty for a location"
+          description: "Every slot the system needs filled, as information: who fills it, how many are working and healthy, and whether it counts. It does not decide the health; the alarms do. Empty for a location"
           items:
             $ref: "#/components/schemas/HealthSlotBody"
           type:
@@ -7831,7 +7818,7 @@ components:
         name:
           type: string
         outside_slot:
-          description: True when the member fills no slot in this system. Its open alarms are listed here and move nothing above the component (ADR-2459)
+          description: True when the member fills no slot in this system. Nothing covers for it, so an alarm on it that means outage or degraded counts against the system through the shipped rules
           type: boolean
         slot:
           description: The name of the slot the member fills in this system (as slots[].name); absent when outside_slot
@@ -7868,7 +7855,7 @@ components:
       additionalProperties: false
       properties:
         active:
-          description: True for an unconditional slot, or a slot whose alternate is the one currently answering its choice. False means the slot rules do not check this slot and it never makes the system incomplete
+          description: True for an unconditional slot, or a slot whose alternate is the one currently answering its choice. False means the shipped rules do not check this slot
           type: boolean
         alarms:
           description: The active alarms on those down
@@ -7897,13 +7884,14 @@ components:
           type:
             - array
             - "null"
+        healthy:
+          description: "How many of those assigned are healthy: no open alarm that means outage or degraded"
+          format: int64
+          type: integer
         hidden:
           description: "How many of those assigned the caller may not read (component:read, or system:read for a child system): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count"
           format: int64
           type: integer
-        impact:
-          description: "What a failing slot means for its system, after this system's own override: outage, degraded, or none. The shipped slot rules raise an alarm at the matching level when the slot fails; none means they skip it"
-          type: string
         impaired:
           description: True when satisfying is below quorum
           type: boolean
@@ -7915,7 +7903,7 @@ components:
           format: int64
           type: integer
         satisfying:
-          description: How many of those assigned currently occupy the slot (their own health is not outage; a degraded one still occupies)
+          description: "How many of those assigned are working: no open alarm that means outage. A degraded one still counts"
           format: int64
           type: integer
         short:
@@ -7929,9 +7917,9 @@ components:
       required:
         - name
         - label
-        - impact
         - quorum
         - satisfying
+        - healthy
         - short
         - spare
         - impaired
@@ -7979,6 +7967,7 @@ components:
             - impacted
           type: string
         health:
+          description: healthy, degraded, or outage; a transition recorded by an older release may also read incomplete, a slot short of parts never put in, which is now the system-incomplete rule's alarm
           type: string
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
@@ -12779,7 +12768,7 @@ components:
           description: Why the criteria in force there do not compile against the system's standard, or read a variable the caller may not read there
           type: string
         fills:
-          description: "One per way the rule's read slots are filled: a multi-member slot gives one per member"
+          description: "One per way the rule's read slots are filled: a slot read one member at a time gives one per member, and a rule that reads only lists gives one for the whole system"
           items:
             $ref: "#/components/schemas/SystemEventRuleFillBody"
           type:
@@ -12819,9 +12808,6 @@ components:
         name:
           description: "A saved rule to preview, by name: evaluated where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule"
           type: string
-        per_slot:
-          description: Preview it run once per slot (true) or not (false), in place of the saved rule's setting
-          type: boolean
         standard:
           description: Evaluate it on the systems built to this standard, by name or uuid
           type: string
@@ -16487,23 +16473,16 @@ components:
         expected_input:
           description: The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); absent leaves it as it is
           type: string
-        impact:
-          description: "What a failing slot means for this system, overriding the declaration's: outage, degraded, or none (the shipped slot rules skip the slot here, and it never reads incomplete); absent leaves it as it is"
-          enum:
-            - outage
-            - degraded
-            - none
-          type: string
         quorum:
-          description: How many working members the slot needs in this system, overriding the declaration's; at least 1 and at most the slot's capacity; absent leaves it as it is
+          description: How many working members the slot needs in this system, overriding the declaration's; at most the slot's capacity, and 0 makes the slot optional here; absent leaves it as it is
           format: int64
+          minimum: 0
           type: integer
         withdraw:
           description: The fields whose override this write withdraws, returning each to the declaration's; withdrawing one leaves the others
           items:
             enum:
               - expected_input
-              - impact
               - quorum
             type: string
           type:
@@ -16551,13 +16530,6 @@ components:
             - components
             - systems
           type: string
-        impact:
-          description: "What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display"
-          enum:
-            - outage
-            - degraded
-            - none
-          type: string
         label:
           description: The slot's human label; defaults to the slot name on first declare
           type: string
@@ -16576,7 +16548,7 @@ components:
             - array
             - "null"
         quorum:
-          description: How many components must fill the slot; one on first declare
+          description: "How many working members the slot needs; 1 on first declare. 0 makes the slot optional: neither an empty slot nor a fault in it raises an alarm on the system"
           format: int64
           minimum: 0
           type: integer
@@ -17137,7 +17109,7 @@ components:
             - "null"
         fire_criteria:
           $ref: "#/components/schemas/CriteriaBody"
-          description: "When the rule fires, {expr}: an expression over a system's slots, reading slot.<name>[\"<key>\"] (a member's current value, by the property's exact name), slot.<name>[\"<key>\"][<instance>] (one instance of it), slot.<name>.expected_input, .route_instance and .member; a slot whole as slot.<name>.members (each member's values, m[\"<key>\"], and m.satisfying), .satisfying, .quorum, .assigned_to and .impact; the system's own values as system[\"<key>\"]; and, in a per-slot rule, the slot it checks as each"
+          description: "When the rule fires, {expr}: an expression over a system's slots, reading slot.<name>[\"<key>\"] (one member's current value, by the property's exact name, the rule then running once for each member), slot.<name>[\"<key>\"][<instance>] (one instance of it), slot.<name>.expected_input, .route_instance and .member; the slot as a whole as slot.<name>.members, .quorum, .satisfying (members with no open alarm that means outage) and .healthy (members with no open alarm that means outage or degraded); every slot in use as the list slots, each with .name, .quorum, .satisfying, .healthy and .members; every member of the system as the list members, and the ones in no slot as unslotted, each member with .name, .slot, .alarm_effect (outage, degraded or none, the strongest effect of its open alarms) and its values as m[\"<key>\"]; and the system's own values as system[\"<key>\"]. No rule reads health"
         fire_event_type:
           description: The event type the rule writes on the system when it fires, by name
           type: string
@@ -17173,9 +17145,6 @@ components:
           description: How many of the rule's streaks are waiting out a sustain right now, on the systems the caller's system:read admits
           format: int64
           type: integer
-        per_slot:
-          description: The rule runs once per slot of a system that has a member, reading that slot as each; its firing is about the slot
-          type: boolean
         reads:
           description: "The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system"
           items:
@@ -17187,7 +17156,7 @@ components:
           description: The severity level the system's alarm opens at while the rule is fired, by name; absent, the rule writes its events alone and opens no alarm
           type: string
         slots:
-          description: "The slots its criteria read: a standard it binds to must declare every one"
+          description: "The slots its criteria name (slot.<name>): a standard it binds to must declare every one. Empty for a rule that reads only members, unslotted, slots and system"
           items:
             type: string
           type:
@@ -17218,7 +17187,6 @@ components:
         - fire_event_type
         - enabled
         - explains
-        - per_slot
         - slots
         - reads
         - variables
@@ -17426,7 +17394,7 @@ components:
       additionalProperties: false
       properties:
         health:
-          description: "healthy, incomplete, degraded, or outage: the last recorded health"
+          description: "healthy, degraded, or outage: the last recorded health"
           type: string
         system:
           description: The system's uuid
@@ -17659,7 +17627,7 @@ components:
       additionalProperties: false
       properties:
         members:
-          description: "The fill: each read slot's member"
+          description: "The fill: each read slot's member; empty for a rule that reads the whole system, which holds one firing per system"
           items:
             $ref: "#/components/schemas/SystemRuleMemberBody"
           type:
@@ -17696,7 +17664,7 @@ components:
           description: The member's uuid; absent when the caller may not read it
           type: string
         slot:
-          description: A slot the rule reads
+          description: A slot the rule reads or its alarm names; empty for a member in no slot
           type: string
         system:
           description: The slot's member when it is a child system (a slot that holds systems), by name; absent for a component, or when the caller may not read it
@@ -17713,7 +17681,7 @@ components:
         alarm_id:
           type: string
         members:
-          description: "The fill the alarm is about: each read slot's member"
+          description: "What the alarm is about: each read slot's member, or, for a rule that reads the whole system, the members and slots the alarm names"
           items:
             $ref: "#/components/schemas/SystemRuleMemberBody"
           type:
@@ -17755,7 +17723,7 @@ components:
           format: date-time
           type: string
         members:
-          description: "The fill: each read slot's member"
+          description: "The fill: each read slot's member; empty for a rule that reads the whole system, which holds one firing per system"
           items:
             $ref: "#/components/schemas/SystemRuleMemberBody"
           type:
@@ -17829,9 +17797,6 @@ components:
             - components
             - systems
           type: string
-        impact:
-          description: "What an impaired slot means for its system: outage, degraded, or none"
-          type: string
         label:
           description: The slot's human label
           type: string
@@ -17853,7 +17818,7 @@ components:
             - array
             - "null"
         quorum:
-          description: How many components must fill the slot
+          description: "How many working members the slot needs. 0 makes the slot optional: the system does not need it, so neither an empty slot nor a fault in it raises an alarm on the system"
           format: int64
           type: integer
       required:
@@ -17865,7 +17830,6 @@ components:
         - pinned_products
         - holds
         - accepted_standards
-        - impact
       type: object
     SystemTypeBody:
       additionalProperties: false
@@ -18239,9 +18203,6 @@ components:
         choice:
           description: The choice the slot belongs to, when it is one way of answering a choice
           type: string
-        impact:
-          description: "What the system loses when the slot is below quorum: outage, degraded (the default) or none"
-          type: string
         label:
           description: What an operator reads for the slot
           type: string
@@ -18256,7 +18217,7 @@ components:
             - array
             - "null"
         quorum:
-          description: How many components must fill the slot (at least one)
+          description: How many components must fill the slot (0 makes the slot optional)
           format: int64
           type: integer
       required:
@@ -19403,9 +19364,6 @@ components:
         message:
           description: The message its events and alarm carry
           type: string
-        per_slot:
-          description: Run the rule once per slot of a system that has a member, reading that slot as each; false on create
-          type: boolean
         severity:
           description: The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone
           type: string
@@ -31872,7 +31830,7 @@ paths:
       x-omniglass-permission: rule:update
   /system-event-rules:preview:
     post:
-      description: "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview). Per system, compiled against its slots (its standard's and its own), for each fill (one per member of a multi-member slot, one per slot of a per-slot rule) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read, or a child system outside system:read, is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read."
+      description: "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview). Per system, compiled against its slots (its standard's and its own), for each fill (one per member of a slot the rule reads one member at a time, else one for the whole system) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read, or a child system outside system:read, is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read."
       operationId: preview-system-event-rule
       requestBody:
         content:
@@ -32411,7 +32369,7 @@ paths:
       x-omniglass-permission: system:read
   /systems/{name}/health:
     get:
-      description: "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, or incomplete when a slot is short of parts never put in. A slot moves the health only through an alarm, raised by a rule that checks it, such as the shipped slot-outage and slot-degraded. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its impact, quorum, who fills it, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up (ADR-2459). Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404."
+      description: "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Three shipped rules raise them from its components: component-outage (a slot has fewer working components than its quorum, or a component in no slot is down), component-degraded (the same for healthy ones) and system-incomplete (a slot has fewer components than its quorum, a Warning that moves no health). Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404."
       operationId: get-system-health
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
@@ -33239,7 +33197,7 @@ paths:
       x-omniglass-permission: system:update
       x-removal: hard
     put:
-      description: "Puts one of this system's own child systems in a slot that holds systems. The child counts as satisfying the slot unless it has an outage-level open alarm, so the slot rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 422 naming both systems when the child is not this system's own child, when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403."
+      description: "Puts one of this system's own child systems in a slot that holds systems. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 422 naming both systems when the child is not this system's own child, when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403."
       operationId: assign-system-slot-child
       parameters:
         - description: The parent system's name, or a dotted address (e.g. boi.17c.$sys.av)
@@ -33278,7 +33236,7 @@ paths:
       x-omniglass-permission: system:update
   /systems/{name}/slots/{slot}:override:
     post:
-      description: "Sets how this system differs from the slot's declaration (the standard's, or the system's own): its expected_input (a room whose projector is cabled to hdmi3 while its standard expects hdmi1), its impact (a confidence monitor that should never take this one system down: none) or its quorum. Each field present is set, each named in withdraw goes back to the declaration's, and every other field is left as it is, so setting one never drops another. An override survives a change of the declaration's default; the system's rules evaluate by it and its health is recomputed. A quorum below 1 or above the slot's capacity is a 422. Audited. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404."
+      description: "Sets how this system differs from the slot's declaration (the standard's, or the system's own): its expected_input (a projector cabled to hdmi3 while the standard expects hdmi1) or its quorum (a confidence monitor that should never take this one system down: 0, which makes the slot optional). Each field present is set, each named in withdraw goes back to the declaration's, and every other field is left as it is, so setting one never drops another. An override survives a change of the declaration's default; the system's rules evaluate by it and its health is recomputed. A quorum below 0 or above the slot's capacity is a 422. Audited. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404."
       operationId: override-system-slot
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
@@ -33310,7 +33268,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Override a slot's expected input, impact or quorum in a system
+      summary: Override a slot's expected input or quorum in a system
       x-omniglass-permission: system:update
   /systems/{name}/slots/{slot}:swapPositions:
     post:

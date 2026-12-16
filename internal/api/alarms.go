@@ -80,7 +80,7 @@ type alarmBody struct {
 
 // alarmSlotBody is one slot a system alarm names (#3204).
 type alarmSlotBody struct {
-	Slot        string `json:"slot" doc:"The slot, by name"`
+	Slot        string `json:"slot" doc:"The slot, by name; empty when the alarm names a member that fills no slot"`
 	Component   string `json:"component,omitempty" doc:"The component in it the rule evaluated, by name; absent when the member is a child system or the caller may not read it"`
 	ComponentID string `json:"component_id,omitempty" doc:"That component's uuid; absent when the member is a child system"`
 	System      string `json:"system,omitempty" doc:"The child system in it the rule evaluated, for a slot that holds systems (#3657), by name; absent when the member is a component or the caller may not read it"`

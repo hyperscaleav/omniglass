@@ -4479,12 +4479,6 @@
       "default": "now()"
      },
      {
-      "name": "impact",
-      "type": "text",
-      "nullable": false,
-      "default": "'degraded'::text"
-     },
-     {
       "name": "system_id",
       "type": "uuid",
       "nullable": true,
@@ -4545,10 +4539,6 @@
       "expr": "CHECK ((holds = ANY (ARRAY['components'::text, 'systems'::text])))"
      },
      {
-      "name": "system_slot_impact_check",
-      "expr": "CHECK ((impact = ANY (ARRAY['outage'::text, 'degraded'::text, 'none'::text])))"
-     },
-     {
       "name": "system_slot_owner_arc_check",
       "expr": "CHECK ((((owner_kind = 'standard'::text) AND (standard_id IS NOT NULL) AND (system_id IS NULL)) OR ((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (standard_id IS NULL))))"
      },
@@ -4558,7 +4548,7 @@
      },
      {
       "name": "system_slot_quorum_check",
-      "expr": "CHECK ((quorum \u003e= 1))"
+      "expr": "CHECK ((quorum \u003e= 0))"
      }
     ],
     "uniques": [
@@ -4681,11 +4671,6 @@
       "default": "now()"
      },
      {
-      "name": "impact",
-      "type": "text",
-      "nullable": true
-     },
-     {
       "name": "quorum",
       "type": "integer",
       "nullable": true
@@ -4693,12 +4678,8 @@
     ],
     "checks": [
      {
-      "name": "system_slot_override_impact_check",
-      "expr": "CHECK (((impact IS NULL) OR (impact = ANY (ARRAY['outage'::text, 'degraded'::text, 'none'::text]))))"
-     },
-     {
       "name": "system_slot_override_quorum_check",
-      "expr": "CHECK (((quorum IS NULL) OR (quorum \u003e= 1)))"
+      "expr": "CHECK (((quorum IS NULL) OR (quorum \u003e= 0)))"
      }
     ]
    },
@@ -9446,12 +9427,6 @@
       "type": "integer",
       "nullable": false,
       "default": "1"
-     },
-     {
-      "name": "per_slot",
-      "type": "boolean",
-      "nullable": false,
-      "default": "false"
      }
     ],
     "checks": [
@@ -9698,7 +9673,7 @@
     "checks": [
      {
       "name": "system_event_rule_read_reach_check",
-      "expr": "CHECK (((reach = ANY (ARRAY['slot'::text, 'each'::text, 'system'::text])) AND ((reach = 'slot'::text) = (slot_name \u003c\u003e ''::text))))"
+      "expr": "CHECK (((reach = ANY (ARRAY['slot'::text, 'member'::text, 'system'::text])) AND ((reach = 'slot'::text) = (slot_name \u003c\u003e ''::text))))"
      }
     ],
     "uniques": [
@@ -9809,7 +9784,7 @@
       "nullable": false
      },
      {
-      "name": "slot_rules_bound_at",
+      "name": "rules_bound_at",
       "type": "timestamp with time zone",
       "nullable": true
      },

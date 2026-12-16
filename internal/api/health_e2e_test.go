@@ -35,7 +35,7 @@ type healthWire struct {
 	Verdict   string `json:"health"`
 	Slots     []struct {
 		Name       string      `json:"name"`
-		Impact     string      `json:"impact"`
+		Healthy    int         `json:"healthy"`
 		Quorum     int         `json:"quorum"`
 		Satisfying int         `json:"satisfying"`
 		Impaired   bool        `json:"impaired"`
@@ -89,7 +89,7 @@ func TestHealthAPI(t *testing.T) {
 	}, http.StatusCreated)
 	c.do(ownerTok, http.MethodPatch, "/standards/local/hq-room/slots/table-mic", map[string]any{
 		"label": "Table Microphone", "quorum": 1,
-		"accepted_types": []string{"video-bar"}, "impact": "outage",
+		"accepted_types": []string{"video-bar"},
 	}, http.StatusOK)
 	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{
 		"name": "hq-1", "standard_id": "hq-room", "location": "hq-r1",
@@ -110,14 +110,14 @@ func TestHealthAPI(t *testing.T) {
 		return w
 	}
 
-	// Staffed and quiet: healthy, and the impact the standard declared rides along
-	// on the slot even while nothing is wrong.
+	// Staffed and quiet: healthy, and the slot counts its one component as
+	// working and healthy.
 	sys := health(ownerTok, "/systems/hq-1/health")
 	if sys.Verdict != "healthy" {
 		t.Fatalf("staffed system verdict = %q, want healthy", sys.Verdict)
 	}
-	if len(sys.Slots) != 1 || sys.Slots[0].Impact != "outage" || sys.Slots[0].Impaired {
-		t.Fatalf("slots = %+v, want one table-mic at impact outage, not impaired", sys.Slots)
+	if len(sys.Slots) != 1 || sys.Slots[0].Satisfying != 1 || sys.Slots[0].Healthy != 1 || sys.Slots[0].Impaired {
+		t.Fatalf("slots = %+v, want one table-mic with one component working and healthy", sys.Slots)
 	}
 
 	// Raise a high alarm on the bar: it impairs the component wholesale
@@ -133,14 +133,14 @@ func TestHealthAPI(t *testing.T) {
 		t.Fatalf("raised alarm = %+v, want an active high", raised)
 	}
 
-	// The slot's impact is outage, so the system is an outage the moment its
-	// one occupant goes down. What the slot meant is what decides.
+	// The slot needs one working component and has no spare, so the system is
+	// in outage once its one component goes down.
 	sys = health(ownerTok, "/systems/hq-1/health")
 	if sys.Verdict != "outage" {
-		t.Fatalf("system verdict = %q, want outage (the impaired slot's declared impact)", sys.Verdict)
+		t.Fatalf("system verdict = %q, want outage", sys.Verdict)
 	}
 	slot := sys.Slots[0]
-	if !slot.Impaired || slot.Satisfying != 0 {
+	if !slot.Impaired || slot.Satisfying != 0 || slot.Healthy != 0 {
 		t.Fatalf("slot = %+v, want impaired with nobody satisfying it", slot)
 	}
 	if len(slot.Down) != 1 || slot.Down[0] != "bar-1" {
@@ -227,9 +227,9 @@ func TestHealthAPI(t *testing.T) {
 	if got := memberAlarms(all); len(got) != 1 || got[0].ID != raised.ID || !got[0].Active || got[0].Component != "bar-1" {
 		t.Fatalf("system alarms = %+v, want bar-1's active alarm", all)
 	}
-	// The slot rule's alarm is listed beside it, on the system (#3656).
+	// The component-outage alarm is listed beside it, on the system (#3697).
 	if len(all) != 2 {
-		t.Fatalf("system alarms = %+v, want bar-1's and the slot rule's", all)
+		t.Fatalf("system alarms = %+v, want bar-1's and the system's own", all)
 	}
 
 	// The bulk read names each system's health under systems, keyed by uuid
@@ -316,15 +316,13 @@ func TestHealthAPI(t *testing.T) {
 		t.Fatalf("alarm history = %+v, want the cleared row kept", listed.Alarms)
 	}
 
-	// The transition series is transitions and only transitions: incomplete the moment the
-	// system was created (it inherited a slot the standard already declared and
-	// nobody was filling it, which is a commissioning gap, not a failure, #631),
-	// healthy when the bar was assigned, outage on the alarm, healthy on the
-	// clear. Four writes moved the verdict; the reads in between added nothing,
-	// which is the whole point of recomputing at the write rather than on the
-	// page view.
+	// The transition series is transitions and only transitions: healthy from
+	// the moment the system was created (an empty slot is a Warning, which moves
+	// no health), outage on the alarm, healthy on the clear. The reads in between
+	// added nothing, which is the whole point of recomputing at the write rather
+	// than on the page view.
 	sys = health(ownerTok, "/systems/hq-1/health")
-	want := []string{"incomplete", "healthy", "outage", "healthy"}
+	want := []string{"healthy", "outage", "healthy"}
 	if len(sys.Transitions) != len(want) {
 		t.Fatalf("transitions = %+v, want exactly %d transitions, no samples", sys.Transitions, len(want))
 	}

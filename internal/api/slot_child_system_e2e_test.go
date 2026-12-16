@@ -36,7 +36,7 @@ func TestAChildSystemFillsASlotThroughTheAPI(t *testing.T) {
 	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "codec-a", "parent": "room-1"}, http.StatusCreated)
 	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "stray"}, http.StatusCreated)
 	c.do(owner, http.MethodPatch, "/systems/room-1/slots/codecs",
-		map[string]any{"label": "Codecs", "holds": "systems", "impact": "outage"}, http.StatusOK)
+		map[string]any{"label": "Codecs", "holds": "systems"}, http.StatusOK)
 	detail := func(body []byte) string {
 		t.Helper()
 		var p struct {

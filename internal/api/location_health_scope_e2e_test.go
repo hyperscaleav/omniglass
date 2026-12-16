@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // TestALocationHealthNamesOnlyTheSystemsItsReaderLists is #2487: a location's
@@ -17,9 +19,9 @@ import (
 //
 // The verdict is the location's own health, folded over every system beneath
 // it, and the drill-down is what the reader can open (ADR-2487): annex holds
-// boardroom, staffed by nobody against a standard that wants one display, so
-// annex reads boardroom's impaired health for every reader while only a reader
-// who can open boardroom is told which system it is.
+// boardroom, whose one display is down, so annex reads boardroom's outage for
+// every reader while only a reader who can open boardroom is told which system
+// it is.
 func TestALocationHealthNamesOnlyTheSystemsItsReaderLists(t *testing.T) {
 	t.Parallel()
 	f := newLocationGrantFixture(t)
@@ -27,17 +29,26 @@ func TestALocationHealthNamesOnlyTheSystemsItsReaderLists(t *testing.T) {
 
 	f.c.do(f.owner, http.MethodPost, "/standards", map[string]any{"name": "annex-room", "label": "Annex Room"}, http.StatusCreated)
 	f.c.do(f.owner, http.MethodPatch, "/standards/local/annex-room/slots/display", map[string]any{
-		"label": "Display", "quorum": 1, "accepted_types": []string{"generic-device"}, "impact": "outage",
+		"label": "Display", "quorum": 1, "accepted_types": []string{"generic-device"},
 	}, http.StatusOK)
 	f.c.do(f.owner, http.MethodPost, "/systems", map[string]any{
 		"name": "boardroom", "standard_id": "annex-room", "location": "annex",
 	}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/components", map[string]any{"name": "panel", "product": "generic-device", "system": "boardroom"}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPut, "/systems/boardroom/slots/display/assignments/panel", nil, http.StatusNoContent)
+	f.c.do(f.owner, http.MethodPost, "/components/panel/alarms", map[string]any{"severity": "high", "message": "panel off"}, http.StatusCreated)
+	gw, err := storage.NewPG(ctx, f.dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	t.Cleanup(gw.Close)
+	tick(t, ctx, gw)
 	var board healthWire
 	if err := json.Unmarshal(f.c.do(f.owner, http.MethodGet, "/systems/boardroom/health", nil, http.StatusOK), &board); err != nil {
 		t.Fatalf("decode boardroom health: %v", err)
 	}
-	if board.Verdict == "healthy" {
-		t.Fatalf("boardroom reads healthy, want an impaired system for the verdict to fold (the fixture, not the fix, is wrong)")
+	if board.Verdict != "outage" {
+		t.Fatalf("boardroom reads %s, want outage for the location to fold (the fixture, not the fix, is wrong)", board.Verdict)
 	}
 
 	annexID := entityID(t, f.c, f.owner, "/locations", "annex")
