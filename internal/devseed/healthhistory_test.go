@@ -137,6 +137,13 @@ func TestSeedHealthHistoryLandsOnASeededFleet(t *testing.T) {
 			Instance: instance, Severity: "high", Message: "Reachability lost", Health: "degraded", DaysAgo: 5, Minutes: 30,
 		}}}
 	}
+	// Its own record: a fault today.
+	if _, err := gw.RaiseAlarm(ctx, "", comp, storage.AlarmSpec{Severity: "high", Message: "off", DedupKey: "off"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CalcTick(ctx); err != nil {
+		t.Fatal(err)
+	}
 	end := start.Add(-time.Minute)
 	if err := devseed.SeedHealthHistory(ctx, gw, story("no-such-endpoint"), end); err == nil || !strings.Contains(err.Error(), "no-such-endpoint") {
 		t.Fatalf("a stretch on an endpoint the component lacks: %v, want a refusal naming it", err)
@@ -167,7 +174,7 @@ func TestSeedHealthHistoryLandsOnASeededFleet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	alarms, err := gw.ListSystemAlarms(ctx, sys.ID, storage.AlarmRange{Since: end.Add(-30 * 24 * time.Hour), Until: time.Now()}, 50, scope.Set{All: true}, scope.Set{All: true})
+	alarms, err := gw.ListSystemAlarms(ctx, sys.ID, storage.AlarmRange{Since: end.Add(-30 * 24 * time.Hour), Until: start}, 50, scope.Set{All: true}, scope.Set{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,25 +5,24 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/devseed"
+	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// Every lab system keeps its health and cause word when an upgraded install
-// switches to health from alarms alone (#3656), except the listed changes.
-// The corporate lab at 20 systems is seeded on an install still counting
-// slots, driven through the lab's outages (a PDU dark under the displays it
-// feeds, the training room's routing fault, a hand-raised alarm, and a
-// one-off system whose own slot's only member is down), then upgraded: the
-// slot rules bound and every system marked. The switch waits for the marks,
-// then flips, and the test compares every system and location before and
-// after. A transition at the switch is allowed only as a listed change, and
-// the test counts them by kind; no component's health row moves.
+// Every lab system, component and location keeps its health and cause when an
+// upgraded install switches to health from alarms alone (#3697), except the
+// changes #3645 lists. The corporate lab at 20 systems is seeded on an install
+// with none of the shipped system rules, driven through the lab's outages and
+// one case for each listed change, and left with the health the release before
+// would have recorded (oldHealths). Then it is upgraded: the boot seed binds
+// the rules, every system marked due before that. Health holds until the
+// marks drain, then flips once, and the test compares every owner before and
+// after and counts the moves by kind.
 func TestTheLabKeepsItsHealthAcrossTheSwitch(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -36,10 +35,17 @@ func TestTheLabKeepsItsHealthAcrossTheSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close(ctx) })
-	// An install upgraded from slot math: health counts slots until the
-	// switch flips. The gateway opens after, so it reads the switch fresh.
-	if _, err := conn.Exec(ctx, `update system_health_switch set mode = 'slots', slot_rules_bound_at = null, switched_at = null`); err != nil {
-		t.Fatal(err)
+	// An install of the release before: no shipped system rule, and the
+	// switch where the upgrade's migration leaves it. The gateway opens
+	// after, so it reads the switch fresh.
+	for _, sql := range []string{
+		`delete from system_event_rule where official`,
+		`insert into system_health_switch (mode) values ('slots')
+			on conflict (id) do update set mode = 'slots', rules_bound_at = null, switched_at = null`,
+	} {
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
 	}
 	gw, err := storage.NewPG(ctx, dsn, devseed.SecretProvider())
 	if err != nil {
@@ -48,36 +54,44 @@ func TestTheLabKeepsItsHealthAcrossTheSwitch(t *testing.T) {
 	t.Cleanup(gw.Close)
 	r := rootRigOn(t, ctx, gw, conn)
 
+	// The lab's own outages: a PDU dark under what it feeds in one room, and
+	// the training room's routing fault, whose rule explains its no-picture.
 	room, train := "hq-divisible-conference-1", "hq-training-room-1"
 	c := func(slot string) string { return room + "-" + slot + "-1" }
-	pdu := c("power")
-	fed := []string{c("video-bar"), c("codec"), c("main-display"), room + "-main-display-2", c("dsp"), c("control-system"), c("amplifier")}
-	r.reach(t, "down", append([]string{pdu}, fed...)...)
+	r.reach(t, "down", c("power"), c("video-bar"), c("codec"), c("main-display"), room+"-main-display-2", c("dsp"), c("control-system"), c("amplifier"))
 	r.sweep(t)
 	r.raise(t, c("codec"), "hand-check")
 	r.routingFault(t, train)
-	r.oneOff(t)
+	cases := r.listedChanges(t)
 	r.tick(t)
 
+	old := r.oldHealths(t)
+	r.recordOld(t, old)
 	before := r.healths(t)
-	components := r.count(t, `select count(*) from property p join property_type pt on pt.id = p.property_type_id where pt.name = 'health' and p.component_id is not null`)
+	for o, h := range old {
+		if before[o] != h {
+			t.Fatalf("%s reads %s before the upgrade, want the %s the release before recorded", r.label(t, o), before[o], h)
+		}
+	}
+	incomplete := r.count(t, `select count(*) from property p join property_type pt on pt.id = p.property_type_id where pt.name = 'health' and p.value #>> '{}' = 'incomplete'`)
 	last := r.count(t, `select coalesce(max(id), 0) from property`)
 
-	// The upgrade: the boot seed binds the slot rules, and the data step
-	// marked every system with a slot that counts, before that.
-	if _, err := conn.Exec(ctx, `
-		insert into system_event_rule_due (system_id, marked_at)
-		select s.id, clock_timestamp() from system s`); err != nil {
+	// The upgrade: the migration marks every system, then the boot seed
+	// binds the shipped rules.
+	if _, err := conn.Exec(ctx, `insert into system_event_rule_due (system_id, marked_at) select id, clock_timestamp() from system`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(ctx, `update system_health_switch set slot_rules_bound_at = clock_timestamp()`); err != nil {
+	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
 	if err := gw.SwitchHealthWhenDrained(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if mode := r.mode(t); mode != "slots" {
-		t.Fatalf("switch with every system still marked = %q, want slots: health stopped counting slots before the slot rules ran", mode)
+		t.Fatalf("switch with every system still marked = %q, want slots: health moved before the rules ran on every system", mode)
+	}
+	if held := r.healths(t); !maps.Equal(held, before) {
+		t.Fatal("a health moved before the switch, want every one held")
 	}
 	r.tick(t)
 	if mode := r.mode(t); mode != "alarms" {
@@ -85,105 +99,241 @@ func TestTheLabKeepsItsHealthAcrossTheSwitch(t *testing.T) {
 	}
 	after := r.healths(t)
 
-	if got := r.count(t, `select count(*) from property p join property_type pt on pt.id = p.property_type_id where pt.name = 'health' and p.component_id is not null`); got != components {
-		t.Errorf("component health rows %d before the switch, %d after: a component's row moved", components, got)
+	// Each case by name, then every owner by the listed change it is.
+	for _, cs := range cases {
+		b, a := before["system "+cs.id], after["system "+cs.id]
+		if got := b.value + " " + b.cause + " to " + a.value + " " + a.cause; got != cs.want {
+			t.Errorf("%s: %s, want %s", cs.name, got, cs.want)
+		}
 	}
 	kinds := map[string]int{}
-	for _, owner := range slices.Sorted(maps.Keys(before)) {
-		b, a := before[owner], after[owner]
-		kind, ok := listedChange(b, a)
-		if !ok {
-			t.Errorf("%s: %s before the switch, %s after: not a listed change", owner, b, a)
+	moved := 0
+	for _, o := range slices.Sorted(maps.Keys(before)) {
+		b, a := before[o], after[o]
+		if b == a {
 			continue
 		}
-		if kind != "" {
-			kinds[strings.SplitN(owner, " ", 2)[0]+" "+kind]++
+		moved++
+		kind := r.change(t, o, b, a)
+		if kind == "" {
+			t.Errorf("%s: %s before the switch, %s after: not a listed change", r.label(t, o), b, a)
+			continue
+		}
+		kinds[kind]++
+	}
+	t.Logf("%d of %d owners moved at the switch, by kind: %v", moved, len(before), kinds)
+	// The lab's own two faults move one system (its PDU is inside it), its room
+	// and its building; the rest are the cases.
+	want := map[string]int{
+		"component: 5 warning":             1,
+		"system: 1 high":                   2, // high-fault and inside-root
+		"system: 2 impact none":            1,
+		"system: 3 component in no slot":   1,
+		"system: 4 average":                1,
+		"system: 5 warning":                1,
+		"system: 6 incomplete":             1,
+		"system: 7 root inside":            1,
+		"system: 8 root outside":           1,
+		"system: 9 root named":             1,
+		"location: 10 follows its systems": 3,
+	}
+	if !maps.Equal(kinds, want) {
+		t.Errorf("moves by kind = %v, want %v", kinds, want)
+	}
+
+	// One row for each move and no more, so nothing read healthy in between,
+	// and the old incomplete history stands.
+	if n := r.count(t, fmt.Sprintf(`select count(*) from property p join property_type pt on pt.id = p.property_type_id
+		where pt.name = 'health' and p.owner_kind in ('component', 'system', 'location') and p.id > %d`, last)); n != moved {
+		t.Errorf("the switch wrote %d health rows, want %d, one for each move", n, moved)
+	}
+	if n := r.count(t, `select count(*) from property p join property_type pt on pt.id = p.property_type_id where pt.name = 'health' and p.value #>> '{}' = 'incomplete'`); n != incomplete || n == 0 {
+		t.Errorf("%d incomplete rows in the history, want the %d it had", n, incomplete)
+	}
+	// Change 11: a system alarm opens at its newest input change, here the
+	// component alarm behind it, which opened before the upgrade.
+	if n := r.count(t, `select count(*) from alarm a join system s on s.id = a.system_id join alarm m on m.id = a.root_alarm_id
+		where s.name = 'high-fault' and a.raised_at = m.raised_at`); n != 1 {
+		t.Error("high-fault's alarm does not open when its component's did")
+	}
+	// Changes 8 and 9: the hand-written rule's alarm is a consequence of its
+	// component's root.
+	for _, s := range []string{"outside-root", "hand-written"} {
+		if n := r.count(t, `select count(*) from alarm a join system s on s.id = a.system_id join system_event_rule x on x.id = a.system_event_rule_id
+			where s.name = '`+s+`' and not x.official and a.cleared_at is null and a.root_alarm_id is not null`); n != 1 {
+			t.Errorf("%s's own rule's alarm stands under no root, want it a consequence", s)
 		}
 	}
-	// A system or location never recorded before records its first row at
-	// the flip's recompute: the healthy it already read as, not a change.
-	written := r.count(t, fmt.Sprintf(`select count(*) from property p join property_type pt on pt.id = p.property_type_id
-		where pt.name = 'health' and p.component_id is null and p.id > %d
-		  and exists (select 1 from property o where o.property_type_id = p.property_type_id and o.id <= %d
-			and o.system_id is not distinct from p.system_id and o.location_id is not distinct from p.location_id and o.outpost_id is not distinct from p.outpost_id)`, last, last))
-	if first := r.count(t, fmt.Sprintf(`select count(*) from property p join property_type pt on pt.id = p.property_type_id
-		where pt.name = 'health' and p.component_id is null and p.id > %d and p.value #>> '{}' <> 'healthy'
-		  and not exists (select 1 from property o where o.property_type_id = p.property_type_id and o.id <= %d
-			and o.system_id is not distinct from p.system_id and o.location_id is not distinct from p.location_id and o.outpost_id is not distinct from p.outpost_id)`, last, last)); first != 0 {
-		t.Errorf("%d owners never recorded before recorded a first row other than healthy at the switch", first)
-	}
-	moved := 0
-	for _, n := range kinds {
-		moved += n
-	}
-	t.Logf("transitions at the switch by kind: %v (%d rows written)", kinds, written)
-	if written != moved {
-		t.Errorf("the switch wrote %d system and location rows, want %d, one for each listed change", written, moved)
-	}
-	if kinds["system root named"] == 0 {
-		t.Errorf("no system names a root it did not before: the lab's own failures should now name their members' alarms (listed change 5)")
-	}
-	if a := after["system one-off"]; a.value != "outage" || a.cause != "own" {
-		t.Errorf("the one-off system with its own slot = %s, want outage own", a)
-	}
 }
 
-// recorded is an owner's last recorded health.
-type recorded struct{ value, cause, root string }
+// listedCase is a system built for one listed change, and the health and
+// cause it moves between.
+type listedCase struct{ id, name, want string }
 
-func (h recorded) String() string { return fmt.Sprintf("%s %s %q", h.value, h.cause, h.root) }
-
-// listedChange is the listed change taking a system or location from b to a,
-// "" for none, and false when the move is not a listed change: a value never
-// moves, a cause moves only from impacted to own (a root inside the system,
-// or on the system itself, listed changes 1 and 2) or from own to impacted
-// (an outside root, listed change 3), and a root may be named where none was
-// or another named (the earliest-opened holding alarm's root, listed changes
-// 5 and 6).
-func listedChange(b, a recorded) (string, bool) {
-	switch {
-	case b == a:
-		return "", true
-	case b.value != a.value:
-		return "", false
-	case b.cause == "impacted" && a.cause == "own":
-		return "impacted to own", true
-	case b.cause == "own" && a.cause == "impacted":
-		return "own to impacted", true
-	case b.cause == a.cause && b.root == "":
-		return "root named", true
-	case b.cause == a.cause:
-		return "root moved", true
-	}
-	return "", false
-}
-
-// healths is every system's and location's last recorded health, by
-// "<kind> <name>".
-func (r *rootRig) healths(t *testing.T) map[string]recorded {
+// listedChanges builds a system for each change #3645 lists, all at one
+// place of their own.
+func (r *rootRig) listedChanges(t *testing.T) []listedCase {
 	t.Helper()
-	rows, err := r.conn.Query(r.ctx, `
-		select o.kind || ' ' || o.name, coalesce(l.value #>> '{}', 'healthy'), coalesce(l.cause, ''), coalesce(l.root_alarm_id::text, '')
-		from (select 'system' as kind, id, name from system union all select 'location', id, name from location) o
-		left join lateral (select p.value, p.cause, p.root_alarm_id from property p
-			where (p.system_id = o.id or p.location_id = o.id) and p.property_type_id = (select id from property_type where name = 'health')
-			order by p.id desc limit 1) l on true`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := map[string]recorded{}
-	for rows.Next() {
-		var owner string
-		var h recorded
-		if err := rows.Scan(&owner, &h.value, &h.cause, &h.root); err != nil {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
 			t.Fatal(err)
 		}
-		out[owner] = h
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
+	all := r.all
+	_, err := r.gw.CreateLocation(r.ctx, "", storage.LocationSpec{Name: "upgrade-cases", LocationType: "campus"}, all, all)
+	must(err)
+	component := func(name, system string) {
+		t.Helper()
+		spec := storage.ComponentSpec{Name: name}
+		if system != "" {
+			spec.SystemName = &system
+		}
+		_, err := r.gw.CreateComponent(r.ctx, "", spec, all, all, all, all, all)
+		must(err)
 	}
+	alarm := func(comp, severity string) {
+		t.Helper()
+		_, err := r.gw.RaiseAlarm(r.ctx, "", comp, storage.AlarmSpec{Severity: severity, Message: "fault", DedupKey: "fault"})
+		must(err)
+	}
+	upstream := func(comp, up string) {
+		t.Helper()
+		_, err := r.gw.CreateComponentDependency(r.ctx, "", comp, storage.ComponentDependencySpec{Upstream: up, Kind: "path"}, all, all)
+		must(err)
+	}
+	var out []listedCase
+	// build makes a system with one slot, filled by "<name>-part" unless
+	// the slot is "empty".
+	build := func(name, slot, want string) {
+		t.Helper()
+		place := "upgrade-cases"
+		s, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: name, LocationName: &place}, all, all, all)
+		must(err)
+		out = append(out, listedCase{s.ID, name, want})
+		_, err = r.gw.SetSystemSlot(r.ctx, "", "system", name, storage.SystemSlotSpec{Name: slot})
+		must(err)
+		if slot == "empty" {
+			return
+		}
+		component(name+"-part", name)
+		must(r.gw.AssignSlot(r.ctx, "", name, slot, name+"-part", all, all, all, all))
+	}
+	// rule gives a system a hand-written rule on its part's signal-state.
+	rule := func(system, severity string) {
+		t.Helper()
+		_, err := r.gw.CreateSystemEventRule(r.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, SystemUpdate: all, VariableRead: all,
+			Name: system + "-dark", FireCriteria: new(`slot.part["signal-state"] == "absent"`), Severity: &severity, FireEventType: new("rule-fired"), BindSystem: system}, all)
+		must(err)
+		must(r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component",
+			OwnerID: r.idOf(t, system+"-part"), Key: "signal-state", Value: "absent", TS: later(r.clock)}}))
+	}
+
+	// 1. A dead component reads by its alarm, not by its slot's impact. A
+	// spare still covers one.
+	build("high-fault", "part", "degraded own to outage own")
+	alarm("high-fault-part", "high")
+	build("spare", "part", "healthy  to healthy ")
+	component("spare-two", "spare")
+	must(r.gw.AssignSlot(r.ctx, "", "spare", "part", "spare-two", all, all, all, all))
+	alarm("spare-two", "high")
+	// 2. A slot of impact none no longer hides a fault.
+	build("no-impact", "optional", "healthy  to outage own")
+	alarm("no-impact-part", "high")
+	// 3. A component in no slot counts.
+	build("no-slot", "part", "healthy  to outage own")
+	component("no-slot-loose", "no-slot")
+	alarm("no-slot-loose", "high")
+	// 4. An Average alarm degrades its system.
+	build("average-fault", "part", "healthy  to degraded own")
+	alarm("average-fault-part", "average")
+	// 5. A Warning degrades neither a component nor a system.
+	build("warning", "part", "degraded own to healthy ")
+	alarm("warning-part", "warning")
+	rule("warning", "warning")
+	// 6. An empty slot is a Warning.
+	build("unbuilt", "empty", "incomplete own to healthy ")
+	// 7. A root inside the system is its own.
+	build("inside-root", "part", "degraded impacted to outage own")
+	component("inside-switch", "inside-root")
+	upstream("inside-root-part", "inside-switch")
+	alarm("inside-switch", "high")
+	alarm("inside-root-part", "high")
+	// 8. An outside root makes a system's own alarm a consequence too.
+	component("outside-switch", "")
+	build("outside-root", "part", "outage own to outage impacted")
+	upstream("outside-root-part", "outside-switch")
+	alarm("outside-switch", "high")
+	alarm("outside-root-part", "high")
+	rule("outside-root", "high")
+	// 9. A hand-written rule's alarm stands under its failing component's.
+	build("hand-written", "part", "outage own to outage own")
+	alarm("hand-written-part", "high")
+	rule("hand-written", "high")
 	return out
+}
+
+func (r *rootRig) idOf(t *testing.T, component string) string {
+	t.Helper()
+	var id string
+	if err := r.conn.QueryRow(r.ctx, `select id::text from component where name = $1`, component).Scan(&id); err != nil {
+		t.Fatalf("id of %s: %v", component, err)
+	}
+	return id
+}
+
+// change names the listed change that takes an owner from b to a, "" when
+// none does.
+func (r *rootRig) change(t *testing.T, owner string, b, a recorded) string {
+	t.Helper()
+	kind, id := splitOwner(owner)
+	switch kind {
+	case "component":
+		// Only a Warning's effect moved.
+		if b.value == "degraded" && a.value == "healthy" {
+			return "component: 5 warning"
+		}
+		return ""
+	case "location":
+		return "location: 10 follows its systems"
+	}
+	switch {
+	case a.value == "healthy" && b.value == "incomplete":
+		return "system: 6 incomplete"
+	case a.value == "healthy" && b.value == "degraded":
+		return "system: 5 warning"
+	case oldRank[a.value] > oldRank[b.value]:
+		// Why it reads worse is where the faults behind it are.
+		slots := r.column(t, `select distinct x.slot_name from alarm a join severity_level l on l.name = a.severity join alarm_slot x on x.alarm_id = a.id
+			where a.system_id = '`+id+`' and a.cleared_at is null and l.health_effect = '`+a.value+`' order by 1 desc`)
+		switch {
+		case len(slots) == 0:
+			return ""
+		case slots[0] == "":
+			return "system: 3 component in no slot"
+		case slots[0] == "optional":
+			return "system: 2 impact none"
+		case a.value == "degraded":
+			return "system: 4 average"
+		}
+		return "system: 1 high"
+	case a.value != b.value:
+		return ""
+	case b.cause == "impacted" && a.cause == "own":
+		return "system: 7 root inside"
+	case b.cause == "own" && a.cause == "impacted":
+		return "system: 8 root outside"
+	case b.cause == a.cause:
+		return "system: 9 root named"
+	}
+	return ""
+}
+
+// label is an owner by its name, for a failure's message.
+func (r *rootRig) label(t *testing.T, owner string) string {
+	t.Helper()
+	kind, id := splitOwner(owner)
+	return kind + " " + r.column(t, `select name from `+kind+` where id = '`+id+`'`)[0]
 }
 
 func (r *rootRig) count(t *testing.T, sql string) int {
@@ -212,26 +362,5 @@ func (r *rootRig) tick(t *testing.T) {
 		if _, err := r.gw.CalcTick(r.ctx); err != nil {
 			t.Fatal(err)
 		}
-	}
-}
-
-// oneOff builds a system built to no standard with a slot of its own, its
-// only member down.
-func (r *rootRig) oneOff(t *testing.T) {
-	t.Helper()
-	if _, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "one-off"}, r.all, r.all, r.all); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.gw.SetSystemSlot(r.ctx, "", "system", "one-off", storage.SystemSlotSpec{Name: "display", Label: "Display", Quorum: 1, Impact: "outage"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "one-off-display"}, r.all, r.all, r.all, r.all, r.all); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.gw.AssignSlot(r.ctx, "", "one-off", "display", "one-off-display", r.all, r.all, r.all, r.all); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.gw.RaiseAlarm(r.ctx, "", "one-off-display", storage.AlarmSpec{Severity: "high", Message: "no picture", DedupKey: "dead"}); err != nil {
-		t.Fatal(err)
 	}
 }
