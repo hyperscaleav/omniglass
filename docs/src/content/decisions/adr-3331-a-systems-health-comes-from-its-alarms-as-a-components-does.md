@@ -67,7 +67,10 @@ refs: [3331, 3645, 3656, 3657, 3697, 3648, 50, 1002, 2895, 3102, 3200, 3363, 362
   11. **On upgrade, each system keeps its last recorded health until the new rules have run.** Every
       system is evaluated against the shipped rules before health stops counting slots, so no system
       reads healthy by mistake in between. A one-row table records the switch. The switch then
-      recomputes every component, system and location once, in sets. A fresh install starts switched.
+      recomputes every component, system and location once, in sets. The switch waits at most 15
+      minutes after the shipped rules are bound, so one system that cannot be evaluated never holds
+      health for the rest. Such a system keeps its last recorded health until its rules run. A fresh
+      install starts switched.
   12. **A child system fills a slot by its alarms** (#3657). A slot holds components or systems. A child
       in a slot works unless it has an open alarm that means outage, the same test as a component, so
       health never moves health. A child in no slot moves nothing.

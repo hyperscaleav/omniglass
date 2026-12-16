@@ -8,7 +8,7 @@ title: See what needs attention
 description: Read Home's Need attention card, open it, and find Explore's chip saying the same words, with exactly that many rows beneath it.
 steps:
   - goto: /
-    caption: Home's Need attention card counts the systems and components that are in outage, degraded or incomplete.
+    caption: Home's Need attention card counts the systems and components that are in outage or degraded.
   - wait: { selector: 'button[data-testid="home-attention"]' }
     caption: It names what it counts, in words.
   - click: '[data-testid="home-attention"]'

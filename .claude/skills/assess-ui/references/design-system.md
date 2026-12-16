@@ -125,7 +125,7 @@ CLI is generated the same way. `make gen` regenerates all of it; a non-empty dif
   iterate stable string keys, so a rebuild (a toggle, a health read arriving) keeps each row's
   element, its focus and an open menu. Its columns answer the outline's own width through
   container queries rather than the window's, since the sidebar and the blade take their share
-  first. Health is four fixed slots (healthy, incomplete, degraded, outage), glyph and count,
+  first. Health is three fixed slots (healthy, degraded, outage), glyph and count,
   where healthy wears a muted green beside the full trouble hues (ADR-0154).
 - **A detail view is one per system, its location as context.** Systems are the unit; locations are
   folders and metadata; components are pieces of systems (#872). A system's view
@@ -355,7 +355,7 @@ from a high. The chip shows the level's label; whether it takes a component out 
 `outage` flag, never a comparison against a level name.
 
 A held **session** wears `SessionPill` (#1059), on `HealthBadge`'s recipe of glyph, word and hue:
-establishing the incomplete look (a dashed ring: not yet, not broken), up `badge-success`,
+establishing a dashed ring (not yet, not broken), up `badge-success`,
 recovering `badge-info` (the outpost is working on it), down `badge-error`, and rejected
 `badge-warning` with a refusal glyph, because it is the one state that waits on an operator and must
 not read as down. Beside it sits its age, and a state whose endpoint has delivered nothing for the

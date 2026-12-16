@@ -290,8 +290,12 @@ alarms it displays.
 A fresh install gets its health from alarms from its first start. An upgraded install switches once, when
 it is safe to. Until every system has been evaluated against the shipped rules, each system keeps the
 health it last recorded (its health report says so in `reason`), so no system reads healthy by mistake
-in between. Then the server recomputes every component, system and location once, in sets. A
-component's, system's or location's health changes only where the new rules say it should, for example
+in between. Then the server recomputes every component, system and location once, in sets. The switch
+waits at most 15 minutes after the rules are in place. A system that could not be evaluated by then keeps
+its old health a little longer: the server names it in its log, and its health updates the first time its
+rules run. The rest of the fleet does not wait for it.
+
+A component's, system's or location's health changes only where the new rules say it should, for example
 a Warning no longer degrades it, and a component in no slot now moves its system
 ([ADR-3331](/developer/architecture/decisions/adr-3331/)).
 

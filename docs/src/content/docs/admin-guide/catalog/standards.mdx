@@ -284,8 +284,10 @@ rule kind binds this way ([ADR-3224](/developer/architecture/decisions/adr-3224/
 A rule is shaped like an event rule: a **fire criteria**, an optional **clear criteria** (absent, it
 clears on the negation of fire), fire and clear **sustains**, a **fire event type** (required;
 `rule-fired` is the generic one), an optional **clear event type** (`rule-cleared`), an optional
-**severity level** and a **message**. A rule runs once for the system and opens at most one alarm. Its
-expressions read a standard's slots by name, each key by its exact name in brackets:
+**severity level** and a **message**. A rule that reads the system as a whole (through the lists below)
+runs once for the system and opens at most one alarm. A rule that reads the component in a slot by key,
+like the two here, runs once for each component in that slot, so each can have its own alarm. Both read a
+slot by its name, and each key by its exact name in brackets:
 
 ```text
 # no picture on the expected input
@@ -304,8 +306,7 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   `slot.<name>["<key>"][<instance>]` reads one instance of it (a processor's output, a switch's port).
   `slot.<name>.expected_input`, `.route_instance` and `.member` are the
   [declarations](#what-a-slot-expects-its-declarations) and the member's name. A slot name with a
-  hyphen is written `slot["confidence-monitor"]`. A rule written this way runs once for each component in
-  that slot.
+  hyphen is written `slot["confidence-monitor"]`.
 - `var["<name>"]` reads a number [variable](/admin-guide/values/variables/) resolved for the system
   (platform, its location, the system): `slot.projection["light-source-hours"] > var["lamp-hours"]` lets
   one room retire its lamps earlier. A name that resolves to no number where the rule evaluates is

@@ -3,7 +3,7 @@
 # reachability-lost wait out its sustain and open a High alarm that moves the
 # system, live. The component is hq-mr86-1-touch-control-1, the touch panel of
 # the system hq-mr86-1 (Hubble), which fills its Touch Control slot, so the
-# alarm takes that system to degraded.
+# shipped rule component-outage takes that system to outage.
 #
 # The wait is real time, and the 60s budget counts it. From the unplug to the
 # open alarm took 25 to 41s over 48 runs, a median of 31s (#3645): the outpost
@@ -17,7 +17,7 @@
 # from the panel's Systems it serves, before the alarm opens, and the alarm
 # lands in Alarms while it is open: no reload.
 title: Watch a rule raise an alarm
-description: A simulated touch panel has just been unplugged. Open the system it serves, and watch the official reachability rule open a High alarm that takes the system to degraded while you look.
+description: A simulated touch panel has just been unplugged. Open the system it serves, and watch the official reachability rule open a High alarm that takes the system to outage while you look.
 setup:
   - put: /components/hq-mr86-1-touch-control-1/impairment
     body: { unplugged: true }
@@ -32,4 +32,4 @@ steps:
     caption: The panel stayed down, so the rule opened a High alarm, with no reload.
     poster: true
   - wait: { role: group, name: Touch Control }
-    caption: Touch Control is short, so the system reads degraded.
+    caption: Nothing else fills Touch Control, so the system reads outage.

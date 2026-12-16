@@ -50,7 +50,7 @@ const (
 	ClearReasonResolved = "resolved"
 	ClearReasonReplaced = "replaced"
 	ClearReasonRule     = "rule"
-	// ClearReasonAlternate clears a per-slot alarm whose slot's alternate
+	// ClearReasonAlternate clears a slot member's alarm whose slot's alternate
 	// stopped being the one its choice takes (#3656).
 	ClearReasonAlternate = "alternate"
 )
