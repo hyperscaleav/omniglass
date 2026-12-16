@@ -226,3 +226,8 @@ func (p *PG) ExportDueSystems(ctx context.Context, now time.Time) ([]string, err
 func (p *PG) ExportMarkStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ...string) error {
 	return p.markStandardRulesDue(ctx, q, systemIDs...)
 }
+
+// ExportLockHealth takes one owner's health lock on q, as a recompute does.
+func (p *PG) ExportLockHealth(ctx context.Context, q txQuerier, kind, id string) error {
+	return lockHealthOwner(ctx, q, kind, id)
+}

@@ -293,6 +293,10 @@ type ownerRef struct {
 // cost of a write is its chain's length, not the size of the fleet under it
 // (#1562).
 //
+// A write that names more than maxHealthLocks owners takes the one lock over
+// every owner instead (healthFleetLock, #3697), which each recompute shares
+// ahead of its owners' own.
+//
 // The order holds within one call only. A transaction that recomputes twice
 // takes the second call's component and system locks after the first call's
 // location locks, the reverse of any other transaction's order, and the two
@@ -307,6 +311,14 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		d.systems.add(systems...)
 		d.locations.add(locations...)
 		return nil
+	}
+	// Too many owners to lock one by one: every owner at once, before any lock
+	// of its own (healthFleetLock).
+	var err error
+	if len(components)+len(systems)+len(locations) > maxHealthLocks {
+		if ctx, err = lockHealthFleet(ctx, q); err != nil {
+			return err
+		}
 	}
 	affected := newRefSet(systems)
 	// Only a system named here can have had its own alarms move: a system
@@ -350,6 +362,13 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		// system named here can have had its own alarms move.
 		if len(named) > 0 {
 			if err := p.markParentsOfFaults(ctx, q, named); err != nil {
+				return err
+			}
+		}
+		// A component shared by a great many systems names few owners and
+		// moves many.
+		if len(sys) > maxHealthLocks {
+			if ctx, err = lockHealthFleet(ctx, q); err != nil {
 				return err
 			}
 		}
@@ -612,10 +631,7 @@ func bottomUp(locations []ownerRef, parents map[string]string) []ownerRef {
 // (that is the point of taking txQuerier), so there is always a transaction to
 // scope it to.
 func lockHealthOwner(ctx context.Context, q txQuerier, ownerKind, ownerID string) error {
-	if err := lockAdvisory(ctx, q, healthLockKey(ownerKind, ownerID)); err != nil {
-		return fmt.Errorf("storage: lock health %s/%s: %w", ownerKind, ownerID, err)
-	}
-	return nil
+	return lockHealthOwners(ctx, q, ownerKind, []string{ownerID})
 }
 
 // healthLockKey is the string one owner's health lock hashes: `health/<kind>/<id>`.

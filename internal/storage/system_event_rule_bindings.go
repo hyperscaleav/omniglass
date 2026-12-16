@@ -834,6 +834,9 @@ func identitySlots(identity string) []AlarmSlot {
 // the rule is bound at the platform holds still for the write.
 func systemRuleBindingsLockKey(ruleID string) string { return "system-event-rule-bindings:" + ruleID }
 
+// maxSystemLocks is the most systems a binding write locks one by one.
+const maxSystemLocks = 1000
+
 // lockRuleForBindingWrite takes a rule for a write of one of its bindings at
 // pt, after the point's rows: its bindings lock, then either its evaluating
 // lock exclusive and its row FOR UPDATE, or, for a standard or system
@@ -842,7 +845,9 @@ func systemRuleBindingsLockKey(ruleID string) string { return "system-event-rule
 // bound at the platform is held shared by every system's evaluation, so
 // taking it exclusive to change one system's or one standard's binding would
 // hold up the rule rounds of every system (#3655); the systems' locks keep
-// out only the evaluations the write changes.
+// out only the evaluations the write changes. A standard of more than
+// maxSystemLocks systems takes the rule's lock after all: one lock a system
+// would run Postgres's lock table out (#3697).
 func (p *PG) lockRuleForBindingWrite(ctx context.Context, tx pgx.Tx, ruleID string, pt systemPoint) (*SystemEventRule, error) {
 	if err := lockAdvisory(ctx, tx, systemRuleBindingsLockKey(ruleID)); err != nil {
 		return nil, err
@@ -854,16 +859,19 @@ func (p *PG) lockRuleForBindingWrite(ctx context.Context, tx pgx.Tx, ruleID stri
 			return nil, fmt.Errorf("storage: is rule %s bound at the platform: %w", ruleID, err)
 		}
 	}
-	if !narrow {
+	var systems []string
+	if narrow {
+		var err error
+		if systems, err = systemsReached(ctx, tx, pt); err != nil {
+			return nil, err
+		}
+	}
+	if !narrow || len(systems) > maxSystemLocks {
 		r, err := lockSystemEventRule(ctx, tx, ruleID)
 		if err == nil && p.bindingWriteHook != nil {
 			err = p.bindingWriteHook(ruleID)
 		}
 		return r, err
-	}
-	systems, err := systemsReached(ctx, tx, pt)
-	if err != nil {
-		return nil, err
 	}
 	keys := make([]string, len(systems))
 	for i, id := range systems {

@@ -16,17 +16,49 @@ import (
 // their transitions are recorded in one statement. One owner is a batch of
 // one: there is no second path to drift from this one.
 
+// healthFleetLock is the one lock over every owner's health (#3697). A
+// recompute shares it, in the same statement as its owners' own locks and
+// before them, and a write over more owners than maxHealthLocks holds it alone
+// and takes no owner's: Postgres keeps every lock in one table of a fixed
+// size, about 6,400 at the settings it ships with, so a lock for each owner of
+// a large fleet fails each time it is tried.
+const healthFleetLock = healthKey + "/fleet"
+
+// maxHealthLocks is the most owners a recompute locks one by one. An
+// evaluation batch (defaultBatchSize) stays well under it.
+const maxHealthLocks = 1000
+
+// healthFleetHeldKey carries on a ctx that its transaction holds
+// healthFleetLock alone, so no owner's lock is taken.
+type healthFleetHeldKey struct{}
+
+func healthFleetHeld(ctx context.Context) bool { return ctx.Value(healthFleetHeldKey{}) != nil }
+
+// lockHealthFleet takes every owner's health lock at once, for the rest of the
+// transaction, and returns the ctx its recompute runs on. It waits for every
+// recompute in progress, and every later one waits for it.
+func lockHealthFleet(ctx context.Context, q txQuerier) (context.Context, error) {
+	if healthFleetHeld(ctx) {
+		return ctx, nil
+	}
+	if err := lockAdvisory(ctx, q, healthFleetLock); err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, healthFleetHeldKey{}, true), nil
+}
+
 // lockHealthOwners takes the health locks of ids, of one kind, in the order
 // given (the caller's id order), in one statement.
 func lockHealthOwners(ctx context.Context, q txQuerier, ownerKind string, ids []string) error {
-	if len(ids) == 0 {
+	if len(ids) == 0 || healthFleetHeld(ctx) {
 		return nil
 	}
 	keys := make([]string, len(ids))
 	for i, id := range ids {
 		keys[i] = healthLockKey(ownerKind, id)
 	}
-	if _, err := q.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(k, 0)) from unnest($1::text[]) as k`, keys); err != nil {
+	if _, err := q.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended($2, 0)), pg_advisory_xact_lock(hashtextextended(k, 0))
+		from unnest($1::text[]) as k`, keys, healthFleetLock); err != nil {
 		return fmt.Errorf("storage: lock health of %d %ss: %w", len(ids), ownerKind, err)
 	}
 	return nil

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
@@ -96,6 +97,12 @@ func sameEvaluation(a, b *SystemEventRule) bool {
 		slices.Equal(a.Explains, b.Explains)
 }
 
+// healthSwitchPatience is the longest the switch waits for any one lock. It
+// stays under the second Postgres waits before it looks for a deadlock, so a
+// switch that meets a write it cannot pass gives way and no write is ended for
+// it.
+const healthSwitchPatience = 500 * time.Millisecond
+
 // healthSwitchLimit is how long after the shipped rules were bound an upgraded
 // install waits for every system to be evaluated. Past it the switch goes
 // ahead, so one system that cannot be evaluated never holds health for the
@@ -138,10 +145,14 @@ func healthSwitchDone(ctx context.Context, q querier) (bool, error) {
 // the health kept or the health from alarms, never a mix. It holds the switch
 // row first and waits for nothing to get it: an evaluation spending an
 // upgrade's mark shares that row, so the two never pass over one system
-// between them, and a flip that finds it shared is left to the next tick. Its
-// health locks go in recomputeChain's order, so it waits on an evaluation's
-// health locks and never the reverse. Once no system keeps its old health, a
-// server stops asking (healthSwitched).
+// between them, and a flip that finds it shared is left to the next tick. Then
+// it takes the one lock over every owner's health (healthFleetLock), and no
+// owner's own, so it fits a fleet of any size. A recompute waits for the flip
+// there and reads what it wrote. A write may hold an owner's row and wait for
+// the flip while the flip waits for that row, so the flip waits for no lock
+// longer than healthSwitchPatience: it gives up, keeps nothing, and is tried
+// again on the next tick. Once no system keeps its old health, a server stops
+// asking (healthSwitched).
 func (p *PG) SwitchHealthWhenDrained(ctx context.Context) error {
 	if p.healthSwitched.Load() {
 		return nil
@@ -152,11 +163,25 @@ func (p *PG) SwitchHealthWhenDrained(ctx context.Context) error {
 		}
 		return err
 	}
+	err := p.switchHealth(ctx)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+		slog.Info("the switch to health from alarms met a write in progress; tried again on the next tick", "facility", "health")
+		return nil
+	}
+	return err
+}
+
+// switchHealth is one try at the switch (SwitchHealthWhenDrained).
+func (p *PG) switchHealth(ctx context.Context) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin the health switch: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, fmt.Sprintf(`set local lock_timeout = %d`, healthSwitchPatience.Milliseconds())); err != nil {
+		return fmt.Errorf("storage: begin the health switch: %w", err)
+	}
 	var held bool
 	err = tx.QueryRow(ctx, `select true from system_health_switch where mode = 'slots' and rules_bound_at is not null
 		for update skip locked`).Scan(&held)
@@ -179,6 +204,9 @@ func (p *PG) SwitchHealthWhenDrained(ctx context.Context) error {
 	}
 	kept, named, err := systemsKeepingHealth(ctx, tx)
 	if err != nil {
+		return err
+	}
+	if ctx, err = lockHealthFleet(ctx, tx); err != nil {
 		return err
 	}
 	var owners [3][]ownerRef

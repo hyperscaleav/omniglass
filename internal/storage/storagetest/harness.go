@@ -148,11 +148,16 @@ func reclaimGuard() error {
 var runPostgres = runPostgresContainer
 
 func runPostgresContainer(ctx context.Context) (*tcpostgres.PostgresContainer, error) {
+	// The module's own default command (fsync=off) plus connection headroom:
+	// a package's parallel tests share this one container, each with a pool
+	// of its own, and the stock 100 is a ceiling a wide -parallel can hit.
+	return runPostgresWith(ctx, "postgres", "-c", "fsync=off", "-c", "max_connections=400")
+}
+
+// runPostgresWith starts a Postgres with the command given.
+func runPostgresWith(ctx context.Context, cmd ...string) (*tcpostgres.PostgresContainer, error) {
 	return tcpostgres.Run(ctx, "postgres:18",
-		// The module's own default command (fsync=off) plus connection headroom:
-		// a package's parallel tests share this one container, each with a pool
-		// of its own, and the stock 100 is a ceiling a wide -parallel can hit.
-		testcontainers.WithCmd("postgres", "-c", "fsync=off", "-c", "max_connections=400"),
+		testcontainers.WithCmd(cmd...),
 		// Owner labels let the next start reclaim this container if this
 		// binary is killed before Main can (#3232).
 		containerowner.WithOwner(),
@@ -433,6 +438,39 @@ func reclaimTemplate() error {
 		}
 	}
 	return dropTemplate(ctx, admin, templateName)
+}
+
+// NewStockDSN is NewDSN on a Postgres of its own with the connection and lock
+// settings Postgres ships with. The shared one admits four times the
+// connections, and with them four times the locks, so a write that takes a lock
+// for every row of a large fleet passes there and fails on a real install. It
+// starts a container and migrates it, so a test uses it only when it is
+// about those limits.
+func NewStockDSN(t testing.TB) string {
+	t.Helper()
+	if err := reclaimGuard(); err != nil {
+		t.Fatal(err)
+	}
+	if testing.Short() {
+		t.Skip("storage: skipped under -short (Postgres testcontainer)")
+	}
+	ctx := context.Background()
+	os.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true")
+	c, err := RunWithPortRetry(ctx, func(ctx context.Context) (*tcpostgres.PostgresContainer, error) {
+		return runPostgresWith(ctx, "postgres", "-c", "fsync=off")
+	})
+	t.Cleanup(func() { _ = testcontainers.TerminateContainer(c) })
+	if err != nil {
+		t.Fatalf("start a stock postgres: %v", err)
+	}
+	dsn, err := c.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.Run(dsn); err != nil {
+		t.Fatalf("migrate a stock postgres: %v", err)
+	}
+	return dsn
 }
 
 // NewDSN returns the DSN of a fresh, migrated, isolated Postgres database.
