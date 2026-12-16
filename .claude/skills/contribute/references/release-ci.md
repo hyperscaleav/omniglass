@@ -138,6 +138,17 @@ a workflow that reports a required check lacks `merge_group`, or when no workflo
 required names are a list in the test, kept in step with the rulesets on `main` by hand: a check
 made required there is added to the list in the same change, or the queue would wait on it forever.
 
+## Images come through a mirror
+
+The checks pull Postgres, the image builder and the base images from Docker Hub. Docker Hub limits
+downloads by address, and GitHub's machines share theirs, so a bad hour there once failed every pull
+request (#3715). A job that pulls an image runs `.github/actions/docker-mirror` right after its
+checkout. Docker then asks Google's public copy (`mirror.gcr.io`) first, and Docker Hub only when the
+copy says no. `setup-buildx-action` takes the same mirror in `buildkitd-config-inline`, for the base
+images. `TestEveryJobThatPullsImagesUsesTheMirror` fails when a new job forgets.
+
+The jobs that publish an image (`build-push`, `preview` and the release) still use Docker Hub itself.
+
 ## Every job has a time limit
 
 Every job sets `timeout-minutes` (#3415), so a stuck job fails in minutes and says so, rather than
