@@ -6,6 +6,15 @@ import { IdentityCell, identityColumn } from "./IdentityCell";
 // FlatList column arrays across four idioms, which is why the same fleet read
 // four different ways depending on the page, and why nothing could assert it.
 describe("IdentityCell", () => {
+  // The name line is already the faint ink. Dimming its namespace again with an
+  // opacity took it to 3.2:1 on the dark theme (#3543). jsdom cannot measure
+  // contrast, so pin the cause: no opacity class inside the name line.
+  it("does not dim the namespace a second time", () => {
+    const { container } = render(() => <IdentityCell entity={{ name: "codec-1", namespace: "builtin" }} />);
+    expect(container.textContent).toContain("builtin/");
+    expect(container.querySelector('[class*="opacity"]')).toBeNull();
+  });
+
   it("shows the label on top and the name beneath it", () => {
     render(() => <IdentityCell entity={{ name: "hq-boardroom-dsp", label: "HQ Boardroom DSP" }} />);
     expect(screen.getByText("HQ Boardroom DSP")).toBeTruthy();

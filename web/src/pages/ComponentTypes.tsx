@@ -74,7 +74,7 @@ function NameCell(p: { row: ComponentType & { depth: number } }): JSX.Element {
       <span class="flex min-w-0 flex-col gap-0.5">
         <span class="truncate" style={{ "font-weight": 500 }}>{p.row.label}</span>
         <span class="truncate font-data text-[11px] text-faint">
-          <span class="opacity-70">{p.row.namespace}/</span>
+          <span>{p.row.namespace}/</span>
           {p.row.name}
         </span>
       </span>
