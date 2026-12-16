@@ -597,8 +597,10 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 }
 
 // systemPrintSQL is the statement systemPrints runs ($1 the systems, $2 now):
-// each eligible system's raw fingerprint. The newest value of a member's key
-// is read one series at a time through property_series_idx (the key's
+// each eligible system's raw fingerprint. Its members are every component in
+// the system, each with the slot and route it has or with none, because a rule
+// reads them all through members and the ones in no slot through unslotted
+// (#3696). The newest observed or calculated value of a member's key is read one series at a time through property_series_idx (the key's
 // instances walked by a skip scan, then the newest row of each), so what it
 // reads grows with the series a system has, never with their history (#3591).
 // Sorting the history of every series for its newest row cost more as history
@@ -607,9 +609,14 @@ const systemPrintSQL = `select s.id::text, coalesce(s.standard_id::text, '') || 
 		(select coalesce(string_agg(r.id::text || ':' || r.version || ':' || r.updated_at::text, ',' order by r.id), '') from system_event_rule r) || '|' ||
 		(select coalesce(string_agg(b.id::text || ':' || b.updated_at::text, ',' order by b.id), '') from system_event_rule_binding b
 			where b.platform or b.system_id = s.id or b.standard_id = s.standard_id) || '|' ||
-		coalesce((select string_agg(a.slot_id::text || '=' || a.component_id::text || '/' || k.name || '/' || i.instance || '=' || coalesce(x.v, ''), ','
-				order by a.slot_id, a.component_id, k.name, i.instance)
-			from system_slot_assignment a
+		coalesce((select string_agg(m.component_id::text || '/' || c.name || '/' || coalesce(sa.slot_id::text, '') || '/' || coalesce(sa.route_instance, ''), ','
+				order by m.component_id, sa.slot_id)
+			from system_member m join component c on c.id = m.component_id
+			left join system_slot_assignment sa on sa.system_id = m.system_id and sa.component_id = m.component_id
+			where m.system_id = s.id), '') || '|' ||
+		coalesce((select string_agg(a.component_id::text || '/' || k.name || '/' || i.instance || '=' || coalesce(x.v, ''), ','
+				order by a.component_id, k.name, i.instance)
+			from system_member a
 			cross join (select t.id, t.name from property_type_in_effect() t where t.name in (select key from system_event_rule_read)) k
 			cross join lateral (
 				with recursive i(instance) as (
@@ -621,6 +628,7 @@ const systemPrintSQL = `select s.id::text, coalesce(s.standard_id::text, '') || 
 			cross join lateral (
 				select p.value #>> '{}' as v from property p
 				where p.component_id = a.component_id and p.property_type_id = k.id and p.instance = i.instance
+				  and p.provenance in ('observed', 'calculated')
 				order by p.ts desc, p.id desc limit 1) x
 			where a.system_id = s.id), '')
 	from system s
@@ -630,9 +638,12 @@ const systemPrintSQL = `select s.id::text, coalesce(s.standard_id::text, '') || 
 	  and not exists (select 1 from system_event_rule_due d where d.system_id = s.id)`
 
 // systemPrints fingerprints each system the skip may pass over: what its
-// rules read (each slot member's newest value of every key a system event
-// rule reads, by member, key and instance), its standard, and the rules'
-// versions. A system holding a firing, a durable mark or a streak that has
+// rules read (its members and their slots, and each member's newest value of
+// every key a system event rule reads, by member, key and instance), its
+// standard, and the rules' versions. What else a rule reads (the system's own
+// values, a child system's, its members' alarms, a quorum, an override, the
+// choice in use) leaves a durable mark when it changes, so it needs no place
+// here. A system holding a firing, a durable mark or a streak that has
 // come due (or has no due time yet) is not fingerprinted: its evaluation
 // turns on time or on a write the skip cannot see. A pending streak that has
 // not come due is: with what its rules read unchanged, evaluating it again
@@ -693,7 +704,7 @@ func metricPrints(ctx context.Context, tx pgx.Tx, p *PG, systems, keys []string)
 	if len(systems) == 0 || len(keys) == 0 {
 		return out, nil
 	}
-	rows, err := tx.Query(ctx, `select system_id::text, component_id::text from system_slot_assignment where system_id = any($1::uuid[]) and component_id is not null`, systems)
+	rows, err := tx.Query(ctx, `select system_id::text, component_id::text from system_member where system_id = any($1::uuid[])`, systems)
 	if err != nil {
 		return nil, fmt.Errorf("storage: system fingerprint members: %w", err)
 	}
