@@ -1148,15 +1148,15 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 		return err
 	}
 	streaks(ctx, dues)
+	// The consequences whose relationship to their root was removed (#3663),
+	// before the promotions, which tell the ones nothing explains now. A
+	// failure keeps its marks for the next sweep and holds up nothing else.
+	if err := p.recheckRoots(ctx); err != nil {
+		slog.Warn("the alarms under a removed relationship could not be checked; the next sweep tries again", "facility", "rules", "error", err.Error())
+	}
 	// The order of resolution (#3101): consequences whose root cleared and
 	// which are still failing past their sustain become roots. Then the
 	// health of components a correlation marked (#3102).
-	// Consequences whose relationship to their root was removed are checked
-	// first (#3663), so a root that no longer explains one is dropped and
-	// the promotion below tells it.
-	if err := p.recheckRoots(ctx); err != nil {
-		return err
-	}
 	if err := p.promoteDue(ctx, now); err != nil {
 		return err
 	}
