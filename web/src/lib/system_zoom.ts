@@ -378,10 +378,17 @@ export function nestUnderRoots(rows: AlarmRow[]): AlarmRow[] {
   }
   const placed = new Set([...under.values()].flat().map((r) => r.id));
   const out: AlarmRow[] = [];
-  for (const r of rows) {
-    if (placed.has(r.id)) continue;
-    out.push(r, ...(under.get(r.id) ?? []));
-  }
+  const done = new Set<string>();
+  const place = (r: AlarmRow): void => {
+    if (done.has(r.id)) return;
+    done.add(r.id);
+    out.push(r);
+    under.get(r.id)?.forEach(place);
+  };
+  rows.filter((r) => !placed.has(r.id)).forEach(place);
+  // Two that name each other have no top: they keep their own place, so the
+  // list never loses an alarm.
+  rows.forEach(place);
   return out;
 }
 

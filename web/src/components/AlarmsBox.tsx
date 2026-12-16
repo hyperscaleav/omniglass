@@ -37,7 +37,7 @@ export type BoxAlarm = {
   snoozedUntil?: string | null;
   snoozedBy?: string;
   // An upstream's alarm explains this one, and which (null where the reader may
-  // not open it). Nested sits under that alarm in the same list.
+  // not open it). Nested is below that alarm in the same list.
   consequential: boolean;
   root: AlarmRoot | null;
   nested?: boolean;
@@ -105,6 +105,14 @@ export default function AlarmsBox<T extends BoxAlarm>(props: {
   // history does not read through a slot three rows high.
   const capped = () => shown().length > SHOWN_IN_FULL && !shown().some((a) => timelines.isOpen(a.id));
 
+  // The first consequence sits right under its cause; a later one has others
+  // between, so it names the cause.
+  const causeAbove = (a: T): string => {
+    const list = shown();
+    const before = list[list.findIndex((x) => x.id === a.id) - 1];
+    return before && before.id === a.root?.id ? "caused by the alarm above" : `caused by ${a.root?.message ?? "an alarm"}, above`;
+  };
+
   const Upstream = (p: { id: string; name: string }) => (
     <Show when={props.onOpenComponent} fallback={<a href={withBase(`/components/${p.id}`)} class="font-data hover:underline">{p.name}</a>}>
       {(open) => <button type="button" class="cursor-pointer font-data hover:underline" onClick={() => open()(p.id)}>{p.name}</button>}
@@ -113,7 +121,7 @@ export default function AlarmsBox<T extends BoxAlarm>(props: {
 
   const row = (a: () => T) => (
     <div
-      class={["flex flex-col gap-1.5", { "ml-3 border-l-2 border-base-300 pl-2.5": !!a().nested }]}
+      class="flex flex-col gap-1.5"
       data-testid="alarms-box-row"
       data-alarm={a().id}
       data-nested={a().nested ? "true" : undefined}
@@ -130,7 +138,11 @@ export default function AlarmsBox<T extends BoxAlarm>(props: {
         <span class="min-w-0 flex-1 basis-48 break-words @2xl:flex-initial @2xl:basis-auto" data-testid="alarm-message">{a().message}<AlarmInstance instance={a().instance} /></span>
         {props.about?.(a)}
         <span class="text-xs text-faint">{[a().where, durationText(props.now - Date.parse(a().raisedAt)), ackWords(a())].filter(Boolean).join(" · ")}</span>
-        {/* Nested under its root, the indent says what explains it. */}
+        {/* Its cause is in this list, above it. Words, not an indent: the one it
+            explains is often the alarm that sets the owner's health. */}
+        <Show when={a().nested}>
+          <span data-testid="alarm-root" class="text-xs text-base-content/80">{causeAbove(a())}</span>
+        </Show>
         <Show when={a().consequential && !a().nested}>
           <span data-testid="alarm-root" class="text-xs text-base-content/80">
             <Show when={a().root} fallback="upstream outage">

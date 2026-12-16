@@ -206,8 +206,8 @@ system and the slots in place of a component timeline.
 On the system's page the same alarm leads the **Alarms** box, reading **on the system** with its slots
 by name (hover them for the members) and the rule's label, a link to the standard's rules, where the
 label says more than the message (the label is read from the rules bound to the system). A routing mismatch and the no-picture alarm it explains read as one
-root with its consequence: the consequence sits indented directly under its root, and in the queue it
-reads **consequence of routing mismatch**.
+root with its consequence: the consequence sits directly under its root and says **caused by the alarm
+above**, and in the queue it reads **consequence of routing mismatch**.
 
 ### Cleared alarms and how long each lasted
 

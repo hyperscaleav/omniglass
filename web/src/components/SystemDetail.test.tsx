@@ -770,10 +770,21 @@ describe("the Alarms box holds the system's own alarms", () => {
     expect(within(rows[1]).getByTestId("alarm-rule").getAttribute("href")).toMatch(/\/event-rules\?open=system%3Alocal%2Fno-picture$/);
     // The slots by name; their members ride the tooltip.
     expect(within(rows[1]).getByTestId("alarm-slots")).toHaveTextContent(/^display, source$/);
-    // Nested under its root, it names no root: the indent says what explains it.
-    expect(within(rows[1]).queryByTestId("alarm-root")).toBeNull();
+    // Right under its root, it says so in words, level with it: an indent alone
+    // said nothing, and made the system's own alarm look the lesser one.
+    expect(within(rows[1]).getByTestId("alarm-root")).toHaveTextContent(/^caused by the alarm above$/);
+    expect(within(rows[0]).queryByTestId("alarm-root")).toBeNull();
+    expect(rows[1].className).toBe(rows[0].className);
     // A rule with no label in reach reads by its name.
     expect(within(rows[0]).getByTestId("alarm-rule")).toHaveTextContent("routing-mismatch");
+  });
+
+  it("names the cause on a second consequence, which is not right under it", async () => {
+    await mountPage(undefined, world({ health: { ...health, alarms: [root, kid, sys({ ...kid, id: "sa-kid2", message: "No sound" })] } }));
+    const rows = ownRows(await screen.findByTestId("alarms-box"));
+    expect(rows.map((r) => r.getAttribute("data-alarm"))).toEqual(["sa-root", "sa-kid", "sa-kid2"]);
+    expect(within(rows[1]).getByTestId("alarm-root")).toHaveTextContent(/^caused by the alarm above$/);
+    expect(within(rows[2]).getByTestId("alarm-root")).toHaveTextContent(/^caused by Routing mismatch, above$/);
   });
 
   it("leaves the rule out when its label says what the message does", async () => {

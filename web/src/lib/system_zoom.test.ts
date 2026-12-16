@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alarmRows, componentCards, sinceOf, slotAlarmEffects, systemZoomVM } from "./system_zoom";
+import { alarmRows, componentCards, sinceOf, slotAlarmEffects, systemZoomVM, nestUnderRoots, type AlarmRow } from "./system_zoom";
 import { severityScale } from "./severity";
 import type { FleetView } from "./fleet";
 import type { EffectiveSlot, FleetHealth } from "./system_zoom";
@@ -462,5 +462,19 @@ describe("a slot that holds child systems", () => {
   it("does not say a member's alarm impairs a slot the server calls whole", () => {
     const whole = { ...parent, slots: [{ ...parent.slots![0], impaired: false, short: 0 }] } as FleetHealth;
     expect(alarmRows(whole, SEEDED_LEVELS).find((r) => r.id === "al-kid")!.where).toBe("in Room Half");
+  });
+});
+
+describe("nestUnderRoots", () => {
+  const row = (id: string, root?: string) => ({ id, message: id, consequential: !!root, root: root ? { id: root, message: root } : null, nested: false }) as unknown as AlarmRow;
+
+  it("keeps every alarm, even one whose cause is itself caused by another", () => {
+    const out = nestUnderRoots([row("a"), row("c", "b"), row("b", "a")]);
+    expect(out.map((r) => r.id).sort()).toEqual(["a", "b", "c"]);
+    expect(out.map((r) => r.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("keeps two alarms that each name the other", () => {
+    expect(nestUnderRoots([row("a", "b"), row("b", "a")]).map((r) => r.id).sort()).toEqual(["a", "b"]);
   });
 });
