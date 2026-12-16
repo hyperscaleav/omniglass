@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -17,8 +18,8 @@ import (
 // system-incomplete are official system event rules, bound at the platform by
 // the boot seed, so a fault in a system reaches its health only through their
 // alarms. An install upgraded from health worked out from slots keeps the
-// health each system had until the rules have run on every system
-// (system_health_switch); a fresh install starts switched.
+// health each system had until the rules have run on every system, or until a
+// limit has passed (system_health_switch); a fresh install starts switched.
 
 // UpsertOfficialSystemEventRules installs the official system event rules,
 // authoritative on conflict (an operator's rule of the same name is a
@@ -95,42 +96,90 @@ func sameEvaluation(a, b *SystemEventRule) bool {
 		slices.Equal(a.Explains, b.Explains)
 }
 
+// healthSwitchLimit is how long after the shipped rules were bound an upgraded
+// install waits for every system to be evaluated. Past it the switch goes
+// ahead, so one system that cannot be evaluated never holds health for the
+// rest; a system not evaluated by then keeps the health it had on its own.
+const healthSwitchLimit = 15 * time.Minute
+
+// keptSystemsNamed is how many of the systems left out of a late switch its
+// log line names.
+const keptSystemsNamed = 20
+
+// upgradeMarkSQL is whether due mark d is one the upgrade left: made at or
+// before the shipped rules were bound (switch row w). A system with one has
+// not been evaluated since, so its health is still the one it had.
+const upgradeMarkSQL = `d.marked_at <= w.rules_bound_at`
+
+// healthSwitchDone is whether every system's health comes from its alarms: no
+// upgrade to finish, or one that has switched with no system left keeping the
+// health it had. It stays true from then on.
+func healthSwitchDone(ctx context.Context, q querier) (bool, error) {
+	var done bool
+	if err := q.QueryRow(ctx, `select not exists (select 1 from system_health_switch w where w.mode = 'slots'
+		or exists (select 1 from system_event_rule_due d where `+upgradeMarkSQL+`))`).Scan(&done); err != nil {
+		return false, fmt.Errorf("storage: read the health switch: %w", err)
+	}
+	return done, nil
+}
+
 // SwitchHealthWhenDrained flips an upgraded install to health from alarms
 // alone once the boot seed has bound the shipped rules and no system the
-// upgrade marked is still due from before then (a mark made since counts
-// as drained), so every rule has run on every system before the health each
-// one kept is written over. The flip and the recompute of every component,
-// system and location, in sets
-// (recomputeChain, one statement a kind), are one transaction: a reader
-// sees the health kept or the health from alarms, never a mix. Its health locks go in recomputeChain's order, so it waits on an
-// evaluation's health locks and never the reverse. Once switched, a server
-// stops asking (healthSwitched).
+// upgrade marked is still due from before then (a mark made since counts as
+// drained), so every rule has run on every system before the health each one
+// kept is written over. It flips anyway healthSwitchLimit after the rules were
+// bound, by the database's clock. A system still marked then keeps the health
+// it had (systemsToRecord), whether it cannot be evaluated or the server has
+// not come to it yet, and the evaluation that spends its mark works its health
+// out (spendSystemMarks).
+//
+// The flip and the recompute of every component, system and location, in sets
+// (recomputeChain, one statement a kind), are one transaction: a reader sees
+// the health kept or the health from alarms, never a mix. It holds the switch
+// row first and waits for nothing to get it: an evaluation spending an
+// upgrade's mark shares that row, so the two never pass over one system
+// between them, and a flip that finds it shared is left to the next tick. Its
+// health locks go in recomputeChain's order, so it waits on an evaluation's
+// health locks and never the reverse. Once no system keeps its old health, a
+// server stops asking (healthSwitched).
 func (p *PG) SwitchHealthWhenDrained(ctx context.Context) error {
 	if p.healthSwitched.Load() {
 		return nil
+	}
+	if done, err := healthSwitchDone(ctx, p.pool); err != nil || done {
+		if done {
+			p.healthSwitched.Store(true)
+		}
+		return err
 	}
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin the health switch: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var mode string
-	err = tx.QueryRow(ctx, `select mode from system_health_switch`).Scan(&mode)
-	if errors.Is(err, pgx.ErrNoRows) || mode == "alarms" {
-		p.healthSwitched.Store(true)
+	var held bool
+	err = tx.QueryRow(ctx, `select true from system_health_switch where mode = 'slots' and rules_bound_at is not null
+		for update skip locked`).Scan(&held)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("storage: read the health switch: %w", err)
+		return fmt.Errorf("storage: hold the health switch: %w", err)
 	}
+	// A statement after the hold, so it sees every mark spent before it.
 	tag, err := tx.Exec(ctx, `update system_health_switch w set mode = 'alarms', switched_at = clock_timestamp()
-		where w.mode = 'slots' and w.rules_bound_at is not null
-		  and not exists (select 1 from system_event_rule_due d where d.marked_at <= w.rules_bound_at)`)
+		where w.mode = 'slots'
+		  and (clock_timestamp() >= w.rules_bound_at + $1::interval
+		    or not exists (select 1 from system_event_rule_due d where `+upgradeMarkSQL+`))`, healthSwitchLimit)
 	if err != nil {
 		return fmt.Errorf("storage: flip the health switch: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return nil
+	}
+	kept, named, err := systemsKeepingHealth(ctx, tx)
+	if err != nil {
+		return err
 	}
 	var owners [3][]ownerRef
 	for i, table := range []string{"component", "system", "location"} {
@@ -151,7 +200,57 @@ func (p *PG) SwitchHealthWhenDrained(ctx context.Context) error {
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit the health switch: %w", err)
 	}
-	slog.Info("system health now comes from alarms alone", "facility", "health", "systems", len(owners[1]))
+	slog.Info("system health now comes from alarms alone", "facility", "health", "systems", len(owners[1])-kept)
+	if kept > 0 {
+		slog.Warn("some systems were not evaluated in time after the upgrade; each keeps the health it had until it is evaluated",
+			"facility", "health", "count", kept, "systems", named, "waited", healthSwitchLimit.String())
+		return nil
+	}
 	p.healthSwitched.Store(true)
 	return nil
+}
+
+// systemsKeepingHealth is how many systems the upgrade's marks are left on,
+// and the names of the first of them.
+func systemsKeepingHealth(ctx context.Context, q querier) (int, []string, error) {
+	var n int
+	var named []string
+	if err := q.QueryRow(ctx, `with kept as (
+			select s.name from system s where exists (select 1 from system_event_rule_due d join system_health_switch w on `+upgradeMarkSQL+`
+				where d.system_id = s.id))
+		select (select count(*) from kept), array(select name from kept order by name limit $1)`, keptSystemsNamed).Scan(&n, &named); err != nil {
+		return 0, nil, fmt.Errorf("storage: systems not evaluated since the upgrade: %w", err)
+	}
+	return n, named, nil
+}
+
+// spendSystemMarks deletes the due marks it sees on systems, and returns those
+// of them it spent an upgrade's mark on after the switch: each kept the health
+// it had until now, so the caller recomputes it whether or not an alarm of its
+// moves. Spending an upgrade's mark shares the switch row to the end of the
+// transaction. A flip in progress is waited for here, before this transaction
+// holds any health lock, and one that comes later leaves the row alone.
+func spendSystemMarks(ctx context.Context, tx pgx.Tx, systems []string) ([]ownerRef, error) {
+	rows, err := tx.Query(ctx, `with spent as (
+			delete from system_event_rule_due where system_id = any($1::uuid[]) returning system_id, marked_at)
+		select d.system_id::text, w.mode from system_health_switch w join spent d on `+upgradeMarkSQL+`
+		for share of w`, systems)
+	if err != nil {
+		return nil, fmt.Errorf("storage: spend the standard rule marks: %w", err)
+	}
+	defer rows.Close()
+	kept := refSet{}
+	for rows.Next() {
+		var id, mode string
+		if err := rows.Scan(&id, &mode); err != nil {
+			return nil, fmt.Errorf("storage: spend the standard rule marks: %w", err)
+		}
+		if mode == "alarms" {
+			kept.add(ownerRef{ID: id})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: spend the standard rule marks: %w", err)
+	}
+	return kept.sorted(), nil
 }

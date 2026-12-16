@@ -195,50 +195,57 @@ func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string) (map[
 	return out, rows.Err()
 }
 
-// systemHealthFromAlarms reports whether a system's health is written from
-// its alarms (#3697): true on a fresh install, and on an upgraded one once its
-// switch has flipped (system_health_switch). Until then each system keeps the
-// health the upgrade found it with, so none reads healthy before the shipped
-// rules have run on it.
-func (p *PG) systemHealthFromAlarms(ctx context.Context, q txQuerier) (bool, error) {
-	if p.healthSwitched.Load() {
-		return true, nil
-	}
-	var mode string
-	if err := q.QueryRow(ctx, `select coalesce((select mode from system_health_switch), 'alarms')`).Scan(&mode); err != nil {
-		return false, fmt.Errorf("storage: read the health switch: %w", err)
-	}
-	// Never cached here: inside the flip's own transaction this read sees
-	// its uncommitted alarms, so only a committed answer is held (NewPG,
-	// SwitchHealthWhenDrained).
-	return mode == "alarms", nil
-}
-
-// systemsToRecord is which of the systems this recompute writes health for:
-// all of them, or, while an upgraded install holds its systems' health
-// (systemHealthFromAlarms), only those with none written yet, such as one
-// created since the upgrade.
+// systemsToRecord is which of the systems this recompute writes health for
+// (#3697). On a fresh install, and on an upgraded one that has finished its
+// switch, all of them. Until the switch every system keeps the health the
+// upgrade found it with, and after a late switch (SwitchHealthWhenDrained) so
+// does each system the upgrade marked that is not evaluated yet, so none reads
+// healthy before the shipped rules have run on it. A system with no health
+// written yet, such as one created since the upgrade, is always written.
 func (p *PG) systemsToRecord(ctx context.Context, q txQuerier, ids []string) ([]string, error) {
-	fromAlarms, err := p.systemHealthFromAlarms(ctx, q)
-	if err != nil || fromAlarms {
-		return ids, err
+	// Never cached here: inside the flip's own transaction this reads its
+	// uncommitted switch, so only a committed answer is held (NewPG,
+	// SwitchHealthWhenDrained).
+	if p.healthSwitched.Load() {
+		return ids, nil
 	}
-	rows, err := q.Query(ctx, `select s::text from unnest($1::uuid[]) with ordinality as t(s, n)
-		where not exists (select 1 from property p where p.system_id = t.s and p.instance = '' and p.provenance = 'calculated'
-			and p.property_type_id = (select id from property_type_in_effect() property_type where name = $2::text))
+	rows, err := q.Query(ctx, `select t.s::text from unnest($1::uuid[]) with ordinality as t(s, n)
+		where not exists (select 1 from system_health_switch w where w.mode = 'slots'
+				or exists (select 1 from system_event_rule_due d where d.system_id = t.s and `+upgradeMarkSQL+`))
+		   or not exists (select 1 from property p where p.system_id = t.s and p.instance = '' and p.provenance = 'calculated'
+				and p.property_type_id = (select id from property_type_in_effect() property_type where name = $2::text))
 		order by n`, ids, healthKey)
 	if err != nil {
-		return nil, fmt.Errorf("storage: systems with no health yet: %w", err)
+		return nil, fmt.Errorf("storage: systems whose health comes from their alarms: %w", err)
 	}
-	return scanNames(rows, "systems with no health yet")
+	return scanNames(rows, "systems whose health comes from their alarms")
+}
+
+// keptHealthReason says why a system's health is not worked out from its
+// alarms yet, "" when it is.
+func (p *PG) keptHealthReason(ctx context.Context, q querier, systemID string) (string, error) {
+	if p.healthSwitched.Load() {
+		return "", nil
+	}
+	var waiting, marked bool
+	if err := q.QueryRow(ctx, `select exists (select 1 from system_health_switch w where w.mode = 'slots'),
+		exists (select 1 from system_health_switch w join system_event_rule_due d on `+upgradeMarkSQL+` where d.system_id = $1::uuid)`, systemID).Scan(&waiting, &marked); err != nil {
+		return "", fmt.Errorf("storage: read the health switch: %w", err)
+	}
+	switch {
+	case waiting:
+		return "kept from before the upgrade until the system rules have run on every system", nil
+	case marked:
+		return "kept from before the upgrade until the system rules have run on this system", nil
+	}
+	return "", nil
 }
 
 // learnHealthSwitch holds health as coming from alarms when the committed
 // switch says so, so a fresh or switched install skips the read from its
 // first recompute. A database not migrated yet holds nothing.
 func (p *PG) learnHealthSwitch(ctx context.Context) {
-	var mode string
-	if err := p.pool.QueryRow(ctx, `select coalesce((select mode from system_health_switch), 'alarms')`).Scan(&mode); err == nil && mode == "alarms" {
+	if done, err := healthSwitchDone(ctx, p.pool); err == nil && done {
 		p.healthSwitched.Store(true)
 	}
 }

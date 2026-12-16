@@ -1403,10 +1403,10 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRang
 		return nil, err
 	}
 	rep.Reason = health.SystemReason(own[sys.ID])
-	if fromAlarms, err := p.systemHealthFromAlarms(ctx, p.pool); err != nil {
+	if kept, err := p.keptHealthReason(ctx, p.pool, sys.ID); err != nil {
 		return nil, err
-	} else if !fromAlarms {
-		rep.Reason = "kept from before the upgrade until the system rules have run on every system"
+	} else if kept != "" {
+		rep.Reason = kept
 	}
 	// The system's own open alarms (#3204), each naming its slots and, within
 	// compRead, the members it evaluated: what the Why strip reads.

@@ -88,8 +88,9 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	// from a write not yet committed outlives it and the next tick reads that
 	// write's values (evaluateSystemRulesIn, #3650). A mark waits on no one, so
 	// spending them before the rules' locks holds up no writer.
-	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = any($1::uuid[])`, mine); err != nil {
-		return fmt.Errorf("storage: spend the standard rule marks: %w", err)
+	kept, err := spendSystemMarks(ctx, tx, mine)
+	if err != nil {
+		return err
 	}
 	if b.standards, err = systemStandards(ctx, tx, mine); err != nil {
 		return err
@@ -142,6 +143,7 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	// fire written on its own recomputed its system's chain at once, and the
 	// next system's lock came after the first one's locations (#3489).
 	hctx, deferred := deferHealth(ctx)
+	deferred.systems.add(kept...)
 	ctx, tb := withTransitions(hctx)
 	for _, id := range live {
 		seen, err := p.evaluateOneOfBatch(ctx, tx, id, evaluated[id], b, now)

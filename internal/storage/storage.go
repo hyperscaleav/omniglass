@@ -1605,9 +1605,8 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
-	// healthSwitched is set once this gateway has seen system health come
-	// from alarms alone (SwitchHealthWhenDrained, #3656); the switch never
-	// goes back.
+	// healthSwitched is set once this gateway has seen every system's health
+	// come from its alarms (healthSwitchDone, #3656); it never goes back.
 	healthSwitched atomic.Bool
 	// switchFailAfterRecompute, set only by a test, fails the flip after
 	// its recompute and before its commit.

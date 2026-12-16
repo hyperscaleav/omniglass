@@ -682,7 +682,11 @@ func standardRuleDedup(ruleID, identity string) string {
 // (system_event_rule_due, ADR-3650), so a writer waits on no other writer's
 // mark and on no evaluation. An evaluation deletes the marks it sees under
 // level 2, before it reads what it evaluates; only another evaluation of the
-// same system would want those rows, and level 2 keeps it out.
+// same system would want those rows, and level 2 keeps it out. Spending a
+// mark an upgrade left shares the health switch's row as well
+// (spendSystemMarks, #3697), before any health lock. The switch holds that row
+// and then takes health locks alone, so an evaluation may wait for the switch
+// and the switch never waits for one that does.
 //
 // Health locks are taken in the one global order (components, then systems,
 // then locations, each by id) and once per transaction: a transaction that
@@ -768,8 +772,9 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 	// such a write landed is read below. A mark from a write not yet
 	// committed is not seen and outlives this evaluation, and the next tick
 	// reads that write's values (#3650).
-	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = $1::uuid`, systemID); err != nil {
-		return false, fmt.Errorf("storage: spend the standard rule mark of %s: %w", systemID, err)
+	kept, err := spendSystemMarks(ctx, tx, []string{systemID})
+	if err != nil {
+		return false, err
 	}
 	standardRuleEvaluations.Add(1)
 	sys := ownerRef{ID: systemID}
@@ -872,6 +877,13 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 	if _, err := tx.Exec(ctx, `delete from system_event_rule_state where system_id = $1::uuid
 		and not ('standard-rule:' || rule_id::text || ':' || identity = any($2::text[]))`, systemID, keysOfSet(seen)); err != nil {
 		return false, fmt.Errorf("storage: drop stale standard rule streaks: %w", err)
+	}
+	// A system that kept its health past the upgrade's switch has it worked
+	// out now, whether or not an alarm of its moved.
+	if len(kept) > 0 {
+		if err := p.recomputeChain(ctx, tx, nil, kept, nil); err != nil {
+			return false, err
+		}
 	}
 	return true, nil
 }

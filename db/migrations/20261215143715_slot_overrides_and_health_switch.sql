@@ -28,7 +28,8 @@ END $$;
 -- switch, while each system keeps the health it had, then 'alarms'.
 -- rules_bound_at is when the boot seed first bound the shipped rules at the
 -- platform, and the switch waits until no due mark made at or before it
--- remains. No row reads as 'alarms': a fresh install starts switched.
+-- remains, or until a limit after it has passed. A system still marked then
+-- keeps the health it had until it is evaluated. No row reads as 'alarms': a fresh install starts switched.
 CREATE TABLE IF NOT EXISTS public.system_health_switch (
     id boolean PRIMARY KEY DEFAULT true CHECK (id),
     mode text NOT NULL CHECK (mode IN ('slots', 'alarms')),

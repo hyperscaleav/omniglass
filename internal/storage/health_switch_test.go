@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -191,5 +192,267 @@ func TestAFailedFlipDoesNotLatchTheSwitch(t *testing.T) {
 	}
 	if got := f.switchMode(t); got != "alarms" || !f.gw.ExportHealthSwitched() {
 		t.Fatalf("switch on the next tick = %q (held %v), want alarms", got, f.gw.ExportHealthSwitched())
+	}
+}
+
+// recordOld records the health an older release had for a system.
+func (f *sysAlarmFixture) recordOld(t *testing.T, systemID, health string) {
+	t.Helper()
+	f.exec(t, `insert into property (property_type_id, owner_kind, system_id, instance, provenance, source_rule, value, ts)
+		select id, 'system', $1::uuid, '', 'calculated', 'health', to_jsonb($2::text), clock_timestamp() from property_type where name = 'health'`, systemID, health)
+}
+
+// markedBefore leaves the mark an upgrade made on a system, from long before
+// its rules were bound.
+func (f *sysAlarmFixture) markedBefore(t *testing.T, systemID string) {
+	t.Helper()
+	f.exec(t, `insert into system_event_rule_due (system_id, marked_at) values ($1::uuid, clock_timestamp() - interval '1 hour')`, systemID)
+}
+
+// systemHistory is every health recorded for a system since the old one, in
+// order.
+func (f *sysAlarmFixture) systemHistory(t *testing.T, systemID string) string {
+	t.Helper()
+	return strings.Join(f.rows(t, `select value #>> '{}' from property where system_id = $1::uuid
+		and property_type_id = (select id from property_type where name = 'health') order by id`, systemID), " ")
+}
+
+// placeHealth is the newest health recorded for hq.
+func (f *sysAlarmFixture) placeHealth(t *testing.T) string {
+	t.Helper()
+	return strings.Join(f.rows(t, `select p.value #>> '{}' from property p join location l on l.id = p.location_id
+		where l.name = 'hq' and p.property_type_id = (select id from property_type where name = 'health') order by p.id desc limit 1`), "")
+}
+
+// One system whose evaluation always fails holds the switch up for the limit
+// and no longer. Then every other system reads by its alarms, and the stuck
+// one keeps the health it had, through any write that recomputes it, until it
+// is evaluated.
+func TestAStuckSystemDoesNotHoldTheFleet(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.roomTwo(t)
+	two := f.rows(t, `select id::text from system where name = 'room-102'`)[0]
+	f.sweep(t)
+	f.recordOld(t, f.sysID, "degraded")
+	f.recordOld(t, two, "degraded")
+	f.slotsMode(t, `clock_timestamp() - interval '14 minutes'`)
+	before := len(strings.Fields(f.systemHistory(t, f.sysID)))
+	f.markedBefore(t, f.sysID)
+	f.markedBefore(t, two)
+	f.gw.ExportSetEvaluationHook(func(id string) error {
+		if id == f.sysID {
+			return errors.New("this system cannot be evaluated")
+		}
+		return nil
+	})
+	f.down(t, f.projectorN)
+
+	f.sweep(t)
+	if got := f.switchMode(t); got != "slots" {
+		t.Fatalf("switch at 14 minutes with a system stuck = %q, want slots", got)
+	}
+	if got := f.healthOf(t, "room-102"); !strings.HasPrefix(got, "degraded") {
+		t.Fatalf("room-102 while the switch waits = %q, want the degraded it had", got)
+	}
+
+	f.exec(t, `update system_health_switch set rules_bound_at = clock_timestamp() - interval '15 minutes'`)
+	f.sweep(t)
+	if got := f.switchMode(t); got != "alarms" {
+		t.Fatalf("switch at 15 minutes with a system stuck = %q, want alarms", got)
+	}
+	if got := f.healthOf(t, "room-102"); got != "healthy " {
+		t.Fatalf("room-102 after the late switch = %q, want healthy", got)
+	}
+	kept := func(when string) {
+		t.Helper()
+		rep := f.healthReport(t, f.all)
+		if rep.Verdict != "degraded" || !strings.Contains(rep.Reason, "kept from before the upgrade") {
+			t.Fatalf("the stuck system %s = %s (%q), want the degraded it had, saying it was kept", when, rep.Verdict, rep.Reason)
+		}
+		if got := f.placeHealth(t); got != "degraded" {
+			t.Fatalf("its location %s = %q, want degraded, from the health the system kept", when, got)
+		}
+	}
+	kept("after the late switch")
+	f.alarmAt(t, f.projectorN, "average")
+	kept("after a write that recomputes it")
+	f.sweep(t)
+	kept("after another tick")
+	if f.gw.ExportHealthSwitched() {
+		t.Fatal("the gateway stopped reading the switch while a system still keeps its old health")
+	}
+
+	f.gw.ExportSetEvaluationHook(nil)
+	f.sweep(t)
+	if got := f.healthOf(t, "room-101"); got != "outage own" {
+		t.Fatalf("the stuck system once it is evaluated = %q, want outage own", got)
+	}
+	if got := strings.Join(strings.Fields(f.systemHistory(t, f.sysID))[before:], " "); got != "outage" {
+		t.Fatalf("health recorded for the stuck system since the upgrade = %q, want only outage, never healthy", got)
+	}
+	if got := f.placeHealth(t); got != "outage" {
+		t.Fatalf("its location once it is evaluated = %q, want outage", got)
+	}
+	if !f.gw.ExportHealthSwitched() {
+		t.Fatal("the gateway still reads the switch with no system left keeping its old health")
+	}
+}
+
+// A system left out of a late switch has its health worked out when it is
+// evaluated, though no alarm of its moves: the degraded it kept would stay
+// otherwise. Both ways of evaluating do it.
+func TestAKeptHealthIsWorkedOutWhenNoAlarmMoves(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name     string
+		evaluate func(f *sysAlarmFixture) error
+	}{
+		{"in a batch", func(f *sysAlarmFixture) error { _, err := f.gw.CalcTick(f.ctx); return err }},
+		{"on its own", func(f *sysAlarmFixture) error { return f.gw.SweepStandardRules(f.ctx, time.Now()) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newSysAlarmFixture(t)
+			f.sweep(t)
+			f.recordOld(t, f.sysID, "degraded")
+			f.slotsMode(t, `clock_timestamp() - interval '20 minutes'`)
+			f.markedBefore(t, f.sysID)
+			if err := f.gw.SwitchHealthWhenDrained(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got, h := f.switchMode(t), f.healthOf(t, "room-101"); got != "alarms" || !strings.HasPrefix(h, "degraded") {
+				t.Fatalf("after the late switch: mode %q, health %q, want alarms and the degraded it had", got, h)
+			}
+			if err := c.evaluate(f); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.healthOf(t, "room-101"); got != "healthy " {
+				t.Fatalf("once evaluated with nothing wrong = %q, want healthy", got)
+			}
+			if got := f.placeHealth(t); got != "healthy" {
+				t.Fatalf("its location once evaluated = %q, want healthy", got)
+			}
+		})
+	}
+}
+
+// A large fleet on a slow server reaches the limit with systems it has not
+// come to yet. Each keeps its health through the switch and reads by its
+// alarms when its turn comes.
+func TestALateSwitchIsSafeWhenTheServerIsOnlySlow(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.roomTwo(t)
+	two := f.rows(t, `select id::text from system where name = 'room-102'`)[0]
+	f.sweep(t)
+	f.recordOld(t, f.sysID, "degraded")
+	f.recordOld(t, two, "degraded")
+	f.slotsMode(t, `clock_timestamp() - interval '20 minutes'`)
+	f.markedBefore(t, f.sysID)
+	f.markedBefore(t, two)
+	f.down(t, f.projectorN)
+	old, oldTwo := f.systemHistory(t, f.sysID), f.systemHistory(t, two)
+	if err := f.gw.SwitchHealthWhenDrained(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.switchMode(t); got != "alarms" {
+		t.Fatalf("switch past the limit = %q, want alarms", got)
+	}
+	if got, gotTwo := f.systemHistory(t, f.sysID), f.systemHistory(t, two); got != old || gotTwo != oldTwo {
+		t.Fatalf("health recorded at the late switch: %q and %q, want nothing new for systems not evaluated yet", got, gotTwo)
+	}
+	f.sweep(t)
+	if got, want := f.systemHistory(t, f.sysID), old+" outage"; got != want {
+		t.Errorf("room-101's health = %q, want %q, never healthy on the way", got, want)
+	}
+	if got, want := f.systemHistory(t, two), oldTwo+" healthy"; got != want {
+		t.Errorf("room-102's health = %q, want %q", got, want)
+	}
+}
+
+// A late switch and an evaluation meet on one system, two servers apart. The
+// evaluation waits for the switch, then works the health out, so the system is
+// never passed over by both.
+func TestAnEvaluationWaitsForALateSwitch(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.sweep(t)
+	f.recordOld(t, f.sysID, "degraded")
+	f.slotsMode(t, `clock_timestamp() - interval '20 minutes'`)
+	f.markedBefore(t, f.sysID)
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	// The other server's switch, written and not committed.
+	tx, err := conn.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	if _, err := tx.Exec(f.ctx, `update system_health_switch set mode = 'alarms', switched_at = clock_timestamp()`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := f.gw.CalcTick(f.ctx); done <- err }()
+	deadline := time.Now().Add(20 * time.Second)
+	for f.rows(t, `select count(*)::text from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)[0] == "0" {
+		select {
+		case err := <-done:
+			t.Fatalf("the evaluation did not wait for the switch (err %v)", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the evaluation never came to the switch")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := tx.Commit(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := f.healthOf(t, "room-101"); got != "healthy " {
+		t.Fatalf("health once both are done = %q, want healthy", got)
+	}
+}
+
+// The other way round: a switch that comes while an evaluation is spending a
+// system's old mark does not wait, and leaves the switch to a later tick.
+func TestALateSwitchLeavesARunningEvaluationAlone(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.slotsMode(t, `clock_timestamp() - interval '20 minutes'`)
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	// What an evaluation spending an old mark holds.
+	tx, err := conn.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	if _, err := tx.Exec(f.ctx, `select 1 from system_health_switch for share`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.SwitchHealthWhenDrained(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.switchMode(t); got != "slots" {
+		t.Fatalf("switch during an evaluation = %q, want slots", got)
+	}
+	if err := tx.Rollback(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.SwitchHealthWhenDrained(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.switchMode(t); got != "alarms" {
+		t.Fatalf("switch on the next tick = %q, want alarms", got)
 	}
 }
