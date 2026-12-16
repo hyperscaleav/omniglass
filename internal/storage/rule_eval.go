@@ -1151,6 +1151,12 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 	// The order of resolution (#3101): consequences whose root cleared and
 	// which are still failing past their sustain become roots. Then the
 	// health of components a correlation marked (#3102).
+	// Consequences whose relationship to their root was removed are checked
+	// first (#3663), so a root that no longer explains one is dropped and
+	// the promotion below tells it.
+	if err := p.recheckRoots(ctx); err != nil {
+		return err
+	}
 	if err := p.promoteDue(ctx, now); err != nil {
 		return err
 	}

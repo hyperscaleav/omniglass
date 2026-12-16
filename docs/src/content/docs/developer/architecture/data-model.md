@@ -898,6 +898,12 @@ audit: {
   }
 }
 
+unclustered: {
+  alarm_root_recheck_due: {
+    shape: sql_table
+  }
+}
+
 audit.audit_log.actor_user_id -> identity.users.id
 audit.audit_log.real_actor_user_id -> identity.users.id
 catalog.component_type.parent_id -> catalog.component_type.id

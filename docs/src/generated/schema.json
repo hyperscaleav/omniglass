@@ -9896,6 +9896,23 @@
      }
     ]
    }
+  },
+  "unclustered": {
+   "alarm_root_recheck_due": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false
+     },
+     {
+      "name": "marked_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ]
+   }
   }
  }
 }

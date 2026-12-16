@@ -206,3 +206,174 @@ func TestAPromotionWaitingOnAClearPromotesNothing(t *testing.T) {
 		t.Errorf("a cleared consequence was told raised %d times", n)
 	}
 }
+
+// keepDown holds a display down through five minutes of samples and sweeps,
+// the way a real fleet would.
+func (r *resolutionRig) keepDown(t *testing.T, comp string) {
+	t.Helper()
+	for i := 0; i < 5; i++ {
+		r.probe(t, comp, "down")
+		r.elapse(t, time.Minute)
+		r.sweep(t)
+	}
+}
+
+// The root's component is deleted (#3663): nothing explains the display's
+// alarm any more, so once it is still failing it is told, once.
+func TestAConsequenceWhoseRootsComponentIsDeletedIsToldOnce(t *testing.T) {
+	t.Parallel()
+	r := newResolutionRig(t)
+	if err := r.gw.DeleteComponent(r.ctx, "", "switch-1", r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.keepDown(t, "display-1")
+	a := r.ruleAlarm(t, "display-1")
+	if !a.Active() || a.Consequential() || a.PromotedAt == nil {
+		t.Fatalf("display-1 after its root's component was deleted = %+v, want open and promoted", a)
+	}
+	if n := r.live(t, a.ID, "raised"); n != 1 {
+		t.Errorf("the alarm was told %d times, want 1", n)
+	}
+	r.keepDown(t, "display-1")
+	if n := r.live(t, a.ID, "raised"); n != 1 {
+		t.Errorf("more sweeps told it again: %d rows", n)
+	}
+}
+
+// The relationship to the root is removed while the root is still open
+// (#3663): the root no longer explains the display, so it is told once.
+func TestAConsequenceWhoseRelationshipIsRemovedIsToldOnce(t *testing.T) {
+	t.Parallel()
+	r := newResolutionRig(t)
+	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.keepDown(t, "display-1")
+	a := r.ruleAlarm(t, "display-1")
+	if !a.Active() || a.Consequential() || a.PromotedAt == nil {
+		t.Fatalf("display-1 after its relationship was removed = %+v, want open and promoted", a)
+	}
+	if n := r.live(t, a.ID, "raised"); n != 1 {
+		t.Errorf("the alarm was told %d times, want 1", n)
+	}
+	r.keepDown(t, "display-1")
+	if n := r.live(t, a.ID, "raised"); n != 1 {
+		t.Errorf("more sweeps told it again: %d rows", n)
+	}
+	// display-2 still sits behind the open switch alarm: it stays quiet.
+	if b := r.ruleAlarm(t, "display-2"); !b.Consequential() || r.live(t, b.ID, "raised") != 0 {
+		t.Errorf("display-2 = %+v, want still a quiet consequence", b)
+	}
+}
+
+// A relationship above another consequence is removed: the display is told
+// once, and the speaker behind it stays quiet under the display's alarm, which
+// now explains it as a root.
+func TestAConsequenceBehindAPromotedOneStaysQuiet(t *testing.T) {
+	t.Parallel()
+	r := newResolutionRig(t)
+	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "display-1", Kind: "path"}, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	hand := r.raise(t, "speaker-1", "high", "no-sound")
+	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.keepDown(t, "display-1")
+	d := r.ruleAlarm(t, "display-1")
+	if d.Consequential() || d.PromotedAt == nil || r.live(t, d.ID, "raised") != 1 {
+		t.Fatalf("display-1 = %+v, told %d; want promoted and told once", d, r.live(t, d.ID, "raised"))
+	}
+	if a := r.alarm(t, "speaker-1", hand.ID); !a.Consequential() || a.RootAlarmID != d.ID || r.live(t, hand.ID, "raised") != 0 {
+		t.Errorf("speaker alarm = %+v, told %d; want a quiet consequence of display-1's alarm", a, r.live(t, hand.ID, "raised"))
+	}
+}
+
+// Another open alarm still explains the display: it moves under that one
+// and nobody is told.
+func TestAConsequenceWhoseRelationshipIsRemovedMovesToAnotherRoot(t *testing.T) {
+	t.Parallel()
+	r := newResolutionRig(t)
+	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "display-1", storage.ComponentDependencySpec{Upstream: "server-1", Kind: "path"}, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	other := r.raise(t, "server-1", "high", "unreachable")
+	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.keepDown(t, "display-1")
+	a := r.ruleAlarm(t, "display-1")
+	if a.RootAlarmID != other.ID || !a.Consequential() {
+		t.Fatalf("display-1 = %+v, want a consequence of the server's alarm %s", a, other.ID)
+	}
+	if n := r.live(t, a.ID, "raised"); n != 0 {
+		t.Errorf("a re-rooted alarm was told %d times, want 0", n)
+	}
+}
+
+// An alarm that is closing when it loses its root tells nobody.
+func TestAConsequenceThatClearsAfterItsRootIsGoneTellsNobody(t *testing.T) {
+	t.Parallel()
+	r := newResolutionRig(t)
+	if err := r.gw.DeleteComponent(r.ctx, "", "switch-1", r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.probe(t, "display-1", "up")
+	a := r.ruleAlarm(t, "display-1")
+	if a.Active() {
+		t.Fatalf("display-1 read up and stayed open: %+v", a)
+	}
+	r.sweep(t)
+	if n := r.live(t, a.ID, "raised") + r.live(t, a.ID, "cleared"); n != 0 {
+		t.Errorf("a closed consequence told %d rows, want 0", n)
+	}
+	if b := r.ruleAlarm(t, "display-1"); b.PromotedAt != nil {
+		t.Errorf("a closed alarm was promoted: %+v", b)
+	}
+}
+
+// An alarm that never had a root is not made a root, and its raise is
+// told once however many relationships are removed around it.
+func TestAnAlarmThatNeverHadARootIsNotToldAgainWhenARelationshipIsRemoved(t *testing.T) {
+	t.Parallel()
+	r := newResolutionRig(t)
+	own := r.raise(t, "amp-1", "high", "no-power")
+	if a := r.alarm(t, "amp-1", own.ID); a.RootAlarmID != "" {
+		t.Fatalf("amp alarm = %+v, want no root", a)
+	}
+	before := r.live(t, own.ID, "raised")
+	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.DeleteComponent(r.ctx, "", "server-1", r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.keepDown(t, "display-1")
+	a := r.alarm(t, "amp-1", own.ID)
+	if a.PromotedAt != nil || r.live(t, own.ID, "raised") != before {
+		t.Errorf("amp alarm = %+v, told %d (was %d); want untouched", a, r.live(t, own.ID, "raised"), before)
+	}
+}
+
+// Two servers sweeping at the same moment tell a lost-root alarm once.
+func TestTwoSweepsTellALostRootAlarmOnce(t *testing.T) {
+	t.Parallel()
+	r := newResolutionRig(t)
+	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.probe(t, "display-1", "down")
+	done := make(chan error, 4)
+	for i := 0; i < 4; i++ {
+		go func() { done <- r.gw.SweepEventRules(r.ctx, time.Now()) }()
+	}
+	for i := 0; i < 4; i++ {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := r.ruleAlarm(t, "display-1")
+	if a.PromotedAt == nil || r.live(t, a.ID, "raised") != 1 {
+		t.Errorf("display-1 = %+v, told %d; want promoted and told once", a, r.live(t, a.ID, "raised"))
+	}
+}

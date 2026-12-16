@@ -148,7 +148,7 @@ func rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (m
 	rooted := map[string]string{}
 	if len(d.Raised) > 0 {
 		ids, roots := splitRoots(d.Raised)
-		rows, err := tx.Query(ctx, `update alarm a set root_alarm_id = t.root, updated_at = now()
+		rows, err := tx.Query(ctx, `update alarm a set root_alarm_id = t.root, root_gone = false, updated_at = now()
 			from unnest($1::uuid[], $2::uuid[]) as t(id, root)
 			where a.id = t.id and a.root_alarm_id is null and a.cleared_at is null
 			returning a.id::text, a.root_alarm_id::text`, ids, roots)
@@ -170,7 +170,8 @@ func rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (m
 	}
 	if len(d.Adopted) > 0 {
 		ids, roots := splitRoots(d.Adopted)
-		if _, err := tx.Exec(ctx, `update alarm a set root_alarm_id = nullif(t.root, '')::uuid, updated_at = now()
+		if _, err := tx.Exec(ctx, `update alarm a set root_alarm_id = nullif(t.root, '')::uuid,
+				root_gone = case when t.root <> '' then false else a.root_gone end, updated_at = now()
 			from unnest($1::uuid[], $2::text[]) as t(id, root)
 			where a.id = t.id and a.cleared_at is null`, ids, roots); err != nil {
 			return nil, fmt.Errorf("storage: adopt %d alarms: %w", len(ids), err)
@@ -249,12 +250,17 @@ const consequenceRootSQL = `case when promoted_at is null then coalesce(root_ala
 
 // dueConsequenceSQL selects the open consequences due for promotion at $1:
 // root cleared, the raising rule's fire sustain run since, no clear pending
-// on its series. promoteDue lists them; promoteOne rechecks one.
+// on its series; or root gone (its row deleted, or the relationship that
+// made it explain the alarm removed: root_gone, alarm_root_gone.sql), which
+// waits on no sustain, as a system alarm's does (systemRootLostSQL). An alarm
+// that never had a root has root_gone false and is never due. promoteDue
+// lists them; promoteOne rechecks one.
 var dueConsequenceSQL = `select a.id::text from alarm a
-		join alarm r on r.id = a.root_alarm_id and r.cleared_at is not null
+		left join alarm r on r.id = a.root_alarm_id
 		left join component_event_rule er on er.id = a.raised_by_rule_id
 		where a.cleared_at is null and a.promoted_at is null and a.component_id is not null
-		  and r.cleared_at + coalesce(er.fire_sustain, interval '0') <= $1
+		  and ((r.cleared_at is not null and r.cleared_at + coalesce(er.fire_sustain, interval '0') <= $1)
+			or (a.root_alarm_id is null and a.root_gone))
 		  and not exists (select 1 from component_event_rule_state s where s.rule_id = a.raised_by_rule_id
 			and s.component_id = a.component_id and s.instance = ` + ruleKeyInstanceSQL("a.dedup_key") + ` and s.pending = 'clear')`
 
@@ -294,7 +300,7 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 	defer func() { _ = tx.Rollback(ctx) }()
 	var compID, compName, dedup, root string
 	var ruleID *string
-	if err := tx.QueryRow(ctx, `select a.component_id::text, c.name, a.dedup_key, a.raised_by_rule_id::text, a.root_alarm_id::text
+	if err := tx.QueryRow(ctx, `select a.component_id::text, c.name, a.dedup_key, a.raised_by_rule_id::text, coalesce(a.root_alarm_id::text, '')
 		from alarm a join component c on c.id = a.component_id where a.id = $1::uuid`, alarmID).Scan(&compID, &compName, &dedup, &ruleID, &root); err != nil {
 		return fmt.Errorf("storage: read alarm %s: %w", alarmID, err)
 	}
@@ -323,7 +329,7 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 		return err
 	}
 	if other != "" && other != alarmID {
-		if _, err := tx.Exec(ctx, `update alarm set root_alarm_id = $2::uuid, updated_at = now() where id = $1::uuid`, alarmID, other); err != nil {
+		if _, err := tx.Exec(ctx, `update alarm set root_alarm_id = $2::uuid, root_gone = false, updated_at = now() where id = $1::uuid`, alarmID, other); err != nil {
 			return fmt.Errorf("storage: re-root alarm %s: %w", alarmID, err)
 		}
 		if err := p.RecomputeHealth(ctx, tx, compID); err != nil {
@@ -349,6 +355,127 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// recheckRoots checks again the open consequences below every component
+// whose relationship was removed or changed since the last sweep (#3663). The
+// trigger on component_dependency marks the dependent's component
+// (alarm_root_recheck_due); the alarms to check are the open, unpromoted ones
+// on it and on everything below it that name a still-open root. Each is asked
+// what roots it now (rootNow): the same root, nothing to do; another open
+// alarm, it moves there and stays quiet; none, its root is dropped, which
+// sets root_gone, and promoteDue, next in the sweep, tells it once. It
+// takes no health lock: the components whose cause moved are marked for the
+// sweep's health recompute. An alarm whose row another transaction holds (a
+// clear, a promotion) is skipped and its component marked again, so the next
+// sweep checks it. The marks go in the same transaction as the work, so a
+// failure leaves them for the next sweep.
+func (p *PG) recheckRoots(ctx context.Context) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("storage: begin root recheck: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rows, err := tx.Query(ctx, `delete from alarm_root_recheck_due returning component_id::text`)
+	if err != nil {
+		return fmt.Errorf("storage: read root rechecks: %w", err)
+	}
+	marked, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("storage: read root rechecks: %w", err)
+	}
+	if len(marked) == 0 {
+		return nil
+	}
+	moved, again := map[string]bool{}, map[string]bool{}
+	// A pass can change what a later alarm's root reads (an alarm below one
+	// that just lost its root), whatever order they came in, so it goes again
+	// until a pass changes nothing.
+	for pass := 0; pass < 8; pass++ {
+		changed, err := recheckPass(ctx, tx, marked, moved, again)
+		if err != nil {
+			return err
+		}
+		if !changed {
+			break
+		}
+	}
+	if len(again) > 0 {
+		list := make([]string, 0, len(again))
+		for id := range again {
+			list = append(list, id)
+		}
+		if _, err := tx.Exec(ctx, `insert into alarm_root_recheck_due (component_id) select unnest($1::uuid[])`, list); err != nil {
+			return fmt.Errorf("storage: mark root rechecks: %w", err)
+		}
+	}
+	if err := markHealthDue(ctx, tx, moved); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// recheckPass is one pass of recheckRoots over the open consequences below
+// the marked components. It reports whether it moved any alarm's root.
+func recheckPass(ctx context.Context, tx pgx.Tx, marked []string, moved, again map[string]bool) (bool, error) {
+	rows, err := tx.Query(ctx, `with recursive down(id, depth) as (
+			select distinct unnest($1::uuid[]), 0
+			union
+			select d.component_id, down.depth + 1 from component_dependency d join down on d.upstream_id = down.id where down.depth < 64
+		)
+		select a.id::text, a.component_id::text, a.root_alarm_id::text from alarm a
+		join alarm r on r.id = a.root_alarm_id and r.cleared_at is null
+		where a.component_id in (select id from down) and a.cleared_at is null and a.promoted_at is null
+		order by a.id`, marked)
+	if err != nil {
+		return false, fmt.Errorf("storage: alarms to check for a root: %w", err)
+	}
+	type cand struct{ id, comp, root string }
+	cands, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (cand, error) {
+		var c cand
+		err := r.Scan(&c.id, &c.comp, &c.root)
+		return c, err
+	})
+	if err != nil {
+		return false, fmt.Errorf("storage: alarms to check for a root: %w", err)
+	}
+	changed := false
+	for _, c := range cands {
+		var id string
+		err := tx.QueryRow(ctx, `select id::text from alarm where id = $1::uuid and root_alarm_id = $2::uuid
+			and cleared_at is null and promoted_at is null for no key update skip locked`, c.id, c.root).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			var held bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from alarm where id = $1::uuid and root_alarm_id = $2::uuid
+				and cleared_at is null and promoted_at is null)`, c.id, c.root).Scan(&held); err != nil {
+				return false, fmt.Errorf("storage: recheck alarm %s: %w", c.id, err)
+			}
+			if held {
+				again[c.comp] = true
+			}
+			continue
+		}
+		if err != nil {
+			return false, fmt.Errorf("storage: lock alarm %s: %w", c.id, err)
+		}
+		now, err := rootNow(ctx, tx, c.id)
+		if err != nil {
+			return false, err
+		}
+		if now == c.root {
+			continue
+		}
+		if now == c.id {
+			now = ""
+		}
+		if _, err := tx.Exec(ctx, `update alarm set root_alarm_id = nullif($2::text, '')::uuid, root_gone = ($2::text = ''), updated_at = now()
+			where id = $1::uuid`, c.id, now); err != nil {
+			return false, fmt.Errorf("storage: move alarm %s off its root: %w", c.id, err)
+		}
+		moved[c.comp] = true
+		changed = true
+	}
+	return changed, nil
 }
 
 // markHealthDue marks components whose cause moved under a write that must
