@@ -466,7 +466,7 @@ func TestAScopedCallerLearnsNothingOfVariablesOutsideItsRead(t *testing.T) {
 // A variable write takes every rule reading the name, enabled or not, so a
 // rule enabled while the write is in flight is primed by the new value once
 // the enable commits, not missed (#3255 review). The enable's prime is held
-// at its series lock after reading the old value; the write must queue on
+// at its read of the streak, after reading the old value; the write must queue on
 // the rule, then prime it.
 func TestARuleEnabledDuringAVariableWriteIsPrimedByTheNewValue(t *testing.T) {
 	t.Parallel()
@@ -476,14 +476,6 @@ func TestARuleEnabledDuringAVariableWriteIsPrimedByTheNewValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.rtt("w-1", 80)
-	rule, err := r.f.gw.GetEventRule(r.ctx, "rtt-high", r.f.all)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w1, err := r.f.gw.GetComponent(r.ctx, "w-1", r.f.all)
-	if err != nil {
-		t.Fatal(err)
-	}
 	conn, err := pgx.Connect(r.ctx, r.f.dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -494,8 +486,7 @@ func TestARuleEnabledDuringAVariableWriteIsPrimedByTheNewValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = blocker.Rollback(r.ctx) }()
-	if _, err := blocker.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`,
-		storage.ExportRuleSeriesLockKey(rule.ID, w1.ID, "tcp")); err != nil {
+	if _, err := blocker.Exec(r.ctx, `lock table component_event_rule_state in access exclusive mode`); err != nil {
 		t.Fatal(err)
 	}
 	waitFor := lockWaiters(t, r.ctx, r.f.dsn)
@@ -587,7 +578,7 @@ func TestABindingRecordsOnlyItsOwnOverridesVariables(t *testing.T) {
 // A variable write takes its owner's row before its own, the order deleting
 // the owner takes them (the owner, then the variables its delete cascades
 // to), so the two never deadlock: the write held at w-1's health lock while
-// a delete of w-1 queues behind it (the write held at w-1's series lock,
+// a delete of w-1 queues behind it (the write held at its read of w-1's streak,
 // its variable row taken, its firing's insert still to come), then both
 // finish, and the database counted no deadlock (#3255 review).
 func TestAVariableWriteAndDeletingItsOwnerNeverDeadlock(t *testing.T) {
@@ -598,10 +589,6 @@ func TestAVariableWriteAndDeletingItsOwnerNeverDeadlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.rtt("w-1", 80)
-	w1, err := r.f.gw.GetComponent(r.ctx, "w-1", r.f.all)
-	if err != nil {
-		t.Fatal(err)
-	}
 	conn, err := pgx.Connect(r.ctx, r.f.dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -614,17 +601,13 @@ func TestAVariableWriteAndDeletingItsOwnerNeverDeadlock(t *testing.T) {
 		}
 		return n
 	}
-	rule, err := r.f.gw.GetEventRule(r.ctx, "rtt-high", r.f.all)
-	if err != nil {
-		t.Fatal(err)
-	}
 	before := deadlocks()
 	blocker, err := conn.Begin(r.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = blocker.Rollback(r.ctx) }()
-	if _, err := blocker.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportRuleSeriesLockKey(rule.ID, w1.ID, "tcp")); err != nil {
+	if _, err := blocker.Exec(r.ctx, `lock table component_event_rule_state in access exclusive mode`); err != nil {
 		t.Fatal(err)
 	}
 	// w-1's ping endpoint goes first: a component owning endpoints is not

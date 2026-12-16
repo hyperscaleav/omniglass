@@ -691,7 +691,8 @@ func systemPlaceChains(ctx context.Context, q querier, ids []string) (map[string
 // alarmSnoozes is alarmSnooze for many alarms: the snooze in force on each,
 // by alarm id, as the reason a row about it is suppressed (absent when it is
 // not snoozed). With lock it first takes each alarm's snooze lock SHARED, in
-// key order, to the end of the caller's transaction (alarmSnooze says why).
+// key order, to the end of the caller's transaction (alarmSnooze says why), or
+// one lock for all of them past maxSnoozeLocks.
 func alarmSnoozes(ctx context.Context, q txQuerier, alarmIDs []string, lock bool) (map[string]string, error) {
 	out := map[string]string{}
 	if len(alarmIDs) == 0 {
@@ -727,6 +728,10 @@ func alarmSnoozes(ctx context.Context, q txQuerier, alarmIDs []string, lock bool
 		}
 		sort.Strings(locks)
 		locks = slices.Compact(locks)
+		if len(locks) > maxSnoozeLocks {
+			// Too many to lock one by one: every snooze at once.
+			locks = []string{snoozeFleetLock}
+		}
 		if _, err := q.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended(k, 0)) from unnest($1::text[]) as k`, locks); err != nil {
 			return nil, fmt.Errorf("storage: lock the snoozes on %d alarms: %w", len(ids), err)
 		}

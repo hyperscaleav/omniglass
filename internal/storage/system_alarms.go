@@ -325,7 +325,7 @@ func (p *PG) systemSnoozeTarget(ctx context.Context, systemID, alarmID string) (
 		_ = tx.Rollback(ctx)
 		return nil, snoozeOwner{}, "", fmt.Errorf("storage: read system alarm %s: %w", alarmID, err)
 	}
-	if err := lockAdvisory(ctx, tx, snoozeLockKey(systemID, key)); err != nil {
+	if err := lockSnooze(ctx, tx, systemID, key); err != nil {
 		_ = tx.Rollback(ctx)
 		return nil, snoozeOwner{}, "", err
 	}
