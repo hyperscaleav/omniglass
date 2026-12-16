@@ -222,6 +222,29 @@ describe("alarmRows", () => {
     expect(rows.find((r) => r.id === "al-bar")).toMatchObject({ outsideSlot: false, where: "in Room Microphone" });
   });
 
+  // A row says why an alarm that could move the system's health does not: its
+  // slot is optional, or the slot still has enough components without it.
+  it("says when the slot is optional or a spare covers the fault", () => {
+    const row = (slot: Record<string, unknown>, severity: string, levels: typeof SEEDED_LEVELS | null = SEEDED_LEVELS) =>
+      alarmRows({
+        health: "healthy", systems: [], transitions: [],
+        slots: [{ name: "panel", label: "Scheduling Panel", short: 0, spare: 0, active: true, assigned_to: ["panel-1"], down: [], alarms: [], ...slot }],
+        members: [{ name: "panel-1", id: uuidFor("sz-c-panel"), health: "outage", outside_slot: false, slot: "panel",
+          alarms: [{ id: "al-p", component: "panel-1", component_id: uuidFor("sz-c-panel"), severity, message: "No answer", raised_at: "2026-08-15T14:20:00Z" }] }],
+      } as never, levels)[0]!.where;
+    const optional = { quorum: 0, satisfying: 0, healthy: 0, impaired: false };
+    const spare = { quorum: 1, satisfying: 1, healthy: 1, impaired: false };
+    const workingNotHealthy = { quorum: 1, satisfying: 1, healthy: 0, impaired: false };
+    expect(row(optional, "high")).toBe("in Scheduling Panel, optional");
+    expect(row(spare, "high")).toBe("in Scheduling Panel, covered by a spare");
+    expect(row(spare, "average")).toBe("in Scheduling Panel, covered by a spare");
+    // Working but not healthy: this alarm is why the system is degraded.
+    expect(row(workingNotHealthy, "average")).toBe("in Scheduling Panel");
+    // A level that never moves health needs no reason, nor one not read yet.
+    expect(row(spare, "info")).toBe("in Scheduling Panel");
+    expect(row(spare, "high", null)).toBe("in Scheduling Panel");
+  });
+
   it("never carries an alarm from a build not in use: an inactive slot's alarms did not move the health", () => {
     const rows = alarmRows(health, SEEDED_LEVELS);
     expect(rows.find((r) => r.message === "From the build not in use")).toBeUndefined();

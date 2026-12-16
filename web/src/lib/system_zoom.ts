@@ -24,7 +24,7 @@ import type { FleetView } from "./fleet";
 import { entityLabel } from "./entities";
 import { slotNameWords, slotWords, sortAlarms } from "./alarms";
 import { holdsSystems } from "./child_slots";
-import type { SeverityLevel, SeverityScale } from "./severity";
+import { severityScale, type SeverityLevel, type SeverityScale } from "./severity";
 
 export type FleetHealth = FleetHealthOutputBody;
 export type HealthSlot = HealthSlotBody;
@@ -211,9 +211,10 @@ export type AlarmRow = {
   systemId?: string;
   slotLabel: string;
   // Where the alarmed member sits (#2459): "in <slot>, below its quorum" when
-  // its alarm is why the slot has too few working components, "in <slot>" when
-  // the slot still has enough, "not in a slot" when it fills none. A component
-  // in no slot still counts toward the system's health.
+  // its alarm is why the slot has too few working components, "in <slot>,
+  // optional" or "covered by a spare" when the alarm could move the system's
+  // health but does not, "not in a slot" when it fills none. A component in no
+  // slot still counts toward the system's health.
   where: string;
   outsideSlot: boolean;
   raisedAt: string;
@@ -265,11 +266,26 @@ export function slotAlarmEffects(health: FleetHealth | undefined, scale: Pick<Se
   return out;
 }
 
+// uncounted says why an alarm in this slot leaves the system's health alone: the
+// slot needs nothing, or it has enough components without this one. "" for an
+// alarm that does move it, and for a level that never does.
+function uncounted(slot: HealthSlotBody, effect: "none" | "degraded" | "outage"): string {
+  if (effect === "none") return "";
+  if (slot.quorum === 0) return ", optional";
+  const enough = effect === "outage" ? slot.satisfying : slot.healthy;
+  return enough >= slot.quorum ? ", covered by a spare" : "";
+}
+
 export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null): AlarmRow[] {
   // The alarm wire names its component twice (healthAlarmBody): by name, the
   // text an operator recognises, and by uuid (component_id), the identity the
   // link opens. Names repeat across rooms, so nothing matches on the name.
   const rows: AlarmRow[] = [];
+  const scale = severityScale(levels);
+  const inSlot = (slot: HealthSlotBody, severity: string): string => {
+    const level = scale.look(severity);
+    return `in ${entityLabel(slot)}${level.known ? uncounted(slot, level.effect) : ""}`;
+  };
   for (const r of health.slots ?? []) {
     if (!r.active) continue;
     for (const a of r.alarms ?? []) {
@@ -280,7 +296,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         instance: a.instance ?? "",
         ...onMember(a),
         slotLabel: entityLabel(r),
-        where: r.impaired ? `in ${entityLabel(r)}, below its quorum` : `in ${entityLabel(r)}`,
+        where: r.impaired ? `in ${entityLabel(r)}, below its quorum` : inSlot(r, a.severity),
         outsideSlot: false,
         raisedAt: a.raised_at,
         acknowledged: a.acknowledged ?? false,
@@ -314,7 +330,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         instance: a.instance ?? "",
         ...onMember(a, m.id),
         slotLabel: slot ? entityLabel(slot) : "",
-        where: slot ? `in ${entityLabel(slot)}` : "not in a slot",
+        where: slot ? inSlot(slot, a.severity) : "not in a slot",
         outsideSlot: m.outside_slot,
         raisedAt: a.raised_at,
         acknowledged: a.acknowledged ?? false,
