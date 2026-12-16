@@ -255,30 +255,38 @@ func systemsKeepingHealth(ctx context.Context, q querier) (int, []string, error)
 // spendSystemMarks deletes the due marks it sees on systems, and returns those
 // of them it spent an upgrade's mark on after the switch: each kept the health
 // it had until now, so the caller recomputes it whether or not an alarm of its
-// moves. Spending an upgrade's mark shares the switch row to the end of the
+// moves. It also returns, by system, when the newest write a mark carries the
+// time of was made (markSystemsChanged). Spending an upgrade's mark shares the switch row to the end of the
 // transaction. A flip in progress is waited for here, before this transaction
 // holds any health lock, and one that comes later leaves the row alone.
-func spendSystemMarks(ctx context.Context, tx pgx.Tx, systems []string) ([]ownerRef, error) {
+func spendSystemMarks(ctx context.Context, tx pgx.Tx, systems []string) ([]ownerRef, map[string]time.Time, error) {
 	rows, err := tx.Query(ctx, `with spent as (
-			delete from system_event_rule_due where system_id = any($1::uuid[]) returning system_id, marked_at)
-		select d.system_id::text, w.mode from system_health_switch w join spent d on `+upgradeMarkSQL+`
-		for share of w`, systems)
+			delete from system_event_rule_due where system_id = any($1::uuid[]) returning system_id, marked_at, by_change),
+		d as (
+			select system_id, marked_at, max(marked_at) filter (where by_change) as changed_at from spent group by system_id, marked_at),
+		read as materialized (
+			select d.system_id, d.changed_at, (select w.mode from system_health_switch w where `+upgradeMarkSQL+` for share of w) as mode from d)
+		select system_id::text, changed_at, coalesce(mode, '') from read where changed_at is not null or mode is not null`, systems)
 	if err != nil {
-		return nil, fmt.Errorf("storage: spend the standard rule marks: %w", err)
+		return nil, nil, fmt.Errorf("storage: spend the standard rule marks: %w", err)
 	}
 	defer rows.Close()
-	kept := refSet{}
+	kept, changes := refSet{}, map[string]time.Time{}
 	for rows.Next() {
 		var id, mode string
-		if err := rows.Scan(&id, &mode); err != nil {
-			return nil, fmt.Errorf("storage: spend the standard rule marks: %w", err)
+		var changed *time.Time
+		if err := rows.Scan(&id, &changed, &mode); err != nil {
+			return nil, nil, fmt.Errorf("storage: spend the standard rule marks: %w", err)
 		}
 		if mode == "alarms" {
 			kept.add(ownerRef{ID: id})
 		}
+		if changed != nil && changed.After(changes[id]) {
+			changes[id] = *changed
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("storage: spend the standard rule marks: %w", err)
+		return nil, nil, fmt.Errorf("storage: spend the standard rule marks: %w", err)
 	}
-	return kept.sorted(), nil
+	return kept.sorted(), changes, nil
 }

@@ -745,7 +745,7 @@ func (p *PG) DeleteSystemEventRule(ctx context.Context, actorID, ref string, act
 	// promotes them, as it does when a root clears on its own. The marks go
 	// first, before any clear takes a health lock, the order a member going
 	// into outage takes them in (#3655 review).
-	if err := markRuleSystemsDue(ctx, tx, before.ID); err != nil {
+	if err := markRuleSystemsDue(withChange(ctx), tx, before.ID); err != nil {
 		return err
 	}
 	// One recompute at the end, over every system it held on, so the health
@@ -1022,11 +1022,11 @@ func (p *PG) endSystemRuleFirings(ctx context.Context, tx pgx.Tx, actorID string
 // system it holds anything on, due to be evaluated (#3207), durably in the
 // caller's transaction.
 func markRuleSystemsDue(ctx context.Context, q txQuerier, ruleID string) error {
-	tag, err := q.Exec(ctx, `insert into system_event_rule_due (system_id)
-		select s.id from system s join system_event_rule_binding b on b.rule_id = $1::uuid
+	tag, err := q.Exec(ctx, `insert into system_event_rule_due (system_id, by_change)
+		select s.id, $2::bool from system s join system_event_rule_binding b on b.rule_id = $1::uuid
 			and (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 		union
-		select system_id from system_event_rule_firing where rule_id = $1::uuid`, ruleID)
+		select system_id, $2 from system_event_rule_firing where rule_id = $1::uuid`, ruleID, byChange(ctx))
 	if err != nil {
 		return fmt.Errorf("storage: mark a rule's systems due: %w", err)
 	}

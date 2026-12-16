@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -49,15 +50,58 @@ func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ..
 	if len(systemIDs) == 0 {
 		return nil
 	}
-	tag, err := q.Exec(ctx, `insert into system_event_rule_due (system_id)
-		select s.id from system s where s.id = any($1::uuid[])
+	tag, err := q.Exec(ctx, `insert into system_event_rule_due (system_id, by_change)
+		select s.id, $2 from system s where s.id = any($1::uuid[])
 		  and (exists (select 1 from system_event_rule_binding b where b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 		    or exists (select 1 from system_event_rule_firing f where f.system_id = s.id)
-		    or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null))`, systemIDs)
+		    or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null))`, systemIDs, byChange(ctx))
 	if err != nil {
 		return fmt.Errorf("storage: mark standard rules due: %w", err)
 	}
 	standardRuleMarks.Add(tag.RowsAffected())
+	return nil
+}
+
+// markSystemsChanged is markStandardRulesDue for someone's write that takes
+// away what a system's rules read, or changes what they ask: a component
+// leaving a slot, an override, a slot, a rule, a variable. The mark carries
+// the write's time, and an alarm it causes opens no earlier (#3697), since no
+// reading has that time: the component behind the alarm may have been down
+// for days. A mark made by a reading or a component's alarm never carries one,
+// so those alarms still open at the reading's time.
+func (p *PG) markSystemsChanged(ctx context.Context, q txQuerier, systemIDs ...string) error {
+	return p.markStandardRulesDue(withChange(ctx), q, systemIDs...)
+}
+
+// changeKey marks a context whose due marks carry the time of someone's write
+// (markSystemsChanged), for the marks a health recompute makes on the way: an
+// edit of what a severity level means.
+type changeKey struct{}
+
+func withChange(ctx context.Context) context.Context {
+	return context.WithValue(ctx, changeKey{}, true)
+}
+
+func byChange(ctx context.Context) bool { return ctx.Value(changeKey{}) != nil }
+
+// recordSystemChanges keeps the time of the newest change the marks an
+// evaluation spent carried, by system, for systemAlarmOpensSQL: a rule with a
+// sustain opens its alarm ticks later. Only the evaluation writes it, under
+// the system's evaluating lock, just before its first firing.
+func recordSystemChanges(ctx context.Context, tx pgx.Tx, changes map[string]time.Time) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	ids := slices.Sorted(maps.Keys(changes))
+	at := make([]time.Time, len(ids))
+	for i, id := range ids {
+		at[i] = changes[id]
+	}
+	if _, err := tx.Exec(ctx, `insert into system_event_rule_change (system_id, changed_at)
+		select s.id, t.at from unnest($1::uuid[], $2::timestamptz[]) as t(id, at) join system s on s.id = t.id order by s.id
+		on conflict (system_id) do update set changed_at = greatest(system_event_rule_change.changed_at, excluded.changed_at)`, ids, at); err != nil {
+		return fmt.Errorf("storage: record when %d systems changed: %w", len(ids), err)
+	}
 	return nil
 }
 
@@ -772,7 +816,7 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 	// such a write landed is read below. A mark from a write not yet
 	// committed is not seen and outlives this evaluation, and the next tick
 	// reads that write's values (#3650).
-	kept, err := spendSystemMarks(ctx, tx, []string{systemID})
+	kept, changes, err := spendSystemMarks(ctx, tx, []string{systemID})
 	if err != nil {
 		return false, err
 	}
@@ -800,6 +844,9 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 	}
 	held, err := heldOn(ctx, tx, systemID)
 	if err != nil {
+		return false, err
+	}
+	if err := recordSystemChanges(ctx, tx, changes); err != nil {
 		return false, err
 	}
 	// A rule that explains others is evaluated first, so its alarm is open

@@ -9575,6 +9575,23 @@
      }
     ]
    },
+   "system_event_rule_change": {
+    "columns": [
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "changed_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ]
+   },
    "system_event_rule_due": {
     "columns": [
      {
@@ -9596,6 +9613,12 @@
       "type": "bigint",
       "nullable": false,
       "pk": true
+     },
+     {
+      "name": "by_change",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ]
    },

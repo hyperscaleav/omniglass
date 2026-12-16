@@ -636,6 +636,10 @@ telemetry: {
     standard_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  system_event_rule_change: {
+    shape: sql_table
+    system_id: uuid {constraint: primary_key}
+  }
   system_event_rule_due: {
     shape: sql_table
     mark_id: bigint {constraint: primary_key}
@@ -1156,6 +1160,7 @@ telemetry.system_event_rule_binding.rule_id -> telemetry.system_event_rule.id
 telemetry.system_event_rule_binding.severity -> telemetry.severity_level.name
 telemetry.system_event_rule_binding.standard_id -> catalog.standard.id
 telemetry.system_event_rule_binding.system_id -> fleet.system.id
+telemetry.system_event_rule_change.system_id -> fleet.system.id
 telemetry.system_event_rule_due.system_id -> fleet.system.id
 telemetry.system_event_rule_firing.rule_id -> telemetry.system_event_rule.id
 telemetry.system_event_rule_firing.system_id -> fleet.system.id

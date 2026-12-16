@@ -454,14 +454,14 @@ func (p *PG) staffedMarkingFaults(ctx context.Context, q txQuerier, comps []stri
 			from system_member m join x on x.id = m.component_id
 			group by m.system_id),
 		due as (
-			insert into system_event_rule_due (system_id)
-			select s.id from system s join staffed f on f.system_id = s.id and f.faulty
+			insert into system_event_rule_due (system_id, by_change)
+			select s.id, $5 from system s join staffed f on f.system_id = s.id and f.faulty
 			where exists (select 1 from system_event_rule_binding b where b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 			   or exists (select 1 from system_event_rule_firing rf where rf.system_id = s.id)
 			   or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null)
 			returning system_id)
 		select s.id, s.name, (select count(*) from due) from system s join staffed f on f.system_id = s.id
-		order by s.name`, comps, faulty, healthKey, health.Healthy.String())
+		order by s.name`, comps, faulty, healthKey, health.Healthy.String(), byChange(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("storage: systems staffed by %d components: %w", len(comps), err)
 	}

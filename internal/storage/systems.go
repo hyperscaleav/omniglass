@@ -1114,7 +1114,7 @@ func (p *PG) UpdateSystem(ctx context.Context, actorID, name string, patch Syste
 	// moves its slots and members: either way its calc rules recompute.
 	if !sameOptional(before.SystemTypeID, after.SystemTypeID) || standardMoves {
 		// Its standard rules read its members and slots (#3207).
-		if err := p.markStandardRulesDue(ctx, tx, after.ID); err != nil {
+		if err := p.markSystemsChanged(ctx, tx, after.ID); err != nil {
 			return nil, err
 		}
 		if err := markSystemCalcRules(ctx, tx, after.ID); err != nil {

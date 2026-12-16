@@ -575,7 +575,7 @@ func (p *PG) markVariableSystemsDue(ctx context.Context, tx pgx.Tx, name, kind, 
 	if err != nil {
 		return err
 	}
-	return p.markStandardRulesDue(ctx, tx, ids...)
+	return p.markSystemsChanged(ctx, tx, ids...)
 }
 
 // criteriaVariables holds the variables a write's criteria read to the
@@ -752,7 +752,7 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 			if err != nil {
 				return err
 			}
-			if err := p.markStandardRulesDue(ctx, tx, ids...); err != nil {
+			if err := p.markSystemsChanged(ctx, tx, ids...); err != nil {
 				return err
 			}
 		}

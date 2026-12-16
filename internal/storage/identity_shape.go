@@ -268,6 +268,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"system_slot_standard":               {Shape: ShapeIDOnly, Reason: "a standard a slot that holds systems accepts (#3657), keyed by the slot and the standard; written and read through the slot"},
 	"alarm_slot":                         {Shape: ShapeIDOnly, Reason: "what a system's alarm names (#3204, #3655): a slot, a member of it, or a member in no slot (#3696), once per member; keyed by its own id, read through its alarm, never addressed on its own"},
 	"system_slot_override":               {Shape: ShapeIDOnly, Reason: "a system's override of a slot's declaration (#3206), keyed by the system and the slot; addressed through the slot"},
+	"system_event_rule_change":           {Shape: ShapeIDOnly, Reason: "when the newest write that changed what a system's rules read or ask was (#3697), one row a system; read only to date its alarms, never named"},
 	"system_event_rule_due":              {Shape: ShapeIDOnly, Reason: "one mark per write that moved a system's system event rules (#3207, #3650); the sweep's work list, never named"},
 	"system_event_rule_binding":          {Shape: ShapeIDOnly, Reason: "where a system event rule applies, the platform, a standard or a system, with its overrides (#3224, #3655); keyed by rule and point"},
 	"system_event_rule_state":            {Shape: ShapeIDOnly, Reason: "a system event rule's pending streak, keyed by rule, system and fill; nothing addresses it by name"},

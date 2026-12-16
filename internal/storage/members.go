@@ -146,7 +146,7 @@ func (p *PG) memberMoved(ctx context.Context, tx pgx.Tx, systemID, componentID s
 	if err := p.ownersMoved(hctx, tx, []string{componentID}, nil); err != nil {
 		return err
 	}
-	if err := p.markStandardRulesDue(ctx, tx, systemID); err != nil {
+	if err := p.markSystemsChanged(ctx, tx, systemID); err != nil {
 		return err
 	}
 	deferred.systems.add(ownerRef{ID: systemID})

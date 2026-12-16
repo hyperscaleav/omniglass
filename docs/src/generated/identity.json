@@ -650,6 +650,12 @@
       "labelled": false
     },
     {
+      "table": "system_event_rule_change",
+      "shape": "id only",
+      "reason": "when the newest write that changed what a system's rules read or ask was (#3697), one row a system; read only to date its alarms, never named",
+      "labelled": false
+    },
+    {
       "table": "system_event_rule_due",
       "shape": "id only",
       "reason": "one mark per write that moved a system's system event rules (#3207, #3650); the sweep's work list, never named",

@@ -249,7 +249,7 @@ var componentConfig = scopedConfig[Component]{
 		if err != nil {
 			return err
 		}
-		return p.markStandardRulesDue(ctx, tx, systems...)
+		return p.markSystemsChanged(ctx, tx, systems...)
 	},
 }
 
@@ -640,7 +640,7 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	}
 	if spec.SystemName != nil {
 		// The system's rules read every component in it (#3696).
-		if err := p.markStandardRulesDue(ctx, tx, sysID); err != nil {
+		if err := p.markSystemsChanged(ctx, tx, sysID); err != nil {
 			return nil, err
 		}
 	}

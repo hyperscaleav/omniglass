@@ -88,7 +88,7 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	// from a write not yet committed outlives it and the next tick reads that
 	// write's values (evaluateSystemRulesIn, #3650). A mark waits on no one, so
 	// spending them before the rules' locks holds up no writer.
-	kept, err := spendSystemMarks(ctx, tx, mine)
+	kept, changes, err := spendSystemMarks(ctx, tx, mine)
 	if err != nil {
 		return err
 	}
@@ -151,6 +151,9 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 			return err
 		}
 		seenBy[id] = seen
+	}
+	if err := recordSystemChanges(ctx, tx, changes); err != nil {
+		return err
 	}
 	if err := p.flushSystemTransitions(ctx, tx, tb.sys); err != nil {
 		return err

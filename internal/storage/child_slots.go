@@ -285,7 +285,7 @@ func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName,
 		return err
 	}
 	// The parent's slot gained a member its rules read: it is due.
-	if err := p.markStandardRulesDue(ctx, tx, sys.ID); err != nil {
+	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
 		return err
 	}
 	if err := p.recomputeChain(ctx, tx, nil, []ownerRef{{ID: sys.ID, Name: sys.Name}}, nil); err != nil {
@@ -352,7 +352,7 @@ func (p *PG) unassignChildOnce(ctx context.Context, actorID, systemName, slotNam
 	if err := p.clearReplacedTx(hctx, tx, actorID, sys.ID, child.ID); err != nil {
 		return err
 	}
-	if err := p.markStandardRulesDue(ctx, tx, sys.ID); err != nil {
+	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
 		return err
 	}
 	deferred.systems.add(ownerRef{ID: sys.ID, Name: sys.Name})
@@ -415,11 +415,11 @@ func (p *PG) markParentsOfFaults(ctx context.Context, q txQuerier, systems []str
 				order by p.id desc limit 1) l on true),
 		parent as (
 			select distinct ra.system_id from system_slot_assignment ra join x on x.id = ra.child_system_id and x.faulty)
-		insert into system_event_rule_due (system_id)
-		select s.id from system s join parent f on f.system_id = s.id
+		insert into system_event_rule_due (system_id, by_change)
+		select s.id, $5 from system s join parent f on f.system_id = s.id
 		where exists (select 1 from system_event_rule_binding b where b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 		   or exists (select 1 from system_event_rule_firing rf where rf.system_id = s.id)
-		   or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null)`, children, faulty, healthKey, health.Healthy.String())
+		   or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null)`, children, faulty, healthKey, health.Healthy.String(), byChange(ctx))
 	if err != nil {
 		return fmt.Errorf("storage: mark the parents of %d children: %w", len(children), err)
 	}

@@ -712,8 +712,10 @@ func explainingOffers(ctx context.Context, q querier, asks []rootAsk) ([][]corre
 // The floor applies after the cap, so it never opens before its root
 // opened, the system's last alarm change, or the newest change on the
 // system that made its rules read something new: its creation, a component
-// joining it, a slot assignment, an override, a declaration of one of its slots, or a
-// member's alarm clearing (which can move a choice's active alternate).
+// joining it, a slot assignment, an override, a declaration of one of its
+// slots, a member's alarm clearing (which can move a choice's active
+// alternate), or someone's write that took one of those away or changed what
+// its rules ask (recordSystemChanges, #3697).
 // With no input time known it opens now.
 const systemAlarmOpensSQL = `greatest(least(clock_timestamp(), coalesce(t.at, clock_timestamp())),
 		(select ro.raised_at from alarm ro where ro.id = nullif(t.root, '')::uuid),
@@ -723,7 +725,8 @@ const systemAlarmOpensSQL = `greatest(least(clock_timestamp(), coalesce(t.at, cl
 			(select max(sa.created_at) from system_slot_assignment sa where sa.system_id = sy.id),
 			(select max(so.updated_at) from system_slot_override so where so.system_id = sy.id),
 			(select max(sl.updated_at) from system_slot sl where sl.system_id = sy.id or sl.standard_id = sy.standard_id),
-			(select max(ma.cleared_at) from system_member sm join alarm ma on ma.component_id = sm.component_id where sm.system_id = sy.id))
+			(select max(ma.cleared_at) from system_member sm join alarm ma on ma.component_id = sm.component_id where sm.system_id = sy.id),
+			(select ch.changed_at from system_event_rule_change ch where ch.system_id = sy.id))
 		 from system sy where sy.id = t.s))`
 
 // inputTime is a fire's input time for systemAlarmOpensSQL, nil when none

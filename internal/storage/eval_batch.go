@@ -600,9 +600,10 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 // each eligible system's raw fingerprint. Its members are every component in
 // the system, each with the slot and route it has or with none, because a rule
 // reads them all through members and the ones in no slot through unslotted
-// (#3696). The newest observed or calculated value of a member's key is read one series at a time through property_series_idx (the key's
-// instances walked by a skip scan, then the newest row of each), so what it
-// reads grows with the series a system has, never with their history (#3591).
+// (#3696). The newest observed or calculated value of a member's key is read
+// one series at a time through property_series_idx (the key's instances walked
+// by a skip scan, then the newest row of each), so what it reads grows with
+// the series a system has, never with their history (#3591).
 // Sorting the history of every series for its newest row cost more as history
 // grew, and the print skipped almost nothing.
 const systemPrintSQL = `select s.id::text, coalesce(s.standard_id::text, '') || '|' ||
