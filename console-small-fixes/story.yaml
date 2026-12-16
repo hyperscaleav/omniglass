@@ -1,0 +1,26 @@
+title: Change a rule and keep your place
+description: The console used to lose your place each time a small form opened or closed. Now it keeps it.
+steps:
+  - goto: /standards?open=local/huddle-room
+    caption: This is the Huddle Room standard. It has one rule.
+  - click: 'button[aria-label^="Show how"] >> nth=0'
+    caption: Open the rule to see what it does here.
+  - click: 'button[aria-label^="Override Severity for"]'
+    caption: Change its severity. The list is ready for the keyboard at once.
+  - wait: { selector: 'select[aria-label^="Severity for"]:focus' }
+    caption: No click needed. Before, the keyboard went back to the top of the page.
+  - press: Escape
+    caption: Press Escape to change your mind. Only the small form closes.
+  - wait: { selector: 'button[aria-label^="Override Severity for"]:focus' }
+    caption: You are back on the button you came from.
+  - press: Enter
+    caption: Press Enter to open it again.
+  - wait: { selector: 'select[aria-label^="Severity for"]:focus' }
+    caption: Tab moves to Save, and Enter saves.
+  - press: Tab
+    caption: Now on Save.
+  - press: Enter
+    caption: Save the change.
+  - wait: { selector: '[data-field="severity"][data-origin="overridden"] button:focus' }
+    caption: Saved, and your place is kept, so you can carry on from here.
+    poster: true
