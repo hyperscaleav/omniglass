@@ -10,7 +10,7 @@ import {
   ALARM_TIMELINE_PREFIX,
   clearAlarm,
   componentAlarmsKeys,
-  componentAlarmsQuery,
+  componentAlarmsReadQuery,
   raiseAlarm,
   splitAlarms,
   unacknowledgedCount,
@@ -55,14 +55,14 @@ import Tooltip from "./ui/Tooltip";
 // each level's label and color through SeverityBadge.
 
 export default function AlarmsPanel(props: { component: string; canUpdate: boolean; canAcknowledge?: boolean; canSnooze?: boolean }): JSX.Element {
-  const q = useRead(componentAlarmsQuery, () => [props.component], { refetchOnFocus: false });
+  const q = useRead(componentAlarmsReadQuery, () => [props.component], { refetchOnFocus: false });
 
   const scale = useSeverity();
-  const split = createMemo(() => splitAlarms(q.data ?? [], scale().levels));
+  const split = createMemo(() => splitAlarms(q.data?.alarms ?? [], scale().levels));
   const active = () => split().active;
   const cleared = () => split().cleared;
   // The queue an operator actually works: raised, and nobody has looked at it.
-  const unseen = createMemo(() => unacknowledgedCount(q.data ?? []));
+  const unseen = createMemo(() => unacknowledgedCount(q.data?.alarms ?? []));
 
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -136,7 +136,9 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
         fallback={
           <Show when={!q.isLoading}>
             <p class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-faint">
-              Nothing is wrong here: this component has no active alarm, so its own health is healthy.
+              {q.data?.health === "unknown"
+                ? "No alarm is active, but nothing has been collected from this component yet, so its own health is unknown."
+                : "Nothing is wrong here: this component has no active alarm, so its own health is healthy."}
             </p>
           </Show>
         }
