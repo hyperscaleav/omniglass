@@ -308,10 +308,10 @@ Correctness, each candidate's digest against `per-mark-serial`'s:
 
 A change that claims to make evaluation faster or cheaper needs a before and an after, measured the same way.
 `make perf-ab BASE=<ref> PERF_HEAD=<ref>` does that. It builds the bench at each ref, runs each on its own
-throwaway Postgres at three fixed points, and writes a side-by-side report. It takes about 2 to 3 hours with the default three repeats of each ref.
+throwaway Postgres at three fixed points, and writes a side-by-side report. It takes about 4 hours with the default three repeats of each ref.
 
 - **The load is fixed in the repo** (`internal/perfab/points.go`): the bench's `-scenario university
-  -standard medium-classroom` fleet (see the flags above), at 100, 700 and 1500 systems, one replica, no
+  -standard medium-classroom` fleet (see the flags above), at 100, 1000 and 2500 systems, one replica, no
   burst. Each point has a 2-minute warm-up and a 5-minute steady window. The three sizes are a small
   fleet, a middle one and a large one.
 - **Each ref runs three times by default**, alternating (base, head, base, head, ...), so a slow drift of the host lands
