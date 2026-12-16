@@ -1978,14 +1978,14 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 		}
 		since = max(0, since-RuleReconcileLookback)
 	}
-	var to RuleMark
-	var snap snapshotBounds
-	if err := p.pool.QueryRow(ctx, ruleMarksSQL, since).Scan(&to.Property, &to.Metric, &snap.xminText, &snap.xmaxText); err != nil {
-		return fmt.Errorf("storage: rule reconcile marks: %w", err)
-	}
-	xmin, xmax, err := snap.parse()
+	own, err := p.passTransaction(ctx)
 	if err != nil {
 		return err
+	}
+	var to RuleMark
+	var xmin uint64
+	if err := p.pool.QueryRow(ctx, ruleMarksSQL, since).Scan(&to.Property, &to.Metric, &xmin); err != nil {
+		return fmt.Errorf("storage: rule reconcile marks: %w", err)
 	}
 	if !st.started {
 		start := lookback(to)
@@ -2012,8 +2012,8 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 	// before it, so a sample that committed since the last pass, below this
 	// floor, is read now.
 	floor := RuleMark{
-		Property: max(from.Property, st.horizon[0].pass(to.Property, xmin, xmax)),
-		Metric:   max(from.Metric, st.horizon[1].pass(to.Metric, xmin, xmax)),
+		Property: max(from.Property, st.horizon[0].pass(to.Property, xmin, own)),
+		Metric:   max(from.Metric, st.horizon[1].pass(to.Metric, xmin, own)),
 	}
 	st.horizon[0].forget(floor.Property)
 	st.horizon[1].forget(floor.Metric)
@@ -2114,10 +2114,10 @@ func (p *PG) saveRuleMarks(ctx context.Context, st *RuleReconcileState) error {
 }
 
 // ruleMarksSQL reads a pass's upper marks ($1 the metric lane's lower one):
-// the newest committed sample id on each lane, and the bounds of the snapshot
-// it saw them in, for the reconcile horizon.
+// the newest committed sample id on each lane, and the oldest transaction still
+// running then, for the reconcile horizon.
 const ruleMarksSQL = `select coalesce((select max(id) from property), 0),
-			coalesce((select max(id) from metric where id > $1), $1), ` + snapshotBoundsSQL
+			coalesce((select max(id) from metric where id > $1), $1), ` + oldestRunningSQL
 
 // ruleCandidates reads, in one statement, every enabled rule's series on a
 // lane that took a sample with an id in (from, to]: the newest sample of the

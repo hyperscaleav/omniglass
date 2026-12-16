@@ -14,10 +14,10 @@ refs: [3650, 3590, 3207, 3535, 3652]
     marks it can see, each from a write already committed, before it reads the members' values. A
     mark from a write still open is not seen, so it outlives the evaluation and the next tick reads
     that write's values. No mark write or spend waits on another.
-  - **The reconcile's watermark trails the open transactions.** A pass reads the newest property id
-    and the snapshot's xmin and xmax in one statement. It moves the watermark to a pass's newest id
-    only when a later snapshot's xmin is at or past the xmax of the pass after it: every transaction
-    that could own a row at or below that id has ended. The rows a pass reads above the watermark
+  - **The reconcile's watermark trails the open transactions.** A pass takes a
+    transaction id, then reads the newest property id and the snapshot's xmin in one statement. It moves
+    the watermark to a pass's newest id only when a snapshot's xmin is at or past the transaction id of
+    the pass after it: every transaction that could own a row at or below that id has ended. The rows a pass reads above the watermark
     are noted, so the next pass skips them and reads only the late ones. The watermark never trails
     the newest id by more than 100,000 ids, so a long-open transaction cannot grow a pass.
   - **The component rule reconcile moves its floor the same way** (#3652). It used to reread from the
@@ -38,9 +38,12 @@ refs: [3650, 3590, 3207, 3535, 3652]
   over mark rows (#3375). A row per write costs at most one mark row per sample row, only for systems
   another server holds, and none on a single server. For the watermark, rereading a fixed overlap of
   ids (what the component reconcile's two marks did before #3652) was rejected: a transaction open
-  longer than the overlap is still missed, and the snapshot gives the exact bound for the cost of one more column read.
+  longer than the overlap is still missed, and the snapshot gives the exact bound for the cost of one more short statement a pass.
 - **Amended (#3645):** a single server writes mark rows too. A system's health now comes from its rules,
   so a write that its members' samples do not cover marks it in Postgres on any server: a value on the
   system itself, a value on a child system its parent's rules read, and a member or child system going
   in or out of outage. The cost named above, a row per sample for systems another server holds, is
   unchanged for a member's own samples.
+- **Amended (#3710):** the bound was the snapshot's xmax. That is one past the newest transaction that has
+  finished, so on a quiet server an open landing could be the newest transaction of all, its id equal to
+  xmax, and be taken as ended. A pass's own transaction id is above every one already given out.

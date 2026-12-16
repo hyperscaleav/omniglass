@@ -1363,22 +1363,21 @@ func standardRuleMessage(r SystemEventRule) string {
 // rows a pass reads above the watermark are noted, so the next pass, which
 // reads them again, passes over them and reads only the late ones.
 func (p *PG) reconcileStandardMarks(ctx context.Context) error {
-	var hi int64
-	var snap snapshotBounds
-	if err := p.pool.QueryRow(ctx, `select coalesce(max(id), 0), `+snapshotBoundsSQL+`
-		from property`).Scan(&hi, &snap.xminText, &snap.xmaxText); err != nil {
-		return fmt.Errorf("storage: reconcile watermark: %w", err)
-	}
-	xmin, xmax, err := snap.parse()
+	own, err := p.passTransaction(ctx)
 	if err != nil {
 		return err
+	}
+	var hi int64
+	var xmin uint64
+	if err := p.pool.QueryRow(ctx, `select coalesce(max(id), 0), `+oldestRunningSQL+` from property`).Scan(&hi, &xmin); err != nil {
+		return fmt.Errorf("storage: reconcile watermark: %w", err)
 	}
 	// A fresh process starts from the newest row less the span, which a mark
 	// the process before it lost falls inside. A transaction open for a long
 	// time (a large backfill) holds the watermark back, and past the span it
 	// is let go, so a pass never reads more than the span.
 	wm := max(p.standardWatermark.Load(), hi-reconcileSpan, 0)
-	safe := max(p.standardHorizon.pass(hi, xmin, xmax), wm)
+	safe := max(p.standardHorizon.pass(hi, xmin, own), wm)
 	p.standardHorizon.forget(safe)
 	if len(p.standardKeys.reads()) == 0 || hi <= wm {
 		// No rule reads any key: no row can mark a system. A key gained
