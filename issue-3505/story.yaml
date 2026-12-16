@@ -1,0 +1,11 @@
+title: A component nothing has collected from no longer reads healthy in its Alarms section
+setup:
+  - post: /components
+    body: { name: aud-projector-unknown, label: Unknown Projector, product: boreal-beam-340, location: hq-tower-12-01 }
+steps:
+  - goto: /components/aud-projector-unknown?tab=configure
+    caption: A new component with nothing collected from it
+  - wait: { text: unknown, timeout: 8000 }
+    caption: Its health badge reads unknown
+  - wait: { text: its own health is unknown, timeout: 8000 }
+    caption: The Alarms section now agrees with the badge
