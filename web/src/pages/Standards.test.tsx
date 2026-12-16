@@ -161,7 +161,7 @@ describe("Standards page", () => {
     expect(within(blade).getByText("seat_count")).toBeInTheDocument();
     expect(within(blade).getByText("8")).toBeInTheDocument();
     expect(within(blade).getByText("table-mic")).toBeInTheDocument();
-    expect(within(blade).getByText("2 wanted")).toBeInTheDocument();
+    expect(within(blade).getByText("Quorum 2")).toBeInTheDocument();
     // ...and nothing shaped like a mutating control renders, even for an admin.
     expect(within(blade).queryByLabelText("Property to declare")).not.toBeInTheDocument();
     expect(within(blade).queryByLabelText("Metric to declare")).not.toBeInTheDocument();

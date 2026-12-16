@@ -118,7 +118,7 @@ type healthSlotBody struct {
 	Impaired   bool              `json:"impaired" doc:"True when satisfying is below quorum"`
 	AssignedTo []string          `json:"assigned_to" doc:"The assigned components the caller may read (component:read), or the child systems (system:read) in a slot that holds systems, by name; satisfying, short and spare count every one assigned"`
 	Hidden     int               `json:"hidden" doc:"How many of those assigned the caller may not read (component:read, or system:read for a child system): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count"`
-	Down       []string          `json:"down" doc:"Those assigned that the caller may read whose own health is outage; empty when the slot is merely short-staffed or only degraded"`
+	Down       []string          `json:"down" doc:"Those assigned that the caller may read whose own health is outage, also when the slot has enough without them; empty when the slot is merely short-staffed or only degraded"`
 	Alarms     []healthAlarmBody `json:"alarms" doc:"The active alarms on those down"`
 	// Choice, Alternate and Active are the #626 grouping: a slot can belong
 	// to an exclusive-or group instead of contributing unconditionally.

@@ -512,7 +512,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                   </section>
                   <section class="flex flex-col gap-2">
                     <div class="flex items-center justify-between gap-2">
-                      <Eyebrow label={hasSystems(members()) ? "Components and systems" : "Components"} hint="The pieces of this system, each with the slot it fills. A slot gets its own header only where it says something a column cannot: more than one wanted, a shortfall, or nobody staffing it yet." />
+                      <Eyebrow label={hasSystems(members()) ? "Components and systems" : "Components"} hint="The pieces of this system, each with the slot it fills. A slot gets its own header only where it says something a column cannot: a quorum above 1, a shortfall, or nobody staffing it yet." />
                       <Show when={!noMembers()}>
                         <AddComponentLink system={id()} size="xs" intent="quiet" />
                       </Show>

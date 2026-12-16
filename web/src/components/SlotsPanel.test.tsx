@@ -183,10 +183,10 @@ describe("SlotsPanel", () => {
     // No health seeded: the lens must not render undefined, so it falls back
     // to the health-blind figures the slots read already carries.
     expect(within(slotRow(getByText("Table microphone"))).getByText("understaffed")).toBeTruthy();
-    expect(within(slotRow(getByText("Table microphone"))).getByText("2 wanted, 1 assigned")).toBeTruthy();
+    expect(within(slotRow(getByText("Table microphone"))).getByText("Quorum 2, 1 assigned")).toBeTruthy();
     const staffed = slotRow(getByText("Main display"));
     expect(within(staffed).queryByText("understaffed")).toBeNull();
-    expect(within(staffed).getByText("1 wanted, 1 assigned")).toBeTruthy();
+    expect(within(staffed).getByText("Quorum 1, 1 assigned")).toBeTruthy();
   });
 
   it("reads short from health, not assignment count: a down occupant still counts as assigned", async () => {

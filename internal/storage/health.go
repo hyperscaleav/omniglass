@@ -143,12 +143,11 @@ type HealthMember struct {
 	Alarms []Alarm
 }
 
-// HealthSlot is one contributing slot, with the causing chain when it is
-// impaired. Down and Alarms are what turn a verdict into something an
-// operator can act on: which assigned components are not occupying their
-// slot, and the alarms that took them down. A satisfied slot carries
-// neither, and a slot that is merely short-staffed (nobody down, just nobody
-// assigned) carries Down empty too.
+// HealthSlot is one contributing slot. Down and Alarms are what an operator can
+// act on: which assigned components are in outage, and the alarms that put them
+// there. They are named whether or not the slot still meets its quorum. A slot
+// that is merely short-staffed (nobody down, just nobody assigned) carries
+// both empty.
 //
 // Choice, Alternate and Active are the #626 grouping, carried onto the
 // report so a consumer can group what the verdict already groups: Choice
@@ -1691,10 +1690,10 @@ func readableAssignees(ctx context.Context, q querier, slots []resolvedSlot, rea
 	return read.admits(ctx, q, comps, children)
 }
 
-// explainSlot turns a resolved slot into the report row, adding the causing chain
-// when the slot is impaired: which assigned components or child systems are not
-// occupying their slot (down), and which active alarms took them down. A satisfied slot needs
-// no explanation, so it costs no alarm read. activeAlt is the choice-id to
+// explainSlot turns a resolved slot into the report row, naming the assigned
+// components or child systems in outage (down) and the active alarms that put
+// them there. A slot names them even when it has enough without them, so a dead
+// spare or an optional part never reads as working. activeAlt is the choice-id to
 // active-alternate-name lookup (activeAlternates), the one the rules read, so
 // a slot's Active flag agrees with what they check.
 //
@@ -1733,9 +1732,6 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 		}
 	}
 	row.Hidden = len(r.Assigned) - len(row.AssignedTo)
-	if !row.Impaired {
-		return row, nil
-	}
 
 	for i, c := range r.Assigned {
 		if c.Occupies() || !readable[r.AssignedIDs[i]] {
@@ -1757,8 +1753,6 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 		}
 		row.Alarms = append(row.Alarms, alarms...)
 	}
-	// The slot may be short-staffed rather than broken: nobody was assigned at
-	// all, so nobody is "down" and there is no alarm to name.
 	return row, nil
 }
 

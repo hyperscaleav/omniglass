@@ -226,10 +226,10 @@ export function swapPath(positions: number[], from: number, to: number): [number
 }
 
 // staffingLabel reads the quorum against the fill count, in the operator's words:
-// how many the slot wants, how many it has. The shortfall itself is the server's
+// how many the slot needs, how many it has. The shortfall itself is the server's
 // `understaffed`, not recomputed here, so the console and the API never disagree
 // about whether a slot is staffed.
 export function staffingLabel(slot: { quorum: number; assigned: number }): string {
   if (slot.quorum === 0) return `Optional, ${slot.assigned} assigned`;
-  return `${slot.quorum} wanted, ${slot.assigned} assigned`;
+  return `Quorum ${slot.quorum}, ${slot.assigned} assigned`;
 }

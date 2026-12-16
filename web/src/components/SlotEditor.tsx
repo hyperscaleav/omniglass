@@ -620,7 +620,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                   fallback={
                     <div class="flex flex-col gap-1">
                       <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="badge badge-ghost badge-sm tnum">{r().quorum === 0 ? "Optional" : `${r().quorum} wanted`}</span>
+                        <span class="badge badge-ghost badge-sm tnum">{r().quorum === 0 ? "Optional" : `Quorum ${r().quorum}`}</span>
                         <Show when={r().holds === "systems"}><span class="badge badge-ghost badge-sm">holds systems</span></Show>
                       </div>
                       <div class="flex flex-wrap items-center gap-1.5">

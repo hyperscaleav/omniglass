@@ -42,7 +42,7 @@ import Tooltip from "./ui/Tooltip";
 // SlotsPanel lists the slots a system needs filled, resolved. A SLOT is a slot:
 // a table microphone, a main display. It names the TYPED-SLOT guard (#626) a
 // filling component's product must clear and carries a QUORUM, how many
-// components it wants, so a slot reads as "2 wanted, 1 assigned" and is
+// components it needs, so a slot reads as "Quorum 2, 1 assigned" and is
 // UNDERSTAFFED until it has them. UNDERSTAFFED is assignment arithmetic
 // (quorum minus rows), health-blind; the panel's SHORT/SPARE figures come
 // from the health read instead (satisfying, occupancy-aware: an assigned

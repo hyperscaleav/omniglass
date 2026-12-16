@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/health"
@@ -372,6 +373,14 @@ func TestHealthFollowsTheSlotsQuorum(t *testing.T) {
 		// The component is down whatever its system needs.
 		if _, v := f.recorded(t, ctx, "component", "bar-1"); v != "outage" {
 			t.Errorf("component at quorum %d = %q, want outage", c.quorum, v)
+		}
+		// So the slot names it as down, optional or not.
+		rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all)
+		if err != nil {
+			t.Fatalf("system health at quorum %d: %v", c.quorum, err)
+		}
+		if len(rep.Slots) != 1 || !slices.Equal(rep.Slots[0].Down, []string{"bar-1"}) {
+			t.Errorf("slots at quorum %d = %+v, want table-mic with bar-1 down", c.quorum, rep.Slots)
 		}
 	}
 	// A negative quorum is a named refusal, not a constraint violation.
@@ -1026,6 +1035,10 @@ func TestAlarmOnSpareDoesNotShort(t *testing.T) {
 	}
 	if slot.Impaired {
 		t.Errorf("slot impaired = %v, want false: quorum 1 is still met by the spare", slot.Impaired)
+	}
+	// The slot is fine, but the component is not, so the slot still names it.
+	if !slices.Equal(slot.Down, []string{"bar-1"}) || len(slot.Alarms) != 1 {
+		t.Errorf("down = %v with %d alarms, want bar-1 and its alarm though the spare covers it", slot.Down, len(slot.Alarms))
 	}
 	if rep.Verdict != "healthy" {
 		t.Fatalf("system verdict = %q, want healthy: the down component is not the only occupant", rep.Verdict)

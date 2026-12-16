@@ -80,7 +80,7 @@ describe("SlotEditor on a standard", () => {
     expect(getByText("the standard's slots")).toBeTruthy();
     const row = slotRow(getByText("table-mic"));
     expect(within(row).getByText("Table microphone")).toBeTruthy();
-    expect(within(row).getByText("2 wanted")).toBeTruthy();
+    expect(within(row).getByText("Quorum 2")).toBeTruthy();
     // The accepted type links to its own drawer, reading as the catalog row does.
     expect(within(row).getByRole("link", { name: "Video Bar" }).getAttribute("href")).toBe("/component-types?open=video-bar");
   });
@@ -209,10 +209,10 @@ describe("SlotEditor on a standard", () => {
     expect((put!.body as { quorum: number }).quorum).toBe(0);
   });
 
-  it("shows a slot with a quorum of 0 as Optional, not as 0 wanted", async () => {
+  it("shows a slot with a quorum of 0 as Optional, not as Quorum 0", async () => {
     const { getByText, queryByText } = await mount({ rows: [{ ...declared[0], quorum: 0 }] });
     await waitFor(() => expect(getByText("Optional")).toBeTruthy());
-    expect(queryByText("0 wanted")).toBeNull();
+    expect(queryByText("Quorum 0")).toBeNull();
   });
 
   it("refuses a negative quorum, before writing", async () => {
@@ -289,7 +289,7 @@ describe("SlotEditor on a standard", () => {
   it("renders the slots as facts alone while the blade is in read mode", async () => {
     const { getByText, queryByLabelText } = await mount({ editing: false });
     expect(getByText("table-mic")).toBeTruthy();
-    expect(getByText("2 wanted")).toBeTruthy();
+    expect(getByText("Quorum 2")).toBeTruthy();
     expect(queryByLabelText("Slot name")).toBeNull();
     expect(queryByLabelText("Edit table-mic")).toBeNull();
     expect(queryByLabelText("Withdraw table-mic")).toBeNull();

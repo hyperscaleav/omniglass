@@ -7878,7 +7878,7 @@ components:
           description: The choice this slot belongs to; absent when the slot is unconditional
           type: string
         down:
-          description: Those assigned that the caller may read whose own health is outage; empty when the slot is merely short-staffed or only degraded
+          description: Those assigned that the caller may read whose own health is outage, also when the slot has enough without them; empty when the slot is merely short-staffed or only degraded
           items:
             type: string
           type:

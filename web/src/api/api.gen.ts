@@ -6173,7 +6173,7 @@ export type HealthSlotBody = {
   /** The choice this slot belongs to; absent when the slot is unconditional */
   choice?: string;
   /**
-     * Those assigned that the caller may read whose own health is outage; empty when the slot is merely short-staffed or only degraded
+     * Those assigned that the caller may read whose own health is outage, also when the slot has enough without them; empty when the slot is merely short-staffed or only degraded
      * @nullable
      */
   down: string[] | null;
