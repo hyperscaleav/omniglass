@@ -474,7 +474,7 @@ retention is refused, naming the limit; within it, an absent previous is told fr
 
 A **system rule** (the `/system-calc-rules` catalog, bound to a standard or a system) derives on each system a binding reaches from the system's **slot-bound members**: the
 components assigned to one of its slots. A child system in a slot that holds systems is not one of
-them: a system calc rule reads components only, and a system event rule reads a child through its
+them: a system calc rule reads components only, and a system event rule reads a child through `members` or its
 slot. A member's sample marks
 every system rule reading its key on the systems it staffs; assigning, unassigning, declaring or
 withdrawing a slot, and creating, retyping or re-standarding a system, mark the system's rules.

@@ -1,11 +1,11 @@
 ---
 title: "A commissioning gap is not a failure, so the verdict domain gains `incomplete`"
 date: 2026-08-09
-status: "Accepted"
+status: "Superseded by [ADR-3331](/developer/architecture/decisions/adr-3331/)"
 summary: "The verdict domain gains a fourth value: a role short because its hardware was never installed reads `incomplete` (ranked between healthy and degraded) rather than its declared `impact`, which now describes failure only; `impact: none` stays healthy when empty and a losing alternate's roles contribute nothing. No migration. Amends ADR-0050"
 ---
 
-- **Date:** 2026-08-09 | **Status:** Accepted | **Pages:** [health](/concepts/health-and-alarms/health/),
+- **Date:** 2026-08-09 | **Status:** Superseded by [ADR-3331](/developer/architecture/decisions/adr-3331/) | **Pages:** [health](/concepts/health-and-alarms/health/),
   [glossary](/reference/glossary/)
 - **Decision:** the verdict domain becomes **`healthy` < `incomplete` < `degraded` < `outage`**.
   A role short of quorum because its assigned hardware is **failing** contributes its declared
@@ -37,3 +37,6 @@ summary: "The verdict domain gains a fourth value: a role short because its hard
   conflate never-measured with never-installed.
 - **Tracked under** epic [#630](https://github.com/hyperscaleav/omniglass/issues/630), slice
   [#631](https://github.com/hyperscaleav/omniglass/issues/631).
+- **Amended (2026-12-16, #3697):** `incomplete` is no longer a health state. A slot short of components raises a Warning
+  from the `system-incomplete` rule, which changes no health. Old rows that say `incomplete` stay in the
+  history and read as they did ([ADR-3331](/developer/architecture/decisions/adr-3331/)).

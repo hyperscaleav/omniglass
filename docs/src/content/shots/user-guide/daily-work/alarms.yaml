@@ -2,7 +2,7 @@ screenshots:
   - id: alarm-troubleshoot
     path: /web/systems/hq-auditorium-1
     alt: "The Hall's DSP blade (the headquarters' auditorium), its detail page in a side panel: the Alarms box holds the high alarm the reachability rule raised, Reachability lost, with Acknowledge, Snooze, the bot button that asks omnibot to troubleshoot it and its timeline, then what it is, the systems it serves and collection."
-    # The Hall is degraded on its DSP's high alarm; the alarm's component
+    # The Hall is in outage on its DSP's high alarm; the alarm's component
     # opens the DSP's blade, whose alarm row carries the troubleshoot button.
     steps:
       - action: click

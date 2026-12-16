@@ -44,8 +44,8 @@ serves the system Hubble.
 
 1. **Sign in.** Open the console address and sign in as `dev`, password `dev`. You land on **Home**.
    Every screen carries a **Lab instance** banner, so a lab is never mistaken for a real deployment.
-2. **Read Home.** The **Need attention** card counts the systems and components in outage, degraded
-   or incomplete. Note the number; the lab plants a few faults, so it is not zero.
+2. **Read Home.** The **Need attention** card counts the systems and components in outage or
+   degraded. Note the number; the lab plants a few faults, so it is not zero.
 3. **Open Simulation.** Choose **Simulation** in the sidebar. It lists every simulated component the
    outpost collects from.
 4. **Find the panel.** Type `hq-mr86-1-touch-control-1` in the filter. One row is left.
@@ -59,12 +59,13 @@ serves the system Hubble.
 8. **Watch the alarm open.** Within about a minute the page shows a **High** alarm on the panel and
    its health changes.
 9. **Follow it to the system.** Under the systems the panel serves, open **Hubble**.
-   **Alarms** names the alarm, the **Touch Control** slot reads short, and the system is degraded. Home's
+   **Alarms** names the alarm, the **Touch Control** slot has no working component left, and the system
+   is in outage. Home's
    **Need attention** count has gone up too.
 10. **Fix it.** Back on the panel's page, click the **x** on the fault chip. The panel is plugged back
     in; on the next reading the alarm clears, and the system and Home go back to how they were.
 
-That is the whole loop: collect, judge, alarm, recover. The model behind it is
+That is the whole loop: collect, evaluate, alarm, recover. The model behind it is
 [the model in one pass](/getting-started/the-model/); the rule that fired is in
 [alarms and health](/user-guide/daily-work/alarms/).
 

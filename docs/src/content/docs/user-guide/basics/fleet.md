@@ -29,7 +29,7 @@ both, marked **also in** the other; a component in no system sits directly under
 **A collapsed row says what it holds.** The Detail column counts what is inside in your
 catalog's own words (**2 buildings, 1 floor**, **19 components**, **Empty**), and the Health
 column counts the systems beneath it by health, each with its count and packed to the left in
-that order (healthy, incomplete, degraded, outage), so a lone warning is the first thing in the
+that order (healthy, degraded, outage), so a lone fault is the first thing in the
 column, never a gap and then a glyph. A row whose system has nothing in its slots reads **no components yet**, never Empty: **Empty** means no system lives there, and a system whose last component was deleted stays on its row (a row holding several systems lists it under its own header with the same words). Opening that system, in its page or its drawer, shows what a system and a slot are and offers **Add component** (the create form with this system filled in) and **Start from a standard** (the Configure tab, where the standard is chosen). A long Detail wraps to a second line and carries a
 tooltip with the whole of it. Healthy is a muted green and each kind of trouble wears its full colour, so a
 red count stands out down the page without being read. The counts include everything beneath the row, so a
@@ -88,7 +88,7 @@ The list narrows **as you type**, before Enter; **Enter** pins what you typed as
 While a filter is on, the outline becomes a flat list of matches, each with the path above
 it. On a match, **Enter** shows it in the tree, opened down to it and selected, with the filter
 cleared; **Space** or a click opens its side panel. The counts line's **need attention** is
-itself the filter: it keeps what is in outage, degraded or incomplete, and it is the same
+itself the filter: it keeps what is in outage or degraded, and it is the same
 health chip the bar shows. Its words are what it counts (**2 systems, 3 components need
 attention**) and its number is the number of rows pressing it leaves, from one count that
 Home's **Need attention** card reads too, so the two cannot disagree. The chip keeps its amber
@@ -199,10 +199,11 @@ Cause before arithmetic:
   more than one occupant, is short, or is unstaffed heads a group with its arithmetic ("1
   of 2, 1 spare") and its occupants beneath; a seat nobody staffs draws as an **empty
   slot**. A down occupant still holds its seat: that is a failure the alarms explain, not a
-  gap.
+  gap. A slot with quorum 0 reads **Optional**.
 - **A deployed system fills every slot**, so slot arithmetic appears only while hardware is
-  missing. An unstaffed slot reads **incomplete** (a commissioning gap); a staffed slot with
-  a failing member raises an alarm at the impact it declared. Same arithmetic, different cause.
+  missing. An unstaffed slot opens a Warning on the system, which changes no health; a staffed slot
+  with a failing member raises an alarm on the system only when the slot has fewer working members
+  than its quorum. Same arithmetic, different cause.
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
 - **Relationships** follow the components when the system has any: one line for each service that
@@ -216,8 +217,8 @@ Cause before arithmetic:
   [component's rules](#a-component) use.
 - A shared component is marked **also in** the other system; a member filling no slot reads
   **not in a slot**, a normal state, and the system names those members with the way to place them.
-  Its open alarms are in **Alarms** with every other member's, marked **not in a slot**. They
-  do not move the system's health, which is the worst of the alarms open on the system itself.
+  Its open alarms are in **Alarms** with every other member's, marked **not in a slot**. Nothing
+  covers for it, so an alarm on it that means outage or degraded raises an alarm on the system.
 
 ## Overview: the map and the data
 
@@ -596,5 +597,6 @@ An out-of-scope root is absent.
 
 ## Limits today
 
+- **A half-built system reads healthy.** A system with empty slots reads healthy while its Warning is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **A system's At a glance can trail its values.** The system's cards re-read when the system's health is recomputed (as a member's health is), not when a value changes, so on a system page left open a value can lag its owner's own page and come to read as stale. Open the member for its current values. Tracked in [#2781](https://github.com/hyperscaleav/omniglass/issues/2781).

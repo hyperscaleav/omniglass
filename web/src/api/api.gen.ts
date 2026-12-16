@@ -8197,7 +8197,7 @@ export type ListSystemEventRuleBindingsOutputBody = {
 };
 
 /**
- * A rule that evaluates a system's slots together and fires on the system when its criteria hold, opening the system's alarm if it carries a severity.
+ * A rule that evaluates a system as a whole, its components and slots together, and fires on the system when its criteria hold, opening the system's alarm if it carries a severity.
  */
 export type SystemEventRuleBody = {
   /** A URL to the JSON Schema for this object. */

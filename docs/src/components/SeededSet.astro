@@ -107,12 +107,11 @@ if (nested && tree.length !== rows.length) {
     </table>
   ) : kind === 'system_event_rules' ? (
     <table class="seeded-set">
-      <thead><tr><th>Rule</th><th>Runs</th><th>Fires</th><th>Clears</th><th>Writes</th><th>Severity</th></tr></thead>
+      <thead><tr><th>Rule</th><th>Fires</th><th>Clears</th><th>Writes</th><th>Severity</th></tr></thead>
       <tbody>
         {rows.map((r) => (
           <tr>
             <td><code>{r.name}</code> ({r.label})</td>
-            <td>{r.per_slot ? <>once per slot, read as <code>each</code></> : 'once per system'}</td>
             <td><code>{r.fire}</code></td>
             <td>{r.clear ? <code>{r.clear}</code> : 'the opposite'}</td>
             <td><code>{r.fire_event_type}</code>{r.clear_event_type ? <>, <code>{r.clear_event_type}</code></> : ''}</td>

@@ -1,6 +1,6 @@
 screenshots:
   # The component is reached the way an operator reaches it: from the
-  # degraded Hall's view (the headquarters' auditorium, where the training
+  # Hall's view (the headquarters' auditorium, where the training
   # scene unplugs the DSP) through its Alarms box to the component the alarm names.
   # The dispatch walk, exactly.
   - id: fleet-component

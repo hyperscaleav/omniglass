@@ -35,12 +35,13 @@ beginning `rule:` is reserved for rules and refused (a 422).
 **An alarm is owned by a component or by a system.** A component's alarm states something true of
 one box (a lamp worn, a filter due, unreachable). A system's alarm is opened by a
 [system event rule](/admin-guide/catalog/standards/#system-event-rules) that carries a severity, an
-evaluation over the system's slots together, bound to the system's standard or to the system itself (a routing mismatch, no picture on the input the room expects): `owner_kind` is `system`,
-its identity is `(system, dedup_key)`, and it names the slots it is about with the member it evaluated
-in each. It is read by whoever reads its system (`system:read`, on the system's alarm list, its
-health report and the fleet queue), each member named only where the reader's `component:read`
-(`system:read` for a child system) admits it, so a reader with the room but not the projector sees the slot `projection`, never the
-projector. Action rules route it like any alarm: its facts name `System`, `SystemLabel` and the
+evaluation over the whole system, bound to the platform, the system's standard or the system itself (a
+component down with no spare, a routing mismatch): `owner_kind` is `system`,
+its identity is `(system, dedup_key)`, and it names the faults behind it, each a component or a child
+system, with its slot when it has one. It is read by whoever reads its system (`system:read`, on the
+system's alarm list, its health report and the fleet queue), each member named only where the reader's
+`component:read` (`system:read` for a child system) admits it, so a reader with the system but not the
+projector sees the slot `projection`, never the projector. Action rules route it like any alarm: its facts name `System`, `SystemLabel` and the
 `Slots`, the component facts read empty, and a person is told only when their system read admits
 the system. A system's alarm is acknowledged and snoozed on its system
 (`POST /systems/{name}/alarms/{id}:acknowledge`, `:snooze`, `:unsnooze`), under `alarm:acknowledge` and
@@ -49,8 +50,10 @@ the system. A system's alarm is acknowledged and snoozed on its system
 
 Raising or clearing an alarm recomputes health in the same transaction, and the rollup records the
 transition as a calculated `property` sample (`source_rule='health-rollup'`). An open alarm moves its
-component by the effect its level declares; only an `outage` component stops filling its
-[slots](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled).
+component by the effect its level declares. In a
+[slot](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled), a component with an
+alarm that means outage stops counting as working, and one with an alarm that means outage or degraded
+stops counting as healthy. The shipped system rules read those counts against the slot's quorum.
 
 **The audit log records people, not the evaluator**
 ([ADR-3357](/developer/architecture/decisions/adr-3357/)). A raise or clear the rule evaluator makes on its
@@ -380,7 +383,7 @@ The official rules, what each watches and its thresholds are listed on
 closes the monitoring loop with no operator: it is bound to every transport whose probe reports
 `endpoint-reachable`, so an endpoint on any of them reading `down` for the sustain opens an alarm
 on its component at a level that takes it out of its slots, and whether that takes a system out is for
-the [slot rules](#the-shipped-slot-rules), by the slot's impact and quorum. `outpost-silent` reads the `checkin-age` the server writes every 15 s
+the [shipped system rules](#the-shipped-system-rules), by the slot's quorum. `outpost-silent` reads the `checkin-age` the server writes every 15 s
 ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
 `outpost-upgrade-required` (high) and `outpost-version-differs` (warning) read the `release-skew` the server writes
 beside it: 2 when an outpost runs a version that does not work with the server, 1 when it is a patch apart.
@@ -414,11 +417,11 @@ a system calc rule's output, as `system["<key>"]` ([below](#the-system_event_rul
 
 ## The `system_event_rule`
 
-A **system event rule** is the system tier's event rule: it evaluates a system's slots
-together rather than one component's sample. It reads a slot one member at a time
-(`slot.projection["power-state"]`), as a whole list of members (`slot.sensors.members`, with each
-member's values and whether it counts toward the slot), or slot by slot through `each` when the rule is
-per-slot, and it reads the system's own values (`system["avg-temperature"]`)
+A **system event rule** is the system tier's event rule: it evaluates one system as a whole rather than
+one component's sample, and runs once for the system. It reads the system's members as lists
+(`members`, `unslotted`, `slots` and `slot.<name>.members`, each member with its values by key and its
+`alarm_effect`), a slot one member at a time (`slot.projection["power-state"]`), and the system's own
+values (`system["avg-temperature"]`)
 ([expressions](/concepts/rules/expressions/#sites)). It has the same shape (fire and clear criteria, sustains,
 a required fire event type, an optional clear event type, an optional severity) and the same place in
 the model: a namespaced catalog entry, bound where it applies, overridden per binding.
@@ -427,25 +430,27 @@ the model: a namespaced catalog entry, bound where it applies, overridden per bi
   it) or a **system** (`system_event_rule_binding`). A binding must fit: the standard, or the system's
   own slots, declare every slot the rule's criteria read, else the bind is refused naming the slot. A
   system built to no standard has only the slots of its own, and a rule bound to it reads them. No slot
-  is on every system, so criteria in force at the platform read only `each` and `system`. Binding or
+  is on every system, so criteria in force at the platform read only `members`, `unslotted`, `slots` and
+  `system`. Binding or
   overriding at the platform needs fleet-wide grants. The most specific binding wins field by field (the
   system's own, then its standard's, then the platform's, then the rule), and a system reached at more
   than one level evaluates the rule once, so it opens one alarm. A system binding written on a
   platform-bound rule waits only on the systems that rule reaches, so turning it off for one system
   holds up no other system's rule round.
 - **What it writes.** When it fires on a system it records its firing (`system_event_rule_firing`, one
-  per rule, system and fill, the member it read in each slot; a per-slot rule has one fill for each slot)
+  per rule, system and fill, the member it read in each slot)
   and writes its fire event **owned by the system**; with a severity it also opens the system's alarm, and the event names it. When it clears it
   ends the firing, writes its clear event if it has a clear type, and resolves the alarm. A rule with no
   severity writes its events alone.
 - **When it is evaluated.** A member's sample of a key a bound rule reads marks the system due through
   the read index (`system_event_rule_read`, a rule's own reads and an overriding binding's, each row
-  saying whether it reads one slot, every slot through `each`, or the system), as do a membership,
+  saying whether it reads one slot, the whole system, or the system's own values), as do a membership,
   declaration or standard change and every rule or binding write. Some changes leave a durable mark
-  (`system_event_rule_due`) so they are never skipped: a member's alarm that moves it into or out of
-  outage, a severity level whose effect changes, a slot assignment or override, and a value written on
-  the system itself (a calc rule's output, or a sample pushed or fanned onto it) of a key a rule reads
-  as `system["<key>"]`. A durable mark written while the system is being evaluated stays, so that change is
+  (`system_event_rule_due`) so they are never skipped: an alarm on any member opening, clearing, changing
+  severity or changing its root, a severity level whose effect changes, a member joining or leaving the
+  system or a slot, a quorum change, and a value written on the system itself (a calc rule's output, or a
+  sample pushed or fanned onto it) of a key a rule reads as `system["<key>"]`. The marks are rows the
+  tick drains in batches. A durable mark written while the system is being evaluated stays, so that change is
   evaluated on the next tick. The evaluation tick
   (every second) evaluates the marked systems in batches, each once however many samples marked it. A
   streak waiting out its sustain carries the time it runs out, so a hold that ends with no further
@@ -458,21 +463,30 @@ the model: a namespaced catalog entry, bound where it applies, overridden per bi
 
 Writing one, binding it and overriding it is on [standards](/admin-guide/catalog/standards/#system-event-rules).
 
-### The shipped slot rules
+### The shipped system rules
 
-Two official system rules check every slot of every system, bound at the platform: `slot-outage`
-raises a `high` alarm on a slot whose impact is `outage`, and `slot-degraded` a `warning` alarm on one
-whose impact is `degraded`, when fewer members are `satisfying` than the slot's quorum and one put in
-is not. A member is satisfying unless it has an open outage-level alarm; in a slot that holds systems,
-the member is a child system, counted by its own alarms the same way. Each runs once per slot, so
-a slot has at most one such alarm, naming every failing member in `alarm_slot` (a component, or a
-child system); a third member failing
-or one being replaced while another still fails keeps it open. It clears when the slot works again,
-when the slot empties, or when its choice's alternate stops being active (reason `alternate`). Unassigning
-a member drops only its `alarm_slot` row. These alarms are how a slot moves its system's
-[health](/concepts/health-and-alarms/health/#a-systems-health-comes-from-its-alarms); the rules, and
-how to turn them off for a standard or a system, are on
-[standards](/admin-guide/catalog/standards/#the-slot-rules-that-ship).
+Three official system rules pass component alarms up to every system, bound at the platform. A system's
+health is the worst of its open alarms, so these rules are how a component's fault reaches it.
+
+| Rule | Fires when | Alarm | Health |
+|---|---|---|---|
+| `component-outage` | A component has an alarm that means outage, and its slot has fewer working components than its quorum | High | Outage |
+| `component-degraded` | A component has an alarm that means degraded, and its slot has fewer healthy components than its quorum | Average | Degraded |
+| `system-incomplete` | Any slot has fewer components than its quorum | Warning | No change |
+
+A component in no slot always counts. Each rule opens at most one alarm on a system, and the alarm names
+only the faults that raise it, each with its slot when it has one, in `alarm_slot` (a component, or a
+child system). A second failing component, or one being replaced while another still fails, keeps the
+alarm open. It clears when the faults behind it clear. Quorum 0 makes a slot optional, so nothing in it
+raises an alarm on the system. A member is working unless it has an open alarm that means outage, and
+healthy unless it has one that means outage or degraded; in a slot that holds systems, the member is a
+child system, counted by its own alarms the same way. These rules read alarms, never `health`, and they
+match on the alarm's effect, not the level's name, so a severity level you add counts too. A standard or a
+system turns a rule off or changes it with a binding override, as for any shipped rule. The rules in full,
+and how to change them, are on
+[standards](/admin-guide/catalog/standards/#the-rules-that-ship), and
+[health](/concepts/health-and-alarms/health/#a-systems-health-comes-from-its-alarms) explains what they do
+to a system.
 
 ## Severity: a catalog of named levels
 
@@ -487,7 +501,8 @@ The official levels ship **spaced**, so an operator inserts a level between two 
 The set is operator-customizable at `/severity-levels`, gated `severity_level:*` on an all-scope grant:
 a level's health effect moves health fleet-wide, so a holder whose grant stops at one location reads
 the levels and writes none (#917, #930). A name or rank already taken is a 409. A custom level created through the API without an effect takes
-the one its rank implies (below `warning` none, below `high` degraded, else outage). Changing a level's
+the one its rank implies (below `average` none, below `high` degraded, else outage). The shipped Warning
+level has the effect `none`, so a Warning changes no health. Changing a level's
 effect recomputes every component with an open alarm at it. The API's `outage` flag remains as a
 deprecated alias of `health_effect` being `outage`. The console reads the catalog wherever a severity
 shows, so an operator level renders and sorts like a shipped one.
@@ -762,8 +777,8 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
 - **One chooser names every root.** Roots are chosen in one place, in one order: first a root
   through the dependencies (for a system alarm, its failing members' roots), then a rule that
   [explains](/admin-guide/catalog/standards/) another. A component's alarm is rooted through its
-  dependencies. A system alarm is rooted through its failing members first: a slot alarm whose
-  members all sit under one outside outage is that outage's consequence, and one with a member that
+  dependencies. A system alarm is rooted through its failing members first: an alarm whose
+  failing members all sit under an outside outage is a consequence of it, and one with a member that
   failed on its own, or under a root inside the system, names the earliest such root instead. It is
   rooted again whenever its failing members change. Among the alarms one step offers,
   the earliest opened is the root. Rules are evaluated in rounds, and a round roots the alarms it
@@ -841,7 +856,7 @@ not mutually exclusive.
     cleared_reason: 'Why the evaluator cleared it when it had a cause (expired, operator, table_gone, endpoint_gone, or a system rule\'s resolved, replaced, rule or alternate); NULL on a plain clear, a person\'s (their audit row names them) and any alarm cleared before #3357',
     owner_kind: 'component or system: which of component_id and system_id the alarm is about (ADR-3200)',
     component_id: 'The component the alarm is about; NULL on a system\'s own alarm',
-    system_id: 'The system a system event rule raised the alarm on, about its slots together (ADR-3200); NULL on a component\'s alarm',
+    system_id: 'The system a system event rule raised the alarm on, about the system as a whole (ADR-3200); NULL on a component\'s alarm',
     system_event_rule_id: 'The system event rule that raised a system\'s alarm; NULL otherwise',
     acknowledged_at: 'When a person first recorded seeing it; NULL while nobody has. Orthogonal to cleared_at',
     acknowledged_by: 'Who recorded it; ON DELETE SET NULL, so purging a user keeps the time, and audit_log keeps the name',
@@ -920,7 +935,7 @@ sustain `system_event_rule_state` (with the time the sustain runs out), the firi
 <SchemaTable
   table="system_event_rule"
   notes={{
-    fire_criteria: 'The expression it fires on, over a standard\'s slots (the standard site)',
+    fire_criteria: 'The expression it fires on, over the system\'s members and slots (the standard site)',
     clear_criteria: 'The expression it clears on; NULL clears on the negation of fire_criteria',
     severity: 'The level the system\'s alarm opens at; NULL writes events alone',
     fire_event_type_id: 'The event type written on the system when the rule fires (FK event_type, required)',
@@ -942,7 +957,7 @@ sustain `system_event_rule_state` (with the time the sustain runs out), the firi
     clear_criteria: 'Overrides the clear criteria here; NULL inherits',
     fire_sustain: 'Overrides the fire sustain here, a duration as on every rule kind; NULL inherits',
     clear_sustain: 'Overrides the clear sustain here; NULL inherits',
-    official: 'A binding the platform ships: overridden, never deleted. Two ship, one each for slot-outage and slot-degraded, on every system',
+    official: 'A binding the platform ships: overridden, never deleted. Three ship, one each for component-outage, component-degraded and system-incomplete, on every system',
   }}
 />
 
