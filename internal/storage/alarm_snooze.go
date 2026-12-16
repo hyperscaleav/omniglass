@@ -371,12 +371,16 @@ func (p *PG) endNextExpiredSnooze(ctx context.Context, skip []string) (bool, str
 	// what it left.
 	lockKey := snoozeLockKey(c.id, key)
 	var locked bool
-	if err := tx.QueryRow(ctx, `select pg_try_advisory_xact_lock(hashtextextended($1, 0)) and pg_try_advisory_xact_lock(hashtextextended($2, 0))`,
-		lockKey, snoozeFleetLock).Scan(&locked); err != nil {
+	if err := tx.QueryRow(ctx, `select pg_try_advisory_xact_lock(hashtextextended($1, 0))`, lockKey).Scan(&locked); err != nil {
 		return false, "", fmt.Errorf("storage: lock an expired snooze: %w", err)
 	}
 	if !locked {
 		return false, lockKey, nil
+	}
+	// The fleet's is waited on: a verb of another alarm or another replica's
+	// sweep holds it for a moment, and neither waits on what this holds.
+	if err := lockAdvisory(ctx, tx, snoozeFleetLock); err != nil {
+		return false, "", err
 	}
 	if err := endExpiredTx(ctx, p, tx, c, key); err != nil {
 		return false, "", err
