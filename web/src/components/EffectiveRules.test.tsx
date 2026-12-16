@@ -291,6 +291,24 @@ describe("an override keeps the keyboard's place", () => {
     document.removeEventListener("keydown", outside);
   });
 
+  it("closes only the form on Escape from its Save or Cancel button too", async () => {
+    await mount();
+    const outside = vi.fn();
+    document.addEventListener("keydown", outside);
+    open("too-hot");
+    for (const button of ["Save Severity for too-hot", "Cancel Severity for too-hot"]) {
+      press(pencil());
+      await waitFor(() => expect(control()).toHaveFocus());
+      const b = within(row("too-hot")).getByRole("button", { name: button });
+      b.focus();
+      fireEvent.keyDown(b, { key: "Escape" });
+      await waitFor(() => expect(pencil()).toHaveFocus());
+      expect(within(row("too-hot")).queryByLabelText("Severity for too-hot")).toBeNull();
+    }
+    expect(outside).not.toHaveBeenCalled();
+    document.removeEventListener("keydown", outside);
+  });
+
   it("puts it back after a save and after handing the field back", async () => {
     const server = await mount();
     open("too-hot");

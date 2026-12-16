@@ -81,6 +81,7 @@ export default function RuleFields(p: {
     setErr(null);
     backTo(k);
   }
+  // On the form as a whole, so Escape works from Save and Cancel as well.
   const onKey = (k: FieldKey) => (e: KeyboardEvent) => {
     if (e.key !== "Escape") return;
     // Not the blade's Escape too, which would close the whole panel.
@@ -126,17 +127,16 @@ export default function RuleFields(p: {
     switch (q.f.control) {
       case "severity":
         return (
-          <select ref={focusOnMount} onKeyDown={onKey(q.f.key)} class="select select-bordered select-xs w-40" aria-label={label()} value={draft()} onChange={(e) => setDraft(e.currentTarget.value)}>
+          <select ref={focusOnMount} class="select select-bordered select-xs w-40" aria-label={label()} value={draft()} onChange={(e) => setDraft(e.currentTarget.value)}>
             <SeverityOptions selected={draft()} informational={false} />
           </select>
         );
       case "expression":
-        return <textarea ref={focusOnMount} onKeyDown={onKey(q.f.key)} class="textarea textarea-bordered w-full font-data text-xs" rows={2} aria-label={label()} value={draft()} onInput={(e) => setDraft(e.currentTarget.value)} />;
+        return <textarea ref={focusOnMount} class="textarea textarea-bordered w-full font-data text-xs" rows={2} aria-label={label()} value={draft()} onInput={(e) => setDraft(e.currentTarget.value)} />;
       default:
         return (
           <input
             ref={focusOnMount}
-            onKeyDown={onKey(q.f.key)}
             class="input input-bordered input-xs w-28 font-data"
             aria-label={label()}
             placeholder="30s"
@@ -157,7 +157,7 @@ export default function RuleFields(p: {
               {/* A narrow host (a catalog blade) gives the value its own line
                   under the label; a wide one (a fleet page) one row. */}
               <Show when={editing() === f.key} fallback={<span class="order-3 col-span-2 min-w-0 @2xl:order-2 @2xl:col-span-1"><Read f={f} /></span>}>
-                <span class="order-3 col-span-2 flex min-w-0 flex-wrap items-center gap-1.5 @2xl:order-2 @2xl:col-span-1">
+                <span onKeyDown={onKey(f.key)} class="order-3 col-span-2 flex min-w-0 flex-wrap items-center gap-1.5 @2xl:order-2 @2xl:col-span-1">
                   <Control f={f} />
                   <Button square size="xs" intent="action" icon={Check} label={`Save ${f.label} for ${p.rule.rule}`} title="Save the override" loading={busy()} onClick={() => save(f)} />
                   <Button square size="xs" icon={X} label={`Cancel ${f.label} for ${p.rule.rule}`} title="Cancel" onClick={() => close(f.key)} />
