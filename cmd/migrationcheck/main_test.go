@@ -150,3 +150,89 @@ func TestRunJudgesTheBaseTipNotTheForkPoint(t *testing.T) {
 		}
 	}
 }
+
+// TestRunHoldsMergedMigrationsFixed: dbmate runs a migration once, so a change
+// to one main already has reaches new databases only, and an upgraded one
+// misses it (#3698). A migration the branch adds stays its own to edit, and
+// what main gained since the branch left it is not the branch's to answer for.
+func TestRunHoldsMergedMigrationsFixed(t *testing.T) {
+	const widget, sql = "20260102090000_widget.sql", "-- migrate:up\nselect 1;\n-- migrate:down\n"
+	write := func(t *testing.T, dir, name string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(sql), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(t *testing.T, root, msg string) {
+		t.Helper()
+		git(t, root, "add", "-A")
+		git(t, root, "commit", "-q", "-m", msg)
+	}
+	// onMain makes a change on main after the branch left it.
+	onMain := func(t *testing.T, root string, change func()) {
+		t.Helper()
+		git(t, root, "checkout", "-q", "main")
+		change()
+		commit(t, root, "main moves on")
+		git(t, root, "checkout", "-q", "feature")
+	}
+	for _, tc := range []struct {
+		what   string
+		change func(t *testing.T, root, dir string)
+		merged bool
+		code   int
+		stderr []string
+	}{
+		{"an edit, not yet committed", func(t *testing.T, root, dir string) { write(t, dir, widget) }, false, 1, []string{widget + " is already on the base and was edited", "make migration NAME="}},
+		{"an edit, committed", func(t *testing.T, root, dir string) { write(t, dir, widget); commit(t, root, "edit") }, false, 1, []string{widget + " is already on the base and was edited"}},
+		{"a delete", func(t *testing.T, root, dir string) { git(t, root, "rm", "-q", "db/migrations/"+widget) }, false, 1, []string{widget + " is already on the base and was deleted or renamed"}},
+		{"a rename", func(t *testing.T, root, dir string) {
+			git(t, root, "mv", "db/migrations/"+widget, "db/migrations/20260103090000_widget.sql")
+		}, false, 1, []string{widget + " is already on the base and was deleted or renamed"}},
+		{"an edit found after the merge", func(t *testing.T, root, dir string) { write(t, dir, widget); commit(t, root, "edit") }, true, 1, []string{widget + " is already on the base and was edited", "is never renamed"}},
+		{"the branch's own migration, edited", func(t *testing.T, root, dir string) {
+			touch(t, dir, "20260103090000_gadget.sql")
+			commit(t, root, "add")
+			write(t, dir, "20260103090000_gadget.sql")
+		}, false, 0, nil},
+		{"a branch behind main", func(t *testing.T, root, dir string) {
+			onMain(t, root, func() { touch(t, dir, "20260103090000_landed.sql") })
+		}, false, 0, nil},
+		{"an edit on main the branch has not taken", func(t *testing.T, root, dir string) {
+			onMain(t, root, func() { write(t, dir, widget) })
+		}, false, 0, nil},
+		{"a file the branch adds under a name main took with other contents", func(t *testing.T, root, dir string) {
+			onMain(t, root, func() { touch(t, dir, "20260103090000_gadget.sql") })
+			write(t, dir, "20260103090000_gadget.sql")
+		}, false, 1, []string{"20260103090000_gadget.sql is already on the base and was edited"}},
+	} {
+		t.Run(tc.what, func(t *testing.T) {
+			root, dir := fixtureRepo(t)
+			tc.change(t, root, dir)
+			var stdout, stderr bytes.Buffer
+			if code := run(options{Repo: root, Base: "main", Dir: "db/migrations", Now: clock, Merged: tc.merged}, &stdout, &stderr); code != tc.code {
+				t.Fatalf("exit %d, want %d\nstdout: %s\nstderr: %s", code, tc.code, &stdout, &stderr)
+			}
+			for _, want := range tc.stderr {
+				if !strings.Contains(stderr.String(), want) {
+					t.Errorf("stderr does not say %q:\n%s", want, &stderr)
+				}
+			}
+		})
+	}
+}
+
+// TestRunNeedsTheForkPoint: a checkout one commit deep cannot tell a migration
+// the branch deleted from one main gained since, so it is a usage error.
+func TestRunNeedsTheForkPoint(t *testing.T) {
+	root, _ := fixtureRepo(t)
+	git(t, root, "checkout", "-q", "--orphan", "unrelated")
+	git(t, root, "commit", "-q", "-m", "no history in common")
+	var stdout, stderr bytes.Buffer
+	if code := run(options{Repo: root, Base: "main", Dir: "db/migrations", Now: clock}, &stdout, &stderr); code != 2 {
+		t.Fatalf("exit %d, want 2\nstdout: %s\nstderr: %s", code, &stdout, &stderr)
+	}
+	if !strings.Contains(stderr.String(), "no commit in common") {
+		t.Errorf("stderr does not name the missing history:\n%s", &stderr)
+	}
+}

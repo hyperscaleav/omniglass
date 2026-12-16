@@ -52,7 +52,8 @@ on GitHub-hosted runners and have a page of their own, [Agents in CI](https://gi
   page fails the PR that introduces it instead of the next deploy.
 - **`migrations.yml`** (path-filtered to `db/**`) fails a PR that adds a migration whose
   version is not newer than the newest on the base branch's tip, fetched fresh, or is stamped
-  later than the clock (`make migration-check` is the same check, locally). It also runs on
+  later than the clock, and one that edits, renames or deletes a migration the base already has
+  (`make migration-check` is the same check, locally). It also runs on
   each push to `main` against the commit before the push, the backstop for two PRs that both
   went green before either merged; there the remedy is an issue, never a rename, since a merged migration may already be applied. Uniqueness needs no base, so `make test` holds it.
 - **`docs-shots.yml`** (path-filtered to `docs/**` and `web/**`) gates the generated docs

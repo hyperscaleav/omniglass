@@ -2,7 +2,9 @@
 // apply in the order they were written (#1246): two files share a version, or
 // a migration the tree adds over a base revision is not newer than the base's
 // newest (a branch cut before another migration landed), or is stamped later
-// than the clock. The working tree is read from disk, so a migration `make
+// than the clock. It also fails when the tree changed, renamed or deleted a
+// migration the base already has (#3698): dbmate runs a migration once, so a
+// database that ran it never sees the change. The working tree is read from disk, so a migration `make
 // migration` just created counts before it is committed.
 //
 //	make migration-check                 # against origin/main (fetch it first)
@@ -14,13 +16,16 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,12 +57,24 @@ func run(o options, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "migrationcheck: %v\n", err)
 		return 2
 	}
-	base, err := baseNames(o.Repo, o.Base, o.Dir)
+	baseFiles, err := filesAt(o.Repo, o.Base, o.Dir)
 	if err != nil {
 		fmt.Fprintf(stderr, "migrationcheck: %v\n", err)
 		return 2
 	}
+	forkFiles, err := filesAtFork(o.Repo, o.Base, o.Dir)
+	if err != nil {
+		fmt.Fprintf(stderr, "migrationcheck: %v\n", err)
+		return 2
+	}
+	treeFiles, err := treeBlobs(o.Repo, o.Dir, head)
+	if err != nil {
+		fmt.Fprintf(stderr, "migrationcheck: %v\n", err)
+		return 2
+	}
+	base := slices.Sorted(maps.Keys(baseFiles))
 	errs := append(db.CheckUnique(head), db.CheckAgainstBase(base, head, o.Now)...)
+	errs = append(errs, checkUnchanged(forkFiles, baseFiles, treeFiles)...)
 	for _, err := range errs {
 		fmt.Fprintf(stderr, "migrationcheck: %v\n", err)
 	}
@@ -91,24 +108,89 @@ func treeNames(dir string) ([]string, error) {
 	return names, nil
 }
 
-// baseNames lists the .sql files the base revision holds in dir, read from git
-// so the base needs no checkout of its own.
-func baseNames(repo, base, dir string) ([]string, error) {
-	out, err := exec.Command("git", "-C", repo, "ls-tree", "--name-only", "--full-tree", base, "--", dir+"/").Output()
+// checkUnchanged reports each migration the base has that the tree changed or
+// dropped, every set a file name to its git blob id. A file that matches the
+// base or the fork point is as the branch found it. One only the base has landed
+// after the branch left, so the branch lacks it and did not delete it.
+func checkUnchanged(fork, base, tree map[string]string) []error {
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(base)) {
+		was, inFork := fork[name]
+		now, inTree := tree[name]
+		what := ""
+		switch {
+		case inTree && now != base[name] && now != was:
+			what = "edited"
+		case !inTree && inFork:
+			what = "deleted or renamed"
+		default:
+			continue
+		}
+		errs = append(errs, fmt.Errorf("%s is already on the base and was %s: a database that ran it never sees the change, so restore it and put the change in a new migration (make migration NAME=<name>)", name, what))
+	}
+	return errs
+}
+
+// filesAt is the .sql files the revision holds in dir with their blob ids,
+// read from git so the revision needs no checkout of its own.
+func filesAt(repo, rev, dir string) (map[string]string, error) {
+	out, err := gitOut(repo, "ls-tree", "--full-tree", rev, "--", dir+"/")
 	if err != nil {
-		msg := err.Error()
-		if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
-			msg = strings.TrimSpace(string(ee.Stderr))
-		}
-		return nil, fmt.Errorf("read %s at %s (fetch it first, e.g. git fetch origin main): %s", dir, base, msg)
+		return nil, fmt.Errorf("read %s at %s (fetch it first, e.g. git fetch origin main): %w", dir, rev, err)
 	}
-	var names []string
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if strings.HasSuffix(line, ".sql") {
-			names = append(names, path.Base(line))
+	files := map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		// <mode> <type> <id>\t<path>
+		meta, file, ok := strings.Cut(line, "\t")
+		if f := strings.Fields(meta); ok && len(f) == 3 && strings.HasSuffix(file, ".sql") {
+			files[path.Base(file)] = f[2]
 		}
 	}
-	return names, nil
+	return files, nil
+}
+
+// filesAtFork is filesAt the commit the tree's branch left the base at.
+func filesAtFork(repo, base, dir string) (map[string]string, error) {
+	fork, err := gitOut(repo, "merge-base", base, "HEAD")
+	if err != nil {
+		return nil, fmt.Errorf("the tree and %s have no commit in common here, so what the branch changed cannot be told (a shallow clone needs its history: git fetch --unshallow): %w", base, err)
+	}
+	return filesAt(repo, fork, dir)
+}
+
+// treeBlobs is the blob id git would give each named file in the working tree.
+func treeBlobs(repo, dir string, names []string) (map[string]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	args := []string{"hash-object", "--"}
+	for _, n := range names {
+		args = append(args, path.Join(dir, n))
+	}
+	out, err := gitOut(repo, args...)
+	if err != nil {
+		return nil, fmt.Errorf("hash the tree's migrations: %w", err)
+	}
+	ids := strings.Fields(out)
+	if len(ids) != len(names) {
+		return nil, fmt.Errorf("hash the tree's migrations: %d ids for %d files", len(ids), len(names))
+	}
+	files := make(map[string]string, len(names))
+	for i, n := range names {
+		files[n] = ids[i]
+	}
+	return files, nil
+}
+
+// gitOut runs a git command in repo and returns what it printed, or what it
+// said went wrong.
+func gitOut(repo string, args ...string) (string, error) {
+	out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).Output()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && len(ee.Stderr) > 0 {
+		return "", errors.New(strings.TrimSpace(string(ee.Stderr)))
+	}
+	return strings.TrimSpace(string(out)), err
 }
 
 func added(base, head []string) int {

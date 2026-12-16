@@ -228,7 +228,8 @@ migration:
 
 # The migration version rules a branch is held to before it merges (#1246): no
 # two files share a version, and every migration the branch adds is newer than
-# the newest on BASE and no later than the clock. CI runs the same check on every
+# the newest on BASE and no later than the clock, and no migration BASE already
+# has is edited, renamed or deleted (#3698). CI runs the same check on every
 # PR (.github/workflows/migrations.yml); make test holds uniqueness alone, since
 # the rest needs a base. Fetch first: git fetch origin main.
 BASE ?= origin/main

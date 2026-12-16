@@ -33,13 +33,16 @@ make migration NAME=add_widget_color   # dbmate new: db/migrations/<UTC now>_add
 `make migration` runs `dbmate new` (the version `go.mod` pins), which stamps the current UTC time
 as the version and writes the empty `-- migrate:up` / `-- migrate:down` sections. A hand-picked
 version is how two branches collided on `20261019050000` (#933): whichever merged second was
-recorded as applied and never ran. Two checks hold the rule (#1246):
+recorded as applied and never ran. Three checks hold the rules (#1246, #3698):
 
 - **Unique versions** (`make test`, `db/migrations_test.go`): no two files share a version, and
   every file opens with a 14-digit `dbmate new` stamp.
 - **Newer than the base** (`make migration-check`, and the `migrations` CI workflow on every PR
   and every push to `main`): each migration the branch adds is newer than the newest one on
   `origin/main`, and stamped no later than the clock. Run `git fetch origin main` first.
+- **Merged migrations stay as they are** (the same command): a branch that edits, renames or
+  deletes a migration `origin/main` already has fails. A database that ran it never sees the
+  change, and no test catches that, since each test builds a new database.
 
 If a migration landed on `main` after your branch was cut, the check fails with the remedy:
 `make migration NAME=...` again, move the SQL into the new file, delete the old one. Do this
