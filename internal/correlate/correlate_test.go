@@ -455,3 +455,76 @@ func TestDecideKeepsTheComponentOfARootOutsideTheRound(t *testing.T) {
 		}
 	}
 }
+
+// Rechecking many alarms together gives what asking about them one at a time
+// gives, each asked with the answers before it written, until nothing moves:
+// over random graphs, cycles included, after relationships are removed.
+func TestRecheckTogetherIsOneAtATime(t *testing.T) {
+	t.Parallel()
+	rounds := 20000
+	if testing.Short() {
+		rounds = 2000
+	}
+	drops, moves := 0, 0
+	for seed := range int64(rounds) {
+		rng := rand.New(rand.NewSource(seed))
+		n := 3 + rng.Intn(5)
+		o := &opener{}
+		for i := range n {
+			for j := range n {
+				if i != j && rng.Intn(3) == 0 {
+					o.edges = append(o.edges, edge(fmt.Sprintf("c%d", i), fmt.Sprintf("c%d", j), "path"))
+				}
+			}
+		}
+		for k, i := range rng.Perm(n) {
+			o.open(outage(fmt.Sprintf("a%02d", k), fmt.Sprintf("c%d", i), k/2))
+		}
+		var left []correlate.Edge
+		for _, e := range o.edges {
+			if rng.Intn(3) > 0 {
+				left = append(left, e)
+			}
+		}
+		var ids []string
+		before := map[string]string{}
+		one := append([]correlate.Alarm(nil), o.alarms...)
+		for _, a := range one {
+			ids = append(ids, a.ID)
+			before[a.ID] = a.Root
+		}
+		for changed, pass := true, 0; changed && pass < 64; pass++ {
+			changed = false
+			for i := range one {
+				if one[i].Root == "" {
+					continue
+				}
+				now := correlate.Decide(correlate.Round{Edges: left, Alarms: one, Raised: []string{one[i].ID}}).Raised[one[i].ID]
+				if now != one[i].Root {
+					one[i].Root, one[i].Named, one[i].NamedOn = now, now, ""
+					changed = true
+				}
+			}
+		}
+		moved := correlate.Recheck(correlate.Round{Edges: left, Alarms: o.alarms, Raised: ids})
+		for _, a := range one {
+			got, ok := moved[a.ID]
+			if !ok {
+				got = before[a.ID]
+			}
+			if got != a.Root {
+				t.Fatalf("seed %d, edges %v: %s = %q together, %q one at a time", seed, left, a.ID, got, a.Root)
+			}
+			switch {
+			case got == before[a.ID]:
+			case got == "":
+				drops++
+			default:
+				moves++
+			}
+		}
+	}
+	if drops == 0 || moves == 0 {
+		t.Errorf("%d roots dropped and %d moved: the graphs prove too little", drops, moves)
+	}
+}

@@ -5331,6 +5331,11 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "recheck_after",
+      "type": "xid8",
+      "nullable": true
      }
     ]
    },

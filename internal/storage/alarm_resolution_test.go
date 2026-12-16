@@ -1,11 +1,13 @@
 package storage_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/migrate"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -375,5 +377,136 @@ func TestTwoSweepsTellALostRootAlarmOnce(t *testing.T) {
 	a := r.ruleAlarm(t, "display-1")
 	if a.PromotedAt == nil || r.live(t, a.ID, "raised") != 1 {
 		t.Errorf("display-1 = %+v, told %d; want promoted and told once", a, r.live(t, a.ID, "raised"))
+	}
+}
+
+// An alarm can be written quiet from a relationship that is removed before
+// the alarm commits (#3708): a sweep that runs in between cannot see it. The
+// relationship stays marked until every transaction that was open then has
+// ended, so a later sweep still finds the alarm and tells it.
+func TestAnAlarmCommittedAfterItsRelationshipWasSweptIsStillTold(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		removalFirst bool // the removal's transaction opens before the alarm's
+	}{{"the alarm's write began first", false}, {"the removal began first", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newResolutionRig(t)
+			other, err := pgx.Connect(r.ctx, r.dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer other.Close(r.ctx)
+			begin := func(conn *pgx.Conn) pgx.Tx {
+				t.Helper()
+				tx, err := conn.Begin(r.ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return tx
+			}
+			removal, alarm := begin(other), begin(r.conn)
+			var late string
+			steps := []func() error{
+				func() error {
+					return alarm.QueryRow(r.ctx, `insert into alarm (owner_kind, component_id, severity, message, dedup_key, root_alarm_id)
+						select 'component', d.component_id, 'high', 'no picture', 'late', $1::uuid from component_dependency d
+						where d.component_id = $2::uuid and d.upstream_id = $3::uuid returning id::text`,
+						r.root.ID, r.comps["display-1"], r.comps["switch-1"]).Scan(&late)
+				},
+				func() error {
+					_, err := removal.Exec(r.ctx, `delete from component_dependency where component_id = $1::uuid and upstream_id = $2::uuid`,
+						r.comps["display-1"], r.comps["switch-1"])
+					return err
+				},
+			}
+			if tc.removalFirst {
+				steps[0], steps[1] = steps[1], steps[0]
+			}
+			for _, step := range append(steps, func() error { return removal.Commit(r.ctx) }) {
+				if err := step(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.sweep(t)
+			r.sweep(t)
+			if err := alarm.Commit(r.ctx); err != nil {
+				t.Fatal(err)
+			}
+			// Postgres counts the open transactions of the whole server, other
+			// tests' databases included, so the last check can be a few sweeps off.
+			marks := 1
+			for deadline := time.Now().Add(time.Minute); marks > 0 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+				r.sweep(t)
+				if err := r.conn.QueryRow(r.ctx, `select count(*) from alarm_root_recheck_due`).Scan(&marks); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if marks != 0 {
+				t.Errorf("%d marks left a minute after the last write ended, want none", marks)
+			}
+			if a := r.alarm(t, "display-1", late); a.PromotedAt == nil || r.live(t, late, "raised") != 1 {
+				t.Errorf("the late alarm = %+v, told %d; want promoted and told once", a, r.live(t, late, "raised"))
+			}
+		})
+	}
+}
+
+// A recheck waits on no alarm (#3708): one whose row another transaction
+// holds is passed over, and checked again by a later sweep.
+func TestARecheckPassesOverAHeldAlarmAndComesBack(t *testing.T) {
+	t.Parallel()
+	r := newResolutionRig(t)
+	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	id := r.ruleAlarm(t, "display-1").ID
+	tx, err := r.conn.Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(r.ctx) }()
+	if _, err := tx.Exec(r.ctx, `select 1 from alarm where id = $1::uuid for update`, id); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, 20*time.Second)
+	defer cancel()
+	for range 3 {
+		if err := r.gw.ExportRecheckRoots(ctx); err != nil {
+			t.Fatalf("a recheck while the alarm is held: %v", err)
+		}
+	}
+	if err := tx.Rollback(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.keepDown(t, "display-1")
+	if a := r.ruleAlarm(t, "display-1"); a.PromotedAt == nil || r.live(t, a.ID, "raised") != 1 {
+		t.Errorf("display-1 = %+v, told %d; want promoted and told once", a, r.live(t, a.ID, "raised"))
+	}
+}
+
+// A relationship removed before the upgrade left its alarm quiet with no
+// mark (#3708). The upgrade marks every quiet alarm's component once: the
+// stranded one is told, and one its root still explains stays quiet.
+func TestTheUpgradeTellsAnAlarmStrandedBeforeIt(t *testing.T) {
+	t.Parallel()
+	r := newResolutionRig(t)
+	if err := migrate.RollbackBelow(r.dsn, "20261216131147"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.Exec(r.ctx, `delete from component_dependency where component_id = $1::uuid and upstream_id = $2::uuid`,
+		r.comps["display-1"], r.comps["switch-1"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.Run(r.dsn); err != nil {
+		t.Fatal(err)
+	}
+	r.keepDown(t, "display-1")
+	if a := r.ruleAlarm(t, "display-1"); a.PromotedAt == nil || r.live(t, a.ID, "raised") != 1 {
+		t.Errorf("the stranded alarm = %+v, told %d; want promoted and told once", a, r.live(t, a.ID, "raised"))
+	}
+	if a := r.ruleAlarm(t, "display-2"); a.PromotedAt != nil || !a.Consequential() {
+		t.Errorf("display-2, still below its root, = %+v; want quiet", a)
 	}
 }
