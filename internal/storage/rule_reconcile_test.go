@@ -59,10 +59,11 @@ func reconcile(t *testing.T, f *healthFixture, st *storage.RuleReconcileState) {
 // reconcilePastFloor runs passes with st until its floor on the property lane
 // is at or past id: the floor trails the newest id until every transaction
 // that could own a sample below it has ended (#3652), and a parallel test's
-// open transaction can hold it back for a pass or two.
+// open transaction, in its own database on the same server, can hold it back
+// for seconds. So the wait is long: only a floor that is stuck reaches its end.
 func reconcilePastFloor(t *testing.T, f *healthFixture, st *storage.RuleReconcileState, id int64) {
 	t.Helper()
-	for range 100 {
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); {
 		reconcile(t, f, st)
 		if storage.ExportRuleMarks(st)[0].Property >= id {
 			return
