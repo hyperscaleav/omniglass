@@ -227,6 +227,13 @@ func (p *PG) ExportMarkStandardRulesDue(ctx context.Context, q txQuerier, system
 	return p.markStandardRulesDue(ctx, q, systemIDs...)
 }
 
+// ExportLockHealthComponents takes the health locks of components on q, as the
+// recompute that starts from them does.
+func (p *PG) ExportLockHealthComponents(ctx context.Context, q txQuerier, ids ...string) error {
+	_, err := lockHealthComponents(ctx, q, ids, 0)
+	return err
+}
+
 // ExportLockHealth takes one owner's health lock on q, as a recompute does.
 func (p *PG) ExportLockHealth(ctx context.Context, q txQuerier, kind, id string) error {
 	return lockHealthOwner(ctx, q, kind, id)

@@ -156,7 +156,7 @@ if (nested && tree.length !== rows.length) {
             <td>{t.standard.parent ? <code>{t.standard.parent}</code> : ''}</td>
             <td>
               {t.standard.slots.map((r) => (
-                <span><code>{r.name}</code> (quorum {r.quorum || 1}{r.accepted_types?.length ? `, accepts ${r.accepted_types.join(' + ')}` : ''}{r.pinned_products?.length ? `, pins ${r.pinned_products.join(' + ')}` : ''}) </span>
+                <span><code>{r.name}</code> ({r.quorum === 0 ? 'optional' : `quorum ${r.quorum ?? 1}`}{r.accepted_types?.length ? `, accepts ${r.accepted_types.join(' + ')}` : ''}{r.pinned_products?.length ? `, pins ${r.pinned_products.join(' + ')}` : ''}) </span>
               ))}
             </td>
           </tr>

@@ -97,6 +97,72 @@ func TestAFleetWideHealthWriteFitsAStockPostgres(t *testing.T) {
 		}
 	})
 
+	// One component in every system. Its alarm names one owner and moves
+	// 2,000, so the write takes the fleet's lock alone, and it must do so
+	// before it holds anything another write waits for.
+	t.Run("a component every system shares", func(t *testing.T) {
+		exec(`insert into component (name, product_id) select 'hub', id from product where name = 'generic-device'`)
+		exec(`insert into system_member (system_id, component_id, is_primary) select id, (select id from component where name = 'hub'), false from system where name like 'sys-%'`)
+		hub, part := one(`select id::text from component where name = 'hub'`), one(`select id::text from component where name = 'part-1'`)
+		other, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer other.Close(ctx)
+		// What each write holds: its components' locks and a share of the
+		// fleet's, or the fleet's alone.
+		for _, c := range []struct {
+			id   []string
+			want string
+		}{{[]string{part, one(`select id::text from component where name = 'part-2'`)}, "ExclusiveLock 2, ShareLock 1"}, {[]string{part, hub}, "ExclusiveLock 1"}} {
+			tx, err := other.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := gw.ExportLockHealthComponents(ctx, tx, c.id...); err != nil {
+				t.Fatal(err)
+			}
+			if got := one(`select string_agg(mode || ' ' || n, ', ' order by mode) from (select mode, count(*) as n from pg_locks where locktype = 'advisory' group by 1) x`); got != c.want {
+				t.Errorf("locks held for %d components = %q, want %q", len(c.id), got, c.want)
+			}
+			if err := tx.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tx, err := other.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if err := gw.ExportLockHealth(ctx, tx, "component", part); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			_, err := gw.RaiseAlarm(ctx, "", "hub", storage.AlarmSpec{Severity: "high", Message: "down"})
+			done <- err
+		}()
+		for deadline := time.Now().Add(20 * time.Second); one(`select count(*)::text from pg_locks where locktype = 'advisory' and not granted`) == "0"; time.Sleep(10 * time.Millisecond) {
+			select {
+			case err := <-done:
+				t.Fatalf("the write did not wait for the one in progress (err %v)", err)
+			default:
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the write never came to the lock")
+			}
+		}
+		if err := gw.ExportLockHealth(ctx, tx, "component", hub); err != nil {
+			t.Fatalf("the write in progress, on the shared component: %v", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("the alarm on the shared component: %v", err)
+		}
+	})
+
 	t.Run("a standard's binding", func(t *testing.T) {
 		var locks string
 		gw.ExportSetBindingWriteHook(func(string) error {

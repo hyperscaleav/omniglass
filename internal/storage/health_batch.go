@@ -64,6 +64,47 @@ func lockHealthOwners(ctx context.Context, q txQuerier, ownerKind string, ids []
 	return nil
 }
 
+// lockHealthComponents takes the health locks of the components ids, as
+// lockHealthOwners does, unless the recompute would move more than
+// maxHealthLocks owners: the systems the components are members of, and the
+// others it names. Then it takes healthFleetLock alone and no owner's, and the
+// ctx it returns says so. The systems are counted before any lock is taken,
+// because a write that shares the fleet's lock and then asks for it alone
+// deadlocks with one that shares it and waits for a lock the first holds. It is
+// one statement, so the count costs no round trip.
+func lockHealthComponents(ctx context.Context, q txQuerier, ids []string, others int) (context.Context, error) {
+	if len(ids) == 0 || healthFleetHeld(ctx) {
+		return ctx, nil
+	}
+	keys := make([]string, len(ids))
+	for i, id := range ids {
+		keys[i] = healthLockKey("component", id)
+	}
+	var alone bool
+	var locked int
+	if err := q.QueryRow(ctx, `
+		with n as materialized (
+			select count(*) + $4::int + cardinality($1::uuid[]) > $5::int as alone
+			from (select distinct system_id from system_member where component_id = any($1::uuid[]) limit $5::int + 1) m),
+		fleet as materialized (
+			select n.alone, case when n.alone then pg_advisory_xact_lock(hashtextextended($3, 0))::text
+				else pg_advisory_xact_lock_shared(hashtextextended($3, 0))::text end as taken from n),
+		owners as materialized (
+			select fleet.alone, case when not fleet.alone then pg_advisory_xact_lock(hashtextextended(k, 0))::text end as own
+			from fleet cross join unnest($2::text[]) as k)
+		select bool_or(alone), count(own) from owners`,
+		ids, keys, healthFleetLock, others, maxHealthLocks).Scan(&alone, &locked); err != nil {
+		return ctx, fmt.Errorf("storage: lock health of %d components: %w", len(ids), err)
+	}
+	if !alone && locked != len(ids) {
+		return ctx, fmt.Errorf("storage: lock health of %d components: took %d", len(ids), locked)
+	}
+	if alone {
+		ctx = context.WithValue(ctx, healthFleetHeldKey{}, true)
+	}
+	return ctx, nil
+}
+
 // healthRecord is one owner's computed verdict, to record.
 type healthRecord struct {
 	id    string

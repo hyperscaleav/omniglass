@@ -364,7 +364,9 @@ func (p *PG) heldOn(ctx context.Context, tx pgx.Tx, componentID string) ([]Event
 		}
 	}
 	if len(rs) > 0 {
-		if err := lockHealthOwner(ctx, tx, "component", componentID); err != nil {
+		// As its recompute takes it, the fleet's lock alone included: asked for
+		// later, that one deadlocks (lockHealthComponents).
+		if _, err := lockHealthComponents(ctx, tx, []string{componentID}, 0); err != nil {
 			return nil, nil, err
 		}
 	}

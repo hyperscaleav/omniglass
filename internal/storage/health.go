@@ -292,9 +292,9 @@ type ownerRef struct {
 // cost of a write is its chain's length, not the size of the fleet under it
 // (#1562).
 //
-// A write that names more than maxHealthLocks owners takes the one lock over
+// A write that moves more than maxHealthLocks owners takes the one lock over
 // every owner instead (healthFleetLock, #3697), which each recompute shares
-// ahead of its owners' own.
+// ahead of its owners' own. It is taken before any owner's lock, never after.
 //
 // The order holds within one call only. A transaction that recomputes twice
 // takes the second call's component and system locks after the first call's
@@ -328,7 +328,9 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 	// health locks in id order in one statement, what its verdicts read read
 	// once, and its transitions recorded in one statement.
 	if comps := refIDs(newRefSet(components).sorted()); len(comps) > 0 {
-		if err := lockHealthOwners(ctx, q, "component", comps); err != nil {
+		// A component shared by a great many systems names few owners and
+		// moves many, so its systems are counted before it is locked.
+		if ctx, err = lockHealthComponents(ctx, q, comps, len(systems)+len(locations)); err != nil {
 			return err
 		}
 		values, causes, err := componentHealthCauses(ctx, q, comps)
@@ -361,13 +363,6 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		// system named here can have had its own alarms move.
 		if len(named) > 0 {
 			if err := p.markParentsOfFaults(ctx, q, named); err != nil {
-				return err
-			}
-		}
-		// A component shared by a great many systems names few owners and
-		// moves many.
-		if len(sys) > maxHealthLocks {
-			if ctx, err = lockHealthFleet(ctx, q); err != nil {
 				return err
 			}
 		}
