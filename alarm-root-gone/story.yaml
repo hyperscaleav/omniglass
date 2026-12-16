@@ -1,0 +1,34 @@
+title: An alarm speaks up when its cause no longer applies
+description: A display is down behind a switch that is also down, so its alarm stays quiet. Remove the link between them, and the display's alarm is sent.
+setup:
+  - post: /components/hq-divisible-conference-1-main-display-2/dependencies
+    body: { upstream: hq-divisible-conference-1-network-switch-1, kind: path }
+  - pause: 20
+  - put: /components/hq-divisible-conference-1-network-switch-1/impairment
+    body: { unplugged: true }
+  - put: /components/hq-divisible-conference-1-main-display-2/impairment
+    body: { unplugged: true }
+  - until: { get: /components/hq-divisible-conference-1-main-display-2/alarms, contains: root_alarm, timeout: 180000 }
+steps:
+  - goto: /components/hq-divisible-conference-1-main-display-2
+    caption: This display is down. The network switch it depends on is down too.
+  - wait: { selector: '[data-testid=impacted-by]:has-text("network-switch-1")' }
+    caption: So the display's alarm is put down to the switch.
+  - click: 'button[aria-label^="Timeline of"]'
+    caption: Open the alarm's timeline.
+  - wait: { selector: '.badge:text-is("held back")' }
+    caption: Its message was held back. The switch's alarm speaks for both.
+  - click: { role: button, name: 'Remove Network Switch as path upstream' }
+    caption: Now say the display does not depend on this switch. The switch is still down.
+  - click: '[role=alertdialog] button:has-text("Remove")'
+    caption: Confirm.
+  - wait: { selector: '[data-testid=dep-upstream]:not(:has-text("Network Switch"))' }
+    caption: Only its power unit is left, and that is healthy. Before this fix, nobody was ever told.
+    hold: 4000
+  - goto: /components/hq-divisible-conference-1-main-display-2
+    caption: A few seconds later, the alarm no longer names the switch.
+  - click: 'button[aria-label^="Timeline of"]'
+    caption: Open its timeline again.
+  - wait: { selector: '.badge:text-is("sent")', timeout: 20000 }
+    caption: This time the message was sent. Someone knows the display is down.
+    poster: true
