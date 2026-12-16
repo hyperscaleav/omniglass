@@ -92,7 +92,8 @@ export default function SlotOverrides(p: {
     setErr(null);
     focusPencil(k);
   };
-  const focusOnMount = (el: HTMLElement) => queueMicrotask(() => el.focus());
+  // Selected too, so typing replaces the old value instead of adding to it.
+  const focusOnMount = (el: HTMLInputElement) => queueMicrotask(() => { el.focus(); el.select(); });
   // Enter in a field saves it.
   const onEnter = (k: OverrideField) => (e: KeyboardEvent) => {
     if (e.key !== "Enter") return;
