@@ -1012,3 +1012,42 @@ describe("the one form, location rename precheck", () => {
     });
   });
 });
+
+// The form finds its row in its kind's list. When that list cannot be read it
+// says so and offers Retry (#3667); it used to draw the loading block for good.
+describe("the one form, when its list cannot be read", () => {
+  const kinds = [
+    { kind: "system", list: "/systems", id: uuidFor("ef-sys"), row: { systems: [{ id: uuidFor("ef-sys"), name: "huddle", label: "Huddle Room", actions: ["update"] }] } },
+    { kind: "location", list: "/locations", id: uuidFor("ef-room"), row: { locations: [{ id: uuidFor("ef-room"), name: "huddle-room", label: "Huddle Room", location_type: "room", parent_id: null, actions: ["update"] }] } },
+    { kind: "component", list: "/components", id: uuidFor("ef-mic"), row: { components: [{ id: uuidFor("ef-mic"), name: "mic", label: "Microphone", actions: ["update"] }] } },
+  ] as const;
+
+  it.each(kinds)("says so for a $kind and draws the form once Retry answers", async ({ kind, list, id, row }) => {
+    let down = true;
+    const server = serve(formApi(owner, ["update"], {
+      "/products": { products: [] },
+      "/components/{name}/memberships": { memberships: [] },
+      [list]: () => (down ? reply({ title: "Bad Gateway", status: 502, detail: "the server is away" }, 502) : row),
+    }));
+    window.history.pushState({}, "", "/x");
+    let slot!: BladeEdit;
+    render(() => {
+      const blades = createBladeController();
+      slot = createEditSlot();
+      return <BladesContext value={blades}><SignedIn><EntityForm kind={kind} id={id} slot={slot} host="page" /></SignedIn></BladesContext>;
+    });
+    await server.settle();
+    const form = await screen.findByTestId("entity-form");
+    const alert = within(form).getByRole("alert");
+    expect(alert).toHaveTextContent(`Could not read this ${kind}`);
+    expect(alert).toHaveTextContent("the server is away");
+    expect(form.querySelector(".skeleton")).toBeNull();
+
+    down = false;
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    await server.settle();
+    expect(within(form).queryByRole("alert")).toBeNull();
+    expect(within(form).getByText("Identity")).toBeTruthy();
+    expect(slot.editable()).toBe(true);
+  });
+});
