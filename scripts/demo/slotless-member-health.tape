@@ -2,7 +2,7 @@
 #
 # A hand-built system has no standard, so no slots. A technician puts one amplifier in a system in
 # the branch office's Mille Lacs room and powers it off with a high alarm. The system's health read
-# lists the amplifier, outside a slot, with its alarm, and still reads healthy, as does the place
+# lists the amplifier, outside a slot, with its alarm, and still reads healthy, as does the location
 # above it: only rules somebody declared, the slots and their impact, decide a system's health
 # (ADR-2459). Clearing the alarm empties the list.
 
@@ -39,7 +39,7 @@ Wait
 Type `omniglass system health get branch-rack | jq -c '{health, reason, members: [.members[] | {name, health, outside_slot, alarms: [.alarms[].message]}]}'`
 Enter
 Wait
-Type "# Nor does the place above it"
+Type "# Nor does the location above it"
 Enter
 Wait
 Type `omniglass location health get branch-01-main-2-01 | jq -c '{health, systems: [.systems[] | select(.name == "branch-rack")]}'`

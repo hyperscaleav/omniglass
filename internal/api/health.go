@@ -23,7 +23,7 @@ import (
 // active flag is false, which is what tells a reader the impairment is not
 // the reason for the headline, not a contradiction of it. Reading still
 // WRITES nothing: the writes that change health record the transitions, so a
-// page view can never stamp an edge at the time somebody looked. The
+// page view can never stamp a transition at the time somebody looked. The
 // transitions are that record.
 
 // healthHistoryWindow is the default span of transitions returned with a
@@ -158,9 +158,9 @@ type healthSystemBody struct {
 type healthTransitionBody struct {
 	TS     time.Time `json:"ts"`
 	Health string    `json:"health"`
-	// The cause recorded with the edge (#3102, ADR-2895).
-	Cause     string         `json:"cause,omitempty" enum:"own,impacted" doc:"Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were"`
-	RootAlarm *alarmRootBody `json:"root_alarm,omitempty" doc:"The earliest root alarm the owner sat under from this edge, impacted or mixed; absent for none, and when its component is outside the caller's component:read"`
+	// The cause recorded with the transition (#3102, ADR-2895).
+	Cause     string         `json:"cause,omitempty" enum:"own,impacted" doc:"Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were"`
+	RootAlarm *alarmRootBody `json:"root_alarm,omitempty" doc:"The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none, and when its component is outside the caller's component:read"`
 }
 
 type fleetHealthOutput struct {
@@ -172,8 +172,8 @@ type fleetHealthOutput struct {
 		Slots           []healthSlotBody       `json:"slots" doc:"The contributing slots; empty for a location"`
 		Members         []healthMemberBody     `json:"members" doc:"Every member of a system with its own health, its open alarms, and whether it fills a slot; empty for a location"`
 		Systems         []healthSystemBody     `json:"systems" doc:"The systems beneath a location with their health; empty for a system"`
-		Transitions     []healthTransitionBody `json:"transitions" doc:"The recorded edges over the window, oldest first: one entry per change, never a sample"`
-		CarriedIn       string                 `json:"carried_in,omitempty" doc:"The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it"`
+		Transitions     []healthTransitionBody `json:"transitions" doc:"The recorded transitions over the window, oldest first: one entry per change, never a sample"`
+		CarriedIn       string                 `json:"carried_in,omitempty" doc:"The health in force when the range opened: the last recorded transition before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it"`
 		FirstRecordedAt *time.Time             `json:"first_recorded_at,omitempty" doc:"When this owner's health was first recorded; absent if never. How long it has been watched, whatever the range"`
 		Cause           string                 `json:"cause,omitempty" enum:"own,impacted" doc:"Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)"`
 		RootAlarm       *alarmRootBody         `json:"root_alarm,omitempty" doc:"The earliest root alarm the owner sits under, impacted or mixed: the alarm whose outage explains it. Absent for none, and when its component is outside the caller's component:read (cause still says impacted)"`
@@ -331,7 +331,7 @@ func registerHealthRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/health",
 		Summary:     "Read a system's health",
-		Description: "The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded edges inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemHealthInput) (*fleetHealthOutput, error) {
 		rng, err := healthRange(in.Since, in.Until)
 		if err != nil {
@@ -369,7 +369,7 @@ func registerHealthRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/locations/{name}/health",
 		Summary:     "Read a location's health",
-		Description: "The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.",
+		Description: "The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded transitions inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.",
 	}, "location", "read"), func(ctx context.Context, in *locationHealthInput) (*fleetHealthOutput, error) {
 		rng, err := healthRange(in.Since, in.Until)
 		if err != nil {
@@ -388,7 +388,7 @@ func registerHealthRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/health",
 		Summary:     "Read a component's health",
-		Description: "The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded edges that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+		Description: "The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded transitions that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentHealthInput) (*fleetHealthOutput, error) {
 		rng, err := healthRange(in.Since, in.Until)
 		if err != nil {

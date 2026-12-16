@@ -1,6 +1,6 @@
-# Plan a simulated device before adding it
+# Plan a simulated component before adding it
 #
-# The add-a-component flow fills its endpoint from a plan: the address a new simulated device of a
+# The add-a-component flow fills its endpoint from a plan: the address a new simulated component of a
 # product would answer on, and the driver attach the simulator answers to. The plan creates and
 # reserves nothing, so the flow can offer it before the operator commits (#2460).
 

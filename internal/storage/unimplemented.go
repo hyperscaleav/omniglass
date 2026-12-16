@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/egress"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"time"
 
 	"github.com/google/uuid"
@@ -919,7 +920,7 @@ func (UnimplementedGateway) AgentSettings(context.Context) (settings.AgentSettin
 func (UnimplementedGateway) RecordPlatformMetrics(context.Context, []PlatformMetric) error {
 	return nil
 }
-func (UnimplementedGateway) LandSeededHealth(context.Context, string, []SeededHealthEdge) (int, error) {
+func (UnimplementedGateway) LandSeededHealth(context.Context, string, []SeededHealthTransition) (int, error) {
 	return 0, nil
 }
 func (UnimplementedGateway) LandSeededAlarms(context.Context, string, []SeededAlarm) (int, error) {
@@ -1719,4 +1720,26 @@ func (UnimplementedGateway) UnsnoozeSystemAlarm(context.Context, string, string,
 
 func (UnimplementedGateway) ResolveLocationPlacement(context.Context, string, scope.Set) (*ResolvedPlacement, error) {
 	return nil, nil
+}
+
+func (UnimplementedGateway) ReconcileRelationshipTypes(context.Context, []relationship.Type) error {
+	return nil
+}
+func (UnimplementedGateway) ListRelationshipTypes(context.Context) ([]relationship.Type, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) CreateRelationship(context.Context, string, RelationshipSpec, RelationshipScopes) (*Relationship, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ListRelationships(context.Context, RelationshipFilter, RelationshipScopes) (*RelationshipList, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ListSystemRelationships(context.Context, string, RelationshipScopes) (*RelationshipList, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) EndRelationship(context.Context, string, string, RelationshipScopes) error {
+	return nil
+}
+func (UnimplementedGateway) PurgeRelationship(context.Context, string, string, RelationshipScopes) error {
+	return nil
 }

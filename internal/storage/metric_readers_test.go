@@ -186,7 +186,7 @@ func (r *blockRig) ruleReads() map[string]string {
 }
 
 // TestTheRuleReadsReadTheSameOnceFolded: the backtest replay of an event
-// rule and a calc rule's windowed and current inputs reach the same edges,
+// rule and a calc rule's windowed and current inputs reach the same transitions,
 // series in force and values before the fold, once the week has folded and
 // once its raw rows are gone.
 func TestTheRuleReadsReadTheSameOnceFolded(t *testing.T) {
@@ -199,13 +199,13 @@ func TestTheRuleReadsReadTheSameOnceFolded(t *testing.T) {
 	before := r.ruleReads()
 	for reader, got := range before {
 		var p struct {
-			Edges  []storage.RulePreviewEdge
-			Owners []storage.CalcPreviewOwner
+			Transitions []storage.RulePreviewTransition
+			Owners      []storage.CalcPreviewOwner
 		}
 		if err := json.Unmarshal([]byte(got), &p); err != nil {
 			t.Fatal(err)
 		}
-		if len(p.Edges) == 0 && (len(p.Owners) == 0 || p.Owners[0].Value == nil) {
+		if len(p.Transitions) == 0 && (len(p.Owners) == 0 || p.Owners[0].Value == nil) {
 			t.Errorf("%s judged nothing: %s", reader, got)
 		}
 	}

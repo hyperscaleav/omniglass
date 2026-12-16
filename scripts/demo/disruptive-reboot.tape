@@ -4,7 +4,7 @@
 # is a disruptive command type with a quiet period and a hold backstop: its delivery closes the gate
 # of every endpoint of the component on that outpost with the disrupted reason, nothing runs against
 # them during the quiet, a run now answers 409 naming the reboot, held polls count as held, and each
-# endpoint reopens on its own first up verdict after the quiet (#1651).
+# endpoint reopens on its own first up result after the quiet (#1651).
 
 Type "# Reboot is a disruptive command type: a quiet period and a hold backstop, neither the settle window"
 Enter
@@ -100,14 +100,14 @@ Wait
 Type `omniglass component metric sample list "$s" poll-held-count | jq -c '[.samples[] | select(.instance == "http")][0] | {metric: "poll-held-count", instance, value}'`
 Enter
 Wait
-Type "# Past the quiet the sensor is still dark: its probe reads it down, and a down verdict releases nothing"
+Type "# Past the quiet the sensor is still dark: its probe reads it down, and a down result releases nothing"
 Enter
 Wait
 Type `omniglass component reachability list "$s" | jq -c '.endpoints[] | {endpoint, gate_reasons: [(.gate_reasons // [])[] | .kind]}'`
 Enter
 Wait
 
-Type "# The sensor comes back: its first up verdict reopens the gate, with no wait for the backstop"
+Type "# The sensor comes back: its first up result reopens the gate, with no wait for the backstop"
 Enter
 Wait
 Type `omniglass component impairment set "$s" | jq -c '{unplugged}'`

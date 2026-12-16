@@ -2,8 +2,7 @@
 #
 # A simulated Kestrel bar streams its changes over https. An SSE driver attached to it lands a
 # volume change with no poll, a dropped stream resumes from its last event id with every change
-# landed once, and a wrong password reads rejected with its reason until the secret is fixed in
-# place (#1038).
+# landed once, and a wrong password reads rejected with its reason until the secret is fixed (#1038).
 
 Type "# Huddle 2's Kestrel bar, by its name, and the shipped driver's live feed"
 Enter

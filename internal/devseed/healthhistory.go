@@ -16,11 +16,11 @@ import (
 // platformHistorySource labels the platform history (#1790).
 const HealthHistorySource = "devseed"
 
-// HealthHistory is what a storyline lands: the systems' health edges and the
+// HealthHistory is what a storyline lands: the systems' health transitions and the
 // alarms that explain their stretches.
 type HealthHistory struct {
-	Edges  []storage.SeededHealthEdge
-	Alarms []storage.SeededAlarm
+	Transitions []storage.SeededHealthTransition
+	Alarms      []storage.SeededAlarm
 }
 
 // HealthHistoryRows turns a scenario's health storyline (#2728) into the rows a
@@ -28,7 +28,7 @@ type HealthHistory struct {
 // systems (system name, then component name, to id) and when the lab started
 // (end), with the endpoint names of each component a stretch names (component
 // id to names). Every system reads healthy from the window's start; each
-// stretch is an edge to its health and one back to healthy, and the alarm its
+// stretch is a transition to its health and one back to healthy, and the alarm its
 // rule raised on the component's endpoint across it. Every row is before end,
 // so the lab's own record follows the seeded past. A system, component or
 // endpoint the lab lacks is refused, so a storyline cannot drift from the
@@ -66,14 +66,14 @@ func HealthHistoryRows(h *scenario.HealthHistory, systems map[string]string, mem
 	sort.Strings(names)
 	for _, name := range names {
 		id := systems[name]
-		out.Edges = append(out.Edges, storage.SeededHealthEdge{OwnerKind: "system", OwnerID: id, TS: start, Value: "healthy"})
+		out.Transitions = append(out.Transitions, storage.SeededHealthTransition{OwnerKind: "system", OwnerID: id, TS: start, Value: "healthy"})
 		stretches := byName[name]
 		sort.SliceStable(stretches, func(i, j int) bool { return stretches[i].DaysAgo > stretches[j].DaysAgo })
 		for _, s := range stretches {
 			from, to := s.Window(end)
-			out.Edges = append(out.Edges,
-				storage.SeededHealthEdge{OwnerKind: "system", OwnerID: id, TS: from, Value: s.Health},
-				storage.SeededHealthEdge{OwnerKind: "system", OwnerID: id, TS: to, Value: "healthy"})
+			out.Transitions = append(out.Transitions,
+				storage.SeededHealthTransition{OwnerKind: "system", OwnerID: id, TS: from, Value: s.Health},
+				storage.SeededHealthTransition{OwnerKind: "system", OwnerID: id, TS: to, Value: "healthy"})
 		}
 	}
 	return out, nil
@@ -134,7 +134,7 @@ func SeedHealthHistory(ctx context.Context, gw storage.Gateway, h *scenario.Heal
 	if err != nil {
 		return err
 	}
-	if _, err := gw.LandSeededHealth(ctx, HealthHistorySource, rows.Edges); err != nil {
+	if _, err := gw.LandSeededHealth(ctx, HealthHistorySource, rows.Transitions); err != nil {
 		return fmt.Errorf("health history: %w", err)
 	}
 	if _, err := gw.LandSeededAlarms(ctx, HealthHistorySource, rows.Alarms); err != nil {

@@ -26,11 +26,27 @@ type UnionToIntersection<U> =
 type DistributeReadOnlyOverUnions<T> = T extends any ? NonReadonly<T> : never;
 
 type Writable<T> = Pick<T, WritableKeys<T>>;
-type NonReadonly<T> = [T] extends [UnionToIntersection<T>] ? {
-  [P in keyof Writable<T>]: T[P] extends object
+type NonReadonly<T> = T extends string | number | boolean | bigint | symbol | null | undefined ? T
+: T extends (...args: never[]) => unknown ? T
+: T extends Blob ? T
+: T extends readonly unknown[] ? (
+  number extends T['length']
+    ? '0' extends keyof T
+      ? { [P in keyof T]: NonReadonly<T[P]> }
+      : T extends readonly [...unknown[], unknown]
+        ? { [P in keyof T]: NonReadonly<T[P]> }
+        : T extends unknown[]
+          ? Array<NonReadonly<T[number]>>
+          : ReadonlyArray<NonReadonly<T[number]>>
+    : { [P in keyof T]: NonReadonly<T[P]> }
+)
+: T extends object ? [T] extends [UnionToIntersection<T>] ? {
+  [P in keyof Writable<T>]: T[P] extends Blob
+    ? T[P]
+    : T[P] extends object
     ? NonReadonly<NonNullable<T[P]>>
     : T[P];
-} : DistributeReadOnlyOverUnions<T>;
+} : DistributeReadOnlyOverUnions<T> : T;
 
 /**
  * How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing)
@@ -290,14 +306,14 @@ export type AddSimSystemInputBody = {
 };
 
 export type CapacityWarningBody = {
-  /** True when part of the write's load is counted at what a driver's spec declares because no poll of that driver has run yet to show how many rows its table returns: the utilization is at least this */
+  /** True when part of the write's load is counted at what a driver's spec declares because no poll of that driver has run yet to show how many rows its table returns: the utilization is at least this. Left out with the utilization */
   lower_bound?: boolean;
   /** The queue the write loads: ingest, evaluation, calc_tick, outbox or database_pool */
   queue: string;
-  /** The queue's forecast utilization with this write, at or past its scale threshold (scale_at on GET /platform/capacity) */
-  utilization_after: number;
-  /** The queue's forecast utilization before this write, 1 meaning every worker busy */
-  utilization_before: number;
+  /** The queue's forecast utilization with this write, at or past its scale threshold (scale_at on GET /platform/capacity). Left out unless the caller holds a fleet-wide platform:read */
+  utilization_after?: number;
+  /** The queue's forecast utilization before this write, 1 meaning every worker busy. Left out unless the caller holds a fleet-wide platform:read, since it is a figure about the whole install */
+  utilization_before?: number;
 };
 
 export type SimSlotFillBody = {
@@ -829,7 +845,7 @@ export type AlarmTimelineEntryBody = {
   rule?: string;
   /** The target a notification goes to, by name */
   target?: string;
-  /** The alarm edge a notification is about: raised or cleared */
+  /** The alarm transition a notification is about: raised or cleared */
   transition?: string;
   /** The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage) */
   what: string;
@@ -1979,8 +1995,10 @@ export type CapacityGapBody = {
 };
 
 export type CapacityPlanBody = {
-  /** The database host's cores: an estimate, its time a second over a hand-picked 70 percent; 0 while the database costs are not measured */
+  /** The database host's cores: an estimate, its time a second over a hand-picked 70 percent; 0 while the database costs are not measured, and when database_cores_reason is set */
   database_cores: number;
+  /** Why database_cores and database_pool_per_server are left out: the database's time leans on the evaluation costs, whose forecast has not passed its accuracy check (#3612). Absent when they are shown */
+  database_cores_reason?: string;
   /** Connections each server's pool opens, so the servers together reach every database core */
   database_pool_per_server: number;
   /** True when this deployment brings every calibrated queue under its target */
@@ -1990,8 +2008,10 @@ export type CapacityPlanBody = {
      * @nullable
      */
   gaps: CapacityGapBody[] | null;
-  /** Cores each server needs: its share of the ingest plus the evaluation pipeline, which one server runs whole */
+  /** Cores each server needs: its share of the ingest plus the evaluation pipeline, which one server runs whole. 0 when server_cores_reason is set */
   server_cores: number;
+  /** Why server_cores is left out: it leans on the evaluation forecast, which has not passed its accuracy check (#3612). Absent when it is shown */
+  server_cores_reason?: string;
   /** Servers that carry the ingest under its target; at least 1 */
   servers: number;
 };
@@ -2051,6 +2071,8 @@ export type CapacityQueueBody = {
   counted_in?: string;
   /** The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue */
   forecast_utilization?: number;
+  /** Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. Today the evaluation queue's, the database pool's and the server CPU's, until its forecast passes its accuracy check (#3612); its actual utilization, backlog and target still stand. Absent when the forecast is shown */
+  forecast_withheld?: string;
   /** True when full_at_systems is the largest fleet the bench has measured, not where the queue reaches 100 percent: it keeps up at least that far, and nothing larger is claimed */
   full_at_least: boolean;
   /** The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there */
@@ -2080,7 +2102,7 @@ export type CapacityQueueBody = {
 };
 
 /**
- * calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it
+ * calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_proven: it leans on the evaluation forecast, which has not passed its accuracy check, so cores is 0 and cores_reason says why. not_used: the role never needs it
  */
 export type CapacityRoleBodyCoresState = typeof CapacityRoleBodyCoresState[keyof typeof CapacityRoleBodyCoresState];
 
@@ -2088,6 +2110,7 @@ export type CapacityRoleBodyCoresState = typeof CapacityRoleBodyCoresState[keyof
 export const CapacityRoleBodyCoresState = {
   calibrated: 'calibrated',
   not_yet_calibrated: 'not_yet_calibrated',
+  not_proven: 'not_proven',
   not_used: 'not_used',
 } as const;
 
@@ -2141,7 +2164,9 @@ export const CapacityRoleBodyRole = {
 export type CapacityRoleBody = {
   /** Cores to run the forecast load: an estimate, the CPU the unit costs say it takes over a hand-picked 70 percent, since no bench run measures the most work a core completes yet (listed in estimated); read it only when cores_state is calibrated */
   cores: number;
-  /** calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it */
+  /** Why the cores are left out, when cores_state is not_proven */
+  cores_reason?: string;
+  /** calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_proven: it leans on the evaluation forecast, which has not passed its accuracy check, so cores is 0 and cores_reason says why. not_used: the role never needs it */
   cores_state: CapacityRoleBodyCoresState;
   /** Disk in bytes: the role's base footprint plus retained samples; read it only when disk_state is calibrated */
   disk_bytes: number;
@@ -2189,7 +2214,7 @@ export type CapacityBody = {
   estimated: string[] | null;
   /** The rule evaluations a second the forecast counts: what the evaluation pipeline runs once it skips the rules whose inputs did not change, not the samples that land */
   evaluations_per_second: number;
-  /** Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all) */
+  /** Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), projected from this install's rate per system (a what-if for a fleet other than this install's), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all) */
   evaluations_per_second_label: string;
   /**
      * Queues whose backlog is growing now: not keeping up on this machine, whatever the forecast says
@@ -2229,7 +2254,7 @@ export type CapacityBody = {
      * @nullable
      */
   roles: CapacityRoleBody[] | null;
-  /** How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) */
+  /** How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) and while the evaluation forecast is not proven (forecast_withheld on the evaluation queue) */
   systems_per_server?: number;
   /** True when systems_per_server is the largest fleet the bench has measured: one server holds at least that many, and no larger fleet is claimed */
   systems_per_server_at_least: boolean;
@@ -4318,6 +4343,61 @@ export type CreatePropertyInputBody = {
 };
 
 /**
+ * What kind of thing the downstream is; an observation points to a system for now
+ */
+export type CreateRelationshipInputBodyDownstreamKind = typeof CreateRelationshipInputBodyDownstreamKind[keyof typeof CreateRelationshipInputBodyDownstreamKind];
+
+
+export const CreateRelationshipInputBodyDownstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
+ * What kind of thing the upstream is; component when omitted
+ */
+export type CreateRelationshipInputBodyUpstreamKind = typeof CreateRelationshipInputBodyUpstreamKind[keyof typeof CreateRelationshipInputBodyUpstreamKind];
+
+
+export const CreateRelationshipInputBodyUpstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type CreateRelationshipInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * Name, uuid or dotted address of the downstream: for an observation, the system the record describes
+     * @minLength 1
+     */
+  downstream: string;
+  /** What kind of thing the downstream is; an observation points to a system for now */
+  downstream_kind: CreateRelationshipInputBodyDownstreamKind;
+  /** For an observation, the record's key: a registered property type naming what kind of id the value is */
+  key?: string;
+  /**
+     * The relationship type; observation is the one that can be made today
+     * @minLength 1
+     */
+  type: string;
+  /**
+     * Name, uuid or dotted address of the upstream: for an observation, the service component that reports the record
+     * @minLength 1
+     */
+  upstream: string;
+  /** The row of the upstream it is on: for an observation, the record, which is its value (the default when omitted) */
+  upstream_instance?: string;
+  /** What kind of thing the upstream is; component when omitted */
+  upstream_kind?: CreateRelationshipInputBodyUpstreamKind;
+  /**
+     * For an observation, the record's value: the service's own id for the system, 1 to 256 characters
+     * @maxLength 256
+     */
+  value?: string;
+};
+
+/**
  * The operator field map, validated against the type shape
  */
 export type CreateSecretInputBodyFields = {[key: string]: string};
@@ -6082,7 +6162,7 @@ export type HealthSystemBody = {
 };
 
 /**
- * Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were
+ * Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were
  */
 export type HealthTransitionBodyCause = typeof HealthTransitionBodyCause[keyof typeof HealthTransitionBodyCause];
 
@@ -6093,10 +6173,10 @@ export const HealthTransitionBodyCause = {
 } as const;
 
 export type HealthTransitionBody = {
-  /** Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were */
+  /** Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were */
   cause?: HealthTransitionBodyCause;
   health: string;
-  /** The earliest root alarm the owner sat under from this edge, impacted or mixed; absent for none, and when its component is outside the caller's component:read */
+  /** The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none, and when its component is outside the caller's component:read */
   root_alarm?: AlarmRootBody;
   ts: string;
 };
@@ -6109,7 +6189,7 @@ export type FleetHealthOutputBody = {
      * @nullable
      */
   alarms?: AlarmBody[] | null;
-  /** The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it */
+  /** The health in force when the range opened: the last recorded transition before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it */
   carried_in?: string;
   /** Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102) */
   cause?: FleetHealthOutputBodyCause;
@@ -6139,7 +6219,7 @@ export type FleetHealthOutputBody = {
      */
   systems: HealthSystemBody[] | null;
   /**
-     * The recorded edges over the window, oldest first: one entry per change, never a sample
+     * The recorded transitions over the window, oldest first: one entry per change, never a sample
      * @nullable
      */
   transitions: HealthTransitionBody[] | null;
@@ -6757,7 +6837,7 @@ export const NotificationBodyStatus = {
 } as const;
 
 /**
- * The alarm edge it is about
+ * The alarm transition it is about
  */
 export type NotificationBodyTransition = typeof NotificationBodyTransition[keyof typeof NotificationBodyTransition];
 
@@ -6818,7 +6898,7 @@ export type NotificationBody = {
   target: string;
   /** The rendered text */
   text: string;
-  /** The alarm edge it is about */
+  /** The alarm transition it is about */
   transition: NotificationBodyTransition;
 };
 
@@ -7502,6 +7582,236 @@ export type ListPropertiesOutputBody = {
   properties: PropertyBody[] | null;
 };
 
+export type RelationshipBehaviorBody = {
+  /** For takes_down: whole or in_band */
+  mode?: string;
+  /** The behavior, such as explains or routes_values */
+  name: string;
+  /**
+     * For explains: where a downstream alarm is a consequence of an upstream one
+     * @nullable
+     */
+  scopes?: string[] | null;
+  /**
+     * For inherits: what flows
+     * @nullable
+     */
+  things?: string[] | null;
+  /** For inherits: the end it flows to */
+  to?: string;
+  /**
+     * For takes_down: what takes the downstream down
+     * @nullable
+     */
+  triggers?: string[] | null;
+};
+
+/**
+ * What deleting the downstream does
+ */
+export type RelationshipOnDeleteBodyDownstream = typeof RelationshipOnDeleteBodyDownstream[keyof typeof RelationshipOnDeleteBodyDownstream];
+
+
+export const RelationshipOnDeleteBodyDownstream = {
+  removed: 'removed',
+  refused_while_filling: 'refused_while_filling',
+  refused: 'refused',
+} as const;
+
+/**
+ * What deleting the upstream does
+ */
+export type RelationshipOnDeleteBodyUpstream = typeof RelationshipOnDeleteBodyUpstream[keyof typeof RelationshipOnDeleteBodyUpstream];
+
+
+export const RelationshipOnDeleteBodyUpstream = {
+  removed: 'removed',
+  refused_while_filling: 'refused_while_filling',
+  refused: 'refused',
+} as const;
+
+export type RelationshipOnDeleteBody = {
+  /** What deleting the downstream does */
+  downstream: RelationshipOnDeleteBodyDownstream;
+  /** What deleting the upstream does */
+  upstream: RelationshipOnDeleteBodyUpstream;
+};
+
+/**
+ * What making one needs on the upstream, beyond update on the downstream
+ */
+export type RelationshipTypeBodyUpstreamPermission = typeof RelationshipTypeBodyUpstreamPermission[keyof typeof RelationshipTypeBodyUpstreamPermission];
+
+
+export const RelationshipTypeBodyUpstreamPermission = {
+  read: 'read',
+  update: 'update',
+} as const;
+
+/**
+ * The kind of a relationship, such as observation, and what it passes on.
+ */
+export type RelationshipTypeBody = {
+  /**
+     * What the type passes on, each a behavior and its parameters
+     * @nullable
+     */
+  behaviors: RelationshipBehaviorBody[] | null;
+  /**
+     * The kinds of row a downstream instance names; empty when it names none
+     * @nullable
+     */
+  downstream_instances: string[] | null;
+  /**
+     * What the downstream end may be: component, system
+     * @nullable
+     */
+  downstream_kinds: string[] | null;
+  /** How the downstream reads, such as observed by */
+  downstream_verb: string;
+  /**
+     * The type's own fields beyond every relationship's, such as key and value
+     * @nullable
+     */
+  extra_columns: string[] | null;
+  /** Whether a system slot can be filled through a relationship of this type */
+  fills_slots: boolean;
+  /** When a downstream counts as fresh again after its upstream recovers */
+  freshness: string;
+  /** The type's name, such as observation */
+  name: string;
+  /** What deleting each end does to the relationship */
+  on_delete: RelationshipOnDeleteBody;
+  /** How many live upstreams one downstream may have; absent when there is no limit */
+  per_downstream?: number;
+  /** How many live downstreams one upstream instance may have; absent when there is no limit */
+  per_upstream_instance?: number;
+  /** Whether discovery may propose a relationship of this type */
+  proposals: boolean;
+  /** Whether a relationship of this type may join a quorum group */
+  quorum_allowed: boolean;
+  /**
+     * The kinds of row an upstream instance names, such as records
+     * @nullable
+     */
+  upstream_instances: string[] | null;
+  /**
+     * What the upstream end may be: component, system
+     * @nullable
+     */
+  upstream_kinds: string[] | null;
+  /** What making one needs on the upstream, beyond update on the downstream */
+  upstream_permission: RelationshipTypeBodyUpstreamPermission;
+  /** How the upstream reads, such as observes */
+  upstream_verb: string;
+};
+
+export type ListRelationshipTypesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * Every relationship type, by name
+     * @nullable
+     */
+  relationship_types: RelationshipTypeBody[] | null;
+};
+
+/**
+ * How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed
+ */
+export type RelationshipBodyBy = typeof RelationshipBodyBy[keyof typeof RelationshipBodyBy];
+
+
+export const RelationshipBodyBy = {
+  hand: 'hand',
+  proposal: 'proposal',
+  match: 'match',
+  derived: 'derived',
+  seed: 'seed',
+} as const;
+
+/**
+ * What kind of thing the downstream is
+ */
+export type RelationshipBodyDownstreamKind = typeof RelationshipBodyDownstreamKind[keyof typeof RelationshipBodyDownstreamKind];
+
+
+export const RelationshipBodyDownstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
+ * What kind of thing the upstream is
+ */
+export type RelationshipBodyUpstreamKind = typeof RelationshipBodyUpstreamKind[keyof typeof RelationshipBodyUpstreamKind];
+
+
+export const RelationshipBodyUpstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
+ * How two things in the fleet are joined, such as a UCC platform that observes a system.
+ */
+export type RelationshipBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed */
+  by: RelationshipBodyBy;
+  /** When the relationship was made */
+  created_at: string;
+  /** Name of the downstream end, the thing the relationship points to (for an observation, the system observed) */
+  downstream: string;
+  /** The downstream's uuid, the address to navigate by */
+  downstream_id: string;
+  /** The row of the downstream the relationship is on, when its type names one */
+  downstream_instance?: string;
+  /** What kind of thing the downstream is */
+  downstream_kind: RelationshipBodyDownstreamKind;
+  /** What an operator reads for the downstream; absent when it has no label, and the name stands in */
+  downstream_label?: string;
+  /** How the type reads from the downstream end, such as observed by */
+  downstream_verb: string;
+  /** When the relationship was ended; absent while it is live */
+  ended_at?: string;
+  /** The relationship's uuid, its address: a relationship has no name */
+  id: string;
+  /** For an observation, the record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id) */
+  key?: string;
+  /** For an observation, when the service last reported the record; absent until it has */
+  last_reported_at?: string;
+  /** The relationship type, such as observation (GET /relationship-types lists them) */
+  type: string;
+  /** Name of the upstream end, the thing the relationship starts from (for an observation, the service that observes) */
+  upstream: string;
+  /** The upstream's uuid, the address to navigate by */
+  upstream_id: string;
+  /** The row of the upstream the relationship is on: for an observation, the record, named by its value */
+  upstream_instance: string;
+  /** What kind of thing the upstream is */
+  upstream_kind: RelationshipBodyUpstreamKind;
+  /** What an operator reads for the upstream; absent when it has no label, and the name stands in */
+  upstream_label?: string;
+  /** How the type reads from the upstream end, such as observes */
+  upstream_verb: string;
+  /** For an observation, the record's value: the service's own id for what it observes */
+  value?: string;
+};
+
+export type ListRelationshipsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** How many more live relationships there are whose other end is outside the caller's read: counted, never named */
+  hidden: number;
+  /**
+     * The live relationships whose both ends the caller can read
+     * @nullable
+     */
+  relationships: RelationshipBody[] | null;
+};
+
 export type SecretTypeFieldBody = {
   name: string;
   /** operator (set at creation) or lifecycle (filled by the secret's own machinery) */
@@ -7906,6 +8216,20 @@ export type ListSystemMembersOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   members: SystemMemberBody[] | null;
+  system: string;
+};
+
+export type ListSystemRelationshipsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** How many more live relationships the system has whose other end is outside the caller's read: counted, never named */
+  hidden: number;
+  /**
+     * The system's live relationships whose other end the caller can read
+     * @nullable
+     */
+  relationships: RelationshipBody[] | null;
+  /** The system, as addressed */
   system: string;
 };
 
@@ -8626,8 +8950,8 @@ export const PlanLimitRefusalLimit = {
 export type PlanLimitRefusal = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** The configured ceiling: a utilization for max_utilization, a count of systems for max_systems */
-  ceiling: number;
+  /** The configured ceiling: a utilization for max_utilization, a count of systems for max_systems. Left out unless the caller holds a fleet-wide platform:read */
+  ceiling?: number;
   /** A human-readable explanation specific to this occurrence of the problem. */
   detail?: string;
   /**
@@ -8639,8 +8963,8 @@ export type PlanLimitRefusal = {
   instance?: string;
   /** Which part of the plan limit the write exceeds */
   limit: PlanLimitRefusalLimit;
-  /** What the write would bring it to */
-  projected: number;
+  /** What the write would bring it to. Left out unless the caller holds a fleet-wide platform:read, since it is a figure about the whole install */
+  projected?: number;
   /** For max_utilization, the queue the write would push past its ceiling */
   queue?: string;
   /** HTTP status code */
@@ -9288,39 +9612,34 @@ export type PreviewDriverOutputBody = {
   target: string;
 };
 
+export type PreviewSeriesBody = {
+  /** The sample instance (an endpoint); absent for the component's own series */
+  instance?: string;
+  /** When the window's fire transition brought it into force; absent when it was in force before the window */
+  since?: string;
+};
+
 /**
- * Which edge
+ * Which transition
  */
-export type PreviewEdgeBodyKind = typeof PreviewEdgeBodyKind[keyof typeof PreviewEdgeBodyKind];
+export type PreviewTransitionBodyKind = typeof PreviewTransitionBodyKind[keyof typeof PreviewTransitionBodyKind];
 
 
-export const PreviewEdgeBodyKind = {
+export const PreviewTransitionBodyKind = {
   fire: 'fire',
   clear: 'clear',
 } as const;
 
-export type PreviewEdgeBody = {
+export type PreviewTransitionBody = {
   /** The sample that moved it */
   at: string;
   /** The sample instance (an endpoint) */
   instance?: string;
-  /** Which edge */
-  kind: PreviewEdgeBodyKind;
-};
-
-export type PreviewSeriesBody = {
-  /** The sample instance (an endpoint); absent for the component's own series */
-  instance?: string;
-  /** When the window's fire edge brought it into force; absent when it was in force before the window */
-  since?: string;
+  /** Which transition */
+  kind: PreviewTransitionBodyKind;
 };
 
 export type PreviewEventOwnerBody = {
-  /**
-     * The edges it would have written on them over the last 24 hours, in series and time order
-     * @nullable
-     */
-  edges: PreviewEdgeBody[] | null;
   /** Whether every series of the component was evaluated; false when a cap stopped the preview first */
   evaluated: boolean;
   /**
@@ -9333,10 +9652,15 @@ export type PreviewEventOwnerBody = {
   /** The component's uuid */
   owner_id: string;
   /**
-     * Its series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without an edge
+     * Its series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without a transition
      * @nullable
      */
   state_unknown: PreviewSeriesBody[] | null;
+  /**
+     * The transitions it would have written on them over the last 24 hours, in series and time order
+     * @nullable
+     */
+  transitions: PreviewTransitionBody[] | null;
 };
 
 export type PreviewEventRuleInputBody = {
@@ -9381,7 +9705,7 @@ export type PreviewEventRuleOutputBody = {
 };
 
 /**
- * The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise)
+ * The transition to render for; absent reads the alarm's own state (cleared when it is, raised otherwise)
  */
 export type PreviewNotificationTypeInputBodyTransition = typeof PreviewNotificationTypeInputBodyTransition[keyof typeof PreviewNotificationTypeInputBodyTransition];
 
@@ -9405,12 +9729,12 @@ export type PreviewNotificationTypeInputBody = {
   subject?: string;
   /** A draft text to render instead of the stored one */
   text?: string;
-  /** The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise) */
+  /** The transition to render for; absent reads the alarm's own state (cleared when it is, raised otherwise) */
   transition?: PreviewNotificationTypeInputBodyTransition;
 };
 
 /**
- * The edge it was rendered for
+ * The transition it was rendered for
  */
 export type PreviewNotificationTypeOutputBodyTransition = typeof PreviewNotificationTypeOutputBodyTransition[keyof typeof PreviewNotificationTypeOutputBodyTransition];
 
@@ -9432,7 +9756,7 @@ export type PreviewNotificationTypeOutputBody = {
   subject: string;
   /** The rendered text, as a delivery would carry it */
   text: string;
-  /** The edge it was rendered for */
+  /** The transition it was rendered for */
   transition: PreviewNotificationTypeOutputBodyTransition;
 };
 
@@ -10278,7 +10602,7 @@ export type RolesOutputBody = {
 };
 
 /**
- * The edge judged
+ * The transition judged
  */
 export type RuleMatchBodyTransition = typeof RuleMatchBodyTransition[keyof typeof RuleMatchBodyTransition];
 
@@ -10291,7 +10615,7 @@ export const RuleMatchBodyTransition = {
 export type RuleMatchBody = {
   /** The alarm's uuid */
   alarm: string;
-  /** When that edge happened */
+  /** When that transition happened */
   at: string;
   /** The alarm's component, by name */
   component: string;
@@ -10301,7 +10625,7 @@ export type RuleMatchBody = {
   matched: boolean;
   message: string;
   severity: string;
-  /** The edge judged */
+  /** The transition judged */
   transition: RuleMatchBodyTransition;
 };
 
@@ -12831,6 +13155,35 @@ export type ListProductsParams = {
   declares_property?: string;
 };
 
+export type ListRelationshipsParams = {
+  /** Only relationships of this type, such as observation */
+  type?: string;
+  /** The kind of the upstream named in upstream */
+  upstream_kind?: ListRelationshipsUpstreamKind;
+  /** Only relationships whose upstream is this component or system (by name, uuid or dotted address; set upstream_kind too) */
+  upstream?: string;
+  /** The kind of the downstream named in downstream */
+  downstream_kind?: ListRelationshipsDownstreamKind;
+  /** Only relationships whose downstream is this component or system (by name, uuid or dotted address; set downstream_kind too) */
+  downstream?: string;
+};
+
+export type ListRelationshipsUpstreamKind = typeof ListRelationshipsUpstreamKind[keyof typeof ListRelationshipsUpstreamKind];
+
+
+export const ListRelationshipsUpstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type ListRelationshipsDownstreamKind = typeof ListRelationshipsDownstreamKind[keyof typeof ListRelationshipsDownstreamKind];
+
+
+export const ListRelationshipsDownstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
 export type SearchParams = {
   /**
    * The text to find, matched case-insensitively anywhere in a name or label
@@ -13198,6 +13551,409 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
   return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
 };
 
+const createEventStream = <T>(
+  initialResponse: Response,
+  fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
+  url: string,
+  init: RequestInit,
+  sseOptions?: {
+    retryDelay?: number | undefined;
+    maxRetryDelay?: number | undefined;
+    reconnect?: boolean | undefined;
+  },
+  reviver?: (key: string, value: unknown) => unknown,
+  isNoContentStatus?: (status: number) => boolean,
+  parseModes:
+    | 'json'
+    | 'text'
+    | 'auto'
+    | Partial<Record<string, 'json' | 'text' | 'auto'>> = 'json',
+  transformEvent?: (data: T) => T,
+): AsyncIterable<T> => ({
+  async *[Symbol.asyncIterator]() {
+    const g = globalThis as unknown as {
+      TextDecoder: new () => {
+        decode(input?: Uint8Array, options?: { stream?: boolean }): string;
+      };
+      TextEncoder: new () => {
+        encode(input?: string): Uint8Array;
+      };
+      setTimeout: (cb: () => void, ms: number) => unknown;
+      clearTimeout: (id: unknown) => void;
+    };
+    const MAX_SSE_BUFFER_SIZE = 16 * 1024 * 1024;
+    const signal =
+      (
+        init as {
+          signal?: {
+            readonly aborted: boolean;
+            addEventListener(
+              type: 'abort',
+              listener: () => void,
+              options?: { once?: boolean },
+            ): void;
+            removeEventListener(type: 'abort', listener: () => void): void;
+          } | null;
+        }
+      ).signal ?? undefined;
+    const initialStatus = initialResponse.status;
+    const statusKey = String(initialStatus);
+    const parseMode =
+      typeof parseModes === 'string'
+        ? parseModes
+        : (parseModes[statusKey] ??
+          parseModes[`${statusKey.charAt(0)}XX`] ??
+          'auto');
+    const method = (init.method ?? 'GET').toUpperCase();
+    // A stream body is consumed by the first request and cannot be resent.
+    const hasStreamBody =
+      typeof (init.body as { getReader?: unknown } | null | undefined)
+        ?.getReader === 'function';
+    const canReconnect =
+      !hasStreamBody &&
+      (sseOptions?.reconnect ?? (method !== 'POST' && method !== 'PATCH'));
+    // Timers treat delays above 2^31 - 1 ms as 1 ms.
+    const maxDelay = Math.min(
+      2147483647,
+      Math.max(0, sseOptions?.maxRetryDelay ?? 30000),
+    );
+    let baseDelay = Math.max(0, sseOptions?.retryDelay ?? 3000);
+    let currentDelay = Math.min(baseDelay, maxDelay);
+    let lastEventId = '';
+    let lastEventIdBuffer = '';
+    let hasServerEventId = false;
+    let hasServerEventIdBuffer = false;
+    let res: Response | undefined = initialResponse;
+    let isInitial = true;
+
+    const cancelBody = (response: Response) => {
+      const body = (
+        response as { body?: { cancel?(): Promise<unknown> } | null }
+      ).body;
+      void body?.cancel?.().catch(() => {});
+    };
+
+    if (signal?.aborted) {
+      cancelBody(res);
+      return;
+    }
+
+    const waitDelay = (ms: number) =>
+      new Promise<boolean>((resolve) => {
+        if (signal?.aborted) {
+          resolve(false);
+          return;
+        }
+        const onAbort = () => {
+          g.clearTimeout(timer);
+          resolve(false);
+        };
+        const timer = g.setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve(true);
+        }, ms);
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+
+    const mergeLastEventId = (
+      headers: RequestInit['headers'],
+      id: string,
+    ): NonNullable<RequestInit['headers']> => {
+      const entries: [string, string][] = [];
+      if (headers) {
+        const raw =
+          headers instanceof Headers
+            ? headers.entries()
+            : Symbol.iterator in headers
+              ? Array.from(
+                  headers as Iterable<Iterable<string>>,
+                  (entry) => Array.from(entry) as [string, string],
+                )
+              : Object.entries(headers as Record<string, string>);
+        for (const [k, v] of raw) {
+          if (k.toLowerCase() !== 'last-event-id') entries.push([k, v]);
+        }
+      }
+      if (id) {
+        const encodedId = Array.from(
+          new g.TextEncoder().encode(id),
+          (byte) => String.fromCharCode(byte),
+        ).join('');
+        entries.push(['Last-Event-ID', encodedId]);
+      }
+      return Object.fromEntries(entries) as NonNullable<RequestInit['headers']>;
+    };
+
+    while (!signal?.aborted) {
+      if (!res) {
+        if (!canReconnect) return;
+        const shouldContinue = await waitDelay(currentDelay);
+        if (!shouldContinue || signal?.aborted) return;
+        const reconnectInit: RequestInit =
+          lastEventId || hasServerEventId
+            ? { ...init, headers: mergeLastEventId(init.headers, lastEventId) }
+            : init;
+        try {
+          res = await fetchFn(url, reconnectInit);
+        } catch (err) {
+          if (signal?.aborted) return;
+          if (
+            (err as { orvalSseFatal?: unknown } | null)?.orvalSseFatal === true
+          ) {
+            throw err;
+          }
+          currentDelay = Math.min(currentDelay * 2, maxDelay);
+          continue;
+        }
+      }
+
+      const wasInitial = isInitial;
+      isInitial = false;
+      if (res.status === 204 || isNoContentStatus?.(res.status)) {
+        cancelBody(res);
+        return;
+      }
+      if (!res.ok) {
+        const status = res.status;
+        cancelBody(res);
+        res = undefined;
+        if (
+          wasInitial ||
+          (status >= 400 && status < 500 && status !== 408 && status !== 429)
+        ) {
+          return;
+        }
+        currentDelay = Math.min(currentDelay * 2, maxDelay);
+        continue;
+      }
+      if (!wasInitial && res.status !== initialStatus) {
+        cancelBody(res);
+        return;
+      }
+
+      const mediaType =
+        res.headers
+          .get('content-type')
+          ?.split(';', 1)[0]
+          ?.trim()
+          .toLowerCase() ?? '';
+      if (mediaType !== 'text/event-stream') {
+        cancelBody(res);
+        return;
+      }
+
+      const body = (
+        res as {
+          body?: {
+            getReader(): {
+              read(): Promise<{ done: boolean; value?: Uint8Array }>;
+              cancel(): Promise<unknown>;
+              releaseLock(): void;
+            };
+          } | null;
+        }
+      ).body;
+      res = undefined;
+      if (!body) {
+        if (!wasInitial) currentDelay = Math.min(currentDelay * 2, maxDelay);
+        continue;
+      }
+
+      lastEventIdBuffer = lastEventId;
+      hasServerEventIdBuffer = hasServerEventId;
+      const reader = body.getReader();
+      const decoder = new g.TextDecoder();
+      let lineParts: string[] = [];
+      let lineLength = 0;
+      let isFirstChunk = true;
+      let skipLeadingLf = false;
+      let dataLines: string[] = [];
+      let dataLength = 0;
+      let eventType = '';
+      let receivedEvent = false;
+      let receivedRetry = false;
+      let streamDone = false;
+      let isFatal = false;
+
+      const onAbortRead = () => {
+        void reader.cancel().catch(() => {});
+      };
+      signal?.addEventListener('abort', onAbortRead, { once: true });
+
+      const dispatchEvent = (): { data: string; event: string } | undefined => {
+        if (hasServerEventIdBuffer) {
+          lastEventId = lastEventIdBuffer;
+          hasServerEventId = true;
+        }
+        const type = eventType || 'message';
+        eventType = '';
+        if (dataLines.length === 0) return undefined;
+        const data = dataLines.join('\n');
+        dataLines = [];
+        dataLength = 0;
+        if (data === '' && parseMode === 'json') return undefined;
+        return { data, event: type };
+      };
+
+      const processLine = (
+        line: string,
+      ): { data: string; event: string } | undefined => {
+        if (line === '') return dispatchEvent();
+        if (line.startsWith(':')) return undefined;
+        const colonIdx = line.indexOf(':');
+        const field = colonIdx === -1 ? line : line.slice(0, colonIdx);
+        let value = colonIdx === -1 ? '' : line.slice(colonIdx + 1);
+        if (value.startsWith(' ')) value = value.slice(1);
+        if (field === 'data') {
+          dataLength += (dataLines.length > 0 ? 1 : 0) + value.length;
+          if (dataLength > MAX_SSE_BUFFER_SIZE) {
+            isFatal = true;
+            throw new globalThis.Error('SSE event data buffer limit exceeded');
+          }
+          dataLines.push(value);
+        } else if (field === 'event') {
+          eventType = value;
+        } else if (field === 'id') {
+          if (!value.includes('\0')) {
+            lastEventIdBuffer = value;
+            hasServerEventIdBuffer = true;
+          }
+        } else if (field === 'retry') {
+          if (/^\d+$/.test(value)) {
+            baseDelay = Number(value);
+            currentDelay = Math.min(baseDelay, maxDelay);
+            receivedRetry = true;
+          }
+        }
+        return undefined;
+      };
+
+      try {
+        while (!signal?.aborted) {
+          const { done, value } = await reader.read();
+          if (signal?.aborted) return;
+          if (done) {
+            streamDone = true;
+            break;
+          }
+          let text = decoder.decode(value, { stream: true });
+          if (text.length === 0) continue;
+          if (isFirstChunk) {
+            isFirstChunk = false;
+            if (text.startsWith('\uFEFF')) text = text.slice(1);
+            if (text.length === 0) continue;
+          }
+          let start = 0;
+          if (skipLeadingLf) {
+            skipLeadingLf = false;
+            if (text.charCodeAt(0) === 10) start = 1;
+          }
+          for (let i = start; i < text.length; i++) {
+            const code = text.charCodeAt(i);
+            if (code === 13 || code === 10) {
+              if (lineLength + (i - start) > MAX_SSE_BUFFER_SIZE) {
+                isFatal = true;
+                throw new globalThis.Error('SSE line buffer limit exceeded');
+              }
+              if (i > start) lineParts.push(text.slice(start, i));
+              const line =
+                lineParts.length === 0
+                  ? ''
+                  : lineParts.length === 1
+                    ? (lineParts[0] ?? '')
+                    : lineParts.join('');
+              lineParts = [];
+              lineLength = 0;
+              if (code === 13) {
+                if (i + 1 < text.length) {
+                  if (text.charCodeAt(i + 1) === 10) i++;
+                } else {
+                  skipLeadingLf = true;
+                }
+              }
+              start = i + 1;
+              const event = processLine(line);
+              if (event) {
+                receivedEvent = true;
+                currentDelay = Math.min(baseDelay, maxDelay);
+                let parsed: T;
+                if (parseMode === 'text') {
+                  parsed = event.data as T;
+                } else {
+                  // The reviver only runs once the text is valid JSON, so
+                  // an error after it was called is fatal even in auto mode.
+                  let reviverCalled = false;
+                  try {
+                    parsed = JSON.parse(
+                      event.data,
+                      reviver
+                        ? function (this: unknown, key: string, value: unknown) {
+                            reviverCalled = true;
+                            return reviver.call(this, key, value);
+                          }
+                        : undefined,
+                    ) as T;
+                  } catch (err) {
+                    if (parseMode === 'auto' && !reviverCalled) {
+                      parsed = event.data as T;
+                    } else {
+                      isFatal = true;
+                      throw err;
+                    }
+                  }
+                }
+                if (transformEvent) {
+                  try {
+                    parsed = transformEvent(parsed);
+                  } catch (err) {
+                    isFatal = true;
+                    throw err;
+                  }
+                }
+                yield parsed;
+                if (signal?.aborted) return;
+              }
+            }
+          }
+          if (start < text.length) {
+            lineLength += text.length - start;
+            if (lineLength > MAX_SSE_BUFFER_SIZE) {
+              isFatal = true;
+              throw new globalThis.Error('SSE line buffer limit exceeded');
+            }
+            lineParts.push(start === 0 ? text : text.slice(start));
+          }
+        }
+      } catch (err) {
+        if (isFatal) throw err;
+        if (signal?.aborted) return;
+        if (!canReconnect) throw err;
+      } finally {
+        signal?.removeEventListener('abort', onAbortRead);
+        if (!streamDone) {
+          try {
+            await reader.cancel();
+          } catch {
+            // ignore cancel errors
+          }
+        }
+        reader.releaseLock();
+      }
+
+      if (signal?.aborted) return;
+      if (!wasInitial && !receivedEvent && !receivedRetry) {
+        currentDelay = Math.min(currentDelay * 2, maxDelay);
+      }
+    }
+  },
+});
+
+const jsonRequestOptions = <Method extends string>(method: Method, body: unknown, headers: globalThis.Parameters<typeof getHeaders>[number]) => ({
+  method,
+  headers: getHeaders({ 'Content-Type': 'application/json' }, headers),
+  body: JSON.stringify(body),
+});
+
 export type listActionRuleResponse200 = {
   data: ListActionRulesOutputBody
   status: 200
@@ -13278,9 +14034,7 @@ export const createActionRule = async (createActionRuleInputBody: NonReadonly<Cr
   return ogFetch<createActionRuleResponse>(getCreateActionRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createActionRuleInputBody)
+    ...jsonRequestOptions('POST', createActionRuleInputBody, options?.headers)
   }
 );}
 
@@ -13417,9 +14171,7 @@ export const updateActionRule = async (namespace: string,
   return ogFetch<updateActionRuleResponse>(getUpdateActionRuleUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateActionRuleInputBody)
+    ...jsonRequestOptions('PATCH', updateActionRuleInputBody, options?.headers)
   }
 );}
 
@@ -13648,9 +14400,7 @@ export const createAssistantConversation = async (createAssistantConversationInp
   return ogFetch<createAssistantConversationResponse>(getCreateAssistantConversationUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createAssistantConversationInputBody)
+    ...jsonRequestOptions('POST', createAssistantConversationInputBody, options?.headers)
   }
 );}
 
@@ -13781,9 +14531,7 @@ export const appendAssistantConversation = async (name: string,
   return ogFetch<appendAssistantConversationResponse>(getAppendAssistantConversationUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(appendAssistantConversationInputBody)
+    ...jsonRequestOptions('POST', appendAssistantConversationInputBody, options?.headers)
   }
 );}
 
@@ -13826,9 +14574,7 @@ export const runAssistantConversation = async (name: string,
   return ogFetch<runAssistantConversationResponse>(getRunAssistantConversationUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(runAssistantConversationInputBody)
+    ...jsonRequestOptions('POST', runAssistantConversationInputBody, options?.headers)
   }
 );}
 
@@ -13990,9 +14736,7 @@ export const login = async (loginInputBody: NonReadonly<LoginInputBody>, options
   return ogFetch<loginResponse>(getLoginUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(loginInputBody)
+    ...jsonRequestOptions('POST', loginInputBody, options?.headers)
   }
 );}
 
@@ -14122,9 +14866,7 @@ export const updateAuthMe = async (updateMeInputBody: NonReadonly<UpdateMeInputB
   return ogFetch<updateAuthMeResponse>(getUpdateAuthMeUrl(),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateMeInputBody)
+    ...jsonRequestOptions('PATCH', updateMeInputBody, options?.headers)
   }
 );}
 
@@ -14210,9 +14952,7 @@ export const createAuthMeActionRule = async (createPersonalRuleInputBody: NonRea
   return ogFetch<createAuthMeActionRuleResponse>(getCreateAuthMeActionRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createPersonalRuleInputBody)
+    ...jsonRequestOptions('POST', createPersonalRuleInputBody, options?.headers)
   }
 );}
 
@@ -14343,9 +15083,7 @@ export const updateAuthMeActionRule = async (name: string,
   return ogFetch<updateAuthMeActionRuleResponse>(getUpdateAuthMeActionRuleUrl(name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updatePersonalRuleInputBody)
+    ...jsonRequestOptions('PATCH', updatePersonalRuleInputBody, options?.headers)
   }
 );}
 
@@ -14388,9 +15126,7 @@ export const testAuthMeActionRule = async (name: string,
   return ogFetch<testAuthMeActionRuleResponse>(getTestAuthMeActionRuleUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(testPersonalRuleInputBody)
+    ...jsonRequestOptions('POST', testPersonalRuleInputBody, options?.headers)
   }
 );}
 
@@ -14432,9 +15168,7 @@ export const testAuthMeActionRulesDraft = async (testDraftInputBody?: NonReadonl
   return ogFetch<testAuthMeActionRulesDraftResponse>(getTestAuthMeActionRulesDraftUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(testDraftInputBody)
+    ...jsonRequestOptions('POST', testDraftInputBody, options?.headers)
   }
 );}
 
@@ -14624,9 +15358,7 @@ export const unlinkAuthMeIdentityLink = async (link: string,
   return ogFetch<unlinkAuthMeIdentityLinkResponse>(getUnlinkAuthMeIdentityLinkUrl(link),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(unlinkSelfInputBody)
+    ...jsonRequestOptions('POST', unlinkSelfInputBody, options?.headers)
   }
 );}
 
@@ -14683,9 +15415,7 @@ export const startAuthMeIdentityLink = async (startSelfLinkInputBody: NonReadonl
   return ogFetch<startAuthMeIdentityLinkResponse>(getStartAuthMeIdentityLinkUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(startSelfLinkInputBody)
+    ...jsonRequestOptions('POST', startSelfLinkInputBody, options?.headers)
   }
 );}
 
@@ -14964,9 +15694,7 @@ export const revokeAllAuthMeSessions = async (revokeAllMeSessionsInputBody: NonR
   return ogFetch<revokeAllAuthMeSessionsResponse>(getRevokeAllAuthMeSessionsUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(revokeAllMeSessionsInputBody)
+    ...jsonRequestOptions('POST', revokeAllMeSessionsInputBody, options?.headers)
   }
 );}
 
@@ -15018,9 +15746,7 @@ export const createAuthMeToken = async (createMeTokenInputBody: NonReadonly<Crea
   return ogFetch<createAuthMeTokenResponse>(getCreateAuthMeTokenUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createMeTokenInputBody)
+    ...jsonRequestOptions('POST', createMeTokenInputBody, options?.headers)
   }
 );}
 
@@ -15062,9 +15788,7 @@ export const changeAuthMePassword = async (changePasswordInputBody: NonReadonly<
   return ogFetch<changeAuthMePasswordResponse>(getChangeAuthMePasswordUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(changePasswordInputBody)
+    ...jsonRequestOptions('POST', changePasswordInputBody, options?.headers)
   }
 );}
 
@@ -15150,9 +15874,7 @@ export const setAuthMeAvatar = async (setAvatarMeInputBody: NonReadonly<SetAvata
   return ogFetch<setAuthMeAvatarResponse>(getSetAuthMeAvatarUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setAvatarMeInputBody)
+    ...jsonRequestOptions('POST', setAvatarMeInputBody, options?.headers)
   }
 );}
 
@@ -15313,9 +16035,7 @@ export const authorizeOauthClient = async (id: string,
   return ogFetch<authorizeOauthClientResponse>(getAuthorizeOauthClientUrl(id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(authorizeOAuthClientInputBody)
+    ...jsonRequestOptions('POST', authorizeOAuthClientInputBody, options?.headers)
   }
 );}
 
@@ -15445,9 +16165,7 @@ export const createCalcRule = async (createCalcRuleInputBody: NonReadonly<Create
   return ogFetch<createCalcRuleResponse>(getCreateCalcRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createCalcRuleInputBody)
+    ...jsonRequestOptions('POST', createCalcRuleInputBody, options?.headers)
   }
 );}
 
@@ -15584,9 +16302,7 @@ export const updateCalcRule = async (namespace: string,
   return ogFetch<updateCalcRuleResponse>(getUpdateCalcRuleUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateCalcRuleInputBody)
+    ...jsonRequestOptions('PATCH', updateCalcRuleInputBody, options?.headers)
   }
 );}
 
@@ -15677,9 +16393,7 @@ export const createCalcRuleBinding = async (namespace: string,
   return ogFetch<createCalcRuleBindingResponse>(getCreateCalcRuleBindingUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createCalcRuleBindingInputBody)
+    ...jsonRequestOptions('POST', createCalcRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -15774,9 +16488,7 @@ export const updateCalcRuleBinding = async (namespace: string,
   return ogFetch<updateCalcRuleBindingResponse>(getUpdateCalcRuleBindingUrl(namespace,name,binding),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateCalcRuleBindingInputBody)
+    ...jsonRequestOptions('PATCH', updateCalcRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -15876,9 +16588,7 @@ export const renameCalcRule = async (namespace: string,
   return ogFetch<renameCalcRuleResponse>(getRenameCalcRuleUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCalcRuleInputBody)
+    ...jsonRequestOptions('POST', renameCalcRuleInputBody, options?.headers)
   }
 );}
 
@@ -15920,9 +16630,7 @@ export const previewCalcRule = async (componentCalcPreviewInputBody: NonReadonly
   return ogFetch<previewCalcRuleResponse>(getPreviewCalcRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(componentCalcPreviewInputBody)
+    ...jsonRequestOptions('POST', componentCalcPreviewInputBody, options?.headers)
   }
 );}
 
@@ -16008,9 +16716,7 @@ export const createCommandType = async (createCommandTypeInputBody: NonReadonly<
   return ogFetch<createCommandTypeResponse>(getCreateCommandTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createCommandTypeInputBody)
+    ...jsonRequestOptions('POST', createCommandTypeInputBody, options?.headers)
   }
 );}
 
@@ -16147,9 +16853,7 @@ export const updateCommandType = async (namespace: string,
   return ogFetch<updateCommandTypeResponse>(getUpdateCommandTypeUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateCommandTypeInputBody)
+    ...jsonRequestOptions('PATCH', updateCommandTypeInputBody, options?.headers)
   }
 );}
 
@@ -16235,9 +16939,7 @@ export const createComponentType = async (createComponentTypeInputBody: NonReado
   return ogFetch<createComponentTypeResponse>(getCreateComponentTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createComponentTypeInputBody)
+    ...jsonRequestOptions('POST', createComponentTypeInputBody, options?.headers)
   }
 );}
 
@@ -16328,9 +17030,7 @@ export const updateComponentType = async (namespace: string,
   return ogFetch<updateComponentTypeResponse>(getUpdateComponentTypeUrl(namespace,id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateComponentTypeInputBody)
+    ...jsonRequestOptions('PATCH', updateComponentTypeInputBody, options?.headers)
   }
 );}
 
@@ -16516,9 +17216,7 @@ export const createComponent = async (createComponentInputBody: NonReadonly<Crea
   return ogFetch<createComponentResponse>(getCreateComponentUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createComponentInputBody)
+    ...jsonRequestOptions('POST', createComponentInputBody, options?.headers)
   }
 );}
 
@@ -16654,9 +17352,7 @@ export const updateComponent = async (name: string,
   return ogFetch<updateComponentResponse>(getUpdateComponentUrl(name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateComponentInputBody)
+    ...jsonRequestOptions('PATCH', updateComponentInputBody, options?.headers)
   }
 );}
 
@@ -16752,9 +17448,7 @@ export const raiseComponentAlarm = async (name: string,
   return ogFetch<raiseComponentAlarmResponse>(getRaiseComponentAlarmUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(raiseAlarmInputBody)
+    ...jsonRequestOptions('POST', raiseAlarmInputBody, options?.headers)
   }
 );}
 
@@ -16891,9 +17585,7 @@ export const snoozeComponentAlarm = async (name: string,
   return ogFetch<snoozeComponentAlarmResponse>(getSnoozeComponentAlarmUrl(name,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(snoozeAlarmInputBody)
+    ...jsonRequestOptions('POST', snoozeAlarmInputBody, options?.headers)
   }
 );}
 
@@ -17180,9 +17872,7 @@ export const issueComponentCommand = async (name: string,
   return ogFetch<issueComponentCommandResponse>(getIssueComponentCommandUrl(name,params),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(issueCommandInputBody)
+    ...jsonRequestOptions('POST', issueCommandInputBody, options?.headers)
   }
 );}
 
@@ -17269,9 +17959,7 @@ export const createComponentDependency = async (name: string,
   return ogFetch<createComponentDependencyResponse>(getCreateComponentDependencyUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createComponentDependencyInputBody)
+    ...jsonRequestOptions('POST', createComponentDependencyInputBody, options?.headers)
   }
 );}
 
@@ -17643,7 +18331,7 @@ export const getGetComponentHealthUrl = (name: string,
 }
 
 /**
- * The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded edges that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded transitions that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary Read a component's health
  */
 export const getComponentHealth = async (name: string,
@@ -17793,9 +18481,7 @@ export const putIdentityBinding = async (name: string,
   return ogFetch<putIdentityBindingResponse>(getPutIdentityBindingUrl(name,key,value),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(putIdentityBindingInputBody)
+    ...jsonRequestOptions('PUT', putIdentityBindingInputBody, options?.headers)
   }
 );}
 
@@ -17882,9 +18568,7 @@ export const setComponentImpairment = async (name: string,
   return ogFetch<setComponentImpairmentResponse>(getSetComponentImpairmentUrl(name),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(impairmentFields)
+    ...jsonRequestOptions('PUT', impairmentFields, options?.headers)
   }
 );}
 
@@ -18275,9 +18959,7 @@ export const setComponentOutpostBinding = async (name: string,
   return ogFetch<setComponentOutpostBindingResponse>(getSetComponentOutpostBindingUrl(name),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setOutpostBindingBody)
+    ...jsonRequestOptions('PUT', setOutpostBindingBody, options?.headers)
   }
 );}
 
@@ -18412,9 +19094,7 @@ export const setComponentProperty = async (name: string,
   return ogFetch<setComponentPropertyResponse>(getSetComponentPropertyUrl(name,property),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setComponentPropertyInputBody)
+    ...jsonRequestOptions('PUT', setComponentPropertyInputBody, options?.headers)
   }
 );}
 
@@ -18600,9 +19280,7 @@ export const fireComponentSimulation = async (name: string,
   return ogFetch<fireComponentSimulationResponse>(getFireComponentSimulationUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(fireSimInputBody)
+    ...jsonRequestOptions('POST', fireSimInputBody, options?.headers)
   }
 );}
 
@@ -18733,9 +19411,7 @@ export const moveComponent = async (name: string,
   return ogFetch<moveComponentResponse>(getMoveComponentUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(moveComponentInputBody)
+    ...jsonRequestOptions('POST', moveComponentInputBody, options?.headers)
   }
 );}
 
@@ -18778,9 +19454,7 @@ export const removeComponentTag = async (name: string,
   return ogFetch<removeComponentTagResponse>(getRemoveComponentTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entityRemoveTagInputBody)
+    ...jsonRequestOptions('POST', entityRemoveTagInputBody, options?.headers)
   }
 );}
 
@@ -18823,9 +19497,7 @@ export const renameComponent = async (name: string,
   return ogFetch<renameComponentResponse>(getRenameComponentUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameComponentInputBody)
+    ...jsonRequestOptions('POST', renameComponentInputBody, options?.headers)
   }
 );}
 
@@ -18912,9 +19584,7 @@ export const setComponentTag = async (name: string,
   return ogFetch<setComponentTagResponse>(getSetComponentTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entitySetTagInputBody)
+    ...jsonRequestOptions('POST', entitySetTagInputBody, options?.headers)
   }
 );}
 
@@ -18961,9 +19631,7 @@ export const batchCreateComponents = async (batchCreateComponentsInputBody: NonR
   return ogFetch<batchCreateComponentsResponse>(getBatchCreateComponentsUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(batchCreateComponentsInputBody)
+    ...jsonRequestOptions('POST', batchCreateComponentsInputBody, options?.headers)
   }
 );}
 
@@ -19005,9 +19673,7 @@ export const checkComponentName = async (checkNameInputBody: NonReadonly<CheckNa
   return ogFetch<checkComponentNameResponse>(getCheckComponentNameUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(checkNameInputBody)
+    ...jsonRequestOptions('POST', checkNameInputBody, options?.headers)
   }
 );}
 
@@ -19137,9 +19803,7 @@ export const renderComponentLabel = async (renderComponentLabelInputBody: NonRea
   return ogFetch<renderComponentLabelResponse>(getRenderComponentLabelUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renderComponentLabelInputBody)
+    ...jsonRequestOptions('POST', renderComponentLabelInputBody, options?.headers)
   }
 );}
 
@@ -19364,9 +20028,7 @@ export const createDriver = async (createDriverInputBody: NonReadonly<CreateDriv
   return ogFetch<createDriverResponse>(getCreateDriverUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createDriverInputBody)
+    ...jsonRequestOptions('POST', createDriverInputBody, options?.headers)
   }
 );}
 
@@ -19503,9 +20165,7 @@ export const updateDriver = async (namespace: string,
   return ogFetch<updateDriverResponse>(getUpdateDriverUrl(namespace,id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateDriverInputBody)
+    ...jsonRequestOptions('PATCH', updateDriverInputBody, options?.headers)
   }
 );}
 
@@ -19550,9 +20210,7 @@ export const renameDriver = async (namespace: string,
   return ogFetch<renameDriverResponse>(getRenameDriverUrl(namespace,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCatalogInputBody)
+    ...jsonRequestOptions('POST', renameCatalogInputBody, options?.headers)
   }
 );}
 
@@ -19594,9 +20252,7 @@ export const previewDriver = async (previewDriverInputBody: NonReadonly<PreviewD
   return ogFetch<previewDriverResponse>(getPreviewDriverUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(previewDriverInputBody)
+    ...jsonRequestOptions('POST', previewDriverInputBody, options?.headers)
   }
 );}
 
@@ -19638,9 +20294,7 @@ export const validateDriverSpec = async (validateDriverInputBody: NonReadonly<Va
   return ogFetch<validateDriverSpecResponse>(getValidateDriverSpecUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(validateDriverInputBody)
+    ...jsonRequestOptions('POST', validateDriverInputBody, options?.headers)
   }
 );}
 
@@ -19723,7 +20377,7 @@ export const getCreateEndpointUrl = () => {
 }
 
 /**
- * Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create.
+ * Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
  * @summary Create an endpoint
  */
 export const createEndpoint = async (createEndpointInputBody: NonReadonly<CreateEndpointInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createEndpointResponse> => {
@@ -19731,9 +20385,7 @@ export const createEndpoint = async (createEndpointInputBody: NonReadonly<Create
   return ogFetch<createEndpointResponse>(getCreateEndpointUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createEndpointInputBody)
+    ...jsonRequestOptions('POST', createEndpointInputBody, options?.headers)
   }
 );}
 
@@ -19864,9 +20516,7 @@ export const updateEndpoint = async (endpoint: string,
   return ogFetch<updateEndpointResponse>(getUpdateEndpointUrl(endpoint),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateEndpointInputBody)
+    ...jsonRequestOptions('PATCH', updateEndpointInputBody, options?.headers)
   }
 );}
 
@@ -19964,9 +20614,7 @@ export const retryEndpoint = async (endpoint: string,
   return ogFetch<retryEndpointResponse>(getRetryEndpointUrl(endpoint),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(retryEndpointInputBody)
+    ...jsonRequestOptions('POST', retryEndpointInputBody, options?.headers)
   }
 );}
 
@@ -20096,9 +20744,7 @@ export const createEventRule = async (createEventRuleInputBody: NonReadonly<Crea
   return ogFetch<createEventRuleResponse>(getCreateEventRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createEventRuleInputBody)
+    ...jsonRequestOptions('POST', createEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -20235,9 +20881,7 @@ export const updateEventRule = async (namespace: string,
   return ogFetch<updateEventRuleResponse>(getUpdateEventRuleUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateEventRuleInputBody)
+    ...jsonRequestOptions('PATCH', updateEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -20328,9 +20972,7 @@ export const createEventRuleBinding = async (namespace: string,
   return ogFetch<createEventRuleBindingResponse>(getCreateEventRuleBindingUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createEventRuleBindingInputBody)
+    ...jsonRequestOptions('POST', createEventRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -20425,9 +21067,7 @@ export const updateEventRuleBinding = async (namespace: string,
   return ogFetch<updateEventRuleBindingResponse>(getUpdateEventRuleBindingUrl(namespace,name,binding),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateEventRuleBindingInputBody)
+    ...jsonRequestOptions('PATCH', updateEventRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -20518,9 +21158,7 @@ export const renameEventRule = async (namespace: string,
   return ogFetch<renameEventRuleResponse>(getRenameEventRuleUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameEventRuleInputBody)
+    ...jsonRequestOptions('POST', renameEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -20554,7 +21192,7 @@ export const getPreviewEventRuleUrl = () => {
 }
 
 /**
- * Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.
+ * Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the transitions it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.
  * @summary Preview an event rule
  */
 export const previewEventRule = async (previewEventRuleInputBody: NonReadonly<PreviewEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewEventRuleResponse> => {
@@ -20562,9 +21200,7 @@ export const previewEventRule = async (previewEventRuleInputBody: NonReadonly<Pr
   return ogFetch<previewEventRuleResponse>(getPreviewEventRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(previewEventRuleInputBody)
+    ...jsonRequestOptions('POST', previewEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -20650,9 +21286,7 @@ export const createEventType = async (createEventTypeInputBody: NonReadonly<Crea
   return ogFetch<createEventTypeResponse>(getCreateEventTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createEventTypeInputBody)
+    ...jsonRequestOptions('POST', createEventTypeInputBody, options?.headers)
   }
 );}
 
@@ -20789,9 +21423,7 @@ export const updateEventType = async (namespace: string,
   return ogFetch<updateEventTypeResponse>(getUpdateEventTypeUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateEventTypeInputBody)
+    ...jsonRequestOptions('PATCH', updateEventTypeInputBody, options?.headers)
   }
 );}
 
@@ -20833,9 +21465,7 @@ export const validateExpression = async (validateExpressionInputBody: NonReadonl
   return ogFetch<validateExpressionResponse>(getValidateExpressionUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(validateExpressionInputBody)
+    ...jsonRequestOptions('POST', validateExpressionInputBody, options?.headers)
   }
 );}
 
@@ -20921,9 +21551,7 @@ export const createFile = async (createFileInputBody: NonReadonly<CreateFileInpu
   return ogFetch<createFileResponse>(getCreateFileUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createFileInputBody)
+    ...jsonRequestOptions('POST', createFileInputBody, options?.headers)
   }
 );}
 
@@ -21236,9 +21864,7 @@ export const createLocationType = async (createLocationTypeInputBody: NonReadonl
   return ogFetch<createLocationTypeResponse>(getCreateLocationTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createLocationTypeInputBody)
+    ...jsonRequestOptions('POST', createLocationTypeInputBody, options?.headers)
   }
 );}
 
@@ -21329,9 +21955,7 @@ export const updateLocationType = async (namespace: string,
   return ogFetch<updateLocationTypeResponse>(getUpdateLocationTypeUrl(namespace,id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateLocationTypeInputBody)
+    ...jsonRequestOptions('PATCH', updateLocationTypeInputBody, options?.headers)
   }
 );}
 
@@ -21476,9 +22100,7 @@ export const setLocationTypeMetric = async (namespace: string,
   return ogFetch<setLocationTypeMetricResponse>(getSetLocationTypeMetricUrl(namespace,id,metricNamespace,metric),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setLocationTypeMetricInputBody)
+    ...jsonRequestOptions('PUT', setLocationTypeMetricInputBody, options?.headers)
   }
 );}
 
@@ -21623,9 +22245,7 @@ export const setLocationTypeProperty = async (namespace: string,
   return ogFetch<setLocationTypePropertyResponse>(getSetLocationTypePropertyUrl(namespace,id,propertyNamespace,property),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setLocationTypePropertyInputBody)
+    ...jsonRequestOptions('PUT', setLocationTypePropertyInputBody, options?.headers)
   }
 );}
 
@@ -21670,9 +22290,7 @@ export const renameLocationType = async (namespace: string,
   return ogFetch<renameLocationTypeResponse>(getRenameLocationTypeUrl(namespace,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCatalogInputBody)
+    ...jsonRequestOptions('POST', renameCatalogInputBody, options?.headers)
   }
 );}
 
@@ -21851,9 +22469,7 @@ export const createLocation = async (createLocationInputBody: NonReadonly<Create
   return ogFetch<createLocationResponse>(getCreateLocationUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createLocationInputBody)
+    ...jsonRequestOptions('POST', createLocationInputBody, options?.headers)
   }
 );}
 
@@ -21989,9 +22605,7 @@ export const updateLocation = async (name: string,
   return ogFetch<updateLocationResponse>(getUpdateLocationUrl(name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateLocationInputBody)
+    ...jsonRequestOptions('PATCH', updateLocationInputBody, options?.headers)
   }
 );}
 
@@ -22077,7 +22691,7 @@ export const getGetLocationHealthUrl = (name: string,
 }
 
 /**
- * The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
+ * The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded transitions inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
  * @summary Read a location's health
  */
 export const getLocationHealth = async (name: string,
@@ -22219,9 +22833,7 @@ export const setLocationOutpostBinding = async (name: string,
   return ogFetch<setLocationOutpostBindingResponse>(getSetLocationOutpostBindingUrl(name),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setOutpostBindingBody)
+    ...jsonRequestOptions('PUT', setOutpostBindingBody, options?.headers)
   }
 );}
 
@@ -22356,9 +22968,7 @@ export const setLocationProperty = async (name: string,
   return ogFetch<setLocationPropertyResponse>(getSetLocationPropertyUrl(name,property),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setLocationPropertyInputBody)
+    ...jsonRequestOptions('PUT', setLocationPropertyInputBody, options?.headers)
   }
 );}
 
@@ -22445,9 +23055,7 @@ export const moveLocation = async (name: string,
   return ogFetch<moveLocationResponse>(getMoveLocationUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(moveLocationInputBody)
+    ...jsonRequestOptions('POST', moveLocationInputBody, options?.headers)
   }
 );}
 
@@ -22490,9 +23098,7 @@ export const removeLocationTag = async (name: string,
   return ogFetch<removeLocationTagResponse>(getRemoveLocationTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entityRemoveTagInputBody)
+    ...jsonRequestOptions('POST', entityRemoveTagInputBody, options?.headers)
   }
 );}
 
@@ -22535,9 +23141,7 @@ export const renameLocation = async (name: string,
   return ogFetch<renameLocationResponse>(getRenameLocationUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameLocationInputBody)
+    ...jsonRequestOptions('POST', renameLocationInputBody, options?.headers)
   }
 );}
 
@@ -22624,9 +23228,7 @@ export const setLocationTag = async (name: string,
   return ogFetch<setLocationTagResponse>(getSetLocationTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entitySetTagInputBody)
+    ...jsonRequestOptions('POST', entitySetTagInputBody, options?.headers)
   }
 );}
 
@@ -22673,9 +23275,7 @@ export const batchCreateLocations = async (batchCreateLocationsInputBody: NonRea
   return ogFetch<batchCreateLocationsResponse>(getBatchCreateLocationsUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(batchCreateLocationsInputBody)
+    ...jsonRequestOptions('POST', batchCreateLocationsInputBody, options?.headers)
   }
 );}
 
@@ -22717,9 +23317,7 @@ export const checkLocationName = async (checkNameInputBody: NonReadonly<CheckNam
   return ogFetch<checkLocationNameResponse>(getCheckLocationNameUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(checkNameInputBody)
+    ...jsonRequestOptions('POST', checkNameInputBody, options?.headers)
   }
 );}
 
@@ -22849,9 +23447,7 @@ export const renderLocationLabel = async (renderLocationLabelInputBody: NonReado
   return ogFetch<renderLocationLabelResponse>(getRenderLocationLabelUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renderLocationLabelInputBody)
+    ...jsonRequestOptions('POST', renderLocationLabelInputBody, options?.headers)
   }
 );}
 
@@ -22937,9 +23533,7 @@ export const createMetricType = async (createMetricTypeInputBody: NonReadonly<Cr
   return ogFetch<createMetricTypeResponse>(getCreateMetricTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createMetricTypeInputBody)
+    ...jsonRequestOptions('POST', createMetricTypeInputBody, options?.headers)
   }
 );}
 
@@ -23076,9 +23670,7 @@ export const updateMetricType = async (namespace: string,
   return ogFetch<updateMetricTypeResponse>(getUpdateMetricTypeUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateMetricTypeInputBody)
+    ...jsonRequestOptions('PATCH', updateMetricTypeInputBody, options?.headers)
   }
 );}
 
@@ -23123,9 +23715,7 @@ export const setMetricTypeRetention = async (namespace: string,
   return ogFetch<setMetricTypeRetentionResponse>(getSetMetricTypeRetentionUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setMetricTypeRetentionBody)
+    ...jsonRequestOptions('POST', setMetricTypeRetentionBody, options?.headers)
   }
 );}
 
@@ -23211,9 +23801,7 @@ export const createNotificationTarget = async (createNotificationTargetInputBody
   return ogFetch<createNotificationTargetResponse>(getCreateNotificationTargetUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createNotificationTargetInputBody)
+    ...jsonRequestOptions('POST', createNotificationTargetInputBody, options?.headers)
   }
 );}
 
@@ -23344,9 +23932,7 @@ export const updateNotificationTarget = async (name: string,
   return ogFetch<updateNotificationTargetResponse>(getUpdateNotificationTargetUrl(name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateNotificationTargetInputBody)
+    ...jsonRequestOptions('PATCH', updateNotificationTargetInputBody, options?.headers)
   }
 );}
 
@@ -23520,9 +24106,7 @@ export const createNotificationType = async (createNotificationTypeInputBody: No
   return ogFetch<createNotificationTypeResponse>(getCreateNotificationTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createNotificationTypeInputBody)
+    ...jsonRequestOptions('POST', createNotificationTypeInputBody, options?.headers)
   }
 );}
 
@@ -23567,9 +24151,7 @@ export const renameNotificationType = async (namespace: string,
   return ogFetch<renameNotificationTypeResponse>(getRenameNotificationTypeUrl(namespace,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCatalogInputBody)
+    ...jsonRequestOptions('POST', renameCatalogInputBody, options?.headers)
   }
 );}
 
@@ -23706,9 +24288,7 @@ export const updateNotificationType = async (namespace: string,
   return ogFetch<updateNotificationTypeResponse>(getUpdateNotificationTypeUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateNotificationTypeInputBody)
+    ...jsonRequestOptions('PATCH', updateNotificationTypeInputBody, options?.headers)
   }
 );}
 
@@ -23753,9 +24333,7 @@ export const previewNotificationType = async (namespace: string,
   return ogFetch<previewNotificationTypeResponse>(getPreviewNotificationTypeUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(previewNotificationTypeInputBody)
+    ...jsonRequestOptions('POST', previewNotificationTypeInputBody, options?.headers)
   }
 );}
 
@@ -24024,9 +24602,7 @@ export const createOutpost = async (createOutpostInputBody: NonReadonly<CreateOu
   return ogFetch<createOutpostResponse>(getCreateOutpostUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createOutpostInputBody)
+    ...jsonRequestOptions('POST', createOutpostInputBody, options?.headers)
   }
 );}
 
@@ -24157,9 +24733,7 @@ export const updateOutpost = async (name: string,
   return ogFetch<updateOutpostResponse>(getUpdateOutpostUrl(name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateOutpostInputBody)
+    ...jsonRequestOptions('PATCH', updateOutpostInputBody, options?.headers)
   }
 );}
 
@@ -24466,9 +25040,7 @@ export const removeOutpostTag = async (name: string,
   return ogFetch<removeOutpostTagResponse>(getRemoveOutpostTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entityRemoveTagInputBody)
+    ...jsonRequestOptions('POST', entityRemoveTagInputBody, options?.headers)
   }
 );}
 
@@ -24511,9 +25083,7 @@ export const setOutpostTag = async (name: string,
   return ogFetch<setOutpostTagResponse>(getSetOutpostTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entitySetTagInputBody)
+    ...jsonRequestOptions('POST', entitySetTagInputBody, options?.headers)
   }
 );}
 
@@ -24556,9 +25126,7 @@ export const addOutpostSimulationComponent = async (outpost: string,
   return ogFetch<addOutpostSimulationComponentResponse>(getAddOutpostSimulationComponentUrl(outpost),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(addSimComponentInputBody)
+    ...jsonRequestOptions('POST', addSimComponentInputBody, options?.headers)
   }
 );}
 
@@ -24650,7 +25218,7 @@ export const getAddOutpostSimulationSystemUrl = (outpost: string,) => {
 }
 
 /**
- * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).
+ * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded). The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
  * @summary Add a simulated system
  */
 export const addOutpostSimulationSystem = async (outpost: string,
@@ -24659,9 +25227,7 @@ export const addOutpostSimulationSystem = async (outpost: string,
   return ogFetch<addOutpostSimulationSystemResponse>(getAddOutpostSimulationSystemUrl(outpost),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(addSimSystemInputBody)
+    ...jsonRequestOptions('POST', addSimSystemInputBody, options?.headers)
   }
 );}
 
@@ -24713,9 +25279,7 @@ export const claimOutpost = async (claimOutpostInputBody: NonReadonly<ClaimOutpo
   return ogFetch<claimOutpostResponse>(getClaimOutpostUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(claimOutpostInputBody)
+    ...jsonRequestOptions('POST', claimOutpostInputBody, options?.headers)
   }
 );}
 
@@ -24749,7 +25313,7 @@ export const getGetPlatformCapacityUrl = () => {
 }
 
 /**
- * Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
+ * Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The forecasts of the evaluation queue, the database pool and the server CPU have not passed their accuracy check (#3612), so their rows carry forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, the systems one server holds and the server cores that lean on it are left out, and it is never the bottleneck by that forecast; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
  * @summary Read how much load Omniglass has and how much it can take
  */
 export const getPlatformCapacity = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformCapacityResponse> => {
@@ -24801,9 +25365,7 @@ export const sizePlatformCapacity = async (capacitySizeInputBody: NonReadonly<Ca
   return ogFetch<sizePlatformCapacityResponse>(getSizePlatformCapacityUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(capacitySizeInputBody)
+    ...jsonRequestOptions('POST', capacitySizeInputBody, options?.headers)
   }
 );}
 
@@ -24889,9 +25451,7 @@ export const setPlatformOutpostBinding = async (setOutpostBindingBody: NonReadon
   return ogFetch<setPlatformOutpostBindingResponse>(getSetPlatformOutpostBindingUrl(),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setOutpostBindingBody)
+    ...jsonRequestOptions('PUT', setOutpostBindingBody, options?.headers)
   }
 );}
 
@@ -24984,9 +25544,7 @@ export const createProduct = async (createProductInputBody: NonReadonly<CreatePr
   return ogFetch<createProductResponse>(getCreateProductUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createProductInputBody)
+    ...jsonRequestOptions('POST', createProductInputBody, options?.headers)
   }
 );}
 
@@ -25118,7 +25676,7 @@ export const getUpdateProductUrl = (namespace: string,
 }
 
 /**
- * Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Admission: setting a driver gives every component of the product its polls, so the update is checked as that many attaches; the response carries capacity_warnings naming each queue it takes to its scale threshold (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by product:update.
+ * Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Admission: setting a driver gives every component of the product its polls, so the update is checked as that many attaches; the response carries capacity_warnings naming each queue it takes to its scale threshold (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by product:update. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
  * @summary Update a product
  */
 export const updateProduct = async (namespace: string,
@@ -25128,9 +25686,7 @@ export const updateProduct = async (namespace: string,
   return ogFetch<updateProductResponse>(getUpdateProductUrl(namespace,id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateProductInputBody)
+    ...jsonRequestOptions('PATCH', updateProductInputBody, options?.headers)
   }
 );}
 
@@ -25367,9 +25923,7 @@ export const setProductMetric = async (namespace: string,
   return ogFetch<setProductMetricResponse>(getSetProductMetricUrl(namespace,id,metricNamespace,metric),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setProductMetricInputBody)
+    ...jsonRequestOptions('PUT', setProductMetricInputBody, options?.headers)
   }
 );}
 
@@ -25514,9 +26068,7 @@ export const setProductProperty = async (namespace: string,
   return ogFetch<setProductPropertyResponse>(getSetProductPropertyUrl(namespace,id,propertyNamespace,property),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setProductPropertyInputBody)
+    ...jsonRequestOptions('PUT', setProductPropertyInputBody, options?.headers)
   }
 );}
 
@@ -25561,9 +26113,7 @@ export const renameProduct = async (namespace: string,
   return ogFetch<renameProductResponse>(getRenameProductUrl(namespace,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCatalogInputBody)
+    ...jsonRequestOptions('POST', renameCatalogInputBody, options?.headers)
   }
 );}
 
@@ -25649,9 +26199,7 @@ export const createPropertyType = async (createPropertyInputBody: NonReadonly<Cr
   return ogFetch<createPropertyTypeResponse>(getCreatePropertyTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createPropertyInputBody)
+    ...jsonRequestOptions('POST', createPropertyInputBody, options?.headers)
   }
 );}
 
@@ -25788,9 +26336,7 @@ export const updatePropertyType = async (namespace: string,
   return ogFetch<updatePropertyTypeResponse>(getUpdatePropertyTypeUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updatePropertyInputBody)
+    ...jsonRequestOptions('PATCH', updatePropertyInputBody, options?.headers)
   }
 );}
 
@@ -25835,9 +26381,232 @@ export const setPropertyTypeRetention = async (namespace: string,
   return ogFetch<setPropertyTypeRetentionResponse>(getSetPropertyTypeRetentionUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setTypeRetentionBody)
+    ...jsonRequestOptions('POST', setTypeRetentionBody, options?.headers)
+  }
+);}
+
+
+
+export type listRelationshipTypesResponse200 = {
+  data: ListRelationshipTypesOutputBody
+  status: 200
+}
+
+export type listRelationshipTypesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listRelationshipTypesResponseSuccess = (listRelationshipTypesResponse200) & {
+  headers: Headers;
+};
+export type listRelationshipTypesResponseError = (listRelationshipTypesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listRelationshipTypesResponse = (listRelationshipTypesResponseSuccess | listRelationshipTypesResponseError)
+
+export const getListRelationshipTypesUrl = () => {
+
+
+
+
+  return `/relationship-types`
+}
+
+/**
+ * Lists every relationship type: its verbs, which kinds its ends may be, its instances, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.
+ * @summary List relationship types
+ */
+export const listRelationshipTypes = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listRelationshipTypesResponse> => {
+
+  return ogFetch<listRelationshipTypesResponse>(getListRelationshipTypesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listRelationshipsResponse200 = {
+  data: ListRelationshipsOutputBody
+  status: 200
+}
+
+export type listRelationshipsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listRelationshipsResponseSuccess = (listRelationshipsResponse200) & {
+  headers: Headers;
+};
+export type listRelationshipsResponseError = (listRelationshipsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listRelationshipsResponse = (listRelationshipsResponseSuccess | listRelationshipsResponseError)
+
+export const getListRelationshipsUrl = (params?: ListRelationshipsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/relationships?${stringifiedParams}` : `/relationships`
+}
+
+/**
+ * The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+ * @summary List relationships
+ */
+export const listRelationships = async (params?: ListRelationshipsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listRelationshipsResponse> => {
+
+  return ogFetch<listRelationshipsResponse>(getListRelationshipsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createRelationshipResponse201 = {
+  data: RelationshipBody
+  status: 201
+}
+
+export type createRelationshipResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createRelationshipResponseSuccess = (createRelationshipResponse201) & {
+  headers: Headers;
+};
+export type createRelationshipResponseError = (createRelationshipResponseDefault) & {
+  headers: Headers;
+};
+
+export type createRelationshipResponse = (createRelationshipResponseSuccess | createRelationshipResponseError)
+
+export const getCreateRelationshipUrl = () => {
+
+
+
+
+  return `/relationships`
+}
+
+/**
+ * Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on the system. One record has one subject: a record that already has a live observation relationship on this service is a 409, and so is one an identity binding already routes. An observation relationship to a component is a 422 until the component's Relationships panel ships. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship lets go of its record's row in the service's unbound list.
+ * @summary Make a relationship
+ */
+export const createRelationship = async (createRelationshipInputBody: NonReadonly<CreateRelationshipInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createRelationshipResponse> => {
+
+  return ogFetch<createRelationshipResponse>(getCreateRelationshipUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', createRelationshipInputBody, options?.headers)
+  }
+);}
+
+
+
+export type deleteRelationshipResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteRelationshipResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteRelationshipResponseSuccess = (deleteRelationshipResponse204) & {
+  headers: Headers;
+};
+export type deleteRelationshipResponseError = (deleteRelationshipResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteRelationshipResponse = (deleteRelationshipResponseSuccess | deleteRelationshipResponseError)
+
+export const getDeleteRelationshipUrl = (id: string,) => {
+
+
+
+
+  return `/relationships/${id}`
+}
+
+/**
+ * Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * @summary End a relationship
+ */
+export const deleteRelationship = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteRelationshipResponse> => {
+
+  return ogFetch<deleteRelationshipResponse>(getDeleteRelationshipUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type purgeRelationshipResponse204 = {
+  data: void
+  status: 204
+}
+
+export type purgeRelationshipResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type purgeRelationshipResponseSuccess = (purgeRelationshipResponse204) & {
+  headers: Headers;
+};
+export type purgeRelationshipResponseError = (purgeRelationshipResponseDefault) & {
+  headers: Headers;
+};
+
+export type purgeRelationshipResponse = (purgeRelationshipResponseSuccess | purgeRelationshipResponseError)
+
+export const getPurgeRelationshipUrl = (id: string,) => {
+
+
+
+
+  return `/relationships/${id}:purge`
+}
+
+/**
+ * Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.
+ * @summary Purge an ended relationship
+ */
+export const purgeRelationship = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<purgeRelationshipResponse> => {
+
+  return ogFetch<purgeRelationshipResponse>(getPurgeRelationshipUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
   }
 );}
 
@@ -26062,9 +26831,7 @@ export const createSecret = async (createSecretInputBody: NonReadonly<CreateSecr
   return ogFetch<createSecretResponse>(getCreateSecretUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSecretInputBody)
+    ...jsonRequestOptions('POST', createSecretInputBody, options?.headers)
   }
 );}
 
@@ -26151,9 +26918,7 @@ export const updateSecret = async (secret: string,
   return ogFetch<updateSecretResponse>(getUpdateSecretUrl(secret),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateSecretInputBody)
+    ...jsonRequestOptions('PATCH', updateSecretInputBody, options?.headers)
   }
 );}
 
@@ -26416,9 +27181,7 @@ export const patchSettingsNamespace = async (namespace: string,
   return ogFetch<patchSettingsNamespaceResponse>(getPatchSettingsNamespaceUrl(namespace),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(patchSettingsNamespaceBody)
+    ...jsonRequestOptions('PATCH', patchSettingsNamespaceBody, options?.headers)
   }
 );}
 
@@ -26548,9 +27311,7 @@ export const createSeverityLevel = async (createSeverityLevelInputBody: NonReado
   return ogFetch<createSeverityLevelResponse>(getCreateSeverityLevelUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSeverityLevelInputBody)
+    ...jsonRequestOptions('POST', createSeverityLevelInputBody, options?.headers)
   }
 );}
 
@@ -26687,9 +27448,7 @@ export const updateSeverityLevel = async (namespace: string,
   return ogFetch<updateSeverityLevelResponse>(getUpdateSeverityLevelUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateSeverityLevelInputBody)
+    ...jsonRequestOptions('PATCH', updateSeverityLevelInputBody, options?.headers)
   }
 );}
 
@@ -26907,9 +27666,7 @@ export const createStandard = async (createStandardInputBody: NonReadonly<Create
   return ogFetch<createStandardResponse>(getCreateStandardUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createStandardInputBody)
+    ...jsonRequestOptions('POST', createStandardInputBody, options?.headers)
   }
 );}
 
@@ -27046,9 +27803,7 @@ export const updateStandard = async (namespace: string,
   return ogFetch<updateStandardResponse>(getUpdateStandardUrl(namespace,id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateStandardInputBody)
+    ...jsonRequestOptions('PATCH', updateStandardInputBody, options?.headers)
   }
 );}
 
@@ -27193,9 +27948,7 @@ export const setStandardMetric = async (namespace: string,
   return ogFetch<setStandardMetricResponse>(getSetStandardMetricUrl(namespace,id,metricNamespace,metric),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setStandardMetricInputBody)
+    ...jsonRequestOptions('PUT', setStandardMetricInputBody, options?.headers)
   }
 );}
 
@@ -27340,9 +28093,7 @@ export const setStandardProperty = async (namespace: string,
   return ogFetch<setStandardPropertyResponse>(getSetStandardPropertyUrl(namespace,id,propertyNamespace,property),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setStandardPropertyInputBody)
+    ...jsonRequestOptions('PUT', setStandardPropertyInputBody, options?.headers)
   }
 );}
 
@@ -27483,9 +28234,7 @@ export const setStandardSlot = async (namespace: string,
   return ogFetch<setStandardSlotResponse>(getSetStandardSlotUrl(namespace,id,slot),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(slotSpecBody)
+    ...jsonRequestOptions('PATCH', slotSpecBody, options?.headers)
   }
 );}
 
@@ -27622,9 +28371,7 @@ export const renameStandard = async (namespace: string,
   return ogFetch<renameStandardResponse>(getRenameStandardUrl(namespace,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCatalogInputBody)
+    ...jsonRequestOptions('POST', renameCatalogInputBody, options?.headers)
   }
 );}
 
@@ -27666,9 +28413,7 @@ export const createStandardFromTemplate = async (createStandardFromTemplateInput
   return ogFetch<createStandardFromTemplateResponse>(getCreateStandardFromTemplateUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createStandardFromTemplateInputBody)
+    ...jsonRequestOptions('POST', createStandardFromTemplateInputBody, options?.headers)
   }
 );}
 
@@ -27754,9 +28499,7 @@ export const createSystemCalcRule = async (createSystemCalcRuleInputBody: NonRea
   return ogFetch<createSystemCalcRuleResponse>(getCreateSystemCalcRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSystemCalcRuleInputBody)
+    ...jsonRequestOptions('POST', createSystemCalcRuleInputBody, options?.headers)
   }
 );}
 
@@ -27893,9 +28636,7 @@ export const updateSystemCalcRule = async (namespace: string,
   return ogFetch<updateSystemCalcRuleResponse>(getUpdateSystemCalcRuleUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateCalcRuleInputBody)
+    ...jsonRequestOptions('PATCH', updateCalcRuleInputBody, options?.headers)
   }
 );}
 
@@ -27986,9 +28727,7 @@ export const createSystemCalcRuleBinding = async (namespace: string,
   return ogFetch<createSystemCalcRuleBindingResponse>(getCreateSystemCalcRuleBindingUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createCalcRuleBindingInputBody)
+    ...jsonRequestOptions('POST', createCalcRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -28083,9 +28822,7 @@ export const updateSystemCalcRuleBinding = async (namespace: string,
   return ogFetch<updateSystemCalcRuleBindingResponse>(getUpdateSystemCalcRuleBindingUrl(namespace,name,binding),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateCalcRuleBindingInputBody)
+    ...jsonRequestOptions('PATCH', updateCalcRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -28185,9 +28922,7 @@ export const renameSystemCalcRule = async (namespace: string,
   return ogFetch<renameSystemCalcRuleResponse>(getRenameSystemCalcRuleUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCalcRuleInputBody)
+    ...jsonRequestOptions('POST', renameCalcRuleInputBody, options?.headers)
   }
 );}
 
@@ -28229,9 +28964,7 @@ export const previewSystemCalcRule = async (systemCalcPreviewInputBody: NonReado
   return ogFetch<previewSystemCalcRuleResponse>(getPreviewSystemCalcRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(systemCalcPreviewInputBody)
+    ...jsonRequestOptions('POST', systemCalcPreviewInputBody, options?.headers)
   }
 );}
 
@@ -28317,9 +29050,7 @@ export const createSystemEventRule = async (createSystemEventRuleInputBody: NonR
   return ogFetch<createSystemEventRuleResponse>(getCreateSystemEventRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSystemEventRuleInputBody)
+    ...jsonRequestOptions('POST', createSystemEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -28456,9 +29187,7 @@ export const updateSystemEventRule = async (namespace: string,
   return ogFetch<updateSystemEventRuleResponse>(getUpdateSystemEventRuleUrl(namespace,name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateSystemEventRuleInputBody)
+    ...jsonRequestOptions('PATCH', updateSystemEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -28549,9 +29278,7 @@ export const createSystemEventRuleBinding = async (namespace: string,
   return ogFetch<createSystemEventRuleBindingResponse>(getCreateSystemEventRuleBindingUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSystemEventRuleBindingInputBody)
+    ...jsonRequestOptions('POST', createSystemEventRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -28646,9 +29373,7 @@ export const updateSystemEventRuleBinding = async (namespace: string,
   return ogFetch<updateSystemEventRuleBindingResponse>(getUpdateSystemEventRuleBindingUrl(namespace,name,binding),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateSystemEventRuleBindingInputBody)
+    ...jsonRequestOptions('PATCH', updateSystemEventRuleBindingInputBody, options?.headers)
   }
 );}
 
@@ -28739,9 +29464,7 @@ export const renameSystemEventRule = async (namespace: string,
   return ogFetch<renameSystemEventRuleResponse>(getRenameSystemEventRuleUrl(namespace,name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameSystemEventRuleInputBody)
+    ...jsonRequestOptions('POST', renameSystemEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -28783,9 +29506,7 @@ export const previewSystemEventRule = async (previewSystemEventRuleInputBody: No
   return ogFetch<previewSystemEventRuleResponse>(getPreviewSystemEventRuleUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(previewSystemEventRuleInputBody)
+    ...jsonRequestOptions('POST', previewSystemEventRuleInputBody, options?.headers)
   }
 );}
 
@@ -28871,9 +29592,7 @@ export const createSystemType = async (createSystemTypeInputBody: NonReadonly<Cr
   return ogFetch<createSystemTypeResponse>(getCreateSystemTypeUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSystemTypeInputBody)
+    ...jsonRequestOptions('POST', createSystemTypeInputBody, options?.headers)
   }
 );}
 
@@ -28964,9 +29683,7 @@ export const updateSystemType = async (namespace: string,
   return ogFetch<updateSystemTypeResponse>(getUpdateSystemTypeUrl(namespace,id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateSystemTypeInputBody)
+    ...jsonRequestOptions('PATCH', updateSystemTypeInputBody, options?.headers)
   }
 );}
 
@@ -29056,7 +29773,7 @@ export const getCreateSystemUrl = () => {
 }
 
 /**
- * Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it.
+ * Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
  * @summary Create a system
  */
 export const createSystem = async (createSystemInputBody: NonReadonly<CreateSystemInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemResponse> => {
@@ -29064,9 +29781,7 @@ export const createSystem = async (createSystemInputBody: NonReadonly<CreateSyst
   return ogFetch<createSystemResponse>(getCreateSystemUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSystemInputBody)
+    ...jsonRequestOptions('POST', createSystemInputBody, options?.headers)
   }
 );}
 
@@ -29198,7 +29913,7 @@ export const getUpdateSystemUrl = (name: string,) => {
 }
 
 /**
- * Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split.
+ * Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
  * @summary Update a system
  */
 export const updateSystem = async (name: string,
@@ -29207,9 +29922,7 @@ export const updateSystem = async (name: string,
   return ogFetch<updateSystemResponse>(getUpdateSystemUrl(name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateSystemInputBody)
+    ...jsonRequestOptions('PATCH', updateSystemInputBody, options?.headers)
   }
 );}
 
@@ -29353,9 +30066,7 @@ export const snoozeSystemAlarm = async (name: string,
   return ogFetch<snoozeSystemAlarmResponse>(getSnoozeSystemAlarmUrl(name,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(snoozeAlarmInputBody)
+    ...jsonRequestOptions('POST', snoozeAlarmInputBody, options?.headers)
   }
 );}
 
@@ -29496,7 +30207,7 @@ export const getGetSystemHealthUrl = (name: string,
 }
 
 /**
- * The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded edges inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary Read a system's health
  */
 export const getSystemHealth = async (name: string,
@@ -29976,9 +30687,7 @@ export const setSystemProperty = async (name: string,
   return ogFetch<setSystemPropertyResponse>(getSetSystemPropertyUrl(name,property),
   {
     ...options,
-    method: 'PUT',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setSystemPropertyInputBody)
+    ...jsonRequestOptions('PUT', setSystemPropertyInputBody, options?.headers)
   }
 );}
 
@@ -30029,6 +30738,50 @@ export const listSystemPropertySeries = async (name: string,
     params?: ListSystemPropertySeriesParams, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemPropertySeriesResponse> => {
 
   return ogFetch<listSystemPropertySeriesResponse>(getListSystemPropertySeriesUrl(name,property,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listSystemRelationshipsResponse200 = {
+  data: ListSystemRelationshipsOutputBody
+  status: 200
+}
+
+export type listSystemRelationshipsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listSystemRelationshipsResponseSuccess = (listSystemRelationshipsResponse200) & {
+  headers: Headers;
+};
+export type listSystemRelationshipsResponseError = (listSystemRelationshipsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listSystemRelationshipsResponse = (listSystemRelationshipsResponseSuccess | listSystemRelationshipsResponseError)
+
+export const getListSystemRelationshipsUrl = (name: string,) => {
+
+
+
+
+  return `/systems/${name}/relationships`
+}
+
+/**
+ * This system's live relationships, such as the services that observe it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by system:read; a system outside it is a non-disclosing 404.
+ * @summary List a system's relationships
+ */
+export const listSystemRelationships = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemRelationshipsResponse> => {
+
+  return ogFetch<listSystemRelationshipsResponse>(getListSystemRelationshipsUrl(name),
   {
     ...options,
     method: 'GET'
@@ -30168,9 +30921,7 @@ export const setSystemSlot = async (name: string,
   return ogFetch<setSystemSlotResponse>(getSetSystemSlotUrl(name,slot),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(slotSpecBody)
+    ...jsonRequestOptions('PATCH', slotSpecBody, options?.headers)
   }
 );}
 
@@ -30313,9 +31064,7 @@ export const setSystemSlotRoute = async (name: string,
   return ogFetch<setSystemSlotRouteResponse>(getSetSystemSlotRouteUrl(name,slot,component),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setAssignmentRouteInputBody)
+    ...jsonRequestOptions('POST', setAssignmentRouteInputBody, options?.headers)
   }
 );}
 
@@ -30360,9 +31109,7 @@ export const overrideSystemSlot = async (name: string,
   return ogFetch<overrideSystemSlotResponse>(getOverrideSystemSlotUrl(name,slot),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(slotOverrideInputBody)
+    ...jsonRequestOptions('POST', slotOverrideInputBody, options?.headers)
   }
 );}
 
@@ -30407,9 +31154,7 @@ export const swapSlotPositions = async (name: string,
   return ogFetch<swapSlotPositionsResponse>(getSwapSlotPositionsUrl(name,slot),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(swapSlotPositionsInputBody)
+    ...jsonRequestOptions('POST', swapSlotPositionsInputBody, options?.headers)
   }
 );}
 
@@ -30584,9 +31329,7 @@ export const moveSystem = async (name: string,
   return ogFetch<moveSystemResponse>(getMoveSystemUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(moveSystemInputBody)
+    ...jsonRequestOptions('POST', moveSystemInputBody, options?.headers)
   }
 );}
 
@@ -30629,9 +31372,7 @@ export const removeSystemTag = async (name: string,
   return ogFetch<removeSystemTagResponse>(getRemoveSystemTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entityRemoveTagInputBody)
+    ...jsonRequestOptions('POST', entityRemoveTagInputBody, options?.headers)
   }
 );}
 
@@ -30674,9 +31415,7 @@ export const renameSystem = async (name: string,
   return ogFetch<renameSystemResponse>(getRenameSystemUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameSystemInputBody)
+    ...jsonRequestOptions('POST', renameSystemInputBody, options?.headers)
   }
 );}
 
@@ -30763,9 +31502,7 @@ export const setSystemTag = async (name: string,
   return ogFetch<setSystemTagResponse>(getSetSystemTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(entitySetTagInputBody)
+    ...jsonRequestOptions('POST', entitySetTagInputBody, options?.headers)
   }
 );}
 
@@ -30809,7 +31546,7 @@ export const getBatchCreateSystemsUrl = () => {
 }
 
 /**
- * Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed.
+ * Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
  * @summary Create many systems in one write
  */
 export const batchCreateSystems = async (batchCreateSystemsInputBody: NonReadonly<BatchCreateSystemsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<batchCreateSystemsResponse> => {
@@ -30817,9 +31554,7 @@ export const batchCreateSystems = async (batchCreateSystemsInputBody: NonReadonl
   return ogFetch<batchCreateSystemsResponse>(getBatchCreateSystemsUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(batchCreateSystemsInputBody)
+    ...jsonRequestOptions('POST', batchCreateSystemsInputBody, options?.headers)
   }
 );}
 
@@ -30861,9 +31596,7 @@ export const checkSystemName = async (checkNameInputBody: NonReadonly<CheckNameI
   return ogFetch<checkSystemNameResponse>(getCheckSystemNameUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(checkNameInputBody)
+    ...jsonRequestOptions('POST', checkNameInputBody, options?.headers)
   }
 );}
 
@@ -31037,9 +31770,7 @@ export const renderSystemLabel = async (renderSystemLabelInputBody: NonReadonly<
   return ogFetch<renderSystemLabelResponse>(getRenderSystemLabelUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renderSystemLabelInputBody)
+    ...jsonRequestOptions('POST', renderSystemLabelInputBody, options?.headers)
   }
 );}
 
@@ -31125,9 +31856,7 @@ export const createTag = async (createTagInputBody: NonReadonly<CreateTagInputBo
   return ogFetch<createTagResponse>(getCreateTagUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createTagInputBody)
+    ...jsonRequestOptions('POST', createTagInputBody, options?.headers)
   }
 );}
 
@@ -31214,9 +31943,7 @@ export const updateTag = async (name: string,
   return ogFetch<updateTagResponse>(getUpdateTagUrl(name),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateTagInputBody)
+    ...jsonRequestOptions('PATCH', updateTagInputBody, options?.headers)
   }
 );}
 
@@ -31303,9 +32030,7 @@ export const setPlatformTag = async (name: string,
   return ogFetch<setPlatformTagResponse>(getSetPlatformTagUrl(name),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(platformBindingInputBody)
+    ...jsonRequestOptions('POST', platformBindingInputBody, options?.headers)
   }
 );}
 
@@ -31479,9 +32204,7 @@ export const pushTelemetry = async (pushInputBody: NonReadonly<PushInputBody>, o
   return ogFetch<pushTelemetryResponse>(getPushTelemetryUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(pushInputBody)
+    ...jsonRequestOptions('POST', pushInputBody, options?.headers)
   }
 );}
 
@@ -31750,9 +32473,7 @@ export const createGroup = async (createGroupInputBody: NonReadonly<CreateGroupI
   return ogFetch<createGroupResponse>(getCreateGroupUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createGroupInputBody)
+    ...jsonRequestOptions('POST', createGroupInputBody, options?.headers)
   }
 );}
 
@@ -31883,9 +32604,7 @@ export const updateGroup = async (group: string,
   return ogFetch<updateGroupResponse>(getUpdateGroupUrl(group),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateGroupInputBody)
+    ...jsonRequestOptions('PATCH', updateGroupInputBody, options?.headers)
   }
 );}
 
@@ -31972,9 +32691,7 @@ export const createGroupGrant = async (group: string,
   return ogFetch<createGroupGrantResponse>(getCreateGroupGrantUrl(group),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createGroupGrantInputBody)
+    ...jsonRequestOptions('POST', createGroupGrantInputBody, options?.headers)
   }
 );}
 
@@ -32107,9 +32824,7 @@ export const createGroupIdpMapping = async (group: string,
   return ogFetch<createGroupIdpMappingResponse>(getCreateGroupIdpMappingUrl(group),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createGroupMappingInputBody)
+    ...jsonRequestOptions('POST', createGroupMappingInputBody, options?.headers)
   }
 );}
 
@@ -32242,9 +32957,7 @@ export const addGroupMember = async (group: string,
   return ogFetch<addGroupMemberResponse>(getAddGroupMemberUrl(group),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(addMemberInputBody)
+    ...jsonRequestOptions('POST', addMemberInputBody, options?.headers)
   }
 );}
 
@@ -32333,9 +33046,7 @@ export const renameGroup = async (group: string,
   return ogFetch<renameGroupResponse>(getRenameGroupUrl(group),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameGroupInputBody)
+    ...jsonRequestOptions('POST', renameGroupInputBody, options?.headers)
   }
 );}
 
@@ -32428,9 +33139,7 @@ export const createUser = async (createUserInputBody: NonReadonly<CreateUserInpu
   return ogFetch<createUserResponse>(getCreateUserUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createUserInputBody)
+    ...jsonRequestOptions('POST', createUserInputBody, options?.headers)
   }
 );}
 
@@ -32561,9 +33270,7 @@ export const updateUser = async (id: string,
   return ogFetch<updateUserResponse>(getUpdateUserUrl(id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateUserInputBody)
+    ...jsonRequestOptions('PATCH', updateUserInputBody, options?.headers)
   }
 );}
 
@@ -32650,9 +33357,7 @@ export const createGrant = async (id: string,
   return ogFetch<createGrantResponse>(getCreateGrantUrl(id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createGrantInputBody)
+    ...jsonRequestOptions('POST', createGrantInputBody, options?.headers)
   }
 );}
 
@@ -32800,9 +33505,7 @@ export const createUserIdentityLink = async (id: string,
   return ogFetch<createUserIdentityLinkResponse>(getCreateUserIdentityLinkUrl(id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createIdentityLinkInputBody)
+    ...jsonRequestOptions('POST', createIdentityLinkInputBody, options?.headers)
   }
 );}
 
@@ -33041,9 +33744,7 @@ export const revokeAllUserSessions = async (id: string,
   return ogFetch<revokeAllUserSessionsResponse>(getRevokeAllUserSessionsUrl(id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(revokeAllUserSessionsInputBody)
+    ...jsonRequestOptions('POST', revokeAllUserSessionsInputBody, options?.headers)
   }
 );}
 
@@ -33234,9 +33935,7 @@ export const impersonateUser = async (id: string,
   return ogFetch<impersonateUserResponse>(getImpersonateUserUrl(id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(impersonateInputBody)
+    ...jsonRequestOptions('POST', impersonateInputBody, options?.headers)
   }
 );}
 
@@ -33367,9 +34066,7 @@ export const resetUserPassword = async (id: string,
   return ogFetch<resetUserPasswordResponse>(getResetUserPasswordUrl(id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(resetPasswordInputBody)
+    ...jsonRequestOptions('POST', resetPasswordInputBody, options?.headers)
   }
 );}
 
@@ -33457,9 +34154,7 @@ export const setUserAvatar = async (id: string,
   return ogFetch<setUserAvatarResponse>(getSetUserAvatarUrl(id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(setAvatarInputBody)
+    ...jsonRequestOptions('POST', setAvatarInputBody, options?.headers)
   }
 );}
 
@@ -33589,9 +34284,7 @@ export const createVariable = async (createVariableInputBody: NonReadonly<Create
   return ogFetch<createVariableResponse>(getCreateVariableUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createVariableInputBody)
+    ...jsonRequestOptions('POST', createVariableInputBody, options?.headers)
   }
 );}
 
@@ -33678,9 +34371,7 @@ export const updateVariable = async (variable: string,
   return ogFetch<updateVariableResponse>(getUpdateVariableUrl(variable),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateVariableInputBody)
+    ...jsonRequestOptions('PATCH', updateVariableInputBody, options?.headers)
   }
 );}
 
@@ -33766,9 +34457,7 @@ export const createVendor = async (createVendorInputBody: NonReadonly<CreateVend
   return ogFetch<createVendorResponse>(getCreateVendorUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createVendorInputBody)
+    ...jsonRequestOptions('POST', createVendorInputBody, options?.headers)
   }
 );}
 
@@ -33905,9 +34594,7 @@ export const updateVendor = async (namespace: string,
   return ogFetch<updateVendorResponse>(getUpdateVendorUrl(namespace,id),
   {
     ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateVendorInputBody)
+    ...jsonRequestOptions('PATCH', updateVendorInputBody, options?.headers)
   }
 );}
 
@@ -33952,9 +34639,7 @@ export const renameVendor = async (namespace: string,
   return ogFetch<renameVendorResponse>(getRenameVendorUrl(namespace,id),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(renameCatalogInputBody)
+    ...jsonRequestOptions('POST', renameCatalogInputBody, options?.headers)
   }
 );}
 
@@ -35031,16 +35716,14 @@ export const runViews = async (runViewsInputBody: NonReadonly<RunViewsInputBody>
   return ogFetch<runViewsResponse>(getRunViewsUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(runViewsInputBody)
+    ...jsonRequestOptions('POST', runViewsInputBody, options?.headers)
   }
 );}
 
 
 
 export type watchViewsResponse200 = {
-  data: WatchViews200Item[]
+  stream: AsyncIterable<WatchViews200Item[]>
   status: 200
 }
 
@@ -35077,16 +35760,52 @@ export const getWatchViewsUrl = (params?: WatchViewsParams,) => {
  * Streams the rows that land for every binding, and a changed notice for every topic a write moved, as Server-Sent Events, one connection for all of them (ADR-1830, ADR-2731). Each binding resumes after its own cursor (the /views:run result's), so history and live rows meet with no gap and no duplicate. A rows event carries each binding's matching rows and has the cursor after them as its id; a mark event advances that position when nothing matched; a reconnecting EventSource sends it back as Last-Event-ID and every binding resumes from it or its own cursor, whichever is later. A reset event names bindings whose cursor the tail no longer holds (too old, or from before a server restart), and the stream ends: the client re-runs their history and reconnects. The tail is the ingest landing point of this server, not a poll; rows a calc or rule derives are not on it. Gated by view:read, with each binding's <kind>:read and scope as /views:run: the selector resolves once at connect, and the stream carries only rows of the entities it resolved to. A stream is bounded so that scope never goes stale: it ends at its lifetime (15 minutes, or duration_seconds) with its position, and on each 15 second heartbeat it rechecks its caller, ending once the session no longer resolves or the caller's grants changed; the client reconnects from its cursor, and the reconnect authenticates and resolves again. A topic (kind:ref, a component, a system or an outpost) needs <kind>:read and resolves in scope at connect as a literal ref does; one that does not resolve (absent, ambiguous or out of scope, the one answer) is dropped and named in a gone event, and the rest stay live. A changed event names a topic when a write moved its state (a component or a system: its health recomputed, a slot or member changed; an outpost: an endpoint created on, deleted from or moved onto or off it, the reachability of one of its endpoints changed, or the outpost itself changed; never a heartbeat or an endpoint's last-seen stamp), at most once each 250 milliseconds, and carries no data: the client refetches the route it reads. The topics resume after topics_cursor (else Last-Event-ID, else now); a position the tail no longer holds is a reset with topics set, and the client refetches what they show. An event bears the stream's position only once every changed notice before it has gone out, so a reconnect from any id misses no change. One user holds at most 16 watches open; past it the open is a 429. On server shutdown each stream ends with a final mark.
  * @summary Follow view bindings live over one SSE stream
  */
-export const watchViews = async (params?: WatchViewsParams, options?: Parameters<typeof ogFetch>[1]): Promise<watchViewsResponse> => {
+export const watchViews = async (params?: WatchViewsParams, options?: Parameters<typeof ogFetch>[1] & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean }): Promise<watchViewsResponse> => {
 
-  return ogFetch<watchViewsResponse>(getWatchViewsUrl(params),
-  {
-    ...options,
-    method: 'GET'
+  const { retryDelay: _sseRetryDelay, maxRetryDelay: _sseMaxRetryDelay, reconnect: _sseReconnect, ..._sseFetchOptions } = options ?? {};
+  const _sseFetch = async (url: string, init?: globalThis.RequestInit): Promise<Response> => {
+    const _sseResponse = await ogFetch<Response>(url, (init ?? {}) as unknown as NonNullable<Parameters<typeof ogFetch>[1]>);
+    if (
+      typeof (_sseResponse as { status?: unknown } | null)?.status !== 'number' ||
+      typeof (_sseResponse as { headers?: { get?: unknown } } | null)?.headers?.get !== 'function' ||
+      typeof (_sseResponse as { text?: unknown } | null)?.text !== 'function' ||
+      (_sseResponse as { bodyUsed?: unknown } | null)?.bodyUsed === true ||
+      (_sseResponse as { body?: { locked?: unknown } | null } | null)?.body?.locked === true
+    ) {
+      throw Object.assign(new TypeError("ogFetch must resolve to the raw Response for a text/event-stream operation"), { orvalSseFatal: true });
+    }
+    return _sseResponse;
+  };
+  const _sseUrl = getWatchViewsUrl(params);
+  const requestInit: { body?: unknown } & NonNullable<Parameters<typeof ogFetch>[1]> = {
+    ..._sseFetchOptions,
+    method: 'GET',
+    headers: getHeaders({ Accept: 'text/event-stream' }, _sseFetchOptions?.headers)
 
-
+  };
+  const _sseInit = requestInit as unknown as globalThis.RequestInit;
+  const res = await _sseFetch(_sseUrl, _sseInit);
+  if (!res.ok) {
+    const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
+    const errorMediaType = res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+    const isJsonError = errorMediaType === 'application/json' || errorMediaType.endsWith('+json') || errorMediaType === 'application/x-ndjson' || errorMediaType === 'application/nd-json';
+    let errorData: unknown = {};
+    if (errorBody) {
+      if (isJsonError) {
+        try {
+          errorData = JSON.parse(errorBody);
+        } catch {
+          errorData = errorBody;
+        }
+      } else {
+        errorData = errorBody;
+      }
+    }
+    return { data: errorData, status: res.status, headers: res.headers } as watchViewsResponse;
   }
-);}
+  const _sseStream = createEventStream<WatchViews200Item[]>(res, _sseFetch, _sseUrl, _sseInit, { retryDelay: _sseRetryDelay, maxRetryDelay: _sseMaxRetryDelay, reconnect: _sseReconnect });
+  return { status: res.status, stream: _sseStream, headers: res.headers } as watchViewsResponse;
+}
 
 
 

@@ -16,14 +16,14 @@ on GitHub-hosted runners and have a page of their own, [Agents in CI](https://gi
 - **`test.yml`** (the test gate) runs the parts of `make test`, the target contributors run
   locally, as parallel jobs, so the CI gate cannot drift from the local one (#214) and its wall
   time is the slowest part rather than the sum (#1536): the SPA typecheck and vitest suite
-  (`test-web`), the Go tier as four shards (`test-go-storage`, `test-go-devseed` and
-  `test-go-bus`, the slowest packages, and `test-go-rest`, every other package), and the NET_ADMIN
+  (`test-web`), the Go tier as five shards (`test-go-storage`, `test-go-devseed`,
+  `test-go-bus` and `test-go-evalbench`, the slowest packages, and `test-go-rest`, every other package), and the NET_ADMIN
   tier in its container (`test-netadmin`). CI runs `test-go-storage` as three parts and
-  `test-go-bus` as two, each on its own runner (`GO_TEST_PARTS`, `GO_TEST_PART`; `cmd/testpart`
+  `test-go-bus` and `test-go-evalbench` as two, each on its own runner (`GO_TEST_PARTS`, `GO_TEST_PART`; `cmd/testpart`
   deals a package's tests out by name, so a new test joins a part on its own, and
-  `scripts/test_parts_test.go` fails a job whose matrix skips a part); both packages are bound by a
-  4-core runner's CPU with their tests already parallel, so more runners is what shortens the wait
-  (#3374). `test-go-rest` and `test-netadmin` run in two parts too, by whole packages dealt out in
+  `scripts/test_parts_test.go` fails a job whose matrix skips a part); storage and bus are bound by a
+  4-core runner's CPU with their tests already parallel, and the speed bench's tests run on the wall
+  clock one after another, so more runners is what shortens the wait (#3374, #3664). `test-go-rest` and `test-netadmin` run in two parts too, by whole packages dealt out in
   sorted order (`go_pkgs_part`); `test-netadmin`'s image is pinned to go.mod's Go and it mounts the
   runner's Go module and build caches, so it does not compile cold. The rest shard's package list is derived from `go list ./...`
   minus the named shards, and `make test-go-shards-check` fails if a package is in no shard or in
@@ -122,13 +122,14 @@ queues it with one click. The queue builds a temporary branch of the PR on top o
 when they pass; when they fail, the PR leaves the queue and `main` is untouched. That is the
 up-to-date rule met on the commit that actually lands, without a rebase loop or the admin bypass.
 
-The queue waits for each required check (`test`, `e2e`, `gen-drift`, `smoke-lab` and `lint`) to
-report on the queue entry, so every workflow that reports one also runs on `merge_group`. A
+The queue waits for each required check (`test`, `e2e`, `gen-drift`, `smoke-lab`, `lint` and
+`agent-review`) to report on the queue entry, so every workflow that reports one also runs on `merge_group`. A
 queue entry has its own ref, so the workflows' `github.ref` concurrency groups give each entry a
 run of its own. Three lints have nothing to read there: `pr-title.yml`, `pr-body.yml` and `regression-test.yml` checked
 the PR's title and body before it could be queued, so on `merge_group` their `lint` job passes
 without reading a PR. `image.yml` runs only the arm64 smoke in the queue and publishes no image, since
-a queue entry's commit may never land; the publish runs on `main` pushes. A queue entry runs
+a queue entry's commit may never land; the publish runs on `main` pushes. `agent-review.yml` reads
+the ruling already given on the PR's head there, and reviews nothing. A queue entry runs
 every job in full: the path selection below applies to a PR push only.
 
 A guard test, `internal/build/merge_group_guard_test.go`, reads `.github/workflows/` and fails when

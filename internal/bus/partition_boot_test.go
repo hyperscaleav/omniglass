@@ -94,7 +94,8 @@ func busRefusesIngestOverAnUncoveredDay(t *testing.T, at time.Time) {
 	if err := conn.QueryRow(ctx, `select date_trunc('day', now() at time zone 'UTC') at time zone 'UTC'`).Scan(&today); err != nil {
 		t.Fatal(err)
 	}
-	ahead := today.AddDate(0, 0, 3)
+	// The partition is named by its UTC day, whatever zone the machine is in.
+	ahead := today.UTC().AddDate(0, 0, 3)
 	name := "metric_p" + ahead.Format("20060102")
 	half := ahead.Add(12 * time.Hour)
 	for _, sql := range []string{

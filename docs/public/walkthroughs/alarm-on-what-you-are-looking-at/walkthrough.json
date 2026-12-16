@@ -78,7 +78,7 @@
     {
       "n": 13,
       "kind": "wait",
-      "caption": "A row per component it reaches, what the rule would have done there, and the series and edges that say why.",
+      "caption": "A row per component it reaches, what the rule would have done there, and the series and transitions that say why.",
       "still": "step-13.png"
     },
     {

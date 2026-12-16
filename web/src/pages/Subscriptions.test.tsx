@@ -50,7 +50,7 @@ describe("Subscriptions", () => {
     window.history.pushState({}, "", "/");
   });
 
-  it("lists each subscription: name, edges, when, channels and status", async () => {
+  it("lists each subscription: name, transitions, when, channels and status", async () => {
     await mount({ rules: [outages, everything] });
     const rows = await screen.findAllByTestId("sub-row");
     expect(rows).toHaveLength(2);
@@ -124,7 +124,7 @@ describe("Subscriptions", () => {
     const sent = () => server.callsTo("POST", "/auth/me/action-rules:testDraft")[0]?.body;
     fireEvent.click(await screen.findByRole("button", { name: "Edit HQ outages" }));
     const dialog = await screen.findByRole("dialog");
-    // Drop the cleared edge from the draft, then test: the draft is what is judged.
+    // Drop the cleared transition from the draft, then test: the draft is what is judged.
     fireEvent.change(within(dialog).getByRole("checkbox", { name: "cleared" }));
     const test = within(dialog).getByTestId("sub-test");
     await waitFor(() => expect((within(test).getByRole("button", { name: "Test" }) as HTMLButtonElement).disabled).toBe(false));

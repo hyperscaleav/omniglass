@@ -39,9 +39,9 @@ func mkComponents(t *testing.T, f *healthFixture, names ...string) {
 	}
 }
 
-func edgeKinds(p *storage.RulePreview) []string {
+func transitionKinds(p *storage.RulePreview) []string {
 	var out []string
-	for _, e := range p.Edges {
+	for _, e := range p.Transitions {
 		out = append(out, e.ComponentName+":"+e.Kind)
 	}
 	return out
@@ -49,7 +49,7 @@ func edgeKinds(p *storage.RulePreview) []string {
 
 // A rule with hysteresis (fire above 80, clear below 70) starts the window
 // from the newest DECISIVE sample before it, not the newest: 85 then 75
-// before the window leave it in force, so the 60 inside it is a clear edge,
+// before the window leave it in force, so the 60 inside it is a clear transition,
 // as the ingest judged it.
 func TestPreviewSeedsFromTheNewestDecisiveSample(t *testing.T) {
 	t.Parallel()
@@ -65,14 +65,14 @@ func TestPreviewSeedsFromTheNewestDecisiveSample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := edgeKinds(p); len(got) != 1 || got[0] != "hy-1:clear" || len(p.InForce) != 0 || len(p.StateUnknown) != 0 {
-		t.Fatalf("edges %v in force %+v unknown %+v, want one clear and nothing in force", got, p.InForce, p.StateUnknown)
+	if got := transitionKinds(p); len(got) != 1 || got[0] != "hy-1:clear" || len(p.InForce) != 0 || len(p.StateUnknown) != 0 {
+		t.Fatalf("transitions %v in force %+v unknown %+v, want one clear and nothing in force", got, p.InForce, p.StateUnknown)
 	}
 }
 
 // A series with no decisive sample within the lookback starts unknown, and
 // says so rather than guessing: its first decisive sample sets the state
-// without an edge.
+// without a transition.
 func TestPreviewStateUnknown(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
@@ -89,8 +89,8 @@ func TestPreviewStateUnknown(t *testing.T) {
 	if len(p.StateUnknown) != 1 || p.StateUnknown[0].ComponentName != "un-1" {
 		t.Fatalf("unknown %+v, want un-1/tcp", p.StateUnknown)
 	}
-	if got := edgeKinds(p); len(got) != 1 || got[0] != "un-1:clear" {
-		t.Fatalf("edges %v, want only the clear after the first decisive sample set the state", got)
+	if got := transitionKinds(p); len(got) != 1 || got[0] != "un-1:clear" {
+		t.Fatalf("transitions %v, want only the clear after the first decisive sample set the state", got)
 	}
 }
 
@@ -110,8 +110,8 @@ func TestPreviewSkipsLateSamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Edges) != 0 || len(p.InForce) != 0 {
-		t.Fatalf("edges %v in force %+v, want none: the late down is history", edgeKinds(p), p.InForce)
+	if len(p.Transitions) != 0 || len(p.InForce) != 0 {
+		t.Fatalf("transitions %v in force %+v, want none: the late down is history", transitionKinds(p), p.InForce)
 	}
 }
 
@@ -152,9 +152,9 @@ func TestPreviewSelectsAndCapsWholeSeries(t *testing.T) {
 		t.Fatalf("six series of 2 rows at a cap of 3: truncated %v judged %d/%d series, %d/%d owners, want 1 judged whole",
 			two.Truncated, two.SeriesJudged, two.SeriesTotal, two.OwnersJudged, two.OwnersTotal)
 	}
-	for _, e := range two.Edges {
-		if e.ComponentName != two.Edges[0].ComponentName {
-			t.Fatalf("edges from a series past the cap: %v", edgeKinds(two))
+	for _, e := range two.Transitions {
+		if e.ComponentName != two.Transitions[0].ComponentName {
+			t.Fatalf("transitions from a series past the cap: %v", transitionKinds(two))
 		}
 	}
 }

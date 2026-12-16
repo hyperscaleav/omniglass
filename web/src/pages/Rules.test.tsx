@@ -489,7 +489,7 @@ describe("Rules page", () => {
   });
 
   it("drops a preview answer once the draft it answered changes", async () => {
-    exprRoutes({ in_force_now: [], edges: [], state_unknown: [], window: "24h0m0s", row_cap: 5000, series_judged: 1, series_total: 1, truncated: false, sustains_ignored: true });
+    exprRoutes({ in_force_now: [], transitions: [], state_unknown: [], window: "24h0m0s", row_cap: 5000, series_judged: 1, series_total: 1, truncated: false, sustains_ignored: true });
     await mount();
     fireEvent.click(screen.getByText("New rule"));
     await current.settle();
@@ -511,18 +511,18 @@ describe("Rules page", () => {
     expect(within(b).getByTestId("rule-clear-expr").textContent).toBe("value < 35.0");
   });
 
-  it("previews the draft against recent samples: in force now, the edges, sustains ignored", async () => {
+  it("previews the draft against recent samples: in force now, the transitions, sustains ignored", async () => {
     // One row per component, as every rule kind's preview answers (#3329).
     const reqs = exprRoutes({
       owners: [
         { owner: "display-1", owner_id: display, evaluated: true,
           in_force: [{ instance: "tcp", since: ago(3_600_000) }],
-          edges: [
+          transitions: [
             { instance: "tcp", at: ago(7_200_000), kind: "fire" },
             { instance: "tcp", at: ago(5_400_000), kind: "clear" },
           ],
           state_unknown: [] },
-        { owner: "codec-1", owner_id: uuidFor("comp-codec-1"), evaluated: false, in_force: [], edges: [], state_unknown: [{ instance: "tcp" }] },
+        { owner: "codec-1", owner_id: uuidFor("comp-codec-1"), evaluated: false, in_force: [], transitions: [], state_unknown: [{ instance: "tcp" }] },
       ],
       owners_judged: 1, owners_total: 3, owner_cap: 200, truncated: true,
     });
@@ -536,7 +536,7 @@ describe("Rules page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     const panel = await screen.findByRole("region", { name: "Preview" });
     // The one preview every rule kind renders (#3329): a row per component,
-    // what it would have done, its series in force and its edges.
+    // what it would have done, its series in force and its transitions.
     const rows = await within(panel).findAllByTestId("preview-owner");
     expect(rows.map((r) => r.querySelector("a")?.textContent)).toEqual(["display-1", "codec-1"]);
     expect(rows[0].querySelector("a")!.getAttribute("href")).toBe(`/components/${display}`);
@@ -951,7 +951,7 @@ describe("the rule form, found and explained (#2432)", () => {
     exprRoutes({
       owners: [{ owner: "display-1", owner_id: uuidFor("d1a"), evaluated: true,
         in_force: [{ since: ago(3_600_000) }],
-        edges: [{ at: ago(7_200_000), kind: "fire" }], state_unknown: [] }],
+        transitions: [{ at: ago(7_200_000), kind: "fire" }], state_unknown: [] }],
       owners_judged: 2, owners_total: 2, owner_cap: 200, truncated: false,
     });
     await mount(admin, [reach, hot], opts);

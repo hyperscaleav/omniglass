@@ -631,6 +631,7 @@ telemetry: {
   }
   system_event_rule_due: {
     shape: sql_table
+    mark_id: bigint {constraint: primary_key}
     system_id: uuid {constraint: primary_key}
   }
   system_event_rule_firing: {
@@ -680,6 +681,18 @@ collection: {
     shape: sql_table
     name: text {constraint: primary_key}
   }
+  observation_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_component_id: uuid {constraint: foreign_key}
+    downstream_system_id: uuid {constraint: foreign_key}
+    key_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
+  }
+  observation_relationship_live: {
+    shape: sql_table
+    relationship_id: uuid {constraint: primary_key}
+  }
   outpost: {
     shape: sql_table
     user_id: uuid {constraint: primary_key}
@@ -714,6 +727,14 @@ collection: {
     location_id: uuid {constraint: foreign_key}
     outpost_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
+  }
+  relationship_history: {
+    shape: sql_table
+    id: bigint {constraint: primary_key}
+  }
+  relationship_type: {
+    shape: sql_table
+    name: text {constraint: primary_key}
   }
   sim_impairment: {
     shape: sql_table
@@ -884,6 +905,11 @@ collection.identity_binding.component_id -> fleet.component.id
 collection.identity_binding.conduit_id -> fleet.component.id
 collection.identity_binding.property_type_id -> telemetry.property_type.id
 collection.identity_binding.system_id -> fleet.system.id
+collection.observation_relationship.downstream_component_id -> fleet.component.id
+collection.observation_relationship.downstream_system_id -> fleet.system.id
+collection.observation_relationship.key_id -> telemetry.property_type.id
+collection.observation_relationship.upstream_component_id -> fleet.component.id
+collection.observation_relationship_live.relationship_id -> collection.observation_relationship.id
 collection.outpost.location_id -> fleet.location.id
 collection.outpost.platform_component_id -> fleet.component.id
 collection.outpost.user_id -> identity.users.id

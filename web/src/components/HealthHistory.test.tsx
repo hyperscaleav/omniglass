@@ -109,7 +109,7 @@ describe("HealthHistory with a caller's now", () => {
 });
 
 // #2741: the bar opens at the range's start, the carried-in health drawn
-// before the first edge inside it, so the bar and Uptime describe one window.
+// before the first transition inside it, so the bar and Uptime describe one window.
 describe("HealthHistory over a range", () => {
   const t0 = Date.parse("2026-08-20T17:00:00Z");
   const iso = (ms: number) => new Date(ms).toISOString();
@@ -137,7 +137,7 @@ describe("HealthHistory over a range", () => {
     expect(plain.container.querySelector("[data-testid='history-window']")!.textContent).toBe("30 days");
   });
 
-  it("with nothing carried in, starts at the first edge, as before", () => {
+  it("with nothing carried in, starts at the first transition, as before", () => {
     const { container } = render(() => (
       <HealthHistory compact now={t0} from={t0 - 3600_000} health="outage" transitions={[at(iso(t0 - 30 * 60_000), "outage")]} />
     ));

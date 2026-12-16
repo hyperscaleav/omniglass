@@ -51,7 +51,7 @@ func newNotifyFixture(t *testing.T) *notifyFixture {
 			t.Fatal(err)
 		}
 	}
-	// High and above, both edges, to both targets.
+	// High and above, both transitions, to both targets.
 	if _, err := gw.CreateActionRule(ctx, "", storage.ActionRuleSpec{Name: "page-high", On: []string{"raised", "cleared"},
 		When: "severity_rank >= 40", Targets: []string{"ops-chat", "pager"}}, f.all); err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestATransitionQueuesItsNotificationsInItsOwnTransaction(t *testing.T) {
 	if ns := f.list(t, storage.NotificationFilter{AlarmID: a.ID}); len(ns) != 2 {
 		t.Fatalf("a re-raise or an acknowledgement queued more: %d", len(ns))
 	}
-	// A hand clear notifies the cleared edge, with the official cleared type.
+	// A hand clear notifies the cleared transition, with the official cleared type.
 	if err := f.gw.ClearAlarm(ctx, "", "display-1", a.ID); err != nil {
 		t.Fatal(err)
 	}

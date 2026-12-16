@@ -487,10 +487,11 @@ func (p *PG) DeliverNext(ctx context.Context, send SendFunc) (bool, error) {
 		// A system's alarm (#3204) is correlated by its standard rule's
 		// declaration, never along a component's dependencies.
 		if ns.Transition == TransitionRaised && owner.kind == "component" {
-			root, err := correlateAlarmTx(ctx, tx, ns.AlarmID, componentID)
+			roots, err := rootRoundTx(ctx, tx, []string{ns.AlarmID}, false)
 			if err != nil {
 				return true, err
 			}
+			root := roots[ns.AlarmID]
 			// Its cause moved: marked for the sweep's recompute, not
 			// recomputed under the notification's row lock (#3102).
 			if root != "" {

@@ -9,6 +9,7 @@
   "components/LocationDetail.tsx",
   "components/OccurrenceList.tsx",
   "components/RecentNotifications.tsx",
+  "components/RelationshipsPanel.tsx",
   "components/Sidebar.tsx",
   "components/SimComponentDrawer.tsx",
   "components/SimFaultChip.tsx",

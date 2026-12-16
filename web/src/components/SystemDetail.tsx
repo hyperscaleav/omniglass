@@ -19,6 +19,7 @@ import AddComponentLink from "./AddComponentLink";
 import AtAGlance from "./AtAGlance";
 import { orderMembers, starredOf, systemGlanceLive } from "../lib/glance";
 import SystemEmpty from "./SystemEmpty";
+import RelationshipsPanel from "./RelationshipsPanel";
 import OutlineWorkspace from "./OutlineWorkspace";
 import { fleetViewQuery, childrenIndex } from "../lib/fleet";
 import { systemHealthLive, healthOf } from "../lib/health";
@@ -599,6 +600,9 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       <MemberRows rows={members().rows} groups={members().groups} onOpen={openComponent} />
                     </Show>
                   </section>
+                  <Show when={can(me.data, "system", "read")}>
+                    <RelationshipsPanel system={id()} />
+                  </Show>
                   {/* The rules evaluated on the system (#3257), as they apply
                       here, field by field inherited or overridden, authored on
                       what the server says the caller may. */}
@@ -644,7 +648,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                           now={kpiNow()}
                           from={kpiNow() - UPTIME_WINDOW_MS}
                           carriedIn={health.data?.carried_in}
-                          window="the recorded edges over the last 30 days"
+                          window="the recorded transitions over the last 30 days"
                           transitions={health.data?.transitions ?? []}
                           health={health.data?.health}
                         />

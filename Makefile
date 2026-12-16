@@ -3,7 +3,7 @@
 # #1193). Production deploy is BYO Postgres; tests use ephemeral testcontainer
 # Postgres.
 
-.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus
+.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus test-go-evalbench
 
 # The bare `make` (#1196) needs only Docker. From one Dockerfile and one tree
 # it builds the image and exports this machine's own binary to
@@ -299,12 +299,12 @@ test:
 	$(MAKE) test-go
 	$(MAKE) test-netadmin
 
-# Every Go package, as four shards (#1536, #3374). CI runs each shard as its own
-# job so the slowest packages (internal/storage, internal/devseed and
-# internal/bus, each minutes of Postgres-backed tests) do not queue behind
-# everything else, and
-# the required `test` check is the roll-up of those jobs; this target runs them
-# one after another, so the local gate covers exactly what CI does (#214).
+# Every Go package, as five shards (#1536, #3374, #3664). CI runs each shard as
+# its own job so the slowest packages (internal/storage, internal/devseed,
+# internal/bus and internal/evalbench, each minutes of Postgres-backed tests) do
+# not queue behind everything else, and the required `test` check is the roll-up
+# of those jobs; this target runs them one after another, so the local gate
+# covers exactly what CI does (#214).
 # The shards run serially even under make -j: TEST_PARALLEL bounds the
 # containers and link jobs of one go test, and several of them at once would
 # multiply it.
@@ -312,16 +312,18 @@ test-go:
 	$(MAKE) test-go-storage
 	$(MAKE) test-go-devseed
 	$(MAKE) test-go-bus
+	$(MAKE) test-go-evalbench
 	$(MAKE) test-go-rest
 
-# The two named shards are packages (with any sub-packages, so a helper
+# The named shards are packages (with any sub-packages, so a helper
 # package moves with its parent); the rest is derived, never hand-listed, so a
 # new package joins test-go-rest on its own. Lazily expanded (=): go list runs
 # only for a target that reads it, not on every make invocation.
 GO_PKGS_STORAGE = $(shell go list ./internal/storage/...)
 GO_PKGS_DEVSEED = $(shell go list ./internal/devseed/...)
 GO_PKGS_BUS = $(shell go list ./internal/bus/...)
-GO_PKGS_REST = $(filter-out $(GO_PKGS_STORAGE) $(GO_PKGS_DEVSEED) $(GO_PKGS_BUS),$(shell go list ./...))
+GO_PKGS_EVALBENCH = $(shell go list ./internal/evalbench/...)
+GO_PKGS_REST = $(filter-out $(GO_PKGS_STORAGE) $(GO_PKGS_DEVSEED) $(GO_PKGS_BUS) $(GO_PKGS_EVALBENCH),$(shell go list ./...))
 
 # Each shard runs under cmd/gotestreport: go test -json, printed as go test
 # prints it, then the 20 slowest tests and every package's wall time at the end
@@ -350,6 +352,8 @@ GO_TEST_SHARD = go run ./cmd/gotestreport -n 20 -- -count=1 -p $(TEST_PARALLEL) 
 # the whole shard as one go test, as make test does. CI runs internal/storage as
 # three parts and internal/bus as two: each is bound by a 4-core runner's CPU,
 # with its tests already parallel, so more runners is what makes it faster.
+# internal/evalbench runs as two because its bench runs take real time, one
+# after another (#3664).
 GO_TEST_PARTS ?= 1
 GO_TEST_PART ?= 1
 
@@ -377,6 +381,9 @@ test-go-devseed: test-go-shards-check
 test-go-bus: test-go-shards-check
 	$(call go_test_parts,TESTCONTAINERS_RYUK_DISABLED=true,github.com/hyperscaleav/omniglass/internal/bus,$(GO_PKGS_BUS))
 
+test-go-evalbench: test-go-shards-check
+	$(call go_test_parts,TESTCONTAINERS_RYUK_DISABLED=true,github.com/hyperscaleav/omniglass/internal/evalbench,$(GO_PKGS_EVALBENCH))
+
 test-go-rest: test-go-shards-check
 	TESTCONTAINERS_RYUK_DISABLED=true $(GO_TEST_SHARD) $(call go_pkgs_part,$(GO_PKGS_REST))
 
@@ -386,7 +393,7 @@ test-go-rest: test-go-shards-check
 test-go-shards-check:
 	@d=$$(mktemp -d); trap 'rm -rf $$d' EXIT; \
 	go list ./... | sort > $$d/all; \
-	printf '%s\n' $(GO_PKGS_STORAGE) $(GO_PKGS_DEVSEED) $(GO_PKGS_BUS) $(GO_PKGS_REST) | sort > $$d/sharded; \
+	printf '%s\n' $(GO_PKGS_STORAGE) $(GO_PKGS_DEVSEED) $(GO_PKGS_BUS) $(GO_PKGS_EVALBENCH) $(GO_PKGS_REST) | sort > $$d/sharded; \
 	uniq -d $$d/sharded > $$d/twice; comm -23 $$d/all $$d/sharded > $$d/none; \
 	if [ -s $$d/twice ] || [ -s $$d/none ]; then \
 		[ ! -s $$d/twice ] || { echo "in more than one Go test shard:"; sed 's/^/  /' $$d/twice; }; \

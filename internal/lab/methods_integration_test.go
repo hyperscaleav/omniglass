@@ -240,6 +240,19 @@ func landed(get func(string, any) error, compID, comp, ep string, keys []string)
 			owners = append(owners, "/"+x.OwnerKind+"s/"+x.OwnerID)
 		}
 	}
+	// A record observed through an observation relationship (#3632) lands on
+	// the relationship's downstream, as a bound id lands on its owner.
+	var r struct {
+		Relationships []struct {
+			DownstreamKind string `json:"downstream_kind"`
+			DownstreamID   string `json:"downstream_id"`
+		} `json:"relationships"`
+	}
+	if err := get("/relationships?type=observation&upstream_kind=component&upstream="+url.QueryEscape(compID), &r); err == nil {
+		for _, x := range r.Relationships {
+			owners = append(owners, "/"+x.DownstreamKind+"s/"+x.DownstreamID)
+		}
+	}
 	for _, owner := range owners {
 		for _, k := range keys {
 			var s samplesRead

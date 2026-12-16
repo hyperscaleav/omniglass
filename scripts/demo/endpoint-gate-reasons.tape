@@ -2,9 +2,9 @@
 #
 # An endpoint's gate used to hold one reason: the device refused the credential. A device that is
 # gone answers nothing, so its polls timed out one by one, each counted a failure. Now the gate
-# holds a set of reasons (refused, unreachable): two down probe verdicts in a row close it as
+# holds a set of reasons (refused, unreachable): two down probe results in a row close it as
 # unreachable, its scheduled polls are held and counted as held, a run now or a preview answers
-# 409 naming the reason, and the probe's next up verdict reopens it (#1650).
+# 409 naming the reason, and the probe's next up result reopens it (#1650).
 
 Type "# An occupancy sensor with an http endpoint; its edge outpost probes the sensor's address"
 Enter
@@ -35,7 +35,7 @@ Type `omniglass endpoint poll run "$s/http" occupancy | jq -c '{stored, poll, sa
 Enter
 Wait
 
-Type "# The sensor is unplugged: its probe reads down, and two down verdicts close the gate"
+Type "# The sensor is unplugged: its probe reads down, and two down results close the gate"
 Enter
 Wait
 Type `omniglass component impairment set "$s" --unplugged | jq -c '{unplugged}'`
@@ -86,7 +86,7 @@ Type `omniglass component metric sample list "$s" poll-held-count | jq -c '[.sam
 Enter
 Wait
 
-Type "# Plugged back in, the probe's next up verdict reopens the gate"
+Type "# Plugged back in, the probe's next up result reopens the gate"
 Enter
 Wait
 Type `omniglass component impairment set "$s" | jq -c '{unplugged}'`

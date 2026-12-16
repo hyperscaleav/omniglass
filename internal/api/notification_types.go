@@ -84,7 +84,7 @@ type previewNotificationTypeInput struct {
 	Body struct {
 		Component  string  `json:"component" minLength:"1" doc:"The component the alarm is on, by name or dotted address"`
 		Alarm      string  `json:"alarm,omitempty" required:"false" doc:"The alarm's id; absent previews the component's most recently raised alarm"`
-		Transition string  `json:"transition,omitempty" required:"false" enum:"raised,cleared" doc:"The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise)"`
+		Transition string  `json:"transition,omitempty" required:"false" enum:"raised,cleared" doc:"The transition to render for; absent reads the alarm's own state (cleared when it is, raised otherwise)"`
 		Subject    *string `json:"subject,omitempty" required:"false" doc:"A draft subject to render instead of the stored one, so an editor previews before it saves"`
 		Text       *string `json:"text,omitempty" required:"false" doc:"A draft text to render instead of the stored one"`
 	}
@@ -94,7 +94,7 @@ type previewNotificationTypeOutput struct {
 	Body struct {
 		Subject    string          `json:"subject" doc:"The rendered subject, as a delivery would carry it"`
 		Text       string          `json:"text" doc:"The rendered text, as a delivery would carry it"`
-		Transition string          `json:"transition" enum:"raised,cleared" doc:"The edge it was rendered for"`
+		Transition string          `json:"transition" enum:"raised,cleared" doc:"The transition it was rendered for"`
 		Facts      []alarmFactBody `json:"facts" doc:"The alarm facts the subject and text read, every key in its declared order (an absent fact is empty)"`
 	}
 }

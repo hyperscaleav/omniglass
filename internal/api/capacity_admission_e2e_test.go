@@ -25,6 +25,7 @@ type admissionRig struct {
 	gw    *storage.PG
 	c     *apiClient
 	owner string
+	dsn   string
 }
 
 // calibratedCosts prices the calc tick at 10 ms and ingest at 600 s a sample,
@@ -62,7 +63,7 @@ func newAdmissionRigOn(t *testing.T, dsn string, opts ...api.Option) *admissionR
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
-	r := &admissionRig{ctx: ctx, gw: gw, owner: bootstrapOwnerTok(t, ctx, gw)}
+	r := &admissionRig{ctx: ctx, gw: gw, owner: bootstrapOwnerTok(t, ctx, gw), dsn: dsn}
 	srv := httptest.NewServer(api.NewHandler(gw, opts...))
 	t.Cleanup(srv.Close)
 	r.c = &apiClient{t: t, ctx: ctx, base: srv.URL}
@@ -252,3 +253,41 @@ func TestAdmissionStandardBind(t *testing.T) {
 func jsonUnmarshal(b []byte, v any) error { return json.Unmarshal(b, v) }
 
 func nowUTC() time.Time { return time.Now().UTC().Truncate(time.Second) }
+
+// TestAdmissionDoesNotWarnOrRefuseOnTheHiddenEvaluationForecast (#3613): the
+// evaluation queue's forecast has not passed its accuracy check, so a write
+// that would push it past its scale point does not warn on it, and a
+// utilization limit on that queue does not refuse. The system count limit and
+// every other queue's warning stand. The database pool and the server CPU are
+// hidden too, and the calc tick is read through the evaluation pipeline, so
+// this rig, which saturates the evaluation queue, shows no warning at all.
+func TestAdmissionDoesNotWarnOrRefuseOnTheHiddenEvaluationForecast(t *testing.T) {
+	t.Parallel()
+	costs := calibratedCosts()
+	costs.Operations = append(costs.Operations, capacity.OperationCost{Kind: "evaluation:threshold", Millicores: 600000, WallMs: 600000, State: capacity.Calibrated})
+	costs.Rates = capacity.EvaluationRates{PerSystem: 1000, From: capacity.EvaluationsBench}
+	r := newAdmissionRig(t, api.WithCapacityCosts(costs), api.WithCapacityDeployment(calibratedDeployment()))
+	r.c.do(r.owner, http.MethodPatch, "/settings/capacity", map[string]any{"plan_limit": map[string]any{"max_utilization": map[string]any{"evaluation": 0.01}}}, http.StatusOK)
+
+	got := decode[warnedWire](t, r.create(t, "sys-a", http.StatusCreated))
+	for _, w := range got.Warnings {
+		t.Errorf("warned on a hidden forecast: %+v", w)
+	}
+
+	// The count limit still refuses.
+	in, err := r.gw.CapacityInputs(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := 0
+	for _, n := range in.SystemsByType {
+		held += n
+	}
+	r.c.do(r.owner, http.MethodPatch, "/settings/capacity", map[string]any{"plan_limit": map[string]any{"max_utilization": nil, "max_systems": held}}, http.StatusOK)
+	over := decode[struct {
+		Limit string `json:"limit"`
+	}](t, r.create(t, "sys-b", http.StatusConflict))
+	if over.Limit != "max_systems" {
+		t.Errorf("limit = %q, want max_systems", over.Limit)
+	}
+}

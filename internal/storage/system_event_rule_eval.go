@@ -14,13 +14,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
 // Evaluating a system event rule (#3207, #3253, ADR-3200). A write that
 // could move a system's rules marks the system due (system_event_rule_due,
-// one row per system): a member's sample of a key a rule reads, found through
+// a row per write, ADR-3650): a member's sample of a key a rule reads, found through
 // the dispatch index from (component, key) to the systems a binding of a
 // rule reading it reaches, a membership or declaration change, and a rule or
 // binding write. The rule sweep, on its tick, evaluates
@@ -50,8 +51,7 @@ func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ..
 		select s.id from system s where s.id = any($1::uuid[])
 		  and (exists (select 1 from system_event_rule_binding b where b.system_id = s.id or b.standard_id = s.standard_id)
 		    or exists (select 1 from system_event_rule_firing f where f.system_id = s.id)
-		    or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null))
-		on conflict (system_id) do nothing`, systemIDs)
+		    or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null))`, systemIDs)
 	if err != nil {
 		return fmt.Errorf("storage: mark standard rules due: %w", err)
 	}
@@ -146,10 +146,11 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 	return nil
 }
 
-// notedRows is the property rows whose systems this process's landings
-// marked (or found none to mark) since the reconcile last read: the rows the
-// reconcile passes over (#3535). It holds one housekeeping interval of the
-// rows any standard rule reads, emptied up to the watermark each pass.
+// notedRows is the property rows whose systems this process has marked (or
+// found none to mark) above the reconcile's watermark: the rows its landings
+// noted and the rows the reconcile already read, which the reconcile passes
+// over (#3535, #3650). It holds the rows any standard rule reads since the
+// watermark, a pass or two of them, emptied up to the watermark each pass.
 type notedRows struct {
 	mu  sync.Mutex
 	ids map[int64]struct{}
@@ -385,7 +386,7 @@ func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping
 				select distinct s.id from system_event_rule_read rr
 				join system_event_rule_binding b on b.rule_id = rr.rule_id and (rr.binding_id is null or rr.binding_id = b.id)
 				join system s on s.id = b.system_id or s.standard_id = b.standard_id
-				where rr.key = any($1::text[]) on conflict (system_id) do nothing`, gained); err != nil {
+				where rr.key = any($1::text[])`, gained); err != nil {
 				return nil, fmt.Errorf("storage: mark systems for gained keys: %w", err)
 			}
 		}
@@ -678,8 +679,12 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 			return false, err
 		}
 	}
-	// This evaluation spends the system's durable mark; it commits with it,
-	// so a failure leaves the mark for the next tick.
+	// This evaluation spends the system's durable marks; it commits with
+	// them, so a failure leaves them for the next tick. It deletes only the
+	// marks it sees, each from a write already committed, so every value
+	// such a write landed is read below. A mark from a write not yet
+	// committed is not seen and outlives this evaluation, and the next tick
+	// reads that write's values (#3650).
 	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = $1::uuid`, systemID); err != nil {
 		return false, fmt.Errorf("storage: spend the standard rule mark of %s: %w", systemID, err)
 	}
@@ -701,7 +706,7 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 		// A rule a binding added after the locks were taken is not
 		// evaluated here; the system stays due, so the next tick does.
 		if unlocked {
-			if _, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, systemID); err != nil {
+			if _, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) values ($1::uuid)`, systemID); err != nil {
 				return false, fmt.Errorf("storage: keep %s due: %w", systemID, err)
 			}
 		}
@@ -1001,7 +1006,7 @@ func streakDueAt(s rules.Streak, fireSustain, clearSustain time.Duration) time.T
 // severity, and its fire event written owned by the system, naming the alarm.
 func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *SystemEventRule, identity string, slots []AlarmSlot, b slotFill) error {
 	if tb := transitionsFrom(ctx); tb != nil {
-		tb.sys = append(tb.sys, sysEdge{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b)})
+		tb.sys = append(tb.sys, sysTransition{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b)})
 		return nil
 	}
 	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity) values ($1::uuid, $2::uuid, $3)
@@ -1032,7 +1037,7 @@ func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *Sys
 	return admittedEvent(writeSystemRuleEvent(ctx, tx, r, r.FireEventType, sys.ID, alarmID, &b, ""))
 }
 
-// admittedEvent lets a rule's edge stand when the event type it names is one
+// admittedEvent lets a rule's transition stand when the event type it names is one
 // the writer ruling now refuses (ADR-1100): the firing and the alarm still
 // move, writing no event, so the rule can be released or deleted.
 func admittedEvent(err error) error {
@@ -1051,7 +1056,7 @@ func admittedEvent(err error) error {
 // is the fill the clear read, nil for a release.
 func (p *PG) endSystemFiring(ctx context.Context, tx pgx.Tx, actorID string, r *SystemEventRule, sys ownerRef, identity, alarmID string, firing bool, b *slotFill, reason, why string) error {
 	if tb := transitionsFrom(ctx); tb != nil && actorID == "" {
-		tb.sys = append(tb.sys, sysEdge{r: r, sys: sys.ID, identity: identity, alarmID: alarmID, firing: firing, reason: reason, why: why, members: memberNames(b)})
+		tb.sys = append(tb.sys, sysTransition{r: r, sys: sys.ID, identity: identity, alarmID: alarmID, firing: firing, reason: reason, why: why, members: memberNames(b)})
 		return nil
 	}
 	if firing {
@@ -1094,7 +1099,7 @@ func memberNames(b *slotFill) map[string]string {
 	return out
 }
 
-// writeSystemRuleEvent records one of a rule's edges as an event owned by the
+// writeSystemRuleEvent records one of a rule's transitions as an event owned by the
 // system: derived, naming the rule (by name, and by id in its attributes,
 // which outlive a rename), carrying the alarm the same transaction opened or
 // resolved ("" for none), with the rule's message and, for a fill read, each
@@ -1142,59 +1147,79 @@ func standardRuleMessage(r SystemEventRule) string {
 }
 
 // reconcileStandardMarks catches a mark lost between a sample's commit and
-// this process noting it (a dropped hook, a crash), and moves the watermark
-// (#3207, #3535). It reads only the rows the landings did not note, of the
-// keys some standard rule reads, landed since the watermark, and marks the
-// systems those rows reach. A row a landing noted was marked with it, so a
-// pass with nothing lost marks nothing, and with no rule reading any key it
-// reads no rows at all. A fresh process starts from the newest row less a
-// margin, so a mark the process before it lost is caught too. A mark lost
-// in a running process is caught on its next housekeeping pass, within
+// this process noting it (a dropped hook, a crash, a durable mark another
+// process spent too early), and moves the watermark (#3207, #3535, #3650). It
+// reads only the rows the landings did not note, of the keys some standard
+// rule reads, landed since the watermark, and marks the systems those rows
+// reach. A row a landing noted was marked with it, so a pass with nothing lost
+// marks nothing, and with no rule reading any key it reads no rows at all. A
+// fresh process starts from the newest row less a margin, so a mark the
+// process before it lost is caught too. A mark lost in a running process is
+// caught on its next housekeeping pass after its row commits, within
 // standardHousekeepingEvery and a tick.
+//
+// The watermark is not the newest id. A row's id is taken when its insert
+// runs, but the row is seen only when its transaction commits, so a row still
+// open when a higher id commits would fall below a watermark at the newest id
+// and never be read. So the watermark moves only to an id every transaction
+// that could own a row at or below it has ended (reconcileHorizon), and the
+// rows a pass reads above the watermark are noted, so the next pass, which
+// reads them again, passes over them and reads only the late ones.
 func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 	var hi int64
-	if err := p.pool.QueryRow(ctx, `select coalesce(max(id), 0) from property`).Scan(&hi); err != nil {
+	var snap snapshotBounds
+	if err := p.pool.QueryRow(ctx, `select coalesce(max(id), 0), `+snapshotBoundsSQL+`
+		from property`).Scan(&hi, &snap.xminText, &snap.xmaxText); err != nil {
 		return fmt.Errorf("storage: reconcile watermark: %w", err)
 	}
-	wm := p.standardWatermark.Load()
-	if !p.standardReconciled.Load() {
-		// A fresh process: start from the newest row less a margin, which
-		// a mark the process before it lost falls inside.
-		wm = max(hi-100000, 0)
+	xmin, xmax, err := snap.parse()
+	if err != nil {
+		return err
 	}
+	// A fresh process starts from the newest row less the span, which a mark
+	// the process before it lost falls inside. A transaction open for a long
+	// time (a large backfill) holds the watermark back, and past the span it
+	// is let go, so a pass never reads more than the span.
+	wm := max(p.standardWatermark.Load(), hi-reconcileSpan, 0)
+	safe := max(p.standardHorizon.pass(hi, xmin, xmax), wm)
+	p.standardHorizon.forget(safe)
 	if len(p.standardKeys.reads()) == 0 || hi <= wm {
 		// No rule reads any key: no row can mark a system. A key gained
-		// later marks every system whose rules read it (dueStandardSystems).
-		p.standardWatermark.Store(max(hi, wm))
-		p.standardReconciled.Store(true)
-		p.standardNoted.forget(hi)
+		// later marks every system whose rules read it (dueStandardSystems),
+		// and the rows above the watermark are read once a rule reads a key.
+		p.standardWatermark.Store(safe)
+		p.standardNoted.forget(safe)
 		return nil
 	}
 	noted := p.standardNoted.within(wm, hi)
 	var systems []string
+	var read []int64
 	p.reconcileReads.Add(1)
 	if err := p.pool.QueryRow(ctx, `
 		with fresh as materialized (
-			select p.component_id, t.name as key from property p join property_type t on t.id = p.property_type_id
+			select p.id, p.component_id, t.name as key from property p join property_type t on t.id = p.property_type_id
 			where p.id > $1 and p.id <= $2 and p.component_id is not null and p.provenance = 'observed'
 				and t.name in (select rr.key from system_event_rule_read rr)
 				and not exists (select 1 from unnest($3::bigint[]) n(id) where n.id = p.id)
 		)
-		select coalesce(array_agg(distinct a.system_id::text), '{}') from fresh f
+		select coalesce((select array_agg(f.id) from fresh f), '{}'),
+			coalesce((select array_agg(distinct a.system_id::text) from fresh f
 			join system_slot_assignment a on a.component_id = f.component_id
 			join system s on s.id = a.system_id
 			join system_slot sl on sl.id = a.slot_id and sl.owner_kind = 'standard' and sl.standard_id = s.standard_id
 			join system_event_rule_read rr on rr.slot_name = sl.name and rr.key = f.key
 			join system_event_rule_binding b on b.rule_id = rr.rule_id and (b.system_id = s.id or b.standard_id = s.standard_id)
-				and (rr.binding_id is null or rr.binding_id = b.id)`,
-		wm, hi, noted).Scan(&systems); err != nil {
+				and (rr.binding_id is null or rr.binding_id = b.id)), '{}')`,
+		wm, hi, noted).Scan(&read, &systems); err != nil {
 		return fmt.Errorf("storage: standard rule reconcile: %w", err)
 	}
-	p.standardWatermark.Store(hi)
-	p.standardReconciled.Store(true)
-	p.standardNoted.forget(hi)
+	// The systems are marked before the rows are noted: a row noted is one
+	// whose systems are marked.
 	p.reconcileMarks.Add(int64(len(systems)))
 	p.standardDue.add(systems...)
+	p.standardNoted.add(read...)
+	p.standardWatermark.Store(safe)
+	p.standardNoted.forget(safe)
 	return nil
 }
 
@@ -1294,6 +1319,8 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 	if err != nil {
 		return err
 	}
+	// The adopted and re-rooted, in one write.
+	adopted := map[string]string{}
 	for i, c := range asking {
 		root := roots[i]
 		if root == c.id {
@@ -1301,9 +1328,7 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		}
 		switch {
 		case root != "":
-			if _, err := tx.Exec(ctx, `update alarm set root_alarm_id = $2::uuid, updated_at = now() where id = $1::uuid`, c.id, root); err != nil {
-				return fmt.Errorf("storage: root system alarm %s: %w", c.id, err)
-			}
+			adopted[c.id] = root
 			moved[c.system] = true
 		case c.rooted:
 			// Its root cleared and nothing else explains it: a root of its own.
@@ -1321,29 +1346,51 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 			moved[c.system] = true
 		}
 	}
+	if err := setSystemRoots(ctx, tx, adopted); err != nil {
+		return err
+	}
 	// A mid rule evaluated before its own explainer raised unrooted and its
 	// consequences were rooted under it; rooting it since leaves them two
-	// levels deep. Lift each onto its root's root until none is (a root is
-	// never itself rooted, so a chain lifts in as many passes as it is long).
-	for range 8 {
-		rows, err := tx.Query(ctx, `update alarm c set root_alarm_id = r.root_alarm_id, updated_at = now()
-			from alarm r join alarm rr on rr.id = r.root_alarm_id and rr.cleared_at is null
-			where c.root_alarm_id = r.id and r.promoted_at is null
-			and c.system_id = any($1::uuid[]) and c.cleared_at is null and c.promoted_at is null and r.root_alarm_id <> c.id
-			returning c.system_id::text`, systems)
-		if err != nil {
-			return fmt.Errorf("storage: lift chained system alarms: %w", err)
-		}
-		lifted, err := scanNames(rows, "lifted system alarms")
-		if err != nil {
+	// levels deep. The chains of roots below the systems' open alarms are
+	// read in one statement, the chooser lifts each alarm onto the top of its
+	// chain (correlate.Lift), and the lifted are written in one.
+	rows, err = tx.Query(ctx, `with recursive chain(id) as (
+			select a.id from alarm a where a.system_id = any($1::uuid[]) and a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is not null
+			union
+			select a.root_alarm_id from alarm a join chain on chain.id = a.id where a.root_alarm_id is not null
+		)
+		select a.id::text, coalesce(a.root_alarm_id::text, ''), a.promoted_at is not null, a.cleared_at is not null,
+			coalesce(a.system_id::text, ''), a.system_id = any($1::uuid[]) and a.cleared_at is null and a.promoted_at is null
+		from alarm a join chain on chain.id = a.id`, systems)
+	if err != nil {
+		return fmt.Errorf("storage: chained system alarms: %w", err)
+	}
+	links := map[string]correlate.Link{}
+	systemOf := map[string]string{}
+	var from []string
+	for rows.Next() {
+		var id, system string
+		var l correlate.Link
+		var start bool
+		if err := rows.Scan(&id, &l.Root, &l.Promoted, &l.Cleared, &system, &start); err != nil {
+			rows.Close()
 			return err
 		}
-		if len(lifted) == 0 {
-			break
+		links[id], systemOf[id] = l, system
+		if start && l.Root != "" {
+			from = append(from, id)
 		}
-		for _, id := range lifted {
-			moved[id] = true
-		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("storage: chained system alarms: %w", err)
+	}
+	lifted := correlate.Lift(from, links)
+	if err := setSystemRoots(ctx, tx, lifted); err != nil {
+		return err
+	}
+	for id := range lifted {
+		moved[systemOf[id]] = true
 	}
 	if len(moved) == 0 {
 		return nil
@@ -1353,6 +1400,20 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		refs = append(refs, ownerRef{ID: id})
 	}
 	return p.recomputeChain(ctx, tx, nil, refs, nil)
+}
+
+// setSystemRoots points each open system alarm of roots at its root, in one
+// write.
+func setSystemRoots(ctx context.Context, tx pgx.Tx, roots map[string]string) error {
+	if len(roots) == 0 {
+		return nil
+	}
+	ids, to := splitRoots(roots)
+	if _, err := tx.Exec(ctx, `update alarm a set root_alarm_id = t.root, updated_at = now()
+		from unnest($1::uuid[], $2::uuid[]) as t(id, root) where a.id = t.id`, ids, to); err != nil {
+		return fmt.Errorf("storage: root %d system alarms: %w", len(ids), err)
+	}
+	return nil
 }
 
 // explainedRuleNames is the names some system event rule explains.

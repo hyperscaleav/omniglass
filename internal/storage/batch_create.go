@@ -58,7 +58,7 @@ func batchCreate[S, R any](ctx context.Context, p *PG, what string, specs []S, v
 	if validateOnly {
 		return out, nil // the deferred rollback discards every write
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := commitWrite(ctx, tx); err != nil {
 		return nil, fmt.Errorf("storage: commit batch create %s: %w", what, err)
 	}
 	return out, nil

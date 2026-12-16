@@ -299,7 +299,7 @@ func TestHealthAPI(t *testing.T) {
 		t.Fatalf("alarm history = %+v, want the cleared row kept", listed.Alarms)
 	}
 
-	// The transition series is edges and only edges: incomplete the moment the
+	// The transition series is transitions and only transitions: incomplete the moment the
 	// system was created (it inherited a slot the standard already declared and
 	// nobody was filling it, which is a commissioning gap, not a failure, #631),
 	// healthy when the bar was assigned, outage on the alarm, healthy on the
@@ -309,7 +309,7 @@ func TestHealthAPI(t *testing.T) {
 	sys = health(ownerTok, "/systems/hq-1/health")
 	want := []string{"incomplete", "healthy", "outage", "healthy"}
 	if len(sys.Transitions) != len(want) {
-		t.Fatalf("transitions = %+v, want exactly %d edges, no samples", sys.Transitions, len(want))
+		t.Fatalf("transitions = %+v, want exactly %d transitions, no samples", sys.Transitions, len(want))
 	}
 	for i, w := range want {
 		if sys.Transitions[i].Verdict != w {

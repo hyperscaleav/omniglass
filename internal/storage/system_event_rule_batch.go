@@ -62,8 +62,10 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	// tick read it is its new holder's, marked due for that holder, durably.
 	// The batch writes no due mark until it holds its rules' shared locks
 	// (level 3, below): a binding write holds its rule exclusive and then
-	// marks the systems it reaches due, so a mark written first would hold
-	// that write's insert while the batch waits on its rule.
+	// marks the systems it reaches due. While a system had one mark row, a
+	// mark written first would hold that write's insert while the batch
+	// waited on its rule; a mark is now a row of its own and waits on no one
+	// (#3650), and the order is kept.
 	var mine, elsewhere []string
 	for _, id := range systems {
 		if _, ok := p.evaluationHolder().Holds(SystemKey(id)); ok {
@@ -96,8 +98,9 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	}
 	// Level 3: the rules' shared locks, before the marks are spent, as
 	// evaluateSystemRulesIn takes them. A binding write holds its rule
-	// exclusive and then marks the systems it reaches due; a mark spent first
-	// would hold that write's insert while the batch waits on its rule.
+	// exclusive and then marks the systems it reaches due; while a system had
+	// one mark row, a mark spent first held that write's insert while the
+	// batch waited on its rule (the order is kept, #3650).
 	var unlocked []string
 	if len(live) > 0 {
 		if unlocked, err = p.lockBatchRules(ctx, tx, live, b); err != nil {
@@ -108,7 +111,9 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 		return err
 	}
 	// This evaluation spends the systems' durable marks; it commits with them,
-	// so a failure leaves the marks for the next tick.
+	// so a failure leaves the marks for the next tick. It deletes only the
+	// marks it sees, so a mark from a write not yet committed outlives it and
+	// the next tick reads that write's values (evaluateSystemRulesIn, #3650).
 	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = any($1::uuid[])`, mine); err != nil {
 		return fmt.Errorf("storage: spend the standard rule marks: %w", err)
 	}
@@ -119,7 +124,7 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	if len(unlocked) > 0 {
 		// A rule a binding added after the locks were taken is not evaluated
 		// here; its system stays due, so the next tick evaluates it.
-		if _, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) select unnest($1::uuid[]) on conflict (system_id) do nothing`, unlocked); err != nil {
+		if _, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) select distinct unnest($1::uuid[])`, unlocked); err != nil {
 			return fmt.Errorf("storage: keep %d systems due: %w", len(unlocked), err)
 		}
 	}
@@ -147,7 +152,7 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 		}
 		seenBy[id] = seen
 	}
-	if err := p.flushSystemEdges(ctx, tx, tb.sys); err != nil {
+	if err := p.flushSystemTransitions(ctx, tx, tb.sys); err != nil {
 		return err
 	}
 	if err := p.correlateSystemAlarmsMany(immediate(ctx), tx, live); err != nil {

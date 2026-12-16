@@ -28,7 +28,7 @@ const KIND_CHIP: Record<string, { word: string; tip: string; cls: string }> = {
 // hidden), and an acknowledge or clear refreshes it at once. Every age on it
 // is read against one clock, taken when its entries land, so the order the
 // ages say is the order the lines are in. The notifications a transition
-// queued (#618) sit after the edge that caused them, reading their delivery as
+// queued (#618) sit after the transition that caused them, reading their delivery as
 // it stands, and a failed one offers Retry to a caller who may retry it. A
 // notification line is a status row, not a sentence (#1413): an event or
 // audit line reads "<what> by <who>", and "by" on a notification would credit

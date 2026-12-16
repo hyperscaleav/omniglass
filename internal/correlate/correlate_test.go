@@ -1,6 +1,8 @@
 package correlate_test
 
 import (
+	"fmt"
+	"math/rand"
 	"testing"
 	"time"
 
@@ -138,5 +140,318 @@ func TestRootIsCycleSafe(t *testing.T) {
 	loop.Root = "b-own"
 	if got := rootOf(t, "b", edges, []correlate.Alarm{loop, {ID: "b-own", Component: "b", Since: at(0), Outage: true}}); got != "" {
 		t.Errorf("b root = %q, want none: c's root is b's own alarm", got)
+	}
+}
+
+// The one precedence (#3632): a relationship root comes before rule-to-rule
+// explains, whichever opened first; with no relationship root, explains
+// decides; with neither, there is no root.
+func TestChooseTakesARelationshipRootBeforeExplains(t *testing.T) {
+	t.Parallel()
+	rel := []correlate.Alarm{outage("pdu", "pdu", 30)}
+	exp := []correlate.Alarm{{ID: "routing", Since: at(0)}}
+	if got, ok := correlate.Choose(rel, exp); !ok || got != "pdu" {
+		t.Errorf("root = %q (%v), want pdu: a relationship root comes first though explains opened earlier", got, ok)
+	}
+	if got, ok := correlate.Choose(nil, exp); !ok || got != "routing" {
+		t.Errorf("root = %q (%v), want routing: explains when no relationship offers one", got, ok)
+	}
+	if got, ok := correlate.Choose(nil, nil); ok || got != "" {
+		t.Errorf("root = %q (%v), want none", got, ok)
+	}
+}
+
+// Among the alarms a step offers, the earliest opened is the root, then the
+// smaller id, and a consequence passes its own root on.
+func TestChooseNamesTheEarliestOpened(t *testing.T) {
+	t.Parallel()
+	exp := []correlate.Alarm{{ID: "late", Since: at(20)}, {ID: "b", Since: at(10)}, {ID: "a", Since: at(10)}}
+	if got, _ := correlate.Choose(nil, exp); got != "a" {
+		t.Errorf("root = %q, want a: the earliest, then the smaller id", got)
+	}
+	exp[2].Root = "chain-top"
+	if got, _ := correlate.Choose(nil, exp); got != "chain-top" {
+		t.Errorf("root = %q, want chain-top: the earliest's own root", got)
+	}
+}
+
+// A round's raised alarms are rooted together, nearest first: a display under
+// a switch under a PDU, all raised in one round, all name the PDU's alarm, in
+// whatever order the round lists them; a component with nothing above it
+// down is a root.
+func TestDecideFlattensARoundNearestFirst(t *testing.T) {
+	t.Parallel()
+	edges := []correlate.Edge{edge("display", "switch", "path"), edge("switch", "pdu", "power"), edge("speaker", "amp", "signal")}
+	alarms := []correlate.Alarm{outage("d", "display", 0), outage("s", "switch", 0), outage("p", "pdu", 0), outage("k", "speaker", 0)}
+	for _, raised := range [][]string{{"d", "s", "p", "k"}, {"p", "s", "d", "k"}, {"s", "k", "d", "p"}} {
+		got := correlate.Decide(correlate.Round{Edges: edges, Alarms: alarms, Raised: raised, Adopting: true})
+		want := map[string]string{"d": "p", "s": "p"}
+		if len(got.Raised) != len(want) || got.Raised["d"] != "p" || got.Raised["s"] != "p" || len(got.Adopted) != 0 {
+			t.Errorf("raised %v: roots %v, adopted %v; want %v and none adopted", raised, got.Raised, got.Adopted, want)
+		}
+	}
+}
+
+// A round's outage adopts the open alarms below it: one with no root, and one
+// whose root is below the outage (flattened onto it). An adoptable alarm the
+// outage does not reach keeps its root.
+func TestDecideAdoptsBelowAnOutage(t *testing.T) {
+	t.Parallel()
+	edges := []correlate.Edge{edge("display", "switch", "path"), edge("switch", "pdu", "power"), edge("panel", "other", "path")}
+	switchAlarm := outage("s", "switch", 0)
+	display := outage("d", "display", 5)
+	display.Root = "s"
+	alarms := []correlate.Alarm{switchAlarm, display, outage("p", "pdu", 10), outage("n", "panel", 3)}
+	got := correlate.Decide(correlate.Round{Edges: edges, Alarms: alarms, Raised: []string{"p"}, Adopt: []string{"s", "d", "n"}, Adopting: true})
+	if len(got.Raised) != 0 {
+		t.Errorf("the PDU's alarm is rooted under %v, want a root", got.Raised)
+	}
+	if len(got.Adopted) != 2 || got.Adopted["s"] != "p" || got.Adopted["d"] != "p" {
+		t.Errorf("adopted %v, want the switch's and the display's alarms under p", got.Adopted)
+	}
+}
+
+// A dependency cycle, every component in it raising at once, terminates, and
+// no alarm is rooted in its own component.
+func TestDecideTerminatesOnACycle(t *testing.T) {
+	t.Parallel()
+	edges := []correlate.Edge{edge("a", "b", "host"), edge("b", "c", "path"), edge("c", "a", "signal")}
+	alarms := []correlate.Alarm{outage("a1", "a", 0), outage("b1", "b", 0), outage("c1", "c", 0)}
+	got := correlate.Decide(correlate.Round{Edges: edges, Alarms: alarms, Raised: []string{"a1", "b1", "c1"}, Adopting: true})
+	comp := map[string]string{"a1": "a", "b1": "b", "c1": "c"}
+	if len(got.Raised) == 0 || len(got.Raised) == 3 {
+		t.Errorf("roots %v: want at least one root and at least one consequence", got.Raised)
+	}
+	for id, root := range got.Raised {
+		if comp[root] == comp[id] {
+			t.Errorf("%s is rooted in its own component's alarm %s", id, root)
+		}
+		if _, rooted := got.Raised[root]; rooted {
+			t.Errorf("%s names %s, which is itself rooted: a chain is not flattened", id, root)
+		}
+	}
+}
+
+// Lift flattens a chain of roots onto its top, stops below a promoted or
+// cleared link, and terminates on a cycle.
+func TestLiftFlattensAChain(t *testing.T) {
+	t.Parallel()
+	links := map[string]correlate.Link{
+		"leaf": {Root: "mid"}, "mid": {Root: "top"}, "top": {},
+		"under-promoted": {Root: "promoted"}, "promoted": {Root: "top", Promoted: true},
+		"under-cleared": {Root: "mid2"}, "mid2": {Root: "gone"}, "gone": {Cleared: true},
+		"x": {Root: "y"}, "y": {Root: "z"}, "z": {Root: "y"},
+	}
+	got := correlate.Lift([]string{"leaf", "mid", "under-promoted", "under-cleared", "x"}, links)
+	if len(got) != 2 || got["leaf"] != "top" || got["x"] != "z" {
+		t.Errorf("lifted %v, want leaf onto top and x onto z, nothing else", got)
+	}
+}
+
+// opener is a fleet as storage keeps it: each alarm opened is a round of its
+// own, its adoptable alarms read as roundInputsSQL reads them (open alarms
+// below it, on its port alone when it is a port alarm, naming no root or a
+// root at or below it), and the round's decision written back.
+type opener struct {
+	edges  []correlate.Edge
+	alarms []correlate.Alarm
+}
+
+// below is every component under comp, along the edges, comp itself
+// included, at its least depth.
+func (o *opener) below(comp, port string) map[string]int {
+	depth := map[string]int{comp: 0}
+	level := []string{comp}
+	for d := 1; len(level) > 0 && d < 64; d++ {
+		var next []string
+		for _, c := range level {
+			for _, e := range o.edges {
+				if e.Upstream != c || (d == 1 && port != "" && e.Port != port) {
+					continue
+				}
+				if _, seen := depth[e.Dependent]; !seen {
+					depth[e.Dependent] = d
+					next = append(next, e.Dependent)
+				}
+			}
+		}
+		level = next
+	}
+	return depth
+}
+
+func (o *opener) open(raised ...correlate.Alarm) correlate.Decision {
+	o.alarms = append(o.alarms, raised...)
+	ids := map[string]bool{}
+	var round []string
+	for _, a := range raised {
+		ids[a.ID] = true
+		round = append(round, a.ID)
+	}
+	compOf := map[string]string{}
+	for _, a := range o.alarms {
+		compOf[a.ID] = a.Component
+	}
+	var adopt []string
+	for _, x := range raised {
+		if !x.Outage && x.Instance == "" {
+			continue
+		}
+		b := o.below(x.Component, x.Instance)
+		for _, a := range o.alarms {
+			if _, under := b[a.Component]; ids[a.ID] || !under || a.Component == x.Component {
+				continue
+			}
+			if _, rootUnder := b[compOf[a.Root]]; a.Root == "" || rootUnder {
+				adopt = append(adopt, a.ID)
+			}
+		}
+	}
+	d := correlate.Decide(correlate.Round{Edges: o.edges, Alarms: o.alarms, Raised: round, Adopt: adopt, Adopting: true})
+	for i := range o.alarms {
+		if r, ok := d.Raised[o.alarms[i].ID]; ok {
+			o.alarms[i].Root = r
+		}
+		if r, ok := d.Adopted[o.alarms[i].ID]; ok {
+			o.alarms[i].Root = r
+		}
+	}
+	return d
+}
+
+func (o *opener) roots() map[string]string {
+	out := map[string]string{}
+	for _, a := range o.alarms {
+		out[a.ID] = a.Root
+	}
+	return out
+}
+
+// loops reports the first alarm whose chain of roots never ends at an alarm
+// with no root, "" when every chain ends.
+func loops(roots map[string]string) string {
+	for id := range roots {
+		seen := map[string]bool{}
+		for cur := id; cur != ""; cur = roots[cur] {
+			if seen[cur] {
+				return id
+			}
+			seen[cur] = true
+		}
+	}
+	return ""
+}
+
+// A switch powered from a PDU whose management port is on that switch: a
+// cycle across kinds, which the dependency writes allow. The PDU's outage,
+// open first, stays the root; the switch's outage, opened after, is its
+// consequence, never the other way round.
+func TestDecideKeepsTheOlderOutageTheRootAcrossAKindCycle(t *testing.T) {
+	t.Parallel()
+	o := &opener{edges: []correlate.Edge{
+		{Dependent: "switch", Upstream: "pdu", Kind: "power", Port: "1"},
+		{Dependent: "pdu", Upstream: "switch", Kind: "path"},
+	}}
+	// Ids sort by age, as the alarms' time-ordered uuids do.
+	o.open(outage("a1-pdu", "pdu", 0))
+	o.open(outage("a2-switch", "switch", 60))
+	if got := o.roots(); got["a2-switch"] != "a1-pdu" || got["a1-pdu"] != "" {
+		t.Errorf("roots %v, want the switch's alarm under the PDU's, and the PDU's a root", got)
+	}
+}
+
+// A ring of four, its alarms opened one at a time out of ring order: every
+// chain of roots ends at a root, and none is rooted at another that is
+// rooted at it.
+func TestDecideLeavesNoRootLoopInARing(t *testing.T) {
+	t.Parallel()
+	o := &opener{edges: []correlate.Edge{
+		edge("c0", "c3", "path"), edge("c1", "c0", "path"), edge("c2", "c1", "path"),
+		{Dependent: "c3", Upstream: "c2", Kind: "power", Port: "1"},
+	}}
+	for k, c := range []string{"c3", "c1", "c0", "c2"} {
+		o.open(outage(fmt.Sprintf("a%d", k), c, k))
+	}
+	got := o.roots()
+	if id := loops(got); id != "" {
+		t.Fatalf("roots %v: %s's chain of roots never ends", got, id)
+	}
+	tops := 0
+	for _, r := range got {
+		if r == "" {
+			tops++
+		}
+	}
+	if tops == 0 {
+		t.Errorf("roots %v: no alarm is a root", got)
+	}
+}
+
+// Over random graphs, cycles across kinds included, and alarms opened one
+// round at a time (one alarm or several together), no chain of roots loops:
+// every chain ends at an alarm with no root, and no alarm names an alarm on
+// its own component.
+func TestDecideNeverLoopsOverRandomGraphs(t *testing.T) {
+	t.Parallel()
+	rounds := 20000
+	if testing.Short() {
+		rounds = 2000
+	}
+	for seed := range int64(rounds) {
+		rng := rand.New(rand.NewSource(seed))
+		n := 2 + rng.Intn(5)
+		o := &opener{}
+		for i := range n {
+			for j := range n {
+				if i != j && rng.Intn(3) == 0 {
+					o.edges = append(o.edges, edge(fmt.Sprintf("c%d", i), fmt.Sprintf("c%d", j), "path"))
+				}
+			}
+		}
+		k := 0
+		perm := rng.Perm(n)
+		for len(perm) > 0 {
+			size := 1 + rng.Intn(len(perm))
+			var round []correlate.Alarm
+			for _, i := range perm[:size] {
+				round = append(round, outage(fmt.Sprintf("a%02d", k), fmt.Sprintf("c%d", i), k/2))
+				k++
+			}
+			perm = perm[size:]
+			o.open(round...)
+		}
+		got := o.roots()
+		if id := loops(got); id != "" {
+			t.Fatalf("seed %d, edges %v: roots %v, %s's chain never ends", seed, o.edges, got, id)
+		}
+		comp := map[string]string{}
+		for _, a := range o.alarms {
+			comp[a.ID] = a.Component
+		}
+		for id, r := range got {
+			if r != "" && comp[r] == comp[id] {
+				t.Fatalf("seed %d: %s is rooted at %s on its own component", seed, id, r)
+			}
+		}
+	}
+}
+
+// A root the round did not read keeps its own component. F on U still names
+// its open root R on V, though the edge from U to V was deleted since, so R
+// is not among the round's alarms. One round raises X1 on W (under T, and
+// under U through Y), then X2, an outage on T. X1 is rooted at R through F;
+// X2 does not take it in, since R's component V is not below T. The answer
+// does not depend on which alarm the round lists first.
+func TestDecideKeepsTheComponentOfARootOutsideTheRound(t *testing.T) {
+	t.Parallel()
+	edges := []correlate.Edge{edge("W", "T", "path"), edge("W", "Y", "path"), edge("Y", "U", "path")}
+	f := outage("F", "U", 0)
+	f.Root, f.Named, f.NamedOn = "R", "R", "V"
+	x1, x2 := outage("X1", "W", 9), outage("X2", "T", 9)
+	for _, alarms := range [][]correlate.Alarm{{x1, f, x2}, {f, x1, x2}} {
+		d := correlate.Decide(correlate.Round{Edges: edges, Alarms: alarms, Raised: []string{"X1", "X2"}, Adopting: true})
+		if d.Raised["X1"] != "R" || d.Raised["X2"] != "" || len(d.Adopted) != 0 {
+			t.Errorf("listed first %s: raised %v adopted %v, want X1 under R, X2 a root, nothing adopted", alarms[0].ID, d.Raised, d.Adopted)
+		}
 	}
 }

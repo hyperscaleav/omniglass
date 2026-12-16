@@ -25,8 +25,8 @@ import (
 // Transition-only recording. Health lands in property, the same
 // transition-only substrate the reachability strip reads: a row is written only
 // when the value differs from the last one recorded for that owner. The history
-// is therefore edges and only edges, which is what makes "when did this break"
-// answerable weeks later. Writing a row per recompute would bury the edges in
+// is therefore transitions and only transitions, which is what makes "when did this break"
+// answerable weeks later. Writing a row per recompute would bury the transitions in
 // samples and answer a different question.
 //
 // Recompute at the write, inside the caller's transaction. Every mutation that
@@ -44,13 +44,13 @@ import (
 // write had touched yet read healthy no matter what its slots said. The reads now
 // COMPUTE the verdict they serve from the same rows they show (see SystemHealth
 // and LocationHealth) without recording anything, so an incomplete trigger set can
-// cost an edge in the history but can never make a report contradict itself.
+// cost a transition in the history but can never make a report contradict itself.
 //
 // One owner at a time. Both rules above are compare-then-act: read what the slots
 // say, compare it with the last recorded value, write only on a difference. Two
 // transactions doing that at once for the same owner each read a state the other
-// was about to change, so both could conclude they were recording an edge (two
-// consecutive identical rows, which is not an edge) or neither could (a real
+// was about to change, so both could conclude they were recording a transition (two
+// consecutive identical rows, which is not a transition) or neither could (a real
 // transition, silently missing). Two alarms in one room is an ordinary minute in
 // a fleet, so this is not a corner. Every recompute therefore takes a
 // transaction-scoped advisory lock on the owner BEFORE it resolves that owner's
@@ -85,7 +85,7 @@ type txQuerier interface {
 // report that says healthy beside an impaired outage slot is worse than no report.
 // Deriving it is a pure computation over rows the read already loaded, so it
 // writes nothing and cannot invent a transition. Transitions stay the recorded
-// edges, which is a different question ("when did this change") and the one the
+// transitions, which is a different question ("when did this change") and the one the
 // record exists to answer.
 type HealthReport struct {
 	OwnerKind   string
@@ -95,9 +95,9 @@ type HealthReport struct {
 	Systems     []HealthSystem // location reports: the systems beneath it
 	Transitions []HealthTransition
 	// CarriedIn is the verdict in force when the range opened (#2425): the
-	// last recorded edge before an explicit Since, empty when the range has no
+	// last recorded transition before an explicit Since, empty when the range has no
 	// Since or nothing was recorded before it. A timeline draws the stretch
-	// before the first edge in range from it.
+	// before the first transition in range from it.
 	CarriedIn string
 	// FirstRecorded is when the owner's health was first recorded (nil if
 	// never): how long it has been watched, whatever the range.
@@ -193,7 +193,7 @@ type HealthSystem struct {
 // windowed history read shares.
 type HealthRange = HistoryRange
 
-// HealthTransition is one recorded edge: the moment the verdict changed and what
+// HealthTransition is one recorded transition: the moment the verdict changed and what
 // it changed to.
 type HealthTransition struct {
 	TS    time.Time
@@ -402,9 +402,9 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 //
 // Why it matters beyond cost: recordHealth writes on a transition, and a
 // system born impaired then staffed slot by slot inside one transaction would
-// record `incomplete` and then `healthy` milliseconds apart, an edge no reader
+// record `incomplete` and then `healthy` milliseconds apart, a transition no reader
 // could observe because the write is atomic. Recording only the final state
-// leaves one edge per owner and chain level. Locations are collected only
+// leaves one transition per owner and chain level. Locations are collected only
 // where a caller names them (a write that removes a link); the chain over the
 // deferred systems is derived at flush (locationsOver).
 //
@@ -619,7 +619,7 @@ func (p *PG) recomputeSystems(ctx context.Context, q txQuerier, systems ...strin
 // recomputeMovedSystem is the trigger shape for a system that changed location:
 // the location it arrived at is reachable from its row, but the one it LEFT is
 // not, so that one is named. The old location may have improved (its worst system
-// just walked out), which is an edge as real as any failure.
+// just walked out), which is a transition as real as any failure.
 func (p *PG) recomputeMovedSystem(ctx context.Context, q txQuerier, system string, leftLocations ...string) error {
 	sys, err := scopedByName(ctx, q, systemConfig, system)
 	if err != nil {
@@ -651,7 +651,7 @@ func (p *PG) recomputeMovedSystem(ctx context.Context, q txQuerier, system strin
 // The moved location itself is included and costs nothing. Its own verdict
 // cannot move (the children it folds travelled with it), and recordHealth writes
 // nothing when the value has not changed, so it contributes the new chain's
-// seed without adding an edge of its own.
+// seed without adding a transition of its own.
 func (p *PG) recomputeMovedLocation(ctx context.Context, q txQuerier, moved ownerRef, leftParentID *string) error {
 	named := []ownerRef{moved}
 	if leftParentID != nil {
@@ -678,7 +678,7 @@ func (p *PG) recomputeMovedLocation(ctx context.Context, q txQuerier, moved owne
 //
 // ts is the moment of the write (clock_timestamp), not the transaction's start
 // (now()). Two rows written in one transaction would otherwise share a timestamp,
-// and a slow transaction would stamp its edge before edges that were recorded
+// and a slow transaction would stamp its transition before transitions that were recorded
 // while it ran, which is exactly backwards for a record whose whole job is saying
 // WHEN something changed. With that, ts and the identity id agree on the order,
 // and the reads below take the id. TODO(#801): the uuidv7 id is still a clock;
@@ -1776,7 +1776,7 @@ func (p *PG) subtreeSystemHealth(ctx context.Context, q txQuerier, locationID st
 	return fold, out, nil
 }
 
-// healthTransitions reads an owner's recorded edges inside window, oldest-first:
+// healthTransitions reads an owner's recorded transitions inside window, oldest-first:
 // the same ordered flip sequence the reachability strip reads, on the owner arc
 // rather than the component-and-instance one. ownerID follows recordHealth's
 // contract (see ownerArcExprN): an id for component/system/location, a name for
@@ -1792,8 +1792,8 @@ func healthTransitions(ctx context.Context, q txQuerier, ownerKind, ownerID stri
 	var args []any
 	if rng.Since.IsZero() && rng.Window > 0 {
 		// The default window (#2735): one statement decides its start on the
-		// database's clock and reads both the edges inside it and the newest
-		// edge before it, the health carried in, so the two can never disagree
+		// database's clock and reads both the transitions inside it and the newest
+		// transition before it, the health carried in, so the two can never disagree
 		// about where the window opened. The carried-in row is flagged.
 		args = []any{ownerID, healthKey, rng.Window.Seconds()}
 		until := ""
@@ -1857,7 +1857,7 @@ func healthTransitions(ctx context.Context, q txQuerier, ownerKind, ownerID stri
 	return out, carried, nil
 }
 
-// healthFirstRecorded is the timestamp of the owner's first recorded edge, nil
+// healthFirstRecorded is the timestamp of the owner's first recorded transition, nil
 // when none exists: one aggregate on the same index the transitions read.
 func healthFirstRecorded(ctx context.Context, q txQuerier, ownerKind, ownerID string) (*time.Time, error) {
 	col, err := ownerColumn(ownerKind)
@@ -1875,7 +1875,7 @@ func healthFirstRecorded(ctx context.Context, q txQuerier, ownerKind, ownerID st
 }
 
 // healthCarriedIn is the health in force at an explicit rng.Since (#2425): the
-// newest recorded edge strictly before it, or "" when the range has no
+// newest recorded transition strictly before it, or "" when the range has no
 // explicit Since or nothing was recorded before it. The default window's
 // carried-in health comes with its transitions, from the one statement that
 // decides that window's start on the database's clock (healthTransitions,

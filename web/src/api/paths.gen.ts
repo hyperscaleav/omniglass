@@ -2584,6 +2584,54 @@ export interface paths {
       error: og.setPropertyTypeRetentionResponseError["data"];
     };
   };
+  "/relationship-types": {
+    get: {
+      path: never;
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listRelationshipTypesResponseSuccess["data"];
+      error: og.listRelationshipTypesResponseError["data"];
+    };
+  };
+  "/relationships": {
+    get: {
+      path: never;
+      query: NonNullable<Parameters<typeof og.listRelationships>[0]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listRelationshipsResponseSuccess["data"];
+      error: og.listRelationshipsResponseError["data"];
+    };
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.createRelationship>[0]>;
+      bodyRequired: true;
+      data: og.createRelationshipResponseSuccess["data"];
+      error: og.createRelationshipResponseError["data"];
+    };
+  };
+  "/relationships/{id}": {
+    delete: {
+      path: { "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteRelationshipResponseSuccess["data"];
+      error: og.deleteRelationshipResponseError["data"];
+    };
+  };
+  "/relationships/{id}:purge": {
+    post: {
+      path: { "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.purgeRelationshipResponseSuccess["data"];
+      error: og.purgeRelationshipResponseError["data"];
+    };
+  };
   "/roles": {
     get: {
       path: never;
@@ -3424,6 +3472,16 @@ export interface paths {
       bodyRequired: false;
       data: og.listSystemPropertySeriesResponseSuccess["data"];
       error: og.listSystemPropertySeriesResponseError["data"];
+    };
+  };
+  "/systems/{name}/relationships": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listSystemRelationshipsResponseSuccess["data"];
+      error: og.listSystemRelationshipsResponseError["data"];
     };
   };
   "/systems/{name}/slots": {
@@ -4474,7 +4532,7 @@ export interface paths {
       query: NonNullable<Parameters<typeof og.watchViews>[0]>;
       body: never;
       bodyRequired: false;
-      data: og.watchViewsResponseSuccess["data"];
+      data: og.watchViewsResponseSuccess["stream"];
       error: og.watchViewsResponseError["data"];
     };
   };

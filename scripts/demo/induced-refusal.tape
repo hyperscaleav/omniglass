@@ -1,6 +1,6 @@
 # A scale lab shows a refusal on purpose, and its delivery table reads it as loss
 #
-# omniglass lab run --induce-unregistered brings a scale lab up with one simulated device answering
+# omniglass lab run --induce-unregistered brings a scale lab up with one simulated component answering
 # a property key no driver registers: the seed registers lab-induced-unregistered, writes a copy of
 # that device's driver whose extra poll emits it, attaches the copy, and unregisters the key. Ingest
 # refuses every sample of it, and lab measure's delivery table reads a property loss above 0 with
