@@ -1,0 +1,11 @@
+title: Type names read clearly
+description: The namespace in front of each type name, like builtin/, is no longer dimmed twice, so it is dark enough to read.
+ready:
+  goto: /component-types
+  wait: { selector: 'span.font-data.text-faint' }
+steps:
+  - goto: /component-types
+    caption: The component types list. Under each label is its name, with the namespace in front.
+    poster: true
+  - goto: /system-types
+    caption: The system types list reads the same way. The namespace now meets the minimum contrast.
