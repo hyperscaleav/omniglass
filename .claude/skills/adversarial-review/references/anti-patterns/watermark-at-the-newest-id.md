@@ -10,8 +10,9 @@
   evaluated and its whole alarm was missing (#3590). Rereading a fixed overlap (the last two passes)
   only narrows it: a transaction open longer than the overlap is still missed.
 - **Fix:** move the watermark only to an id every transaction that could own a row at or below it has
-  ended, read from Postgres snapshots (`pg_snapshot_xmin` of a later pass at or past the
-  `pg_snapshot_xmax` of the pass after the one that saw the id), and note the rows read above the
+  ended (a snapshot's `pg_snapshot_xmin` at or past the `pg_current_xact_id` of the pass after the one
+  that saw the id; not its `pg_snapshot_xmax`, which is one past the newest finished transaction and can
+  be an open one's own id, #3710), and note the rows read above the
   watermark so the next pass reads only the late ones: `reconcileHorizon`
   (internal/storage/reconcile_horizon.go), used by `reconcileStandardMarks` and `ReconcileEventRules`,
   pinned by `TestTheReconcileReadsARowThatCommitsAfterAHigherOne` and

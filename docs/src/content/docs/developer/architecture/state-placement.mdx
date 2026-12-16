@@ -130,7 +130,7 @@ size and hit rate; and the subjects are server-only, out of reach of outpost and
   evaluation deletes only the marks it can see before it reads the members' values, so a mark from a
   landing not yet committed outlives that evaluation and the next tick reads the landing's values. The
   reconcile's watermark moves past an id only once every transaction that could own a row at or below
-  it has ended (read from Postgres snapshots: a later pass's xmin at or past the xmax of the pass
+  it has ended (read from Postgres: a snapshot's xmin at or past the transaction id of the pass
   after), so a row that commits after a higher id is still read; the rows it reads above the watermark
   are noted, so the next pass reads only the late ones, and the watermark never trails the newest id by
   more than 100,000 ids ([ADR-3650](/developer/architecture/decisions/adr-3650/)). Holding is one `EvaluationHolder` asked per
