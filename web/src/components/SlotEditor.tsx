@@ -58,19 +58,14 @@ import { confirmAction } from "../lib/confirm";
 // and an official standard's slots are read-only: the list renders,
 // the controls do not.
 
-// A slot's impact, as the draft edits it: what an impaired slot means for its
-// system's health. Kept a plain string in the draft (a <select> value) and
-// narrowed only where SlotSpec needs the literal union.
-type Impact = "outage" | "degraded" | "none";
-
 // What fills a slot (#3645): components, or child systems of the system.
 type Holds = DeclaredSlot["holds"];
 
 // The draft a row (or the add row) edits: everything a SlotSpec carries. Every
 // field the write body accepts belongs here; a field added to SlotSpec but not
 // here is silently cleared on every unrelated edit, which is exactly the bug
-// this type used to carry (#626, predates the epic: impact, capacity, and
-// position_labels were all missing until this commit, see build-log.md).
+// this type used to carry (#626: capacity and position_labels were once
+// missing from it).
 export type SlotDraft = {
   display: string;
   quorum: string;
@@ -80,7 +75,6 @@ export type SlotDraft = {
   acceptedStandards: string[];
   acceptedTypes: string[];
   pinnedProducts: string[];
-  impact: Impact;
   // Blank means unbounded, never zero: buildSpec omits the field rather than
   // sending a coerced number, and the mask it names turns that omission into a
   // clear (#638), so blanking the box is how an operator lifts a cap.
@@ -100,18 +94,9 @@ export const emptyDraft = (): SlotDraft => ({
   acceptedStandards: [],
   acceptedTypes: [],
   pinnedProducts: [],
-  impact: "degraded",
   capacity: "",
   positionLabels: [],
 });
-
-// What an impaired slot means for its system: the same three values the
-// health chain folds worst-wins.
-export const IMPACT_OPTIONS: { value: Impact; label: string }[] = [
-  { value: "outage", label: "Outage" },
-  { value: "degraded", label: "Degraded" },
-  { value: "none", label: "None" },
-];
 
 // EDITOR_FIELDS is what this editor owns, and therefore exactly what its save
 // declares in the update mask (#666). Naming them makes the save say what it
@@ -130,12 +115,12 @@ const EDITOR_FIELDS = [
   "accepted_standards",
   "accepted_types",
   "pinned_products",
-  "impact",
 ] as const;
 
 // buildSpec coerces the draft into the write body. A blank quorum reads as one
-// (the server's own default), and a quorum or capacity that is not a positive
-// whole number is reported rather than sent malformed. A blank capacity is a
+// (the server's own default), a quorum of 0 makes the slot optional, and a
+// quorum that is not a whole number of 0 or more, or a capacity that is not a
+// positive whole number, is reported rather than sent malformed. A blank capacity is a
 // capacity CLEARED, since the mask names the field and the body carries no
 // value for it, which is the one thing the old wholesale PUT could not express.
 // Only the guard of what the slot holds is sent: the server refuses component
@@ -145,7 +130,7 @@ export function buildSpec(draft: SlotDraft): SlotSpec | string {
   const systems = draft.holds === "systems";
   const text = draft.quorum.trim();
   const quorum = text === "" ? 1 : Number(text);
-  if (!Number.isInteger(quorum) || quorum < 1) return `"${text}" is not a whole number of ${draft.holds}.`;
+  if (!Number.isInteger(quorum) || quorum < 0) return `"${text}" is not a whole number of ${draft.holds}.`;
   const capText = draft.capacity.trim();
   let capacity: number | undefined;
   if (capText !== "") {
@@ -160,7 +145,6 @@ export function buildSpec(draft: SlotDraft): SlotSpec | string {
     accepted_standards: systems ? draft.acceptedStandards : [],
     accepted_types: systems ? [] : draft.acceptedTypes,
     pinned_products: systems ? [] : draft.pinnedProducts,
-    impact: draft.impact,
     capacity,
     position_labels: draft.positionLabels,
   };
@@ -181,11 +165,11 @@ export function withdrawSlot(owner: SlotOwner, slot: string): Promise<void> {
 }
 
 // EditableSlot is the fields a standard's line and a system's resolved slot
-// share, so either can be edited. On a resolved slot, quorum and impact are the
-// values in force, which an override may have set; the *_default pair is what
-// the declaration itself says.
-type EditableSlot = Pick<DeclaredSlot, "label" | "quorum" | "impact" | "capacity" | "holds" | "accepted_standards" | "accepted_types" | "pinned_products" | "position_labels">
-  & Partial<Pick<EffectiveSlot, "quorum_default" | "impact_default">>;
+// share, so either can be edited. On a resolved slot, quorum is the value in
+// force, which an override may have set; quorum_default is what the declaration
+// itself says.
+type EditableSlot = Pick<DeclaredSlot, "label" | "quorum" | "capacity" | "holds" | "accepted_standards" | "accepted_types" | "pinned_products" | "position_labels">
+  & Partial<Pick<EffectiveSlot, "quorum_default">>;
 
 // draftOf opens a declared slot as a draft of its declaration. An override is
 // not part of it: a save writes every field, so a value taken from an override
@@ -198,7 +182,6 @@ export function draftOf(r: EditableSlot): SlotDraft {
     acceptedStandards: [...(r.accepted_standards ?? [])],
     acceptedTypes: [...(r.accepted_types ?? [])],
     pinnedProducts: [...(r.pinned_products ?? [])],
-    impact: ((r.impact_default ?? r.impact) as Impact) || "degraded",
     capacity: r.capacity != null ? String(r.capacity) : "",
     positionLabels: [...(r.position_labels ?? [])],
   };
@@ -301,14 +284,14 @@ function LabelSet(p: { labels: string[]; placeholder: string; removeLabel: (v: s
   );
 }
 
-// SlotDraftFields is the editable body of a slot: the label, quorum, capacity,
-// and impact on one line beside the caller's action buttons, then the two
+// SlotDraftFields is the editable body of a slot: the label, quorum, capacity
+// on one line beside the caller's action buttons, then the two
 // typed-slot sets and the position labels. Declaring and editing differ only in
 // the accessible names and the buttons.
 function SlotDraftFields(p: {
   draft: SlotDraft;
   onDraft: (next: SlotDraft) => void;
-  names: { display: string; quorum: string; capacity: string; impact: string; holds: string };
+  names: { display: string; quorum: string; capacity: string; holds: string };
   actions: JSX.Element;
 }): JSX.Element {
   const typeCatalog = useRead(componentTypesQuery);
@@ -341,17 +324,12 @@ function SlotDraftFields(p: {
             value={p.draft.capacity}
             onInput={(e) => p.onDraft({ ...p.draft, capacity: e.currentTarget.value })}
           />
-          <select
-            class="select select-bordered select-sm w-28 shrink-0"
-            aria-label={p.names.impact}
-            value={p.draft.impact}
-            onChange={(e) => p.onDraft({ ...p.draft, impact: e.currentTarget.value as Impact })}
-          >
-            <For each={IMPACT_OPTIONS}>{(o) => <option value={o.value}>{o.label}</option>}</For>
-          </select>
           <span class="flex items-center gap-2">{p.actions}</span>
         </div>
       </div>
+      <Show when={p.draft.quorum.trim() === "0"}>
+        <p class="text-[11px] text-muted" data-testid="slot-optional-hint">Optional: the system does not need this slot. An empty slot, or a fault in it, raises nothing on the system.</p>
+      </Show>
       <div class="flex items-center gap-2">
         <span class="text-xs text-muted" aria-hidden="true">Holds</span>
         <SegmentedControl
@@ -449,7 +427,6 @@ export function SlotEditForm(p: {
           display: `Name for ${p.slot.name}`,
           quorum: `Quorum for ${p.slot.name}`,
           capacity: `Capacity for ${p.slot.name}`,
-          impact: `Impact for ${p.slot.name}`,
           holds: `What ${p.slot.name} holds`,
         }}
         actions={
@@ -516,7 +493,6 @@ export function SlotDeclareRow(p: { owner: SlotOwner; onWritten: () => unknown }
             display: "Name for the new slot",
             quorum: "Quorum for the new slot",
             capacity: "Capacity for the new slot",
-            impact: "Impact for the new slot",
             holds: "What the new slot holds",
           }}
           actions={
@@ -644,8 +620,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                   fallback={
                     <div class="flex flex-col gap-1">
                       <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="badge badge-ghost badge-sm tnum">{r().quorum} wanted</span>
-                        <span class="badge badge-ghost badge-sm">{r().impact} impact</span>
+                        <span class="badge badge-ghost badge-sm tnum">{r().quorum === 0 ? "Optional" : `${r().quorum} wanted`}</span>
                         <Show when={r().holds === "systems"}><span class="badge badge-ghost badge-sm">holds systems</span></Show>
                       </div>
                       <div class="flex flex-wrap items-center gap-1.5">

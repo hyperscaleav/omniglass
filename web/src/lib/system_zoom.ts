@@ -22,9 +22,9 @@ import type { AlarmRoot } from "./consequence";
 import type { EffectiveSlotBody, FleetHealthOutputBody, HealthSlotBody } from "../api/api.gen";
 import type { FleetView } from "./fleet";
 import { entityLabel } from "./entities";
-import { slotWords, sortAlarms } from "./alarms";
+import { slotNameWords, slotWords, sortAlarms } from "./alarms";
 import { holdsSystems } from "./child_slots";
-import type { SeverityLevel, SeverityScale } from "./severity";
+import { severityScale, type SeverityLevel, type SeverityScale } from "./severity";
 
 export type FleetHealth = FleetHealthOutputBody;
 export type HealthSlot = HealthSlotBody;
@@ -58,10 +58,11 @@ export type SlotVM = {
   label: string;
   quorum: number;
   satisfying: number;
+  // Occupants with no open alarm that means outage or degraded.
+  healthy: number;
   short: number;
   // Occupants beyond quorum: the redundancy an operator wants to see racked.
   spare: number;
-  impact: string;
   impaired: boolean;
   active: boolean;
   choice?: string;
@@ -141,9 +142,9 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
       label: entityLabel(r),
       quorum: r.quorum,
       satisfying: r.satisfying,
+      healthy: r.healthy,
       short: r.short,
       spare: r.spare ?? 0,
-      impact: r.impact,
       impaired: r.impaired,
       active: r.active,
       choice: r.choice,
@@ -209,10 +210,11 @@ export type AlarmRow = {
   // The child system's id, for an alarm on one (owner "child").
   systemId?: string;
   slotLabel: string;
-  // Where the alarmed member sits (#2459): "impairs <slot>" when its alarm is
-  // why the slot is impaired, "in <slot>" when it sits in a slot its alarm
-  // does not impair, "not in a slot" when it fills none (shown, and moving
-  // nothing above the component, ADR-2459).
+  // Where the alarmed member sits (#2459): "in <slot>, below its quorum" when
+  // its alarm is why the slot has too few working components, "in <slot>,
+  // optional" or "covered by a spare" when the alarm could move the system's
+  // health but does not, "not in a slot" when it fills none. A component in no
+  // slot still counts toward the system's health.
   where: string;
   outsideSlot: boolean;
   raisedAt: string;
@@ -259,9 +261,19 @@ export function slotAlarmEffects(health: FleetHealth | undefined, scale: Pick<Se
   for (const a of health?.alarms ?? []) {
     const effect = scale.effect(a.severity);
     if (effect === "none") continue;
-    for (const s of a.slots ?? []) if (out.get(s.slot) !== "outage") out.set(s.slot, effect);
+    for (const s of a.slots ?? []) if (s.slot && out.get(s.slot) !== "outage") out.set(s.slot, effect);
   }
   return out;
+}
+
+// uncounted says why an alarm in this slot leaves the system's health alone: the
+// slot needs nothing, or it has enough components without this one. "" for an
+// alarm that does move it, and for a level that never does.
+function uncounted(slot: HealthSlotBody, effect: "none" | "degraded" | "outage"): string {
+  if (effect === "none") return "";
+  if (slot.quorum === 0) return ", optional";
+  const enough = effect === "outage" ? slot.satisfying : slot.healthy;
+  return enough >= slot.quorum ? ", covered by a spare" : "";
 }
 
 export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null): AlarmRow[] {
@@ -269,6 +281,11 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
   // text an operator recognises, and by uuid (component_id), the identity the
   // link opens. Names repeat across rooms, so nothing matches on the name.
   const rows: AlarmRow[] = [];
+  const scale = severityScale(levels);
+  const inSlot = (slot: HealthSlotBody, severity: string): string => {
+    const level = scale.look(severity);
+    return `in ${entityLabel(slot)}${level.known ? uncounted(slot, level.effect) : ""}`;
+  };
   for (const r of health.slots ?? []) {
     if (!r.active) continue;
     for (const a of r.alarms ?? []) {
@@ -279,7 +296,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         instance: a.instance ?? "",
         ...onMember(a),
         slotLabel: entityLabel(r),
-        where: `${r.impaired ? "impairs" : "in"} ${entityLabel(r)}`,
+        where: r.impaired ? `in ${entityLabel(r)}, below its quorum` : inSlot(r, a.severity),
         outsideSlot: false,
         raisedAt: a.raised_at,
         acknowledged: a.acknowledged ?? false,
@@ -297,7 +314,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
     }
   }
   // Every member's open alarms (#2459), slotted or not, after the slots'
-  // own: a slot's row says it impairs, so it wins the dedupe below. A member
+  // own: a slot's row says whether the slot is below its quorum, so it wins the dedupe below. A member
   // that sits only in a build not in use stays out, for the reason above.
   const activeSlots = (health.slots ?? []).filter((r) => r.active);
   for (const m of health.members ?? []) {
@@ -313,7 +330,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         instance: a.instance ?? "",
         ...onMember(a, m.id),
         slotLabel: slot ? entityLabel(slot) : "",
-        where: slot ? `in ${entityLabel(slot)}` : "not in a slot",
+        where: slot ? inSlot(slot, a.severity) : "not in a slot",
         outsideSlot: m.outside_slot,
         raisedAt: a.raised_at,
         acknowledged: a.acknowledged ?? false,
@@ -354,7 +371,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
       owner: "system",
       rule: a.raised_by_rule ?? "",
       slots: slotWords(a.slots),
-      slotNames: (a.slots ?? []).map((x) => x.slot).join(", "),
+      slotNames: slotNameWords(a.slots),
       nested: false,
     });
   }
@@ -428,11 +445,11 @@ export type SlotGroup = {
   label: string;
   quorum: number;
   satisfying: number;
+  healthy: number;
   short: number;
   spare: number;
   // The seats nobody fills, the server's count.
   empty: number;
-  impact: string;
   // The occupant names, in position order; empty for an unstaffed slot.
   members: string[];
   // Occupants the reader may not open: counted, never named (#3033).
@@ -475,10 +492,10 @@ export function componentCards(vm: SystemZoomVM): SystemBody {
         label: slot.label,
         quorum: slot.quorum,
         satisfying: slot.satisfying,
+        healthy: slot.healthy,
         short: slot.short,
         spare: slot.spare,
         empty: slot.empty,
-        impact: slot.impact,
         members: slot.occupants.map((o) => o.name),
         hidden: slot.hidden,
         memberCards: [],

@@ -1,7 +1,7 @@
 import { Show, type Component } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 import { useRead } from "../lib/read";
-import { CircleCheck, CircleDashed, OctagonX, TriangleAlert } from "./icons";
+import { CircleCheck, OctagonX, TriangleAlert } from "./icons";
 import {
   locationHealthQuery,
   systemHealthQuery,
@@ -10,18 +10,12 @@ import {
 } from "../lib/health";
 import Tooltip from "./ui/Tooltip";
 
-// HealthBadge is the console's one health chip. Four health results, four distinct
-// states, never a single accent shade of "not fine": incomplete, degraded and
+// HealthBadge is the console's one health chip. Three health results, three distinct
+// states, never a single accent shade of "not fine": degraded and
 // outage each get their own semantic hue, healthy wears green (#1067; the grey
 // #872 gave it read as unknown), and every one carries its own glyph AND the word itself, so the state survives a colour-blind reader, a greyscale
 // screenshot, and a printout. The word is the primary carrier; the colour and the
 // shape only reinforce it.
-//
-// incomplete is deliberately the odd one out in both hue and glyph: a dashed ring
-// on a cool indigo, against the solid warm glyphs the two failure health results wear.
-// A room nobody has finished building has not broken, and an operator scanning a
-// half-commissioned fleet must be able to tell the two apart at a glance without
-// reading a word of it.
 //
 // It reads its health either from a value the caller already has (a location's
 // system row, a health panel header, the systems list's bulk health map) or by
@@ -37,9 +31,8 @@ import Tooltip from "./ui/Tooltip";
 
 const LOOK: Record<HealthState, { badge: string; icon: Component<{ size?: number }>; hint: string }> = {
   healthy: { badge: "badge-healthy", icon: CircleCheck, hint: "Nothing open here affects health." },
-  incomplete: { badge: "badge-incomplete", icon: CircleDashed, hint: "A slot is short because nothing was ever put in it. Setup is not finished; this is not a fault, so it opens no alarm." },
-  degraded: { badge: "badge-warning", icon: TriangleAlert, hint: "An open alarm leaves this working, but not fully." },
-  outage: { badge: "badge-error", icon: OctagonX, hint: "An open alarm takes this out of service." },
+  degraded: { badge: "badge-warning", icon: TriangleAlert, hint: "An open alarm that means degraded leaves this working, but not fully." },
+  outage: { badge: "badge-error", icon: OctagonX, hint: "An open alarm that means outage takes this out of service." },
 };
 
 export default function HealthBadge(props: {

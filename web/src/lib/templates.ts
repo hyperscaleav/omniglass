@@ -91,8 +91,9 @@ export function templateSummary(t: Template, all: Template[]): string {
 }
 
 // The quorum cell: "2" for an exact slot, "1 to 3" for a capped range, "2 or
-// more" for an uncapped one beyond its floor.
+// more" for an uncapped one beyond its floor. A quorum of 0 is an optional slot.
 export function quorumText(r: TemplateSlot): string {
+  if (r.quorum === 0) return r.capacity == null ? "Optional" : `Optional, up to ${r.capacity}`;
   if (r.capacity == null) return r.quorum > 1 ? `${r.quorum} or more` : "1 or more";
   return r.capacity === r.quorum ? String(r.quorum) : `${r.quorum} to ${r.capacity}`;
 }

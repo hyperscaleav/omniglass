@@ -7,7 +7,6 @@ import SeverityBadge from "./SeverityBadge";
 import { useSeverity } from "../lib/severity";
 import { fleetViewQuery } from "../lib/fleet";
 import { hiddenNote, systemHealthQuery } from "../lib/health";
-import HealthReason from "./HealthReason";
 import { standardsQuery } from "../lib/standards";
 import { systemsQuery } from "../lib/systems";
 import { alarmRows, sinceOf } from "../lib/system_zoom";
@@ -17,7 +16,7 @@ import { durationText } from "../lib/timeline";
 
 // SystemSummary (#872): one system at a location holding several, in brief. What
 // it is (label, standard), whether it needs somebody (health, since-when,
-// its alarms, the reason while it is incomplete), and how many components and
+// its alarms), and how many components and
 // child systems it holds. Choosing it opens the system's own view, where
 // its location is the card of context.
 //
@@ -72,11 +71,6 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
           {(note) => <><span class="text-faint">·</span><span data-testid="summary-hidden-occupants" class="tabular-nums text-muted">{note()}</span></>}
         </Show>
       </span>
-      {/* An incomplete system has no alarm to say what is missing: the
-          server's reason does. */}
-      <Show when={health.data?.health === "incomplete"}>
-        <HealthReason health={health.data!.health} reason={health.data!.reason} />
-      </Show>
       <For each={alarms()} keyed={(a) => a.id}>
         {(a) => (
           <span class="flex items-baseline gap-2 text-xs">

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { acknowledgeAlarm, alarmDuration, alarmDurationText, alarmOwner, alarmOwnerHref, alarmOwnerName, slotWords, snoozeAlarm, unsnoozeAlarm } from "./alarms";
+import { acknowledgeAlarm, alarmDuration, alarmDurationText, alarmOwner, alarmOwnerHref, alarmOwnerName, slotNameWords, slotWords, snoozeAlarm, unsnoozeAlarm } from "./alarms";
 
 describe("how long an alarm was raised (#2426)", () => {
   const raised = "2026-11-23T10:00:00Z";
@@ -32,6 +32,10 @@ describe("a system's alarm (#3200): owned by the system, about its slots", () =>
   it("names each slot with its member, and a slot alone when the member is out of reach", () => {
     expect(slotWords(sys.slots)).toBe("display (proj-1), source");
     expect(slotWords(null)).toBe("");
+    // A component in no slot has no slot name: it is said, never left blank.
+    expect(slotWords([{ slot: "", component: "amp-1" }, { slot: "display", component: "proj-1" }])).toBe("amp-1 (not in a slot), display (proj-1)");
+    expect(slotWords([{ slot: "" }])).toBe("not in a slot");
+    expect(slotNameWords([{ slot: "" }, { slot: "display" }, { slot: "" }])).toBe("not in a slot, display");
     // A slot that holds systems names the child system in it (#3645).
     expect(slotWords([{ slot: "half", system: "half-a", system_id: "s-a" }])).toBe("half (half-a)");
   });

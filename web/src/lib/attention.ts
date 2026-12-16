@@ -7,11 +7,10 @@ import type { FleetView } from "./fleet";
 // and Home says the same words for the same fleet.
 //
 // Verdicts are data. The server decides a system's or component's health (the
-// rule that an alarmed member outside a slot degrades its system is the
-// server's to change); this module only counts the verdicts it is handed and
+// rules that raise a system's alarms are the server's to change); this module only counts the verdicts it is handed and
 // never re-derives one.
 
-export const ATTENTION: HealthState[] = ["outage", "degraded", "incomplete"];
+export const ATTENTION: HealthState[] = ["outage", "degraded"];
 
 // The chip the need-attention button presses: the filter whose rows are counted.
 export const ATTENTION_CHIP: Chip = { key: "health", op: "eq", values: ATTENTION };

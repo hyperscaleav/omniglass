@@ -25,11 +25,10 @@ import Tooltip from "./ui/Tooltip";
 
 // AlarmsPanel: what is wrong with this component, and what was.
 //
-// An alarm is where fleet health starts, and it impairs its component's own
-// health wholesale (#626): any active alarm degrades it, one at an outage
-// severity level (high and above) is an outage. A system slot the component fills no longer counts it toward quorum
-// while it is down, so the slot can drop below quorum and its impact becomes
-// the system's health.
+// An alarm is where fleet health starts. Its severity level's health effect
+// moves its component's own health: an outage level (high and above) is an
+// outage, a degraded level is degraded, and a level with no effect (a Warning)
+// moves nothing. A system reads the alarms of its components through its rules.
 //
 // Clearing keeps the row rather than deleting it, so the panel shows recently
 // cleared alarms below the active ones: "what was wrong, and when" is the thing an
@@ -121,8 +120,8 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
         <span class="shrink-0 text-[10.5px] text-faint">what is wrong here, and what it takes down</span>
       </div>
       <p class="text-[11px] text-faint">
-        An alarm is raised when a rule fires with a severity, and takes this component's health down (an outage level is an outage);
-        a slot it fills stops counting it toward quorum while it stays down. Acknowledging only records that a human has seen it.
+        An alarm is raised when a rule fires with a severity. Its level decides what it does to this component's health: an outage level is an outage,
+        a degraded level is degraded, and a Warning changes nothing. A system that holds this component reads its alarms through its own rules. Acknowledging only records that a human has seen it.
       </p>
 
       <Show when={err()}>

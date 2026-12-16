@@ -86,9 +86,9 @@ import Tooltip from "./ui/Tooltip";
 // the caller passes canUpdate (the system detail computes it as "in edit mode AND
 // holding system:update"), which keeps view read-only per the console invariant.
 
-// What a slot asks for on this system (impact, quorum, expected input) reads
+// What a slot asks for on this system (quorum, expected input) reads
 // and is overridden in SlotOverrides (#3645). What being short does to the
-// system is not said here: the shipped slot rules decide it, and the Overview's
+// system is not said here: the shipped rules decide it, and the Overview's
 // Alarms box shows the alarm they open.
 //
 // A slot that holds systems (#3645) takes this system's own child systems. Its
@@ -104,14 +104,14 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   const systems = useRead(systemsQuery);
   const standards = useRead(standardsQuery);
   // The health read carries the occupancy-aware arithmetic (short, spare,
-  // satisfying, down, impact) this panel needs; the slots read alone is
+  // satisfying, healthy, down) this panel needs; the slots read alone is
   // health-blind. See the header note above and health.ts's own warning
   // about not recomputing what the API already sends.
   const healthQ = useRead(systemHealthQuery, () => [props.system] as const, { refetchOnFocus: false });
   // Split active from inactive (#626 choices): a slot whose alternate LOST
   // its choice can still read impaired on its own terms, but its own figures
   // did not move the health, so it must never render through the same
-  // short/spare/impact path as an active slot (the exact contradiction commit
+  // short/spare path as an active slot (the exact contradiction commit
   // 5472723 fixed on the health panel of the day; task 9 review, finding C5,
   // caught it reintroduced here).
   const activeByName = createMemo(() => new Map<string, HealthSlot>(activeSlotsOf(healthQ.data).map((h) => [h.name, h])));
@@ -198,7 +198,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       // invalidating only in the try block would leave the console showing
       // the pre-drag order while the server holds a partly reordered one
       // (task 9 review, finding C4). The health key invalidates alongside
-      // the slots key because short/spare/impact, this panel's primary
+      // the slots key because short/spare, this panel's primary
       // readout since task 9, come from the health read, not the slots read:
       // an assign, unassign, or reorder that only invalidated slots left
       // those badges frozen at their pre-write values (finding C6).
@@ -251,7 +251,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     // Whether an alarm took a component down is a fact about the COMPONENT,
     // not about whether this slot's choice is the one currently answering
     // it, so an inactive slot still marks its down occupants: only the
-    // short/spare/impact HEALTH CONTRIBUTION is suppressed above, never the
+    // short/spare figures are suppressed above, never the
     // per-component fact (task 9 re-review: reading down() from the active
     // map alone over-corrected C5 into hiding it here too).
     const down = () => new Set(h()?.down ?? inactiveHealth()?.down ?? []);
@@ -286,7 +286,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             assignment arithmetic (slots read) and only falls back here while
             health has not loaded yet, so the row never shows undefined. An
             INACTIVE slot (its choice was answered by a different alternate)
-            gets neither: its own short/spare/impact never counted toward the
+            gets neither: its own short/spare never counted toward the
             health, so showing them would be the exact contradiction commit
             5472723 fixed. */}
         <Show

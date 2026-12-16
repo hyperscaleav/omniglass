@@ -19,14 +19,13 @@ import { SignedIn } from "../testing/signed_in";
 // edit-state affordances (#621), so the default mount enters edit mode;
 // `editing: false` witnesses the read state.
 const declared: DeclaredSlot[] = [
-  { name: "table-mic", label: "Table microphone", quorum: 2, accepted_types: ["video-bar"], pinned_products: [], holds: "components", accepted_standards: [], position_labels: [], impact: "degraded" },
-  { name: "main-display", label: "Main display", quorum: 1, accepted_types: ["display"], pinned_products: ["samsung-qm55"], holds: "components", accepted_standards: [], position_labels: [], impact: "outage" },
+  { name: "table-mic", label: "Table microphone", quorum: 2, accepted_types: ["video-bar"], pinned_products: [], holds: "components", accepted_standards: [], position_labels: [] },
+  { name: "main-display", label: "Main display", quorum: 1, accepted_types: ["display"], pinned_products: ["samsung-qm55"], holds: "components", accepted_standards: [], position_labels: [] },
 ];
 
 // A slot filled by child systems of the conforming system (#3645).
 const childSlot: DeclaredSlot = {
-  name: "half", label: "Room half", quorum: 2, accepted_types: [], pinned_products: [], holds: "systems", accepted_standards: ["divisible-half"], position_labels: [], impact: "degraded",
-};
+  name: "half", label: "Room half", quorum: 2, accepted_types: [], pinned_products: [], holds: "systems", accepted_standards: ["divisible-half"], position_labels: [], };
 
 const standardCatalog = [
   { id: uuidFor("std-half"), name: "divisible-half", label: "Divisible half", namespace: "local", official: false },
@@ -119,7 +118,7 @@ describe("SlotEditor on a standard", () => {
     await waitFor(() => expect(patch).toBeTruthy());
     const body = patch!.body as { update_mask: string[]; pinned_products: string[] };
     expect([...body.update_mask].sort()).toEqual([
-      "accepted_standards", "accepted_types", "capacity", "holds", "impact", "label", "pinned_products", "position_labels", "quorum",
+      "accepted_standards", "accepted_types", "capacity", "holds", "label", "pinned_products", "position_labels", "quorum",
     ]);
     expect(body.pinned_products).toEqual([]);
   });
@@ -145,14 +144,13 @@ describe("SlotEditor on a standard", () => {
     await waitFor(() => expect(put).toBeTruthy());
     expect(put!.path).toBe("/standards/local/meeting-room/slots/camera");
     expect(put!.body).toEqual({
-      update_mask: ["label", "quorum", "capacity", "position_labels", "holds", "accepted_standards", "accepted_types", "pinned_products", "impact"],
+      update_mask: ["label", "quorum", "capacity", "position_labels", "holds", "accepted_standards", "accepted_types", "pinned_products"],
       holds: "components",
       accepted_standards: [],
       quorum: 3,
       label: "Room camera",
       accepted_types: ["video-bar"],
       pinned_products: [],
-      impact: "degraded",
       position_labels: [],
     });
   });
@@ -178,40 +176,53 @@ describe("SlotEditor on a standard", () => {
     await waitFor(() => expect(put).toBeTruthy());
     expect(put!.path).toBe("/standards/local/meeting-room/slots/main-display");
     expect(put!.body).toEqual({
-      update_mask: ["label", "quorum", "capacity", "position_labels", "holds", "accepted_standards", "accepted_types", "pinned_products", "impact"],
+      update_mask: ["label", "quorum", "capacity", "position_labels", "holds", "accepted_standards", "accepted_types", "pinned_products"],
       holds: "components",
       accepted_standards: [],
       quorum: 2,
       label: "Main display",
       accepted_types: ["display"],
       pinned_products: [],
-      impact: "outage", // main-display's declared impact, preserved
       position_labels: [],
     });
   });
 
-  // Predates the epic (#626): buildSpec sent only quorum/display/typed-slot
-  // fields, so the wholesale-replace PUT defaulted an omitted impact to
-  // "degraded" server-side, silently downgrading an outage-impact slot on any
-  // unrelated edit. See build-log.md.
-  it("preserves a slot's impact when only its quorum changes", async () => {
+  // Quorum 0 makes a slot optional (#3697): the form accepts it, says what it
+  // means, and writes it as the slot's quorum.
+  it("accepts a quorum of 0, says the slot is then optional, and writes it", async () => {
     let put: Req | undefined;
-    const { getByLabelText } = await mount({
+    const { getByLabelText, getByTestId, queryByTestId } = await mount({
       routes: {
         [`PATCH ${SLOT}`]: (req: Req) => {
           put = req;
-          return { name: "main-display", label: "Main display", quorum: 2, accepted_types: ["display"], impact: "outage" };
+          return { name: "table-mic", label: "Table microphone", quorum: 0 };
         },
       },
     });
-    fireEvent.click(getByLabelText("Edit main-display"));
-    const quorum = getByLabelText("Quorum for main-display") as HTMLInputElement;
-    fireEvent.input(quorum, { target: { value: "2" } });
-    fireEvent.click(getByLabelText("Save main-display"));
+    fireEvent.click(getByLabelText("Edit table-mic"));
+    expect(queryByTestId("slot-optional-hint")).toBeNull();
+    fireEvent.input(getByLabelText("Quorum for table-mic"), { target: { value: "0" } });
+    expect(getByTestId("slot-optional-hint").textContent).toContain("Optional");
+    fireEvent.click(getByLabelText("Save table-mic"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    const body = put!.body as { impact: string };
-    expect(body.impact).toBe("outage"); // main-display's declared impact, untouched
+    expect((put!.body as { quorum: number }).quorum).toBe(0);
+  });
+
+  it("shows a slot with a quorum of 0 as Optional, not as 0 wanted", async () => {
+    const { getByText, queryByText } = await mount({ rows: [{ ...declared[0], quorum: 0 }] });
+    await waitFor(() => expect(getByText("Optional")).toBeTruthy());
+    expect(queryByText("0 wanted")).toBeNull();
+  });
+
+  it("refuses a negative quorum, before writing", async () => {
+    let put: Req | undefined;
+    const { getByLabelText, getByRole } = await mount({ routes: { [`PATCH ${SLOT}`]: (req: Req) => { put = req; return {}; } } });
+    fireEvent.click(getByLabelText("Edit table-mic"));
+    fireEvent.input(getByLabelText("Quorum for table-mic"), { target: { value: "-1" } });
+    fireEvent.click(getByLabelText("Save table-mic"));
+    expect(getByRole("alert").textContent).toContain("whole number");
+    expect(put).toBeUndefined();
   });
 
   it("refuses a quorum that is not a whole number of components, before writing", async () => {

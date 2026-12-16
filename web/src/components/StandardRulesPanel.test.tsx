@@ -263,28 +263,39 @@ describe("a standard's rules (#3211)", () => {
 });
 
 // The rules that decide the health of every system built to the standard
-// (#3645): the two slot rules that ship, bound to every system, and the
-// standard's own. Changing one is the same override every rule takes.
-describe("a standard's health rules (#3645)", () => {
+// (#3697): the shipped ones, bound to every system, and the standard's own.
+// Changing one is the same override every rule takes.
+describe("a standard's health rules (#3697)", () => {
   const shipped = (over: Partial<StandardRule>): StandardRule => rule({
-    name: "slot-outage", rule: "slot-outage", rule_namespace: "builtin", official: true, label: "Slot outage", severity: "high",
-    description: "A slot that takes its system down has fewer working members than it needs.",
-    fire_criteria: { expr: "each.satisfying < each.quorum" }, reads: [], bound_via: ["platform"], here_binding_id: undefined, ...over,
+    name: "component-outage", rule: "component-outage", rule_namespace: "builtin", official: true, label: "Component outage", severity: "high",
+    description: "A component with a High or Disaster alarm leaves its slot with too few working components.",
+    fire_criteria: { expr: "any(slots, .satisfying < .quorum && any(.members, .alarm_effect == \"outage\")) || any(unslotted, .alarm_effect == \"outage\")" }, reads: [], bound_via: ["platform"], here_binding_id: undefined, ...over,
   });
   const down = shipped({});
-  const degraded = shipped({ name: "slot-degraded", rule: "slot-degraded", label: "Slot degraded", severity: "warning", description: "A slot that degrades its system has fewer working members than it needs." });
+  const degraded = shipped({ name: "component-degraded", rule: "component-degraded", label: "Component degraded", severity: "average", description: "A component with an Average alarm leaves its slot with too few healthy components." });
+  const incomplete = shipped({ name: "system-incomplete", rule: "system-incomplete", label: "System incomplete", severity: "warning", description: "A slot has fewer components than it needs." });
   const note = rule({ name: "source-changed", rule: "source-changed", label: "Source changed", severity: undefined, fields: {} });
   const health = () => screen.getByRole("list", { name: "Health rules" });
 
-  it("lists the shipped slot rules and the standard's own together: name, severity, what it checks, where it is bound", async () => {
+  it("lists the shipped rules and the standard's own together: name, severity, what it checks, where it is bound", async () => {
     await mount({ rules: [down, degraded, rules[0]] });
     expect(screen.getByText("Health rules (3)")).toBeInTheDocument();
-    const a = within(health()).getByTestId("effective-rule-slot-outage");
-    expect(a).toHaveTextContent("Slot outage");
+    const a = within(health()).getByTestId("effective-rule-component-outage");
+    expect(a).toHaveTextContent("Component outage");
     expect(a).toHaveTextContent("High");
-    expect(a).toHaveTextContent("A slot that takes its system down has fewer working members than it needs.");
+    expect(a).toHaveTextContent("A component with a High or Disaster alarm leaves its slot with too few working components.");
     expect(within(a).getByTestId("rule-via")).toHaveTextContent("bound to every system");
     expect(within(within(health()).getByTestId("effective-rule-no-picture")).getByTestId("rule-via")).toHaveTextContent("bound here");
+  });
+
+  it("lists the Warning rule with the other rules, since a Warning moves no health, and still shows it is in force", async () => {
+    await mount({ rules: [down, degraded, incomplete] });
+    expect(screen.getByText("Health rules (2)")).toBeInTheDocument();
+    expect(within(health()).queryByTestId("effective-rule-system-incomplete")).toBeNull();
+    const other = screen.getByRole("list", { name: "Other event rules" });
+    const w = within(other).getByTestId("effective-rule-system-incomplete");
+    expect(w).toHaveTextContent("System incomplete");
+    expect(screen.getByTestId("rule-via-shared")).toHaveTextContent("bound to every system");
   });
 
   it("keeps a rule whose severity moves no health out of the health list", async () => {
@@ -305,21 +316,21 @@ describe("a standard's health rules (#3645)", () => {
     const at = { from: "standard" as const, binding_id: SB1 };
     await mount({ rules: [
       shipped({ enabled: false, fields: { enabled: at }, bound_via: ["platform", "standard"], here_binding_id: SB1 }),
-      { ...degraded, severity: "average", fields: { severity: at }, bound_via: ["platform", "standard"], here_binding_id: SB1 },
+      { ...degraded, severity: "high", fields: { severity: at }, bound_via: ["platform", "standard"], here_binding_id: SB1 },
     ] });
-    const off = screen.getByTestId("effective-rule-slot-outage");
+    const off = screen.getByTestId("effective-rule-component-outage");
     expect(within(off).getByText("disabled here")).toBeInTheDocument();
     expect(within(off).queryByText(/overridden here/)).toBeNull();
-    const over = screen.getByTestId("effective-rule-slot-degraded");
+    const over = screen.getByTestId("effective-rule-component-degraded");
     expect(within(over).getByText("1 overridden here")).toBeInTheDocument();
   });
 
   it("turns a shipped rule off for this standard by binding it here, the override every rule takes", async () => {
     const server = await mount({ rules: [down] });
     server.set("POST /system-event-rules/{namespace}/{name}/bindings", {});
-    open("slot-outage");
-    fireEvent.click(await screen.findByRole("button", { name: "Disable slot-outage here" }));
-    const path = "/system-event-rules/builtin/slot-outage/bindings";
+    open("component-outage");
+    fireEvent.click(await screen.findByRole("button", { name: "Disable component-outage here" }));
+    const path = "/system-event-rules/builtin/component-outage/bindings";
     await waitFor(() => expect(server.callsTo("POST", path)).toHaveLength(1));
     expect(server.callsTo("POST", path)[0].body).toEqual({ standard: uuidFor("std"), enabled: false });
   });

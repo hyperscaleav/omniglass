@@ -65,24 +65,24 @@ const view: FleetView = {
 } as unknown as FleetView;
 
 const health: FleetHealth = {
-  health: "incomplete",
+  health: "healthy",
   slots: [
     {
-      name: "main-display", label: "Main Display", impact: "outage", quorum: 1, satisfying: 0, short: 1, spare: 0,
+      name: "main-display", label: "Main Display", quorum: 1, satisfying: 0, healthy: 0, short: 1, spare: 0,
       impaired: true, active: true, assigned_to: [], down: [], alarms: [],
     },
     {
-      name: "room-mic", label: "Room Microphone", impact: "degraded", quorum: 2, satisfying: 1, short: 1, spare: 1,
+      name: "room-mic", label: "Room Microphone", quorum: 2, satisfying: 1, healthy: 1, short: 1, spare: 1,
       impaired: true, active: true, assigned_to: ["videobar-1", "mic-1"], down: ["mic-1"],
       alarms: [{ id: "al-1", component: "mic-1", component_id: uuidFor("szp-c-mic"), severity: "high", message: "No route to host", raised_at: "2026-08-15T14:20:00Z" }],
     },
     {
-      name: "conf-bar", label: "Conferencing Bar", impact: "outage", quorum: 1, satisfying: 1, short: 0, spare: 0,
+      name: "conf-bar", label: "Conferencing Bar", quorum: 1, satisfying: 1, healthy: 1, short: 0, spare: 0,
       impaired: false, active: true, assigned_to: ["videobar-1"], down: [], alarms: [],
       choice: "conferencing", alternate: "all-in-one",
     },
     {
-      name: "conf-codec", label: "conf-codec", impact: "outage", quorum: 1, satisfying: 0, short: 1, spare: 0,
+      name: "conf-codec", label: "conf-codec", quorum: 1, satisfying: 0, healthy: 0, short: 1, spare: 0,
       impaired: true, active: false, assigned_to: [], down: [], alarms: [],
       choice: "conferencing", alternate: "component-system",
     },
@@ -96,20 +96,20 @@ const health: FleetHealth = {
 
 const declared = [
   {
-    name: "main-display", label: "Main Display", quorum: 1, assigned: 0, understaffed: 1, impact: "outage", from_standard: true,
+    name: "main-display", label: "Main Display", quorum: 1, assigned: 0, understaffed: 1, from_standard: true,
     accepted_types: ["display"], pinned_products: [], assigned_to: [], positions: [], position_labels: [],
   },
   {
-    name: "room-mic", label: "Room Microphone", quorum: 2, assigned: 2, impact: "degraded", from_standard: true,
+    name: "room-mic", label: "Room Microphone", quorum: 2, assigned: 2, from_standard: true,
     accepted_types: ["video-bar"], pinned_products: [], assigned_to: ["videobar-1", "mic-1"], positions: [1, 2], position_labels: [],
   },
   {
-    name: "conf-bar", label: "Conferencing Bar", quorum: 1, assigned: 1, impact: "outage", from_standard: true,
+    name: "conf-bar", label: "Conferencing Bar", quorum: 1, assigned: 1, from_standard: true,
     accepted_types: ["video-bar"], pinned_products: [], assigned_to: ["videobar-1"], alternate: "conferencing/all-in-one",
     positions: [1], position_labels: [],
   },
   {
-    name: "conf-codec", label: "conf-codec", quorum: 1, assigned: 0, impact: "outage", from_standard: true,
+    name: "conf-codec", label: "conf-codec", quorum: 1, assigned: 0, from_standard: true,
     accepted_types: ["codec"], pinned_products: [], assigned_to: [], alternate: "conferencing/component-system",
     positions: [], position_labels: [],
   },
@@ -232,9 +232,9 @@ describe("the system zoom", () => {
     expect(within(screen.getByTestId(`member-${uuidFor("szp-c-bar")}`)).queryByText(/of \d/)).toBeNull();
   });
 
-  it("an unstaffed slot and a down occupant stay visually distinct: commissioning wears incomplete, failure wears the system alarm's effect", async () => {
-    await mount(undefined, { ...health, alarms: [{ id: "own", severity: "warning", message: "A slot has no spare left", raised_at: "2026-08-15T14:20:00Z", slots: [{ slot: "room-mic" }] }] } as unknown as FleetHealth);
-    expect(within(screen.getByTestId("slotgroup-main-display")).getByText("0 of 1").className).toContain("text-incomplete");
+  it("an unstaffed slot wears no health, and a slot the system's own alarm names wears that alarm's effect", async () => {
+    await mount(undefined, { ...health, alarms: [{ id: "own", severity: "average", message: "A slot has no spare left", raised_at: "2026-08-15T14:20:00Z", slots: [{ slot: "room-mic" }] }] } as unknown as FleetHealth);
+    expect(within(screen.getByTestId("slotgroup-main-display")).getByText("0 of 1").className).not.toContain("text-incomplete");
     expect(within(screen.getByTestId("slotgroup-room-mic")).getByText(/1 of 2/).className).toContain("text-warning");
     expect(within(screen.getByTestId(`member-${uuidFor("szp-c-mic")}`)).getByText("mic-1")).toBeTruthy();
   });
@@ -299,30 +299,48 @@ describe("the system zoom", () => {
     expect(within(strip).getAllByRole("button", { name: /^Timeline of / }).length).toBeGreaterThan(0);
   });
 
-  // #2459 (ADR-2459): a member outside every slot is shown, not rolled up. Its
-  // open alarm is on the strip as "not in a slot" while the badge reads healthy,
-  // the strip carries no fault tone, no reason line speaks for a healthy system,
-  // and the notice teaches that only a slot counts toward the system's health.
-  it("shows an outside-a-slot member's alarm while the system reads healthy", async () => {
+  // A component in no slot counts toward the system's health, since nothing
+  // covers for it (#3697): its alarm is on the strip as "not in a slot", the
+  // system's own alarm names it the same way, and the notice says it counts.
+  it("shows an outside-a-slot member's alarm and the system alarm it raised", async () => {
     const outside = {
       ...health,
       slots: (health.slots ?? []).map((r) => ({ ...r, impaired: false, down: [], alarms: [] })),
-      health: "healthy",
-      reason: "no slot is impaired",
+      health: "outage",
+      reason: "alarm on amp-1 (not in a slot): A component is down",
+      alarms: [{ id: "sys-out", severity: "high", message: "A component is down", raised_at: "2026-08-15T15:00:01Z", raised_by_rule: "component-outage",
+        slots: [{ slot: "", component: "amp-1", component_id: uuidFor("szp-c-amp") }] }],
       members: [{ name: "amp-1", id: uuidFor("szp-c-amp"), health: "outage", outside_slot: true,
         alarms: [{ id: "al-amp", component: "amp-1", component_id: uuidFor("szp-c-amp"), severity: "high", message: "Amplifier powered off", raised_at: "2026-08-15T15:00:00Z", acknowledged: false }] }],
     } as unknown as FleetHealth;
     await mount(undefined, outside);
-    expect(within(screen.getByTestId("system-header")).getByText("healthy")).toBeTruthy();
+    expect(within(screen.getByTestId("system-header")).getByText("outage")).toBeTruthy();
     const strip = screen.getByTestId("alarms-box");
     expect(within(strip).getByText("Amplifier powered off")).toBeTruthy();
-    expect(within(strip).getByText(/not in a slot/)).toBeTruthy();
-    expect(strip.className).not.toContain("border-error");
-    expect(strip.className).not.toContain("border-warning");
-    expect(screen.queryByTestId("health-reason")).toBeNull();
+    expect(within(strip).getAllByText(/not in a slot/).length).toBeGreaterThan(0);
+    expect(within(strip).getByTestId("alarm-slots").textContent).toBe("not in a slot");
     const notice = screen.getByTestId("outside-slot-notice").textContent ?? "";
     expect(notice).toContain("1 component is not in a slot: amp-1.");
-    expect(notice).toContain("does not count toward this system's health");
+    expect(notice).toContain("Nothing covers for it");
+    expect(notice).not.toContain("does not count");
+  });
+
+  // A half-built system reads healthy with the system-incomplete Warning open:
+  // the Warning shows beside its other alarms and says it moves no health.
+  it("shows the system-incomplete Warning with its other alarms, and the system reads healthy", async () => {
+    const warned = {
+      ...health,
+      health: "healthy",
+      alarms: [{ id: "sys-inc", severity: "warning", message: "A slot has fewer components than it needs", raised_at: "2026-08-15T15:00:01Z", raised_by_rule: "system-incomplete",
+        slots: [{ slot: "main-display" }, { slot: "room-mic" }] }],
+    } as unknown as FleetHealth;
+    await mount(undefined, warned);
+    expect(within(screen.getByTestId("system-header")).getByText("healthy")).toBeTruthy();
+    expect(within(screen.getByTestId("system-header")).queryByText("incomplete")).toBeNull();
+    const strip = screen.getByTestId("alarms-box");
+    expect(within(strip).getByText("A slot has fewer components than it needs")).toBeTruthy();
+    expect(within(strip).getByTestId("alarm-no-effect").textContent).toBe("does not affect health");
+    expect(within(strip).getByTestId("alarm-slots").textContent).toBe("main-display, room-mic");
   });
 
   // The strip is where a storm is triaged from (#990): acknowledging a causing
@@ -983,7 +1001,7 @@ describe("the miss face (#800)", () => {
     // The read is held open until answer, so the miss clearing here is the page
     // seeing the read, not the read landing.
     await waitFor(() => expect(screen.queryByText(/No system answers this address/)).toBeNull());
-    const fresh = { ...view, systems: [...(view.systems ?? []), { id: uuidFor("szp-new"), name: "fresh", label: "Fresh Room", location: (view.systems ?? [])[0]?.location, health: "incomplete", dots: [] }] };
+    const fresh = { ...view, systems: [...(view.systems ?? []), { id: uuidFor("szp-new"), name: "fresh", label: "Fresh Room", location: (view.systems ?? [])[0]?.location, health: "healthy", dots: [] }] };
     answer(fresh);
     await waitFor(() => expect(pageHeader()?.title).toBe("Fresh Room"));
     expect(screen.queryByText(/No system answers this address/)).toBeNull();
@@ -1049,7 +1067,7 @@ describe("the system view refreshes (#940)", () => {
     health: "healthy",
     slots: [
       {
-        name: "room-mic", label: "Room Microphone", impact: "degraded", quorum: 1, satisfying: 1, short: 0, spare: 0,
+        name: "room-mic", label: "Room Microphone", quorum: 1, satisfying: 1, healthy: 1, short: 0, spare: 0,
         impaired: false, active: true, assigned_to: ["mic-1"], down: [], alarms: [],
       },
     ],
@@ -1063,7 +1081,7 @@ describe("the system view refreshes (#940)", () => {
     health: "degraded",
     slots: [
       {
-        name: "room-mic", label: "Room Microphone", impact: "degraded", quorum: 1, satisfying: 0, short: 1, spare: 0,
+        name: "room-mic", label: "Room Microphone", quorum: 1, satisfying: 0, healthy: 0, short: 1, spare: 0,
         impaired: true, active: true, assigned_to: ["mic-1"], down: ["mic-1"],
         alarms: [{ id: "al-9", component: "mic-1", component_id: uuidFor("szp-c-mic"), severity: "high", message: "Reachability lost", raised_at: raisedAt() }],
       },

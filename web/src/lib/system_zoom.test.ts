@@ -54,7 +54,7 @@ const health: FleetHealth = {
   slots: [
     // Unconditional, occupant down: the failure gap.
     {
-      name: "room-mic", label: "Room Microphone", impact: "degraded", quorum: 2, satisfying: 1, short: 1, spare: 0,
+      name: "room-mic", label: "Room Microphone", quorum: 2, satisfying: 1, healthy: 1, short: 1, spare: 0,
       impaired: true, active: true, assigned_to: ["videobar-1", "mic-1"], down: ["mic-1"],
       alarms: [
         { id: "al-1", component: "mic-1", component_id: uuidFor("sz-c-mic"), severity: "high", message: "No route to host", raised_at: "2026-08-15T14:20:00Z" },
@@ -63,18 +63,18 @@ const health: FleetHealth = {
     },
     // Unconditional, nobody staffed: the commissioning gap.
     {
-      name: "main-display", label: "Main Display", impact: "outage", quorum: 1, satisfying: 0, short: 1, spare: 0,
+      name: "main-display", label: "Main Display", quorum: 1, satisfying: 0, healthy: 0, short: 1, spare: 0,
       impaired: true, active: true, assigned_to: [], down: [], alarms: [],
     },
     // A choice answered by all-in-one: the bar staffs it.
     {
-      name: "conf-bar", label: "Conferencing Bar", impact: "outage", quorum: 1, satisfying: 1, short: 0, spare: 0,
+      name: "conf-bar", label: "Conferencing Bar", quorum: 1, satisfying: 1, healthy: 1, short: 0, spare: 0,
       impaired: false, active: true, assigned_to: ["videobar-1"], down: [], alarms: [],
       choice: "conferencing", alternate: "all-in-one",
     },
     // The losing alternate's slots: legal build, not outstanding work.
     {
-      name: "conf-codec", label: "conf-codec", impact: "outage", quorum: 1, satisfying: 0, short: 1, spare: 0,
+      name: "conf-codec", label: "conf-codec", quorum: 1, satisfying: 0, healthy: 0, short: 1, spare: 0,
       impaired: true, active: false, assigned_to: [], down: [],
       alarms: [{ id: "al-ghost", component: "ghost-1", component_id: uuidFor("sz-c-ghost"), severity: "high", message: "From the build not in use", raised_at: "2026-08-10T00:00:00Z" }],
       choice: "conferencing", alternate: "component-system",
@@ -89,21 +89,21 @@ const health: FleetHealth = {
 
 const declared: EffectiveSlot[] = [
   {
-    name: "room-mic", label: "Room Microphone", quorum: 2, assigned: 2, impact: "degraded", from_standard: true,
+    name: "room-mic", label: "Room Microphone", quorum: 2, assigned: 2, from_standard: true,
     accepted_types: ["microphone", "video-bar"], pinned_products: [], assigned_to: ["videobar-1", "mic-1"],
     positions: [1, 3], position_labels: ["Left", "", "Right"], understaffed: 0,
   },
   {
-    name: "main-display", label: "Main Display", quorum: 1, assigned: 0, impact: "outage", from_standard: true,
+    name: "main-display", label: "Main Display", quorum: 1, assigned: 0, from_standard: true,
     accepted_types: ["display"], pinned_products: ["samsung-qm55"], assigned_to: [], positions: [], position_labels: [], understaffed: 1,
   },
   {
-    name: "conf-bar", label: "Conferencing Bar", quorum: 1, assigned: 1, impact: "outage", from_standard: true,
+    name: "conf-bar", label: "Conferencing Bar", quorum: 1, assigned: 1, from_standard: true,
     accepted_types: ["video-bar"], pinned_products: [], assigned_to: ["videobar-1"], alternate: "conferencing/all-in-one",
     positions: [1], position_labels: [],
   },
   {
-    name: "conf-codec", label: "conf-codec", quorum: 1, assigned: 0, impact: "outage", from_standard: true,
+    name: "conf-codec", label: "conf-codec", quorum: 1, assigned: 0, from_standard: true,
     accepted_types: ["codec"], pinned_products: [], assigned_to: [], alternate: "conferencing/component-system",
     positions: [], position_labels: [],
   },
@@ -149,10 +149,10 @@ describe("systemZoomVM", () => {
   it("matches a position to its occupant by name, never by index, and carries the hidden count", () => {
     const h = {
       ...health,
-      slots: [{ name: "room-mic", label: "Room Microphone", quorum: 3, satisfying: 2, short: 1, spare: 0, impact: "degraded", impaired: true, active: true, assigned_to: ["mic-1"], hidden: 2, down: [], alarms: [] }],
+      slots: [{ name: "room-mic", label: "Room Microphone", quorum: 3, satisfying: 2, healthy: 2, short: 1, spare: 0, impaired: true, active: true, assigned_to: ["mic-1"], hidden: 2, down: [], alarms: [] }],
     } as unknown as FleetHealth;
     const d = [{
-      name: "room-mic", label: "Room Microphone", quorum: 3, assigned: 3, impact: "degraded", from_standard: true,
+      name: "room-mic", label: "Room Microphone", quorum: 3, assigned: 3, from_standard: true,
       accepted_types: ["microphone"], pinned_products: [], assigned_to: ["videobar-1", "mic-1"], positions: [1, 3], position_labels: ["Left", "", "Right"],
     }] as unknown as EffectiveSlot[];
     const mic = systemZoomVM(h, d, view, uuidFor("sz-sys")).unconditional[0];
@@ -218,8 +218,31 @@ describe("alarmRows", () => {
     const rows = alarmRows(withMembers, SEEDED_LEVELS);
     expect(rows.map((r) => r.id).sort()).toEqual(["al-1", "al-2", "al-amp", "al-bar"]);
     expect(rows.find((r) => r.id === "al-amp")).toMatchObject({ outsideSlot: true, where: "not in a slot", componentId: uuidFor("sz-c-amp") });
-    expect(rows.find((r) => r.id === "al-1")).toMatchObject({ outsideSlot: false, where: "impairs Room Microphone" });
+    expect(rows.find((r) => r.id === "al-1")).toMatchObject({ outsideSlot: false, where: "in Room Microphone, below its quorum" });
     expect(rows.find((r) => r.id === "al-bar")).toMatchObject({ outsideSlot: false, where: "in Room Microphone" });
+  });
+
+  // A row says why an alarm that could move the system's health does not: its
+  // slot is optional, or the slot still has enough components without it.
+  it("says when the slot is optional or a spare covers the fault", () => {
+    const row = (slot: Record<string, unknown>, severity: string, levels: typeof SEEDED_LEVELS | null = SEEDED_LEVELS) =>
+      alarmRows({
+        health: "healthy", systems: [], transitions: [],
+        slots: [{ name: "panel", label: "Scheduling Panel", short: 0, spare: 0, active: true, assigned_to: ["panel-1"], down: [], alarms: [], ...slot }],
+        members: [{ name: "panel-1", id: uuidFor("sz-c-panel"), health: "outage", outside_slot: false, slot: "panel",
+          alarms: [{ id: "al-p", component: "panel-1", component_id: uuidFor("sz-c-panel"), severity, message: "No answer", raised_at: "2026-08-15T14:20:00Z" }] }],
+      } as never, levels)[0]!.where;
+    const optional = { quorum: 0, satisfying: 0, healthy: 0, impaired: false };
+    const spare = { quorum: 1, satisfying: 1, healthy: 1, impaired: false };
+    const workingNotHealthy = { quorum: 1, satisfying: 1, healthy: 0, impaired: false };
+    expect(row(optional, "high")).toBe("in Scheduling Panel, optional");
+    expect(row(spare, "high")).toBe("in Scheduling Panel, covered by a spare");
+    expect(row(spare, "average")).toBe("in Scheduling Panel, covered by a spare");
+    // Working but not healthy: this alarm is why the system is degraded.
+    expect(row(workingNotHealthy, "average")).toBe("in Scheduling Panel");
+    // A level that never moves health needs no reason, nor one not read yet.
+    expect(row(spare, "info")).toBe("in Scheduling Panel");
+    expect(row(spare, "high", null)).toBe("in Scheduling Panel");
   });
 
   it("never carries an alarm from a build not in use: an inactive slot's alarms did not move the health", () => {
@@ -233,7 +256,7 @@ describe("alarmRows", () => {
       slots: [
         ...(health.slots ?? []),
         {
-          name: "spare-mic", label: "Spare Microphone", impact: "none", quorum: 1, satisfying: 0, short: 1, spare: 0,
+          name: "spare-mic", label: "Spare Microphone", quorum: 1, satisfying: 0, healthy: 0, short: 1, spare: 0,
           impaired: true, active: true, assigned_to: ["mic-1"], down: ["mic-1"],
           alarms: [{ id: "al-1", component: "mic-1", component_id: uuidFor("sz-c-mic"), severity: "high", message: "No route to host", raised_at: "2026-08-15T14:20:00Z" }],
         },
@@ -249,7 +272,7 @@ describe("alarmRows", () => {
     const twoEndpoints = {
       ...health,
       slots: [{
-        name: "display", label: "Main Display", impact: "outage", quorum: 1, satisfying: 0, short: 1, spare: 0,
+        name: "display", label: "Main Display", quorum: 1, satisfying: 0, healthy: 0, short: 1, spare: 0,
         impaired: true, active: true, assigned_to: ["display-1"], down: ["display-1"],
         alarms: [
           { id: "al-snmp", component: "display-1", component_id: uuidFor("sz-c-disp"), severity: "high", message: "Reachability lost", instance: "snmp", raised_at: "2026-08-15T14:20:01Z" },
@@ -270,7 +293,7 @@ describe("alarmRows", () => {
     const off = {
       ...health,
       slots: [{
-        name: "dsp", label: "DSP", impact: "none", quorum: 1, satisfying: 0, short: 1, spare: 0,
+        name: "dsp", label: "DSP", quorum: 1, satisfying: 0, healthy: 0, short: 1, spare: 0,
         impaired: true, active: true, assigned_to: [], down: [],
         alarms: [{ id: "al-dsp", component: "dsp-1", component_id: uuidFor("sz-c-dsp"), severity: "high", message: "No signal", raised_at: "2026-08-15T14:20:00Z" }],
       }],
@@ -284,7 +307,7 @@ describe("alarmRows", () => {
     const acked = {
       ...health,
       slots: [{
-        name: "dsp", label: "DSP", impact: "none", quorum: 1, satisfying: 0, short: 1, spare: 0,
+        name: "dsp", label: "DSP", quorum: 1, satisfying: 0, healthy: 0, short: 1, spare: 0,
         impaired: true, active: true, assigned_to: [], down: [],
         alarms: [
           { id: "al-seen", component: "dsp-1", component_id: uuidFor("sz-c-dsp"), severity: "high", message: "Seen", raised_at: "2026-08-15T14:20:00Z", acknowledged: true, acknowledged_at: "2026-08-15T15:00:00Z", acknowledged_by: "alice" },
@@ -303,7 +326,7 @@ describe("alarmRows", () => {
     const h = {
       ...health,
       slots: [{
-        name: "dsp", label: "DSP", impact: "none", quorum: 1, satisfying: 0, short: 1, spare: 0,
+        name: "dsp", label: "DSP", quorum: 1, satisfying: 0, healthy: 0, short: 1, spare: 0,
         impaired: true, active: true, assigned_to: [], down: [],
         alarms: [
           { id: "al-snz", component: "dsp-1", component_id: uuidFor("sz-c-dsp"), severity: "high", message: "Quiet", raised_at: "2026-08-15T14:20:00Z", snoozed_until: "2026-08-15T16:00:00Z", snoozed_by: "alice" },
@@ -422,7 +445,7 @@ describe("a slot that holds child systems", () => {
   };
   const parent = {
     ...health,
-    slots: [{ name: "half", label: "Room Half", quorum: 2, satisfying: 1, short: 1, spare: 0, impact: "outage", impaired: true, active: true, assigned_to: ["half-a", "mic-1"], hidden: 0, down: ["half-a"], alarms: [childAlarm] }],
+    slots: [{ name: "half", label: "Room Half", quorum: 2, satisfying: 1, healthy: 1, short: 1, spare: 0, impaired: true, active: true, assigned_to: ["half-a", "mic-1"], hidden: 0, down: ["half-a"], alarms: [childAlarm] }],
     members: [
       { kind: "system", id: A, name: "half-a", health: "outage", outside_slot: false, slot: "half", alarms: [childAlarm] },
       // A child system may share a component's name; the two stay apart.
@@ -431,7 +454,7 @@ describe("a slot that holds child systems", () => {
     ],
     alarms: [{ id: "sa-half", severity: "high", message: "A slot has fewer working members than it needs", raised_at: "2026-08-15T16:00:00Z", raised_by_rule: "slot-outage", slots: [{ slot: "half", system: "half-a", system_id: A }] }],
   } as unknown as FleetHealth;
-  const decl = [{ name: "half", label: "Room Half", quorum: 2, assigned: 2, understaffed: 0, impact: "outage", from_standard: true, holds: "systems", accepted_standards: [], accepted_types: [], pinned_products: [], assigned_to: ["half-a", "mic-1"], positions: [1, 2], position_labels: [] }] as unknown as EffectiveSlot[];
+  const decl = [{ name: "half", label: "Room Half", quorum: 2, assigned: 2, understaffed: 0, from_standard: true, holds: "systems", accepted_standards: [], accepted_types: [], pinned_products: [], assigned_to: ["half-a", "mic-1"], positions: [1, 2], position_labels: [] }] as unknown as EffectiveSlot[];
 
   it("carries each child by its system id, never as a component", () => {
     const slot = systemZoomVM(parent, decl, view, uuidFor("sz-sys")).unconditional[0];
@@ -448,7 +471,7 @@ describe("a slot that holds child systems", () => {
   it("lists a child's alarm as that system's, once", () => {
     const rows = alarmRows(parent, SEEDED_LEVELS).filter((r) => r.id === "al-kid");
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ owner: "child", systemId: A, component: "half-a", componentId: null, where: "impairs Room Half" });
+    expect(rows[0]).toMatchObject({ owner: "child", systemId: A, component: "half-a", componentId: null, where: "in Room Half, below its quorum" });
   });
 
   it("names the child in the slots the system's own alarm is about", () => {

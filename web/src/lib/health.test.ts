@@ -13,10 +13,9 @@ import {
 const slot = (over: Partial<HealthSlot>): HealthSlot => ({
   name: "main-display",
   label: "Main display",
-  impact: "outage",
   impaired: true,
   quorum: 2,
-  satisfying: 1,
+  satisfying: 1, healthy: 1,
   short: 1,
   spare: 0,
   down: [],
@@ -30,11 +29,11 @@ const slot = (over: Partial<HealthSlot>): HealthSlot => ({
 describe("healthOf", () => {
   it("narrows to the three states the console knows", () => {
     expect(healthOf("healthy")).toBe("healthy");
-    expect(healthOf("incomplete")).toBe("incomplete");
     expect(healthOf("degraded")).toBe("degraded");
     expect(healthOf("outage")).toBe("outage");
   });
-  it("is null for anything else, rather than guessing", () => {
+  it("is null for anything else, rather than guessing, and for incomplete, which is history only", () => {
+    expect(healthOf("incomplete")).toBeNull();
     expect(healthOf(undefined)).toBeNull();
     expect(healthOf("")).toBeNull();
     expect(healthOf("brand-new-state")).toBeNull();
@@ -57,9 +56,9 @@ describe("activeSlots and inactiveSlots", () => {
   const withInactiveChoice = {
     health: "healthy",
     slots: [
-      slot({ name: "video-bar", label: "Video bar", impaired: false, impact: "outage", active: true, choice: "conferencing", alternate: "all-in-one" }),
-      slot({ name: "codec", label: "Codec", impaired: true, impact: "outage", active: false, choice: "conferencing", alternate: "component-built" }),
-      slot({ name: "camera", label: "Camera", impaired: true, impact: "outage", active: false, choice: "conferencing", alternate: "component-built" }),
+      slot({ name: "video-bar", label: "Video bar", impaired: false, active: true, choice: "conferencing", alternate: "all-in-one" }),
+      slot({ name: "codec", label: "Codec", impaired: true, active: false, choice: "conferencing", alternate: "component-built" }),
+      slot({ name: "camera", label: "Camera", impaired: true, active: false, choice: "conferencing", alternate: "component-built" }),
     ],
   } as unknown as FleetHealth;
 
@@ -74,7 +73,13 @@ describe("activeSlots and inactiveSlots", () => {
 
 describe("quorumLabel", () => {
   it("reads the fill against the quorum in the API's own terms", () => {
-    expect(quorumLabel({ satisfying: 1, quorum: 2 })).toBe("1 of 2 satisfying");
+    expect(quorumLabel({ satisfying: 1, healthy: 1, quorum: 2 })).toBe("1 of 2 working");
+  });
+  it("adds the healthy count only where it is lower than the working count", () => {
+    expect(quorumLabel({ satisfying: 2, healthy: 1, quorum: 2 })).toBe("2 of 2 working, 1 healthy");
+  });
+  it("calls a slot with a quorum of 0 optional", () => {
+    expect(quorumLabel({ satisfying: 0, healthy: 0, quorum: 0 })).toBe("Optional");
   });
 });
 
@@ -84,7 +89,6 @@ describe("quorumLabel", () => {
 describe("healthHue", () => {
   it("tones each health with its own hue, healthy in the muted tier", () => {
     expect(healthHue("healthy")).toBe("text-healthy");
-    expect(healthHue("incomplete")).toBe("text-incomplete");
     expect(healthHue("degraded")).toBe("text-warning");
     expect(healthHue("outage")).toBe("text-error");
   });

@@ -454,7 +454,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
               {(z) => (
                 <div data-testid="overview-tab" class="flex flex-col gap-5 p-4">
                   {/* Cause before arithmetic (#785): what is wrong, on which
-                      component, impairing which slot, since when. */}
+                      component, in which slot, since when. */}
                   <AlarmsBox alarms={alarms()} health={recorded()} now={now()} about={aboutAlarm} onOpenComponent={openComponent} />
                   {/* At a glance (#3163, #3069): the system's own starred
                       values (a platform's fanned out to the room), then each
