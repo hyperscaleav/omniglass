@@ -79,7 +79,9 @@ would loop, and it is refused at save. The system's health report lists its own 
 slots, each member named only where the reader can read it.
 
 A system alarm opens at the time the newest change its rule read happened, never before its root opened
-and never before the system's last alarm change, so a system's history reads in order.
+and never before the system's last alarm change, so a system's history reads in order. When someone's change
+causes the alarm, it opens at the time of that change. If a spare covers a failed microphone for a week and
+someone then takes the spare away, the system's alarm opens when the spare left, not a week ago.
 
 ### A component nothing has observed
 

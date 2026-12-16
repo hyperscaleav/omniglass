@@ -459,7 +459,8 @@ the model: a namespaced catalog entry, bound where it applies, overridden per bi
 
 - **When its alarm opens.** A system rule's alarm opens at the newest input change its rule read (a
   member's alarm opening, say), never before its root opened and never before the system's last alarm
-  change, so the history reads in order.
+  change, so the history reads in order. When someone's change causes the alarm (taking a component out of
+  a slot, or editing a rule), the alarm opens no earlier than that change.
 
 Writing one, binding it and overriding it is on [standards](/admin-guide/catalog/standards/#system-event-rules).
 

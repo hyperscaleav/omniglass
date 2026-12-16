@@ -63,7 +63,9 @@ refs: [3331, 3645, 3656, 3657, 3697, 3648, 50, 1002, 2895, 3102, 3200, 3363, 362
      otherwise it names the earliest inside root, and is chosen again when the set changes.
   10. **Timing.** A system rule's alarm opens at the newest input change its rule read, never before
       its root opened and never before the system's last recorded alarm change, so no health change is
-      written with a time before the one already recorded. The shipped rules wait for nothing.
+      written with a time before the one already recorded. A person's write that causes the alarm (a
+      component leaving a slot, an override withdrawn, a rule edited) is a floor too, so losing a spare
+      never dates an outage to when the first component failed. The shipped rules wait for nothing.
   11. **On upgrade, each system keeps its last recorded health until the new rules have run.** Every
       system is evaluated against the shipped rules before health stops counting slots, so no system
       reads healthy by mistake in between. A one-row table records the switch. The switch then
