@@ -88,7 +88,8 @@ with `gen-drift.yml`); the script is the whole policy and is tested in `scripts/
 | workflows, the Dockerfile, the Makefile, `scripts/**`, or any path no area claims | everything |
 
 A draft runs the unit jobs its files call for and no image, `e2e` or `smoke-lab`; marking it ready
-for review (`ready_for_review`) runs everything. `main` pushes and merge queue entries
+for review (`ready_for_review`) runs everything. The change lookup asks GitHub whether the PR is still a
+draft, since a push just before it was marked ready can be the run that is left (#3711). `main` pushes and merge queue entries
 run everything. The image is built once, by the `build` job, with the BuildKit GitHub Actions cache, and
 handed to `e2e` and `smoke-lab` as one artifact (the image under both its tags, and the host binary); they
 load it and run with `SKIP_BUILD=1` (see the Makefile's `all`), so nothing on a PR push builds the image twice. `docs-shots.yml`

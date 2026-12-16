@@ -223,7 +223,8 @@ reads (#2839), so it does not read no review and leave a failed run on the head.
 decides: wait only when the head has no review of the reviewer's and an earlier run is still in
 flight; a head with no review and no run on the way to one still fails.
 A draft, a fork PR and a dependabot PR are not reviewed, and their check passes with the reason
-in its log, as a skipped check would. A fork or dependabot PR's merge queue entry passes the same
+in its log, as a skipped check would. A run asks GitHub whether the PR is still a draft, since the event
+that started it can be older than "ready for review" (#3711). A fork or dependabot PR's merge queue entry passes the same
 way, since the reviewer posted no review on it to read (#3406, #2182). The architect's approval is
 the only review such a PR gets.
 
