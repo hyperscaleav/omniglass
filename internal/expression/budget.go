@@ -39,8 +39,8 @@ import (
 // flatten can each do work far beyond their charged inputs), so the real
 // bound is the allowlist (vetted, env.go): a site admits only builtins whose cost is
 // linear in what they are charged for and whose output is no larger than
-// their inputs, with no range operator, no nested predicate, and short
-// literals.
+// their inputs, with no range operator, no nested predicate but one over a
+// list its element holds, and short literals.
 //
 // The meter also holds the site's wall-clock deadline (Budget.Deadline) from
 // the start of the run, checked at charge points. It is a backstop for

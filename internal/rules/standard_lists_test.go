@@ -25,9 +25,9 @@ var lecture = rules.StandardEnvSpec{
 
 // six is a sensors slot of six members reading the temperatures given.
 func six(temps ...string) rules.SlotState {
-	s := rules.SlotState{Name: "sensors", Quorum: 4, Impact: "degraded"}
+	s := rules.SlotState{Name: "sensors", Quorum: 4}
 	for i, v := range temps {
-		s.Members = append(s.Members, rules.ListMember{Member: "sensor-" + string(rune('a'+i)), Satisfying: true,
+		s.Members = append(s.Members, rules.ListMember{Member: "sensor-" + string(rune('a'+i)), Slot: "sensors",
 			Values: map[string]string{"temperature": v}})
 	}
 	return s
@@ -58,21 +58,22 @@ func TestARuleReadsTheAverageOfASlotsMembers(t *testing.T) {
 	}
 }
 
-// A slot reads its satisfying count, quorum, assigned members and impact, and
-// each member whether it is satisfying.
-func TestARuleReadsASlotsCountsAndImpact(t *testing.T) {
+// A slot read by name gives its counts and its quorum, and each member its
+// name, its slot and the effect of its open alarms.
+func TestARuleReadsASlotsCounts(t *testing.T) {
 	t.Parallel()
 	s := six("20", "20", "20", "20", "20", "20")
-	s.Members[0].Satisfying, s.Members[1].Satisfying, s.Members[2].Satisfying = false, false, false
+	s.Members[0].Effect, s.Members[1].Effect, s.Members[2].Effect, s.Members[3].Effect = "outage", "outage", "outage", "degraded"
 	for _, c := range []struct {
 		fire string
 		want rules.Action
 	}{
 		{`slot.sensors.satisfying < slot.sensors.quorum`, rules.Fire},
-		{`len(slot.sensors.assigned_to) == 6 && slot.sensors.assigned_to[0] == "sensor-a"`, rules.Fire},
-		{`slot.sensors.impact == "degraded"`, rules.Fire},
-		{`count(slot.sensors.members, !.satisfying) == 3`, rules.Fire},
-		{`all(slot.sensors.members, .satisfying)`, rules.Clear},
+		{`slot.sensors.satisfying == 3 && slot.sensors.healthy == 2`, rules.Fire},
+		{`slot.sensors.name == "sensors" && len(slot.sensors.members) == 6`, rules.Fire},
+		{`slot.sensors.members[0].name == "sensor-a" && slot.sensors.members[0].slot == "sensors"`, rules.Fire},
+		{`count(slot.sensors.members, .alarm_effect == "outage") == 3`, rules.Fire},
+		{`all(slot.sensors.members, .alarm_effect == "none")`, rules.Clear},
 	} {
 		j, err := rules.CompileStandard(lecture, c.fire, "")
 		if err != nil {
@@ -82,8 +83,14 @@ func TestARuleReadsASlotsCountsAndImpact(t *testing.T) {
 		if err != nil || !applies || got != c.want {
 			t.Errorf("%s = %v applies %v (%v), want %v", c.fire, got, applies, err, c.want)
 		}
-		if !j.ReadsSatisfying() && strings.Contains(c.fire, "satisf") {
-			t.Errorf("%s: ReadsSatisfying is false", c.fire)
+		reads := strings.Contains(c.fire, "satisf") || strings.Contains(c.fire, "alarm_effect")
+		if j.ReadsAlarms() != reads {
+			t.Errorf("%s: ReadsAlarms is %v", c.fire, j.ReadsAlarms())
+		}
+	}
+	for _, gone := range []string{`slot.sensors.impact == "none"`, `len(slot.sensors.assigned_to) > 1`, `all(slot.sensors.members, .satisfying)`, `each.quorum > 1`} {
+		if _, err := rules.CompileStandard(lecture, gone, ""); err == nil {
+			t.Errorf("%s compiled, want refused: no such field", gone)
 		}
 	}
 }
@@ -143,59 +150,12 @@ func TestARuleReadsItsSystemsOwnValues(t *testing.T) {
 	}
 }
 
-// A per-slot rule reads the slot it checks as each, once per slot; each is
-// refused on a rule that is not per slot, and a per-member read is refused on
-// one that is (its firing is about the slot, not a member).
-func TestAPerSlotRuleReadsEachSlot(t *testing.T) {
-	t.Parallel()
-	spec := lecture
-	spec.PerSlot = true
-	fire := `each.impact == "outage" && each.satisfying < each.quorum && len(each.assigned_to) > each.satisfying`
-	j, err := rules.CompileStandard(spec, fire, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !j.PerSlot() || !j.ReadsSatisfying() || len(j.ListSlots()) != 0 {
-		t.Fatalf("per slot %v, satisfying %v, list slots %v", j.PerSlot(), j.ReadsSatisfying(), j.ListSlots())
-	}
-	down := rules.SlotState{Name: "displays", Quorum: 1, Impact: "outage", Members: []rules.ListMember{{Member: "d1"}}}
-	if got, applies, err := j.DecideFill(rules.Fill{Each: &down}, nil); err != nil || !applies || got != rules.Fire {
-		t.Fatalf("a dead display = %v applies %v (%v), want Fire", got, applies, err)
-	}
-	down.Members[0].Satisfying = true
-	if got, _, _ := j.DecideFill(rules.Fill{Each: &down}, nil); got != rules.Clear {
-		t.Fatalf("a live display = %v, want Clear", got)
-	}
-	hot, err := rules.CompileStandard(spec, `each.name == "sensors" && sum(each.members, #["temperature"]) > 100`, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r := hot.EachReads(); len(r) != 1 || r[0].Key != "temperature" {
-		t.Fatalf("each reads = %+v", r)
-	}
-	s := six("20", "20", "20", "20", "20", "20")
-	if got, _, err := hot.DecideFill(rules.Fill{Each: &s}, nil); err != nil || got != rules.Fire {
-		t.Fatalf("six at 20 = %v (%v), want Fire", got, err)
-	}
-	if e := refusal(t, `each.satisfying < 1`); !strings.Contains(e.Message, "per slot") {
-		t.Fatalf("each on a rule not per slot refused as %+v", e)
-	}
-	for _, bad := range []string{`slot.displays["power-state"] == "on" && each.satisfying < 1`, `each.quorum > 0 && slot.displays.member == "x"`} {
-		if _, err := rules.CompileStandard(spec, bad, ""); err == nil || !strings.Contains(err.Error(), "per slot") {
-			t.Errorf("%s on a per-slot rule = %v, want refused", bad, err)
-		}
-	}
-	if _, err := rules.CompileStandard(spec, `system["room-temperature"] > 1`, ""); err == nil || !strings.Contains(err.Error(), "each") {
-		t.Errorf("a per-slot rule reading no each = %v, want refused", err)
-	}
-}
-
 // A key read through a list keeps to the list it walks: a predicate over one
 // slot's members reads that slot's members, a filter's too.
 func TestListKeysKeepToTheListTheyWalk(t *testing.T) {
 	t.Parallel()
 	j, err := rules.CompileStandard(lecture,
-		`count(filter(slot.sensors.members, #["temperature"] > 30), .satisfying) > 0 && any(slot.displays.members, #["power-state"] == "on")`, "")
+		`len(filter(slot.sensors.members, #["temperature"] > 30)) > 0 && any(slot.displays.members, #["power-state"] == "on")`, "")
 	if err != nil {
 		t.Fatal(err)
 	}
