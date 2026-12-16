@@ -7,6 +7,7 @@ import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { serve, reply, type Req, type Server, type Table } from "../testing/server";
 import { ago, freezeClock } from "../testing/clock";
+import { revalidated } from "../lib/read";
 
 // The alarm queue (#2333): the fleet's active alarms as one list. A fake server
 // answers the API, so the page is driven as an operator drives it.
@@ -383,5 +384,19 @@ describe("Alarms page, a system's alarm", () => {
     expect(await screen.findByText("decoder dark")).toBeInTheDocument();
     expect(screen.getByTestId("alarm-root")).toHaveTextContent("consequence of routing mismatch");
     for (const a of document.querySelectorAll("a")) expect(a.getAttribute("href") ?? "").not.toContain("/components//");
+  });
+
+  it("keeps its rows, and a focused button, when the queue is read again (#3394)", async () => {
+    await mount(me(OPERATOR));
+    const row = (await screen.findByText("no signal")).closest("tr")!;
+    const snooze = within(row).getAllByRole("button").find((b) => /snooze/i.test(b.getAttribute("aria-label") ?? ""))!;
+    snooze.focus();
+    const reads = listReads().length;
+    await revalidated();
+    await waitFor(() => expect(listReads().length).toBeGreaterThan(reads));
+    await server.settle();
+    expect(screen.getByText("no signal").closest("tr")).toBe(row);
+    expect(snooze.isConnected).toBe(true);
+    expect(document.activeElement).toBe(snooze);
   });
 });

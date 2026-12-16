@@ -70,6 +70,9 @@ export type FlatConfig<T> = {
   // supplies the key; when `openId` changes to a new value whose row is loaded, its
   // detail Drawer opens once (closing it does not re-open, until openId changes).
   rowId?: (r: T) => string;
+  // keepRows keeps each row's DOM by its rowId across a polled read, so a focused
+  // button or an open popover in it survives the poll (#3394). Needs rowId, unique.
+  keepRows?: boolean;
   // A second address a row answers to (its uuid, where rowId is its name), so a link
   // minted before a rename still lands on it (ADR-0062: the route takes either).
   rowAlt?: (r: T) => string | undefined;
@@ -241,6 +244,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
                 <FlatTable
                   columns={cfg.columns}
                   rows={shown()}
+                  rowKey={cfg.keepRows && cfg.rowId ? cfg.rowId : undefined}
                   fixedLayout={cfg.fixedLayout}
                   sort={sort()}
                   onSort={toggleSort}

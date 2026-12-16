@@ -241,10 +241,10 @@ export default function Alarms() {
       ),
     },
     {
-      key: "actions", label: "", width: "236px", cell: (a) => (
+      key: "actions", label: "", width: "236px", cellAt: (row) => (
         // The row opens its drawer on click; the actions are their own targets.
         <span class="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()} data-testid="alarm-actions">
-          <AlarmActions componentId={a.component_id} systemId={isSystemAlarm(a) ? a.system_id : undefined} alarm={a} surface={ACTIONS_SURFACE} show={actionsFor(a)} allow={{ snooze: canSnooze() }} />
+          <AlarmActions componentId={row().component_id} systemId={isSystemAlarm(row()) ? row().system_id : undefined} alarm={row()} surface={ACTIONS_SURFACE} show={actionsFor(row())} allow={{ snooze: canSnooze() }} />
         </span>
       ),
     },
@@ -285,6 +285,7 @@ export default function Alarms() {
             />
           ),
           rowId: (a) => a.id,
+          keepRows: true,
           detail: (a) => ({
             title: <span class="font-data text-sm">{alarmOwnerName(a)}: {a.message}</span>,
             wide: true,
