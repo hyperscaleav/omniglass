@@ -182,8 +182,8 @@ on the component) or degrades it (an Average alarm). Two microphones in one slot
 | Both High | Outage | Outage |
 
 Redundancy is the gap between what you staffed and what you need. A component in no slot has nothing to
-cover for it, so its fault always counts. A Warning on a component never changes health, so it moves no
-slot either. The [shipped rules](#the-rules-that-ship) do this work, and the
+cover for it, so its fault always counts. A Warning on a component changes no health, not its
+own and not its system's. The [shipped rules](#the-rules-that-ship) do this work, and the
 [health page](/concepts/health-and-alarms/health/#a-systems-health-comes-from-its-alarms) explains it.
 
 **A slot that is optional.** Set the quorum to 0 for a slot the system can run without, such as a

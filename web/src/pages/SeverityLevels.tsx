@@ -256,8 +256,8 @@ function SeverityLevelBladeBody(p: { name: string }): JSX.Element {
 
 const EFFECT_OPTION: Record<HealthEffect, string> = {
   none: "None: listed, the component stays healthy",
-  degraded: "Degraded: the component keeps filling its slots",
-  outage: "Outage: the component stops filling its slots",
+  degraded: "Degraded: the component still works, but is not healthy",
+  outage: "Outage: the component is not working",
 };
 
 // ---- the form ----------------------------------------------------------------

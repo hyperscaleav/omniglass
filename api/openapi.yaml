@@ -4899,7 +4899,7 @@ components:
           description: One of gray, blue, green, yellow, orange, red, darkred
           type: string
         health_effect:
-          description: What an open alarm at this level does to its component; omitted, derived from rank (below 20 none, below 40 degraded, else outage)
+          description: What an open alarm at this level does to its component; omitted, derived from rank (below 30 none, below 40 degraded, else outage)
           enum:
             - none
             - degraded
@@ -15734,7 +15734,7 @@ components:
             - darkred
           type: string
         health_effect:
-          description: "What an open alarm at this level does to its own component: none (it does not affect health), degraded, or outage (the component stops filling its slots). Declared on the level, never implied by rank"
+          description: "What an open alarm at this level does to its own component: none (it does not affect health), degraded, or outage (the component no longer counts as working in its slot). Declared on the level, never implied by rank"
           enum:
             - none
             - degraded

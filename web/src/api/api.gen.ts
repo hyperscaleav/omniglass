@@ -4449,7 +4449,7 @@ export type CreateSecretInputBody = {
 };
 
 /**
- * What an open alarm at this level does to its component; omitted, derived from rank (below 20 none, below 40 degraded, else outage)
+ * What an open alarm at this level does to its component; omitted, derived from rank (below 30 none, below 40 degraded, else outage)
  */
 export type CreateSeverityLevelInputBodyHealthEffect = typeof CreateSeverityLevelInputBodyHealthEffect[keyof typeof CreateSeverityLevelInputBodyHealthEffect];
 
@@ -4465,7 +4465,7 @@ export type CreateSeverityLevelInputBody = {
   readonly $schema?: string;
   /** One of gray, blue, green, yellow, orange, red, darkred */
   color: string;
-  /** What an open alarm at this level does to its component; omitted, derived from rank (below 20 none, below 40 degraded, else outage) */
+  /** What an open alarm at this level does to its component; omitted, derived from rank (below 30 none, below 40 degraded, else outage) */
   health_effect?: CreateSeverityLevelInputBodyHealthEffect;
   /** A human label */
   label?: string;
@@ -7959,7 +7959,7 @@ export const SeverityLevelBodyColor = {
 } as const;
 
 /**
- * What an open alarm at this level does to its own component: none (it does not affect health), degraded, or outage (the component stops filling its slots). Declared on the level, never implied by rank
+ * What an open alarm at this level does to its own component: none (it does not affect health), degraded, or outage (the component no longer counts as working in its slot). Declared on the level, never implied by rank
  */
 export type SeverityLevelBodyHealthEffect = typeof SeverityLevelBodyHealthEffect[keyof typeof SeverityLevelBodyHealthEffect];
 
@@ -7978,7 +7978,7 @@ export type SeverityLevelBody = {
   readonly $schema?: string;
   /** The hue the console renders the level in */
   color: SeverityLevelBodyColor;
-  /** What an open alarm at this level does to its own component: none (it does not affect health), degraded, or outage (the component stops filling its slots). Declared on the level, never implied by rank */
+  /** What an open alarm at this level does to its own component: none (it does not affect health), degraded, or outage (the component no longer counts as working in its slot). Declared on the level, never implied by rank */
   health_effect: SeverityLevelBodyHealthEffect;
   /** The level's uuid, the stable form of name */
   id: string;

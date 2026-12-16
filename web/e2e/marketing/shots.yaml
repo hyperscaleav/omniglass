@@ -109,7 +109,7 @@ shots:
       - click: 'aside[data-blade] button[aria-label=Expand]'
       - wait: { selector: '[data-testid=alarms-box]' }
         focus: here
-        expect: ["Alarms", "Reachability lost", "main-display-1", "impairs"]
+        expect: ["Alarms", "Reachability lost", "main-display-1", "below its quorum"]
         zoom: 1.4
         hold: 1600
       # Beat 4: the display the alarm names, its outage at the top of its page.
@@ -523,7 +523,7 @@ shots:
         hold: 2000
 
   # Health & Alarms. The page's bullets, in order:
-  #   1. A room that is down names the alarm and the slot it takes down.
+  #   1. A room that is down names the alarm and the slot it leaves short.
   #   2. One click opens the component behind it.
   #   3. Its outage and vitals, beside the rooms it serves.
   # The main display of hq-mr86-1 is unplugged as the clip starts: the shipped
@@ -575,10 +575,10 @@ shots:
         hold: 2200
 
   # The same room, still: down, its Alarms box naming the alarm and the slot
-  # it impairs, and the components that still answer.
+  # it leaves short, and the components that still answer.
   - id: system-why
     kind: still
-    alt: "An Omniglass system view reading down: the Alarms box naming the High reachability alarm on the main display and the slot it takes down, above the components that still answer."
+    alt: "An Omniglass system view reading down: the Alarms box naming the High reachability alarm on the main display and the slot it leaves short, above the components that still answer."
     start: /systems/hq-mr86-1
     ready: { text: Reachability lost }
 

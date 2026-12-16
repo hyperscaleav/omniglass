@@ -65,8 +65,8 @@ import Tooltip from "./ui/Tooltip";
 // parties, which this panel shows verbatim against the slot that refused. A
 // generic "something went wrong" would throw away the only thing the operator
 // needs. The guard runs once, at assignment; after that, an occupant keeps its
-// slot unless its own health health goes to outage (a lesser alarm degrades
-// it but does not cost it the slot).
+// slot until someone takes it out. An alarm on it changes whether it counts as
+// working or healthy there, not where it sits.
 //
 // A component fills at most one slot per system (#626). The picker offers every
 // component, but one already staffing a DIFFERENT slot here renders disabled

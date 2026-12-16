@@ -664,7 +664,7 @@ test.describe("operator console", () => {
     const header = page.getByTestId("platform-header");
     await expect(header.getByTestId("platform-version").first()).not.toHaveText(/not reported/);
     await expect(header.getByTestId("platform-uptime").first()).not.toHaveText(/not reported/);
-    await expect(header.getByTestId("platform-health")).toContainText(/healthy|incomplete|degraded|outage/);
+    await expect(header.getByTestId("platform-health")).toContainText(/healthy|degraded|outage/);
     // The banner says "Lab instance"; the page does not say it a second time.
     await expect(page.getByTestId("platform-lab")).toHaveCount(0);
 

@@ -9076,7 +9076,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fColor, "color", "", "One of gray, blue, green, yellow, orange, red, darkred")
 				_ = cmd.MarkFlagRequired("color")
-				cmd.Flags().StringVar(&fHealthEffect, "health-effect", "", "What an open alarm at this level does to its component; omitted, derived from rank (below 20 none, below 40 degraded, else outage)")
+				cmd.Flags().StringVar(&fHealthEffect, "health-effect", "", "What an open alarm at this level does to its component; omitted, derived from rank (below 30 none, below 40 degraded, else outage)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fName, "name", "", "The level's name (lowercase kebab)")
 				_ = cmd.MarkFlagRequired("name")

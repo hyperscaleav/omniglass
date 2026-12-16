@@ -497,7 +497,7 @@
     {
       "id": "watch-a-rule-raise-an-alarm",
       "title": "Watch a rule raise an alarm",
-      "description": "A simulated touch panel has just been unplugged. Open the system it serves, and watch the official reachability rule open a High alarm that takes the system to degraded while you look.",
+      "description": "A simulated touch panel has just been unplugged. Open the system it serves, and watch the official reachability rule open a High alarm that takes the system to outage while you look.",
       "lab": [],
       "setup": []
     },
