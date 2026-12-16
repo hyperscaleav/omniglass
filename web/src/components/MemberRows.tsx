@@ -19,7 +19,6 @@ const MEMBER_COLS =
   "grid-cols-[minmax(0,1fr)_12rem_11rem_12rem_3rem] @max-[56rem]:grid-cols-[minmax(0,1fr)_12rem_10rem_3rem] @max-[40rem]:grid-cols-[minmax(0,1fr)_9rem_3rem] @max-[28rem]:grid-cols-[minmax(0,1fr)_3rem]";
 
 const TONE: Record<NonNullable<MemberGroup["tone"]>, string> = {
-  incomplete: "text-incomplete",
   degraded: "text-warning",
   outage: "text-error",
 };
@@ -103,7 +102,7 @@ export default function MemberRows(props: { rows: MemberRow[]; groups: MemberGro
                 <div data-testid="empty-slot" class={`grid ${MEMBER_COLS} h-9 items-center px-4`}>
                   <span class="flex items-center gap-2 pr-4" style={{ "padding-left": "22px" }}>
                     <span class="h-4 w-4 flex-none rounded border border-dashed border-base-content/30" aria-hidden="true" />
-                    <span class={["text-[13px] italic", { [TONE.incomplete]: g.tone !== null, "text-muted": g.tone === null }]}>empty slot</span>
+                    <span class="text-[13px] italic text-muted">empty slot</span>
                   </span>
                   <span class={ROOMY_ONLY} />
                   <span class={WIDE_ONLY} />

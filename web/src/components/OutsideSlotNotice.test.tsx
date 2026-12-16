@@ -15,12 +15,13 @@ function mount(members: HealthMemberBody[], placeHref?: string) {
 }
 
 describe("OutsideSlotNotice", () => {
-  it("names each member outside a slot, teaches that only a slot counts toward health, and offers the placement", () => {
+  it("names each member outside a slot, teaches that they count toward health, and offers the placement", () => {
     mount([m("amp-1", true, 1), m("disp-1", false), m("rack-1", true)], "/systems/s1?tab=configure");
     const n = screen.getByTestId("outside-slot-notice");
     expect(n.textContent).toContain("2 components are not in a slot: amp-1, rack-1.");
-    expect(n.textContent).toContain("Their alarms show here, but they do not count toward this system's health until placed in a slot");
-    expect(n.textContent).toContain("from the health rules bound to it");
+    expect(n.textContent).toContain("Nothing covers for them, so an alarm on one that means outage or degraded counts against this system's health");
+    expect(n.textContent).not.toContain("do not count");
+    expect(n.textContent).not.toContain("until placed");
     expect(n.textContent).toContain("1 of them has an open alarm now.");
     expect(n.textContent).not.toContain("disp-1");
     expect(screen.getByTestId("place-in-slot").getAttribute("href")).toBe("/systems/s1?tab=configure");

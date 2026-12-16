@@ -118,7 +118,7 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
       // The bare typed term lands on the first substring key: a name, a
       // system, a standard or a product.
       { key: "name", type: "string", hint: "substring", get: (e) => e.search },
-      { key: "health", type: "string", get: (e) => e.health ?? "", values: () => ["healthy", "incomplete", "degraded", "outage"] },
+      { key: "health", type: "string", get: (e) => e.health ?? "", values: () => ["healthy", "degraded", "outage"] },
       { key: "type", type: "string", get: (e) => e.type, values: (es) => [...new Set(es.map((e) => e.type).filter(Boolean))].sort() },
       { key: "standard", type: "string", get: (e) => e.standard, values: (es) => [...new Set(es.map((e) => e.standard).filter(Boolean))].sort() },
       { key: "product", type: "string", get: (e) => e.product, values: (es) => [...new Set(es.map((e) => e.product).filter(Boolean))].sort() },
@@ -170,9 +170,9 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
   // root, never the root's own systems (their cards sit above the outline,
   // and a count the filter cannot narrow to is a broken promise).
   const rootedLights = () => roots().reduce((a, n) => ({
-    healthy: a.healthy + n.lights.healthy, incomplete: a.incomplete + n.lights.incomplete,
+    healthy: a.healthy + n.lights.healthy,
     degraded: a.degraded + n.lights.degraded, outage: a.outage + n.lights.outage,
-  }), { healthy: 0, incomplete: 0, degraded: 0, outage: 0 });
+  }), { healthy: 0, degraded: 0, outage: 0 });
   // What the chip counts is what pressing it shows: the entries the attention
   // filter leaves alongside the other chips on screen, tallied by the one pure
   // count Home reads too (lib/attention).
@@ -183,7 +183,7 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
   const systemCount = () => {
     if (!props.rootId) return outline().systemCount;
     const l = rootedLights();
-    return l.healthy + l.incomplete + l.degraded + l.outage;
+    return l.healthy + l.degraded + l.outage;
   };
 
   // What may be created under a row: what the catalog lets sit there, and

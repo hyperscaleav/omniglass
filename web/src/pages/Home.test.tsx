@@ -197,7 +197,7 @@ describe("Home Need attention card", () => {
     locations: [],
     systems: [
       { id: uuidFor("a"), name: "a", label: "", health: "outage", dots: [{ component: uuidFor("c1"), name: "c1", health: "outage", primary: true, shared: false }, { component: uuidFor("c2"), name: "c2", health: "healthy", primary: true, shared: false }] },
-      { id: uuidFor("b"), name: "b", label: "", health: "degraded", dots: [{ component: uuidFor("c1"), name: "c1", health: "outage", primary: true, shared: true }, { component: uuidFor("c3"), name: "c3", health: "incomplete", primary: true, shared: false }] },
+      { id: uuidFor("b"), name: "b", label: "", health: "degraded", dots: [{ component: uuidFor("c1"), name: "c1", health: "outage", primary: true, shared: true }, { component: uuidFor("c3"), name: "c3", health: "degraded", primary: true, shared: false }] },
       { id: uuidFor("c"), name: "c", label: "", health: "healthy", dots: [] },
     ],
   } as unknown as FleetView;
@@ -212,6 +212,6 @@ describe("Home Need attention card", () => {
     const { path, search } = await mount(meWith(["outpost:read"]), view, troubled);
     fireEvent.click(screen.getByTestId("home-attention"));
     await waitFor(() => expect(path()).toBe("/explore"));
-    expect(JSON.parse(new URLSearchParams(search()).get("chips")!)).toEqual([{ key: "health", op: "eq", values: ["outage", "degraded", "incomplete"] }]);
+    expect(JSON.parse(new URLSearchParams(search()).get("chips")!)).toEqual([{ key: "health", op: "eq", values: ["outage", "degraded"] }]);
   });
 });

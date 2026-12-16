@@ -317,7 +317,7 @@ describe("AlarmsPanel", () => {
     expect(options.map((o) => o.value)).toEqual(["info", "warning", "average", "high", "disaster"]);
     expect(options.map((o) => o.textContent)).toEqual([
       "Info (does not affect health)",
-      "Warning (degrades it, still working)",
+      "Warning (does not affect health)",
       "Average (degrades it, still working)",
       "High (takes this component out)",
       "Disaster (takes this component out)",

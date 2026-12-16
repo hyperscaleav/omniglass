@@ -4,11 +4,10 @@ import type { SlotOverrideInputBody } from "../api/api.gen";
 import { describeError } from "../lib/format";
 import { OVERRIDE_FIELDS, overrideBody, overrideSlot, overrideValue, type EffectiveSlot, type OverrideField } from "../lib/system_slots";
 import Button from "./Button";
-import { IMPACT_OPTIONS } from "./SlotEditor";
 import { Check, Pencil, RotateCcw, X } from "./icons";
 
-// SlotOverrides is what one slot asks for on this system (#3645): its impact,
-// quorum and expected input. Each is the standard's until it is overridden
+// SlotOverrides is what one slot asks for on this system (#3645): its quorum
+// and expected input. Each is the standard's until it is overridden
 // here, is marked while it is, with the standard's value beside it, and goes
 // back to the standard's on its own. It follows RuleFields, the override editor
 // for rules: a pencil sets one value, a write lands at once, and the way back
@@ -94,8 +93,7 @@ export default function SlotOverrides(p: {
     focusPencil(k);
   };
   const focusOnMount = (el: HTMLElement) => queueMicrotask(() => el.focus());
-  // Enter in a text field saves it. On the impact list Enter is the browser's:
-  // it opens or picks.
+  // Enter in a field saves it.
   const onEnter = (k: OverrideField) => (e: KeyboardEvent) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
@@ -110,25 +108,16 @@ export default function SlotOverrides(p: {
   };
 
   const Control = (q: { k: OverrideField; title: string }) => (
-    <Show
-      when={q.k === "impact"}
-      fallback={
-        <input
-          class={`input input-bordered input-xs ${q.k === "quorum" ? "w-16 tnum" : "w-32 font-data"}`}
-          type={q.k === "quorum" ? "number" : "text"}
-          aria-label={`${q.title} for ${p.slot.name}`}
-          placeholder={q.k === "quorum" ? undefined : "hdmi1"}
-          value={draft()}
-          onInput={(e) => setDraft(e.currentTarget.value)}
-          ref={focusOnMount}
-          onKeyDown={onEnter(q.k)}
-        />
-      }
-    >
-      <select ref={focusOnMount} class="select select-bordered select-xs w-28" aria-label={`${q.title} for ${p.slot.name}`} value={draft()} onChange={(e) => setDraft(e.currentTarget.value)}>
-        <For each={IMPACT_OPTIONS}>{(o) => <option value={o.value}>{o.label}</option>}</For>
-      </select>
-    </Show>
+    <input
+      class={`input input-bordered input-xs ${q.k === "quorum" ? "w-16 tnum" : "w-32 font-data"}`}
+      type={q.k === "quorum" ? "number" : "text"}
+      aria-label={`${q.title} for ${p.slot.name}`}
+      placeholder={q.k === "quorum" ? undefined : "hdmi1"}
+      value={draft()}
+      onInput={(e) => setDraft(e.currentTarget.value)}
+      ref={focusOnMount}
+      onKeyDown={onEnter(q.k)}
+    />
   );
 
   return (
@@ -142,12 +131,12 @@ export default function SlotOverrides(p: {
                 when={canSet() && editing() === f().key}
                 fallback={
                   <>
-                    <Show when={at(f().key).value} fallback={<span class="text-faint">none set</span>}>
-                      <span class="font-data text-base-content/80">{at(f().key).value}</span>
+                    <Show when={at(f().key).shown} fallback={<span class="text-faint">none set</span>}>
+                      <span class="font-data text-base-content/80">{at(f().key).shown}</span>
                     </Show>
                     <Show when={at(f().key).overridden}>
                       <span class="badge badge-sm badge-soft badge-info whitespace-nowrap">overridden here</span>
-                      <span class="text-[11px] text-muted">{declaredBy()}: {at(f().key).declared || "none set"}</span>
+                      <span class="text-[11px] text-muted">{declaredBy()}: {at(f().key).declaredShown || "none set"}</span>
                     </Show>
                     <Show when={canSet() || canWithdraw(f().key)}>
                       <span class="flex items-center gap-1">
@@ -173,7 +162,7 @@ export default function SlotOverrides(p: {
                 <Control k={f().key} title={f().title} />
                 <Button square size="xs" intent="action" icon={Check} label={`Save ${f().title} for ${p.slot.name}`} title="Save" loading={busy()} onClick={() => save(f().key)} />
                 <Button square size="xs" icon={X} label={`Cancel ${f().title} for ${p.slot.name}`} title="Cancel" onClick={() => close(f().key)} />
-                <span class="text-[11px] text-muted">{declaredBy()}: {at(f().key).declared || "none set"}</span>
+                <span class="text-[11px] text-muted">{declaredBy()}: {at(f().key).declaredShown || "none set"}</span>
               </Show>
             </li>
           )}

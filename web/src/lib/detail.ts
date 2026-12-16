@@ -85,9 +85,9 @@ export function slotsOf(componentName: string, declared: { name: string; label?:
 // grid of cards. A member reads its slot in a column; a slot earns a group
 // (a header with its arithmetic, its occupants beneath, its gap as empty
 // slots) only where it says something a column cannot: a quorum beyond one,
-// a shortfall, or nobody staffing it. An empty seat reads incomplete; a slot
-// with the system's own alarm open on it reads what that alarm does to the
-// system (#3645). Neither is worked out here.
+// a shortfall, or nobody staffing it. A slot with the system's own alarm open
+// on it reads what that alarm does to the system (#3645), which is not worked
+// out here. A slot short of members draws as short, never as a health.
 
 export type MemberRow = {
   // What the row opens: a child system in a slot is a system (#3645).
@@ -107,7 +107,7 @@ export type MemberGroup = {
   key: string;
   label: string;
   arithmetic: string;
-  tone: "incomplete" | "degraded" | "outage" | null;
+  tone: "degraded" | "outage" | null;
   members: MemberRow[];
   // The seats nobody staffs.
   empty: number;
@@ -149,12 +149,11 @@ export function memberModel(body: SystemBody, ctx: MemberContext): { rows: Membe
   });
   const rows = body.cards.map((c) => row(c, c.slots.map((r) => (r.position ? `${r.label} (${r.position})` : r.label)).join(", ")));
   const groups = body.groups.map((g) => {
-    // A slot with no impact never moves the system, empty or not.
-    const tone: MemberGroup["tone"] = ctx.slotEffect?.(g.name) ?? (g.empty > 0 && g.impact !== "none" ? "incomplete" : null);
+    const tone: MemberGroup["tone"] = ctx.slotEffect?.(g.name) ?? null;
     return {
       key: g.name,
       label: g.label,
-      arithmetic: `${g.satisfying} of ${g.quorum}${g.spare > 0 ? `, ${g.spare} spare` : ""}`,
+      arithmetic: g.quorum === 0 ? "Optional" : `${g.satisfying} of ${g.quorum}${g.healthy < g.satisfying ? `, ${g.healthy} healthy` : ""}${g.spare > 0 ? `, ${g.spare} spare` : ""}`,
       tone,
       // Inside its group a member's slot is the group; the column names its
       // position, if any (what tells it from its siblings),

@@ -210,7 +210,7 @@ describe("words", () => {
     expect(viaWords(["transport:tcp"], "component")).toBe("through transport tcp");
     expect(viaWords(["standard"], "system")).toBe("through its standard");
     expect(viaWords(["product"], "product")).toBe("bound here");
-    // The slot rules that ship are bound once, to every system (#3645).
+    // The rules that ship are bound once, to every system (#3645).
     expect(viaWords(["platform"], "standard")).toBe("bound to every system");
     expect(viaWords(["platform", "standard"], "standard")).toBe("bound here and to every system");
   });

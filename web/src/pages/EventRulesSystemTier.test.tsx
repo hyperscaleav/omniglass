@@ -24,7 +24,7 @@ const rule = (over: Partial<SystemEventRule>): SystemEventRule => ({
   fire_criteria: { expr: 'slot.display["power-state"] == "on" && slot.display["signal-state"] == "absent"' },
   fire_sustain: "15s", clear_sustain: "0s", severity: "high", fire_event_type: "rule-fired", clear_event_type: "rule-cleared",
   enabled: true, explains: [], slots: ["display"], reads: [{ slot: "display", key: "power-state" }, { slot: "display", key: "signal-state" }],
-  variables: [], per_slot: false, version: 1, firing: 2, open_alarms: 1, pending_streaks: 0, created_at: "", updated_at: "",
+  variables: [], version: 1, firing: 2, open_alarms: 1, pending_streaks: 0, created_at: "", updated_at: "",
   ...over,
 });
 const rules: SystemEventRule[] = [
@@ -250,19 +250,14 @@ describe("Event rules page, system tier", () => {
     expect(within(pending).getByText("to fire")).toBeTruthy();
   });
 
-  // A rule evaluated once per slot (#3645) names no slot of its own, and its
-  // firing is on a slot, not on a member.
-  it("shows a per-slot rule's slots as every slot, and the slot each firing is on", async () => {
-    const on = (slot: string) => ({ system: "boardroom", system_id: uuidFor("sys-boardroom"), members: [{ slot }], members_hidden: 0, since: ago(300) });
-    const perSlot = rule({ id: uuidFor("ser-per-slot"), name: "slot-low", label: "Slot low", per_slot: true, slots: [] });
-    await mount(admin, "/event-rules?open=system%3Alocal%2Fslot-low", [perSlot], { firings: [on("display"), on("codecs")], open: [], pending: [] });
+  // A rule that reads only lists (members, unslotted, slots) names no slot of
+  // its own, so its Slots fact reads as the whole system (#3697).
+  it("shows the slots of a rule that reads only lists as the whole system", async () => {
+    const whole = rule({ id: uuidFor("ser-whole"), name: "component-outage", label: "Component outage", slots: [], reads: [] });
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fcomponent-outage", [whole]);
     const b = await blade();
-    const firing = within(b).getByRole("region", { name: "Firing" });
-    await waitFor(() => expect(within(firing).getAllByRole("listitem")).toHaveLength(2));
-    expect(within(firing).getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("boardroomdisplay"), expect.stringContaining("boardroomcodecs")]);
-    expect(firing.textContent).not.toContain("cannot read");
-    expect(b.querySelector('[data-testid="system-rule-slots"]')?.textContent).toBe("every slot");
-    expect(screen.getByText("Slot low", { selector: "tr *" }).closest("tr")!.textContent).not.toContain("no slot");
+    expect(b.querySelector('[data-testid="system-rule-slots"]')?.textContent).toBe("the whole system");
+    expect(screen.getByText("Component outage", { selector: "tr *" }).closest("tr")!.textContent).toContain("whole system");
   });
 
   it("shows a system rule's version and the criteria's warnings, as a component rule's blade does", async () => {

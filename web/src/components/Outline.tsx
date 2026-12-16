@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
 import Popover from "./ui/Popover";
-import { ChevronRight, CircleCheck, CircleDashed, LayoutDashboard, OctagonX, Plus, TriangleAlert, resolveIcon } from "./icons";
+import { ChevronRight, CircleCheck, LayoutDashboard, OctagonX, Plus, TriangleAlert, resolveIcon } from "./icons";
 import type { ComponentGroup, ComponentRow, Lights, LocationNode } from "../lib/outline";
 import { NO_COMPONENTS } from "../lib/outline";
 import { HEALTH_HUE, type HealthState } from "../lib/health";
@@ -56,11 +56,11 @@ export type Row =
   | { kind: "group"; key: string; depth: number; group: ComponentGroup; location: LocationNode; parent: string }
   | { kind: "component"; key: string; depth: number; row: ComponentRow; location: LocationNode; parent: string };
 
-const HEALTHS: HealthState[] = ["healthy", "incomplete", "degraded", "outage"];
-const WORDS: Record<HealthState, string> = { healthy: "healthy", incomplete: "incomplete", degraded: "degraded", outage: "outage" };
+const HEALTHS: HealthState[] = ["healthy", "degraded", "outage"];
+const WORDS: Record<HealthState, string> = { healthy: "healthy", degraded: "degraded", outage: "outage" };
 // Healthy wears the muted green (#1067), so the one troubled branch still pops.
 const HUE = HEALTH_HUE;
-const GLYPH: Record<HealthState, typeof CircleCheck> = { healthy: CircleCheck, incomplete: CircleDashed, degraded: TriangleAlert, outage: OctagonX };
+const GLYPH: Record<HealthState, typeof CircleCheck> = { healthy: CircleCheck, degraded: TriangleAlert, outage: OctagonX };
 
 // One health as its glyph alone, in the slot vocabulary's hue (healthy
 // muted green), named for a screen reader: where a row is one thing, not a count.
@@ -84,7 +84,7 @@ export function HealthSlots(props: { lights?: Lights; single?: HealthState | nul
   const counts = (): Partial<Record<HealthState, number>> => {
     if (props.single) return { [props.single]: 0 };
     const l = props.lights;
-    return l ? { healthy: l.healthy, incomplete: l.incomplete, degraded: l.degraded, outage: l.outage } : {};
+    return l ? { healthy: l.healthy, degraded: l.degraded, outage: l.outage } : {};
   };
   const shown = () => HEALTHS.filter((v) => (props.single ? props.single === v : (counts()[v] ?? 0) > 0));
   const words = () => {

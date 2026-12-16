@@ -11,12 +11,13 @@ import { liveRead } from "./live";
 // The model, end to end, because every surface here is a view of it (#3645):
 //
 //   an ALARM moves the health of the component or system it is on, by its
-//   severity level's health effect
-//   -> a SLOT is short when too few of what it holds (components, or child
-//      systems) are working. Short does nothing on its own: two rules that
-//      ship with the product read it, and they open an alarm on the SYSTEM
-//   -> a SYSTEM's health is the worst effect among its own open alarms, or
-//      incomplete while a slot that matters has a seat nobody ever filled
+//   severity level's health effect (a Warning has none)
+//   -> a SLOT has too few working or healthy members when fewer than its
+//      quorum are. That does nothing on its own: the rules that ship with the
+//      product read it and open an alarm on the SYSTEM. A slot with a quorum
+//      of 0 is optional, and a slot short of members opens a Warning, which
+//      moves no health
+//   -> a SYSTEM's health is the worst effect among its own open alarms
 //   -> a LOCATION takes the worst health among the systems placed beneath it
 //
 // The health is never computed here: the server sends it with its reason and
@@ -26,7 +27,10 @@ import { liveRead } from "./live";
 // own figures did not move the health, so what reads slots for display filters
 // through activeSlots rather than the raw list.
 
-export type HealthState = "healthy" | "incomplete" | "degraded" | "outage";
+export type HealthState = "healthy" | "degraded" | "outage";
+// What an older release recorded: a system short of parts never put in read
+// "incomplete". It is no longer a health, so only history is drawn with it.
+export type RecordedHealth = HealthState | "incomplete";
 export type HealthSlot = HealthSlotBody;
 export type HealthTransition = HealthTransitionBody;
 export type FleetHealth = FleetHealthOutputBody;
@@ -92,11 +96,11 @@ export async function locationHealth(name: string): Promise<FleetHealth> {
   return data as FleetHealth;
 }
 
-// healthOf narrows whatever the API sent to the four states the console knows.
+// healthOf narrows whatever the API sent to the three states a thing can have now.
 // Anything else (an unread query, a state a newer server introduces) is null, which
 // the badge renders as unknown rather than guessing.
 export function healthOf(v: string | null | undefined): HealthState | null {
-  return v === "healthy" || v === "incomplete" || v === "degraded" || v === "outage" ? v : null;
+  return v === "healthy" || v === "degraded" || v === "outage" ? v : null;
 }
 
 // One health as a glyph's hue (#1071, #1074): the outline's slots and the
@@ -104,7 +108,6 @@ export function healthOf(v: string | null | undefined): HealthState | null {
 // glyphs reads calm and the one amber glyph does not.
 export const HEALTH_HUE: Record<HealthState, string> = {
   healthy: "text-healthy",
-  incomplete: "text-incomplete",
   degraded: "text-warning",
   outage: "text-error",
 };
@@ -139,10 +142,14 @@ export function inactiveSlots(h: FleetHealth | undefined): HealthSlot[] {
   return slots(h).filter((r) => !r.active);
 }
 
-// quorumLabel reads the slot's fill against what it wants, in the API's own terms:
-// how many assigned components can still satisfy it, and how many it needs.
-export function quorumLabel(r: Pick<HealthSlot, "satisfying" | "quorum">): string {
-  return `${r.satisfying} of ${r.quorum} satisfying`;
+// quorumLabel reads the slot's fill against what it needs, in the API's own terms:
+// how many assigned members are working, and how many it needs. The healthy count
+// is added only where it is lower, since that is when it says something more. A
+// quorum of 0 is an optional slot.
+export function quorumLabel(r: Pick<HealthSlot, "satisfying" | "quorum"> & Partial<Pick<HealthSlot, "healthy">>): string {
+  if (r.quorum === 0) return "Optional";
+  const healthy = r.healthy !== undefined && r.healthy < r.satisfying ? `, ${r.healthy} healthy` : "";
+  return `${r.satisfying} of ${r.quorum} working${healthy}`;
 }
 
 // hiddenNote counts the members in its slots the reader may not open (#3033):

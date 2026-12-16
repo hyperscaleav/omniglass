@@ -55,12 +55,12 @@ export type EffectiveRulesSlots = {
 const GROUP_HINTS: Record<RuleKind, string> = {
   "component-event": "The event rules evaluated here: each watches one key and, when its criteria hold for their sustain, writes an event and, with a severity, raises an alarm.",
   "component-calc": "The calc rules computed here: each derives a value from others and writes it as a metric or property.",
-  "system-event": "The event rules evaluated on the system: each reads its slots together and, with a severity, raises the system's alarm.",
+  "system-event": "The event rules evaluated on the system: each reads the system's members and slots together and, with a severity, raises the system's alarm.",
   "system-calc": "The calc rules computed on the system: each folds its members' values into one of its own.",
 };
 
 const HEALTH_RULES_HINT =
-  "The rules that decide the health of every system built to this standard. While a rule holds on a system it opens an alarm there, and the alarm's severity says what that does to the system's health. Two ship with Omniglass and are bound to every system: open one to change or turn it off for this standard.";
+  "The rules that decide the health of every system built to this standard. While a rule holds on a system it opens an alarm there, and the alarm's severity says what that does to the system's health (a Warning does nothing to it). Three ship with Omniglass and are bound to every system: open one to change or turn it off for this standard. The one that raises a Warning, system-incomplete, is listed with the other rules.";
 
 // A bind's target on this entity: its uuid, which every bind route reads.
 const targetOf = (e: EntityRef) => e.id;

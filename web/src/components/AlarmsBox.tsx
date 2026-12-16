@@ -27,7 +27,7 @@ export type BoxAlarm = {
   component: string;
   componentId: string | null;
   systemId?: string;
-  // Where its member sits in the system ("impairs Main display"), if it does.
+  // Where its member sits in the system ("in Main display", or "not in a slot"), if it does.
   where?: string;
   // The rule that raised it, handed to Troubleshoot.
   raisedByRule?: string | null;

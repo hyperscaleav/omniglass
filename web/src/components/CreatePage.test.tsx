@@ -56,9 +56,9 @@ async function mount(path: string, me: Me = admin, standards: Standard[] = [], c
     "/standards": { standards },
     "/standards/{namespace}/{id}/slots": {
       slots: [
-        { id: uuidFor("slot-md"), owner_kind: "standard", name: "main-display", label: "Main Display", quorum: 1, accepted_types: ["display"], pinned_products: ["boreal-edge-55"], position_labels: [], impact: "outage" },
-        { id: uuidFor("slot-vb"), owner_kind: "standard", name: "video-bar", label: "Video Bar", quorum: 1, accepted_types: ["video-bar"], pinned_products: [], position_labels: [], impact: "degraded" },
-        { id: uuidFor("slot-hv"), owner_kind: "standard", name: "halves", label: "Halves", quorum: 2, accepted_types: [], pinned_products: [], holds: "systems", accepted_standards: [], position_labels: [], impact: "degraded" },
+        { id: uuidFor("slot-md"), owner_kind: "standard", name: "main-display", label: "Main Display", quorum: 1, accepted_types: ["display"], pinned_products: ["boreal-edge-55"], position_labels: [] },
+        { id: uuidFor("slot-vb"), owner_kind: "standard", name: "video-bar", label: "Video Bar", quorum: 1, accepted_types: ["video-bar"], pinned_products: [], position_labels: [] },
+        { id: uuidFor("slot-hv"), owner_kind: "standard", name: "halves", label: "Halves", quorum: 2, accepted_types: [], pinned_products: [], holds: "systems", accepted_standards: [], position_labels: [] },
       ],
     },
     "/drivers": { drivers: [] },

@@ -50,7 +50,7 @@ const health: FleetHealth = {
   health: "degraded",
   slots: [
     {
-      name: "room-mic", label: "Room Microphone", impact: "degraded", quorum: 1, satisfying: 0, short: 1, spare: 0,
+      name: "room-mic", label: "Room Microphone", quorum: 1, satisfying: 0, healthy: 0, short: 1, spare: 0,
       impaired: true, active: true, assigned_to: ["mic-1"], down: ["mic-1"],
       alarms: [{ id: "al-1", component: "mic-1", component_id: MIC, severity: "high", message: "No route to host", raised_at: "2026-08-15T14:20:00Z" }],
     },
@@ -65,7 +65,7 @@ const health: FleetHealth = {
 const room = uuidFor("sd-room");
 const stdRef = uuidFor("sd-std");
 const defaultSlots = [
-  { name: "room-mic", label: "Room Microphone", quorum: 1, assigned: 1, impact: "degraded", from_standard: true, accepted_types: [], pinned_products: [], assigned_to: ["mic-1"], positions: [1], position_labels: [] },
+  { name: "room-mic", label: "Room Microphone", quorum: 1, assigned: 1, from_standard: true, accepted_types: [], pinned_products: [], assigned_to: ["mic-1"], positions: [1], position_labels: [] },
 ];
 const noGlance = { keys: [], properties: [], metrics: [], instances: [], members: [] };
 
@@ -957,7 +957,7 @@ describe("a system's recorded health on its page (#3645)", () => {
   const root = { id: "al-root", component: "half-display", component_id: uuidFor("sd-c-half-display"), message: "Power supply failed", raised_at: "2026-08-15T14:20:00Z" };
   const childAlarm = { id: "al-kid", component: "", component_id: "", system: "half-a", system_id: HALF, severity: "high", message: "A slot is short", raised_at: "2026-08-15T14:20:00Z", acknowledged: false };
   const halves = {
-    name: "halves", label: "Halves", impact: "outage", quorum: 2, satisfying: 0, short: 2, spare: 0, impaired: true, active: true,
+    name: "halves", label: "Halves", quorum: 2, satisfying: 0, healthy: 0, short: 2, spare: 0, impaired: true, active: true,
     assigned_to: ["half-a"], hidden: 0, down: ["half-a"], alarms: [childAlarm],
   };
   const parent = {
@@ -967,7 +967,7 @@ describe("a system's recorded health on its page (#3645)", () => {
     root_alarm: root,
     alarms: [{ id: "al-own", severity: "high", message: "A slot has fewer working members than it needs", raised_at: "2026-08-15T14:20:00Z", acknowledged: false, slots: [{ slot: "halves", system: "half-a", system_id: HALF }] }],
   };
-  const slots = [{ name: "halves", label: "Halves", quorum: 2, assigned: 1, understaffed: 1, impact: "outage", from_standard: true, holds: "systems", accepted_standards: [], accepted_types: [], pinned_products: [], assigned_to: ["half-a"], positions: [1], position_labels: [] }];
+  const slots = [{ name: "halves", label: "Halves", quorum: 2, assigned: 1, understaffed: 1, from_standard: true, holds: "systems", accepted_standards: [], accepted_types: [], pinned_products: [], assigned_to: ["half-a"], positions: [1], position_labels: [] }];
   const systems = [
     { id: SID, name: "boardroom", label: "Boardroom", standard: "huddle-room", location_id: room, actions: ["update"] },
     { id: HALF, name: "half-a", label: "Half A", parent_id: SID, actions: [] },

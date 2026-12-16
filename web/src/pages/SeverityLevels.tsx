@@ -67,7 +67,7 @@ export const SEVERITY_HINTS = {
   rank:
     "Higher is worse. The shipped levels are spaced ten apart, so a level of your own slots between two without renumbering.",
   effect:
-    "What an open alarm at this level does to its own component, declared on the level and never implied by rank. None: the alarm is listed but the component stays healthy (an informational alarm). Degraded: the component reads degraded and keeps filling its slots. Outage: the component stops filling its slots. Changing a level's effect recomputes the health of every component with an open alarm at it.",
+    "What an open alarm at this level does to its own component, declared on the level and never implied by rank. None: the alarm is listed but the component stays healthy, and a system reads it as healthy too (a Warning is one). Degraded: the component reads degraded; it still counts as working in a slot, but not as healthy. Outage: the component reads outage, and no longer counts as working in a slot. Changing a level's effect recomputes the health of every component with an open alarm at it.",
   name: "A lowercase kebab name, e.g. major. Alarms and rules name the level by it; renaming it carries every alarm and rule with it.",
   color: "The hue every alarm at this level wears, from the console's palette.",
 } as const;

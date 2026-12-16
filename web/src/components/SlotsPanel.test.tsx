@@ -21,8 +21,6 @@ const slots: EffectiveSlot[] = [
     name: "table-mic",
     label: "Table microphone",
     quorum: 2,
-    impact: "degraded",
-    impact_default: "degraded",
     quorum_default: 2,
     accepted_types: ["video-bar"],
     pinned_products: [],
@@ -41,8 +39,6 @@ const slots: EffectiveSlot[] = [
     name: "main-display",
     label: "Main display",
     quorum: 1,
-    impact: "outage",
-    impact_default: "outage",
     quorum_default: 1,
     accepted_types: ["display"],
     pinned_products: [],
@@ -61,8 +57,6 @@ const slots: EffectiveSlot[] = [
     name: "spare-panel",
     label: "Spare panel",
     quorum: 1,
-    impact: "none",
-    impact_default: "none",
     quorum_default: 1,
     accepted_types: ["touch-panel"],
     pinned_products: [],
@@ -101,18 +95,15 @@ const health: FleetHealth = {
   systems: [],
   slots: [
     {
-      name: "table-mic", label: "Table microphone", impact: "degraded",
-      quorum: 2, satisfying: 1, short: 1, spare: 0, impaired: true, active: true,
+      name: "table-mic", label: "Table microphone", quorum: 2, satisfying: 1, healthy: 1, short: 1, spare: 0, impaired: true, active: true,
       assigned_to: ["mic-1"], hidden: 0, down: [], alarms: [],
     },
     {
-      name: "main-display", label: "Main display", impact: "outage",
-      quorum: 1, satisfying: 1, short: 0, spare: 0, impaired: false, active: true,
+      name: "main-display", label: "Main display", quorum: 1, satisfying: 1, healthy: 1, short: 0, spare: 0, impaired: false, active: true,
       assigned_to: ["disp-1"], hidden: 0, down: [], alarms: [],
     },
     {
-      name: "spare-panel", label: "Spare panel", impact: "none",
-      quorum: 1, satisfying: 0, short: 1, spare: 0, impaired: true, active: true,
+      name: "spare-panel", label: "Spare panel", quorum: 1, satisfying: 0, healthy: 0, short: 1, spare: 0, impaired: true, active: true,
       assigned_to: [], hidden: 0, down: [], alarms: [],
     },
   ],
@@ -157,9 +148,9 @@ describe("SlotsPanel", () => {
     const row = slotRow(getByText("Table microphone"));
     expect(within(row).getByText("table-mic")).toBeTruthy(); // the address, beside the label
     expect(within(row).getByText("video-bar")).toBeTruthy();
-    // The health read's arithmetic (1 of 2 satisfying), not the slots read's
+    // The health read's arithmetic (1 of 2 working), not the slots read's
     // assignment count: see the divergence test below for why they can differ.
-    expect(within(row).getByText("1 of 2 satisfying")).toBeTruthy();
+    expect(within(row).getByText("1 of 2 working")).toBeTruthy();
     expect(within(row).getByText("mic-1")).toBeTruthy();
   });
 
@@ -168,10 +159,10 @@ describe("SlotsPanel", () => {
     expect(within(slotRow(getByText("Table microphone"))).getByText("short 1")).toBeTruthy();
     const staffed = slotRow(getByText("Main display"));
     expect(within(staffed).queryByText(/short/)).toBeNull();
-    expect(within(staffed).getByText("1 of 1 satisfying")).toBeTruthy();
+    expect(within(staffed).getByText("1 of 1 working")).toBeTruthy();
   });
 
-  // The slot rules decide what a short slot does to its system (#3645), so the
+  // The shipped rules decide what a short slot does to its system (#3645), so the
   // panel says how many are short and never that the system is degraded by it.
   it("makes no health claim of its own for a short slot", async () => {
     const { getByText } = await mount();
@@ -180,7 +171,7 @@ describe("SlotsPanel", () => {
   });
 
   it("counts an occupant the reader may not open instead of calling the slot empty", async () => {
-    const hiddenOne: FleetHealth = { ...health, slots: health.slots!.map((r) => (r.name === "spare-panel" ? { ...r, hidden: 1, satisfying: 1, short: 0 } : r)) };
+    const hiddenOne: FleetHealth = { ...health, slots: health.slots!.map((r) => (r.name === "spare-panel" ? { ...r, hidden: 1, satisfying: 1, healthy: 1, short: 0 } : r)) };
     const { getByText } = await mount({ health: hiddenOne });
     const row = slotRow(getByText("Spare panel"));
     expect(within(row).getByText("1 not visible to you")).toBeTruthy();
@@ -206,14 +197,14 @@ describe("SlotsPanel", () => {
       ...health,
       slots: health.slots!.map((r) =>
         r.name === "main-display"
-          ? { ...r, satisfying: 0, short: 1, impaired: true, down: ["disp-1"], alarms: [{ id: "a-1", severity: "high", message: "HDMI failed", component: "disp-1", component_id: uuidFor("disp-1"), raised_at: new Date().toISOString(), acknowledged: false }] }
+          ? { ...r, satisfying: 0, healthy: 0, short: 1, impaired: true, down: ["disp-1"], alarms: [{ id: "a-1", severity: "high", message: "HDMI failed", component: "disp-1", component_id: uuidFor("disp-1"), raised_at: new Date().toISOString(), acknowledged: false }] }
           : r,
       ),
     };
     const { getByText } = await mount({ health: degradedMainDisplay });
     const row = slotRow(getByText("Main display"));
     expect(within(row).getByText("short 1")).toBeTruthy();
-    expect(within(row).getByText("0 of 1 satisfying")).toBeTruthy();
+    expect(within(row).getByText("0 of 1 working")).toBeTruthy();
     // The occupant is marked down, not silently dropped from "filled by".
     const downBadge = within(row).getByText(/disp-1/, { selector: "[tabindex]" });
     expect(await tipOf(downBadge)).toBe("An open alarm has put this component in outage");
@@ -223,10 +214,10 @@ describe("SlotsPanel", () => {
 
   // #626 choices: a slot belonging to a choice's losing alternate can read
   // impaired on its own terms, but its own figures never counted toward the
-  // health. Rendering short/spare/impact for it anyway is the exact
+  // health. Rendering short/spare for it anyway is the exact
   // contradiction commit 5472723 fixed on HealthPanel; task 9 review, finding
   // C5, caught it reintroduced here.
-  it("does not render short/spare/impact for a slot whose alternate lost its choice", async () => {
+  it("does not render short/spare for a slot whose alternate lost its choice", async () => {
     const withInactiveChoice: FleetHealth = {
       ...health,
       slots: health.slots!.map((r) =>
@@ -242,12 +233,12 @@ describe("SlotsPanel", () => {
     // Only table-mic is inactive; main-display's own active figures still render.
     const mainDisplayRow = slotRow(getByText("Main display"));
     expect(within(mainDisplayRow).queryByText("not counted")).toBeNull();
-    expect(within(mainDisplayRow).getByText("1 of 1 satisfying")).toBeTruthy();
+    expect(within(mainDisplayRow).getByText("1 of 1 working")).toBeTruthy();
   });
 
   // Whether an alarm took a component down is a fact about the COMPONENT,
   // not about whether this slot's choice currently answers it: suppressing
-  // short/spare/impact for an inactive slot (the fix above) must not also
+  // short/spare for an inactive slot (the fix above) must not also
   // suppress the down marker on its occupant chips, or the operator loses
   // the one signal that would tell them the unbuilt alternate has a real
   // fault, not just an unstaffed slot (task 9 re-review, over-correction of C5).
@@ -262,7 +253,7 @@ describe("SlotsPanel", () => {
     };
     const { getByText } = await mount({ health: inactiveWithDownOccupant });
     const row = slotRow(getByText("Table microphone"));
-    // Still not counted, no short/impact badge (the C5 fix stands).
+    // Still not counted, no short badge (the C5 fix stands).
     expect(within(row).queryByText("short 1")).toBeNull();
     expect(within(row).getByText("not counted")).toBeTruthy();
     // But the occupant is still marked down.
@@ -285,7 +276,7 @@ describe("SlotsPanel", () => {
   // promises exactly that, so edit mode has to carry the control.
   describe("declaring a slot on the system", () => {
     const lectern: EffectiveSlot = {
-      name: "lectern-mic", label: "Lectern mic", quorum: 1, impact: "degraded", impact_default: "degraded", quorum_default: 1,
+      name: "lectern-mic", label: "Lectern mic", quorum: 1, quorum_default: 1,
       accepted_types: [], pinned_products: [], holds: "components", accepted_standards: [], position_labels: [], route_instances: [], from_standard: false,
       assigned_to: [], positions: [], assigned: 0, understaffed: 1,
     };
@@ -331,16 +322,16 @@ describe("SlotsPanel", () => {
       expect((patches()[0].body as { quorum: number }).quorum).toBe(3);
     });
 
-    it("keeps the declared quorum and impact when only the label of an overridden slot is edited", async () => {
+    it("keeps the declared quorum when only the label of an overridden slot is edited", async () => {
       // Declared 2 and degraded; overridden on this system to 1 and none.
-      const own: EffectiveSlot = { ...slots[2], quorum: 1, quorum_default: 2, quorum_overridden: true, impact: "none", impact_default: "degraded", impact_overridden: true };
+      const own: EffectiveSlot = { ...slots[2], quorum: 1, quorum_default: 2, quorum_overridden: true };
       const { getByLabelText, server } = await mount({ rows: [own], routes: { "PATCH /systems/{name}/slots/{slot}": { name: "spare-panel" } } });
       fireEvent.click(getByLabelText("Edit spare-panel"));
       fireEvent.input(getByLabelText("Name for spare-panel"), { target: { value: "Back panel" } });
       fireEvent.click(getByLabelText("Save spare-panel"));
       const patches = () => server.callsTo("PATCH", "/systems/boardroom/slots/spare-panel");
       await waitFor(() => expect(patches()).toHaveLength(1));
-      expect(patches()[0].body).toMatchObject({ label: "Back panel", quorum: 2, impact: "degraded" });
+      expect(patches()[0].body).toMatchObject({ label: "Back panel", quorum: 2 });
     });
 
     it("withdraws an ad hoc slot after confirmation with a DELETE", async () => {
@@ -413,7 +404,7 @@ describe("SlotsPanel", () => {
     expect(getByText("Table microphone")).toBeTruthy(); // the panel stays put
   });
 
-  // short/spare/impact, this panel's primary readout since task 9, come from
+  // short/spare, this panel's primary readout since task 9, come from
   // the health read, not the slots read. Invalidating only the slots key
   // after a write left those badges frozen at their pre-write values (task 9
   // review, finding C6): a slot reading "short 1" that just got its
@@ -575,23 +566,22 @@ describe("SlotsPanel", () => {
 });
 
 // A system may need less, or more, of a slot than its standard says (#3645):
-// its impact, quorum and expected input are each set here and withdrawn here,
+// its quorum and expected input are each set here and withdrawn here,
 // one at a time.
 describe("a slot's overrides on this system", () => {
   const OVERRIDE = "POST /systems/{name}/slots/{slot}:override";
-  // table-mic: the standard wants 2 and says degraded; this system wants 1.
+  // table-mic: the standard wants 2; this system wants 1.
   const overridden: EffectiveSlot = { ...slots[0], quorum: 1, quorum_default: 2, quorum_overridden: true, capacity: 4 };
   const writes = (server: Server) => server.callsTo("POST", "/systems/boardroom/slots/table-mic:override");
   const withOverride = (rows: EffectiveSlot[]) => mount({ rows, routes: { [OVERRIDE]: () => reply(null, 204) } });
   const fact = (field: string, slot = "table-mic") => within(document.querySelector(`[data-slot="${slot}"]`) as HTMLElement).getByTestId(`slot-${field}`);
 
   it("shows the value in force, marks it overridden, and says what the standard has", async () => {
-    await mount({ rows: [overridden, slots[1]], canUpdate: false });
+    const { queryByTestId } = await mount({ rows: [overridden, slots[1]], canUpdate: false });
     expect(fact("quorum").textContent).toContain("1");
     expect(fact("quorum").textContent).toContain("overridden here");
     expect(fact("quorum").textContent).toContain("standard: 2");
-    expect(fact("impact").textContent).toContain("degraded");
-    expect(fact("impact").textContent).not.toContain("overridden");
+    expect(queryByTestId("slot-impact")).toBeNull();
     expect(fact("quorum", "main-display").textContent).not.toContain("overridden");
   });
 
@@ -603,11 +593,11 @@ describe("a slot's overrides on this system", () => {
 
   it("sets one value and sends only that one", async () => {
     const { getByLabelText, server } = await withOverride([overridden]);
-    fireEvent.click(getByLabelText("Override Impact for table-mic"));
-    fireEvent.change(getByLabelText("Impact for table-mic"), { target: { value: "none" } });
-    fireEvent.click(getByLabelText("Save Impact for table-mic"));
+    fireEvent.click(getByLabelText("Override Quorum for table-mic"));
+    fireEvent.input(getByLabelText("Quorum for table-mic"), { target: { value: "3" } });
+    fireEvent.click(getByLabelText("Save Quorum for table-mic"));
     await waitFor(() => expect(writes(server)).toHaveLength(1));
-    expect(writes(server)[0].body).toEqual({ impact: "none" });
+    expect(writes(server)[0].body).toEqual({ quorum: 3 });
     // The health follows an override, so both reads run again.
     await waitFor(() => expect(readsOf(server, "health")).toBe(2));
     expect(readsOf(server, "slots")).toBe(2);
@@ -615,7 +605,7 @@ describe("a slot's overrides on this system", () => {
 
   it("withdraws one value on its own, and offers it only where this system overrides it", async () => {
     const { getByLabelText, queryByLabelText, server } = await withOverride([overridden]);
-    expect(queryByLabelText("Use the standard's Impact for table-mic")).toBeNull();
+    expect(queryByLabelText("Use the standard's Expected input for table-mic")).toBeNull();
     fireEvent.click(getByLabelText("Use the standard's Quorum for table-mic"));
     await waitFor(() => expect(writes(server)).toHaveLength(1));
     expect(writes(server)[0].body).toEqual({ withdraw: ["quorum"] });
@@ -630,12 +620,40 @@ describe("a slot's overrides on this system", () => {
     expect(writes(server)[0].body).toEqual({ expected_input: "hdmi3" });
   });
 
-  it.each([["0"], ["5"], ["1.5"], [""]])("refuses a quorum of %j before it writes: 1 to the slot's capacity", async (typed) => {
+  // Quorum 0 makes the slot optional here (#3697), so it is allowed; a quorum
+  // is a whole number from 0 up to the slot's capacity.
+  it("sets a quorum of 0, shows the slot as Optional, and keeps the expected input override alone", async () => {
+    const both: EffectiveSlot = { ...overridden, expected_input: "hdmi3", expected_input_default: "hdmi1", expected_input_overridden: true };
+    const { getByLabelText, server } = await withOverride([both]);
+    fireEvent.click(getByLabelText("Override Quorum for table-mic"));
+    fireEvent.input(getByLabelText("Quorum for table-mic"), { target: { value: "0" } });
+    fireEvent.click(getByLabelText("Save Quorum for table-mic"));
+    await waitFor(() => expect(writes(server)).toHaveLength(1));
+    expect(writes(server)[0].body).toEqual({ quorum: 0 });
+  });
+
+  it("reads a quorum of 0 as Optional, with the standard's value beside it", async () => {
+    const optional: EffectiveSlot = { ...overridden, quorum: 0 };
+    await mount({ rows: [optional], canUpdate: false });
+    expect(fact("quorum").textContent).toContain("Optional");
+    expect(fact("quorum").textContent).toContain("standard: 2");
+    expect(fact("quorum").textContent).not.toContain("0");
+  });
+
+  it("withdraws the expected input alone and leaves the quorum override", async () => {
+    const both: EffectiveSlot = { ...overridden, expected_input: "hdmi3", expected_input_default: "hdmi1", expected_input_overridden: true };
+    const { getByLabelText, server } = await withOverride([both]);
+    fireEvent.click(getByLabelText("Use the standard's Expected input for table-mic"));
+    await waitFor(() => expect(writes(server)).toHaveLength(1));
+    expect(writes(server)[0].body).toEqual({ withdraw: ["expected_input"] });
+  });
+
+  it.each([["5"], ["-1"], ["1.5"], [""]])("refuses a quorum of %j before it writes: 0 to the slot's capacity", async (typed) => {
     const { getByLabelText, getByRole, server } = await withOverride([overridden]);
     fireEvent.click(getByLabelText("Override Quorum for table-mic"));
     fireEvent.input(getByLabelText("Quorum for table-mic"), { target: { value: typed } });
     fireEvent.click(getByLabelText("Save Quorum for table-mic"));
-    expect(getByRole("alert").textContent).toBe("Quorum is a whole number from 1 to 4.");
+    expect(getByRole("alert").textContent).toBe("Quorum is a whole number from 0 to 4. Use 0 to make the slot optional.");
     expect(writes(server)).toHaveLength(0);
   });
 
@@ -653,7 +671,7 @@ describe("a slot's overrides on this system", () => {
 
   // Keyboard focus follows the form: into the control when it opens, back to
   // the pencil that opened it when it closes, never to the page body.
-  it.each([["Impact"], ["Quorum"], ["Expected input"]])("puts focus in the %s control on open, and back on its pencil on Cancel and on Escape", async (title) => {
+  it.each([["Quorum"], ["Expected input"]])("puts focus in the %s control on open, and back on its pencil on Cancel and on Escape", async (title) => {
     const { getByLabelText, queryByLabelText, server } = await withOverride([overridden]);
     const pencil = () => getByLabelText(`Override ${title} for table-mic`);
     fireEvent.click(pencil());
@@ -675,26 +693,26 @@ describe("a slot's overrides on this system", () => {
 
   it.each([["Save"], ["Cancel"]])("closes only the form on Escape from its %s button", async (button) => {
     const { getByLabelText, queryByLabelText, server } = await withOverride([overridden]);
-    fireEvent.click(getByLabelText("Override Impact for table-mic"));
-    await waitFor(() => expect(document.activeElement).toBe(getByLabelText("Impact for table-mic")));
-    const b = getByLabelText(`${button} Impact for table-mic`);
+    fireEvent.click(getByLabelText("Override Quorum for table-mic"));
+    await waitFor(() => expect(document.activeElement).toBe(getByLabelText("Quorum for table-mic")));
+    const b = getByLabelText(`${button} Quorum for table-mic`);
     b.focus();
     const outside = vi.fn();
     window.addEventListener("keydown", outside);
     fireEvent.keyDown(b, { key: "Escape" });
     window.removeEventListener("keydown", outside);
-    await waitFor(() => expect(document.activeElement).toBe(getByLabelText("Override Impact for table-mic")));
-    expect(queryByLabelText("Save Impact for table-mic")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(getByLabelText("Override Quorum for table-mic")));
+    expect(queryByLabelText("Save Quorum for table-mic")).toBeNull();
     expect(outside).not.toHaveBeenCalled();
     expect(writes(server)).toHaveLength(0);
   });
 
   it("puts focus back on the pencil after a save and after a withdraw", async () => {
     const { getByLabelText, server } = await withOverride([overridden]);
-    fireEvent.click(getByLabelText("Override Impact for table-mic"));
-    fireEvent.click(getByLabelText("Save Impact for table-mic"));
+    fireEvent.click(getByLabelText("Override Quorum for table-mic"));
+    fireEvent.click(getByLabelText("Save Quorum for table-mic"));
     await waitFor(() => expect(writes(server)).toHaveLength(1));
-    await waitFor(() => expect(document.activeElement).toBe(getByLabelText("Override Impact for table-mic")));
+    await waitFor(() => expect(document.activeElement).toBe(getByLabelText("Override Quorum for table-mic")));
     fireEvent.click(getByLabelText("Use the standard's Quorum for table-mic"));
     await waitFor(() => expect(document.activeElement).toBe(getByLabelText("Override Quorum for table-mic")));
   });
@@ -708,12 +726,12 @@ describe("a slot's overrides on this system", () => {
     });
     const elsewhere = document.createElement("input");
     document.body.append(elsewhere);
-    fireEvent.click(getByLabelText("Override Impact for table-mic"));
-    fireEvent.click(getByLabelText("Save Impact for table-mic"));
+    fireEvent.click(getByLabelText("Override Quorum for table-mic"));
+    fireEvent.click(getByLabelText("Save Quorum for table-mic"));
     await waitFor(() => expect(server.callsTo("POST", "/systems/boardroom/slots/table-mic:override")).toHaveLength(1));
     elsewhere.focus();
     land();
-    await waitFor(() => expect(getByLabelText("Override Impact for table-mic")).toBeTruthy());
+    await waitFor(() => expect(getByLabelText("Override Quorum for table-mic")).toBeTruthy());
     await new Promise((r) => setTimeout(r, 50));
     expect(document.activeElement).toBe(elsewhere);
     elsewhere.remove();
@@ -721,10 +739,9 @@ describe("a slot's overrides on this system", () => {
 
   it("withdraws an override on a slot declared on this system, and calls the other value declared", async () => {
     const own: EffectiveSlot = { ...slots[2], quorum: 1, quorum_default: 2, quorum_overridden: true };
-    const { getByLabelText, queryByLabelText, server } = await withOverride([own]);
+    const { getByLabelText, server } = await withOverride([own]);
     expect(fact("quorum", "spare-panel").textContent).toContain("declared: 2");
     expect(fact("quorum", "spare-panel").textContent).not.toContain("standard");
-    expect(queryByLabelText("Use the declared Impact for spare-panel")).toBeNull();
     fireEvent.click(getByLabelText("Use the declared Quorum for spare-panel"));
     await waitFor(() => expect(server.callsTo("POST", "/systems/boardroom/slots/spare-panel:override")).toHaveLength(1));
     expect(server.callsTo("POST", "/systems/boardroom/slots/spare-panel:override")[0].body).toEqual({ withdraw: ["quorum"] });

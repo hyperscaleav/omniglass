@@ -20,7 +20,7 @@ const health = {
   health: "degraded",
   slots: [
     {
-      name: "display", label: "Display", impact: "degraded", quorum: 1, satisfying: 1, short: 0, spare: 0,
+      name: "display", label: "Display", quorum: 1, satisfying: 1, healthy: 1, short: 0, spare: 0,
       impaired: true, active: true, assigned_to: ["display-1"], down: [],
       alarms: [
         { id: "al-1", component: "display-1", component_id: uuidFor("ss-c1"), severity: "major", message: "Lamp hours high", raised_at: "2026-10-18T10:00:00Z" },
@@ -78,13 +78,14 @@ describe("SystemSummary", () => {
     expect(text).not.toMatch(never);
   });
 
-  // What is short is the server's reason (#3645), never a count made here.
-  it("reads the server's reason for an incomplete system, and the slot of the system's own alarm", async () => {
+  // A system short of components reads healthy and lists the Warning that says
+  // so, with the slot it names (#3697): never an "incomplete" health.
+  it("lists the system's own Warning with the slot it names, and offers no incomplete health", async () => {
     const server = serve({
       "/views/fleet": view,
       "/systems/{name}/health": {
-        ...health, health: "incomplete", reason: "slot display is short 1 (never installed)",
-        slots: [{ ...health.slots![0], assigned_to: [], alarms: [], satisfying: 0, short: 1 }],
+        ...health, health: "healthy",
+        slots: [{ ...health.slots![0], assigned_to: [], alarms: [], satisfying: 0, healthy: 0, short: 1 }],
         alarms: [{ id: "own", severity: "warning", message: "A slot has no spare left", raised_at: "2026-10-18T10:00:00Z", slots: [{ slot: "display" }] }],
       },
       "/systems": { systems: [] },
@@ -94,8 +95,8 @@ describe("SystemSummary", () => {
     render(() => <SystemSummary systemId={sys} />);
     await server.settle();
     const card = screen.getByTestId(`system-summary-${sys}`);
-    expect(card).toHaveTextContent("slot display is short 1 (never installed)");
-    expect(card).not.toHaveTextContent("slots filled");
+    expect(card).toHaveTextContent("A slot has no spare left");
+    expect(card).not.toHaveTextContent("incomplete");
     expect(within(card).getByText("display")).toBeTruthy();
   });
 });
