@@ -1,0 +1,29 @@
+title: Decide what a failed part means for a system
+description: A system's health comes from rules you can see. Change what one slot means on one system and watch its health follow.
+setup:
+  - put: /components/hq-mr86-1-touch-control-1/impairment
+    body: { unplugged: true }
+  - until: { get: /systems/hq-mr86-1/alarms, contains: slot-degraded, timeout: 120000 }
+steps:
+  - goto: /systems/hq-mr86-1
+    caption: The touch panel in Hubble is unplugged, so its system reads degraded.
+  - wait: { selector: '[data-testid="alarms-box"]:has-text("Touch Control")', timeout: 20000 }
+    caption: Alarms shows why. The panel is down, and its slot needs it.
+    hold: 1500
+  - click: { role: tab, name: Configure }
+    caption: Here, nobody can work without the panel. Say so under Configure.
+  - click: 'button:text-is("Edit") >> nth=0'
+    caption: Edit the system.
+  - click: 'button[aria-label="Override Impact for touch-control"]'
+    caption: Change the slot's impact, on this system only.
+  - select: { target: 'select[aria-label="Impact for touch-control"]', value: outage }
+    caption: Losing the panel is now an outage here.
+  - click: 'button[aria-label="Save Impact for touch-control"]'
+    caption: Save. The standard still says degraded for every other system.
+  - goto: /systems/hq-mr86-1
+    caption: Open the system again.
+  - wait: { selector: '[data-testid="system-header"]:has-text("outage")', timeout: 30000 }
+    caption: It now reads outage. No rule was written.
+  - wait: { selector: '[data-testid="alarms-box"]:has-text("Slot outage")', timeout: 30000 }
+    caption: Alarms says why, and what caused it.
+    poster: true
