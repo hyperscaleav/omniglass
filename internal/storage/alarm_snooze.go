@@ -98,6 +98,11 @@ const snoozeFleetLock = "alarm-snoozes"
 // fleet's against one of many. The fleet's comes last, so a verb holding it
 // waits on nothing more and an announcement waiting for it is never waited on
 // by the verb it waits for.
+//
+// So two snoozes anywhere take turns, for one small write each, and any snooze
+// waits out an announcement of many (about 3 s for 16,000 alarms). The other
+// way round, verbs sharing it and announcements alone, would make the
+// announcements of an alarm storm wait on each other instead.
 func lockSnooze(ctx context.Context, q txQuerier, ownerID, dedupKey string) error {
 	if err := lockAdvisory(ctx, q, snoozeLockKey(ownerID, dedupKey)); err != nil {
 		return err
@@ -249,7 +254,9 @@ func SnoozeReason(until time.Time, by string) string {
 // row is delivered by that commit, so no later check could catch it), and a
 // transition of the alarm waits for a snooze in flight. Shared, so
 // transitions never wait on each other. The verbs take nothing before the
-// lock and the sweep only tries it, so no order of the three can deadlock.
+// lock, and the fleet's after it (lockSnooze); the sweep only tries the
+// alarm's, then waits for the fleet's, which no holder waits under. So no
+// order of the three can deadlock.
 func alarmSnooze(ctx context.Context, q txQuerier, alarmID string, lock bool) (string, error) {
 	out, err := alarmSnoozes(ctx, q, []string{alarmID}, lock)
 	if err != nil {
