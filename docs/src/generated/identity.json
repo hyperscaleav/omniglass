@@ -25,6 +25,12 @@
       "labelled": false
     },
     {
+      "table": "alarm_root_recheck_due",
+      "shape": "id only",
+      "reason": "a component whose dependency was removed or changed, so the quiet alarms below it are checked again (#3663); the sweep's work list, never named",
+      "labelled": false
+    },
+    {
       "table": "alarm_slot",
       "shape": "id only",
       "reason": "what a system's alarm names (#3204, #3655): a slot, a member of it, or a member in no slot (#3696), once per member; keyed by its own id, read through its alarm, never addressed on its own",
