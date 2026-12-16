@@ -1,29 +1,29 @@
-title: Decide what a failed part means for a system
-description: A system's health comes from rules you can see. Change what one slot means on one system and watch its health follow.
+title: See why a system is in outage, and make a part optional
+description: A system's health is its worst open alarm. Read the alarm that took it down, then say this system can do without that part.
 setup:
-  - put: /components/hq-mr86-1-touch-control-1/impairment
+  - put: /components/hq-mr55-1-touch-control-1/impairment
     body: { unplugged: true }
-  - until: { get: /systems/hq-mr86-1/alarms, contains: slot-degraded, timeout: 120000 }
+  - until: { get: /systems/hq-mr55-1/health, contains: '"health":"outage"', timeout: 120000 }
 steps:
-  - goto: /systems/hq-mr86-1
-    caption: The touch panel in Hubble is unplugged, so its system reads degraded.
+  - goto: /systems/hq-mr55-1
+    caption: The touch panel in Focus Room is unplugged, so its system reads outage.
   - wait: { selector: '[data-testid="alarms-box"]:has-text("Touch Control")', timeout: 20000 }
-    caption: Alarms shows why. The panel is down, and its slot needs it.
+    caption: Alarms says why. The panel is down, and no spare fills its slot.
     hold: 1500
   - click: { role: tab, name: Configure }
-    caption: Here, nobody can work without the panel. Say so under Configure.
+    caption: Say this system can do without the panel.
   - click: 'button:text-is("Edit") >> nth=0'
     caption: Edit the system.
-  - click: 'button[aria-label="Override Impact for touch-control"]'
-    caption: Change the slot's impact, on this system only.
-  - select: { target: 'select[aria-label="Impact for touch-control"]', value: outage }
-    caption: Losing the panel is now an outage here.
-  - click: 'button[aria-label="Save Impact for touch-control"]'
-    caption: Save. The standard still says degraded for every other system.
-  - goto: /systems/hq-mr86-1
+  - click: 'button[aria-label="Override Quorum for touch-control"]'
+    caption: A slot's quorum is how many working parts it needs.
+  - press: "0"
+    caption: Zero means the slot is optional, on this system only.
+  - click: 'button[aria-label="Save Quorum for touch-control"]'
+    caption: Save it.
+  - goto: /systems/hq-mr55-1
     caption: Open the system again.
-  - wait: { selector: '[data-testid="system-header"]:has-text("outage")', timeout: 30000 }
-    caption: It now reads outage. No rule was written.
-  - wait: { selector: '[data-testid="alarms-box"]:has-text("Slot outage")', timeout: 30000 }
-    caption: Alarms says why, and what caused it.
+  - wait: { selector: '[data-testid="system-header"]:has-text("healthy")', timeout: 30000 }
+    caption: It reads healthy now.
+  - wait: { selector: '[data-testid="alarms-box"]:has-text("in Touch Control, optional")', timeout: 30000 }
+    caption: The panel's alarm stays open, marked optional.
     poster: true
