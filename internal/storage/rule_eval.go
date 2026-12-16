@@ -82,7 +82,9 @@ type ruleOwner struct {
 // Lock order, the same on every path that acts on a rule's alarms: the
 // rule's row first (FOR SHARE here and in the sweep, FOR UPDATE in a rule
 // write), then the series lock (ruleSeriesLockKey), then the health locks a
-// raise or clear takes. The row lock is the first lock an ingest takes
+// raise or clear takes. A rule write takes no series lock while its row is
+// held: the row alone keeps out every other evaluation of the rule
+// (settlingRules, #3701). The row lock is the first lock an ingest takes
 // after its receipt and its instance-cap locks (lockInstanceCaps, which only
 // a landing takes), so it never waits on a rule while holding a series or
 // health lock. A severity
@@ -534,7 +536,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, action rules.Action, now time.Time, s transitionSample, others func() (rules.Action, error)) error {
 	lock := ruleSeriesLockKey(r.ID, comp.ID, instance)
 	if w := streakWritesFrom(ctx); w == nil || !w.locked[lock] {
-		if err := lockAdvisory(ctx, tx, lock); err != nil {
+		if err := lockRuleSeries(ctx, tx, r.ID, comp.ID, instance); err != nil {
 			return err
 		}
 	}
@@ -1496,7 +1498,7 @@ func (p *PG) endFiringsWith(ctx context.Context, tx pgx.Tx, actorID string, r Ev
 				continue
 			}
 		}
-		if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, c.component, c.instance)); err != nil {
+		if err := lockRuleSeries(ctx, tx, r.ID, c.component, c.instance); err != nil {
 			return err
 		}
 		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, c.instance, transitionSample{}, cause); err != nil {
@@ -1577,7 +1579,7 @@ func (p *PG) settleFiringSeverity(ctx context.Context, tx pgx.Tx, actorID string
 	if (was.Severity == "") == (is.Severity == "") {
 		return nil
 	}
-	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(is.ID, o.comp.ID, instance)); err != nil {
+	if err := lockRuleSeries(ctx, tx, is.ID, o.comp.ID, instance); err != nil {
 		return err
 	}
 	if is.Severity != "" {

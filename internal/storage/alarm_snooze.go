@@ -58,7 +58,7 @@ func snoozeTarget(ctx context.Context, tx pgx.Tx, componentName, alarmID string)
 	// of the transaction: a row lock cannot, since the first snooze of an
 	// alarm has no row to lock, and two of them would both audit an empty
 	// before.
-	if err := lockAdvisory(ctx, tx, snoozeLockKey(component.ID, key)); err != nil {
+	if err := lockSnooze(ctx, tx, component.ID, key); err != nil {
 		return nil, "", err
 	}
 	return component, key, nil
@@ -83,6 +83,26 @@ func componentOwner(c *Component) snoozeOwner {
 // snoozeLockKey names one alarm's snooze for the advisory lock.
 func snoozeLockKey(componentID, dedupKey string) string {
 	return "alarm-snooze:" + componentID + "/" + dedupKey
+}
+
+// maxSnoozeLocks is the most alarms announced at once that each take their own
+// snooze lock. Each lock has a place in Postgres's one lock table, so a write
+// announcing a fleet's alarms would fill it and fail every time (#3701). Past
+// this it shares snoozeFleetLock instead, which every snooze verb also takes.
+const maxSnoozeLocks = 1000
+
+const snoozeFleetLock = "alarm-snoozes"
+
+// lockSnooze takes one alarm's snooze for a verb, to the end of its
+// transaction: the alarm's own lock against an announcement of few, then the
+// fleet's against one of many. The fleet's comes last, so a verb holding it
+// waits on nothing more and an announcement waiting for it is never waited on
+// by the verb it waits for.
+func lockSnooze(ctx context.Context, q txQuerier, ownerID, dedupKey string) error {
+	if err := lockAdvisory(ctx, q, snoozeLockKey(ownerID, dedupKey)); err != nil {
+		return err
+	}
+	return lockAdvisory(ctx, q, snoozeFleetLock)
 }
 
 // readAlarmTx reads one alarm in the caller's transaction, so a verb returns
@@ -351,7 +371,8 @@ func (p *PG) endNextExpiredSnooze(ctx context.Context, skip []string) (bool, str
 	// what it left.
 	lockKey := snoozeLockKey(c.id, key)
 	var locked bool
-	if err := tx.QueryRow(ctx, `select pg_try_advisory_xact_lock(hashtextextended($1, 0))`, lockKey).Scan(&locked); err != nil {
+	if err := tx.QueryRow(ctx, `select pg_try_advisory_xact_lock(hashtextextended($1, 0)) and pg_try_advisory_xact_lock(hashtextextended($2, 0))`,
+		lockKey, snoozeFleetLock).Scan(&locked); err != nil {
 		return false, "", fmt.Errorf("storage: lock an expired snooze: %w", err)
 	}
 	if !locked {

@@ -514,6 +514,15 @@ func (p *PG) reprimeReaders(ctx context.Context, tx pgx.Tx, name string, comps f
 	if err := marks(); err != nil {
 		return err
 	}
+	ids := make([]string, len(rs))
+	for i, r := range rs {
+		ids[i] = r.ID
+	}
+	return p.settlingRules(ctx, tx, ids, func(ctx context.Context) error { return p.reprime(ctx, tx, rs, name, comps) })
+}
+
+// reprime is reprimeReaders' evaluation, of the rules rs it holds.
+func (p *PG) reprime(ctx context.Context, tx pgx.Tx, rs []EventRule, name string, comps func(ruleID string) ([]string, error)) error {
 	var now time.Time
 	m := newRuleMatcher(p, nil)
 	for _, r := range rs {
