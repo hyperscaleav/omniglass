@@ -294,6 +294,9 @@ telemetry: {
     system_event_rule_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  alarm_root_recheck_due: {
+    shape: sql_table
+  }
   alarm_slot: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -895,12 +898,6 @@ audit: {
   retired_sample: {
     shape: sql_table
     id: bigint {constraint: primary_key}
-  }
-}
-
-unclustered: {
-  alarm_root_recheck_due: {
-    shape: sql_table
   }
 }
 

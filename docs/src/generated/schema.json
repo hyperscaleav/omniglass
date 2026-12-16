@@ -5319,6 +5319,21 @@
      }
     ]
    },
+   "alarm_root_recheck_due": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false
+     },
+     {
+      "name": "marked_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ]
+   },
    "alarm_slot": {
     "columns": [
      {
@@ -9893,23 +9908,6 @@
       "name": "outpost_loss",
       "type": "jsonb",
       "nullable": true
-     }
-    ]
-   }
-  },
-  "unclustered": {
-   "alarm_root_recheck_due": {
-    "columns": [
-     {
-      "name": "component_id",
-      "type": "uuid",
-      "nullable": false
-     },
-     {
-      "name": "marked_at",
-      "type": "timestamp with time zone",
-      "nullable": false,
-      "default": "now()"
      }
     ]
    }

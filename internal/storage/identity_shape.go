@@ -233,6 +233,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"component_event_rule_live":         {Shape: ShapeIDOnly, Reason: "when a rule last judged a sample, keyed by the rule's uuid; nothing addresses it by name"},
 	"evaluation_partition_pass":         {Shape: ShapeIDOnly, Reason: "when a holder last passed a partition, keyed by the partition number; nothing addresses it by name"},
 	"component_event_due":               {Shape: ShapeIDOnly, Reason: "a series a component event rule reads that a landing marked for the pipeline to evaluate (#3309), keyed by component, lane, key, instance and source; nothing addresses it by name"},
+	"alarm_root_recheck_due":            {Shape: ShapeIDOnly, Reason: "a component whose dependency was removed or changed, so the quiet alarms below it are checked again (#3663); the sweep's work list, never named"},
 	"health_recompute_due":              {Shape: ShapeIDOnly, Reason: "a component whose health cause moved under a write that must not wait on its health locks (#3102); the sweep's work list, never named"},
 	"component_event_rule_firing":       {Shape: ShapeIDOnly, Reason: "one place a rule is firing, keyed by rule, component and instance; nothing addresses it by name"},
 	"component_event_rule_binding":      {Shape: ShapeIDOnly, Reason: "where a component event rule applies, a product or a component, with its overrides (#3224); keyed by rule and point"},
