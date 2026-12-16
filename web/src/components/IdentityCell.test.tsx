@@ -10,7 +10,7 @@ describe("IdentityCell", () => {
   // opacity took it to 3.2:1 on the dark theme (#3543). jsdom cannot measure
   // contrast, so pin the cause: no opacity class inside the name line.
   it("does not dim the namespace a second time", () => {
-    const { container } = render(() => <IdentityCell entity={{ name: "codec-1", namespace: "builtin" }} />);
+    const { container } = render(() => <IdentityCell entity={{ name: "codec-1", namespace: "builtin" } as never} />);
     expect(container.textContent).toContain("builtin/");
     expect(container.querySelector('[class*="opacity"]')).toBeNull();
   });
