@@ -94,16 +94,19 @@ export default function SlotOverrides(p: {
     focusPencil(k);
   };
   const focusOnMount = (el: HTMLElement) => queueMicrotask(() => el.focus());
-  const onKey = (k: OverrideField) => (e: KeyboardEvent) => {
-    // Enter on the impact list is the browser's: it opens or picks.
-    if (e.key === "Enter" && k !== "impact") {
-      e.preventDefault();
-      save(k);
-    } else if (e.key === "Escape") {
-      // Not the blade's Escape too, which would close the whole page.
-      e.stopPropagation();
-      close(k);
-    }
+  // Enter in a text field saves it. On the impact list Enter is the browser's:
+  // it opens or picks.
+  const onEnter = (k: OverrideField) => (e: KeyboardEvent) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    save(k);
+  };
+  // On the form as a whole, so Escape works from Save and Cancel as well.
+  const onEscape = (k: OverrideField) => (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || editing() !== k) return;
+    // Not the blade's Escape too, which would close the whole page.
+    e.stopPropagation();
+    close(k);
   };
 
   const Control = (q: { k: OverrideField; title: string }) => (
@@ -118,11 +121,11 @@ export default function SlotOverrides(p: {
           value={draft()}
           onInput={(e) => setDraft(e.currentTarget.value)}
           ref={focusOnMount}
-          onKeyDown={onKey(q.k)}
+          onKeyDown={onEnter(q.k)}
         />
       }
     >
-      <select ref={focusOnMount} onKeyDown={onKey(q.k)} class="select select-bordered select-xs w-28" aria-label={`${q.title} for ${p.slot.name}`} value={draft()} onChange={(e) => setDraft(e.currentTarget.value)}>
+      <select ref={focusOnMount} class="select select-bordered select-xs w-28" aria-label={`${q.title} for ${p.slot.name}`} value={draft()} onChange={(e) => setDraft(e.currentTarget.value)}>
         <For each={IMPACT_OPTIONS}>{(o) => <option value={o.value}>{o.label}</option>}</For>
       </select>
     </Show>
@@ -133,7 +136,7 @@ export default function SlotOverrides(p: {
       <ul ref={list} class={canSet() ? "flex flex-col" : "flex flex-wrap items-center gap-x-5 gap-y-1"}>
         <For each={fields()} keyed={(f) => f.key}>
           {(f) => (
-            <li data-testid={`slot-${f().key}`} class="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+            <li data-testid={`slot-${f().key}`} onKeyDown={(e) => onEscape(f().key)(e)} class="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
               <span class={`text-[10.5px] uppercase tracking-wide text-faint ${canSet() ? "w-28 shrink-0" : ""}`}>{f().title}</span>
               <Show
                 when={canSet() && editing() === f().key}

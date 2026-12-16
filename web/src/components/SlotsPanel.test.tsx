@@ -673,6 +673,22 @@ describe("a slot's overrides on this system", () => {
     expect(writes(server)).toHaveLength(0);
   });
 
+  it.each([["Save"], ["Cancel"]])("closes only the form on Escape from its %s button", async (button) => {
+    const { getByLabelText, queryByLabelText, server } = await withOverride([overridden]);
+    fireEvent.click(getByLabelText("Override Impact for table-mic"));
+    await waitFor(() => expect(document.activeElement).toBe(getByLabelText("Impact for table-mic")));
+    const b = getByLabelText(`${button} Impact for table-mic`);
+    b.focus();
+    const outside = vi.fn();
+    window.addEventListener("keydown", outside);
+    fireEvent.keyDown(b, { key: "Escape" });
+    window.removeEventListener("keydown", outside);
+    await waitFor(() => expect(document.activeElement).toBe(getByLabelText("Override Impact for table-mic")));
+    expect(queryByLabelText("Save Impact for table-mic")).toBeNull();
+    expect(outside).not.toHaveBeenCalled();
+    expect(writes(server)).toHaveLength(0);
+  });
+
   it("puts focus back on the pencil after a save and after a withdraw", async () => {
     const { getByLabelText, server } = await withOverride([overridden]);
     fireEvent.click(getByLabelText("Override Impact for table-mic"));
