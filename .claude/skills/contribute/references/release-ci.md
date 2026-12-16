@@ -6,8 +6,8 @@ description: "The CI gates on every PR and the release cut from main by merging 
 `make test` is the local gate (the [test-driven](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/test-driven.md) doctrine says
 validate locally, do not lean on CI). CI is the backstop, and release-please cuts each
 release from `main`.
-Fourteen workflows carry it: `test`, `pr-title`, `image`, `docs-shots`, `gen-drift`,
-`docs-build`, `migrations`, `preview-comment`, `pr-body`, `regression-test`, `demo-prune`, `release-please`, `release`, and `goreleaser`.
+Fifteen workflows carry it: `test`, `pr-title`, `image`, `docs-shots`, `gen-drift`,
+`docs-build`, `migrations`, `preview-comment`, `pr-body`, `regression-test`, `query-cost`, `demo-prune`, `release-please`, `release`, and `goreleaser`.
 The three agent workflows (`agent-build`, `agent-review`, `agent-fix`) run Claude Code agents
 on GitHub-hosted runners and have a page of their own, [Agents in CI](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/agents-in-ci.md).
 
@@ -67,7 +67,9 @@ pushes (see [Container image](https://docs.omniglass.hyperscaleav.com/deployment
 `run:preview` label (see [PR previews](https://docs.omniglass.hyperscaleav.com/developer/contributing/pr-previews/)). **`pr-body.yml`** lints the PR body on every PR: a short plain summary, the story clip or
 `story: none (<reason>)`, Needs you and Risk lines, the rest folded (#3360); no CI job records a
 demo or a story: a person records a story locally, an agent in its own run (#3369) ([demos](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md#a-prs-story)). **`regression-test.yml`** fails a PR that closes a bug or flaky-test
-issue (label or Bug type) without changing a test or carrying a reasoned `regression-test: none (<reason>)` line.
+issue (label or Bug type) without changing a test or carrying a reasoned `regression-test: none (<reason>)` line. **`query-cost.yml`** fails a PR that changes a query, an index or a
+migration and shows neither the table `make query-cost` prints, measured with 1,000 items or more, nor a
+reasoned `query-cost: none (<reason>)` line (#3707).
 **`demo-prune.yml`** deletes an evidence ref 30 days after its
 PR closes.
 
@@ -126,8 +128,8 @@ up-to-date rule met on the commit that actually lands, without a rebase loop or 
 The queue waits for each required check (`test`, `e2e`, `gen-drift`, `smoke-lab`, `lint` and
 `agent-review`) to report on the queue entry, so every workflow that reports one also runs on `merge_group`. A
 queue entry has its own ref, so the workflows' `github.ref` concurrency groups give each entry a
-run of its own. Three lints have nothing to read there: `pr-title.yml`, `pr-body.yml` and `regression-test.yml` checked
-the PR's title and body before it could be queued, so on `merge_group` their `lint` job passes
+run of its own. Four lints have nothing to read there: `pr-title.yml`, `pr-body.yml`, `regression-test.yml` and `query-cost.yml`
+checked the PR's title and body before it could be queued, so on `merge_group` their `lint` job passes
 without reading a PR. `image.yml` runs only the arm64 smoke in the queue and publishes no image, since
 a queue entry's commit may never land; the publish runs on `main` pushes. `agent-review.yml` reads
 the ruling already given on the PR's head there, and reviews nothing. A queue entry runs

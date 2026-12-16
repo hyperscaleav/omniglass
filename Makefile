@@ -3,7 +3,7 @@
 # #1193). Production deploy is BYO Postgres; tests use ephemeral testcontainer
 # Postgres.
 
-.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus test-go-evalbench
+.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline query-cost footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus test-go-evalbench
 
 # The bare `make` (#1196) needs only Docker. From one Dockerfile and one tree
 # it builds the image and exports this machine's own binary to
@@ -119,6 +119,19 @@ perf-check: all
 
 perf-baseline: all
 	./bin/omniglass lab perf baseline --size $(SIZE) --runs $(PERF_RUNS) $(PERF_ARGS)
+
+# What the storage paths cost Postgres as the fleet grows (#3707): each path of
+# internal/storage/query_cost_test.go at ITEMS/10 and ITEMS items, with every
+# statement it ran, its calls, time, compile time and rows read. A PR that
+# changes a query pastes the table of the path it changed into its body, outside
+# a code fence. PATHS picks tests by name (PATHS=RemovedRelationship). It fails
+# when a statement runs once per item with no reason given. Needs only Docker.
+ITEMS ?= 5000
+PATHS ?=
+query-cost:
+	@mkdir -p bin; QUERY_COST_ITEMS=$(ITEMS) TESTCONTAINERS_RYUK_DISABLED=true go test ./internal/storage -run 'TestQueryCost.*$(PATHS)' -count=1 -v -p 1 -parallel 1 -timeout 60m > bin/query-cost.log 2>&1; rc=$$?; \
+	  sed -n 's/^        //p; /^ *--- /p; /^ok /p; /^FAIL/p; /^ *query_cost_test.go:/p' bin/query-cost.log; \
+	  [ $$rc = 0 ] || echo "failed; the whole output is bin/query-cost.log"; exit $$rc
 
 # Build the single binary with the Go toolchain (no console embedded; serves
 # the build-the-console placeholder under /web), stamped with the build id.
