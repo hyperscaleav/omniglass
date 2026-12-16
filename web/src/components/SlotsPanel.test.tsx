@@ -669,6 +669,17 @@ describe("a slot's overrides on this system", () => {
     expect((getByLabelText("Quorum for table-mic") as HTMLInputElement).value).toBe("4");
   });
 
+  // The field opens holding the old value. Typing replaces it: a 0 typed beside
+  // the old 1 would ask for ten.
+  it("selects the old value on open, so typing replaces it", async () => {
+    const select = vi.spyOn(HTMLInputElement.prototype, "select");
+    const { getByLabelText } = await withOverride([overridden]);
+    fireEvent.click(getByLabelText("Override Quorum for table-mic"));
+    const field = getByLabelText("Quorum for table-mic");
+    await waitFor(() => expect(select.mock.contexts).toContain(field));
+    select.mockRestore();
+  });
+
   // Keyboard focus follows the form: into the control when it opens, back to
   // the pencil that opened it when it closes, never to the page body.
   it.each([["Quorum"], ["Expected input"]])("puts focus in the %s control on open, and back on its pencil on Cancel and on Escape", async (title) => {

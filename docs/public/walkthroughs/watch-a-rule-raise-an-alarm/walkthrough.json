@@ -1,7 +1,7 @@
 {
   "id": "watch-a-rule-raise-an-alarm",
   "title": "Watch a rule raise an alarm",
-  "description": "A simulated touch panel has just been unplugged. Open the system it serves, and watch the official reachability rule open a High alarm that takes the system to degraded while you look.",
+  "description": "A simulated touch panel has just been unplugged. Open the system it serves, and watch the official reachability rule open a High alarm that takes the system to outage while you look.",
   "steps": [
     {
       "n": 1,
@@ -30,15 +30,15 @@
     {
       "n": 5,
       "kind": "wait",
-      "caption": "Touch Control is short, so the system reads degraded.",
+      "caption": "Nothing else fills Touch Control, so the system reads outage.",
       "still": "step-05.png"
     }
   ],
   "poster": "step-04.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 35.6,
-    "bytes": 568791,
-    "previewBytes": 439628
+    "seconds": 36,
+    "bytes": 549586,
+    "previewBytes": 448804
   }
 }
