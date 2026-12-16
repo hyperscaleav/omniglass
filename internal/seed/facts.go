@@ -201,7 +201,6 @@ type factsSystemEventRule struct {
 	Name           string `json:"name"`
 	Label          string `json:"label,omitempty"`
 	Description    string `json:"description,omitempty"`
-	PerSlot        bool   `json:"per_slot,omitempty"`
 	Fire           string `json:"fire"`
 	Clear          string `json:"clear,omitempty"`
 	Severity       string `json:"severity,omitempty"`
@@ -248,7 +247,7 @@ type seedFactsDoc struct {
 	LabelRules     []factsLabelRule     `json:"label_rules"`
 	SeverityLevels []factsSeverityLevel `json:"severity_levels"`
 	EventRules     []factsEventRule     `json:"event_rules"`
-	// SystemEventRules is the shipped slot rules (#3656), bound at the
+	// SystemEventRules is the shipped system rules (#3656), bound at the
 	// platform.
 	SystemEventRules []factsSystemEventRule `json:"system_event_rules"`
 	PlatformFigures  []factsPlatformFigure  `json:"platform_figures"`
@@ -517,7 +516,7 @@ func FactsJSON() ([]byte, error) {
 	}
 	for _, r := range sers.Rules {
 		doc.SystemEventRules = append(doc.SystemEventRules, factsSystemEventRule{Name: r.Name, Label: r.Label, Description: r.Description,
-			PerSlot: r.PerSlot, Fire: r.FireCriteria.Expr, Clear: clearExpr(r.ClearCriteria), Severity: r.Severity,
+			Fire: r.FireCriteria.Expr, Clear: clearExpr(r.ClearCriteria), Severity: r.Severity,
 			FireEventType: r.FireEventType, ClearEventType: r.ClearEventType})
 	}
 

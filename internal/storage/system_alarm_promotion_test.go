@@ -13,27 +13,26 @@ import (
 // with no clear pending. Until then it keeps its cleared root and says
 // nothing, so a recovery pages nobody.
 
-// promotionRoom is the fixture with the shipped slot rule off in room-101 and
-// one rule of its own on the projection slot, per slot or not, overridden for
+// promotionRoom is the fixture with the shipped outage rule off in room-101
+// and one rule of its own on the projection slot, naming it or over the whole
+// system, overridden for
 // room-101 alone. It returns with the projector down and the rule's alarm open
 // under the projector's.
-func promotionRoom(t *testing.T, perSlot bool, clear string, over storage.SystemEventRuleOverrides) (f *sysAlarmFixture, dead, alarm storage.Alarm) {
+func promotionRoom(t *testing.T, whole bool, clear string, over storage.SystemEventRuleOverrides) (f *sysAlarmFixture, dead, alarm storage.Alarm) {
 	t.Helper()
 	f = newSysAlarmFixture(t)
 	f.pager(t)
-	f.bind(t, "slot-outage", storage.SystemEventRuleBindingSpec{System: "room-101",
+	f.bind(t, "component-outage", storage.SystemEventRuleBindingSpec{System: "room-101",
 		Overrides: storage.SystemEventRuleOverrides{Enabled: boolp(false)}, VariableRead: f.all})
-	subject := "slot.projection"
-	if perSlot {
-		subject = "each"
-	}
-	fire := subject + `.satisfying == 0`
-	if perSlot {
-		fire = `each.name == "projection" && ` + fire
+	criteria := func(x string) *string {
+		if whole {
+			return sp(`any(slots, .name == "projection" && .` + x + `)`)
+		}
+		return sp("slot.projection." + x)
 	}
 	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all,
-		Name: "projector-out", Label: sp("Projector out"), PerSlot: &perSlot, Severity: sp("high"),
-		FireCriteria: sp(fire), ClearCriteria: sp(subject + clear)}); err != nil {
+		Name: "projector-out", Label: sp("Projector out"), Severity: sp("high"),
+		FireCriteria: criteria("satisfying == 0"), ClearCriteria: criteria(clear)}); err != nil {
 		t.Fatal(err)
 	}
 	f.sweep(t)
@@ -48,13 +47,14 @@ func promotionRoom(t *testing.T, perSlot bool, clear string, over storage.System
 	return f, *d, open[0]
 }
 
-// eachKind runs a test for a rule that names its slot and for a per-slot one.
-func eachKind(t *testing.T, run func(t *testing.T, perSlot bool)) {
+// eachKind runs a test for a rule that names its slot and for one over the
+// whole system.
+func eachKind(t *testing.T, run func(t *testing.T, whole bool)) {
 	t.Helper()
-	for name, perSlot := range map[string]bool{"named-slot": false, "per-slot": true} {
+	for name, whole := range map[string]bool{"named-slot": false, "whole-system": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			run(t, perSlot)
+			run(t, whole)
 		})
 	}
 }
@@ -92,9 +92,9 @@ func (f *sysAlarmFixture) idle(t *testing.T) {
 // paged while it holds, nor when the alarm then clears.
 func TestARecoveryHoldingItsClearPagesNobody(t *testing.T) {
 	t.Parallel()
-	eachKind(t, func(t *testing.T, perSlot bool) {
+	eachKind(t, func(t *testing.T, whole bool) {
 		hour := time.Hour
-		f, dead, alarm := promotionRoom(t, perSlot, `.satisfying > 0`, storage.SystemEventRuleOverrides{ClearSustain: &hour})
+		f, dead, alarm := promotionRoom(t, whole, `satisfying > 0`, storage.SystemEventRuleOverrides{ClearSustain: &hour})
 		if err := f.gw.ClearAlarm(f.ctx, "", f.projectorN, dead.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -127,9 +127,9 @@ func TestARecoveryHoldingItsClearPagesNobody(t *testing.T) {
 // its own and is told once.
 func TestAnAlarmOutlastingItsRootIsToldOnceAfterItsSustain(t *testing.T) {
 	t.Parallel()
-	eachKind(t, func(t *testing.T, perSlot bool) {
+	eachKind(t, func(t *testing.T, whole bool) {
 		ten := 10 * time.Minute
-		f, dead, alarm := promotionRoom(t, perSlot, `.satisfying > 1`, storage.SystemEventRuleOverrides{FireSustain: &ten})
+		f, dead, alarm := promotionRoom(t, whole, `satisfying > 1`, storage.SystemEventRuleOverrides{FireSustain: &ten})
 		if err := f.gw.ClearAlarm(f.ctx, "", f.projectorN, dead.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -223,9 +223,9 @@ func TestFixingARoutePagesNobodyWhileThePictureComesBack(t *testing.T) {
 // alarm moves under the new outage and says nothing, however long it stays.
 func TestAnAlarmTakenOverBeforeItIsDueIsNotTold(t *testing.T) {
 	t.Parallel()
-	eachKind(t, func(t *testing.T, perSlot bool) {
+	eachKind(t, func(t *testing.T, whole bool) {
 		ten := 10 * time.Minute
-		f, dead, alarm := promotionRoom(t, perSlot, `.satisfying > 1`, storage.SystemEventRuleOverrides{FireSustain: &ten})
+		f, dead, alarm := promotionRoom(t, whole, `satisfying > 1`, storage.SystemEventRuleOverrides{FireSustain: &ten})
 		if err := f.gw.ClearAlarm(f.ctx, "", f.projectorN, dead.ID); err != nil {
 			t.Fatal(err)
 		}

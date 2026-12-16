@@ -109,8 +109,9 @@ type Alarm struct {
 	SystemID   string
 	SystemName string
 	// Slots are the slots a system alarm names, each with the member it
-	// evaluated; a member outside the reader's component read is left unnamed
-	// (its slot still is). Nil on a component's alarm.
+	// evaluated, and the members in no slot it names; a member outside the
+	// reader's component read is left unnamed (its slot still is). Nil on a
+	// component's alarm.
 	Slots []AlarmSlot
 }
 
@@ -120,7 +121,8 @@ type Alarm struct {
 //
 // A slot that holds systems names a child system instead (#3657):
 // ChildSystemID and ChildSystemName, empty when the reader may not read the
-// child. One row names at most one member.
+// child. One row names at most one member. An empty Slot names a member that
+// fills no slot (#3696).
 type AlarmSlot struct {
 	Slot            string
 	ComponentID     string

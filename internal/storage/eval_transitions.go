@@ -570,12 +570,16 @@ func sysRounds(transitions []sysTransition, explained map[string]bool) [][]sysTr
 	return out
 }
 
-// rootAsk is one alarm looking for its root: on a system, of a rule, naming
-// these slots and members.
+// rootAsk is one alarm looking for its root: on a system, of a rule (by
+// name), with its identity there, naming these slots and members.
 type rootAsk struct {
-	system, rule string
-	slots        []AlarmSlot
+	system, rule, identity string
+	slots                  []AlarmSlot
 }
+
+// whole is whether the alarm is about the system as a whole, not one member
+// its rule read: its members' faults at any effect explain it.
+func (a rootAsk) whole() bool { return a.identity == "" }
 
 // systemAlarmRoots is the root of each ask, in one statement a kind, by the
 // one chooser (correlate.ChooseSystem, #3656): its failing members' roots
@@ -604,50 +608,55 @@ func systemAlarmRoots(ctx context.Context, q querier, asks []rootAsk) ([]string,
 }
 
 // askArgs spreads asks over the arrays the root reads bind: one row an ask
-// (its index, system and rule), and one row a slot it names (its index,
+// (its index, system, rule and whether it is about the whole system), and one row a slot it names (its index,
 // slot and member, "" for none).
-func askArgs(asks []rootAsk) (fi []int32, fs, fn []string, si []int32, sn, sc []string) {
-	fi, fs, fn = make([]int32, len(asks)), make([]string, len(asks)), make([]string, len(asks))
+func askArgs(asks []rootAsk) (fi []int32, fs, fn []string, fw []bool, si []int32, sn, sc []string) {
+	fi, fs, fn, fw = make([]int32, len(asks)), make([]string, len(asks)), make([]string, len(asks)), make([]bool, len(asks))
 	for i, a := range asks {
-		fi[i], fs[i], fn[i] = int32(i), a.system, a.rule
+		fi[i], fs[i], fn[i], fw[i] = int32(i), a.system, a.rule, a.whole()
 		for _, sl := range a.slots {
 			si, sn, sc = append(si, int32(i)), append(sn, sl.Slot), append(sc, sl.member())
 		}
 	}
-	return fi, fs, fn, si, sn, sc
+	return fi, fs, fn, fw, si, sn, sc
 }
 
 // failingMemberRoots is, for each ask, the roots of its failing members
-// (#3656): each member it names with an open outage-level alarm (so not
-// counting toward its slot) offers the root each such alarm stands under
-// while it is an unpromoted consequence, or the alarm itself, with whether
-// that root is outside the ask's system. A root that has cleared is still
+// (#3656): each member it names offers the root each alarm behind its fault
+// stands under while it is an unpromoted consequence, or the alarm itself,
+// with whether that root is outside the ask's system. For an alarm about the
+// whole system those are the member's open alarms at its strongest health
+// effect (#3696), so a degraded member explains a degraded system; for a rule
+// that read the member on its own, its outage-level alarms alone. A root that has cleared is still
 // offered until the member's alarm is promoted, as the member's own health
 // still names it (componentHealthCauses), so the two read one cause. Outside is not on the
 // system, a member of it (in a slot or not), a system inside it at any
 // depth, or a member of one of those.
 func failingMemberRoots(ctx context.Context, q querier, asks []rootAsk) ([][]correlate.MemberRoot, error) {
 	out := make([][]correlate.MemberRoot, len(asks))
-	fi, fs, _, si, _, sc := askArgs(asks)
+	fi, fs, _, fw, si, _, sc := askArgs(asks)
 	if len(si) == 0 {
 		return out, nil
 	}
-	rows, err := q.Query(ctx, `with recursive ask as (select * from unnest($1::int[], $2::uuid[]) as f(i, s)),
+	rows, err := q.Query(ctx, `with recursive ask as (select * from unnest($1::int[], $2::uuid[], $5::boolean[]) as f(i, s, whole)),
 		inside(i, id) as (
 			select i, s from ask
 			union
 			select inside.i, c.id from inside join system c on c.parent_id = inside.id
 		),
-		member as (select distinct t.i, t.comp::uuid as comp from unnest($3::int[], $4::text[]) as t(i, comp) where t.comp <> '')
+		member as (select distinct t.i, t.comp::uuid as comp, ask.whole from unnest($3::int[], $4::text[]) as t(i, comp) join ask on ask.i = t.i where t.comp <> '')
 		select distinct m.i, ro.id::text, ro.raised_at,
 			not exists (select 1 from inside where inside.i = m.i and (ro.system_id = inside.id
 				or ro.component_id in (select sm.component_id from system_member sm where sm.system_id = inside.id)))
 		from member m
 		-- a component's alarm, or a child system's (#3657)
 		join alarm a on (a.component_id = m.comp or a.system_id = m.comp) and a.cleared_at is null
-		join severity_level l on l.name = a.severity and l.health_effect = 'outage'
+		join severity_level l on l.name = a.severity and (l.health_effect = 'outage'
+			or (m.whole and l.health_effect = 'degraded' and not exists (select 1 from alarm o
+				join severity_level ol on ol.name = o.severity and ol.health_effect = 'outage'
+				where (o.component_id = m.comp or o.system_id = m.comp) and o.cleared_at is null)))
 		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null
-		join alarm ro on ro.id = coalesce(r.id, a.id)`, fi, fs, si, sc)
+		join alarm ro on ro.id = coalesce(r.id, a.id)`, fi, fs, si, sc, fw)
 	if err != nil {
 		return nil, fmt.Errorf("storage: failing member roots of %d alarms: %w", len(asks), err)
 	}
@@ -668,7 +677,7 @@ func failingMemberRoots(ctx context.Context, q querier, asks []rootAsk) ([][]cor
 // while that root is open and it is unpromoted.
 func explainingOffers(ctx context.Context, q querier, asks []rootAsk) ([][]correlate.Alarm, error) {
 	offered := make([][]correlate.Alarm, len(asks))
-	fi, fs, fn, si, sn, sc := askArgs(asks)
+	fi, fs, fn, _, si, sn, sc := askArgs(asks)
 	rows, err := q.Query(ctx, `select distinct f.i, a.id::text, a.raised_at,
 			coalesce(case when a.promoted_at is null and ra.cleared_at is null then ra.id::text end, '')
 		from unnest($1::int[], $2::uuid[], $3::text[]) as f(i, s, n)
@@ -702,18 +711,19 @@ func explainingOffers(ctx context.Context, q querier, asks []rootAsk) ([][]corre
 // transaction's start, which a batch that waited on a lock is long past).
 // The floor applies after the cap, so it never opens before its root
 // opened, the system's last alarm change, or the newest change on the
-// system that made its rules read something new: its creation, a slot
-// assignment, an override, a declaration of one of its slots, or a
+// system that made its rules read something new: its creation, a component
+// joining it, a slot assignment, an override, a declaration of one of its slots, or a
 // member's alarm clearing (which can move a choice's active alternate).
 // With no input time known it opens now.
 const systemAlarmOpensSQL = `greatest(least(clock_timestamp(), coalesce(t.at, clock_timestamp())),
 		(select ro.raised_at from alarm ro where ro.id = nullif(t.root, '')::uuid),
 		(select max(greatest(o.raised_at, o.cleared_at)) from alarm o where o.system_id = t.s),
 		(select greatest(sy.created_at,
+			(select max(sm.created_at) from system_member sm where sm.system_id = sy.id),
 			(select max(sa.created_at) from system_slot_assignment sa where sa.system_id = sy.id),
 			(select max(so.updated_at) from system_slot_override so where so.system_id = sy.id),
 			(select max(sl.updated_at) from system_slot sl where sl.system_id = sy.id or sl.standard_id = sy.standard_id),
-			(select max(ma.cleared_at) from system_slot_assignment sa join alarm ma on ma.component_id = sa.component_id where sa.system_id = sy.id))
+			(select max(ma.cleared_at) from system_member sm join alarm ma on ma.component_id = sm.component_id where sm.system_id = sy.id))
 		 from system sy where sy.id = t.s))`
 
 // inputTime is a fire's input time for systemAlarmOpensSQL, nil when none
@@ -764,7 +774,7 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 		// then an explaining rule's alarm (#3656).
 		asks := make([]rootAsk, len(fires))
 		for i, e := range fires {
-			asks[i] = rootAsk{e.sys, e.r.Name, e.slots}
+			asks[i] = rootAsk{e.sys, e.r.Name, e.identity, e.slots}
 		}
 		roots, err := systemAlarmRoots(ctx, tx, asks)
 		if err != nil {

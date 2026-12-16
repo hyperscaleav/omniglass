@@ -90,13 +90,10 @@ func (f *healthFixture) assertTransitionOnly(t *testing.T, ctx context.Context) 
 	}
 }
 
-// TestHealthRecordsOneRowPerChange is the live-database regression, replayed
-// through the Gateway exactly as it happened: a system conforming to the seeded
-// meeting-room standard (room-mic wants microphone and speaker at quorum 2,
-// main-display wants a flat panel at quorum 1), three components, then the
-// assignments one at a time. Only two verdicts ever occur (degraded from the
-// moment it exists, healthy once both slots are staffed), so the record must hold
-// exactly two rows. The live run held three, the middle one a duplicate degraded.
+// TestHealthRecordsOneRowPerChange replays a system being put together: it
+// conforms to the meeting-room standard, with its slots filled one at a time.
+// Every step reads healthy, the Warning that slots are short standing until the
+// last one is filled, so the record holds exactly one row.
 func TestHealthRecordsOneRowPerChange(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
@@ -108,8 +105,8 @@ func TestHealthRecordsOneRowPerChange(t *testing.T) {
 	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
-	if got := f.healthSeries(t, ctx, "system", "hq-boardroom"); !sameSeq(got, []string{"incomplete"}) {
-		t.Fatalf("after create = %v, want the one opening incomplete (every slot unstaffed, a commissioning gap)", got)
+	if got := f.healthSeries(t, ctx, "system", "hq-boardroom"); !sameSeq(got, []string{"healthy"}) {
+		t.Fatalf("after create = %v, want the one opening healthy", got)
 	}
 
 	bar := f.bar.Name
@@ -127,41 +124,30 @@ func TestHealthRecordsOneRowPerChange(t *testing.T) {
 		}
 	}
 
-	// The verdict after each assignment, from the slots themselves (#802: the
-	// seeded meeting-room ships the four-slot chain): each staffing step short
-	// of the last leaves some slot empty, and only the scheduling panel makes
-	// the system whole.
-	steps := []struct{ slot, component, want string }{
-		{"video-bar", "bar-a", "incomplete"},
-		{"main-display", "panel-a", "incomplete"},
-		{"touch-control", "touch-a", "incomplete"},
-		{"scheduling-panel", "sched-a", "healthy"},
+	steps := []struct{ slot, component, open string }{
+		{"video-bar", "bar-a", "system-incomplete"},
+		{"main-display", "panel-a", "system-incomplete"},
+		{"touch-control", "touch-a", "system-incomplete"},
+		{"scheduling-panel", "sched-a", ""},
 	}
 	for _, s := range steps {
 		if err := f.gw.AssignSlot(ctx, "", "hq-boardroom", s.slot, s.component, f.all, f.all, f.all, f.all); err != nil {
 			t.Fatalf("assign %s to %s: %v", s.component, s.slot, err)
 		}
-		if _, v := f.recorded(t, ctx, "system", "hq-boardroom"); v != s.want {
-			t.Errorf("after assigning %s to %s the record says %q, want %q", s.component, s.slot, v, s.want)
+		if got := f.openRules(t, ctx, "hq-boardroom"); got != s.open {
+			t.Errorf("after assigning %s to %s the open rules are %q, want %q", s.component, s.slot, got, s.open)
 		}
 	}
 
-	if got := f.healthSeries(t, ctx, "system", "hq-boardroom"); !sameSeq(got, []string{"incomplete", "healthy"}) {
-		t.Errorf("series = %v, want [incomplete healthy]: the staffing steps that changed no verdict must record nothing",
-			got)
+	if got := f.healthSeries(t, ctx, "system", "hq-boardroom"); !sameSeq(got, []string{"healthy"}) {
+		t.Errorf("series = %v, want [healthy]: staffing a slot moves no health, so it records nothing", got)
 	}
 	f.assertTransitionOnly(t, ctx)
 }
 
-// TestUnbuiltAlternateDoesNotImpair is the choice-bearing fixture the
-// recompute-and-compare invariant needs (#626): before splitHealthSlots
-// existed, every slot of every alternate folded as an ordinary slot, so an
-// all-in-one room with a satisfied video-bar still read outage over its
-// component-system alternate's five unstaffed, unbuilt slots. This is the
-// RED that caught it, and it stays as the standing regression guard: the
-// no-DB-logic rule leaves this file's recompute-and-compare as the only
-// invariant a future change to the fold has to survive, and it catches
-// nothing about alternates unless a fixture here actually has one.
+// TestUnbuiltAlternateDoesNotImpair: the slots of the alternate a system did not
+// take are not checked, so an all-in-one system with its video bar in is whole,
+// however many slots the other way of building it leaves empty (#626).
 func TestUnbuiltAlternateDoesNotImpair(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
@@ -178,7 +164,7 @@ func TestUnbuiltAlternateDoesNotImpair(t *testing.T) {
 
 	// All-in-one: one slot, a video bar.
 	if _, err := f.gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-		Name: "conf-bar", Label: "Conferencing Bar", Quorum: 1, Impact: "outage",
+		Name: "conf-bar", Label: "Conferencing Bar", Quorum: new(1),
 		AcceptedTypes: []string{"video-bar"}, AlternateID: strp(alts["all-in-one"]),
 	}); err != nil {
 		t.Fatalf("declare all-in-one slot: %v", err)
@@ -188,7 +174,7 @@ func TestUnbuiltAlternateDoesNotImpair(t *testing.T) {
 	// amp, mic).
 	for _, name := range []string{"conf-codec", "conf-camera", "conf-dsp", "conf-amp", "conf-mic"} {
 		if _, err := f.gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-			Name: name, Label: name, Quorum: 1, Impact: "outage",
+			Name: name, Label: name, Quorum: new(1),
 			AlternateID: strp(alts["component-system"]),
 		}); err != nil {
 			t.Fatalf("declare component-system slot %s: %v", name, err)
@@ -201,10 +187,12 @@ func TestUnbuiltAlternateDoesNotImpair(t *testing.T) {
 	}, f.all, f.all, all); err != nil {
 		t.Fatalf("create system: %v", err)
 	}
-	// Before anything is staffed, both alternates are at zero: the choice
-	// contributes through its best-satisfied (tied, so position-1) alternate,
-	// whose unstaffed slots are a commissioning gap (#631), not their impact.
-	f.mustAgreeWithRecord(t, ctx, "choice-room", "incomplete")
+	// Before anything is staffed, both alternates are at zero: the first one
+	// declared is in use, and its one slot is short.
+	f.mustAgreeWithRecord(t, ctx, "choice-room", "healthy")
+	if got := f.openRules(t, ctx, "choice-room"); got != "system-incomplete" {
+		t.Fatalf("open rules with nothing staffed = %q, want system-incomplete", got)
+	}
 
 	bar := f.bar.Name
 	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "choice-bar-1", ProductName: &bar}, f.all, f.all, all, all, all); err != nil {
@@ -214,30 +202,22 @@ func TestUnbuiltAlternateDoesNotImpair(t *testing.T) {
 		t.Fatalf("assign: %v", err)
 	}
 
-	// The all-in-one alternate is now fully satisfied. The five unbuilt
-	// component-system slots must not read as impairments of a system that
-	// chose the other way: this is the #626 defect the fold exists to close.
+	// The all-in-one alternate is now whole, and the five empty slots of the
+	// other one open nothing.
 	f.mustAgreeWithRecord(t, ctx, "choice-room", "healthy")
+	if got := f.openRules(t, ctx, "choice-room"); got != "" {
+		t.Fatalf("open rules with the video bar in = %q, want none", got)
+	}
 	f.assertTransitionOnly(t, ctx)
 }
 
-// TestAlternateTieBreaksByPosition is the fix-round regression for the
-// fourth important finding: nothing at the storage tier pinned that
-// choice_alternate.position is what decides a tie, as opposed to whatever
-// order Go's map iteration inside splitHealthSlots happens to produce.
-// internal/health.Choice.Active's tie-break is deterministic (position 1
-// wins, checked with strict >), but splitHealthSlots builds its Alternates
-// slice from a map, so the ONLY thing making that determinism reach a live
-// read is the explicit sort.Slice by position; deleting it leaves the whole
-// suite green until a real tie is reached. Both alternates here are 0 of 1
-// (a genuine tie, the state every choice-bearing system starts in) and carry
-// DIFFERENT impact. b-alt is declared first (position 1, the one that must
-// win) and a-alt second (position 2, the one that must NOT win), but their
-// NAMES sort the opposite way (a-alt before b-alt alphabetically): nothing
-// about the order they were typed in, or their names, coincides with the
-// position that must actually decide the tie, so a latent bug that ordered
-// by declaration order or by name instead of by position would also be
-// caught here, not just a bug that drops the ordering guarantee entirely.
+// TestAlternateTieBreaksByPosition pins that choice_alternate.position decides a
+// tie, and not the order Go's map iteration inside activeAlternates happens to
+// produce: health.Choice.Active takes the first of equals, so only the sort by
+// position makes a live read steady. Both alternates here are empty (the state
+// every system with a choice starts in). b-alt is declared first (position 1, the
+// one that must win) and a-alt second, but their names sort the other way, so an
+// order by name is caught too.
 func TestAlternateTieBreaksByPosition(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
@@ -252,12 +232,12 @@ func TestAlternateTieBreaksByPosition(t *testing.T) {
 		},
 	})
 	if _, err := f.gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-		Name: "b-slot", Label: "B Slot", Quorum: 1, Impact: "degraded", AlternateID: strp(alts["b-alt"]),
+		Name: "b-slot", Label: "B Slot", Quorum: new(1), AlternateID: strp(alts["b-alt"]),
 	}); err != nil {
 		t.Fatalf("declare b-slot: %v", err)
 	}
 	if _, err := f.gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-		Name: "a-slot", Label: "A Slot", Quorum: 1, Impact: "outage", AlternateID: strp(alts["a-alt"]),
+		Name: "a-slot", Label: "A Slot", Quorum: new(1), AlternateID: strp(alts["a-alt"]),
 	}); err != nil {
 		t.Fatalf("declare a-slot: %v", err)
 	}
@@ -275,20 +255,13 @@ func TestAlternateTieBreaksByPosition(t *testing.T) {
 	// flip depending on Go's map iteration, which varies from call to call,
 	// not just from process to process.
 	//
-	// The verdict no longer reveals the winner: an active alternate's
-	// unstaffed slot contributes incomplete (#631) whatever its impact, so
-	// both outcomes read the same string. The winner is asserted from the
-	// slots' OWN active flags instead, which is the tie-break decision
-	// stated directly rather than through its verdict.
+	// Health does not show the winner, since an empty slot is a Warning either
+	// way, so it is read from the slots' own active flags.
 	for i := 0; i < 8; i++ {
 		f.settle(t, ctx)
 		rep, err := f.gw.SystemHealth(ctx, "tie-room", storage.HealthRange{}, f.all, f.all)
 		if err != nil {
 			t.Fatalf("system health read %d: %v", i, err)
-		}
-		if rep.Verdict != "incomplete" {
-			t.Fatalf("read %d: verdict = %q, want incomplete (the winning alternate's unstaffed slot is a gap, not its impact)",
-				i, rep.Verdict)
 		}
 		active := map[string]bool{}
 		for _, r := range rep.Slots {
@@ -299,14 +272,14 @@ func TestAlternateTieBreaksByPosition(t *testing.T) {
 				i, active)
 		}
 	}
-	f.mustAgreeWithRecord(t, ctx, "tie-room", "incomplete")
+	f.mustAgreeWithRecord(t, ctx, "tie-room", "healthy")
 }
 
 // TestHealthRecordsEveryRealChange is the mirror of the duplicate: a verdict that
 // really moves must always land a row. The two failure modes share a mechanism, a
 // recorded value that does not match what the slots say, so they are asserted
-// against each other here: after every write the recorded verdict and the one the
-// report computes from the live slots must be the same string.
+// against each other here: after every write the recorded health and the one the
+// report serves with the open alarms must be the same string.
 func TestHealthRecordsEveryRealChange(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
@@ -349,7 +322,7 @@ func TestHealthRecordsEveryRealChange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("raise alarm: %v", err)
 	}
-	f.mustAgreeWithRecord(t, ctx, "hq-boardroom", "degraded")
+	f.mustAgreeWithRecord(t, ctx, "hq-boardroom", "outage")
 
 	// Clearing it puts the system back, and the whole series is still transitions only.
 	if err := f.gw.ClearAlarm(ctx, "", "bar-a", alarm.ID); err != nil {
@@ -358,8 +331,8 @@ func TestHealthRecordsEveryRealChange(t *testing.T) {
 	f.mustAgreeWithRecord(t, ctx, "hq-boardroom", "healthy")
 
 	if got := f.healthSeries(t, ctx, "system", "hq-boardroom"); !sameSeq(got,
-		[]string{"incomplete", "healthy", "degraded", "healthy"}) {
-		t.Errorf("series = %v, want [incomplete healthy degraded healthy]: the opening gap is incomplete, the alarm is degraded", got)
+		[]string{"healthy", "outage", "healthy"}) {
+		t.Errorf("series = %v, want [healthy outage healthy]", got)
 	}
 	f.assertTransitionOnly(t, ctx)
 }
@@ -408,7 +381,7 @@ func (f *healthFixture) pairStandard(t *testing.T, ctx context.Context, id strin
 		t.Fatalf("create standard: %v", err)
 	}
 	if _, err := f.gw.SetSystemSlot(ctx, "", "standard", id, storage.SystemSlotSpec{
-		Name: "pair", Label: "Pair", Quorum: 2, Impact: "degraded",
+		Name: "pair", Label: "Pair", Quorum: new(2),
 	}); err != nil {
 		t.Fatalf("declare slot: %v", err)
 	}
@@ -444,7 +417,7 @@ func runTogether(t *testing.T, writes ...func() error) {
 // writes that each move the same system to the same verdict overlap in time, so
 // each reads the system's last recorded value before the other has committed,
 // each sees the OLD one, and each concludes it is recording a change. One
-// transition, two rows, which is exactly the pair of consecutive degraded rows
+// transition, two rows, which is exactly the pair of consecutive rows of one value
 // the live database holds.
 //
 // Nothing about the sequence is exotic: two alarms on two components in one room
@@ -487,8 +460,8 @@ func TestHealthConcurrentWritesRecordOneEdge(t *testing.T) {
 
 	for _, s := range rooms {
 		n, v := f.recorded(t, ctx, "system", s)
-		if v != "degraded" {
-			t.Errorf("%s = %q, want degraded", s, v)
+		if v != "outage" {
+			t.Errorf("%s = %q, want outage", s, v)
 		}
 		if n-before[s] != 1 {
 			t.Errorf("%s: two overlapping writes recorded %d rows for one transition, want exactly 1 (series %v)",
@@ -519,9 +492,9 @@ func TestHealthConcurrentOppositeWritesLeaveNoStaleRecord(t *testing.T) {
 		f.staffPair(t, ctx, std, system, a, b)
 		rooms = append(rooms, system)
 
-		// A standing critical alarm on one bar puts the room degraded. Clearing it
+		// A standing critical alarm on one bar takes the room down. Clearing it
 		// is the write that says healthy, and a critical alarm on the other bar is
-		// the write that says degraded: run together, they disagree about what
+		// the write that says outage: run together, they disagree about what
 		// the fleet is.
 		standing, err := f.gw.RaiseAlarm(ctx, "", a, storage.AlarmSpec{
 			Severity: "high", Message: "bar not responding",
@@ -529,8 +502,8 @@ func TestHealthConcurrentOppositeWritesLeaveNoStaleRecord(t *testing.T) {
 		if err != nil {
 			t.Fatalf("raise standing alarm: %v", err)
 		}
-		if _, v := f.recorded(t, ctx, "system", system); v != "degraded" {
-			t.Fatalf("%s = %q, want degraded", system, v)
+		if _, v := f.recorded(t, ctx, "system", system); v != "outage" {
+			t.Fatalf("%s = %q, want outage", system, v)
 		}
 		alarmed, healed, id := b, a, standing.ID
 		writes = append(writes,
@@ -545,10 +518,10 @@ func TestHealthConcurrentOppositeWritesLeaveNoStaleRecord(t *testing.T) {
 	runTogether(t, writes...)
 
 	// Whatever order they landed in, every room now has exactly one alarmed bar, so
-	// its slot is below quorum and the system is degraded. The record has to say so:
+	// its slot is below quorum and the system is down. The record has to say so:
 	// a record that has drifted from the slots swallows the NEXT real transition.
 	for _, s := range rooms {
-		f.mustAgreeWithRecord(t, ctx, s, "degraded")
+		f.mustAgreeWithRecord(t, ctx, s, "outage")
 	}
 	f.assertTransitionOnly(t, ctx)
 }
@@ -608,18 +581,18 @@ func TestHealthInvariantAcrossEveryTrigger(t *testing.T) {
 		}},
 		{"raise the quorum on the standard, moving every conforming system", func() error {
 			_, err := f.gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-				Name: "pair", Label: "Pair", Quorum: 3, Impact: "outage"})
+				Name: "pair", Label: "Pair", Quorum: new(3)})
 			return err
 		}},
 		{"lower it back", func() error {
 			_, err := f.gw.SetSystemSlot(ctx, "", "standard", std, storage.SystemSlotSpec{
-				Name: "pair", Label: "Pair", Quorum: 2, Impact: "degraded"})
+				Name: "pair", Label: "Pair", Quorum: new(2)})
 			return err
 		}},
 		{"declare a second slot on the system itself", func() error {
 			_, err := f.gw.SetSystemSlot(ctx, "", "system", "sweep-sys", storage.SystemSlotSpec{
-				Name: "screen", Label: "Screen", Quorum: 1,
-				AcceptedTypes: []string{"display"}, Impact: "outage"})
+				Name: "screen", Label: "Screen", Quorum: new(1),
+				AcceptedTypes: []string{"display"}})
 			return err
 		}},
 		{"withdraw it", func() error { return f.gw.DeleteSystemSlot(ctx, "", "system", "sweep-sys", "screen") }},
@@ -669,8 +642,11 @@ func TestHealthInvariantAcrossEveryTrigger(t *testing.T) {
 	// The record still tracks the slots at the end of all that: the never-cleared
 	// second alarm still holds sweep-a down, so the slot is one occupant short of
 	// its quorum, and the system created at the end has nobody in it at all.
-	f.mustAgreeWithRecord(t, ctx, "sweep-sys", "degraded")
-	f.mustAgreeWithRecord(t, ctx, "sweep-sys-2", "incomplete")
+	f.mustAgreeWithRecord(t, ctx, "sweep-sys", "outage")
+	f.mustAgreeWithRecord(t, ctx, "sweep-sys-2", "healthy")
+	if got := f.openRules(t, ctx, "sweep-sys-2"); got != "system-incomplete" {
+		t.Errorf("sweep-sys-2's open rules = %q, want system-incomplete", got)
+	}
 }
 
 // A delete is a health event for everything upstream of the deleted row, and the
@@ -684,15 +660,15 @@ func TestHealthRecordsDeleteRipple(t *testing.T) {
 	ctx := context.Background()
 
 	// hq-r1 already holds hq-huddle from the fixture. Add a second system and break
-	// it, so the room is degraded because of THIS system and nothing else.
+	// it, so the room is down because of THIS system and nothing else.
 	std := f.pairStandard(t, ctx, "ripple-standard")
 	f.staffPair(t, ctx, std, "ripple-sys", "ripple-a", "ripple-b")
 	if _, err := f.gw.RaiseAlarm(ctx, "", "ripple-a", storage.AlarmSpec{
 		Severity: "high", Message: "mic dead"}); err != nil {
 		t.Fatalf("raise: %v", err)
 	}
-	if _, v := f.recorded(t, ctx, "location", "hq-r1"); v != "degraded" {
-		t.Fatalf("room with a broken system = %q, want degraded", v)
+	if _, v := f.recorded(t, ctx, "location", "hq-r1"); v != "outage" {
+		t.Fatalf("room with a broken system = %q, want outage", v)
 	}
 
 	// Deleting the broken system is the room's recovery.
@@ -708,7 +684,7 @@ func TestHealthRecordsDeleteRipple(t *testing.T) {
 }
 
 // mustAgreeWithRecord holds the record and the report to the same answer. A read
-// that computes degraded over a record that still says healthy means a real
+// that serves outage over a record that still says healthy means a real
 // transition went unwritten, which is the same defect as writing one twice: the
 // recorded value stopped tracking the verdict.
 func (f *healthFixture) mustAgreeWithRecord(t *testing.T, ctx context.Context, systemName, want string) {

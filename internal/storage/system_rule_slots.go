@@ -3,22 +3,27 @@ package storage
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/health"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-// A system's slots as a system event rule reads them (#3205, #3253, #3655):
-// each slot of its standard and each it declares itself, with its members,
-// and each way a rule reads them: one member per slot read one at a time, a
-// slot read whole, or each slot a per-slot rule checks.
+// A system as its event rules read it (#3205, #3253, #3655, #3696): each slot
+// of its standard and each it declares itself, with its members, and the
+// members in no slot. A rule reads a slot one member at a time
+// (slot.x["key"]), a slot whole (slot.x.members and its counts), or the lists
+// over the whole system (members, unslotted, slots).
 
-// ruleMember is one member of a slot as a rule binds it. satisfying is
-// whether it counts toward the slot (no open outage alarm), read only when a
-// rule reads a slot whole.
+// noSlot is the key a system's members in no slot are held under beside its
+// slots. No slot has an empty name.
+const noSlot = ""
+
+// ruleMember is one member of a system as a rule binds it.
 //
 // A member is a component, or a child system in a slot that holds systems
 // (#3657): componentID is then the child's id (system ids and component ids
@@ -26,14 +31,16 @@ import (
 type ruleMember struct {
 	componentID, name, route string
 	child                    bool
-	satisfying               bool
-	// failedAt is when the newest of its open outage-level alarms opened,
-	// zero while it is satisfying: the change time of its satisfying
-	// (#3656).
+	// effect is the strongest health effect among its open alarms, "" for
+	// none, read only for a rule that reads its members' alarms
+	// (markEffects). failedAt is when the newest alarm at that effect
+	// opened: the change time of the effect (#3363, #3656).
+	effect   string
 	failedAt time.Time
 }
 
-// alarmSlot is the alarm slot row naming the member in slot.
+// alarmSlot is the alarm slot row naming the member in slot (noSlot for
+// none).
 func (m ruleMember) alarmSlot(slot string) AlarmSlot {
 	if m.child {
 		return AlarmSlot{Slot: slot, ChildSystemID: m.componentID}
@@ -41,23 +48,21 @@ func (m ruleMember) alarmSlot(slot string) AlarmSlot {
 	return AlarmSlot{Slot: slot, ComponentID: m.componentID}
 }
 
-// ruleSlot is one of a system's slots as its rules read it: whether it
-// counts (an unconditional slot, or a slot of its choice's active
-// alternate), its expected input in force, its quorum and impact, and its
-// members in position order.
+// ruleSlot is one of a system's slots as its rules read it: whether it is in
+// use (an unconditional slot, or a slot of its choice's active alternate), its
+// expected input and quorum in force, and its members in position order.
 type ruleSlot struct {
 	name     string
 	active   bool
 	expected string
 	quorum   int
-	impact   string
 	members  []ruleMember
 }
 
 // systemRuleSlots resolves a system's slots for its rules: its standard's
 // and its own (a system built to no standard has only its own), each with
-// the system's override of its expected input, its members and their routes,
-// and whether it is active (the choice not taken is not).
+// the system's overrides, its members and their routes, and whether it is in
+// use (the choice not taken is not), and its members in no slot (noSlot).
 func (p *PG) systemRuleSlots(ctx context.Context, q txQuerier, systemID string) (map[string]*ruleSlot, error) {
 	many, choices, err := systemRuleSlotsMany(ctx, q, []string{systemID})
 	if err != nil {
@@ -78,11 +83,11 @@ func (p *PG) systemRuleSlots(ctx context.Context, q txQuerier, systemID string) 
 // systemRuleSlotsMany is systemRuleSlots for a batch of systems in one
 // statement, before the choice a slot may sit on is applied: choices names
 // the systems with a slot on a choice's alternate, whose slots
-// applyChoiceActivity then marks active or not (a system with none has every
-// slot active, so the health fold that decides it is not read for it).
+// applyChoiceActivity then marks in use or not (a system with none has every
+// slot in use, so the read that decides it is not made for it).
 func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (map[string]map[string]*ruleSlot, map[string]bool, error) {
 	rows, err := q.Query(ctx, `
-		select s.id::text, r.name, coalesce(o.expected_input, r.expected_input, ''), coalesce(o.quorum, r.quorum), coalesce(o.impact, r.impact),
+		select s.id::text, r.name, coalesce(o.expected_input, r.expected_input, ''), coalesce(o.quorum, r.quorum),
 			coalesce(array_agg(coalesce(c.id, cs.id)::text order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			coalesce(array_agg(coalesce(c.name, cs.name) order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
 			coalesce(array_agg(coalesce(ra.route_instance, '') order by ra.position) filter (where coalesce(c.id, cs.id) is not null), '{}'),
@@ -95,7 +100,15 @@ func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (
 		left join component c on c.id = ra.component_id
 		left join system cs on cs.id = ra.child_system_id
 		where s.id = any($1::uuid[])
-		group by s.id, r.id, r.name, o.expected_input, r.expected_input, o.quorum, r.quorum, o.impact, r.impact`, systemIDs)
+		group by s.id, r.id, r.name, o.expected_input, r.expected_input, o.quorum, r.quorum
+		union all
+		-- the components in no slot of the system, as one slot of no name
+		select m.system_id::text, '', '', 0, array_agg(c.id::text order by c.name, c.id), array_agg(c.name order by c.name, c.id),
+			array_agg(''::text), array_agg(false), false
+		from system_member m join component c on c.id = m.component_id
+		where m.system_id = any($1::uuid[])
+		  and not exists (select 1 from system_slot_assignment ra where ra.system_id = m.system_id and ra.component_id = m.component_id)
+		group by m.system_id`, systemIDs)
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: rule slots of %d systems: %w", len(systemIDs), err)
 	}
@@ -108,7 +121,7 @@ func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (
 		var ids, names, routes []string
 		var child []bool
 		var choice bool
-		if err := rows.Scan(&sys, &s.name, &s.expected, &s.quorum, &s.impact, &ids, &names, &routes, &child, &choice); err != nil {
+		if err := rows.Scan(&sys, &s.name, &s.expected, &s.quorum, &ids, &names, &routes, &child, &choice); err != nil {
 			return nil, nil, fmt.Errorf("storage: scan rule slot: %w", err)
 		}
 		for i := range ids {
@@ -124,21 +137,14 @@ func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (
 	return out, choices, rows.Err()
 }
 
-// applyChoiceActivity marks inactive each slot on the choice not taken
-// (#626): the same fold the system's health makes decides which alternate is
-// active.
+// applyChoiceActivity marks not in use each slot on the choice not taken
+// (#626, health.Choice.Active).
 func (p *PG) applyChoiceActivity(ctx context.Context, q txQuerier, systemID string, out map[string]*ruleSlot) error {
 	resolved, err := p.resolveHealthSlots(ctx, q, systemID)
 	if err != nil {
 		return err
 	}
-	_, _, byID := splitHealthSlots(resolved)
-	active := map[string]string{}
-	for cid, c := range byID {
-		if alt, ok := c.Active(); ok {
-			active[cid] = alt.Name
-		}
-	}
+	active := activeAlternates(resolved)
 	for _, r := range resolved {
 		if r.ChoiceID == nil {
 			continue
@@ -292,11 +298,11 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 	return out, rows.Err()
 }
 
-// markSatisfying records, on every member of the slots given, whether it
-// counts toward its slot: its own health, worked out from its open alarms as
-// the health rollup does, is not outage (health.Component.Occupies). One read
-// for every member.
-func markSatisfying(ctx context.Context, q txQuerier, slots ...map[string]*ruleSlot) error {
+// markEffects records, on every member of the slots given, the strongest
+// health effect among its open alarms and when the newest alarm at that
+// effect opened. A child system (#3657) reads the same way, by its own open
+// alarms. One read for every member.
+func markEffects(ctx context.Context, q txQuerier, slots ...map[string]*ruleSlot) error {
 	var ids []string
 	for _, ss := range slots {
 		for _, s := range ss {
@@ -308,51 +314,54 @@ func markSatisfying(ctx context.Context, q txQuerier, slots ...map[string]*ruleS
 	if len(ids) == 0 {
 		return nil
 	}
-	// A member satisfies its slot unless it has an open outage-level
-	// alarm; the newest such alarm's open time is when it stopped.
-	// A child system (#3657) counts the same way, by its own open alarms.
-	rows, err := q.Query(ctx, `select a.component_id::text, max(a.raised_at)
-		from alarm a join severity_level l on l.name = a.severity and l.health_effect = 'outage'
+	rows, err := q.Query(ctx, `select a.component_id::text, l.health_effect, max(a.raised_at)
+		from alarm a join severity_level l on l.name = a.severity and l.health_effect <> 'none'
 		where a.component_id = any($1::uuid[]) and a.cleared_at is null
-		group by a.component_id
+		group by 1, 2
 		union all
-		select a.system_id::text, max(a.raised_at)
-		from alarm a join severity_level l on l.name = a.severity and l.health_effect = 'outage'
+		select a.system_id::text, l.health_effect, max(a.raised_at)
+		from alarm a join severity_level l on l.name = a.severity and l.health_effect <> 'none'
 		where a.system_id = any($1::uuid[]) and a.cleared_at is null
-		group by a.system_id`, distinctIDs(ids))
+		group by 1, 2`, distinctIDs(ids))
 	if err != nil {
-		return fmt.Errorf("storage: the failing members of %d components: %w", len(ids), err)
+		return fmt.Errorf("storage: the faults of %d members: %w", len(ids), err)
 	}
-	failed := map[string]time.Time{}
+	type fault struct {
+		effect string
+		at     time.Time
+	}
+	faults := map[string]fault{}
 	for rows.Next() {
 		var id string
-		var at time.Time
-		if err := rows.Scan(&id, &at); err != nil {
+		var f fault
+		if err := rows.Scan(&id, &f.effect, &f.at); err != nil {
 			rows.Close()
 			return err
 		}
-		failed[id] = at
+		if had, ok := faults[id]; !ok || health.EffectValue(f.effect) > health.EffectValue(had.effect) {
+			faults[id] = f
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("storage: the failing members of %d components: %w", len(ids), err)
+		return fmt.Errorf("storage: the faults of %d members: %w", len(ids), err)
 	}
 	for _, ss := range slots {
 		for _, s := range ss {
 			for i := range s.members {
-				at, down := failed[s.members[i].componentID]
-				s.members[i].satisfying, s.members[i].failedAt = !down, at
+				f := faults[s.members[i].componentID]
+				s.members[i].effect, s.members[i].failedAt = f.effect, f.at
 			}
 		}
 	}
 	return nil
 }
 
-// readsWhole reports whether any rule reads a slot whole or per slot, so
-// its members' satisfying must be read.
-func readsWhole(rs []evaluatedRule) bool {
+// readsAlarms reports whether any rule reads its members' open alarms, so
+// markEffects must run.
+func readsAlarms(rs []evaluatedRule) bool {
 	for _, r := range rs {
-		if len(r.evaluate.ListSlots()) > 0 || r.evaluate.PerSlot() {
+		if r.evaluate.ReadsAlarms() {
 			return true
 		}
 	}
@@ -450,70 +459,85 @@ func systemKeysRead(rs []evaluatedRule) (props, metrics []string) {
 	return props, metrics
 }
 
-// slotFill is one evaluation of a rule on a system: a member per slot read
-// one member at a time (a multi-member slot is evaluated once per member, so
-// a rule reading it has one fill per member, the architect's ruling of
-// 2026-12-05, and the member is part of the firing's and the alarm's
-// identity), or, for a per-slot rule, one slot (its identity is the slot).
+// slotFill is one evaluation of a rule on a system. A rule that reads slots
+// one member at a time has one fill per choice of a member per slot (the
+// architect's ruling of 2026-12-05), and those members are part of the
+// firing's and the alarm's identity. Any other rule has one fill, whatever
+// its slots and lists hold, so it opens one alarm on a system (#3696).
 type slotFill struct {
-	members map[string]ruleMember // slot -> member
+	members map[string]ruleMember // slot read one member at a time -> member
 	values  map[string]rules.SlotMember
 	// fill is everything the evaluation reads (values among it).
 	fill rules.Fill
-	// slot is the slot a per-slot fill checks, "" for none.
-	slot string
-	// whole are the slots read whole, with the slot a per-slot fill checks:
-	// the slots its alarm names each failing member of.
-	whole []*ruleSlot
+	// listed is every member the fill reads through a slot read whole or a
+	// list, by the slot it fills.
+	listed []listedMember
+	// valued is whether the rule reads a key on the listed members, not only
+	// their alarms and how many there are.
+	valued bool
+	// gone is set when a slot the rule names has no member or is not in use
+	// (offChoice: it is on the choice not taken): there is nothing to
+	// evaluate, and what it held ends.
+	gone, offChoice bool
+	// alarms is whether the rule reads its members' open alarms.
+	alarms bool
 	// missing is why the fill does not apply ("" when it does).
 	missing string
 }
 
-// componentIDs is every member a fill reads: one per slot read one member at
-// a time, and every member of a slot it reads whole or checks per slot.
+type listedMember struct {
+	slot string
+	ruleMember
+	values map[string]string
+}
+
+// componentIDs is every member a fill reads.
 func (b slotFill) componentIDs() []string {
-	var out []string
-	for _, m := range b.members {
+	out := b.memberIDs()
+	for _, m := range b.listed {
 		out = append(out, m.componentID)
-	}
-	for _, s := range b.whole {
-		for _, m := range s.members {
-			out = append(out, m.componentID)
-		}
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
 }
 
-// failedAt is when the newest of a fill's failing members failed, zero
-// when none is failing: the newest satisfying change it read.
+func (b slotFill) memberIDs() []string {
+	var out []string
+	for _, m := range b.members {
+		out = append(out, m.componentID)
+	}
+	return out
+}
+
+// valuedIDs is every member a fill reads a key on: those whose samples are
+// its input.
+func (b slotFill) valuedIDs() []string {
+	if b.valued {
+		return b.componentIDs()
+	}
+	return b.memberIDs()
+}
+
+// failedAt is when the newest fault among the members a fill reads opened,
+// zero when it reads no alarms or there are none.
 func (b slotFill) failedAt() time.Time {
 	var at time.Time
-	for _, m := range b.members {
+	if !b.alarms {
+		return at
+	}
+	for _, m := range b.listed {
 		if m.failedAt.After(at) {
 			at = m.failedAt
-		}
-	}
-	for _, s := range b.whole {
-		for _, m := range s.members {
-			if m.failedAt.After(at) {
-				at = m.failedAt
-			}
 		}
 	}
 	return at
 }
 
-// perSlotIdentity is a per-slot fill's identity: the slot (#3655). It has no
-// member in it, so a member leaving the slot does not end the firing.
-const perSlotIdentity = "slot:"
-
-// identity is the fill's part of its firing's and alarm's key: for a
-// per-slot fill the slot, else each read slot's member, by id, in slot order.
+// identity is the fill's part of its firing's and alarm's key: each slot read
+// one member at a time with its member, by id, in slot order. It is empty
+// for a rule that reads none, so a member coming or going does not end the
+// firing.
 func (b slotFill) identity(slots []string) string {
-	if b.slot != "" {
-		return perSlotIdentity + b.slot
-	}
 	parts := make([]string, 0, len(slots))
 	for _, s := range slots {
 		if m, ok := b.members[s]; ok {
@@ -523,101 +547,144 @@ func (b slotFill) identity(slots []string) string {
 	return strings.Join(parts, ",")
 }
 
-// alarmSlots are the slots a fill's alarm names: each slot read one member
-// at a time with its member, and each slot read whole (or checked per slot)
-// once per member that does not count toward it, or once alone when every
-// member counts.
-func (b slotFill) alarmSlots(memberSlots []string) []AlarmSlot {
-	out := make([]AlarmSlot, 0, len(memberSlots)+len(b.whole))
-	for _, s := range memberSlots {
+// alarmSlots are what a firing fill's alarm names: each slot read one member
+// at a time with its member, and what raised it in the slots and lists it
+// reads whole (rules.StandardEvaluator.Behind).
+func (b slotFill) alarmSlots(j *rules.StandardEvaluator, vars map[string]float64) []AlarmSlot {
+	var out []AlarmSlot
+	for _, s := range j.SlotsRead() {
 		out = append(out, b.members[s].alarmSlot(s))
 	}
-	for _, s := range b.whole {
-		failing := false
-		for _, m := range s.members {
-			if !m.satisfying {
-				out = append(out, m.alarmSlot(s.name))
-				failing = true
-			}
+	by := make(map[string]ruleMember, len(b.listed))
+	for _, m := range b.listed {
+		by[m.componentID] = m.ruleMember
+	}
+	for _, w := range j.Behind(b.fill, vars) {
+		a := AlarmSlot{Slot: w.Slot}
+		if w.ID != "" {
+			a = by[w.ID].alarmSlot(w.Slot)
 		}
-		if !failing {
-			out = append(out, AlarmSlot{Slot: s.name})
+		if !slices.Contains(out, a) {
+			out = append(out, a)
 		}
 	}
 	return out
 }
 
-// slotState is a slot as a list read sees it, its members reporting the
-// keys rs reads on it (those whose Slot is slot).
-func slotState(s *ruleSlot, rs []rules.SlotRead, slot string, values map[string]map[string]map[string]string) rules.SlotState {
-	st := rules.SlotState{Name: s.name, Quorum: s.quorum, Impact: s.impact, Members: make([]rules.ListMember, len(s.members))}
+// listMembers is a slot's members as a list read sees them, each with its
+// current values of keys.
+func listMembers(s *ruleSlot, keys []string, values map[string]map[string]map[string]string) []rules.ListMember {
+	out := make([]rules.ListMember, len(s.members))
 	for i, m := range s.members {
-		lm := rules.ListMember{Member: m.name, Satisfying: m.satisfying, Values: map[string]string{}}
-		for _, r := range rs {
-			if r.Slot != slot {
-				continue
-			}
-			if v, ok := values[m.componentID][r.Key][""]; ok {
-				lm.Values[r.Key] = v
+		lm := rules.ListMember{ID: m.componentID, Member: m.name, Slot: s.name, Effect: m.effect}
+		if len(keys) > 0 {
+			lm.Values = make(map[string]string, len(keys))
+		}
+		for _, k := range keys {
+			if v, ok := values[m.componentID][k][""]; ok {
+				lm.Values[k] = v
 			}
 		}
-		st.Members[i] = lm
+		out[i] = lm
 	}
-	return st
+	return out
 }
 
-// fillsOf enumerates a rule's fills on a system. A per-slot rule has one per
-// slot that is active and has a member. Any other has the product of its
-// read slots' members: a read slot that is empty, or inactive (on the
-// choice not taken), makes one fill that does not apply. Each fill carries
-// the slots the rule reads whole (an empty or inactive one is left out, so
-// the fill does not apply) and the system's own values.
+// readKeys is the keys rs reads on slot.
+func readKeys(rs []rules.SlotRead, slot string) []string {
+	var out []string
+	for _, r := range rs {
+		if r.Slot == slot {
+			out = append(out, r.Key)
+		}
+	}
+	return out
+}
+
+// sortedSlots is slots in name order, the members in no slot first.
+func sortedSlots(slots map[string]*ruleSlot) []*ruleSlot {
+	out := make([]*ruleSlot, 0, len(slots))
+	for _, n := range slices.Sorted(maps.Keys(slots)) {
+		out = append(out, slots[n])
+	}
+	return out
+}
+
+// wholeFill is what a rule reads besides the slots it reads one member at a
+// time: each slot it names whole, the lists over the system, and the system's
+// own values. why is set when a slot it names whole has no member or is not
+// in use.
+func wholeFill(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[string]map[string]map[string]string, system map[string]string) (f rules.Fill, listed []listedMember, why string) {
+	f = rules.Fill{Slots: map[string]rules.SlotState{}, System: system}
+	all := readKeys(j.MemberReads(), "")
+	add := func(s *ruleSlot) {
+		for i, m := range listMembers(s, append(readKeys(j.ListReads(), s.name), all...), values) {
+			listed = append(listed, listedMember{s.name, s.members[i], m.Values})
+		}
+	}
+	for _, n := range j.ListSlots() {
+		s, ok := slots[n]
+		if w := unusable(n, s, ok); w != "" {
+			if why == "" {
+				why = w
+			}
+			continue
+		}
+		f.Slots[n] = rules.SlotState{Name: n, Quorum: s.quorum, Members: listMembers(s, readKeys(j.ListReads(), n), values)}
+		if !j.ReadsLists() {
+			add(s)
+		}
+	}
+	if !j.ReadsLists() {
+		return f, listed, why
+	}
+	for _, s := range sortedSlots(slots) {
+		ms := listMembers(s, all, values)
+		f.All = append(f.All, ms...)
+		switch {
+		case s.name == noSlot:
+			f.Unslotted = ms
+		case s.active:
+			f.InUse = append(f.InUse, rules.SlotState{Name: s.name, Quorum: s.quorum, Members: ms})
+		}
+		add(s)
+	}
+	return f, listed, why
+}
+
+// unusable is why a slot a rule names has nothing to read, "" when it does.
+func unusable(name string, s *ruleSlot, ok bool) string {
+	switch {
+	case !ok || s.active && len(s.members) == 0:
+		return "slot " + name + " has no member"
+	case !s.active:
+		return "slot " + name + " is on the choice not taken"
+	}
+	return ""
+}
+
+// fillsOf enumerates a rule's fills on a system: the product of the members
+// of the slots it reads one member at a time, so one fill when it reads none
+// that way. A slot the rule names that is empty or not in use leaves one fill
+// with nothing to evaluate (gone). Each fill carries the slots and lists the
+// rule reads whole and the system's own values.
 func fillsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[string]map[string]map[string]string, system map[string]string) []slotFill {
-	whole := map[string]rules.SlotState{}
-	var wholeSlots []*ruleSlot
-	for _, s := range j.ListSlots() {
-		if rs, ok := slots[s]; ok && rs.active && len(rs.members) > 0 {
-			whole[s] = slotState(rs, j.ListReads(), s, values)
-			wholeSlots = append(wholeSlots, rs)
+	base, listed, why := wholeFill(j, slots, values, system)
+	valued := len(j.ListReads())+len(j.MemberReads()) > 0
+	first := slotFill{members: map[string]ruleMember{}, missing: why, gone: why != ""}
+	for _, n := range append(j.SlotsRead(), j.ListSlots()...) {
+		if s, ok := slots[n]; ok && !s.active {
+			first.offChoice = true
 		}
 	}
-	if j.PerSlot() {
-		names := make([]string, 0, len(slots))
-		for n := range slots {
-			names = append(names, n)
-		}
-		slices.Sort(names)
-		var out []slotFill
-		for _, n := range names {
-			rs := slots[n]
-			if !rs.active || len(rs.members) == 0 {
-				continue
-			}
-			each := slotState(rs, j.EachReads(), "", values)
-			ws := slices.Clone(wholeSlots)
-			if !slices.Contains(ws, rs) {
-				ws = append(ws, rs)
-			}
-			f := slotFill{members: map[string]ruleMember{}, values: map[string]rules.SlotMember{}, slot: n,
-				whole: ws,
-				fill:  rules.Fill{Members: map[string]rules.SlotMember{}, Slots: whole, Each: &each, System: system}}
-			f.missing = j.MissingFill(f.fill)
-			out = append(out, f)
-		}
-		return out
-	}
-	read := j.SlotsRead()
-	out := []slotFill{{members: map[string]ruleMember{}}}
-	for _, s := range read {
+	out := []slotFill{first}
+	for _, s := range j.SlotsRead() {
 		rs, ok := slots[s]
-		if !ok || !rs.active || len(rs.members) == 0 {
-			reason := "slot " + s + " has no member"
-			if ok && !rs.active {
-				reason = "slot " + s + " is on the choice not taken"
-			}
+		if w := unusable(s, rs, ok); w != "" {
 			for i := range out {
+				out[i].gone = true
 				if out[i].missing == "" {
-					out[i].missing = reason
+					out[i].missing = w
 				}
 			}
 			continue
@@ -625,7 +692,7 @@ func fillsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[
 		var next []slotFill
 		for _, b := range out {
 			for _, m := range rs.members {
-				nb := slotFill{members: map[string]ruleMember{}, missing: b.missing}
+				nb := slotFill{members: map[string]ruleMember{}, missing: b.missing, gone: b.gone, offChoice: b.offChoice}
 				for k, v := range b.members {
 					nb.members[k] = v
 				}
@@ -656,8 +723,8 @@ func fillsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[
 			}
 			b.values[s] = sm
 		}
-		b.whole = wholeSlots
-		b.fill = rules.Fill{Members: b.values, Slots: whole, System: system}
+		b.fill, b.listed, b.valued, b.alarms = base, listed, valued, j.ReadsAlarms()
+		b.fill.Members = b.values
 		if b.missing == "" {
 			b.missing = j.MissingFill(b.fill)
 		}
@@ -665,8 +732,9 @@ func fillsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[
 	return out
 }
 
-// componentIDsOf lists the members of every slot a rule reads: one member at
-// a time, whole, or (a per-slot rule) every slot.
+// componentIDsOf lists the members whose values a rule reads: those of each
+// slot it reads one member at a time, of each slot whose members it reads a
+// key on, and, for a key on a list over the system, every member.
 func componentIDsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot) []string {
 	var ids []string
 	add := func(s string) {
@@ -679,10 +747,10 @@ func componentIDsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot) []st
 	for _, s := range j.SlotsRead() {
 		add(s)
 	}
-	for _, s := range j.ListSlots() {
-		add(s)
+	for _, r := range j.ListReads() {
+		add(r.Slot)
 	}
-	if j.PerSlot() {
+	if len(j.MemberReads()) > 0 {
 		for s := range slots {
 			add(s)
 		}
@@ -691,10 +759,10 @@ func componentIDsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot) []st
 	return slices.Compact(ids)
 }
 
-// memberKeysRead splits the keys a rule reads on members, one at a time, on
-// a list or on each, by lane.
+// memberKeysRead splits the keys a rule reads on members, one at a time or on
+// a list, by lane.
 func memberKeysRead(j *rules.StandardEvaluator) (props, metrics []string) {
-	for _, rs := range [][]rules.SlotRead{j.Reads(), j.ListReads(), j.EachReads()} {
+	for _, rs := range [][]rules.SlotRead{j.Reads(), j.ListReads(), j.MemberReads()} {
 		for _, r := range rs {
 			if r.Metric {
 				metrics = append(metrics, r.Key)

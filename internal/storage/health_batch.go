@@ -152,12 +152,9 @@ func componentHealthCauses(ctx context.Context, q txQuerier, ids []string) (map[
 }
 
 // systemAlarmInputsMany is systemAlarmInputs for many systems, in one
-// statement: each one's open alarms as its health reads them, oldest first.
-// fromAlarms is the health mode (systemHealthFromAlarms): once a system's
-// health comes from its alarms alone, each alarm says whether its root is
-// outside the system (#3656); before, the legacy slot fold leaves out the
-// shipped slot rules' alarms, since the slots it counts say the same.
-func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string, fromAlarms bool) (map[string][]health.SystemAlarm, error) {
+// statement: each one's open alarms as its health reads them, oldest first,
+// each saying whether its root is outside the system (#3656).
+func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string) (map[string][]health.SystemAlarm, error) {
 	out := make(map[string][]health.SystemAlarm, len(ids))
 	if len(ids) == 0 {
 		return out, nil
@@ -172,12 +169,11 @@ func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string, fromA
 			coalesce(case when a.promoted_at is null then a.root_alarm_id::text end, ''), r.raised_at,
 			r.id is not null and not exists (select 1 from inside i where i.top = a.system_id
 				and (r.system_id = i.id or r.component_id in (select m.component_id from system_member m where m.system_id = i.id))),
-			coalesce((select array_agg(distinct x.slot_name order by x.slot_name) from alarm_slot x where x.alarm_id = a.id), '{}')
+			coalesce((select array_agg(distinct x.slot_name order by x.slot_name) from alarm_slot x where x.alarm_id = a.id and x.slot_name <> ''), '{}')
 		from alarm a join severity_level l on l.name = a.severity
 		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null
 		where a.system_id = any($1::uuid[]) and a.cleared_at is null
-		  and ($2 or not exists (select 1 from system_event_rule sr where sr.id = a.system_event_rule_id and sr.official and sr.per_slot))
-		order by a.system_id, a.raised_at, a.id`, ids, fromAlarms)
+		order by a.system_id, a.raised_at, a.id`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("storage: alarms of %d systems: %w", len(ids), err)
 	}
@@ -199,9 +195,11 @@ func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string, fromA
 	return out, rows.Err()
 }
 
-// systemHealthFromAlarms reports whether a system's health comes from its
-// alarms alone (#3656): true on a fresh install, and on an upgraded one once
-// its switch has flipped (system_health_switch).
+// systemHealthFromAlarms reports whether a system's health is written from
+// its alarms (#3697): true on a fresh install, and on an upgraded one once its
+// switch has flipped (system_health_switch). Until then each system keeps the
+// health the upgrade found it with, so none reads healthy before the shipped
+// rules have run on it.
 func (p *PG) systemHealthFromAlarms(ctx context.Context, q txQuerier) (bool, error) {
 	if p.healthSwitched.Load() {
 		return true, nil
@@ -216,6 +214,25 @@ func (p *PG) systemHealthFromAlarms(ctx context.Context, q txQuerier) (bool, err
 	return mode == "alarms", nil
 }
 
+// systemsToRecord is which of the systems this recompute writes health for:
+// all of them, or, while an upgraded install holds its systems' health
+// (systemHealthFromAlarms), only those with none written yet, such as one
+// created since the upgrade.
+func (p *PG) systemsToRecord(ctx context.Context, q txQuerier, ids []string) ([]string, error) {
+	fromAlarms, err := p.systemHealthFromAlarms(ctx, q)
+	if err != nil || fromAlarms {
+		return ids, err
+	}
+	rows, err := q.Query(ctx, `select s::text from unnest($1::uuid[]) with ordinality as t(s, n)
+		where not exists (select 1 from property p where p.system_id = t.s and p.instance = '' and p.provenance = 'calculated'
+			and p.property_type_id = (select id from property_type_in_effect() property_type where name = $2::text))
+		order by n`, ids, healthKey)
+	if err != nil {
+		return nil, fmt.Errorf("storage: systems with no health yet: %w", err)
+	}
+	return scanNames(rows, "systems with no health yet")
+}
+
 // learnHealthSwitch holds health as coming from alarms when the committed
 // switch says so, so a fresh or switched install skips the read from its
 // first recompute. A database not migrated yet holds nothing.
@@ -224,20 +241,4 @@ func (p *PG) learnHealthSwitch(ctx context.Context) {
 	if err := p.pool.QueryRow(ctx, `select coalesce((select mode from system_health_switch), 'alarms')`).Scan(&mode); err == nil && mode == "alarms" {
 		p.healthSwitched.Store(true)
 	}
-}
-
-// systemsStaffedByMany is systemsStaffedBy for many components: the systems
-// any of them staffs, in one statement.
-func systemsStaffedByMany(ctx context.Context, q txQuerier, ids []string) ([]ownerRef, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	rows, err := q.Query(ctx, `
-		select distinct s.id, s.name from system_slot_assignment ra join system s on s.id = ra.system_id
-		where ra.component_id = any($1::uuid[]) order by 2`, ids)
-	if err != nil {
-		return nil, fmt.Errorf("storage: systems staffed by %d components: %w", len(ids), err)
-	}
-	defer rows.Close()
-	return scanOwnerRefs(rows, "systems staffed by")
 }

@@ -535,7 +535,7 @@ func TestRoleAssignmentAuditRowsCarryTheirImages(t *testing.T) {
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "amp"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component amp: %v", err)
 	}
-	if _, err := gw.SetSystemSlot(ctx, "", "system", "room-a", storage.SystemSlotSpec{Name: "mic", Label: "Mic", Quorum: 1, Impact: "none"}); err != nil {
+	if _, err := gw.SetSystemSlot(ctx, "", "system", "room-a", storage.SystemSlotSpec{Name: "mic", Label: "Mic", Quorum: new(0)}); err != nil {
 		t.Fatalf("slot: %v", err)
 	}
 	for _, c := range []string{"dsp", "amp"} {

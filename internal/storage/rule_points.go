@@ -290,7 +290,7 @@ func lockSystemPoint(ctx context.Context, tx pgx.Tx, standard, system string, re
 // so writing it takes an all-scope read. The one guard a rule and a binding
 // hold what they evaluate to (#3329).
 func holdRuleToMemberRead(read memberRead, forbidden error) error {
-	return holdOverrideToMemberRead(context.Background(), nil, true, "", nil, read, forbidden)
+	return holdOverrideToMemberRead(context.Background(), nil, true, "", nil, false, read, forbidden)
 }
 
 // memberRead is what a caller may read of a system's members: its components
@@ -329,24 +329,26 @@ func componentsOnly(compRead scope.Set) memberRead {
 // On a standard binding it reaches every member of every system built to the
 // standard, now and later, so it takes an all-scope read; on a system
 // binding, a read over the members filling the slots it reads (every slot
-// when slots is nil). A refusal is forbidden, naming nothing outside the
+// when slots is nil), and over every component in the system, in a slot or
+// not, when whole. A refusal is forbidden, naming nothing outside the
 // scope. The one guard both rule kinds hold their overrides to.
-func holdOverrideToMemberRead(ctx context.Context, q querier, standard bool, systemID string, slots []string, read memberRead, forbidden error) error {
+func holdOverrideToMemberRead(ctx context.Context, q querier, standard bool, systemID string, slots []string, whole bool, read memberRead, forbidden error) error {
 	if read.components.All && read.systems.All {
 		return nil
 	}
 	if standard {
 		return forbidden
 	}
-	cf := newNamedReadFilter(componentTable, read.components, 3, "vis_comp")
-	sf := newNamedReadFilter(systemTable, read.systems, 3+len(cf.Args), "vis_sys")
+	cf := newNamedReadFilter(componentTable, read.components, 4, "vis_comp")
+	sf := newNamedReadFilter(systemTable, read.systems, 4+len(cf.Args), "vis_sys")
 	var outside bool
 	if err := q.QueryRow(ctx, joinReadFilters(cf, sf)+` select exists (select 1 from system_slot_assignment a
 		join system_slot sl on sl.id = a.slot_id
 		where a.system_id = $1::uuid and ($2::text[] is null or sl.name = any($2::text[]))
 		  and ((a.component_id is not null and not `+cf.Pred("a.component_id")+`)
-		    or (a.child_system_id is not null and not `+sf.Pred("a.child_system_id")+`)))`,
-		append(append([]any{systemID, slots}, cf.Args...), sf.Args...)...).Scan(&outside); err != nil {
+		    or (a.child_system_id is not null and not `+sf.Pred("a.child_system_id")+`)))
+		or exists (select 1 from system_member m where $3 and m.system_id = $1::uuid and not `+cf.Pred("m.component_id")+`)`,
+		append(append([]any{systemID, slots, whole}, cf.Args...), sf.Args...)...).Scan(&outside); err != nil {
 		return fmt.Errorf("storage: members an override reads: %w", err)
 	}
 	if outside {

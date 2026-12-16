@@ -1,31 +1,40 @@
-# The official system event rules (#3656, ADR-3331). Authoritative: the boot
-# seed upserts these on every start, read-only to operators, and binds each at
-# the platform, so it applies to every system. A standard or a system turns
-# one off or changes it through a binding override, as with any shipped rule.
-# A rule is spelled as POST /system-event-rules takes it: fire_criteria and
-# clear_criteria are {expr} objects (no clear criteria clears on the negation
-# of fire), and per_slot runs it once for each slot, read as each.
+# The official system event rules (#3656, #3697, ADR-3331). Authoritative: the
+# boot seed upserts these on every start, read-only to operators, and binds
+# each at the platform, so it applies to every system. A standard or a system
+# turns one off or changes it through a binding override, as with any shipped
+# rule. A rule is spelled as POST /system-event-rules takes it: fire_criteria
+# and clear_criteria are {expr} objects (no clear criteria clears on the
+# negation of fire). Each runs once for a system and opens at most one alarm
+# on it. They read the effect of a component's open alarms, not a level's
+# name, so a severity level someone adds counts too.
 rules:
-  # A slot whose impact is outage and that has fewer working members than
-  # its quorum, with at least one member put in that is not working (an open
-  # outage-level alarm), opens one alarm on the system. A slot short only of
-  # parts never put in opens none: that reads incomplete instead.
-  - name: slot-outage
-    label: Slot outage
-    description: A slot that takes its system down has fewer working members than it needs, and one put in is failing.
-    per_slot: true
-    fire_criteria: { expr: 'each.impact == "outage" && each.satisfying < each.quorum && len(each.assigned_to) > each.satisfying' }
+  # A slot's quorum is how many working components it needs, so a spare covers
+  # a fault, and a slot with a quorum of 0 needs none. Nothing covers for a
+  # component in no slot, so one that is down always counts.
+  - name: component-outage
+    label: Component outage
+    description: A component is down, and its slot has fewer working components than it needs. A component in no slot always counts.
+    fire_criteria: { expr: 'any(slots, .satisfying < .quorum && any(.members, .alarm_effect == "outage")) || any(unslotted, .alarm_effect == "outage")' }
     severity: high
-    message: A slot has fewer working members than it needs
+    message: A component this system needs is down
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
-  # The same, for a slot whose impact is degraded.
-  - name: slot-degraded
-    label: Slot degraded
-    description: A slot that degrades its system has fewer working members than it needs, and one put in is failing.
-    per_slot: true
-    fire_criteria: { expr: 'each.impact == "degraded" && each.satisfying < each.quorum && len(each.assigned_to) > each.satisfying' }
+  # The same for a component that works but is degraded.
+  - name: component-degraded
+    label: Component degraded
+    description: A component is degraded, and its slot has fewer healthy components than it needs. A component in no slot always counts.
+    fire_criteria: { expr: 'any(slots, .healthy < .quorum && any(.members, .alarm_effect == "degraded")) || any(unslotted, .alarm_effect == "degraded")' }
+    severity: average
+    message: A component this system needs is degraded
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+  # It counts the components put in a slot, working or not, so one fault never
+  # raises this and the rules above. A Warning moves no health.
+  - name: system-incomplete
+    label: System incomplete
+    description: A slot has fewer components in it than it needs.
+    fire_criteria: { expr: 'any(slots, len(.members) < .quorum)' }
     severity: warning
-    message: A slot has fewer working members than it needs
+    message: A slot has fewer components than it needs
     fire_event_type: rule-fired
     clear_event_type: rule-cleared

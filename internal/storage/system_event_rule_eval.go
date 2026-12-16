@@ -127,12 +127,13 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 	}
 	rows, err := q.Query(ctx, `select distinct a.system_id::text
 		from unnest($1::uuid[], $2::text[]) as t(component_id, key)
-		join system_slot_assignment a on a.component_id = t.component_id
+		join system_member a on a.component_id = t.component_id
 		join system s on s.id = a.system_id
-		join system_slot sl on sl.id = a.slot_id and `+slotOfSystemSQL("sl", "s")+`
-		-- a read of the slot's members (one at a time or whole), or of each
-		-- slot's (a per-slot rule's): every member's sample wakes it
-		join system_event_rule_read rr on rr.key = t.key and rr.slot_name in (sl.name, '') and rr.reach <> 'system'
+		left join system_slot_assignment sa on sa.component_id = a.component_id and sa.system_id = s.id
+		left join system_slot sl on sl.id = sa.slot_id and `+slotOfSystemSQL("sl", "s")+`
+		-- a read of its slot's members (one at a time or whole), or of every
+		-- member of the system, in a slot or in none
+		join system_event_rule_read rr on rr.key = t.key and (rr.reach = 'member' or (rr.reach = 'slot' and rr.slot_name = sl.name))
 		join system_event_rule_binding b on b.rule_id = rr.rule_id and (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 			and (rr.binding_id is null or rr.binding_id = b.id)`, comps, ks)
 	if err != nil {
@@ -350,14 +351,13 @@ func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, 
 			return err
 		}
 	}
-	// A rule's alarm that names the member without being about it (one
-	// reading its slot whole or per slot, #3655, names each member that does
-	// not count) stays open: it names the slot alone where the member was the
-	// one it named there, else no longer names the member.
+	// A rule's alarm on the whole system that names the member stays open:
+	// it names the slot alone where the member was the one it named there,
+	// else no longer names the member (#3696).
 	if _, err := tx.Exec(ctx, `delete from alarm_slot s using alarm a
 		where a.id = s.alarm_id and a.system_id = $1::uuid and a.cleared_at is null and a.system_event_rule_id is not null
 		  and $2::uuid in (s.component_id, s.child_system_id)
-		  and exists (select 1 from alarm_slot o where o.alarm_id = s.alarm_id and o.slot_name = s.slot_name and o.id <> s.id)`,
+		  and (s.slot_name = '' or exists (select 1 from alarm_slot o where o.alarm_id = s.alarm_id and o.slot_name = s.slot_name and o.id <> s.id))`,
 		systemID, componentID); err != nil {
 		return fmt.Errorf("storage: unname a leaving member: %w", err)
 	}
@@ -385,17 +385,15 @@ func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, 
 }
 
 // unseenFillClear is why a held fill the evaluation did not visit clears:
-// its rule no longer evaluates the system; or, for a per-slot fill, its
-// slot's alternate stopped being the one its choice takes (#3656) or its
-// slot emptied; or its member left the slot.
-func unseenFillClear(evaluating bool, identity string, slots map[string]*ruleSlot) (string, string) {
-	if !evaluating {
+// its rule no longer evaluates the system; or a slot its rule names is on
+// the choice not taken (#3656), or is empty; or its member left the slot.
+func unseenFillClear(evaluating bool, identity string, offChoice bool) (string, string) {
+	switch {
+	case !evaluating:
 		return ClearReasonRule, "its rule no longer evaluates this system"
-	}
-	if name, ok := strings.CutPrefix(identity, perSlotIdentity); ok {
-		if s, ok := slots[name]; ok && !s.active {
-			return ClearReasonAlternate, "its slot's alternate is no longer the one its choice takes"
-		}
+	case offChoice:
+		return ClearReasonAlternate, "its slot's alternate is no longer the one its choice takes"
+	case identity == "":
 		return ClearReasonReplaced, "its slot is empty"
 	}
 	return ClearReasonReplaced, "its member left the slot"
@@ -803,10 +801,10 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 	// when the alarms it explains raise.
 	sort.SliceStable(evaluated, func(i, j int) bool { return len(evaluated[i].Explains) > 0 && len(evaluated[j].Explains) == 0 })
 	seen := map[string]bool{}
-	evaluating := map[string]bool{}
+	evaluating, offChoice := map[string]bool{}, map[string]bool{}
 	if len(evaluated) > 0 {
-		if readsWhole(evaluated) {
-			if err := markSatisfying(ctx, tx, slots); err != nil {
+		if readsAlarms(evaluated) {
+			if err := markEffects(ctx, tx, slots); err != nil {
 				return false, err
 			}
 		}
@@ -832,8 +830,9 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 				return false, err
 			}
 			for _, b := range fillsOf(r.evaluate, slots, values, own[systemID]) {
-				if len(b.members) < len(r.evaluate.SlotsRead()) {
-					continue // a read slot with no member: no fill, nothing to evaluate
+				if b.gone {
+					offChoice[r.ID] = b.offChoice
+					continue // a named slot with no member, or not in use: nothing to evaluate
 				}
 				identity := b.identity(r.evaluate.SlotsRead())
 				key := standardRuleDedup(r.ID, identity)
@@ -848,7 +847,7 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 						action = a
 					}
 				}
-				if err := p.stepStandardRule(ctx, tx, sys, r, b, identity, held[key], action, now); err != nil {
+				if err := p.stepStandardRule(ctx, tx, sys, r, b, identity, held[key], action, vars, now); err != nil {
 					return false, err
 				}
 			}
@@ -858,7 +857,7 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 		if seen[key] {
 			continue
 		}
-		reason, why := unseenFillClear(evaluating[h.ruleID], h.identity, slots)
+		reason, why := unseenFillClear(evaluating[h.ruleID], h.identity, offChoice[h.ruleID])
 		r, err := ruleForRelease(ctx, tx, h.ruleID)
 		if err != nil {
 			return false, err
@@ -1004,7 +1003,6 @@ func compileBound(ctx context.Context, tx pgx.Tx, systemID string, slotNames []s
 			}
 			spec = &s
 		}
-		spec.PerSlot = e.PerSlot
 		j, err := rules.CompileStandard(*spec, e.FireCriteria, e.ClearCriteria)
 		if err != nil {
 			slog.Warn("system event rule does not compile on this system's slots; it evaluates nothing here", "facility", "rules",
@@ -1019,8 +1017,9 @@ func compileBound(ctx context.Context, tx pgx.Tx, systemID string, slotNames []s
 
 // stepStandardRule advances one fill's streak by a decision and applies
 // whatever takes effect: an action already in force (fire while fired, clear
-// while not) breaks any contrary streak and does nothing.
-func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r evaluatedRule, b slotFill, identity string, h heldFill, action rules.Action, now time.Time) error {
+// while not) breaks any contrary streak and does nothing. vars are the
+// system's number variables the decision read.
+func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r evaluatedRule, b slotFill, identity string, h heldFill, action rules.Action, vars map[string]float64, now time.Time) error {
 	var prev rules.Streak
 	var pending string
 	var since time.Time
@@ -1062,7 +1061,7 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 		(next.Pending != rules.Hold && (prevDue == nil || !prevDue.Equal(due)))
 	switch {
 	case writes != nil && moved:
-		writes.inputAt = writes.newestOf(b.componentIDs())
+		writes.inputAt = writes.newestOf(b.valuedIDs())
 		writes.putDue(streakSystem, r.ID, sys.ID, identity, next, due)
 	case moved:
 		if next.Pending == rules.Hold {
@@ -1077,7 +1076,11 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 			return fmt.Errorf("storage: save standard rule streak: %w", err)
 		}
 	}
-	slots := b.alarmSlots(r.evaluate.SlotsRead())
+	// What the alarm names, worked out only for a fill whose criteria hold.
+	var slots []AlarmSlot
+	if criteriaHold && (effect == rules.Fire || h.alarmID != "") {
+		slots = b.alarmSlots(r.evaluate, vars)
+	}
 	// A fill that stays fired while its failing set moved names its members
 	// again, so its root is chosen again over them (#3656).
 	if criteriaHold && h.alarmID != "" {
@@ -1091,7 +1094,7 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 		// sample the batch read (#3363, #3656).
 		at := b.failedAt()
 		if writes != nil {
-			if n := writes.newestOf(b.componentIDs()); n.After(at) {
+			if n := writes.newestOf(b.valuedIDs()); n.After(at) {
 				at = n
 			}
 		}
@@ -1158,7 +1161,7 @@ func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *Sys
 		// An open alarm of a rule that explains this one, on a slot and
 		// member both name, is its root (#3209), set before the raise's
 		// notifications so they are written suppressed.
-		root, err := systemAlarmRoot(ctx, tx, sys.ID, r.Name, slots)
+		root, err := systemAlarmRoot(ctx, tx, rootAsk{sys.ID, r.Name, identity, slots})
 		if err != nil {
 			return err
 		}
@@ -1339,10 +1342,11 @@ func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 		)
 		select coalesce((select array_agg(f.id) from fresh f), '{}'),
 			coalesce((select array_agg(distinct a.system_id::text) from fresh f
-			join system_slot_assignment a on a.component_id = f.component_id
+			join system_member a on a.component_id = f.component_id
 			join system s on s.id = a.system_id
-			join system_slot sl on sl.id = a.slot_id and `+slotOfSystemSQL("sl", "s")+`
-			join system_event_rule_read rr on rr.key = f.key and rr.slot_name in (sl.name, '') and rr.reach <> 'system'
+			left join system_slot_assignment sa on sa.component_id = a.component_id and sa.system_id = s.id
+			left join system_slot sl on sl.id = sa.slot_id and `+slotOfSystemSQL("sl", "s")+`
+			join system_event_rule_read rr on rr.key = f.key and (rr.reach = 'member' or (rr.reach = 'slot' and rr.slot_name = sl.name))
 			join system_event_rule_binding b on b.rule_id = rr.rule_id and (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 				and (rr.binding_id is null or rr.binding_id = b.id)), '{}')`,
 		wm, hi, noted).Scan(&read, &systems); err != nil {
@@ -1358,12 +1362,11 @@ func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 	return nil
 }
 
-// systemAlarmRoot is the root a new alarm on the system, of the rule named
-// and naming these slots and members, stands under (systemAlarmRoots): a
+// systemAlarmRoot is the root a new alarm stands under (systemAlarmRoots): a
 // failing member's root, else the open alarm of a rule that explains it, or
 // that alarm's own root while it is open. "" for none.
-func systemAlarmRoot(ctx context.Context, q querier, systemID, rule string, slots []AlarmSlot) (string, error) {
-	roots, err := systemAlarmRoots(ctx, q, []rootAsk{{systemID, rule, slots}})
+func systemAlarmRoot(ctx context.Context, q querier, ask rootAsk) (string, error) {
+	roots, err := systemAlarmRoots(ctx, q, []rootAsk{ask})
 	if err != nil {
 		return "", err
 	}
@@ -1424,7 +1427,7 @@ var dueSystemConsequenceSQL = `select a.system_id::text from alarm a
 		join system_event_rule sr on sr.id = a.system_event_rule_id
 		where a.system_id is not null and a.cleared_at is null and a.promoted_at is null
 		  and (` + systemRootLostSQL + ` or (` + systemSustainRunSQL("$1") + `)) and not ` + systemClearPendingSQL + `
-		  and not exists (select 1 from alarm m join severity_level l on l.name = m.severity and l.health_effect = 'outage'
+		  and not exists (select 1 from alarm m join severity_level l on l.name = m.severity and l.health_effect <> 'none'
 			join alarm_slot x on x.alarm_id = a.id and (x.component_id = m.component_id or x.child_system_id = m.system_id)
 			where m.root_alarm_id = a.root_alarm_id and m.cleared_at is null and m.promoted_at is null)`
 
@@ -1490,7 +1493,7 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		for j := range c.slots {
 			slots[j] = AlarmSlot{Slot: c.slots[j], ComponentID: c.comps[j], ChildSystemID: c.children[j]}
 		}
-		asks[i] = rootAsk{c.system, c.rule, slots}
+		asks[i] = rootAsk{c.system, c.rule, c.identity, slots}
 	}
 	roots, err := systemAlarmRoots(ctx, tx, asks)
 	if err != nil {

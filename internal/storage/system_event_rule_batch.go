@@ -397,9 +397,9 @@ func (p *PG) readBatchSlots(ctx context.Context, tx pgx.Tx, systems []string, b 
 }
 
 // readBatchValues reads, for the systems that have a rule to evaluate, the
-// values of the keys those rules read, of every member of a slot they read,
-// and of the systems themselves, and whether each member counts toward its
-// slot when a rule reads one whole: one statement each.
+// values of the keys those rules read, of every member they read them on,
+// and of the systems themselves, and the strongest health effect among each
+// member's open alarms when a rule reads those: one statement each.
 func (p *PG) readBatchValues(ctx context.Context, tx pgx.Tx, systems []string, evaluated map[string][]evaluatedRule, b *systemBatch) error {
 	var withRules []string
 	for _, id := range systems {
@@ -429,7 +429,7 @@ func (p *PG) readBatchValues(ctx context.Context, tx pgx.Tx, systems []string, e
 				metrics[k] = true
 			}
 		}
-		if readsWhole(evaluated[id]) {
+		if readsAlarms(evaluated[id]) {
 			whole = append(whole, slots[id])
 		}
 		all = append(all, evaluated[id]...)
@@ -443,7 +443,7 @@ func (p *PG) readBatchValues(ctx context.Context, tx pgx.Tx, systems []string, e
 		return err
 	}
 	b.values = values
-	if err := markSatisfying(ctx, tx, whole...); err != nil {
+	if err := markEffects(ctx, tx, whole...); err != nil {
 		return err
 	}
 	if sp, sm := systemKeysRead(all); len(sp)+len(sm) > 0 {
@@ -523,7 +523,7 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 	sys := ownerRef{ID: systemID}
 	held := b.held[systemID]
 	seen := map[string]bool{}
-	evaluating := map[string]bool{}
+	evaluating, offChoice := map[string]bool{}, map[string]bool{}
 	if len(evaluated) > 0 {
 		slots := b.slots[systemID]
 		// The system's number variables, as the batch resolved them (#3255).
@@ -531,8 +531,9 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 		for _, r := range evaluated {
 			evaluating[r.ID] = true
 			for _, f := range fillsOf(r.evaluate, slots, b.values, b.own[systemID]) {
-				if len(f.members) < len(r.evaluate.SlotsRead()) {
-					continue // a read slot with no member: no fill, nothing to evaluate
+				if f.gone {
+					offChoice[r.ID] = f.offChoice
+					continue // a named slot with no member, or not in use: nothing to evaluate
 				}
 				identity := f.identity(r.evaluate.SlotsRead())
 				key := standardRuleDedup(r.ID, identity)
@@ -547,7 +548,7 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 						action = a
 					}
 				}
-				if err := p.stepStandardRule(ctx, tx, sys, r, f, identity, held[key], action, now); err != nil {
+				if err := p.stepStandardRule(ctx, tx, sys, r, f, identity, held[key], action, vars, now); err != nil {
 					return nil, err
 				}
 			}
@@ -563,7 +564,7 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 		if seen[key] {
 			continue
 		}
-		reason, why := unseenFillClear(evaluating[h.ruleID], h.identity, b.slots[systemID])
+		reason, why := unseenFillClear(evaluating[h.ruleID], h.identity, offChoice[h.ruleID])
 		r, ok := b.rules[h.ruleID]
 		rp := &r
 		if !ok {

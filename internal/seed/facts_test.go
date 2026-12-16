@@ -277,11 +277,12 @@ func TestTheFactsListTheShippedSystemRules(t *testing.T) {
 		t.Fatalf("facts JSON does not parse: %v", err)
 	}
 	want := []factsSystemEventRule{
-		{Name: "slot-outage", Label: "Slot outage", PerSlot: true, Fire: `each.impact == "outage" && each.satisfying < each.quorum && len(each.assigned_to) > each.satisfying`, Severity: "high", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
-		{Name: "slot-degraded", Label: "Slot degraded", PerSlot: true, Fire: `each.impact == "degraded" && each.satisfying < each.quorum && len(each.assigned_to) > each.satisfying`, Severity: "warning", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
+		{Name: "component-outage", Label: "Component outage", Fire: `any(slots, .satisfying < .quorum && any(.members, .alarm_effect == "outage")) || any(unslotted, .alarm_effect == "outage")`, Severity: "high", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
+		{Name: "component-degraded", Label: "Component degraded", Fire: `any(slots, .healthy < .quorum && any(.members, .alarm_effect == "degraded")) || any(unslotted, .alarm_effect == "degraded")`, Severity: "average", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
+		{Name: "system-incomplete", Label: "System incomplete", Fire: `any(slots, len(.members) < .quorum)`, Severity: "warning", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
 	}
 	if len(doc.SystemEventRules) != len(want) {
-		t.Fatalf("system_event_rules = %+v, want the two shipped slot rules", doc.SystemEventRules)
+		t.Fatalf("system_event_rules = %+v, want the three shipped rules", doc.SystemEventRules)
 	}
 	for i, w := range want {
 		g := doc.SystemEventRules[i]

@@ -172,7 +172,7 @@ func newRuleBenchFull(tb testing.TB, systems int, hold time.Duration, readsVaria
 		tb.Fatal(err)
 	}
 	two := 2
-	if _, err := gw.SetSystemSlot(ctx, "", "standard", "bench-std", storage.SystemSlotSpec{Name: "projection", Quorum: 2, Capacity: &two,
+	if _, err := gw.SetSystemSlot(ctx, "", "standard", "bench-std", storage.SystemSlotSpec{Name: "projection", Quorum: new(2), Capacity: &two,
 		AcceptedTypes: []string{"projector"}, ExpectedInput: "hdmi1"}); err != nil {
 		tb.Fatal(err)
 	}

@@ -12,12 +12,12 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
-// The two shipped slot rules and the switch to health from alarms alone
-// (#3656, ADR-3331). builtin/slot-outage and builtin/slot-degraded are
-// official system event rules, run once per slot and bound at the platform by
-// the boot seed, so a slot reaches its system's health only through their
-// alarms. An install upgraded from health worked out from slots keeps that
-// health until the rules have run on every system a slot can move
+// The shipped system rules and the switch to health from alarms alone
+// (#3697, ADR-3331). component-outage, component-degraded and
+// system-incomplete are official system event rules, bound at the platform by
+// the boot seed, so a fault in a system reaches its health only through their
+// alarms. An install upgraded from health worked out from slots keeps the
+// health each system had until the rules have run on every system
 // (system_health_switch); a fresh install starts switched.
 
 // UpsertOfficialSystemEventRules installs the official system event rules,
@@ -72,8 +72,8 @@ func (p *PG) UpsertOfficialSystemEventRules(ctx context.Context, specs []SystemE
 			}
 		}
 	}
-	if _, err := tx.Exec(ctx, `update system_health_switch set slot_rules_bound_at = clock_timestamp() where slot_rules_bound_at is null`); err != nil {
-		return fmt.Errorf("storage: record the slot rules bound: %w", err)
+	if _, err := tx.Exec(ctx, `update system_health_switch set rules_bound_at = clock_timestamp() where rules_bound_at is null`); err != nil {
+		return fmt.Errorf("storage: record the system rules bound: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit official system event rules: %w", err)
@@ -91,18 +91,18 @@ func sameShippedRule(a, b *SystemEventRule) bool {
 // sameEvaluation is whether two versions of a rule evaluate the same.
 func sameEvaluation(a, b *SystemEventRule) bool {
 	return a.FireCriteria == b.FireCriteria && a.ClearCriteria == b.ClearCriteria && a.Severity == b.Severity &&
-		a.FireSustain == b.FireSustain && a.ClearSustain == b.ClearSustain && a.PerSlot == b.PerSlot &&
+		a.FireSustain == b.FireSustain && a.ClearSustain == b.ClearSustain &&
 		slices.Equal(a.Explains, b.Explains)
 }
 
 // SwitchHealthWhenDrained flips an upgraded install to health from alarms
-// alone once the boot seed has bound the slot rules and no system the
+// alone once the boot seed has bound the shipped rules and no system the
 // upgrade marked is still due from before then (a mark made since counts
-// as drained), so every slot rule has run before health stops counting
-// slots. The flip and the recompute of every system and location, in sets
+// as drained), so every rule has run on every system before the health each
+// one kept is written over. The flip and the recompute of every component,
+// system and location, in sets
 // (recomputeChain, one statement a kind), are one transaction: a reader
-// sees health from slots or from alarms, never a mix. It takes no due mark,
-// and its health locks go in recomputeChain's order, so it waits on an
+// sees the health kept or the health from alarms, never a mix. Its health locks go in recomputeChain's order, so it waits on an
 // evaluation's health locks and never the reverse. Once switched, a server
 // stops asking (healthSwitched).
 func (p *PG) SwitchHealthWhenDrained(ctx context.Context) error {
@@ -124,23 +124,25 @@ func (p *PG) SwitchHealthWhenDrained(ctx context.Context) error {
 		return fmt.Errorf("storage: read the health switch: %w", err)
 	}
 	tag, err := tx.Exec(ctx, `update system_health_switch w set mode = 'alarms', switched_at = clock_timestamp()
-		where w.mode = 'slots' and w.slot_rules_bound_at is not null
-		  and not exists (select 1 from system_event_rule_due d where d.marked_at <= w.slot_rules_bound_at)`)
+		where w.mode = 'slots' and w.rules_bound_at is not null
+		  and not exists (select 1 from system_event_rule_due d where d.marked_at <= w.rules_bound_at)`)
 	if err != nil {
 		return fmt.Errorf("storage: flip the health switch: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `select id::text, name from system order by name`)
-	if err != nil {
-		return fmt.Errorf("storage: the systems to recompute at the switch: %w", err)
+	var owners [3][]ownerRef
+	for i, table := range []string{"component", "system", "location"} {
+		rows, err := tx.Query(ctx, `select id::text, name from `+table+` order by name, id`)
+		if err != nil {
+			return fmt.Errorf("storage: each %s to recompute at the switch: %w", table, err)
+		}
+		if owners[i], err = pgx.CollectRows(rows, pgx.RowToStructByPos[ownerRef]); err != nil {
+			return fmt.Errorf("storage: each %s to recompute at the switch: %w", table, err)
+		}
 	}
-	systems, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ownerRef])
-	if err != nil {
-		return fmt.Errorf("storage: the systems to recompute at the switch: %w", err)
-	}
-	if err := p.recomputeChain(ctx, tx, nil, systems, nil); err != nil {
+	if err := p.recomputeChain(ctx, tx, owners[0], owners[1], owners[2]); err != nil {
 		return err
 	}
 	if p.switchFailAfterRecompute != nil {
@@ -149,7 +151,7 @@ func (p *PG) SwitchHealthWhenDrained(ctx context.Context) error {
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit the health switch: %w", err)
 	}
-	slog.Info("system health now comes from alarms alone", "facility", "health", "systems", len(systems))
+	slog.Info("system health now comes from alarms alone", "facility", "health", "systems", len(owners[1]))
 	p.healthSwitched.Store(true)
 	return nil
 }

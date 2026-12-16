@@ -32,7 +32,7 @@ func newRuleFixture(t *testing.T) *sysAlarmFixture {
 		t.Fatal(err)
 	}
 	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{
-		Name: "control-system", Quorum: 1, AcceptedTypes: []string{"control-processor"}, Impact: "outage"}); err != nil {
+		Name: "control-system", Quorum: new(1), AcceptedTypes: []string{"control-processor"}}); err != nil {
 		t.Fatal(err)
 	}
 	prod := storagetest.MintProduct(t, f.ctx, f.gw, "control-processor").Name

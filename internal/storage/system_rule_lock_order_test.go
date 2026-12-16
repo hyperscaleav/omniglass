@@ -145,8 +145,8 @@ func TestTurningARuleOffOnTwoSystemsWhileAMemberRaisesNeverDeadlocks(t *testing.
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.secondRoom(t)
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all, Name: "staffed", PerSlot: boolp(true),
-		FireCriteria: sp(`each.satisfying > 0`), ClearCriteria: sp(`each.satisfying == 0`), Severity: sp("warning")})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all, Name: "staffed",
+		FireCriteria: sp(`any(slots, .satisfying > 0)`), ClearCriteria: sp(`all(slots, .satisfying == 0)`), Severity: sp("average")})
 	f.bind(t, "staffed", storage.SystemEventRuleBindingSpec{Platform: true, VariableRead: f.all})
 	f.sweep(t)
 	if a, b := f.openOn(t, "room-101"), f.openOn(t, "room-202"); len(a) == 0 || len(b) == 0 {
@@ -208,8 +208,8 @@ func TestAnEvaluationKeepsTheMarkOfAWriteItDidNotSee(t *testing.T) {
 				t.Fatalf("room-101 has %d due marks after its member went down behind an evaluation, want 1", len(due))
 			}
 			f.sweep(t)
-			if got := f.slotAlarms(t, "room-101"); len(got) != 1 {
-				t.Fatalf("open slot alarms = %v, want slot-outage's one", got)
+			if got, want := f.shipped(t, "room-101"), "component-outage[projection/proj-1]"; got != want {
+				t.Fatalf("shipped alarms = %q, want %q", got, want)
 			}
 			if due := f.rows(t, `select distinct system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(due) != 0 {
 				t.Fatalf("room-101 is still due once its member's outage was evaluated")
@@ -233,7 +233,7 @@ func TestASlotEditAndAChildsOutageNeverDeadlock(t *testing.T) {
 	child, _ := f.childRoom(t)
 	f.roomTwo(t)
 	second := f.rows(t, `select id::text from system where name = 'room-102'`)[0]
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", child, storage.SystemSlotSpec{Name: "unit", Quorum: 1, Impact: "none"}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", child, storage.SystemSlotSpec{Name: "unit", Quorum: new(0)}); err != nil {
 		t.Fatal(err)
 	}
 	f.component(t, "unit-1")
@@ -279,9 +279,6 @@ func TestASlotEditAndAChildsOutageNeverDeadlock(t *testing.T) {
 	finish(t, map[string]chan error{"the evaluation": evaluated, "the slot edit": edited})
 	if after := deadlocks(); after != before {
 		t.Fatalf("the database counted %s deadlocks, %s before", after, before)
-	}
-	if got := f.slotAlarms(t, "codec-a"); len(got) != 0 {
-		t.Logf("codec-a's slot alarms: %v", got)
 	}
 	if due := f.rows(t, `select distinct system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(due) != 1 {
 		t.Fatalf("room-101 has %d due marks after its child went into outage, want 1", len(due))

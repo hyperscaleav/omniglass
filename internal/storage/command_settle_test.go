@@ -753,7 +753,7 @@ func TestAReplyObservationMarksItsSystemForEvaluation(t *testing.T) {
 	if err := r.gw.UpsertStandard(r.ctx, storage.Standard{Name: "reply-std"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.SetSystemSlot(r.ctx, "", "standard", "reply-std", storage.SystemSlotSpec{Name: "switching", Quorum: 1}); err != nil {
+	if _, err := r.gw.SetSystemSlot(r.ctx, "", "standard", "reply-std", storage.SystemSlotSpec{Name: "switching", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	std := "reply-std"

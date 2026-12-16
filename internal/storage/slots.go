@@ -46,11 +46,6 @@ type SystemSlot struct {
 	// PinnedProducts already follow: a label set is a list, not a single bound,
 	// and there is no "leave unchanged" reading for one.
 	PositionLabels []string
-	// Impact is what an impaired slot means for its system: outage, degraded, or
-	// none. It lives on the slot because the same broken component matters
-	// differently depending on the slot it was filling, and it is the only input
-	// the rollup takes from the declaration side beyond the requirement itself.
-	Impact string
 	// AlternateID is the choice_alternate this slot joins (#626); nil means
 	// unconditional. It is the id the write stores and the audit
 	// before/after images (systemSlotCols) record a change to.
@@ -90,7 +85,6 @@ const (
 	SlotFieldPositionLabels = "position_labels"
 	SlotFieldAcceptedTypes  = "accepted_types"
 	SlotFieldPinnedProducts = "pinned_products"
-	SlotFieldImpact         = "impact"
 	SlotFieldAlternate      = "alternate"
 	SlotFieldExpectedInput  = "expected_input"
 	SlotFieldHolds          = "holds"
@@ -103,7 +97,7 @@ const (
 // order a refusal lists them.
 var SlotPatchFields = []string{
 	SlotFieldLabel, SlotFieldQuorum, SlotFieldCapacity, SlotFieldPositionLabels,
-	SlotFieldAcceptedTypes, SlotFieldPinnedProducts, SlotFieldImpact, SlotFieldAlternate, SlotFieldExpectedInput,
+	SlotFieldAcceptedTypes, SlotFieldPinnedProducts, SlotFieldAlternate, SlotFieldExpectedInput,
 	SlotFieldHolds, SlotFieldAcceptedStandards,
 }
 
@@ -111,19 +105,22 @@ var SlotPatchFields = []string{
 // is Write's business: a field outside the write set keeps whatever the slot
 // already has, or, when the write creates the slot, takes its default.
 type SystemSlotSpec struct {
-	Name           string
-	Label          string
-	Quorum         int
+	Name  string
+	Label string
+	// Quorum is how many members the slot needs; nil leaves it, and a new
+	// slot needs one. 0 makes the slot optional (#3696): the system does not
+	// need it, so neither an empty slot nor a fault in it means anything to
+	// the system.
+	Quorum         *int
 	AcceptedTypes  []string
 	PinnedProducts []string
 	Capacity       *int
 	PositionLabels []string
-	Impact         string // outage | degraded | none; empty means degraded
 	// AlternateID joins this slot to one alternate of a choice (#626): nil
 	// means "the caller did not mention this field", so an update leaves
 	// whatever is already declared alone, the same reading Capacity already
 	// gets one field up. A pointer to "" is the explicit detach path
-	// (unconditional, always folded directly by health.SystemValueWith); a
+	// (unconditional); a
 	// pointer to a choice_alternate.id joins that alternate. This is nil, a
 	// pointer to empty, or a pointer to a value on purpose: a plain string
 	// (the pre-#626-fix-round shape) cannot tell "omitted" apart from
@@ -163,7 +160,7 @@ type SystemSlotSpec struct {
 // "populated" is defined once for both layers rather than once per layer, where
 // the two definitions would drift.
 //
-// Capacity and AlternateID count as populated whenever the POINTER is set,
+// Quorum, Capacity and AlternateID count as populated whenever the POINTER is set,
 // including a pointer to the empty string: the empty string is already this
 // house's explicit-clear sentinel for an optional reference (emptyPtrToNil,
 // internal/api/products.go), and reading it as unpopulated would take the
@@ -176,12 +173,11 @@ func (s SystemSlotSpec) Populated() updatemask.Fields {
 		}
 	}
 	set(SlotFieldLabel, s.Label != "")
-	set(SlotFieldQuorum, s.Quorum != 0)
+	set(SlotFieldQuorum, s.Quorum != nil)
 	set(SlotFieldCapacity, s.Capacity != nil)
 	set(SlotFieldPositionLabels, len(s.PositionLabels) > 0)
 	set(SlotFieldAcceptedTypes, len(s.AcceptedTypes) > 0)
 	set(SlotFieldPinnedProducts, len(s.PinnedProducts) > 0)
-	set(SlotFieldImpact, s.Impact != "")
 	set(SlotFieldAlternate, s.AlternateID != nil)
 	set(SlotFieldExpectedInput, s.ExpectedInput != "")
 	set(SlotFieldHolds, s.Holds != "")
@@ -212,12 +208,9 @@ type EffectiveSlot struct {
 	// ExpectedInputOverridden is whether the system overrides the slot's
 	// expected input.
 	ExpectedInputOverridden bool
-	// ImpactDefault and QuorumDefault are the declaration's own impact and
-	// quorum (#3656), whatever the system overrides them to; Impact and
-	// Quorum are the ones in force. ImpactOverridden and QuorumOverridden say
-	// whether the system overrides each.
-	ImpactDefault    string
-	ImpactOverridden bool
+	// QuorumDefault is the declaration's own quorum (#3656), whatever the
+	// system overrides it to; Quorum is the one in force, and
+	// QuorumOverridden whether the system overrides it.
 	QuorumDefault    int
 	QuorumOverridden bool
 	// RouteInstances is AssignedTo's route instance, index for index: the
@@ -260,7 +253,7 @@ var (
 	ErrSlotExists        = errors.New("storage: a slot with this name is already declared here")
 	ErrSlotRefNotFound   = errors.New("storage: slot references a missing owner, type, or product")
 	ErrAssignmentMissing = errors.New("storage: slot assignment not found")
-	ErrSlotImpact        = errors.New("storage: unknown slot impact")
+	ErrSlotQuorum        = errors.New("storage: a slot's quorum is 0 or more")
 	// ErrComponentAlreadyStaffed is the constraint-violation fallback for the
 	// one-slot-per-component rule (#626): AssignSlot's own pre-check normally
 	// catches this first and returns the richer ComponentStaffedShortfall, so
@@ -374,10 +367,6 @@ func standardMoveCollision(ctx context.Context, q querier, systemID, systemName,
 	}
 	return &SlotNameCollision{Slot: slot, Standard: standardName, System: systemName, SystemID: systemID}
 }
-
-// slotImpacts is the impact domain, mirroring the table's CHECK. Validating here
-// turns a typo into a named refusal rather than a constraint violation.
-var slotImpacts = map[string]bool{"outage": true, "degraded": true, "none": true}
 
 // TypeShortfall is the assignment refusal when the component's product's
 // component_type is not within the subtree of any type the slot accepts. It
@@ -558,12 +547,12 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 			from sys join system_slot r on r.owner_kind = 'system' and r.system_id = sys.id
 		)
 		select slots.id, slots.name, coalesce(slots.label, ''), coalesce(o.quorum, slots.quorum), slots.capacity, slots.position_labels,
-		       coalesce(o.impact, slots.impact), `+alternateRefExpr("slots")+` as alternate,
+		       `+alternateRefExpr("slots")+` as alternate,
 		       slots.from_standard, slots.created_at, slots.updated_at,
-		       -- the expected input (#3206), impact and quorum (#3656): the
-		       -- system's override, else the declaration's
+		       -- the expected input (#3206) and quorum (#3656): the system's
+		       -- override, else the declaration's
 		       coalesce(o.expected_input, slots.expected_input, ''), coalesce(slots.expected_input, ''), o.expected_input is not null,
-		       slots.impact, o.impact is not null, slots.quorum, o.quorum is not null,
+		       slots.quorum, o.quorum is not null,
 		       coalesce((select array_agg(coalesce(ra.route_instance, '') order by ra.position)
 		                   from system_slot_assignment ra
 		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as routes,
@@ -595,9 +584,9 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 	for rows.Next() {
 		var e EffectiveSlot
 		if err := rows.Scan(&e.ID, &e.Name, &e.Label, &e.Quorum, &e.Capacity, &e.PositionLabels,
-			&e.Impact, &e.Alternate, &e.FromStandard, &e.CreatedAt, &e.UpdatedAt,
+			&e.Alternate, &e.FromStandard, &e.CreatedAt, &e.UpdatedAt,
 			&e.ExpectedInput, &e.ExpectedInputDefault, &e.ExpectedInputOverridden,
-			&e.ImpactDefault, &e.ImpactOverridden, &e.QuorumDefault, &e.QuorumOverridden, &e.RouteInstances,
+			&e.QuorumDefault, &e.QuorumOverridden, &e.RouteInstances,
 			&e.AcceptedTypes, &e.PinnedProducts, &e.AssignedTo, &e.Positions, &e.AssignedCount, &e.Holds, &e.AcceptedStandards); err != nil {
 			return nil, fmt.Errorf("storage: scan effective slot: %w", err)
 		}

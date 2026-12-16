@@ -174,9 +174,8 @@ type Alternate struct {
 type Slot struct {
 	Name           string   `yaml:"name" json:"name"`
 	Label          string   `yaml:"label" json:"label"`
-	Quorum         int      `yaml:"quorum,omitempty" json:"quorum,omitempty"`
+	Quorum         *int     `yaml:"quorum,omitempty" json:"quorum,omitempty"`
 	Capacity       *int     `yaml:"capacity,omitempty" json:"capacity,omitempty"`
-	Impact         string   `yaml:"impact,omitempty" json:"impact,omitempty"`
 	AcceptedTypes  []string `yaml:"accepted_types,omitempty" json:"accepted_types,omitempty"`
 	PinnedProducts []string `yaml:"pinned_products,omitempty" json:"pinned_products,omitempty"`
 	Choice         string   `yaml:"choice,omitempty" json:"choice,omitempty"`
@@ -186,9 +185,14 @@ type Slot struct {
 	ExpectedInput string `yaml:"expected_input,omitempty" json:"expected_input,omitempty"`
 }
 
-// Quorate is the slot's quorum with the storage floor applied: a slot no
-// component need fill is not a slot, so zero reads as one.
-func (r Slot) Quorate() int { return max(r.Quorum, 1) }
+// Quorate is the slot's quorum as the standard is created with it: one when
+// the template names none, 0 for a slot a system does not need.
+func (r Slot) Quorate() int {
+	if r.Quorum == nil {
+		return 1
+	}
+	return *r.Quorum
+}
 
 // ContractLine is one property or metric a standard declares, optionally
 // with a default (a JSON value) and optionally required.
@@ -464,8 +468,6 @@ func (t *Template) Validate() error {
 	return nil
 }
 
-var slotImpacts = map[string]bool{"": true, "outage": true, "degraded": true, "none": true}
-
 func (s *Standard) validate() error {
 	alts := map[string]bool{}
 	choices := map[string]bool{}
@@ -504,14 +506,11 @@ func (s *Standard) validate() error {
 			return fmt.Errorf("slot %q is declared twice", r.Name)
 		}
 		slots[r.Name] = true
-		if r.Quorum < 0 {
+		if r.Quorate() < 0 {
 			return fmt.Errorf("slot %q has a negative quorum", r.Name)
 		}
 		if r.Capacity != nil && *r.Capacity < r.Quorate() {
 			return fmt.Errorf("slot %q has a capacity below its quorum", r.Name)
-		}
-		if !slotImpacts[r.Impact] {
-			return fmt.Errorf("slot %q has impact %q, want outage, degraded or none", r.Name, r.Impact)
 		}
 		if (r.Choice == "") != (r.Alternate == "") {
 			return fmt.Errorf("slot %q names choice %q and alternate %q, want both or neither", r.Name, r.Choice, r.Alternate)

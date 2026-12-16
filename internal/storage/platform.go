@@ -205,6 +205,10 @@ func (p *PG) insertPlatformComponent(ctx context.Context, tx pgx.Tx, actorID, na
 	if _, err := tx.Exec(ctx, `insert into system_member (system_id, component_id, is_primary) values ($1, $2, true)`, systemID, c.ID); err != nil {
 		return "", fmt.Errorf("storage: join component %q to the platform system: %w", name, err)
 	}
+	// The platform system's rules read every component in it (#3696).
+	if err := p.markStandardRulesDue(ctx, tx, systemID); err != nil {
+		return "", err
+	}
 	if c, err = scanComponent(tx.QueryRow(ctx, `select `+componentCols+` from component where id = $1`, c.ID)); err != nil {
 		return "", fmt.Errorf("storage: re-read platform component: %w", err)
 	}

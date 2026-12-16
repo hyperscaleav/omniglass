@@ -43,7 +43,7 @@ func newSysAlarmFixture(t *testing.T) *sysAlarmFixture {
 		t.Fatal(err)
 	}
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{
-		Name: "projection", Quorum: 1, AcceptedTypes: []string{"projector"}, Impact: "outage",
+		Name: "projection", Quorum: new(1), AcceptedTypes: []string{"projector"},
 	}); err != nil {
 		t.Fatal(err)
 	}

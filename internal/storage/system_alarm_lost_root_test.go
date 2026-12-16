@@ -15,36 +15,39 @@ import (
 // (#3656). A wait keyed on the root's clear alone would leave it quiet for
 // good.
 
-// lostRoot is the fixture with a pager, and the shipped slot rule off in
+// lostRoot is the fixture with a pager, and the shipped outage rule off in
 // room-101 so one rule's alarm is the only one.
 func lostRoot(t *testing.T) *sysAlarmFixture {
 	t.Helper()
 	f := newRuleFixture(t)
 	f.pager(t)
-	f.bind(t, "slot-outage", storage.SystemEventRuleBindingSpec{System: "room-101",
+	f.bind(t, "component-outage", storage.SystemEventRuleBindingSpec{System: "room-101",
 		Overrides: storage.SystemEventRuleOverrides{Enabled: boolp(false)}, VariableRead: f.all})
 	return f
 }
 
+// tooWarm fires when the sensors read warm and fewer than three of them are
+// healthy: a sensor that is down is behind it, and once that sensor leaves the
+// slot the two left are still too few.
+const (
+	tooWarmFire  = sensorsAverage + ` > 30 && slot.sensors.healthy < 3`
+	tooWarmClear = sensorsAverage + ` < 28`
+)
+
 // warmRoom is lostRoot with three warm sensors, sensor-1 in outage at the
-// level given, and the too-warm alarm open and quiet under sensor-1's.
-func warmRoom(t *testing.T, severity string) (f *sysAlarmFixture, dead, alarm storage.Alarm) {
+// level High, and the too-warm alarm open and quiet under sensor-1's.
+func warmRoom(t *testing.T) (f *sysAlarmFixture, alarm storage.Alarm) {
 	t.Helper()
 	f = lostRoot(t)
-	if severity != "high" {
-		if _, err := f.gw.CreateSeverityLevel(f.ctx, "", storage.SeverityLevel{Name: severity, Label: severity, Color: "red", Rank: 45, HealthEffect: "outage"}, f.all); err != nil {
-			t.Fatal(err)
-		}
-	}
 	ids := f.sensors(t, 3)
 	f.temperatures(t, ids, 35, 35, 35)
-	d, err := f.gw.RaiseAlarm(f.ctx, "", "sensor-1", storage.AlarmSpec{Severity: severity, Message: "down", DedupKey: "down"})
+	d, err := f.gw.RaiseAlarm(f.ctx, "", "sensor-1", storage.AlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.rule(t, "too-warm", sensorsAverage+" > 30", sensorsAverage+" < 28")
+	f.rule(t, "too-warm", tooWarmFire, tooWarmClear)
 	f.sweep(t)
-	return f, *d, f.quietUnder(t, d.ID)
+	return f, f.quietUnder(t, d.ID)
 }
 
 // quietUnder is the one open alarm of the system under root, told to nobody.
@@ -118,7 +121,7 @@ func (f *sysAlarmFixture) unassignSensor1(t *testing.T) {
 // too warm by the other two.
 func TestAnAlarmIsToldWhenItsRootsMemberLeavesTheSlot(t *testing.T) {
 	t.Parallel()
-	f, _, alarm := warmRoom(t, "high")
+	f, alarm := warmRoom(t)
 	f.unassignSensor1(t)
 	f.toldOnceAfterRestart(t, alarm.ID)
 }
@@ -127,7 +130,7 @@ func TestAnAlarmIsToldWhenItsRootsMemberLeavesTheSlot(t *testing.T) {
 // alarm goes with it.
 func TestAnAlarmIsToldWhenItsRootIsDeleted(t *testing.T) {
 	t.Parallel()
-	f, _, alarm := warmRoom(t, "high")
+	f, alarm := warmRoom(t)
 	f.unassignSensor1(t)
 	if err := f.gw.DeleteComponent(f.ctx, "", "sensor-1", f.all, f.all); err != nil {
 		t.Fatal(err)
@@ -137,24 +140,36 @@ func TestAnAlarmIsToldWhenItsRootIsDeleted(t *testing.T) {
 	f.toldOnceAfterRestart(t, alarm.ID)
 }
 
-// The level of sensor-1's alarm stops meaning outage.
+// The level of the projector's alarm stops meaning outage, so it no longer
+// explains the alarm of a rule that read the projector on its own.
 func TestAnAlarmIsToldWhenItsRootsLevelStopsMeaningOutage(t *testing.T) {
 	t.Parallel()
-	f, _, alarm := warmRoom(t, "site-down")
-	if _, err := f.gw.UpdateSeverityLevel(f.ctx, "", "site-down", storage.SeverityLevelPatch{HealthEffect: sp("degraded")}, f.all); err != nil {
+	f := lostRoot(t)
+	if _, err := f.gw.CreateSeverityLevel(f.ctx, "", storage.SeverityLevel{Name: "site-down", Label: "Site down", Color: "red", Rank: 45, HealthEffect: "outage"}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	dead := f.alarmAt(t, f.projectorN, "site-down")
+	f.rule(t, "dark", darkFire, darkClear)
+	f.report(t, f.projectorN, "signal-state", "absent")
+	f.sweep(t)
+	alarm := f.quietUnder(t, dead.ID)
+	if _, err := f.gw.UpdateSeverityLevel(f.ctx, "", "site-down", storage.SeverityLevelPatch{HealthEffect: sp("none")}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	f.toldOnceAfterRestart(t, alarm.ID)
 }
 
-// A child system in outage leaves the slot it filled, which is still short.
+// A child system in outage leaves the slot it shared, which is still short.
 func TestAnAlarmIsToldWhenItsRootsChildSystemLeavesTheSlot(t *testing.T) {
 	t.Parallel()
 	f := lostRoot(t)
 	a, _ := f.childRoom(t)
-	fire, clear := `slot.codecs.satisfying == 0`, `slot.codecs.satisfying > 0`
+	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "codec-b", f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	fire, clear := `slot.codecs.satisfying < 2`, `slot.codecs.satisfying == 2`
 	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all, SystemUpdate: f.all, VariableRead: f.all,
-		Name: "no-codec", FireCriteria: &fire, ClearCriteria: &clear, Severity: sp("high"), FireEventType: sp("rule-fired"), BindSystem: "room-101"}, f.all); err != nil {
+		Name: "codec-short", FireCriteria: &fire, ClearCriteria: &clear, Severity: sp("high"), FireEventType: sp("rule-fired"), BindSystem: "room-101"}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	f.sweep(t)
@@ -200,7 +215,7 @@ func TestAnAlarmHoldingItsClearIsNotToldWhenItsRootGoes(t *testing.T) {
 	for name, deleted := range map[string]bool{"left-the-slot": false, "deleted": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f, _, alarm := warmRoom(t, "high")
+			f, alarm := warmRoom(t)
 			hour := time.Hour
 			f.bind(t, "too-warm", storage.SystemEventRuleBindingSpec{System: "room-101",
 				Overrides: storage.SystemEventRuleOverrides{ClearSustain: &hour}, VariableRead: f.all})

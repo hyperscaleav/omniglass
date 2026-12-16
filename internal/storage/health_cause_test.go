@@ -50,8 +50,8 @@ func TestHealthRecordsWhetherItIsImpactedByAnUpstreamOutage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sys.Verdict != "degraded" {
-		t.Fatalf("hq-huddle = %s, want degraded: the cause never moves the value", sys.Verdict)
+	if sys.Verdict != "outage" {
+		t.Fatalf("hq-huddle = %s, want outage: the cause never moves the value", sys.Verdict)
 	}
 	impacted(sys, "hq-huddle")
 	f.settle(t, ctx)

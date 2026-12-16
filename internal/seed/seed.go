@@ -483,7 +483,6 @@ type systemEventRulesDoc struct {
 		Name           string         `yaml:"name"`
 		Label          string         `yaml:"label"`
 		Description    string         `yaml:"description"`
-		PerSlot        bool           `yaml:"per_slot"`
 		FireCriteria   template.Expr  `yaml:"fire_criteria"`
 		ClearCriteria  *template.Expr `yaml:"clear_criteria"`
 		Severity       string         `yaml:"severity"`
@@ -521,7 +520,7 @@ func seedSystemEventRules(ctx context.Context, gw storage.Gateway) error {
 			clear = r.ClearCriteria.Expr
 		}
 		specs = append(specs, storage.SystemEventRuleSpec{Name: r.Name, Label: &r.Label, Description: &r.Description,
-			PerSlot: &r.PerSlot, FireCriteria: &r.FireCriteria.Expr, ClearCriteria: &clear, Severity: &r.Severity,
+			FireCriteria: &r.FireCriteria.Expr, ClearCriteria: &clear, Severity: &r.Severity,
 			Message: &r.Message, FireEventType: &r.FireEventType, ClearEventType: &r.ClearEventType})
 	}
 	if err := gw.UpsertOfficialSystemEventRules(ctx, specs); err != nil {

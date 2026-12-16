@@ -56,7 +56,7 @@ func TestTheShippedStandardsCarryTheRoomRules(t *testing.T) {
 			if r.Rule.CriteriaError != nil {
 				t.Errorf("%s/%s does not compile: %s", std, r.Rule.Name, r.Rule.CriteriaError.Message)
 			}
-			// The shipped slot rules reach every standard from the platform
+			// The shipped system rules reach every standard from the platform
 			// (#3656); this is about what the template brings.
 			if r.Rule.Namespace == "local" {
 				got = append(got, r.Rule.Name)

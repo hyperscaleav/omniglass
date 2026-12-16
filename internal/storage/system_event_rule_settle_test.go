@@ -130,7 +130,7 @@ func TestAnEditThatChangesTheSlotsARuleReadsEndsItsFiringsAsTheRules(t *testing.
 	t.Parallel()
 	f := newRuleFixture(t)
 	all := scope.Set{All: true}
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "audio", AcceptedTypes: []string{"projector"}}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "audio", Quorum: new(0), AcceptedTypes: []string{"projector"}}); err != nil {
 		t.Fatal(err)
 	}
 	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear), Severity: sp("high"),

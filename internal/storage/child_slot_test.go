@@ -14,13 +14,13 @@ import (
 // A child system can fill a slot on its parent (#3657): it counts by its
 // alarms, as a component does, so health never moves health.
 
-// childRoom is room-101 with a slot that holds systems ("codecs", impact
-// outage) and two children: codec-a, assigned to it, and codec-b, in no
+// childRoom is room-101 with a slot that holds systems ("codecs", quorum
+// 1) and two children: codec-a, assigned to it, and codec-b, in no
 // slot. It returns the children's ids.
 func (f *sysAlarmFixture) childRoom(t *testing.T) (a, b string) {
 	t.Helper()
 	if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", f.sysID, storage.SystemSlotSpec{
-		Name: "codecs", Quorum: 1, Impact: "outage", Holds: "systems"}); err != nil {
+		Name: "codecs", Quorum: new(1), Holds: "systems"}); err != nil {
 		t.Fatal(err)
 	}
 	ids := map[string]string{}
@@ -48,7 +48,7 @@ func (f *sysAlarmFixture) downSystem(t *testing.T, systemID string) *storage.Ala
 }
 
 // A child system assigned to its parent's slot counts in that slot by its
-// alarms: in outage it opens slot-outage on the parent, which reads outage
+// alarms: in outage it opens component-outage on the parent, which reads outage
 // and names the child in the alarm's slot. A child in no slot moves nothing,
 // and the child clearing clears the parent.
 func TestAChildSystemInItsParentsSlotCountsByItsAlarms(t *testing.T) {
@@ -61,16 +61,16 @@ func TestAChildSystemInItsParentsSlotCountsByItsAlarms(t *testing.T) {
 	}
 	f.downSystem(t, b)
 	f.sweep(t)
-	if got := f.slotAlarms(t, "room-101"); len(got) != 0 {
-		t.Fatalf("a child in no slot going down opened %v on its parent, want nothing", got)
+	if got := f.shipped(t, "room-101"); got != "" {
+		t.Fatalf("a child in no slot going down opened %q on its parent, want nothing", got)
 	}
 	if got := f.healthOf(t, "room-101"); got != "healthy " {
 		t.Fatalf("room-101 with a child in no slot down = %q, want healthy", got)
 	}
 	down := f.downSystem(t, a)
 	f.sweep(t)
-	if got := f.slotAlarms(t, "room-101"); strings.Join(got, ",") != "slot-outage slot:codecs" {
-		t.Fatalf("open slot alarms = %v, want slot-outage's one about the codecs slot", got)
+	if got, want := f.shipped(t, "room-101"), "component-outage[codecs/codec-a]"; got != want {
+		t.Fatalf("shipped alarms = %q, want %q", got, want)
 	}
 	if got := f.healthOf(t, "room-101"); got != "outage own" {
 		t.Fatalf("room-101 with its slotted child down = %q, want outage own", got)
@@ -84,8 +84,8 @@ func TestAChildSystemInItsParentsSlotCountsByItsAlarms(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.sweep(t)
-	if got := f.slotAlarms(t, "room-101"); len(got) != 0 {
-		t.Fatalf("after codec-a recovered, open slot alarms = %v, want none", got)
+	if got := f.shipped(t, "room-101"); got != "" {
+		t.Fatalf("after codec-a recovered, shipped alarms = %q, want none", got)
 	}
 }
 
@@ -200,12 +200,12 @@ func TestASystemRuleReadsAChildsCalcOutputThroughItsSlot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.SetSystemSlot(r.ctx, "", "system", "sub-1", storage.SystemSlotSpec{Name: "left", Quorum: 1, Impact: "none"}); err != nil {
+	if _, err := r.gw.SetSystemSlot(r.ctx, "", "system", "sub-1", storage.SystemSlotSpec{Name: "left", Quorum: new(0)}); err != nil {
 		t.Fatal(err)
 	}
 	r.assign("sub-1", "left", "m1")
 	r.systemRule("sub-avg", []string{"sub-1"}, rules.CalcReduce{Expr: "avg(t)"})
-	if _, err := r.gw.SetSystemSlot(r.ctx, "", "system", "sys-1", storage.SystemSlotSpec{Name: "subs", Quorum: 1, Impact: "none", Holds: "systems"}); err != nil {
+	if _, err := r.gw.SetSystemSlot(r.ctx, "", "system", "sys-1", storage.SystemSlotSpec{Name: "subs", Quorum: new(0), Holds: "systems"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.gw.AssignChildSystem(r.ctx, "", "sys-1", "subs", "sub-1", all, all); err != nil {
@@ -335,7 +335,7 @@ func TestCriteriaReadingAChildAreHeldToSystemRead(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{
-		Name: "codecs", Quorum: 1, Impact: "outage", Holds: "systems"}); err != nil {
+		Name: "codecs", Quorum: new(1), Holds: "systems"}); err != nil {
 		t.Fatal(err)
 	}
 	child, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "codec-a", ParentName: strptr("room-101")}, f.all, f.all, f.all)
@@ -403,11 +403,10 @@ func TestAPreviewEvaluatesAFillHoldingAChildWithinSystemRead(t *testing.T) {
 	f := newSysAlarmFixture(t)
 	a, _ := f.childRoom(t)
 	f.downSystem(t, a)
-	perSlot := true
 	codecs := func(read, compRead scope.Set) (storage.SystemEventRuleFill, storage.SystemEventRuleSlotReading) {
 		t.Helper()
-		set, err := f.gw.PreviewSystemEventRule(f.ctx, storage.SystemEventRulePreviewSpec{System: "room-101", PerSlot: &perSlot,
-			FireCriteria: sp(`each.satisfying < each.quorum`)}, read, compRead, f.all)
+		set, err := f.gw.PreviewSystemEventRule(f.ctx, storage.SystemEventRulePreviewSpec{System: "room-101",
+			FireCriteria: sp(`slot.codecs.satisfying < slot.codecs.quorum`)}, read, compRead, f.all)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -439,7 +438,7 @@ func TestAPreviewEvaluatesAFillHoldingAChildWithinSystemRead(t *testing.T) {
 func TestARulesStateNamesTheChildItFiredOnWithinSystemRead(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", f.sysID, storage.SystemSlotSpec{Name: "codecs", Quorum: 1, Impact: "none", Holds: "systems"}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", f.sysID, storage.SystemSlotSpec{Name: "codecs", Quorum: new(0), Holds: "systems"}); err != nil {
 		t.Fatal(err)
 	}
 	child, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "codec-a", ParentName: strptr("room-101")}, f.all, f.all, f.all)
@@ -472,44 +471,34 @@ func TestARulesStateNamesTheChildItFiredOnWithinSystemRead(t *testing.T) {
 	}
 }
 
-// A rule evaluated once per slot fires on the slot, not on a member of it, so
-// its state names the slot and hides nothing (#3645). A member the reader may
-// not read is still counted, and never named.
-func TestAPerSlotFiringHidesNoMember(t *testing.T) {
+// A rule on the whole system holds one firing with no member of its own, and
+// its open alarm names the members behind it (#3696): the child by name for a
+// reader who may read it, and counted as hidden, never named, for one who may
+// not.
+func TestAWholeSystemAlarmsStateNamesItsMembersWithinSystemRead(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
 	a, _ := f.childRoom(t)
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: f.all, SystemRead: f.all, Name: "codec-in", FireCriteria: sp(`slot.codecs.member != ""`), Severity: sp("warning")})
-	f.bind(t, "codec-in", storage.SystemEventRuleBindingSpec{System: "room-101"})
 	f.downSystem(t, a)
 	f.sweep(t)
-	state := func(rule string, read scope.Set) *storage.SystemEventRuleLive {
-		t.Helper()
-		st, err := f.gw.SystemEventRuleState(f.ctx, rule, read, f.all)
+	for what, c := range map[string]struct {
+		read   scope.Set
+		want   storage.SystemRuleMember
+		hidden int
+	}{
+		"every system":   {f.all, storage.SystemRuleMember{Slot: "codecs", SystemID: a, SystemName: "codec-a"}, 0},
+		"room-101 alone": {self(f.sysID), storage.SystemRuleMember{Slot: "codecs"}, 1},
+	} {
+		st, err := f.gw.SystemEventRuleState(f.ctx, "component-outage", c.read, f.all)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(st.Firings) != 1 || len(st.Firings[0].Members) != 1 || len(st.Open) != 1 || len(st.Open[0].Members) != 1 {
-			t.Fatalf("%s's state = %+v, want one firing and one open alarm, each over one slot", rule, st)
+		if len(st.Firings) != 1 || len(st.Firings[0].Members) != 0 || st.Firings[0].MembersHidden != 0 {
+			t.Fatalf("to a reader of %s the firings read %+v, want one with no member", what, st.Firings)
 		}
-		return st
-	}
-	want := storage.SystemRuleMember{Slot: "codecs"}
-	for what, read := range map[string]scope.Set{"every system": f.all, "room-101 alone": self(f.sysID)} {
-		st := state("slot-outage", read)
-		if k := st.Firings[0]; k.MembersHidden != 0 || k.Members[0] != want {
-			t.Errorf("to a reader of %s the per-slot firing reads %+v hiding %d members, want the codecs slot and none hidden", what, k.Members, k.MembersHidden)
+		if len(st.Open) != 1 || len(st.Open[0].Members) != 1 || st.Open[0].Members[0] != c.want || st.Open[0].MembersHidden != c.hidden {
+			t.Errorf("to a reader of %s the open alarms read %+v, want one naming %+v with %d hidden", what, st.Open, c.want, c.hidden)
 		}
-		if o := st.Open[0]; o.MembersHidden != 0 || o.Members[0] != want {
-			t.Errorf("to a reader of %s its open alarm reads %+v hiding %d members, want the codecs slot and none hidden", what, o.Members, o.MembersHidden)
-		}
-	}
-	st := state("codec-in", self(f.sysID))
-	if k := st.Firings[0]; k.MembersHidden != 1 || k.Members[0] != want {
-		t.Errorf("a firing on a child the reader may not read shows %+v hiding %d members, want 1 hidden and no name", k.Members, k.MembersHidden)
-	}
-	if o := st.Open[0]; o.MembersHidden != 1 || o.Members[0] != want {
-		t.Errorf("its open alarm shows %+v hiding %d members, want 1 hidden and no name", o.Members, o.MembersHidden)
 	}
 }
 
@@ -537,7 +526,7 @@ func TestAnOpenAssignmentHoldsWhatItsSlotHolds(t *testing.T) {
 			if err := f.gw.UnassignChildSystem(f.ctx, "", "room-101", "codecs", "codec-a", f.all, f.all); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", f.sysID, storage.SystemSlotSpec{Name: "spare", Quorum: 1, Impact: "none"}); err != nil {
+			if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", f.sysID, storage.SystemSlotSpec{Name: "spare", Quorum: new(0)}); err != nil {
 				t.Fatal(err)
 			}
 			f.component(t, "spare-1")
@@ -575,7 +564,7 @@ func TestAnOutageThreeSystemsDownIsTheTopSystemsOwnUnlessItsRootIsOutside(t *tes
 			t.Parallel()
 			f := newSysAlarmFixture(t)
 			child, _ := f.childRoom(t)
-			if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", child, storage.SystemSlotSpec{Name: "parts", Quorum: 1, Impact: "outage", Holds: "systems"}); err != nil {
+			if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", child, storage.SystemSlotSpec{Name: "parts", Quorum: new(1), Holds: "systems"}); err != nil {
 				t.Fatal(err)
 			}
 			grand, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "part-a", ParentName: strptr("codec-a")}, f.all, f.all, f.all)
@@ -585,7 +574,7 @@ func TestAnOutageThreeSystemsDownIsTheTopSystemsOwnUnlessItsRootIsOutside(t *tes
 			if err := f.gw.AssignChildSystem(f.ctx, "", "codec-a", "parts", "part-a", f.all, f.all); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", grand.ID, storage.SystemSlotSpec{Name: "box", Quorum: 1, Impact: "outage"}); err != nil {
+			if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", grand.ID, storage.SystemSlotSpec{Name: "box", Quorum: new(1)}); err != nil {
 				t.Fatal(err)
 			}
 			f.component(t, "box-1")

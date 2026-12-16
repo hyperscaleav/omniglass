@@ -382,15 +382,13 @@ func refuseAssignedChild(ctx context.Context, q querier, systemID string) error 
 	return &ChildSystemAssigned{Child: child, Parent: parent, Slot: slot}
 }
 
-// markParentsOfOutageFlips marks due each parent whose slot holds one of
-// systems that is going into or out of outage by its alarms, or whose
-// outage's root moved (#3657): the parent's slot rules read whether the
-// child counts toward the slot, and the skip's fingerprint reads no alarm,
-// so the mark is durable, as staffedMarkingOutageFlips writes a member
-// component's. The child's outage is read off its open alarms, the way the
-// parent's rules read it; the last recorded health is what it was. It
-// costs one statement when no system given fills a slot.
-func (p *PG) markParentsOfOutageFlips(ctx context.Context, q txQuerier, systems []string) error {
+// markParentsOfFaults marks due each parent whose slot holds one of systems
+// whose health, by its alarms now or as last recorded, is not healthy
+// (#3657, #3696): the parent's rules read the child's open alarms, and the
+// skip's fingerprint reads none, so the mark is durable, as
+// staffedMarkingFaults writes a member component's. It costs one statement
+// when no system given fills a slot.
+func (p *PG) markParentsOfFaults(ctx context.Context, q txQuerier, systems []string) error {
 	rows, err := q.Query(ctx, `select distinct child_system_id::text from system_slot_assignment where child_system_id = any($1::uuid[]) order by 1`, systems)
 	if err != nil {
 		return fmt.Errorf("storage: children in slots among %d systems: %w", len(systems), err)
@@ -399,31 +397,29 @@ func (p *PG) markParentsOfOutageFlips(ctx context.Context, q txQuerier, systems 
 	if err != nil || len(children) == 0 {
 		return err
 	}
-	own, err := systemAlarmInputsMany(ctx, q, children, true)
+	own, err := systemAlarmInputsMany(ctx, q, children)
 	if err != nil {
 		return err
 	}
-	out, roots := make([]bool, len(children)), make([]string, len(children))
+	faulty := make([]bool, len(children))
 	for i, id := range children {
-		out[i] = health.SystemValueFromAlarms(own[id], false) == health.Outage
-		roots[i] = health.SystemCauseFromAlarms(own[id]).Root
+		faulty[i] = health.SystemValue(own[id]) != health.Healthy
 	}
 	tag, err := q.Exec(ctx, `
 		with x as (
-			select c.id, c.out, c.root, coalesce(l.v, '') = $4::text as was, coalesce(l.r, '') as had
-			from unnest($1::uuid[], $2::bool[], $5::text[]) as c(id, out, root)
-			left join lateral (select p.value #>> '{}' as v, p.root_alarm_id::text as r from property p
+			select c.id, c.faulty or coalesce(l.v, $4::text) <> $4::text as faulty
+			from unnest($1::uuid[], $2::bool[]) as c(id, faulty)
+			left join lateral (select p.value #>> '{}' as v from property p
 				where p.system_id = c.id and p.property_type_id = (select id from property_type_in_effect() property_type where name = $3::text)
 				  and p.instance = '' and p.provenance = 'calculated'
 				order by p.id desc limit 1) l on true),
-		flipped as (
-			select distinct ra.system_id from system_slot_assignment ra join x on x.id = ra.child_system_id
-			where x.was <> x.out or (x.out and x.had <> x.root))
+		parent as (
+			select distinct ra.system_id from system_slot_assignment ra join x on x.id = ra.child_system_id and x.faulty)
 		insert into system_event_rule_due (system_id)
-		select s.id from system s join flipped f on f.system_id = s.id
+		select s.id from system s join parent f on f.system_id = s.id
 		where exists (select 1 from system_event_rule_binding b where b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 		   or exists (select 1 from system_event_rule_firing rf where rf.system_id = s.id)
-		   or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null)`, children, out, healthKey, health.Outage.String(), roots)
+		   or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null)`, children, faulty, healthKey, health.Healthy.String())
 	if err != nil {
 		return fmt.Errorf("storage: mark the parents of %d children: %w", len(children), err)
 	}
@@ -477,12 +473,12 @@ func (p *PG) healthChildMembers(ctx context.Context, q txQuerier, systemID strin
 	if err := rows.Err(); err != nil || len(out) == 0 {
 		return out, err
 	}
-	own, err := systemAlarmInputsMany(ctx, q, ids, true)
+	own, err := systemAlarmInputsMany(ctx, q, ids)
 	if err != nil {
 		return nil, err
 	}
 	for i := range out {
-		out[i].Health = health.SystemValueFromAlarms(own[out[i].ID], false).String()
+		out[i].Health = health.SystemValue(own[out[i].ID]).String()
 		if out[i].Alarms, err = p.openSystemAlarms(ctx, q, out[i].ID, scope.Set{}, sysRead); err != nil {
 			return nil, err
 		}

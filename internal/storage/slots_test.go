@@ -473,7 +473,7 @@ func TestCapacityBelowQuorumRefused(t *testing.T) {
 
 	badCap := 1
 	_, err = gw.SetSystemSlot(ctx, "", "system", "capacity-quorum-sys", storage.SystemSlotSpec{
-		Name: "main-display", Label: "Main Display", Quorum: 2, Capacity: &badCap,
+		Name: "main-display", Label: "Main Display", Quorum: new(2), Capacity: &badCap,
 	})
 	if !errors.Is(err, storage.ErrCapacityBelowQuorum) {
 		t.Fatalf("declare capacity below quorum: err = %v, want ErrCapacityBelowQuorum", err)

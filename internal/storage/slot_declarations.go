@@ -27,7 +27,7 @@ var ErrUnknownSlotOwner = errors.New("storage: unknown slot owner_kind")
 // this list: omitting it left the audit trail blind to exactly the field
 // this fix round made deliberately writable, so a slot moving between
 // alternates left no evidence.
-var systemSlotCols = `id, owner_kind, name, coalesce(label, ''), quorum, capacity, position_labels, impact, alternate_id, ` +
+var systemSlotCols = `id, owner_kind, name, coalesce(label, ''), quorum, capacity, position_labels, alternate_id, ` +
 	alternateRefExpr("system_slot") + `, created_at, updated_at, coalesce(expected_input, ''), holds`
 
 // alternateRefExpr renders a slot's alternate membership as the address the
@@ -115,7 +115,7 @@ func slotOwnerColumn(ownerKind string) (string, error) {
 func scanSystemSlot(row pgx.Row) (*SystemSlot, error) {
 	var r SystemSlot
 	if err := row.Scan(&r.ID, &r.OwnerKind, &r.Name, &r.Label, &r.Quorum, &r.Capacity, &r.PositionLabels,
-		&r.Impact, &r.AlternateID, &r.Alternate, &r.CreatedAt, &r.UpdatedAt, &r.ExpectedInput, &r.Holds); err != nil {
+		&r.AlternateID, &r.Alternate, &r.CreatedAt, &r.UpdatedAt, &r.ExpectedInput, &r.Holds); err != nil {
 		return nil, err
 	}
 	return &r, nil
@@ -135,14 +135,13 @@ func normalizePositionLabels(s []string) []string {
 // field an update_mask names it by. The pair is what lets the UPDATE branch be
 // built from the write set rather than hand-maintained per field.
 var (
-	slotWriteColumns = []string{"label", "quorum", "capacity", "position_labels", "impact", "alternate_id", "expected_input", "holds"}
+	slotWriteColumns = []string{"label", "quorum", "capacity", "position_labels", "alternate_id", "expected_input", "holds"}
 	slotColumnFields = map[string]string{
 		"holds":           SlotFieldHolds,
 		"label":           SlotFieldLabel,
 		"quorum":          SlotFieldQuorum,
 		"capacity":        SlotFieldCapacity,
 		"position_labels": SlotFieldPositionLabels,
-		"impact":          SlotFieldImpact,
 		"alternate_id":    SlotFieldAlternate,
 		"expected_input":  SlotFieldExpectedInput,
 	}
@@ -193,7 +192,7 @@ func (p *PG) ListSystemSlots(ctx context.Context, ownerKind, ownerID string) ([]
 	// The columns are spelled out rather than reusing systemSlotCols: the join
 	// needs them qualified by the slot alias.
 	q := fmt.Sprintf(`
-		select r.id, r.owner_kind, r.name, coalesce(r.label, ''), r.quorum, r.capacity, r.position_labels, r.impact,
+		select r.id, r.owner_kind, r.name, coalesce(r.label, ''), r.quorum, r.capacity, r.position_labels,
 		       `+alternateRefExpr("r")+` as alternate, r.created_at, r.updated_at, coalesce(r.expected_input, ''),
 		       coalesce(array_agg(distinct ct.name order by ct.name) filter (where ct.name is not null), '{}') as types,
 		       coalesce(array_agg(distinct pr.name order by pr.name) filter (where pr.name is not null), '{}') as products,
@@ -217,7 +216,7 @@ func (p *PG) ListSystemSlots(ctx context.Context, ownerKind, ownerID string) ([]
 	for rows.Next() {
 		var r SystemSlot
 		if err := rows.Scan(&r.ID, &r.OwnerKind, &r.Name, &r.Label, &r.Quorum, &r.Capacity, &r.PositionLabels,
-			&r.Impact, &r.Alternate, &r.CreatedAt, &r.UpdatedAt, &r.ExpectedInput, &r.AcceptedTypes, &r.PinnedProducts,
+			&r.Alternate, &r.CreatedAt, &r.UpdatedAt, &r.ExpectedInput, &r.AcceptedTypes, &r.PinnedProducts,
 			&r.Holds, &r.AcceptedStandards); err != nil {
 			return nil, fmt.Errorf("storage: scan slot: %w", err)
 		}
@@ -239,7 +238,8 @@ func (p *PG) ListSystemSlots(ctx context.Context, ownerKind, ownerID string) ([]
 // what this did for every field but Capacity and AlternateID before the mask
 // existed.
 //
-// A quorum below one means one: a slot no component need fill is not a slot.
+// A new slot's quorum is one unless the write says otherwise; 0 is a slot the
+// system does not need, and one below 0 is ErrSlotQuorum.
 // An owner, type, or product that does not exist is ErrSlotRefNotFound (a
 // request fault), never a server error.
 func (p *PG) SetSystemSlot(ctx context.Context, actorID, ownerKind, ownerID string, spec SystemSlotSpec) (*SystemSlot, error) {
@@ -273,25 +273,14 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 		// says whether label is being written at all.
 		display = spec.Name
 	}
-	quorum := spec.Quorum
-	if !write.Has(SlotFieldQuorum) {
-		quorum = 0
-	}
-	if quorum < 1 {
-		quorum = 1
-	}
-	// The impact is validated before the mask narrows anything: a value that
-	// is not one of the three is a request fault whether or not this write
-	// was going to store it.
-	if spec.Impact != "" && !slotImpacts[spec.Impact] {
-		return nil, ErrSlotImpact
-	}
-	impact := spec.Impact
-	if !write.Has(SlotFieldImpact) {
-		impact = ""
-	}
-	if impact == "" {
-		impact = "degraded"
+	quorum := 1
+	if spec.Quorum != nil {
+		if *spec.Quorum < 0 {
+			return nil, ErrSlotQuorum
+		}
+		if write.Has(SlotFieldQuorum) {
+			quorum = *spec.Quorum
+		}
 	}
 	capacity := spec.Capacity
 	if !write.Has(SlotFieldCapacity) {
@@ -447,12 +436,12 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 	sets = append(sets, "updated_at = now()")
 
 	r, err := scanSystemSlot(tx.QueryRow(ctx, fmt.Sprintf(`
-		insert into system_slot (owner_kind, %s, name, label, quorum, capacity, position_labels, impact, alternate_id, expected_input, holds)
-		values ($1, %s, $3, $4, $5, $6, $7, $8, nullif($9, '')::uuid, nullif($10, ''), $11)
+		insert into system_slot (owner_kind, %s, name, label, quorum, capacity, position_labels, alternate_id, expected_input, holds)
+		values ($1, %s, $3, $4, $5, $6, $7, nullif($8, '')::uuid, nullif($9, ''), $10)
 		on conflict (owner_kind, standard_id, system_id, name) do update
 			set %s
 		returning `+systemSlotCols, col, slotOwnerExpr(ownerKind), strings.Join(sets, ",\n\t\t\t    ")),
-		ownerKind, ownerArg, spec.Name, labelOrNull(display), quorum, capacity, positionLabels, impact, alternateID, expectedInput, holds))
+		ownerKind, ownerArg, spec.Name, labelOrNull(display), quorum, capacity, positionLabels, alternateID, expectedInput, holds))
 	if err != nil {
 		return nil, mapSlotWriteErr(err)
 	}
@@ -557,7 +546,7 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 		return nil, err
 	}
 	// A declaration change moves health without touching a component: a raised
-	// quorum or a changed impact can impair a slot that was fine a moment ago.
+	// quorum can leave short a slot that was fine a moment ago.
 	// A standard's declaration moves every conforming system at once.
 	//
 	// ownerArg, not ownerID: for a system owner it is already resolved (see

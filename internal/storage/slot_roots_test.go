@@ -86,7 +86,7 @@ func TestAPDUOutsideEverySystemMakesItImpacted(t *testing.T) {
 		t.Fatalf("health = %q, want %q", got, want)
 	}
 	if n := f.paged(t); n != 0 {
-		t.Fatalf("%d raises paged on room-101, want none: its slot alarm is the PDU's consequence", n)
+		t.Fatalf("%d raises paged on room-101, want none: its alarm is the PDU's consequence", n)
 	}
 	// Once the PDU is back, nothing open holds it: never impacted.
 	if err := f.gw.ClearAlarm(f.ctx, "", "pdu-1", pdu.ID); err != nil {
@@ -158,7 +158,7 @@ func TestAnOwnFailureBesideAnOutsideOneInOneSlotIsOwn(t *testing.T) {
 		t.Run(fmt.Sprintf("pdu-first=%v", pduFirst), func(t *testing.T) {
 			t.Parallel()
 			f := newSysAlarmFixture(t)
-			if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Quorum: 2}); err != nil {
+			if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Quorum: new(2)}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "proj-2", ProductName: f.productOf(t, f.projectorN)}, f.all, f.all, f.all, f.all, f.all); err != nil {
@@ -183,8 +183,8 @@ func TestAnOwnFailureBesideAnOutsideOneInOneSlotIsOwn(t *testing.T) {
 				f.down(t, f.projectorN)
 			}
 			f.sweep(t)
-			if got := f.slotAlarms(t, "room-101"); len(got) != 1 {
-				t.Fatalf("open slot alarms = %v, want one for the slot", got)
+			if got, want := f.shipped(t, "room-101"), "component-outage[projection/proj-1,projection/proj-2]"; got != want {
+				t.Fatalf("shipped alarms = %q, want %q", got, want)
 			}
 			if got, want := f.health(t), "outage own "+own.ID; got != want {
 				t.Fatalf("health = %q, want %q: proj-2 died on its own", got, want)
@@ -217,9 +217,9 @@ func TestAHandWrittenAlarmOnAFailingMemberIsItsConsequence(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
 	f.pager(t)
-	// The shipped slot rule off here, so the hand-written rule's alarm alone
+	// The shipped rule off here, so the hand-written rule's alarm alone
 	// holds the system.
-	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "slot-outage", storage.SystemEventRuleBindingSpec{System: "room-101",
+	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "component-outage", storage.SystemEventRuleBindingSpec{System: "room-101",
 		Overrides: storage.SystemEventRuleOverrides{Enabled: boolp(false)}, VariableRead: f.all}, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}

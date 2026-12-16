@@ -46,9 +46,6 @@ type SystemEventRule struct {
 	Enabled        bool
 	// Official is a shipped rule: read-only, overridden per binding.
 	Official bool
-	// PerSlot is a rule that runs once per slot of a system, reading the slot
-	// it checks as each; its firing is about the slot (#3655).
-	PerSlot bool
 	// Explains names the rules whose alarms this one's alarm explains on a
 	// slot both name (#3209).
 	Explains []string
@@ -106,8 +103,6 @@ type SystemEventRuleSpec struct {
 	ClearEventType *string
 	Message        *string
 	Enabled        *bool
-	// PerSlot runs the rule once per slot (#3655); nil leaves it.
-	PerSlot *bool
 	// Explains names the rules whose alarms this rule's alarm explains on a
 	// slot both name (#3209); nil leaves it.
 	Explains []string
@@ -165,7 +160,7 @@ const systemEventRuleCols = `r.id::text, r.namespace, r.name, coalesce(r.label, 
 	r.message, r.enabled, r.official, r.explains,
 	coalesce((select array_agg(x.slot_name || '/' || x.key order by x.slot_name, x.key) from system_event_rule_read x
 		where x.rule_id = r.id and x.binding_id is null and x.reach = 'slot'), '{}'),
-	r.version, r.created_at, r.updated_at, r.per_slot`
+	r.version, r.created_at, r.updated_at`
 
 func scanSystemEventRule(row pgx.Row) (*SystemEventRule, error) {
 	var r SystemEventRule
@@ -173,7 +168,7 @@ func scanSystemEventRule(row pgx.Row) (*SystemEventRule, error) {
 	var reads []string
 	if err := row.Scan(&r.ID, &r.Namespace, &r.Name, &r.Label, &r.Description, &r.FireCriteria, &r.ClearCriteria, &fire, &clear,
 		&r.Severity, &r.FireEventType, &r.ClearEventType, &r.fireTypeID, &r.clearTypeID, &r.Message, &r.Enabled, &r.Official,
-		&r.Explains, &reads, &r.Version, &r.CreatedAt, &r.UpdatedAt, &r.PerSlot); err != nil {
+		&r.Explains, &reads, &r.Version, &r.CreatedAt, &r.UpdatedAt); err != nil {
 		return nil, err
 	}
 	r.FireSustain, r.ClearSustain = time.Duration(fire)*time.Microsecond, time.Duration(clear)*time.Microsecond
@@ -259,11 +254,14 @@ func systemEnvSpec(ctx context.Context, q querier, systemID string) (rules.Stand
 	return catalogEnvSpec(ctx, q, slots)
 }
 
-// slotNamesOf is the names of slots, sorted.
+// slotNamesOf is the names of slots, sorted, without the members in none
+// (noSlot).
 func slotNamesOf(slots map[string]*ruleSlot) []string {
 	out := make([]string, 0, len(slots))
 	for n := range slots {
-		out = append(out, n)
+		if n != noSlot {
+			out = append(out, n)
+		}
 	}
 	slices.Sort(out)
 	return out
@@ -280,7 +278,7 @@ func criteriaRefusal(sentinel, err error) error {
 
 // compileSystemRuleAlone compiles criteria against the slots they name and
 // the catalog: the save-time check of a rule that belongs to no standard.
-func compileSystemRuleAlone(ctx context.Context, q querier, ruleID, name, fire, clear string, perSlot bool) (*rules.StandardEvaluator, error) {
+func compileSystemRuleAlone(ctx context.Context, q querier, ruleID, name, fire, clear string) (*rules.StandardEvaluator, error) {
 	slots, err := rules.SlotsNamed(fire, clear)
 	if err != nil {
 		return nil, criteriaRefusal(ErrSystemEventRuleInvalid, err)
@@ -289,7 +287,6 @@ func compileSystemRuleAlone(ctx context.Context, q querier, ruleID, name, fire, 
 	if err != nil {
 		return nil, err
 	}
-	spec.PerSlot = perSlot
 	j, err := rules.CompileStandard(spec, fire, clear)
 	if err != nil {
 		return j, criteriaRefusal(ErrSystemEventRuleInvalid, err)
@@ -301,7 +298,7 @@ func compileSystemRuleAlone(ctx context.Context, q querier, ruleID, name, fire, 
 }
 
 // refuseHealthRead refuses a rule that reads health in any form: from a
-// slot's member, through a members list or each, or on the system itself.
+// slot's member, through a list of members, or on the system itself.
 // An alarm moves health, so the rule could feed back through its own alarm.
 func refuseHealthRead(sentinel error, j *rules.StandardEvaluator) error {
 	for _, x := range j.Reads() {
@@ -314,9 +311,9 @@ func refuseHealthRead(sentinel error, j *rules.StandardEvaluator) error {
 			return fmt.Errorf("%w: slot %q's members: %s", sentinel, x.Slot, healthInputRefusal)
 		}
 	}
-	for _, x := range j.EachReads() {
+	for _, x := range j.MemberReads() {
 		if x.Key == healthKey && !x.Metric {
-			return fmt.Errorf("%w: each.members: %s", sentinel, healthInputRefusal)
+			return fmt.Errorf("%w: the system's members: %s", sentinel, healthInputRefusal)
 		}
 	}
 	for _, x := range j.SystemReads() {
@@ -367,7 +364,7 @@ func markSystemRuleCompileErrors(ctx context.Context, q querier, rs []SystemEven
 		return err
 	}
 	for i := range rs {
-		spec.Slots, spec.PerSlot = rs[i].Slots, rs[i].PerSlot
+		spec.Slots = rs[i].Slots
 		j, err := rules.CompileStandard(spec, rs[i].FireCriteria, rs[i].ClearCriteria)
 		if err != nil {
 			rs[i].CriteriaError = criteriaFault(err)
@@ -662,7 +659,7 @@ func (p *PG) updateSystemEventRule(ctx context.Context, actorID, ref string, spe
 	applySystemEventRuleSpec(&r, spec)
 	// Only a changed criteria is compiled again: a rule a retired key broke
 	// can still be relabeled or disabled.
-	compile := r.FireCriteria != before.FireCriteria || r.ClearCriteria != before.ClearCriteria || r.PerSlot != before.PerSlot
+	compile := r.FireCriteria != before.FireCriteria || r.ClearCriteria != before.ClearCriteria
 	if compile {
 		if err := holdRuleToMemberRead(memberRead{spec.ComponentRead, spec.SystemRead}, ErrSystemEventRuleCriteriaForbidden); err != nil {
 			return nil, err
@@ -796,9 +793,6 @@ func applySystemEventRuleSpec(r *SystemEventRule, spec SystemEventRuleSpec) {
 	if spec.Enabled != nil {
 		r.Enabled = *spec.Enabled
 	}
-	if spec.PerSlot != nil {
-		r.PerSlot = *spec.PerSlot
-	}
 	if spec.Explains != nil {
 		r.Explains = append([]string{}, spec.Explains...)
 	}
@@ -857,7 +851,7 @@ func writeSystemEventRuleTx(ctx context.Context, tx pgx.Tx, r *SystemEventRule, 
 	var j *rules.StandardEvaluator
 	if compile {
 		var err error
-		if j, err = compileSystemRuleAlone(ctx, tx, r.ID, r.Name, r.FireCriteria, r.ClearCriteria, r.PerSlot); err != nil {
+		if j, err = compileSystemRuleAlone(ctx, tx, r.ID, r.Name, r.FireCriteria, r.ClearCriteria); err != nil {
 			return "", err
 		}
 		// A catalog rule evaluates wherever it is bound: an all-scope read.
@@ -917,25 +911,25 @@ func writeSystemEventRuleTx(ctx context.Context, tx pgx.Tx, r *SystemEventRule, 
 	var err error
 	if create {
 		err = tx.QueryRow(ctx, `insert into system_event_rule (namespace, name, label, description, fire_criteria, clear_criteria,
-				fire_sustain, clear_sustain, severity, fire_event_type_id, clear_event_type_id, message, enabled, explains, official, per_slot)
-			values ($1, $2, $3, $4, $5, nullif($6, ''), make_interval(secs => $7::float8 / 1000000), make_interval(secs => $8::float8 / 1000000), nullif($9, ''), $10::uuid, nullif($11, '')::uuid, $12, $13, $14, $15, $16) returning id::text`,
+				fire_sustain, clear_sustain, severity, fire_event_type_id, clear_event_type_id, message, enabled, explains, official)
+			values ($1, $2, $3, $4, $5, nullif($6, ''), make_interval(secs => $7::float8 / 1000000), make_interval(secs => $8::float8 / 1000000), nullif($9, ''), $10::uuid, nullif($11, '')::uuid, $12, $13, $14, $15) returning id::text`,
 			r.Namespace, r.Name, labelOrNull(r.Label), r.Description, r.FireCriteria, r.ClearCriteria,
 			r.FireSustain.Microseconds(), r.ClearSustain.Microseconds(), r.Severity, r.fireTypeID, r.clearTypeID,
-			r.Message, r.Enabled, r.Explains, r.Official, r.PerSlot).Scan(&id)
+			r.Message, r.Enabled, r.Explains, r.Official).Scan(&id)
 	} else {
 		id = r.ID
 		_, err = tx.Exec(ctx, `update system_event_rule set label = $2, description = $3, fire_criteria = $4,
 				clear_criteria = nullif($5, ''), fire_sustain = make_interval(secs => $6::float8 / 1000000),
 				clear_sustain = make_interval(secs => $7::float8 / 1000000), severity = nullif($8, ''),
 				fire_event_type_id = $9::uuid, clear_event_type_id = nullif($10, '')::uuid,
-				message = $11, enabled = $12, explains = $13, per_slot = $14, updated_at = clock_timestamp(),
+				message = $11, enabled = $12, explains = $13, updated_at = clock_timestamp(),
 				version = version + case when (label, description, fire_criteria, clear_criteria, fire_sustain, clear_sustain, severity,
-					fire_event_type_id, clear_event_type_id, message, enabled, explains, per_slot) is distinct from
+					fire_event_type_id, clear_event_type_id, message, enabled, explains) is distinct from
 					($2, $3, $4, nullif($5, ''), make_interval(secs => $6::float8 / 1000000), make_interval(secs => $7::float8 / 1000000),
-					nullif($8, ''), $9::uuid, nullif($10, '')::uuid, $11, $12, $13, $14) then 1 else 0 end
+					nullif($8, ''), $9::uuid, nullif($10, '')::uuid, $11, $12, $13) then 1 else 0 end
 			where id = $1::uuid`, r.ID, labelOrNull(r.Label), r.Description, r.FireCriteria, r.ClearCriteria,
 			r.FireSustain.Microseconds(), r.ClearSustain.Microseconds(), r.Severity, r.fireTypeID, r.clearTypeID,
-			r.Message, r.Enabled, r.Explains, r.PerSlot)
+			r.Message, r.Enabled, r.Explains)
 	}
 	if isUniqueViolation(err) {
 		return "", ErrSystemEventRuleExists
@@ -950,10 +944,10 @@ func writeSystemEventRuleTx(ctx context.Context, tx pgx.Tx, r *SystemEventRule, 
 }
 
 // What a read index row reaches (#3655): a key on a named slot's members, on
-// the members of any slot a per-slot rule checks, or on the system itself.
+// every member of the system, or on the system itself.
 const (
 	readSlot   = "slot"
-	readEach   = "each"
+	readMember = "member"
 	readSystem = "system"
 )
 
@@ -977,7 +971,7 @@ func writeSystemRuleReads(ctx context.Context, tx pgx.Tx, ruleID, bindingID stri
 	}
 	add(readSlot, j.Reads())
 	add(readSlot, j.ListReads())
-	add(readEach, j.EachReads())
+	add(readMember, j.MemberReads())
 	add(readSystem, j.SystemReads())
 	if _, err := tx.Exec(ctx, `insert into system_event_rule_read (rule_id, binding_id, reach, slot_name, key)
 		select $1::uuid, nullif($2, '')::uuid, r, s, k from unnest($3::text[], $4::text[], $5::text[]) as t(r, s, k) on conflict do nothing`,
@@ -1067,9 +1061,6 @@ type SystemEventRulePreviewSpec struct {
 	// of those in force; a new rule must give fire criteria. A ClearCriteria
 	// of "" is a clear given as none: the negation of the fire criteria.
 	FireCriteria, ClearCriteria *string
-	// PerSlot previews the rule run once per slot (#3655) in place of the
-	// saved rule's setting; nil leaves it.
-	PerSlot *bool
 }
 
 // SystemEventRulePreviewSet is a preview over every system it judges, by
@@ -1137,7 +1128,7 @@ func (p *PG) PreviewSystemEventRule(ctx context.Context, spec SystemEventRulePre
 		}
 		r = &SystemEventRule{}
 	}
-	draft := spec.FireCriteria != nil || spec.ClearCriteria != nil || spec.PerSlot != nil
+	draft := spec.FireCriteria != nil || spec.ClearCriteria != nil
 	if draft {
 		fire, clear := r.FireCriteria, r.ClearCriteria
 		if spec.FireCriteria != nil {
@@ -1146,11 +1137,7 @@ func (p *PG) PreviewSystemEventRule(ctx context.Context, spec SystemEventRulePre
 		if spec.ClearCriteria != nil {
 			clear = *spec.ClearCriteria
 		}
-		perSlot := r.PerSlot
-		if spec.PerSlot != nil {
-			perSlot = *spec.PerSlot
-		}
-		if _, err := compileSystemRuleAlone(ctx, p.pool, r.ID, r.Name, fire, clear, perSlot); err != nil {
+		if _, err := compileSystemRuleAlone(ctx, p.pool, r.ID, r.Name, fire, clear); err != nil {
 			return nil, err
 		}
 	}
@@ -1256,10 +1243,6 @@ func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sys
 	if err != nil {
 		return nil, err
 	}
-	spec.PerSlot = e.PerSlot
-	if draft.PerSlot != nil {
-		spec.PerSlot = *draft.PerSlot
-	}
 	j, err := rules.CompileStandard(spec, fire, clear)
 	if err != nil {
 		pv.Error = err.Error()
@@ -1297,8 +1280,8 @@ func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sys
 		return nil, err
 	}
 	er := []evaluatedRule{{e, j}}
-	if readsWhole(er) {
-		if err := markSatisfying(ctx, p.pool, slots); err != nil {
+	if readsAlarms(er) {
+		if err := markEffects(ctx, p.pool, slots); err != nil {
 			return nil, err
 		}
 	}
@@ -1341,23 +1324,15 @@ func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sys
 			}
 			pb.Slots = append(pb.Slots, rd)
 		}
-		// A slot read whole, or the slot a per-slot fill checks: each
-		// member, with what the rule reads on it.
-		for _, ws := range b.whole {
-			listed := b.fill.Slots[ws.name]
-			if b.slot == ws.name && b.fill.Each != nil {
-				listed = *b.fill.Each
+		// Each member of a slot read whole or of a list over the system, with
+		// what the rule reads on it.
+		for _, m := range b.listed {
+			rd := SystemEventRuleSlotReading{Slot: m.slot, RouteInstance: m.route}
+			if readable[m.componentID] {
+				rd.name(m.ruleMember)
+				rd.Values = m.values
 			}
-			for i, m := range ws.members {
-				rd := SystemEventRuleSlotReading{Slot: ws.name, RouteInstance: m.route}
-				if readable[m.componentID] {
-					rd.name(m)
-					if i < len(listed.Members) {
-						rd.Values = listed.Members[i].Values
-					}
-				}
-				pb.Slots = append(pb.Slots, rd)
-			}
+			pb.Slots = append(pb.Slots, rd)
 		}
 		if pb.Applies && !hidden {
 			action, _, err := j.DecideFill(b.fill, vars)

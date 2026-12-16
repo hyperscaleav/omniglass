@@ -312,6 +312,23 @@ func SlotsNamed(fire, clear string) ([]string, error) {
 	return out, nil
 }
 
+// ReadsWholeSystem reports whether criteria read a list over the whole
+// system (members, unslotted or slots), so every component in it, without
+// compiling them. A criteria that does not parse reads none: SlotsNamed
+// reports why.
+func ReadsWholeSystem(fire, clear string) bool {
+	for _, src := range []string{fire, clear} {
+		if strings.TrimSpace(src) == "" {
+			continue
+		}
+		uses, _, _ := extraUses(src)
+		if slices.ContainsFunc(uses, func(u extraUse) bool { return u.kind == "list" }) {
+			return true
+		}
+	}
+	return false
+}
+
 // CompileStandard compiles a standard rule's criteria against the
 // environment its standard generates. fire is required; clear empty clears
 // on the negation of fire, !(fire). A refusal is a *CriteriaError naming the

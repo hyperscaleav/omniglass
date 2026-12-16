@@ -16,8 +16,9 @@ import (
 // rule kind has them: what it holds now, on the systems a caller may read,
 // and a move of its name that leaves everything holding its uuid in place.
 
-// SystemRuleMember is one read slot of a fill a system event rule holds: the
-// slot, and its member by uuid and name, a component or a child system
+// SystemRuleMember is one read slot of a fill a system event rule holds, or
+// one thing its alarm names: the slot (empty for a member in none), and its
+// member by uuid and name, a component or a child system
 // (#3657), the member left out when the caller may not read it.
 type SystemRuleMember struct {
 	Slot          string
@@ -28,7 +29,8 @@ type SystemRuleMember struct {
 }
 
 // SystemRuleFiring is one fill a system event rule is firing on: the system,
-// the fill's members, since it fired there.
+// the fill's members (none for a rule that reads the whole system), since it
+// fired there.
 type SystemRuleFiring struct {
 	SystemID, SystemName string
 	Members              []SystemRuleMember
@@ -109,14 +111,25 @@ func (p *PG) SystemEventRuleState(ctx context.Context, ref string, visible, comp
 		return nil, err
 	}
 	prefix := systemRuleDedupPrefix(r.ID)
-	if err := read(`select a.id::text, a.system_id::text, s.name, a.dedup_key, a.severity, a.raised_at from alarm a join system s on s.id = a.system_id
+	if err := read(`select a.id::text, a.system_id::text, s.name, a.dedup_key, a.severity, a.raised_at,
+			coalesce((select string_agg(x.slot_name || '=' || coalesce(x.component_id, x.child_system_id)::text, ',' order by x.slot_name, x.id) from alarm_slot x
+				where x.alarm_id = a.id and coalesce(x.component_id, x.child_system_id) is not null), ''),
+			coalesce((select string_agg(x.slot_name || '=', ',' order by x.slot_name) from alarm_slot x
+				where x.alarm_id = a.id and coalesce(x.component_id, x.child_system_id) is null and x.slot_name <> ''), '')
+		from alarm a join system s on s.id = a.system_id
 		where a.system_event_rule_id = $1::uuid and a.cleared_at is null and `+f.Pred("a.system_id")+` order by a.raised_at, a.id`, "open alarms", func(row pgx.Row) error {
 		var o SystemRuleOpenAlarm
-		var dedup string
-		if err := row.Scan(&o.AlarmID, &o.SystemID, &o.SystemName, &dedup, &o.Severity, &o.RaisedAt); err != nil {
+		var dedup, named, alone string
+		if err := row.Scan(&o.AlarmID, &o.SystemID, &o.SystemName, &dedup, &o.Severity, &o.RaisedAt, &named, &alone); err != nil {
 			return err
 		}
-		o.Members, o.MembersHidden = members.add(strings.TrimPrefix(dedup, prefix))
+		// An alarm about the whole system has no member in its identity: it
+		// reads as the members and slots the alarm names (#3696).
+		identity := strings.TrimPrefix(dedup, prefix)
+		if identity == "" {
+			identity = strings.Trim(named+","+alone, ",")
+		}
+		o.Members, o.MembersHidden = members.add(identity)
 		out.Open = append(out.Open, o)
 		return nil
 	}); err != nil {
@@ -200,7 +213,7 @@ func (m *memberNamer) name(ctx context.Context, q querier) error {
 
 // named keeps the members the caller may read, by name, and counts the
 // rest; a slot whose member is hidden is still listed, without the member.
-// A per-slot fill names its slot alone: it has no member, so none is hidden.
+// A slot an alarm names alone has no member, so none is hidden.
 func (m *memberNamer) named(ms []SystemRuleMember) ([]SystemRuleMember, int) {
 	hidden := 0
 	for i := range ms {

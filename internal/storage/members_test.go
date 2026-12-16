@@ -246,7 +246,7 @@ func TestAssignSlotCreatesTheMembership(t *testing.T) {
 	f := newMemberFixture(t, ctx)
 
 	if _, err := f.gw.SetSystemSlot(ctx, "", "system", "room-a", storage.SystemSlotSpec{
-		Name: "mic", Label: "Mic", Quorum: 1, Impact: "degraded",
+		Name: "mic", Label: "Mic", Quorum: new(1),
 	}); err != nil {
 		t.Fatalf("declare slot: %v", err)
 	}
@@ -271,7 +271,7 @@ func TestRemoveMemberRefusedWhileStaffingASlot(t *testing.T) {
 	f := newMemberFixture(t, ctx)
 
 	if _, err := f.gw.SetSystemSlot(ctx, "", "system", "room-a", storage.SystemSlotSpec{
-		Name: "mic", Label: "Mic", Quorum: 1, Impact: "degraded",
+		Name: "mic", Label: "Mic", Quorum: new(1),
 	}); err != nil {
 		t.Fatalf("declare slot: %v", err)
 	}
@@ -328,7 +328,7 @@ func TestMembershipCascadesFromBothEnds(t *testing.T) {
 	// Staffing a slot is what makes it undeletable, and that is system_slot_assignment's
 	// guard, unchanged by this slice.
 	if _, err := f.gw.SetSystemSlot(ctx, "", "system", "room-b", storage.SystemSlotSpec{
-		Name: "mic", Label: "Mic", Quorum: 1, Impact: "degraded",
+		Name: "mic", Label: "Mic", Quorum: new(1),
 	}); err != nil {
 		t.Fatalf("declare slot: %v", err)
 	}

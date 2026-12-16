@@ -113,7 +113,7 @@ func TestCatalogHandleRenameKeepsReferences(t *testing.T) {
 		t.Fatalf("standard: %v", err)
 	}
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", "huddle", storage.SystemSlotSpec{
-		Name: "mic", Label: "Mic", Quorum: 1, AcceptedTypes: []string{"video-bar"}, Impact: "degraded"}); err != nil {
+		Name: "mic", Label: "Mic", Quorum: new(1), AcceptedTypes: []string{"video-bar"}}); err != nil {
 		t.Fatalf("slot: %v", err)
 	}
 	if _, err := conn.Exec(ctx, `update standard set name = 'huddle-space' where name = 'huddle'`); err != nil {

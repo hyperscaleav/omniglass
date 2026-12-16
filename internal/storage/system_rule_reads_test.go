@@ -13,14 +13,14 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// System rules that read a slot whole, each slot, and the system's own
-// values (#3655).
+// System rules that read a slot whole, the lists over a system, and the
+// system's own values (#3655, #3696).
 
 // sensors declares a sensors slot on classroom-std and fills it on room-101
 // with n sensors, sensor-1 to sensor-n.
 func (f *sysAlarmFixture) sensors(t *testing.T, n int) []string {
 	t.Helper()
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "sensors", Quorum: 1, Impact: "none"}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "sensors", Quorum: new(0)}); err != nil {
 		t.Fatal(err)
 	}
 	var ids []string
@@ -49,6 +49,9 @@ func (f *sysAlarmFixture) temperatures(t *testing.T, ids []string, vs ...float64
 		t.Fatal(err)
 	}
 }
+
+// anyOff reads every slot in use: a member of any of them is off.
+const anyOff = `any(slots, any(.members, #["power-state"] == "off"))`
 
 const sensorsAverage = `sum(slot.sensors.members, #["temperature"]) / len(slot.sensors.members)`
 
@@ -181,32 +184,67 @@ func TestARuleReadsItsSystemsOwnCalcOutput(t *testing.T) {
 	}
 }
 
-// A per-slot rule bound at the platform fires once per slot it matches, its
-// identity the slot; a sample on any slot's member wakes it.
-func TestAPerSlotRuleFiresOncePerSlot(t *testing.T) {
+// A rule over every slot in use, bound at the platform, opens one alarm for
+// the system, naming the members that raise it. It stays the one alarm as the
+// set changes, and a sample on any member wakes it. A member that does not
+// report the key is left out of the list, not a reason to hold the rule.
+func TestARuleOverEverySlotOpensOneAlarm(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
-	core := f.rows(t, `select id::text from component where name = 'core-1'`)[0]
-	f.report(t, f.projector, "power-state", "off")
-	f.report(t, core, "power-state", "off")
-	all := scope.Set{All: true}
-	perSlot := true
-	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, Name: "slot-off",
-		FireCriteria: sp(`any(each.members, #["power-state"] == "off")`), Severity: sp("high"), FireEventType: sp("rule-fired"),
-		PerSlot: &perSlot, BindPlatform: true, SystemRead: all, SystemUpdate: all, VariableRead: all}, all); err != nil {
-		t.Fatalf("a per-slot rule bound at the platform: %v", err)
+	f.slot(t, "speakers", 1)
+	f.fill(t, "room-101", "speakers", "speaker-1")
+	f.report(t, f.projectorN, "power-state", "off")
+	f.report(t, "core-1", "power-state", "off")
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: f.all, Name: "any-off",
+		FireCriteria: sp(anyOff), Severity: sp("high"), FireEventType: sp("rule-fired"),
+		BindPlatform: true, SystemRead: f.all, SystemUpdate: f.all, VariableRead: f.all}, f.all); err != nil {
+		t.Fatalf("a rule over every slot bound at the platform: %v", err)
 	}
 	f.sweep(t)
-	got := f.rows(t, `select dedup_key from alarm where system_id = $1::uuid and cleared_at is null order by 1`, f.sysID)
-	if len(got) != 2 || !strings.HasSuffix(got[0], ":slot:control-system") || !strings.HasSuffix(got[1], ":slot:projection") {
-		t.Fatalf("open alarms %v, want one per slot, each about its slot", got)
+	open := f.open(t)
+	if len(open) != 1 {
+		t.Fatalf("open alarms %+v, want one for the system", open)
 	}
-	// The projector's sample wakes the rule; its slot clears, the other stays.
-	f.report(t, f.projector, "power-state", "on")
+	// The projector's sample wakes the rule; the processor still holds it.
+	f.report(t, f.projectorN, "power-state", "on")
 	f.sweep(t)
-	got = f.rows(t, `select dedup_key from alarm where system_id = $1::uuid and cleared_at is null order by 1`, f.sysID)
-	if len(got) != 1 || !strings.HasSuffix(got[0], ":slot:control-system") {
-		t.Fatalf("after the projector came on, open alarms %v, want the control system's alone", got)
+	if again := f.open(t); len(again) != 1 || again[0].ID != open[0].ID {
+		t.Fatalf("after the projector came on, open alarms %+v, want %s still open", again, open[0].ID)
+	}
+	f.report(t, "core-1", "power-state", "on")
+	f.sweep(t)
+	if again := f.open(t); len(again) != 0 {
+		t.Fatalf("after both came on, open alarms %+v, want none", again)
+	}
+}
+
+// The members list holds every component in the system, in a slot or not, and
+// unslotted the ones in none, each read by key.
+func TestARuleReadsTheMembersAndTheUnslotted(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ fire, want string }{
+		"members":   {`count(members, #["power-state"] == "off") == 2`, "2"},
+		"unslotted": {`any(unslotted, #.name == "rack-fan" && #.slot == "" && #["power-state"] == "off")`, "1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newRuleFixture(t)
+			if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "rack-fan", SystemName: sp("room-101")}, f.all, f.all, f.all, f.all, f.all); err != nil {
+				t.Fatal(err)
+			}
+			f.report(t, f.projectorN, "power-state", "off")
+			f.report(t, "rack-fan", "power-state", "on")
+			f.rule(t, "watch", c.fire, "")
+			f.sweep(t)
+			if open := f.open(t); len(open) != 0 {
+				t.Fatalf("open alarms %+v with the fan on, want none", open)
+			}
+			f.report(t, "rack-fan", "power-state", "off")
+			f.sweep(t)
+			if open := f.open(t); len(open) != 1 {
+				t.Fatalf("open alarms %+v with the fan off, want one", open)
+			}
+		})
 	}
 }
 
@@ -221,7 +259,7 @@ func TestAPlatformBindingIsHeldToEveryRead(t *testing.T) {
 		t.Fatalf("a rule naming a slot bound at the platform = %v, want unfit naming the slot", err)
 	}
 	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "any-off",
-		FireCriteria: sp(`any(each.members, #["power-state"] == "off")`), PerSlot: boolp(true), Severity: sp("high")})
+		FireCriteria: sp(anyOff), Severity: sp("high")})
 	some := scope.Set{IDs: []string{f.sysID}}
 	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "any-off", storage.SystemEventRuleBindingSpec{Platform: true, VariableRead: f.all}, f.all, some, f.all); !errors.Is(err, storage.ErrSystemEventRuleForbidden) {
 		t.Fatalf("a platform binding with a scoped system:update = %v, want forbidden", err)
@@ -247,21 +285,20 @@ func TestHealthIsRefusedThroughEveryNewRead(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	all := scope.Set{All: true}
-	for name, c := range map[string]struct {
-		fire    string
-		perSlot bool
-	}{
-		"system":  {fire: `system["health"] == "outage"`},
-		"members": {fire: `any(slot.projection.members, #["health"] == "outage")`},
-		"each":    {fire: `any(each.members, #["health"] == "outage")`, perSlot: true},
+	for name, fire := range map[string]string{
+		"system":       `system["health"] == "outage"`,
+		"slot":         `slot.projection["health"] == "outage"`,
+		"slot-members": `any(slot.projection.members, #["health"] == "outage")`,
+		"members":      `any(members, #["health"] == "outage")`,
+		"unslotted":    `any(unslotted, #["health"] == "outage")`,
+		"slots":        `any(slots, any(.members, #["health"] == "outage"))`,
 	} {
-		perSlot := c.perSlot
 		_, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "h-" + name,
-			FireCriteria: sp(c.fire), PerSlot: &perSlot, FireEventType: sp("rule-fired")}, all)
+			FireCriteria: sp(fire), FireEventType: sp("rule-fired")}, all)
 		if !errors.Is(err, storage.ErrSystemEventRuleInvalid) || !strings.Contains(err.Error(), "health may not be an input") {
 			t.Errorf("%s: a rule reading health = %v, want refused", name, err)
 		}
-		_, err = f.gw.PreviewSystemEventRule(f.ctx, storage.SystemEventRulePreviewSpec{FireCriteria: sp(c.fire), PerSlot: &perSlot}, all, all, all)
+		_, err = f.gw.PreviewSystemEventRule(f.ctx, storage.SystemEventRulePreviewSpec{FireCriteria: sp(fire)}, all, all, all)
 		if !errors.Is(err, storage.ErrSystemEventRuleInvalid) || !strings.Contains(err.Error(), "health may not be an input") {
 			t.Errorf("%s: a preview reading health = %v, want refused", name, err)
 		}
@@ -302,7 +339,7 @@ func TestTurningAPlatformRuleOffForOneSystemHoldsUpNoOther(t *testing.T) {
 			f := newRuleFixture(t)
 			f.secondRoom(t)
 			f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "any-off",
-				FireCriteria: sp(`any(each.members, #["power-state"] == "off")`), PerSlot: boolp(true), Severity: sp("high")})
+				FireCriteria: sp(anyOff), Severity: sp("high")})
 			f.bind(t, "any-off", storage.SystemEventRuleBindingSpec{Platform: true, VariableRead: f.all})
 			f.sweep(t)
 			var other string

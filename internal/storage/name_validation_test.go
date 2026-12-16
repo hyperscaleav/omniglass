@@ -131,7 +131,7 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 		// A slot's key arrives as a bare {slot} path param on PUT
 		// /systems/{name}/slots/{slot}, so an operator types it directly.
 		"system_slot": func(s string) error {
-			_, err := gw.SetSystemSlot(ctx, "", "system", "sysslot-host", storage.SystemSlotSpec{Name: s, Quorum: 1})
+			_, err := gw.SetSystemSlot(ctx, "", "system", "sysslot-host", storage.SystemSlotSpec{Name: s, Quorum: new(1)})
 			return err
 		},
 		// A standard rule's name arrives in a create body and as the {rule}

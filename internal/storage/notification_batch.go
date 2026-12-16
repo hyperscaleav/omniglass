@@ -368,7 +368,7 @@ func (p *PG) factsMany(ctx context.Context, q querier, kind string, asks []notif
 		rs, err := q.Query(ctx, `
 			select a.id::text, s.id::text, s.name, coalesce(s.label, ''),
 				a.severity, coalesce(sl.label, ''), a.message, a.raised_at, a.cleared_at, coalesce(`+alarmRuleNameSQL+`, ''),
-				coalesce((select string_agg(x.slot_name, ', ' order by x.slot_name) from alarm_slot x where x.alarm_id = a.id), '')
+				coalesce((select string_agg(x.slot_name, ', ' order by x.slot_name) from alarm_slot x where x.alarm_id = a.id and x.slot_name <> ''), '')
 			from unnest($1::uuid[], $2::uuid[]) as t(a, o)
 			join alarm a on a.id = t.a and a.system_id = t.o
 			join system s on s.id = a.system_id

@@ -10,7 +10,6 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -32,9 +31,9 @@ const fixtureCatalog = `templates:
             - { name: all-in-one, label: All-in-one }
             - { name: kit, label: Kit }
       slots:
-        - { name: main-display, label: Main Display, quorum: 2, capacity: 3, impact: outage, accepted_types: [display] }
+        - { name: main-display, label: Main Display, quorum: 2, capacity: 3, accepted_types: [display] }
         - { name: bar, label: Bar, accepted_types: [video-bar], choice: conferencing, alternate: all-in-one }
-        - { name: codec, label: Codec, accepted_types: [codec], choice: conferencing, alternate: kit }
+        - { name: codec, label: Codec, quorum: 0, accepted_types: [codec], choice: conferencing, alternate: kit }
       metrics:
         - { name: room-temperature, default: 21.5 }
       properties:
@@ -104,8 +103,12 @@ func TestCreateFromTemplateWritesTheStandardWhole(t *testing.T) {
 		t.Fatalf("forked %d slots, want the template's 3: %+v", len(byName), slots)
 	}
 	disp := byName["main-display"]
-	if disp.Quorum != 2 || disp.Capacity == nil || *disp.Capacity != 3 || disp.Impact != "outage" {
-		t.Errorf("main-display = quorum %d capacity %v impact %s, want 2, 3, outage", disp.Quorum, disp.Capacity, disp.Impact)
+	if disp.Quorum != 2 || disp.Capacity == nil || *disp.Capacity != 3 {
+		t.Errorf("main-display = quorum %d capacity %v, want 2 and 3", disp.Quorum, disp.Capacity)
+	}
+	// A quorum of 0 is an optional slot, not an unset one (#3697), which is 1.
+	if byName["codec"].Quorum != 0 || byName["bar"].Quorum != 1 {
+		t.Errorf("codec quorum = %d and bar quorum = %d, want 0 as written and 1 by default", byName["codec"].Quorum, byName["bar"].Quorum)
 	}
 	if got := disp.AcceptedTypes; len(got) != 1 || got[0] != "display" {
 		t.Errorf("main-display accepts %v, want [display]", got)
@@ -273,17 +276,9 @@ func checkForkMatches(t *testing.T, gw storage.Gateway, tm template.Template) {
 	if err != nil {
 		t.Fatalf("slots of %s: %v", tm.Name, err)
 	}
-	// A slot's impact forks with it (#2736): unset in the template is the
-	// stored default, degraded.
-	impact := func(v string) string {
-		if v == "" {
-			return "degraded"
-		}
-		return v
-	}
 	got := map[string]string{}
 	for _, r := range slots {
-		got[r.Name] = slotKey(r.Quorum, r.AcceptedTypes, r.PinnedProducts, r.Alternate) + " impact=" + impact(r.Impact)
+		got[r.Name] = slotKey(r.Quorum, r.AcceptedTypes, r.PinnedProducts, r.Alternate)
 	}
 	want := map[string]string{}
 	for _, r := range tm.Standard.Slots {
@@ -291,7 +286,7 @@ func checkForkMatches(t *testing.T, gw storage.Gateway, tm template.Template) {
 		if r.Choice != "" {
 			alt = r.Choice + "/" + r.Alternate
 		}
-		want[r.Name] = slotKey(r.Quorate(), r.AcceptedTypes, r.PinnedProducts, alt) + " impact=" + impact(r.Impact)
+		want[r.Name] = slotKey(r.Quorate(), r.AcceptedTypes, r.PinnedProducts, alt)
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%s slots = %v, want %v", tm.Name, got, want)
@@ -341,40 +336,9 @@ func jsonEqual(a, b []byte) bool {
 	return reflect.DeepEqual(x, y)
 }
 
-// #2736: a meeting room whose main display fails does not work, so every
-// shipped meeting-room standard takes the room down when its main display is
-// impaired; its other slots keep the default (degraded).
-func TestShippedMeetingRoomsGoDownWithTheirMainDisplay(t *testing.T) {
-	// The sized variants are a lab's (ADR-3250), over the shipped parent.
-	cat := labcatalog.Templates()
-	for _, name := range []string{"meeting-room", "mr55", "mr65", "mr75", "mr86", "mr98"} {
-		tpl, err := cat.Get(name)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if tpl.Standard == nil {
-			t.Fatalf("%s carries no standard", name)
-		}
-		seen := false
-		for _, s := range tpl.Standard.Slots {
-			want := ""
-			if s.Name == "main-display" {
-				want, seen = "outage", true
-			}
-			if s.Impact != want {
-				t.Errorf("%s slot %s impact = %q, want %q", name, s.Name, s.Impact, want)
-			}
-		}
-		if !seen {
-			t.Errorf("%s has no main-display slot", name)
-		}
-	}
-}
-
-// #2736: a room on a shipped meeting-room standard goes down when its main
-// display fails, and only degrades when a slot that costs quality (its
-// scheduling panel) fails. Built on the forked standard, through the real
-// health rollup.
+// A room on a shipped meeting-room standard goes down when a component it needs
+// is down, degrades when one is degraded, and shows a Warning without either
+// (#3697). Built on the forked standard, through the seeded rules.
 func TestAShippedMeetingRoomGoesDownWithItsDisplay(t *testing.T) {
 	gw := seeded(t)
 	ctx := context.Background()
@@ -418,20 +382,21 @@ func TestAShippedMeetingRoomGoesDownWithItsDisplay(t *testing.T) {
 	if h := health(); h != "healthy" {
 		t.Fatalf("a staffed meeting room reads %q, want healthy", h)
 	}
-	panel, err := gw.RaiseAlarm(ctx, "", "scheduling-panel-1", storage.AlarmSpec{Severity: "high", Message: "panel offline"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if h := health(); h != "degraded" {
-		t.Errorf("with its scheduling panel down the room reads %q, want degraded", h)
-	}
-	if err := gw.ClearAlarm(ctx, "", "scheduling-panel-1", panel.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := gw.RaiseAlarm(ctx, "", "main-display-1", storage.AlarmSpec{Severity: "high", Message: "display dark"}); err != nil {
-		t.Fatal(err)
-	}
-	if h := health(); h != "outage" {
-		t.Errorf("with its main display down the room reads %q, want outage", h)
+	for _, c := range []struct{ severity, want string }{
+		{"warning", "healthy"}, {"average", "degraded"}, {"high", "outage"},
+	} {
+		a, err := gw.RaiseAlarm(ctx, "", "main-display-1", storage.AlarmSpec{Severity: c.severity, Message: "display fault"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h := health(); h != c.want {
+			t.Errorf("with a %s alarm on its main display the room reads %q, want %s", c.severity, h, c.want)
+		}
+		if err := gw.ClearAlarm(ctx, "", "main-display-1", a.ID); err != nil {
+			t.Fatal(err)
+		}
+		if h := health(); h != "healthy" {
+			t.Errorf("with its display's %s alarm cleared the room reads %q, want healthy", c.severity, h)
+		}
 	}
 }

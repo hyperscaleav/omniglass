@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hyperscaleav/omniglass/internal/health"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -143,17 +142,6 @@ func (p *PG) clearSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 	return true, p.queueSystemNotificationsTx(ctx, tx, sys.ID, alarmID, TransitionCleared)
 }
 
-// systemAlarmInputs are a system's open alarms as its health reads them: each
-// level's health effect, its message, and its root while it is a consequence
-// (named, not promoted) with the root's start.
-func systemAlarmInputs(ctx context.Context, q txQuerier, systemID string, fromAlarms bool) ([]health.SystemAlarm, error) {
-	out, err := systemAlarmInputsMany(ctx, q, []string{systemID}, fromAlarms)
-	if err != nil {
-		return nil, err
-	}
-	return out[systemID], nil
-}
-
 // attachAlarmSlots fills each system alarm's Slots in one read, naming a
 // member only where compRead admits it (#3040's rule): a reader with the
 // system but not the member sees the slot, never the component. A child
@@ -190,6 +178,8 @@ func (p *PG) attachAlarmSlots(ctx context.Context, q querier, alarms []Alarm, co
 		from alarm_slot s left join component c on c.id = s.component_id
 		left join system cs on cs.id = s.child_system_id
 		where s.alarm_id = any($1::uuid[])
+		  -- a member in no slot, deleted since, leaves nothing to name
+		  and (s.slot_name <> '' or coalesce(s.component_id, s.child_system_id) is not null)
 		order by s.alarm_id, s.slot_name, s.id`, args...)
 	if err != nil {
 		return fmt.Errorf("storage: read alarm slots: %w", err)

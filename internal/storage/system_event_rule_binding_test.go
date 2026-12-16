@@ -20,7 +20,7 @@ func (f *sysAlarmFixture) secondRoom(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "lecture-std", storage.SystemSlotSpec{
-		Name: "projection", Quorum: 1, AcceptedTypes: []string{"projector"}, Impact: "outage", ExpectedInput: "hdmi1"}); err != nil {
+		Name: "projection", Quorum: new(1), AcceptedTypes: []string{"projector"}, ExpectedInput: "hdmi1"}); err != nil {
 		t.Fatal(err)
 	}
 	std := "lecture-std"

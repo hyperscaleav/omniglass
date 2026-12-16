@@ -178,7 +178,7 @@ func TestAMemberReassignedBeforeTheSweepRaisesAgain(t *testing.T) {
 func TestAMultiMemberSlotIsEvaluatedPerMember(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Quorum: 2, Capacity: intp(2)}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Quorum: new(2), Capacity: intp(2)}); err != nil {
 		t.Fatal(err)
 	}
 	prod := storagetest.MintProduct(t, f.ctx, f.gw, "projector").Name
@@ -218,8 +218,10 @@ func TestARuleOverAnEmptySlotDoesNotApply(t *testing.T) {
 	f.rule(t, "mic-off", `slot["room-mic"]["power-state"] == "off" || slot.projection["power-state"] == "on"`, `false`)
 	f.report(t, f.projectorN, "power-state", "on")
 	f.sweep(t)
-	if n := len(f.open(t)); n != 0 {
-		t.Fatalf("a rule over an empty slot raised %d alarms", n)
+	for _, a := range f.open(t) {
+		if *a.RaisedByRule == "mic-off" {
+			t.Fatalf("a rule over an empty slot raised %+v", a)
+		}
 	}
 }
 

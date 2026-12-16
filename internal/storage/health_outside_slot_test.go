@@ -10,11 +10,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
 )
 
-// A member outside every slot is shown on its system, not rolled up (#2459,
-// ADR-2459), held against real Postgres: its open alarm leaves the system's
-// recorded health and the places above it as they were, and the system health
-// read lists the member, outside a slot, with that alarm. A slotted member says
-// which slot it fills.
+// A component in no slot always counts (#3697, reversing ADR-2459), as nothing
+// covers for it, held against real Postgres: its open alarm moves its system's
+// recorded health and the places above it, and the system health read lists the
+// member, outside a slot, with that alarm. A slotted member says which slot it
+// fills.
 
 // handBuilt adds a system with no standard (so no slots) to the fixture's room,
 // with one member, amp-1.
@@ -57,11 +57,12 @@ func member(rep *storage.HealthReport, name string) *storage.HealthMember {
 	return nil
 }
 
-func TestOutsideMemberAlarmIsShownNotRolledUp(t *testing.T) {
+func TestAComponentInNoSlotMovesItsSystem(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
 	ctx := context.Background()
 	f.handBuilt(t, ctx)
+	f.settle(t, ctx)
 
 	systemRows, _ := f.recorded(t, ctx, "system", "hand")
 	campusRows, _ := f.recorded(t, ctx, "location", "hq")
@@ -70,23 +71,24 @@ func TestOutsideMemberAlarmIsShownNotRolledUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("raise alarm: %v", err)
 	}
-	// The component's own health moves; nothing above it does.
-	if _, v := f.recorded(t, ctx, "component", "amp-1"); v != "outage" {
-		t.Fatalf("component = %q, want outage", v)
-	}
-	if n, v := f.recorded(t, ctx, "system", "hand"); v != "healthy" || n != systemRows {
-		t.Fatalf("system recorded %d rows / %q, want %d / healthy: a member outside every slot moves nothing above it", n, v, systemRows)
-	}
-	if n, v := f.recorded(t, ctx, "location", "hq"); v != "healthy" || n != campusRows {
-		t.Fatalf("campus recorded %d rows / %q, want %d / healthy", n, v, campusRows)
+	f.settle(t, ctx)
+	for _, o := range []struct {
+		kind, id string
+		rows     int
+	}{{"system", "hand", systemRows + 1}, {"location", "hq", campusRows + 1}} {
+		if n, v := f.recorded(t, ctx, o.kind, o.id); v != "outage" || n != o.rows {
+			t.Fatalf("%s %s recorded %d rows / %q, want %d / outage", o.kind, o.id, n, v, o.rows)
+		}
 	}
 
 	rep := f.report(t, ctx, "hand")
-	if rep.Verdict != "healthy" {
-		t.Fatalf("report verdict %q, want healthy", rep.Verdict)
+	if rep.Verdict != "outage" || rep.Cause != "own" || rep.RootAlarmID != alarm.ID {
+		t.Fatalf("health %q %s, root %s, want outage own, under %s", rep.Verdict, rep.Cause, rep.RootAlarmID, alarm.ID)
 	}
-	if rep.Reason != "no alarm is open and no slot is short" {
-		t.Errorf("reason %q: a member outside a slot is never a cause", rep.Reason)
+	// The reason is for anyone who may read the system, so it names no
+	// component.
+	if want := "alarm: A component this system needs is down"; rep.Reason != want {
+		t.Errorf("reason %q, want %q", rep.Reason, want)
 	}
 	m := member(rep, "amp-1")
 	if m == nil || !m.OutsideSlot || m.Slot != "" || m.Health != "outage" || len(m.Alarms) != 1 || m.Alarms[0].ID != alarm.ID {
@@ -96,15 +98,15 @@ func TestOutsideMemberAlarmIsShownNotRolledUp(t *testing.T) {
 	if err := f.gw.ClearAlarm(ctx, "", "amp-1", alarm.ID); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
-	if m := member(f.report(t, ctx, "hand"), "amp-1"); m == nil || len(m.Alarms) != 0 {
-		t.Fatalf("after clear member = %+v, want no open alarms", m)
+	rep = f.report(t, ctx, "hand")
+	if m := member(rep, "amp-1"); m == nil || len(m.Alarms) != 0 || rep.Verdict != "healthy" {
+		t.Fatalf("after clear: health %q, member = %+v, want healthy with no open alarms", rep.Verdict, m)
 	}
 }
 
-// A slotted member carries the slot it fills, and its system's reason names the
-// slot behind the verdict; an alarmed member outside a slot beside it changes
-// neither.
-func TestSlottedMemberNamesItsSlotAndTheReasonNamesTheSlot(t *testing.T) {
+// A slotted member carries the slot it fills, and its system's one alarm names
+// it beside the failing member in no slot.
+func TestTheOutageAlarmNamesASlottedMemberAndOneInNoSlot(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
 	ctx := context.Background()
@@ -119,11 +121,14 @@ func TestSlottedMemberNamesItsSlotAndTheReasonNamesTheSlot(t *testing.T) {
 		t.Fatalf("raise slotted: %v", err)
 	}
 	rep := f.report(t, ctx, "hq-huddle")
-	if rep.Verdict != "degraded" {
-		t.Fatalf("verdict %q, want degraded (the table-mic slot's impact)", rep.Verdict)
+	if rep.Verdict != "outage" {
+		t.Fatalf("health %q, want outage", rep.Verdict)
 	}
-	if rep.Reason != "alarm on slot table-mic: A slot has fewer working members than it needs" {
-		t.Errorf("reason %q, want the slot alone", rep.Reason)
+	if got, want := rep.Reason, "alarm on slot table-mic: A component this system needs is down"; got != want {
+		t.Errorf("reason %q, want %q", got, want)
+	}
+	if len(rep.Alarms) != 1 || len(rep.Alarms[0].Slots) != 2 {
+		t.Errorf("alarms = %+v, want one naming both", rep.Alarms)
 	}
 	if m := member(rep, "bar-1"); m == nil || m.OutsideSlot || m.Slot != "table-mic" || len(m.Alarms) != 1 {
 		t.Errorf("bar-1 = %+v, want in table-mic with its alarm", m)
@@ -145,6 +150,7 @@ func TestSystemHealthMembersStayInComponentScope(t *testing.T) {
 		t.Fatalf("raise alarm: %v", err)
 	}
 
+	f.settle(t, ctx)
 	rep, err := f.gw.SystemHealth(ctx, "hand", storage.HealthRange{}, f.all, scope.Set{})
 	if err != nil {
 		t.Fatalf("system health with no component read: %v", err)
@@ -152,8 +158,8 @@ func TestSystemHealthMembersStayInComponentScope(t *testing.T) {
 	if len(rep.Members) != 0 {
 		t.Fatalf("members = %+v, want none for a caller who may read no component", rep.Members)
 	}
-	if rep.Verdict != "healthy" {
-		t.Errorf("verdict %q, want healthy: the verdict does not depend on who reads it", rep.Verdict)
+	if all := f.report(t, ctx, "hand"); rep.Verdict != "outage" || all.Verdict != "outage" {
+		t.Errorf("health %q for a caller who may read no component and %q for one who may read all, want outage for both", rep.Verdict, all.Verdict)
 	}
 
 	if m := member(f.report(t, ctx, "hand"), "amp-1"); m == nil {

@@ -471,13 +471,13 @@ func pointEnvSpec(ctx context.Context, q querier, pt systemPoint) (rules.Standar
 // they read (else ErrSystemEventRuleBindingUnfit naming the slot; at the
 // platform, any slot, since no slot is on every system), they must compile
 // there, and they must read no health. display names the point in a refusal.
-func fitSystemRule(ctx context.Context, q querier, pt systemPoint, ruleID, name, fire, clear string, perSlot bool) (*rules.StandardEvaluator, error) {
+func fitSystemRule(ctx context.Context, q querier, pt systemPoint, ruleID, name, fire, clear string) (*rules.StandardEvaluator, error) {
 	named, err := rules.SlotsNamed(fire, clear)
 	if err != nil {
 		return nil, criteriaRefusal(ErrSystemEventRuleBindingInvalid, err)
 	}
 	if pt.kind == bindPlatform && len(named) > 0 {
-		return nil, fmt.Errorf("%w: the rule reads slot %q, and no slot is on every system; criteria in force at the platform read only each and system",
+		return nil, fmt.Errorf("%w: the rule reads slot %q, and no slot is on every system; criteria in force at the platform read only members, unslotted, slots and system",
 			ErrSystemEventRuleBindingUnfit, named[0])
 	}
 	spec, err := pointEnvSpec(ctx, q, pt)
@@ -487,7 +487,6 @@ func fitSystemRule(ctx context.Context, q querier, pt systemPoint, ruleID, name,
 	if m := missingSlot(named, spec.Slots); m != "" {
 		return nil, fmt.Errorf("%w: %s does not declare slot %q, which the rule reads", ErrSystemEventRuleBindingUnfit, pt.display, m)
 	}
-	spec.PerSlot = perSlot
 	j, err := rules.CompileStandard(spec, fire, clear)
 	if err != nil {
 		return j, criteriaRefusal(ErrSystemEventRuleBindingInvalid, err)
@@ -508,25 +507,26 @@ func standardDisplay(ctx context.Context, q querier, standardID, system string) 
 }
 
 // holdCriteriaToMemberRead holds overriding criteria to the members they read
-// (holdOverrideToMemberRead): those filling the slots the criteria name
-// (ErrSystemEventRuleCriteriaForbidden).
-// A per-slot rule reads every slot's members, so its criteria are held to
-// every slot.
-func holdCriteriaToMemberRead(ctx context.Context, q querier, pt systemPoint, ov SystemEventRuleOverrides, perSlot bool, read memberRead) error {
+// (holdOverrideToMemberRead): those filling the slots the criteria name, or,
+// for criteria reading a list over the system (members, unslotted, slots),
+// every member of it (ErrSystemEventRuleCriteriaForbidden).
+func holdCriteriaToMemberRead(ctx context.Context, q querier, pt systemPoint, ov SystemEventRuleOverrides, read memberRead) error {
 	if ov.FireCriteria == nil && ov.ClearCriteria == nil {
 		return nil
 	}
-	slots, err := rules.SlotsNamed(overrideValue("", ov.FireCriteria), overrideValue("", ov.ClearCriteria))
+	fire, clear := overrideValue("", ov.FireCriteria), overrideValue("", ov.ClearCriteria)
+	slots, err := rules.SlotsNamed(fire, clear)
 	if err != nil {
 		return criteriaRefusal(ErrSystemEventRuleBindingInvalid, err)
 	}
 	if slots == nil {
 		slots = []string{}
 	}
-	if perSlot {
+	whole := rules.ReadsWholeSystem(fire, clear)
+	if whole {
 		slots = nil
 	}
-	return holdOverrideToMemberRead(ctx, q, pt.kind != bindSystem, pt.systemID, slots, read, ErrSystemEventRuleCriteriaForbidden)
+	return holdOverrideToMemberRead(ctx, q, pt.kind != bindSystem, pt.systemID, slots, whole, read, ErrSystemEventRuleCriteriaForbidden)
 }
 
 // systemsReached is the systems a point reaches, in id order.
@@ -685,7 +685,6 @@ func compileOn(ctx context.Context, q querier, systemID string, r SystemEventRul
 	if err != nil {
 		return nil, err
 	}
-	spec.PerSlot = r.PerSlot
 	j, err := rules.CompileStandard(spec, r.FireCriteria, r.ClearCriteria)
 	if err != nil {
 		return nil, nil
@@ -732,8 +731,8 @@ func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r System
 		return err
 	}
 	er := []evaluatedRule{{r, j}}
-	if readsWhole(er) {
-		if err := markSatisfying(ctx, tx, slots); err != nil {
+	if readsAlarms(er) {
+		if err := markEffects(ctx, tx, slots); err != nil {
 			return err
 		}
 	}
@@ -756,7 +755,7 @@ func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r System
 	informational.Severity = prior.Severity
 	held1 := evaluatedRule{informational, j}
 	for _, b := range fillsOf(j, slots, values, own[systemID]) {
-		if len(b.members) < len(j.SlotsRead()) || b.missing != "" {
+		if b.gone || b.missing != "" {
 			continue
 		}
 		identity := b.identity(j.SlotsRead())
@@ -768,7 +767,7 @@ func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r System
 		if err != nil {
 			continue
 		}
-		if err := p.stepStandardRule(ctx, tx, ownerRef{ID: systemID}, held1, b, identity, h, action, now); err != nil {
+		if err := p.stepStandardRule(ctx, tx, ownerRef{ID: systemID}, held1, b, identity, h, action, vars, now); err != nil {
 			return err
 		}
 	}
@@ -802,7 +801,7 @@ func (p *PG) settleSystemSeverity(ctx context.Context, tx pgx.Tx, actorID string
 			}
 		case r.Severity != "" && h.alarmID == "" && h.firing:
 			slots := identitySlots(h.identity)
-			root, err := systemAlarmRoot(ctx, tx, systemID, r.Name, slots)
+			root, err := systemAlarmRoot(ctx, tx, rootAsk{systemID, r.Name, h.identity, slots})
 			if err != nil {
 				return err
 			}
@@ -817,12 +816,9 @@ func (p *PG) settleSystemSeverity(ctx context.Context, tx pgx.Tx, actorID string
 }
 
 // identitySlots reads a fill's identity (slot=member,...) back into the
-// alarm slots it names.
-// A per-slot fill's identity names its slot alone.
+// alarm slots it names: none for a rule on the whole system, whose alarm the
+// next evaluation names.
 func identitySlots(identity string) []AlarmSlot {
-	if slot, ok := strings.CutPrefix(identity, perSlotIdentity); ok {
-		return []AlarmSlot{{Slot: slot}}
-	}
 	var out []AlarmSlot
 	for _, part := range strings.Split(identity, ",") {
 		if slot, comp, ok := strings.Cut(part, "="); ok {
@@ -945,7 +941,7 @@ func fitBinding(ctx context.Context, q querier, r SystemEventRule, pt systemPoin
 		}
 	}
 	e, _ := effectiveSystemRule(r, levels)
-	j, err := fitSystemRule(ctx, q, pt, r.ID, r.Name, e.FireCriteria, e.ClearCriteria, r.PerSlot)
+	j, err := fitSystemRule(ctx, q, pt, r.ID, r.Name, e.FireCriteria, e.ClearCriteria)
 	if err != nil {
 		return nil, err
 	}
@@ -1024,7 +1020,7 @@ func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule
 	if err := prepareSystemOverrides(ctx, tx, ov); err != nil {
 		return nil, err
 	}
-	if err := holdCriteriaToMemberRead(ctx, tx, pt, ov, r.PerSlot, memberRead{compRead, read}); err != nil {
+	if err := holdCriteriaToMemberRead(ctx, tx, pt, ov, memberRead{compRead, read}); err != nil {
 		return nil, err
 	}
 	j, err := fitBinding(ctx, tx, *r, pt, "", ov)
@@ -1182,7 +1178,7 @@ func (p *PG) UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, bi
 		if patch.ClearCriteria.Set {
 			set.ClearCriteria = ov.ClearCriteria
 		}
-		if err := holdCriteriaToMemberRead(ctx, tx, pt, set, r.PerSlot, memberRead{compRead, read}); err != nil {
+		if err := holdCriteriaToMemberRead(ctx, tx, pt, set, memberRead{compRead, read}); err != nil {
 			return nil, err
 		}
 		if j, err = fitBinding(ctx, tx, *r, pt, old.ID, ov); err != nil {
@@ -1316,7 +1312,6 @@ func refitSystemRuleBindings(ctx context.Context, tx pgx.Tx, r SystemEventRule) 
 			u.add(binding, ownerKind, b.SystemID, fmt.Errorf("there is no slot %q there", m))
 			continue
 		}
-		spec.PerSlot = r.PerSlot
 		if _, err := rules.CompileStandard(spec, fire, clear); err != nil {
 			u.add(binding, ownerKind, b.SystemID, err)
 		}
@@ -1364,7 +1359,6 @@ func effectiveOn(spec rules.StandardEnvSpec, rs []SystemEventRule, by map[string
 		levels := levelsOf(by[r.ID])
 		e, _ := effectiveSystemRule(r, levels)
 		e.CriteriaError = nil
-		spec.PerSlot = e.PerSlot
 		if _, err := rules.CompileStandard(spec, e.FireCriteria, e.ClearCriteria); err != nil {
 			e.CriteriaError = criteriaFault(err)
 		}
