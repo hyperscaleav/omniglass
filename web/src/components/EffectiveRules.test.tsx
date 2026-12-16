@@ -254,3 +254,84 @@ describe("an official product's effective rules", () => {
     for (const p of paths) expect(p).toContain(`/views/products/builtin/${PROD}/`);
   });
 });
+
+// A keyboard user keeps their place when they change a rule here (#3666): the
+// control takes the focus when it opens, and the button that opened it takes it
+// back when it closes.
+describe("an override keeps the keyboard's place", () => {
+  const press = (el: HTMLElement) => { el.focus(); fireEvent.click(el); };
+  const pencil = () => within(row("too-hot")).getByRole("button", { name: "Override Severity for too-hot" });
+  const control = () => within(row("too-hot")).getByLabelText("Severity for too-hot");
+
+  it("puts focus in the control as it opens, whichever kind of control it is", async () => {
+    await mount();
+    open("too-hot");
+    press(pencil());
+    await waitFor(() => expect(control()).toHaveFocus());
+    for (const label of ["Fires when for too-hot", "For at least for too-hot"]) {
+      press(within(row("too-hot")).getByRole("button", { name: `Override ${label}` }));
+      await waitFor(() => expect(within(row("too-hot")).getByLabelText(label)).toHaveFocus());
+    }
+  });
+
+  it("puts it back on the button that opened it on cancel, and on Escape, which closes nothing around it", async () => {
+    await mount();
+    const outside = vi.fn();
+    document.addEventListener("keydown", outside);
+    open("too-hot");
+    press(pencil());
+    press(within(row("too-hot")).getByRole("button", { name: "Cancel Severity for too-hot" }));
+    await waitFor(() => expect(pencil()).toHaveFocus());
+    press(pencil());
+    await waitFor(() => expect(control()).toHaveFocus());
+    fireEvent.keyDown(control(), { key: "Escape" });
+    await waitFor(() => expect(pencil()).toHaveFocus());
+    expect(within(row("too-hot")).queryByLabelText("Severity for too-hot")).toBeNull();
+    expect(outside).not.toHaveBeenCalled();
+    document.removeEventListener("keydown", outside);
+  });
+
+  it("closes only the form on Escape from its Save or Cancel button too", async () => {
+    await mount();
+    const outside = vi.fn();
+    document.addEventListener("keydown", outside);
+    open("too-hot");
+    for (const button of ["Save Severity for too-hot", "Cancel Severity for too-hot"]) {
+      press(pencil());
+      await waitFor(() => expect(control()).toHaveFocus());
+      const b = within(row("too-hot")).getByRole("button", { name: button });
+      b.focus();
+      fireEvent.keyDown(b, { key: "Escape" });
+      await waitFor(() => expect(pencil()).toHaveFocus());
+      expect(within(row("too-hot")).queryByLabelText("Severity for too-hot")).toBeNull();
+    }
+    expect(outside).not.toHaveBeenCalled();
+    document.removeEventListener("keydown", outside);
+  });
+
+  it("puts it back after a save and after handing the field back", async () => {
+    const server = await mount();
+    open("too-hot");
+    press(pencil());
+    fireEvent.change(control(), { target: { value: "warning" } });
+    press(within(row("too-hot")).getByRole("button", { name: "Save Severity for too-hot" }));
+    await waitFor(() => expect(pencil()).toHaveFocus());
+    press(within(row("too-hot")).getByRole("button", { name: "Inherit For at least for too-hot" }));
+    await waitFor(() => expect(within(row("too-hot")).getByRole("button", { name: "Override For at least for too-hot" })).toHaveFocus());
+    await server.settle();
+  });
+
+  it("leaves a person who moved elsewhere while the save landed where they are", async () => {
+    await mount();
+    const elsewhere = document.body.appendChild(document.createElement("button"));
+    open("too-hot");
+    press(pencil());
+    await waitFor(() => expect(control()).toHaveFocus());
+    press(within(row("too-hot")).getByRole("button", { name: "Save Severity for too-hot" }));
+    elsewhere.focus();
+    await waitFor(() => expect(within(row("too-hot")).queryByLabelText("Severity for too-hot")).toBeNull());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(elsewhere).toHaveFocus();
+    elsewhere.remove();
+  });
+});
