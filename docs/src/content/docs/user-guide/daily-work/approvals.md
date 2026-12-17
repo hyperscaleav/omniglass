@@ -17,7 +17,7 @@ connects Camera 1 on port ge2" with the table rows that say so. See
 
 ## The Approvals page
 
-**Approvals** is in the main menu. A number beside it counts what is waiting on you, and there is no number
+**Approvals** is in the main menu. A number beside it counts what is waiting among what you can read, and there is no number
 when nothing waits. Each row says in one sentence what approving it would do, where it is, when it was
 proposed, and the evidence behind it.
 

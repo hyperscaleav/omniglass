@@ -126,7 +126,7 @@ describe("Approvals", () => {
   it("asks for the state, kind and location a reader picks", async () => {
     const server = await mount({ "/approvals": list([item("1")]) });
     await screen.findByTestId("approval-1");
-    await pickTree(screen.getByLabelText("Location"), 1);
+    await pickTree(within(screen.getByRole("group", { name: "Location" })).getByRole("button"), 1);
     await server.settle();
     fireEvent.click(screen.getByRole("radio", { name: "Rejected" }));
     await server.settle();
@@ -134,6 +134,22 @@ describe("Approvals", () => {
     const q = new URLSearchParams(last.query);
     expect(q.get("location")).toBe("boise");
     expect(q.get("state")).toBe("rejected");
+  });
+
+  it("pages with Next and Previous only when there is more than one page", async () => {
+    const server = await mount({ "/approvals": (req: { query: URLSearchParams }) => ({ items: [item(req.query.get("offset") === "0" ? "1" : "2")], hidden: 0, waiting: 2, more: req.query.get("offset") === "0" }) });
+    await screen.findByTestId("approval-1");
+    expect(screen.queryByRole("button", { name: "Previous" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByTestId("approval-2");
+    expect(server.callsTo("GET", "/approvals").at(-1)!.query).toContain("offset=50");
+    expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("draws no paging for a single page", async () => {
+    await mount({ "/approvals": list([item("1")]) });
+    await screen.findByTestId("approval-1");
+    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
   });
 
   it("teaches in one line when nothing waits", async () => {

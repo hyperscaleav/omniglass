@@ -9,7 +9,6 @@ import { withBase } from "../lib/base";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { useRead } from "../lib/read";
 import { entityLabel } from "../lib/entities";
-import FieldRow from "../components/FieldRow";
 import LocationSelect from "../components/LocationSelect";
 import { evidenceWords } from "../lib/dependencies";
 import {
@@ -103,9 +102,9 @@ export default function Approvals(): JSX.Element {
           >
             <For each={KIND_OPTIONS}>{(o) => <option value={o.value}>{o.label}</option>}</For>
           </select>
-          <FieldRow label="Location">
-            <LocationSelect value={location()} onChange={change(setLocation)} addressOf={(l) => l.name} rootLabel="All locations" class="w-56" />
-          </FieldRow>
+          <div role="group" aria-label="Location" data-testid="approvals-location">
+            <LocationSelect value={location()} onChange={change(setLocation)} addressOf={(l) => l.name} rootLabel="All locations" />
+          </div>
           <div class="ml-auto flex items-center gap-2">
             <Show when={ticked().length > 0}>
               <span class="text-sm text-muted" data-testid="approvals-ticked">{ticked().length} ticked</span>
@@ -157,10 +156,12 @@ export default function Approvals(): JSX.Element {
             </li>
             <For each={items()} keyed={(a) => a.id}>{(a) => <Row item={a()} ticked={ticked().includes(a().id)} onToggle={() => toggle(a().id)} />}</For>
           </ul>
-          <div class="flex items-center justify-between text-sm">
-            <Button size="xs" disabled={offset() === 0} onClick={() => setOffset(Math.max(0, offset() - APPROVALS_PAGE))}>Newer</Button>
-            <Button size="xs" disabled={!list.data?.more} onClick={() => setOffset(offset() + APPROVALS_PAGE)}>Older</Button>
-          </div>
+          <Show when={offset() > 0 || list.data?.more}>
+            <div class="flex items-center justify-between text-sm">
+              <Button size="xs" disabled={offset() === 0} onClick={() => setOffset(Math.max(0, offset() - APPROVALS_PAGE))}>Previous</Button>
+              <Button size="xs" disabled={!list.data?.more} onClick={() => setOffset(offset() + APPROVALS_PAGE)}>Next</Button>
+            </div>
+          </Show>
         </Show>
       </div>
     </Page>

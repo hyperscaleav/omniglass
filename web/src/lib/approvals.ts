@@ -80,11 +80,21 @@ export function canTick(a: Approval): boolean {
 }
 
 // needsWords says what a reader lacks on a row they may not decide, such as
-// "Needs update on Switch 1", for each missing permission.
+// "Needs update on Switch 1 and Camera 1": one phrase for each permission, naming
+// every component or system they lack it on.
 export function needsWords(a: Approval): string {
-  const missing = (a.requires ?? []).filter((r) => !r.held);
-  if (missing.length === 0) return "";
-  return missing.map((r) => `Needs ${r.permission.split(":")[1] ?? r.permission} on ${entityLabel(r.subject)}`).join(", ");
+  const byVerb = new Map<string, string[]>();
+  for (const r of a.requires ?? []) {
+    if (r.held) continue;
+    const verb = r.permission.split(":")[1] ?? r.permission;
+    byVerb.set(verb, [...(byVerb.get(verb) ?? []), entityLabel(r.subject)]);
+  }
+  return [...byVerb].map(([verb, names]) => `Needs ${verb} on ${joinNames(names)}`).join(". ");
+}
+
+function joinNames(names: string[]): string {
+  if (names.length < 3) return names.join(" and ");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 // decisionWords is the one line a bulk decision ends with, in plain words.
