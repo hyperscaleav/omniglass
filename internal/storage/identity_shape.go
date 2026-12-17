@@ -258,6 +258,8 @@ var IdentityShapes = map[string]TableIdentity{
 	"unclaimed_source":                  {Shape: ShapeIDOnly, Reason: "a sender no endpoint claims, one row per listener host, transport and source address; read as a list, never addressed by name"},
 	"identity_binding":                  {Shape: ShapeIDOnly, Reason: "an observing component's identity tied to its owner, addressed by its observing component, match key and value; nothing names it"},
 	"observation_relationship":          {Shape: ShapeIDOnly, Reason: "a service observing a system on one record (#3632); a relationship has no name, so it is addressed by its uuid"},
+	"management_relationship":           {Shape: ShapeIDOnly, Reason: "a component managing another on one record or port (#3633); a relationship has no name, so it is addressed by its uuid"},
+	"command_hold":                      {Shape: ShapeIDOnly, Reason: "a component a command sent through another holds while it takes it down (#3633), keyed by command and component; read through its command, never named"},
 	"observation_relationship_live":     {Shape: ShapeIDOnly, Reason: "when a service last reported an observation relationship's record, keyed by the relationship's uuid; nothing addresses it by name"},
 	"relationship_history":              {Shape: ShapeIDOnly, Reason: "one write to a relationship, both ends' names copied at the write (#3632); read through its relationship, never addressed on its own"},
 	"property_observed":                 {Shape: ShapeIDOnly, Reason: "when a property series last observed its value (#3091), keyed by owner, type, instance, provenance and observer as the transition guard's series is; nothing addresses it by name"},

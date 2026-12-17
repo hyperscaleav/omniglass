@@ -2545,6 +2545,29 @@ export type CommandObservation = {
 };
 
 /**
+ * The relationship type it goes through
+ */
+export type CommandViaRelationshipType = typeof CommandViaRelationshipType[keyof typeof CommandViaRelationshipType];
+
+
+export const CommandViaRelationshipType = {
+  management: 'management',
+} as const;
+
+export type CommandVia = {
+  /** The component that sends it, by name; absent once that component is deleted */
+  component?: string;
+  /** The sending component's uuid */
+  component_id?: string;
+  /** True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out */
+  hidden?: boolean;
+  /** The relationship's uuid */
+  relationship_id?: string;
+  /** The relationship type it goes through */
+  relationship_type: CommandViaRelationshipType;
+};
+
+/**
  * One instruction sent to a component, typed by a command type, and its outcome.
  */
 export type CommandBody = {
@@ -2618,6 +2641,8 @@ export type CommandBody = {
   target?: string;
   /** The lane of the value it sets; absent for a fire-and-forget command */
   target_kind?: CommandBodyTargetKind;
+  /** The component that sends it and the relationship it goes through, for a command sent by a component that manages this one; absent for the component's own command */
+  via?: CommandVia;
 };
 
 /**
@@ -4347,7 +4372,7 @@ export type CreatePropertyInputBody = {
 };
 
 /**
- * What kind of thing the downstream is; an observation points to a system for now
+ * What kind of thing the downstream is: a system for an observation, a component for a management relationship
  */
 export type CreateRelationshipInputBodyDownstreamKind = typeof CreateRelationshipInputBodyDownstreamKind[keyof typeof CreateRelationshipInputBodyDownstreamKind];
 
@@ -4372,30 +4397,30 @@ export type CreateRelationshipInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * Name, uuid or dotted address of the downstream: for an observation, the system the record describes
+     * Name, uuid or dotted address of the downstream: the system the record describes, or the component managed
      * @minLength 1
      */
   downstream: string;
-  /** What kind of thing the downstream is; an observation points to a system for now */
+  /** What kind of thing the downstream is: a system for an observation, a component for a management relationship */
   downstream_kind: CreateRelationshipInputBodyDownstreamKind;
-  /** For an observation, the record's key: a registered property type naming what kind of id the value is */
+  /** The record's key: a registered property type naming what kind of id the value is */
   key?: string;
   /**
-     * The relationship type; observation is the one that can be made today
+     * The relationship type: observation (a service reports on a system) or management (a component sends another its commands)
      * @minLength 1
      */
   type: string;
   /**
-     * Name, uuid or dotted address of the upstream: for an observation, the service component that reports the record
+     * Name, uuid or dotted address of the upstream: the service component that reports the record, or the component that manages
      * @minLength 1
      */
   upstream: string;
-  /** The row of the upstream it is on: for an observation, the record, which is its value (the default when omitted) */
+  /** The row of the upstream it is on: a record is its value (the default when omitted); for a management relationship on a port, the port, sent without key and value */
   upstream_instance?: string;
   /** What kind of thing the upstream is; component when omitted */
   upstream_kind?: CreateRelationshipInputBodyUpstreamKind;
   /**
-     * For an observation, the record's value: the service's own id for the system, 1 to 256 characters
+     * The record's value: the service's own id for the system or component, 1 to 256 characters
      * @maxLength 256
      */
   value?: string;
@@ -7810,7 +7835,7 @@ export type RelationshipBody = {
   by: RelationshipBodyBy;
   /** When the relationship was made */
   created_at: string;
-  /** Name of the downstream end, the thing the relationship points to (for an observation, the system observed) */
+  /** Name of the downstream end, the thing the relationship points to: the system observed, or the component managed */
   downstream: string;
   /** The downstream's uuid, the address to navigate by */
   downstream_id: string;
@@ -7826,17 +7851,17 @@ export type RelationshipBody = {
   ended_at?: string;
   /** The relationship's uuid, its address: a relationship has no name */
   id: string;
-  /** For an observation, the record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id) */
+  /** The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id); absent for a management relationship on a port */
   key?: string;
   /** For an observation, when the service last reported the record; absent until it has */
   last_reported_at?: string;
   /** The relationship type, such as observation (GET /relationship-types lists them) */
   type: string;
-  /** Name of the upstream end, the thing the relationship starts from (for an observation, the service that observes) */
+  /** Name of the upstream end, the thing the relationship starts from: the service that observes, or the component that manages */
   upstream: string;
   /** The upstream's uuid, the address to navigate by */
   upstream_id: string;
-  /** The row of the upstream the relationship is on: for an observation, the record, named by its value */
+  /** The row of the upstream the relationship is on: a record, named by its value, or for a management relationship a port */
   upstream_instance: string;
   /** What kind of thing the upstream is */
   upstream_kind: RelationshipBodyUpstreamKind;
@@ -7844,7 +7869,7 @@ export type RelationshipBody = {
   upstream_label?: string;
   /** How the type reads from the upstream end, such as observes */
   upstream_verb: string;
-  /** For an observation, the record's value: the service's own id for what it observes */
+  /** The record's value: the service's own id for what it observes or manages; absent for a management relationship on a port */
   value?: string;
 };
 
@@ -17955,7 +17980,7 @@ export const getIssueComponentCommandUrl = (name: string,
 }
 
 /**
- * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.
+ * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
  * @summary Issue a command to a component
  */
 export const issueComponentCommand = async (name: string,
@@ -26603,7 +26628,7 @@ export const getCreateRelationshipUrl = () => {
 }
 
 /**
- * Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on the system. One record has one subject: a record that already has a live observation relationship on this service is a 409, and so is one an identity binding already routes. An observation relationship to a component is a 422 until the component's Relationships panel ships. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship lets go of its record's row in the service's unbound list.
+ * Makes one relationship. An observation: a service component (such as a UCC platform) observes a system on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on the system. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. One record has one subject per type: a record or port that already has a live relationship of the type on this upstream is a 409, and so is observing a record an identity binding already routes. An observation relationship to a component is a 422 until the component's Relationships panel ships. A management relationship to a system is a 422, since a system takes no command, and one that would close a loop of managers is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (in its own kind) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation lets go of its record's row in the service's unbound list.
  * @summary Make a relationship
  */
 export const createRelationship = async (createRelationshipInputBody: NonReadonly<CreateRelationshipInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createRelationshipResponse> => {
@@ -26645,7 +26670,7 @@ export const getDeleteRelationshipUrl = (id: string,) => {
 }
 
 /**
- * Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary End a relationship
  */
 export const deleteRelationship = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteRelationshipResponse> => {
@@ -26689,7 +26714,7 @@ export const getPurgeRelationshipUrl = (id: string,) => {
 }
 
 /**
- * Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.
+ * Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.
  * @summary Purge an ended relationship
  */
 export const purgeRelationship = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<purgeRelationshipResponse> => {

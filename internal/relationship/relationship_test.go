@@ -7,15 +7,15 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/relationship"
 )
 
-// The shipped catalog parses, and phase 0 builds observation exactly as the
+// The shipped catalog parses, and it builds observation exactly as the
 // design's row says (#3624): observes / observed by, a component observing a
 // component or a system on a record or a card slot, key and value as its own
 // columns, update on the upstream, one subject per record.
 func TestTheShippedCatalogHoldsObservation(t *testing.T) {
 	t.Parallel()
 	got := relationship.Names()
-	if strings.Join(got, ",") != "observation" {
-		t.Fatalf("catalog types = %v, want [observation] in phase 0", got)
+	if strings.Join(got, ",") != "management,observation" {
+		t.Fatalf("catalog types = %v, want [management observation]", got)
 	}
 	o, ok := relationship.ByName(relationship.TypeObservation)
 	if !ok {
@@ -57,6 +57,47 @@ func TestTheShippedCatalogHoldsObservation(t *testing.T) {
 	}
 	if o.Table() != "observation_relationship" {
 		t.Errorf("table = %q", o.Table())
+	}
+}
+
+// Management as the design's row says (#3633): manages / managed by, one
+// component to another on a record or a port, key and value as its own
+// columns, update on the upstream, one subject per record, removed with
+// either end, and it passes commands and declared values on.
+func TestTheShippedCatalogHoldsManagement(t *testing.T) {
+	t.Parallel()
+	m, ok := relationship.ByName(relationship.TypeManagement)
+	if !ok {
+		t.Fatal("no management type")
+	}
+	if m.UpstreamVerb != "manages" || m.DownstreamVerb != "managed by" {
+		t.Errorf("verbs = %q / %q", m.UpstreamVerb, m.DownstreamVerb)
+	}
+	if strings.Join(m.UpstreamKinds, ",") != "component" || strings.Join(m.DownstreamKinds, ",") != "component" {
+		t.Errorf("kinds = %v / %v, want a component at both ends", m.UpstreamKinds, m.DownstreamKinds)
+	}
+	if !m.HasUpstreamInstance("records") || !m.HasUpstreamInstance("ports") || len(m.DownstreamInstances) != 0 {
+		t.Errorf("instances = %v / %v", m.UpstreamInstances, m.DownstreamInstances)
+	}
+	if m.PerUpstreamInstance == nil || *m.PerUpstreamInstance != 1 || m.PerDownstream != nil {
+		t.Errorf("limits = %v / %v", m.PerUpstreamInstance, m.PerDownstream)
+	}
+	if strings.Join(m.ExtraColumns, ",") != "key,value" || m.UpstreamPermission != relationship.PermissionUpdate {
+		t.Errorf("extra columns %v, upstream permission %q", m.ExtraColumns, m.UpstreamPermission)
+	}
+	if m.OnDelete.Upstream != relationship.OnDeleteRemoved || m.OnDelete.Downstream != relationship.OnDeleteRemoved {
+		t.Errorf("on delete = %+v", m.OnDelete)
+	}
+	if m.QuorumAllowed || m.FillsSlots || !m.Proposals || m.Freshness != "at_once" {
+		t.Errorf("quorum %v fills %v proposals %v freshness %q", m.QuorumAllowed, m.FillsSlots, m.Proposals, m.Freshness)
+	}
+	for _, b := range []string{relationship.BehaviorExplains, relationship.BehaviorRoutesCommands, relationship.BehaviorRoutesDeclaredValues} {
+		if !m.Has(b) {
+			t.Errorf("management lacks %s: %+v", b, m.Behaviors)
+		}
+	}
+	if len(m.Behaviors) != 3 || m.Has(relationship.BehaviorRoutesValues) {
+		t.Errorf("behaviors = %+v", m.Behaviors)
 	}
 }
 
@@ -108,6 +149,8 @@ func TestTheViewReadsEachTypesLiveRows(t *testing.T) {
 		"COALESCE(r.downstream_component_id, r.downstream_system_id) AS downstream_id",
 		"r.key_id", "r.value",
 		"FROM public.observation_relationship r\n  WHERE r.ended_at IS NULL",
+		"'management'::text AS relationship_type",
+		"FROM public.management_relationship r\n  WHERE r.ended_at IS NULL",
 	} {
 		if !strings.Contains(sql, want) {
 			t.Errorf("view select lacks %q:\n%s", want, sql)

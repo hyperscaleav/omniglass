@@ -99,6 +99,7 @@ var reverseNameOnlyOK = map[string]bool{}
 // Schemas where a *_id field addresses something with no name to pair it with.
 // Each entry is a real decision: if the target has a name, carry the name too.
 var idOnlyIsCorrect = map[string]string{
+	"relationship_id":  "a relationship has no name: its type and its two ends say what it is (#3633)",
 	"resource_id":      "an audit row's target is polymorphic and may since have been deleted",
 	"binding_id":       "a rule binding has no name: its address is its point (product:<name>, component:<name>, transport:<name>), which the binding's own body carries",
 	"here_binding_id":  "the binding at the point read has no name of its own: its point is the entity the read is made at (#3257)",

@@ -379,7 +379,7 @@ func TestWriterMismatchRefused(t *testing.T) {
 				return f.gw.AdmitWrite(f.ctx, "property", writerclass.Process, "endpoint-reachable", "ssh")
 			}},
 		},
-		"IssueCommand": {
+		"recordIssue": {
 			{"a command opening the verdict", func() error {
 				_, err := f.gw.IssueCommand(f.ctx, f.actor, "component", comp.ID, "legacy-forge", "ssh", json.RawMessage(`"up"`), nil)
 				return err

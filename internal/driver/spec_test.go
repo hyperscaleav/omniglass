@@ -14,7 +14,7 @@ import (
 type fakeCatalog struct {
 	lanes          map[string]string // emitted name -> lane ("metric" | "property")
 	commands       map[string]bool
-	commandTargets map[string]bool // which commands have a target
+	commandTargets map[string]string // what each command sets, if anything
 	secrets        map[string]bool
 	calcOwned      map[string]bool   // names a calc rule outputs
 	schemas        map[string][]byte // event type -> payload_schema
@@ -25,7 +25,7 @@ func (f fakeCatalog) LaneOf(name string) (string, bool) {
 	return lane, ok
 }
 func (f fakeCatalog) CommandTypeExists(name string) bool    { return f.commands[name] }
-func (f fakeCatalog) CommandHasTarget(name string) bool     { return f.commandTargets[name] }
+func (f fakeCatalog) CommandTarget(name string) string      { return f.commandTargets[name] }
 func (f fakeCatalog) SecretTypeExists(name string) bool     { return f.secrets[name] }
 func (f fakeCatalog) EventPayloadSchema(name string) []byte { return f.schemas[name] }
 func (f fakeCatalog) WriterClass(name string) writerclass.Class {
@@ -40,7 +40,7 @@ func catalog() fakeCatalog {
 			"video-input":  "property",
 		},
 		commands:       map[string]bool{"set-input": true, "reboot": true},
-		commandTargets: map[string]bool{"set-input": true},
+		commandTargets: map[string]string{"set-input": "video-input"},
 		secrets:        map[string]bool{"snmp-community": true, "basic-auth": true},
 	}
 }

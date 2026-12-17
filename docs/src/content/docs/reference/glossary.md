@@ -33,6 +33,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **instance** | One row of a value a component reports many of, such as outlet 3 of a power unit or port ge5 of a switch, read and alarmed on like any value of its own. |  |  |  |
 | **label** | The optional friendly string a person reads in place of a name. |  |  | display name, label template |
 | **location** | A place the fleet occupies, from a campus down to a room, nested under the location it sits in. | `/locations` | `location` |  |
+| **management** | A relationship type where one component can send commands and values for another, such as a UCC platform that reboots a codec. |  |  |  |
 | **notification** | One message about an alarm sent on one channel, such as a webhook, an email or the inbox. | `/notifications` | `notification` |  |
 | **observation** | A relationship type where one component reports the actual state of a system, such as a UCC platform observing a system's call state. |  |  | conduit |
 | **outage** | The health of a system that cannot do its job. |  |  |  |

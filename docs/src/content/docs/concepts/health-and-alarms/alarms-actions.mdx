@@ -294,7 +294,9 @@ not fire: its streak waits, and the sweep leaves it for later. When the hold end
 down (the backstop passed, or the outpost no longer publishes it), the fire takes effect on the next
 reading or sweep, its sustain already served. The server bounds the hold by its own record, the
 command's last delivery plus its type's `hold_seconds`, so an outpost gone silent mid-hold never holds
-an alarm past the backstop. Nothing else is held: a refusal beside the disruption (the device answered
+an alarm past the backstop. A command [sent through another
+component](/concepts/telemetry/commands/#what-it-holds) is held from the server's own record, so it
+holds whichever outpost reads the endpoint. Nothing else is held: a refusal beside the disruption (the device answered
 and refused), every other key, every other endpoint, and a clear.
 
 Only a **material** edit (key, criteria, sustains) restarts a rule's streaks. Creating,

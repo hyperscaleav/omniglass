@@ -171,9 +171,12 @@ func TestRelationshipRoundTripsOverHTTP(t *testing.T) {
 		} `json:"relationship_types"`
 	}
 	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/relationship-types", nil, http.StatusOK), &types)
-	if len(types.RelationshipTypes) != 1 || types.RelationshipTypes[0].Name != "observation" ||
-		types.RelationshipTypes[0].UpstreamVerb != "observes" || types.RelationshipTypes[0].DownstreamVerb != "observed by" {
-		t.Fatalf("relationship types = %+v", types)
+	var typeVerbs []string
+	for _, ty := range types.RelationshipTypes {
+		typeVerbs = append(typeVerbs, ty.Name+"/"+ty.UpstreamVerb+"/"+ty.DownstreamVerb)
+	}
+	if !slices.Equal(typeVerbs, []string{"management/manages/managed by", "observation/observes/observed by"}) {
+		t.Fatalf("relationship types = %v", typeVerbs)
 	}
 }
 
@@ -380,5 +383,75 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 	mustJSON(t, c.do(owner, http.MethodGet, "/relationships", nil, http.StatusOK), &l)
 	if len(l.Relationships) != 2 {
 		t.Fatalf("the fleet's relationships = %+v, want both rooms' observations", l)
+	}
+}
+
+func manageBody(upstream, value, component string) map[string]any {
+	return map[string]any{"type": "management", "upstream": upstream, "downstream_kind": "component", "downstream": component,
+		"key": "ucc-room-id", "value": value}
+}
+
+// A management relationship over HTTP (#3633): made on a record, listed for
+// its component, refused to a system and in a loop with a plain reason, ended
+// and purged, each a person's write with one audit row. It costs update on
+// both components: one outside the caller's read is a 404 that names only the
+// end, and one it reads but cannot write a 403.
+func TestManagementRelationshipOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newBindingE2E(t)
+	var r relationshipWire
+	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-1", "panel-1"), http.StatusCreated), &r)
+	if r.Type != "management" || r.UpstreamVerb != "manages" || r.DownstreamVerb != "managed by" || r.Upstream != "ucc-cloud" ||
+		r.UpstreamInstance != "D-1" || r.Downstream != "panel-1" || r.DownstreamKind != "component" || r.By != "hand" {
+		t.Fatalf("create = %+v", r)
+	}
+	if l := f.relationships(f.owner, "/relationships?downstream_kind=component&downstream=panel-1"); len(l.Relationships) != 1 || l.Relationships[0].ID != r.ID {
+		t.Fatalf("panel-1's managers = %+v", l)
+	}
+	toSystem := manageBody("ucc-cloud", "D-2", "room-a")
+	toSystem["downstream_kind"] = "system"
+	for name, c := range map[string]struct {
+		body   map[string]any
+		status int
+		says   string
+	}{
+		"to a system":      {toSystem, http.StatusUnprocessableEntity, "a system takes none"},
+		"a second subject": {manageBody("ucc-cloud", "D-1", "panel-1"), http.StatusConflict, "already has a live management relationship"},
+		"a loop":           {manageBody("panel-1", "D-1", "ucc-cloud"), http.StatusConflict, "close a loop"},
+		"on nothing":       {map[string]any{"type": "management", "upstream": "ucc-cloud", "downstream_kind": "component", "downstream": "panel-1"}, http.StatusUnprocessableEntity, "a port"},
+	} {
+		if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", c.body); st != c.status || !strings.Contains(string(raw), c.says) {
+			t.Errorf("%s = %d %s, want %d saying %q", name, st, raw, c.status, c.says)
+		}
+	}
+
+	downOnly := f.user("panel-editor", grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["panel-1"]})
+	if st, raw := f.c.send(downOnly, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-9", "panel-1")); st != http.StatusNotFound || !strings.Contains(string(raw), "upstream") {
+		t.Errorf("managed by a component outside read = %d %s, want a 404 on the upstream", st, raw)
+	}
+	upOnly := f.user("service-editor", grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["ucc-cloud"]})
+	if st, raw := f.c.send(upOnly, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-9", "panel-1")); st != http.StatusNotFound || !strings.Contains(string(raw), "downstream") {
+		t.Errorf("managing a component outside read = %d %s, want a 404 on the downstream", st, raw)
+	}
+	reader := f.user("panel-editor-reads-all", grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["panel-1"]}, grant{role: "viewer", scopeKind: "all"})
+	if st, raw := f.c.send(reader, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-9", "panel-1")); st != http.StatusForbidden || !strings.Contains(string(raw), "upstream") {
+		t.Errorf("managed by a readable, unwritable component = %d %s, want a 403 naming the upstream", st, raw)
+	}
+	for _, who := range []string{downOnly, upOnly} {
+		if st, raw := f.c.send(who, http.MethodDelete, "/relationships/"+r.ID, nil); st != http.StatusNotFound {
+			t.Errorf("ending it with one end in read = %d %s, want 404", st, raw)
+		}
+	}
+	f.c.do(f.owner, http.MethodDelete, "/relationships/"+r.ID, nil, http.StatusNoContent)
+	f.c.do(f.owner, http.MethodPost, "/relationships/"+r.ID+":purge", nil, http.StatusNoContent)
+	var verbs []string
+	for _, a := range f.relationshipAudits(r.ID) {
+		verbs = append(verbs, strings.SplitN(a, ":", 2)[0])
+		if !strings.HasSuffix(a, ":management") || strings.Contains(a, "::") {
+			t.Errorf("audit row %q, want one naming the person and the type", a)
+		}
+	}
+	if !slices.Equal(verbs, []string{"create", "delete", "purge"}) {
+		t.Errorf("audit verbs = %v", verbs)
 	}
 }

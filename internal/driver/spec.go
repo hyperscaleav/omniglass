@@ -38,10 +38,10 @@ type Catalog interface {
 	EventPayloadSchema(name string) []byte
 	// CommandTypeExists reports whether the command-type catalog holds name.
 	CommandTypeExists(name string) bool
-	// CommandHasTarget reports whether a command type sets a target
-	// (target_property_type or target_metric_type). Fire-and-forget commands
-	// have no target and settle at their issue.
-	CommandHasTarget(name string) bool
+	// CommandTarget is the property or metric a command type sets
+	// (target_property_type or target_metric_type), by name. Empty for a
+	// fire-and-forget command, which sets nothing.
+	CommandTarget(name string) string
 	// SecretTypeExists reports whether the secret-type catalog holds name.
 	SecretTypeExists(name string) bool
 	// WriterClass resolves an emitted name's writer class (ADR-0161): a
@@ -766,7 +766,7 @@ func validateSettle(c CommandBinding, httpBinding bool, cat Catalog) error {
 	default:
 		return fmt.Errorf("driver: command binding %q settles from %q; want response or observe", c.CommandType, st.From)
 	}
-	if cat != nil && !cat.CommandHasTarget(c.CommandType) {
+	if cat != nil && cat.CommandTarget(c.CommandType) == "" {
 		return fmt.Errorf("driver: command %q is fire-and-forget: it settles at its issue, so it declares no settle", c.CommandType)
 	}
 	if (st.Extract == nil) == (st.Success == nil) {

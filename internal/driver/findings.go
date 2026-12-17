@@ -55,7 +55,8 @@ func Findings(raw []byte, cat Catalog) []Finding {
 	var cleanListeners []Listener
 	for _, p := range sp.Polls {
 		only := *sp
-		only.Stars = nil // a whole-spec rule: the whole-spec check reports it
+		// Whole-spec rules: the whole-spec check reports them.
+		only.Stars, only.Provides, only.Uses = nil, nil, nil
 		only.Polls, only.Listeners, only.Commands = []Poll{p}, nil, nil
 		if isolated(FindingPoll, p.Name, only) {
 			cleanPolls = append(cleanPolls, p)
@@ -63,7 +64,8 @@ func Findings(raw []byte, cat Catalog) []Finding {
 	}
 	for _, l := range sp.Listeners {
 		only := *sp
-		only.Stars = nil // a whole-spec rule: the whole-spec check reports it
+		// Whole-spec rules: the whole-spec check reports them.
+		only.Stars, only.Provides, only.Uses = nil, nil, nil
 		only.Polls, only.Listeners, only.Commands = nil, []Listener{l}, nil
 		if isolated(FindingListener, l.Name, only) {
 			cleanListeners = append(cleanListeners, l)
@@ -71,7 +73,8 @@ func Findings(raw []byte, cat Catalog) []Finding {
 	}
 	for _, c := range sp.Commands {
 		only := *sp
-		only.Stars = nil // a whole-spec rule: the whole-spec check reports it
+		// Whole-spec rules: the whole-spec check reports them.
+		only.Stars, only.Provides, only.Uses = nil, nil, nil
 		only.Polls, only.Listeners, only.Commands = cleanPolls, cleanListeners, []CommandBinding{c}
 		isolated(FindingCommand, c.CommandType, only)
 	}

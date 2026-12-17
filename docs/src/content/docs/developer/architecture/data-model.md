@@ -327,6 +327,13 @@ telemetry: {
     outpost_id: uuid {constraint: foreign_key}
     settled_event_id: bigint {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
+    via_component_id: uuid {constraint: foreign_key}
+  }
+  command_hold: {
+    shape: sql_table
+    id: bigint {constraint: primary_key}
+    command_id: bigint {constraint: foreign_key}
+    component_id: uuid {constraint: foreign_key}
   }
   command_type: {
     shape: sql_table
@@ -699,6 +706,13 @@ collection: {
     shape: sql_table
     name: text {constraint: primary_key}
   }
+  management_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_component_id: uuid {constraint: foreign_key}
+    key_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
+  }
   observation_relationship: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -923,6 +937,9 @@ collection.identity_binding.component_id -> fleet.component.id
 collection.identity_binding.observed_by_id -> fleet.component.id
 collection.identity_binding.property_type_id -> telemetry.property_type.id
 collection.identity_binding.system_id -> fleet.system.id
+collection.management_relationship.downstream_component_id -> fleet.component.id
+collection.management_relationship.key_id -> telemetry.property_type.id
+collection.management_relationship.upstream_component_id -> fleet.component.id
 collection.observation_relationship.downstream_component_id -> fleet.component.id
 collection.observation_relationship.downstream_system_id -> fleet.system.id
 collection.observation_relationship.key_id -> telemetry.property_type.id
@@ -1056,6 +1073,9 @@ telemetry.command.location_id -> fleet.location.id
 telemetry.command.outpost_id -> collection.outpost.user_id
 telemetry.command.settled_event_id -> telemetry.event.id
 telemetry.command.system_id -> fleet.system.id
+telemetry.command.via_component_id -> fleet.component.id
+telemetry.command_hold.command_id -> telemetry.command.id
+telemetry.command_hold.component_id -> fleet.component.id
 telemetry.command_type.target_metric_type_id -> telemetry.metric_type.id
 telemetry.command_type.target_property_type_id -> telemetry.property_type.id
 telemetry.component_calc_rule.output_metric_type_id -> telemetry.metric_type.id

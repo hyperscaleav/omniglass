@@ -144,6 +144,10 @@ terms:
         pattern: '(?i)(?:\b|_)conduit(?:s|_id|Id)?\b'
         origin: ADR-3624
         replacement: observed by (the component a value was observed by; observed_by and observed_by_id on the wire)
+  - word: management
+    plural: managements
+    definition: A relationship type where one component can send commands and values for another, such as a UCC platform that reboots a codec.
+    audience: operator
   - word: record
     plural: records
     definition: One row a driver reads from a list, such as a UCC platform's entry for a system, named by the service's own ID.

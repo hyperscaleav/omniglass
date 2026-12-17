@@ -47,7 +47,8 @@ import (
 // order is insertion instead (seriesOrderSQL).
 // lane is property or metric; value is the column expression read as value.
 // A property read adds a sixth column, when its series last observed its value
-// (#3091, property_observed), NULL with no stamp.
+// (#3091, property_observed), NULL with no stamp. The last column is the
+// component a fanned value came through, empty for any other.
 func latestObservedPerInstanceSQL(lane, value, col string) string {
 	walk, newest := observedPerspectivesSQL(lane, value, col)
 	stamp := ""
@@ -56,7 +57,7 @@ func latestObservedPerInstanceSQL(lane, value, col string) string {
 			"x.instance", "x.provenance", "x.source", "x.observed_by_id")
 	}
 	return walk + `
-		select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + stamp + ` from ` + newest + ` x
+		select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + stamp + `, coalesce(x.observed_by_id::text, '') from ` + newest + ` x
 		where ` + liveInstanceSQL("x.instance", "x.source", "x.observed_by_id", "$1", "$2", "$4", "$3", "$5") + `
 		order by x.ts desc, x.id desc`
 }
@@ -101,7 +102,7 @@ func observedPerspectivesSQL(lane, value, col string) (walk, newest string) {
 // collecting outpost, which this merges), newest first. lane is the metric
 // lane's days.
 func latestObservedMetricPerInstanceSQL(lane string) string {
-	return `select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + ` from ` +
+	return `select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + `, coalesce(x.observed_by_id::text, '') from ` +
 		observedMetricPerspectivesSQL(lane, liveInstanceSQL("s.instance", "s.source", "s.observed_by_id", "$1", "$2::uuid", "$4", "$3", "$5")) + ` x
 	order by x.ts desc, x.id desc`
 }
@@ -304,7 +305,8 @@ func (p *PG) latestObservedValues(ctx context.Context, q querier, ownerKind, own
 
 // readPropertyValues runs a per-instance property read whose rows are
 // (value, ts, provenance, instance, source), newest first, and on an observed
-// read a sixth column, the series' observed stamp (latestObservedPerInstanceSQL).
+// read two more, the series' observed stamp and the component a fanned value
+// came through (latestObservedPerInstanceSQL).
 func readPropertyValues(ctx context.Context, q querier, ownerID, key, sql string, args ...any) ([]CurrentValue, error) {
 	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
@@ -319,7 +321,7 @@ func readPropertyValues(ctx context.Context, q querier, ownerID, key, sql string
 		)
 		dest := []any{&value, &cv.TS, &cv.Provenance, &cv.Instance, &cv.Source}
 		if len(rows.FieldDescriptions()) > len(dest) {
-			dest = append(dest, &cv.ObservedAt)
+			dest = append(dest, &cv.ObservedAt, &cv.observedBy)
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return nil, fmt.Errorf("storage: latest values %s/%s: %w", ownerID, key, err)
@@ -360,7 +362,7 @@ func (p *PG) latestObservedMetricValues(ctx context.Context, q querier, ownerKin
 			cv CurrentValue
 			v  float64
 		)
-		if err := rows.Scan(&v, &cv.TS, &cv.Provenance, &cv.Instance, &cv.Source); err != nil {
+		if err := rows.Scan(&v, &cv.TS, &cv.Provenance, &cv.Instance, &cv.Source, &cv.observedBy); err != nil {
 			return nil, fmt.Errorf("storage: latest metric values %s/%s: %w", ownerID, key, err)
 		}
 		cv.Value = json.RawMessage(strconv.FormatFloat(v, 'g', -1, 64))
