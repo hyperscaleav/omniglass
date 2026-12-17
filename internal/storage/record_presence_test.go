@@ -586,9 +586,11 @@ func TestARecordNotListedAlarmCausesNothingAndIsCausedByNothing(t *testing.T) {
 		}
 		r.ids[n] = c.ID
 	}
-	if _, err := r.conn.Exec(r.ctx, `insert into alarm (component_id, severity, message, dedup_key) values ($1,
-		(select name from severity_level where health_effect = 'outage' order by rank limit 1), 'down', 'test')`, r.ids["switch-1"]); err != nil {
-		t.Fatal(err)
+	// The switch's alarm is the shipped Reachability lost, the one that can
+	// cause others.
+	if tag, err := r.conn.Exec(r.ctx, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id)
+		select $1, 'high', 'down', 'rule:' || id || ':tcp', id from component_event_rule where name = 'reachability-lost'`, r.ids["switch-1"]); err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("raise the switch's outage: %v, %v", tag, err)
 	}
 	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "codec-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path"}, all, all); err != nil {
 		t.Fatal(err)
@@ -607,8 +609,8 @@ func TestARecordNotListedAlarmCausesNothingAndIsCausedByNothing(t *testing.T) {
 	}
 	var rooted, roots int
 	if err := r.conn.QueryRow(r.ctx, `select
-		(select count(*) from alarm a where a.raised_by_rule_id is not null and a.root_alarm_id is not null),
-		(select count(*) from alarm a where a.root_alarm_id in (select id from alarm where raised_by_rule_id is not null))`).Scan(&rooted, &roots); err != nil {
+		(select count(*) from alarm a join component_event_rule e on e.id = a.raised_by_rule_id where e.name = 'record-not-listed' and a.root_alarm_id is not null),
+		(select count(*) from alarm a join alarm root on root.id = a.root_alarm_id join component_event_rule e on e.id = root.raised_by_rule_id where e.name = 'record-not-listed')`).Scan(&rooted, &roots); err != nil {
 		t.Fatal(err)
 	}
 	if rooted != 0 || roots != 0 {

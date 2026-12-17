@@ -6,6 +6,7 @@ sidebar:
 ---
 
 import SchemaTable from '../../../../components/SchemaTable.astro';
+import AlarmCauses from '../../../../components/AlarmCauses.astro';
 import NotificationFacts from '../../../../components/NotificationFacts.astro';
 import NotificationEnvelope from '../../../../components/NotificationEnvelope.astro';
 
@@ -748,22 +749,32 @@ alarm, and fires the action again. Two rules close it:
 
 ## A parent's outage explains its dependents' alarms
 
-When a parent fails, Omniglass shows one outage, not a storm (#2895,
-[ADR-2895](/developer/architecture/decisions/adr-2895/)).
-The [dependency graph](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)
-is what makes it automatic: an alarm on a component whose upstream is in outage, along any kind of
-edge (`power`, `host`, `path` or `signal`) and transitively, is a **caused alarm**, linked to its
-**root alarm**. A down network switch raises its own alarm, and the reachability alarms of the
-displays, decoders and codecs reached through it are alarms it caused; a down video server explains
-its decoders' "no signal", though their polls are not held (a `signal` edge holds nothing).
+When a component fails, what depends on it alarms too. Omniglass shows that as one outage, not a storm
+(#2895, [ADR-2895](/developer/architecture/decisions/adr-2895/)): the first alarm is the **root alarm**,
+and each alarm it caused is a **caused alarm**, linked to it. People are told about the root alone.
 
-- **The root is the nearest upstream in outage.** "In outage" is an open alarm whose
-  [severity level](#severity-a-catalog-of-named-levels) takes its component out; a degraded upstream
-  explains nothing. Among several at one distance the earliest outage wins. An upstream that is
-  itself a caused alarm passes its own root on, so a core switch behind an edge switch roots
-  everything under both, the way a hold names its root.
-  On a `path` edge that names a port, an open alarm on the switch about that port explains the
-  component plugged into it, and no other. Only a rule on the port's `link-state` speaks for a port
+An alarm says another one caused it only where that cause is defined
+([ADR-3737](/developer/architecture/decisions/adr-3737/)). A cause names three things: the value the first
+alarm's rule reads, the kind of
+[dependency](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)
+it travels along, and the value the second alarm's rule reads. These are the causes Omniglass knows:
+
+<AlarmCauses />
+
+Anything not in this table stands alone: it has a line of its own, and people are told. A worn lamp on a
+display behind a dead switch is still a worn lamp. An alarm raised by hand stands alone too, since no
+rule says what it is about.
+
+- **The root is the nearest upstream that stopped answering.** Its alarm must be at a
+  [severity level](#severity-a-catalog-of-named-levels) that takes its component out, and its rule must read
+  `endpoint-reachable`: a switch that runs hot explains nothing behind it, however severe its alarm.
+  Among several at one distance the earliest wins. An upstream whose alarm is itself caused passes its
+  own root on, so when a PDU takes down a switch and the switch takes down a display, both alarms name
+  the PDU's. The keys are the shipped ones: a rule on a key of your own with the same name is not a
+  defined cause.
+- **A port speaks for what is plugged into it.** On a `path` edge that names a port, an open alarm on
+  the switch about that port explains the component plugged into it, and no other. Only a rule on the
+  port's `link-state` speaks for a port
   (a warning on a port's error counter roots nothing), and one ships: **`port-link-down`** fires when
   a port a path dependency names reads `down` for 15 s, raising one `average` alarm on the switch
   about that port: a dark port is the switch's problem, so the switch reads degraded, not out. An
@@ -778,16 +789,23 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   a port already dark raises the alarm after the sustain, and removing the last one clears it. The
   match is exact: an edge's port must be spelled as the switch names it (`ge2`, its `ifName`), the
   spelling a discovery proposal carries.
-- **It is judged when the alarm opens, and when an outage opens above it.** The rule is "an outage on
-  the parent when the child's alarm opens, or opened while it is open", with no time window: when an
-  alarm that can explain others opens, every open alarm downstream of its component is judged again.
-  A root already named is kept, except that a chain flattens to its new root. The graph is read as
-  declared and accepted; nothing is inferred from alarm timing.
+- **It is checked when the alarm opens, and when an outage opens above it.** When an alarm that can cause
+  others opens, every open alarm below it that it could have caused is checked again. A root already
+  named is kept, except that a chain flattens to its new root. The graph is read as
+  declared and accepted; two alarms being open at once is never enough.
+- **An alarm that opened long before the outage is not caused by it.** A display can be noticed a minute
+  before the switch that took it down, so an alarm may open up to five minutes before its root. One
+  that opened earlier had already failed for another reason, and stands alone. The time is compared
+  with the root the alarm would name, not with a step on the way there, so no alarm is ever shown under
+  one that opened more than five minutes after it. If a switch's alarm moves under a PDU's that opened
+  too late for a display under that switch, the display's alarm stands alone and people are told. A
+  switch that comes back and fails again is a new outage: a display that never recovered from the first
+  is not put under the second.
 - **One chooser names every root.** Roots are chosen in one place, in one order: first a root
   through the dependencies (for a system alarm, its failing members' roots), then a rule that
   [explains](/admin-guide/catalog/standards/) another. A component's alarm is rooted through its
   dependencies. A system alarm is rooted through its failing members first: an alarm whose
-  failing members all sit under an outside outage is caused by it, and one with a member that
+  failing members' alarms were all caused by an outside outage is caused by it, and one with a member that
   failed on its own, or under a root inside the system, names the earliest such root instead. It is
   rooted again whenever its failing members change. Among the alarms one step offers,
   the earliest opened is the root. Rules are evaluated in rounds, and a round roots the alarms it
@@ -811,9 +829,8 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   `fire_sustain` has run since the root's clear (judged on the rule sweep: its rule still firing, no
   clear pending) is **promoted**: `promoted_at` is stamped, it becomes a root of its own (it notifies,
   is told as `raised` then through the one queue seam, as a snooze's end is, and may root others), and
-  `root_alarm` keeps the outage that once explained it. A hand-raised caused alarm, which no rule
-  judges again, is promoted by the first sweep after its root clears. If another upstream is still in
-  outage, the caused alarm moves under that root instead.
+  `root_alarm` keeps the outage that once explained it. If another upstream's outage still explains
+  it, the caused alarm moves under that root instead.
   A system alarm follows the same rule, with the `fire_sustain` in force on its system. So when a
   failed projector recovers and the system's rule is still holding its clear, nobody is paged.
   Until the alarm is promoted or closes, it keeps its cleared root, and health keeps naming that
@@ -866,7 +883,7 @@ not mutually exclusive.
     raised_by_rule_id: 'The event rule that raised it; NULL for a hand-raised alarm or once the rule is deleted',
     dedup_key: 'The alarm\'s identity (ADR-0075): one open alarm per (component, dedup_key), or per (system, dedup_key) for a system\'s own, each enforced by a partial unique index while open',
     root_alarm_id: 'The root alarm that caused this one (ADR-2895); NULL for a root',
-    root_gone: 'True once this alarm lost its root (the root alarm was deleted, or a removed dependency left nothing to explain it), so it is told apart from an alarm that never had a root',
+    root_gone: 'True once this alarm lost its root (the root alarm was deleted, or a check found nothing that caused it, as after a dependency is removed), so it is told apart from an alarm that never had a root',
     promoted_at: 'When a caused alarm whose root cleared, still failing past its rule\'s fire sustain, became a root of its own (#3101)',
     raised_at: 'When the alarm was raised',
     cleared_at: 'NULL while open; the one-open index keys on it',
@@ -1044,5 +1061,7 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 
 ## Limits today
 
+- **You cannot add a cause of your own.** Only the [causes in the table](#a-parents-outage-explains-its-dependents-alarms) group alarms. Tracked in [#3736](https://github.com/hyperscaleav/omniglass/issues/3736).
+- **A second way up is not weighed.** A display with two power supplies is grouped under one failed PDU even when the other still feeds it, and a display is grouped under a failed core switch even when the switch between them still answers. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).
 - **No action-level grouping.** Each alarm dispatches its own notification: alarms that share an owner, a tag or a correlation are not coalesced into one ticket (an alarm caused by an upstream outage is suppressed, not merged), and notifications are not rolled up by location. Tracked in [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

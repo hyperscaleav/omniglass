@@ -1,0 +1,43 @@
+---
+title: "An alarm names a cause only where that cause is defined"
+date: 2026-12-17
+status: "Accepted"
+summary: "One alarm caused another only by a defined cause: what its rule reads, the kind of relationship, and what the caused alarm's rule reads. There are three, in one list in the code. Everything else stands alone and people are told, and so does an alarm that opened more than five minutes before the outage."
+refs: [3737, 2895, 3099, 3101, 3663, 3730, 3736, 3638]
+---
+
+- **Date:** 2026-12-17 | **Status:** Accepted | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [alarms](/user-guide/daily-work/alarms/#one-outage-not-a-storm), [core entities](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [health](/concepts/health-and-alarms/health/#health-carries-its-cause)
+- **Context:** points 2 and 3 of [ADR-2895](/developer/architecture/decisions/adr-2895/) let any outage on an
+  upstream explain every alarm below it, whatever either was about. So a worn lamp on a display behind a dead
+  switch read as caused by the switch, and nobody was told about the lamp. A switch that ran hot hid the
+  alarms of everything plugged into it. Saying "caused" when we do not know is worse than saying nothing: it
+  hides a real fault.
+- **Decision:** (#3737)
+  1. **Three defined causes, in one list** (`internal/correlate`). A component that stops answering
+     (`endpoint-reachable`) causes what depends on it by `path`, `power` or `host` to stop answering. A dark
+     switch port (`link-state`) causes what is plugged into that port to stop answering. A component that
+     stops answering causes what it feeds by `signal` to have no signal (`signal-state`). The server and the
+     docs table read the same list.
+  2. **Anything else stands alone.** It has its own line and people are told. This includes an alarm raised by
+     hand, since no rule says what it is about. The key must be the shipped one: an operator's own key of the
+     same name is not a cause.
+  3. **The outage must still be an outage.** Except for a port, the first alarm must be at a level that takes
+     its component out, as before.
+  4. **An alarm that opened more than five minutes before its root is not caused by it.** A component can be
+     noticed a little before the switch that took it down, but not an hour before. This replaces "no time
+     window". The time is compared with the root the alarm would name, not with the alarm next above it, so no
+     alarm is shown under one that opened more than five minutes after it. An alarm whose root moves under
+     one that opened too late for it stands alone and is told. A root that clears and fails again is a new outage.
+  5. **A chain is causes end to end.** A PDU takes down a switch, which takes down a display, and all name the
+     PDU. Each step must be a defined cause, so "no signal" passes nothing on by itself.
+  6. **System alarms do not change.** They still take their root from their members' alarms, then from a rule
+     that explains them.
+  7. **An upgrade checks what is open.** A migration marks every component with a caused alarm, and the
+     check that runs when a relationship is removed (#3663) goes over them. An alarm the list does not cover
+     stands alone and is told, once.
+- **Rejected:** a field on the rule or a setting for the causes: nobody can add one yet, and how people will is
+  [#3736](https://github.com/hyperscaleav/omniglass/issues/3736). Guessing from alarms that open close together: that is a correlation,
+  not a cause. Comparing the time with the alarm next above: a chain could then show an alarm
+  under a root that opened long after it.
+- **Not changed here:** a component with two supplies or two paths, and a chain through a component that is
+  still up, are [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).

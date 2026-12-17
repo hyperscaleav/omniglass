@@ -12,9 +12,9 @@ import { createBoundCommands } from "../lib/bound_commands";
 // issue a command AND a driver on one of the component's endpoints binds one
 // (createBoundCommands, the same answer the panel's Issue button gives).
 //
-// The form lives in ONE host at the app shell, not in the row: an alarm list
-// re-keys its rows on every poll, which would drop a form opened inside one
-// (and what was typed in it). The row's button only asks the host to open.
+// The form lives in ONE host at the app shell, not in the row: a row can
+// be rebuilt (a filter change, a new page), which would drop a form opened inside
+// one (and what was typed in it). The row's button only asks the host to open.
 type Request = { componentId: string; name: string; types: string[] };
 // Written from the host's cleanup, so the write is allowed in an owned scope.
 const [request, setRequest] = createSignal<Request | undefined>(undefined, { ownedWrite: true });

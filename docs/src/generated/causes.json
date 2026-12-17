@@ -1,0 +1,37 @@
+{
+  "causes": [
+    {
+      "key": "endpoint-reachable",
+      "along": [
+        "path",
+        "power",
+        "host"
+      ],
+      "on_port": false,
+      "causes": "endpoint-reachable",
+      "says": "a component stops answering",
+      "then": "a component that depends on it stops answering"
+    },
+    {
+      "key": "link-state",
+      "along": [
+        "path"
+      ],
+      "on_port": true,
+      "causes": "endpoint-reachable",
+      "says": "a switch port goes dark",
+      "then": "the component plugged into that port stops answering"
+    },
+    {
+      "key": "endpoint-reachable",
+      "along": [
+        "signal"
+      ],
+      "on_port": false,
+      "causes": "signal-state",
+      "says": "a component stops answering",
+      "then": "a component it feeds has no signal"
+    }
+  ],
+  "notice_gap_minutes": 5
+}

@@ -493,15 +493,15 @@ terms:
         allow: '(?i)\b(?:error|critical),? alert,? (?:and|or) emergency\b|\bpop-up \*alert\*'
   - word: alarm correlation
     plural: alarm correlations
-    definition: Reading the dependency graph to tell which alarms an upstream alarm explains, so one root alarm stands for an alarm storm.
+    definition: Using the dependencies and a short list of defined causes to tell which alarms another alarm caused, so one root alarm stands for an alarm storm.
     audience: operator
   - word: root alarm
     plural: root alarms
-    definition: An alarm on an upstream component that explains the alarms of what depends on it; it pages for them.
+    definition: An alarm that caused others on the components that depend on its own; it pages for them.
     audience: operator
   - word: caused alarm
     plural: caused alarms
-    definition: An alarm a root alarm explains, kept as its own alarm and grouped under the root, whose notifications are held back by design while it is one.
+    definition: An alarm that a root alarm caused, by one of the defined causes. It is kept as its own alarm, grouped under the root, and its notifications are held back while it is one.
     audience: operator
     retired:
       - word: consequential

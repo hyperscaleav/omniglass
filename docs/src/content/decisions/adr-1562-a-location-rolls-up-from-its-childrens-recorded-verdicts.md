@@ -17,8 +17,12 @@ refs: [1562, 1555, 670, 642]
      verdict as the subtree fold it replaces.
   2. **Lock first, then bottom-up.** `recomputeChain` locks every location in its chain in id order
      (the global lock order, [#670](https://github.com/hyperscaleav/omniglass/issues/670)) before it
-     computes any of them, then records them deepest first (`bottomUp`), so each location reads
-     children this transaction has already refreshed. A child outside the chain was last written by a
+     computes any of them, then folds them deepest first (`bottomUp`), so each location uses the
+     verdict this transaction just computed for a child in the chain. Since
+     [#3366](https://github.com/hyperscaleav/omniglass/issues/3366) the chain is read in one
+     statement (`locationChildren`), folded in Go (`rollUpLocations`) and recorded in one statement,
+     not one location at a time; the fold gives the same verdicts as recording each location and
+     reading it back. A child outside the chain was last written by a
      transaction that also held this location's lock, which has committed by the time this one holds
      it, and the recompute's statements read committed rows.
   3. **No schema change.** Both owner indexes and the `system.location_id` and `location.parent_id`

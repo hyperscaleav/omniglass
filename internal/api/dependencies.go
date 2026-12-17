@@ -25,7 +25,7 @@ type componentDependencyBody struct {
 	Outlet      string    `json:"outlet,omitempty" doc:"The upstream's outlet that feeds the component; set on a power edge only"`
 	Port        string    `json:"port,omitempty" doc:"The upstream's port the component is plugged into, as the upstream's port table names it (ge3); set on a path edge that names one, absent otherwise"`
 	PortState   string    `json:"port_state,omitempty" enum:"up,down,unknown" doc:"The port's link as the upstream last reported it (its link-state of that port): down explains the component being dark, the way an outlet switched off does; unknown while the upstream reports none. Present when port is"`
-	Role        string    `json:"role,omitempty" enum:"media,audio,control" doc:"What flows from the upstream on a signal edge (media, audio or control), which words the explanation when the upstream's outage explains this component's alarms; set on a signal edge only"`
+	Role        string    `json:"role,omitempty" enum:"media,audio,control" doc:"What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only"`
 	CreatedAt   time.Time `json:"created_at" doc:"When the edge was recorded"`
 }
 

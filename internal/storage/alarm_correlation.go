@@ -6,18 +6,19 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/correlate"
-	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	"github.com/jackc/pgx/v5"
 )
 
-// Dependency correlation (#2895, ADR-2895). An alarm on a component whose
-// upstream, along any kind of dependency edge and transitively, is in outage
-// (or, on a path edge naming a port, whose upstream has an open alarm about
-// that port) is caused by that outage: its root_alarm_id names the
-// root alarm, the nearest such upstream's, a chain flattened to one root.
+// Dependency correlation (#2895, ADR-2895, ADR-3737). An alarm on a component
+// is caused by one on its upstream only where a defined cause says so
+// (correlate.Causes: what the upstream's rule reads, the kinds of relationship
+// it travels along, what the alarm's own rule reads), and only when it did not
+// open long before it (correlate.NoticeGap). Its root_alarm_id names the root alarm, the nearest such
+// upstream's, a chain flattened to one root. Any other alarm is a root.
 // internal/correlate is the one chooser (#3632): storage reads a round's
 // inputs in one statement and records what correlate.Decide answers. It is
 // judged when the alarm opens, and again for every open alarm downstream when
@@ -31,72 +32,100 @@ import (
 // primitive, causedSuppression), and the console groups it under the
 // root.
 
-// linkInstanceSQL is, over an alarm a joined to its raising component rule
-// er, the port a port's link alarm is about (a rule on link-state, whose
-// instance is the port), "" for any other alarm: any other alarm's instance
-// explains nothing, so a warning on a port's error counter never roots the
-// device plugged into it.
-var linkInstanceSQL = `(case when er.sample_key = '` + PortLinkKey + `' and a.dedup_key like 'rule:%' then ` + ruleKeyInstanceSQL("a.dedup_key") + ` else '' end)`
+// causeRowsSQL is correlate.Causes as rows of SQL, so the read below and the
+// chooser go by one list.
+func causeRowsSQL() string {
+	rows := make([]string, len(correlate.Causes))
+	for i, c := range correlate.Causes {
+		rows[i] = fmt.Sprintf("('%s', array['%s'], %t, '%s')", c.Key, strings.Join(c.Along, "', '"), c.OnPort, c.Causes)
+	}
+	return strings.Join(rows, ", ")
+}
+
+// linkInstanceSQL is, over an alarm a and the value k.key its rule reads, the
+// port a port's link alarm is about (a rule on link-state, whose instance is
+// the port), "" for any other alarm: any other alarm's instance explains
+// nothing, so a warning on a port's error counter never roots the device
+// plugged into it.
+var linkInstanceSQL = `(case when k.key = '` + PortLinkKey + `' and a.dedup_key like 'rule:%' then ` + ruleKeyInstanceSQL("a.dedup_key") + ` else '' end)`
 
 // roundInputsSQL reads, in one statement, what the root chooser reads for a
-// round's raised component alarms $1. With $2, each raised alarm that can
-// explain others (its level takes its component out, or it is a port's link
-// alarm, which reaches only what hangs off that port) walks down every kind of
-// edge, transitively, and the open, unpromoted alarms below it that name no
-// root, or name one on a component at or below it, are the round's to adopt:
-// each locked, and one another transaction holds is skipped, never waited on
-// (adoption runs inside an ingest that may hold health locks, and waiting
-// would invert ClearAlarm's row-then-health order). Then every edge above the
-// raised and adoptable alarms' components (the union keeps a cycle finite),
-// and every open alarm on a component those edges name: whether its level
-// takes its component out, its port when it is a port's link alarm, and its
-// own root while that root is still open and it is unpromoted (a root cleared
-// or gone passes nothing on, so the alarm stands as a root), and the root it
-// names as stored, open or not, with that root's component (adoption reads
-// them). An edge row's first column is false, an alarm row's true.
-//
-// An alarm about a record a service stopped listing (the rule on
-// record-presence, #3633) takes no part: it is never rooted, never adopted
-// and never a root, since it says nothing about whether the component works.
+// round's raised component alarms $1. cause is the defined causes, and
+// named_rule the rules that read a value one of them names: not a rule on an
+// operator's own key of the same name, which takes the shipped one's place. An
+// alarm of any other rule, or raised by hand, causes nothing and nothing causes
+// it. It walks as the chooser does, along the defined causes, each component
+// passed with the value it would show there. With $2, each raised alarm that can cause others (its level takes its
+// component out, or it is a port's link alarm, which reaches only what hangs
+// off that port) walks down, and the open, unpromoted alarms below it that it
+// can cause, and that name no root, or name one on a component at or below it,
+// are the round's to adopt: each locked, and one another transaction holds is
+// skipped, never waited on (adoption runs inside an ingest that may hold
+// health locks, and waiting would invert ClearAlarm's row-then-health order).
+// An alarm with no open root that opened too long ago for any of it is left
+// alone: longer than correlate.NoticeGap before the oldest alarm the raise could pass
+// on (earliest: the raise itself, those above it, and the roots they name).
+// Then the edges above the raised and adoptable alarms' components (the union
+// keeps a cycle finite), and the open alarms a cause names on a component
+// there: the value its rule reads, whether its level takes its component out,
+// its port when it is a port's link alarm, and its own root while that root is
+// still open and it is unpromoted (a root cleared or gone passes nothing on,
+// so the alarm stands as a root), and the root it names as stored, open or
+// not, with that root's component and when it opened (adoption reads them).
+// The raised alarms are always among them. An edge row's first column is
+// false, an alarm row's true.
 var roundInputsSQL = `
-	with recursive mine as (
-		select a.id, a.component_id, l.health_effect = 'outage' as outage, ` + linkInstanceSQL + ` as port
-		from alarm a join severity_level l on l.name = a.severity
-		left join component_event_rule er on er.id = a.raised_by_rule_id
-		where a.id = any($1::uuid[]) and a.component_id is not null and er.sample_key is distinct from '` + writerclass.RecordPresence + `'
+	with recursive cause(key, along, on_port, causes) as (values ` + causeRowsSQL() + `
+	), named_rule(id, key) as materialized (
+		select r.id, r.sample_key from component_event_rule r
+		where r.sample_lane = 'property' and r.sample_key in (select t.name from property_type_in_effect() t
+			where t.namespace = 'builtin' and t.name in (select key from cause union select causes from cause))
+	), mine as (
+		select a.id, a.component_id, coalesce(k.key, '') as key, l.health_effect = 'outage' as outage, ` + linkInstanceSQL + ` as port
+		from alarm a join severity_level l on l.name = a.severity left join named_rule k on k.id = a.raised_by_rule_id
+		where a.id = any($1::uuid[]) and a.component_id is not null
 	), expl as (
-		select distinct component_id as src, port from mine where $2 and (outage or port <> '')
-	), down(src, port, id, depth) as (
-		select src, port, src, 0 from expl
+		select distinct m.component_id as src, m.key, m.port from mine m
+		where $2 and exists (select 1 from cause c where c.key = m.key and case when c.on_port then m.port <> '' else m.outage end)
+	), down(src, src_key, port, id, key, depth) as (
+		select src, key, port, src, key, 0 from expl
 		union
-		select down.src, down.port, d.component_id, down.depth + 1 from component_dependency d join down on d.upstream_id = down.id
-		where down.depth < 64 and (down.port = '' or down.depth > 0 or d.port = down.port)
+		select down.src, down.src_key, down.port, d.component_id, c.causes, down.depth + 1
+		from down join cause c on c.key = down.key
+		join component_dependency d on d.upstream_id = down.id and d.kind = any(c.along) and (not c.on_port or d.port = down.port)
+		where down.depth < 64
+	), above(id, key) as (
+		select src, key from expl
+		union
+		select d.upstream_id, c.key from above join cause c on c.causes = above.key
+		join component_dependency d on d.component_id = above.id and d.kind = any(c.along)
+	), earliest(at) as (
+		select min(least(a.raised_at, r.raised_at)) - make_interval(secs => ` + fmt.Sprint(correlate.NoticeGap.Seconds()) + `)
+		from alarm a join named_rule k on k.id = a.raised_by_rule_id left join alarm r on r.id = a.root_alarm_id
+		where a.component_id in (select id from above) and a.cleared_at is null
 	), adopt as (
-		select a.id, a.component_id from alarm a
-		where a.component_id in (select id from down where id <> src)
-		  and a.cleared_at is null and a.promoted_at is null and a.id <> all($1::uuid[])
-		  and not exists (select 1 from component_event_rule x where x.id = a.raised_by_rule_id and x.sample_key = '` + writerclass.RecordPresence + `')
-		  and (a.root_alarm_id is null or exists (select 1 from alarm r
-			join down x on x.id = a.component_id and x.id <> x.src
-			join down y on y.id = r.component_id and y.src = x.src and y.port = x.port
-			where r.id = a.root_alarm_id))
+		select a.id, a.component_id, k.key from down x
+		join alarm a on a.component_id = x.id join named_rule k on k.id = a.raised_by_rule_id and k.key = x.key
+		left join alarm r on r.id = a.root_alarm_id
+		where x.id <> x.src and a.cleared_at is null and a.promoted_at is null and a.id <> all($1::uuid[])
+		  and (a.raised_at >= (select at from earliest) or (r.id is not null and r.cleared_at is null))
+		  and (r.id is null or (x.src, x.src_key, x.port, r.component_id) in (select src, src_key, port, id from down))
 		for no key update of a skip locked
-	), up(id) as (
-		select id from (select component_id as id from mine union select component_id from adopt) s
+	), up(id, key) as (
+		select component_id, key from (select component_id, key from mine union select component_id, key from adopt) s
 		union
-		select d.upstream_id from component_dependency d join up on d.component_id = up.id
+		select d.upstream_id, c.key from up join cause c on c.causes = up.key
+		join component_dependency d on d.component_id = up.id and d.kind = any(c.along)
 	)
-	select false, d.component_id::text, d.upstream_id::text, d.kind, coalesce(d.port, ''), null::timestamptz, false, '', false, '', ''
-	from component_dependency d where d.component_id in (select id from up)
+	select false, d.component_id::text, d.upstream_id::text, d.kind, coalesce(d.port, ''), null::timestamptz, false, '', false, '', '', null::timestamptz, ''
+	from component_dependency d where exists (select 1 from up join cause c on c.causes = up.key where up.id = d.component_id and d.kind = any(c.along))
 	union all
 	select true, a.id::text, a.component_id::text, ` + linkInstanceSQL + `, '', a.raised_at, l.health_effect = 'outage',
-		coalesce((select r.id::text from alarm r where r.id = a.root_alarm_id and r.cleared_at is null and a.promoted_at is null), ''),
-		a.id in (select id from adopt), coalesce(a.root_alarm_id::text, ''),
-		coalesce((select r.component_id::text from alarm r where r.id = a.root_alarm_id), '')
+		case when r.cleared_at is null and a.promoted_at is null then coalesce(r.id::text, '') else '' end,
+		a.id in (select id from adopt), coalesce(r.id::text, ''), coalesce(r.component_id::text, ''), r.raised_at, coalesce(k.key, '')
 	from alarm a join severity_level l on l.name = a.severity
-	left join component_event_rule er on er.id = a.raised_by_rule_id
-	where a.component_id in (select id from up) and a.cleared_at is null
-	  and er.sample_key is distinct from '` + writerclass.RecordPresence + `'`
+	left join named_rule k on k.id = a.raised_by_rule_id left join alarm r on r.id = a.root_alarm_id
+	where a.component_id in (select id from up) and a.cleared_at is null and (k.id is not null or a.id = any($1::uuid[]))`
 
 // readRound reads a round's inputs (roundInputsSQL) as the chooser takes
 // them, and each alarm's component.
@@ -111,16 +140,20 @@ func readRound(ctx context.Context, q querier, raised []string, adopt bool) (cor
 	for rows.Next() {
 		var isAlarm, outage, adoptable bool
 		var a, b, c, d string
-		var since *time.Time
-		var root, named, namedOn string
-		if err := rows.Scan(&isAlarm, &a, &b, &c, &d, &since, &outage, &root, &adoptable, &named, &namedOn); err != nil {
+		var since, namedSince *time.Time
+		var root, named, namedOn, key string
+		if err := rows.Scan(&isAlarm, &a, &b, &c, &d, &since, &outage, &root, &adoptable, &named, &namedOn, &namedSince, &key); err != nil {
 			return round, nil, fmt.Errorf("storage: the root inputs of %d alarms: %w", len(raised), err)
 		}
 		if !isAlarm {
 			round.Edges = append(round.Edges, correlate.Edge{Dependent: a, Upstream: b, Kind: c, Port: d})
 			continue
 		}
-		round.Alarms = append(round.Alarms, correlate.Alarm{ID: a, Component: b, Instance: c, Since: *since, Outage: outage, Root: root, Named: named, NamedOn: namedOn})
+		x := correlate.Alarm{ID: a, Component: b, Key: key, Instance: c, Since: *since, Outage: outage, Root: root, Named: named, NamedOn: namedOn}
+		if namedSince != nil {
+			x.NamedSince = *namedSince
+		}
+		round.Alarms = append(round.Alarms, x)
 		comps[a] = b
 		if adoptable {
 			round.Adopt = append(round.Adopt, a)
@@ -274,8 +307,7 @@ var dueCausedSQL = `select a.id::text from alarm a
 // promoteDue promotes, as of now, every open caused alarm whose root has
 // cleared and which is still failing once its raising rule's fire sustain
 // has run since that clear (#3101, ADR-2895): still failing is its rule
-// still firing with no clear pending on its series; a hand-raised one, which
-// no rule judges again, is due at the root's clear. Each is promoted in its
+// still firing with no clear pending on its series. Each is promoted in its
 // own transaction (promoteOne). The sweep calls it.
 func (p *PG) promoteDue(ctx context.Context, now time.Time) error {
 	rows, err := p.pool.Query(ctx, dueCausedSQL+` order by a.id`, now)
@@ -389,10 +421,11 @@ const takeRootRechecksSQL = `with due as (
 	)
 	select distinct component_id::text from due`
 
-// recheckRoots checks again the open caused alarms below every component
-// whose relationship was removed or changed (#3663). The trigger on
-// component_dependency marks the dependent's component
-// (alarm_root_recheck_due); the alarms to check are the open, unpromoted ones
+// recheckRoots checks again the open caused alarms below every marked
+// component (alarm_root_recheck_due): one whose relationship was removed or
+// changed, which the trigger on component_dependency marks (#3663), or one
+// with a caused alarm when the defined causes shipped, which that migration
+// marked (#3737). The alarms to check are the open, unpromoted ones
 // on it and on everything below it that name a still-open root. They are read
 // together and decided together (correlate.Recheck): the same root, nothing
 // to do; another open alarm, it moves there and stays quiet; none, its root

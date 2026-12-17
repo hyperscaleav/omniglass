@@ -74,7 +74,7 @@ export const ComponentDependencyBodyPortState = {
 } as const;
 
 /**
- * What flows from the upstream on a signal edge (media, audio or control), which words the explanation when the upstream's outage explains this component's alarms; set on a signal edge only
+ * What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only
  */
 export type ComponentDependencyBodyRole = typeof ComponentDependencyBodyRole[keyof typeof ComponentDependencyBodyRole];
 
@@ -102,7 +102,7 @@ export type ComponentDependencyBody = {
   port?: string;
   /** The port's link as the upstream last reported it (its link-state of that port): down explains the component being dark, the way an outlet switched off does; unknown while the upstream reports none. Present when port is */
   port_state?: ComponentDependencyBodyPortState;
-  /** What flows from the upstream on a signal edge (media, audio or control), which words the explanation when the upstream's outage explains this component's alarms; set on a signal edge only */
+  /** What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only */
   role?: ComponentDependencyBodyRole;
   /** Name of the component it depends on */
   upstream: string;
@@ -729,7 +729,7 @@ export type AlarmBody = {
   /** Who acknowledged it, by name; empty while unacknowledged, or once that user has been purged (the audit log keeps the name) */
   acknowledged_by?: string;
   active: boolean;
-  /** Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is caused by root_alarm, grouped under it, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root */
+  /** Whether another alarm caused this one. A component's alarm is caused only where the cause is defined: a component it depends on stopped answering, so it stopped answering too or has no signal, or the switch port it is plugged into went dark. A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root */
   caused?: boolean;
   /** Null while the alarm is active */
   cleared_at?: string;
@@ -762,7 +762,7 @@ export type AlarmBody = {
   raised_by_rule_id?: string;
   /** The catalog the raising rule is in: component_event_rule (on a component's alarm) or system_event_rule (on a system's); absent when an operator raised it */
   raised_by_rule_kind?: AlarmBodyRaisedByRuleKind;
-  /** The root alarm this one is (or, once promoted, was) caused by: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (caused still says it is one) */
+  /** The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. Absent for a root, and when the root's component is outside the caller's component:read (caused still says it is one) */
   root_alarm?: AlarmRootBody;
   /** The severity level the alarm was raised at, by name (see /severity-levels) */
   severity: string;
@@ -6128,7 +6128,7 @@ export type HealthAlarmBody = {
   acknowledged_at?: string;
   /** Who acknowledged it, by name; empty while unacknowledged, or once that user has been purged (the audit log keeps the name) */
   acknowledged_by?: string;
-  /** Whether an upstream's outage explains this alarm: it is caused by root_alarm. False for a root */
+  /** Whether another alarm caused this one: root_alarm. False for a root */
   caused?: boolean;
   /** The component the alarm is on, by name; empty when it is on a child system */
   component: string;

@@ -230,6 +230,7 @@ func TestAnAlarmTakenOverBeforeItIsDueIsNotTold(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.sweep(t)
+		readsReachable(t, f.ctx, f.gw, f.projectorN, "up")
 		again := f.down(t, f.projectorN)
 		f.sweep(t)
 		f.passes(t, 11*time.Minute)
@@ -282,6 +283,7 @@ func TestASystemReadsItsMembersRootUntilTheMembersAlarmIsPromoted(t *testing.T) 
 	f.sweep(t)
 	reads("between the PDU's clear and the promotion", impacted, impacted)
 	f.idle(t)
+	f.passes(t, time.Minute)
 	f.settle(t)
 	// A component's own cause names no root: it is the alarm itself.
 	reads("once the projector's alarm is promoted", "outage own ", "outage own "+own.ID)

@@ -741,7 +741,7 @@
             "type": "boolean"
           },
           "caused": {
-            "description": "Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is caused by root_alarm, grouped under it, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root",
+            "description": "Whether another alarm caused this one. A component's alarm is caused only where the cause is defined: a component it depends on stopped answering, so it stopped answering too or has no signal, or the switch port it is plugged into went dark. A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root",
             "type": "boolean"
           },
           "cleared_at": {
@@ -823,7 +823,7 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "The root alarm this one is (or, once promoted, was) caused by: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (caused still says it is one)"
+            "description": "The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. Absent for a root, and when the root's component is outside the caller's component:read (caused still says it is one)"
           },
           "severity": {
             "description": "The severity level the alarm was raised at, by name (see /severity-levels)",
@@ -4327,7 +4327,7 @@
             "type": "string"
           },
           "role": {
-            "description": "What flows from the upstream on a signal edge (media, audio or control), which words the explanation when the upstream's outage explains this component's alarms; set on a signal edge only",
+            "description": "What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only",
             "enum": [
               "media",
               "audio",
@@ -10358,7 +10358,7 @@
             "type": "string"
           },
           "caused": {
-            "description": "Whether an upstream's outage explains this alarm: it is caused by root_alarm. False for a root",
+            "description": "Whether another alarm caused this one: root_alarm. False for a root",
             "type": "boolean"
           },
           "component": {

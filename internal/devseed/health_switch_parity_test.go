@@ -257,14 +257,12 @@ func (r *rootRig) listedChanges(t *testing.T) []listedCase {
 	build("inside-root", "part", "degraded impacted to outage own")
 	component("inside-switch", "inside-root")
 	upstream("inside-root-part", "inside-switch")
-	alarm("inside-switch", "high")
-	alarm("inside-root-part", "high")
+	r.outage(t, "inside-switch", "inside-root-part")
 	// 8. An outside root makes a system's own alarm a caused alarm too.
 	component("outside-switch", "")
 	build("outside-root", "part", "outage own to outage impacted")
 	upstream("outside-root-part", "outside-switch")
-	alarm("outside-switch", "high")
-	alarm("outside-root-part", "high")
+	r.outage(t, "outside-switch", "outside-root-part")
 	rule("outside-root", "high")
 	// 9. A hand-written rule's alarm stands under its failing component's.
 	build("hand-written", "part", "outage own to outage own")
