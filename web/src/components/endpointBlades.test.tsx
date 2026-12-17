@@ -121,6 +121,14 @@ describe("CreateEndpointForm", () => {
     expect(body.params).toBeUndefined();
   });
 
+  // Such a driver has no endpoint, so the server refuses the attach (#3633).
+  it("offers no driver that only receives pushes", async () => {
+    await mount({ "/drivers": { drivers: [...drivers, { ...drivers[0], id: uuidFor("booking-push"), name: "booking-push", label: "Booking Push", spec: { version: 1 } }] } });
+    fireEvent.click(screen.getByText("Attach a driver"));
+    const select = screen.getByLabelText("Driver") as HTMLSelectElement;
+    await waitFor(() => expect([...select.options].map((o) => o.value)).toEqual(["", "snmp-generic", "line-proto"]));
+  });
+
   it("switching drivers clears an input the new driver does not declare", async () => {
     const bodies: unknown[] = [];
     const { submit } = await mount({

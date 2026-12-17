@@ -19,7 +19,6 @@ import Collapsible from "./ui/Collapsible";
 import { OutpostSelect } from "./endpointBlades";
 import { ArrowRight, ChevronLeft, Check, FlaskConical, Zap } from "./icons";
 import {
-  STEPS,
   commitFlow,
   commitReplanning,
   driverChoices,
@@ -33,7 +32,9 @@ import {
   collectorOf,
   slotsFor,
   splitInputs,
+  sendsItsOwnData,
   stepReady,
+  stepsFor,
   undoCreated,
   type Created,
   type FlowDraft,
@@ -116,7 +117,7 @@ export default function AddComponentFlow(): JSX.Element {
   // A showcase (#3225) hides the lab's simulator: the flow offers no simulated device.
   const showcase = useShowcase();
   const mayReadSim = () => can(me.data, "simulation", "read") && !showcase();
-  const mayAdd = () => can(me.data, "component", "create") && can(me.data, "endpoint", "create");
+  const mayAdd = () => can(me.data, "component", "create") && (sendsOwn() || can(me.data, "endpoint", "create"));
   // A new simulated device answers from the simulator's next pull, so the
   // test waits until the simulator reports serving it (simWait, below).
   const [simWait, setSimWait] = createSignal(false);
@@ -136,10 +137,13 @@ export default function AddComponentFlow(): JSX.Element {
   const typesByName = createMemo(() => new Map((types.data ?? []).map((t) => [t.name, t])));
   const product = createMemo(() => products.data?.find((p) => p.name === d.product));
   const productOptions = createMemo(() => (products.data ?? []).map((p) => productOption(p, typesByName())));
+  // A product whose driver only receives pushes (#3633) takes no endpoint.
+  const sendsOwn = createMemo(() => sendsItsOwnData(drivers.data ?? [], product()));
+  const steps = createMemo(() => stepsFor(sendsOwn()));
   const choices = createMemo(() => driverChoices(drivers.data ?? [], products.data ?? [], d.product, allDrivers()));
   const driver = createMemo(() => drivers.data?.find((x) => x.name === d.driver));
   const split = createMemo(() => splitInputs(driver()));
-  const stepIndex = () => STEPS.findIndex((s) => s.key === step());
+  const stepIndex = () => steps().findIndex((s) => s.key === step());
 
   // The name the platform would mint, rendered by the server from the same
   // body this flow posts (ADR-0098), exactly as the plain create form asks.
@@ -159,8 +163,12 @@ export default function AddComponentFlow(): JSX.Element {
   // A product suggests its driver: choosing one (or arriving with one) takes
   // its first suggestion, and changing the product starts the endpoint over.
   createEffect(
-    () => [d.product, choices().length] as const,
-    () => {
+    () => [d.product, choices().length, sendsOwn()] as const,
+    ([, , own]) => {
+      if (own) {
+        setD((s) => { s.driver = ""; s.inputs = {}; });
+        return;
+      }
       if (!d.product || d.driver && choices().some((c) => c.driver.name === d.driver)) return;
       const first = choices()[0];
       if (first) setD((s) => { s.driver = first.driver.name; s.inputs = {}; });
@@ -210,7 +218,7 @@ export default function AddComponentFlow(): JSX.Element {
   // long as the product and outpost are the same.
   let planHeld: readonly [string, string] | undefined;
   const planArgs = () => {
-    if (!mayReadSim() || !simOutpost() || !d.product) return false;
+    if (!mayReadSim() || !simOutpost() || !d.product || sendsOwn()) return false;
     const want = [simOutpost(), d.product] as const;
     if (step() === "endpoint") {
       planHeld = want;
@@ -291,8 +299,9 @@ export default function AddComponentFlow(): JSX.Element {
       if (sim) draft = await replan(draft);
       // A system the caller may not bind (one named in the address it arrived
       // by) is not sent: the Where step said so, and the server would refuse it.
-      const send = { ...draft, system: mayBind() ? draft.system : "", slot: mayBind() ? draft.slot : "" };
+      const send = { ...draft, driver: sendsOwn() ? "" : draft.driver, system: mayBind() ? draft.system : "", slot: mayBind() ? draft.slot : "" };
       const made = sim ? await commitReplanning(send, IO, replan) : await commitFlow(send, IO);
+      if (!made.endpoint) return await finish(made);
       await revalidated(endpointsQuery.key);
       setSimWait(sim);
       setCreated(made);
@@ -306,7 +315,7 @@ export default function AddComponentFlow(): JSX.Element {
 
   async function back(to?: StepKey) {
     setErr(null);
-    const target = to ?? STEPS[Math.max(0, stepIndex() - 1)].key;
+    const target = to ?? steps()[Math.max(0, stepIndex() - 1)].key;
     if (created()) {
       setBusy(true);
       try {
@@ -333,8 +342,7 @@ export default function AddComponentFlow(): JSX.Element {
     }
   }
 
-  async function finish() {
-    const made = created();
+  async function finish(made = created()) {
     if (!made) return;
     setFinished(true);
     await revalidated([componentsQuery.key, fleetViewQuery.key]);
@@ -360,22 +368,23 @@ export default function AddComponentFlow(): JSX.Element {
   const anyRead = () => results().some((o) => o.ok);
   const firstFailure = () => results().find((o): o is Extract<PollOutcome, { ok: false }> => !o.ok)?.failure;
 
-  const ready = () => stepReady(step(), d, driver()) && (step() !== "product" || !penIncomplete(!!labelDraft.data?.name, namePen));
+  const ready = () => stepReady(step(), d, driver(), sendsOwn()) && (step() !== "product" || !penIncomplete(!!labelDraft.data?.name, namePen));
   const actions = createFormActions();
   actions.bind({
     get submitLabel() {
       const s = step();
+      if (s === "endpoint" && sendsOwn()) return "Create the component";
       return s === "credentials" ? "Create and test" : s === "test" ? (anyRead() ? "Open the component" : "Keep it untested") : "Next";
     },
     get submitIcon() {
       const s = step();
-      return s === "credentials" ? Zap : s === "test" ? Check : ArrowRight;
+      return s === "credentials" ? Zap : s === "test" || (s === "endpoint" && sendsOwn()) ? Check : ArrowRight;
     },
     submit: () => {
       const s = step();
-      if (s === "credentials") return void commit();
+      if (s === "credentials" || (s === "endpoint" && sendsOwn())) return void commit();
       if (s === "test") return void finish();
-      setStep(STEPS[stepIndex() + 1].key);
+      setStep(steps()[stepIndex() + 1].key);
     },
     busy,
     disabled: () => busy() || !mayAdd() || !ready() || (step() === "test" && simWait()),
@@ -395,7 +404,7 @@ export default function AddComponentFlow(): JSX.Element {
         <div class="flex flex-col gap-4">
           <h2 class="text-lg font-semibold tracking-tight">Add a component</h2>
           <ol class="steps steps-horizontal w-full text-xs" aria-label="Steps">
-            <For each={STEPS} keyed={false}>
+            <For each={steps()} keyed={false}>
               {(s, i) => (
                 <li
                   class={["step", { "step-primary": i <= stepIndex() }]}
@@ -483,6 +492,13 @@ export default function AddComponentFlow(): JSX.Element {
             </div>
           </Match>
 
+          <Match when={step() === "endpoint" && sendsOwn()}>
+            <div class="flex flex-col gap-2 text-sm" data-step="endpoint" data-testid="sends-its-own-data">
+              <p>{entityLabel(product()!)} sends its own data, so it needs no endpoint.</p>
+              <p class="text-muted">Once it is created, give the service a token that may push as it. It sends its values to <code>POST /telemetry:push</code>.</p>
+            </div>
+          </Match>
+
           <Match when={step() === "endpoint"}>
             <div class="flex flex-col gap-4" data-step="endpoint">
               <Show when={simulated()}>
@@ -522,7 +538,7 @@ export default function AddComponentFlow(): JSX.Element {
                   options={choices().map((c) => ({
                     value: c.driver.name,
                     label: entityLabel(c.driver),
-                    detail: c.why === "product" ? "this product's driver" : c.why === "kin" ? `used by other ${typesByName().get(product()?.component_type ?? "")?.label ?? ""} products`.replace("  ", " ") : c.driver.spec?.transport ? `${c.driver.spec.transport} driver` : "only receives pushes",
+                    detail: c.why === "product" ? "this product's driver" : c.why === "kin" ? `used by other ${typesByName().get(product()?.component_type ?? "")?.label ?? ""} products`.replace("  ", " ") : `${c.driver.spec?.transport ?? ""} driver`,
                   }))}
                   value={d.driver || null}
                   onChange={(v) => { const inputs = usingSim() ? d.inputs : {}; setD((s) => { s.driver = v ?? ""; s.inputs = inputs; }); }}

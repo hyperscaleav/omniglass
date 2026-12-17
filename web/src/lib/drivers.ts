@@ -102,6 +102,14 @@ export type Driver = {
   stars?: DriverStarBody[] | null;
 };
 
+// attachable: whether a driver can be attached to an endpoint. A stub has no
+// spec, and one that only receives what its service pushes (#3633) names no
+// transport, so the server refuses both.
+export const attachable = (d: Driver): boolean => !!d.spec?.transport;
+
+// onlyReceives: whether a driver only receives what its service pushes.
+export const onlyReceives = (d: Driver): boolean => !!d.spec && !d.spec.transport;
+
 export const driversQuery = query(listDrivers, "drivers");
 
 export async function listDrivers(): Promise<Driver[]> {
