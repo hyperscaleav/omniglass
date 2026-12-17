@@ -223,7 +223,7 @@ func TestFannedValueNamesTheObserver(t *testing.T) {
 	if m == nil || m.Kind != "polled" || m.ObservedBy.name() != "meetings-cloud" || m.Driver != "origin-rooms" || len(m.Polls) != 1 || m.Polls[0] != "rooms" || m.Restricted {
 		t.Fatalf("fanned metric origin = %+v", m)
 	}
-	if m.Label != "origin-rooms, poll rooms, observed by meetings-cloud" {
+	if m.Label != "origin-rooms, poll rooms, observed by Generic Device" { // the observing component is named by its label
 		t.Errorf("label %q", m.Label)
 	}
 	p := r.props(t, r.owner, "/systems/boardroom/properties")["call-state"]
