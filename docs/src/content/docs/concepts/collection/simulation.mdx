@@ -524,14 +524,15 @@ too, its `signal-state` `absent`, and raises nothing: whether no signal is a fau
 room, which is the standard's judgement over its slots (#3200), not one box's. Device faults need no `NET_ADMIN`:
 they are state, not network. The one exception is `hangs` (below).
 
-A codec's `hangs` fault (#3633) locks it up. Its own endpoint stops answering, so the codec reads down,
-though the platform that manages it still reads up. A reboot ends the hang, and a reboot the codec
-cannot hear is the point: ask for it on the codec and the platform sends it. The reboot ends the lockup, not the
-planted fault. The fault stays planted until you clear it, and clearing it and planting it again hangs the codec
-again. Making a component stop answering is a network block, so unlike the other device faults it needs
-`NET_ADMIN` and the simulator's `--impairments` (the lab's outposts have both), and the simulator logs a
-warning once when it is missing. The platform can only reboot or set the volume of a component the
-same simulator process serves.
+A codec's `hangs` fault (#3633) locks it up:
+
+- Its own endpoint stops answering, so the codec reads down. The platform that manages it still reads up.
+- Ask for a reboot on the codec, and the platform sends it, since the codec cannot be reached itself. The
+  reboot brings the codec back.
+- The fault stays planted after the reboot. To hang the codec again, clear the fault and plant it again.
+- It works by blocking the codec's network, so it needs `NET_ADMIN` and the simulator's `--impairments`.
+  The lab's outposts have both. Without them, the simulator logs a warning once.
+- The platform can reboot or set the volume only of a component served by the same simulator process.
 
 A simulated component cannot refuse one protocol while the others answer, and an operator cannot pin
 an arbitrary state path outside the faults its family declares.
