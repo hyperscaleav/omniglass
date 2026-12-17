@@ -244,12 +244,29 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     }
   }
 
-  // The words after a row's sentence. Presence (live, missing, never
-  // reported) goes here when the API carries it; until then an observed row
-  // says when the service last reported it.
-  const status = (row: PanelRow) => {
-    if (row.rel.type !== "observation") return undefined;
-    return row.rel.last_reported_at ? `last reported ${rel(row.rel.last_reported_at, now())}` : "not reported yet";
+  // The words after a row's sentence, in the API's own words for presence. An
+  // observed row says when its service last reported the record while it is
+  // live, and when it went missing once it is. A managed row says nothing
+  // while it is live. A row whose service is not heard says so, since then
+  // its record cannot be told.
+  const status = (row: PanelRow): { text: string; warn?: boolean } | undefined => {
+    const r = row.rel;
+    if (r.type !== "observation") {
+      if (r.presence === "missing") return { text: "missing", warn: true };
+      if (r.presence === "never_reported") return { text: "not reported yet" };
+      return undefined;
+    }
+    const reported = r.last_reported_at ? `last reported ${rel(r.last_reported_at, now())}` : undefined;
+    switch (r.presence) {
+      case "missing":
+        return { text: r.missing_since ? `missing since ${rel(r.missing_since, now())}` : "missing", warn: true };
+      case "never_reported":
+        return { text: "not reported yet" };
+      case "unknown":
+        return { text: reported ? `${reported}, service not heard` : "service not heard" };
+      default:
+        return { text: reported ?? "not reported yet" };
+    }
   };
 
   const failure = () => relsQ.error ?? unmatchedQ.error;
@@ -304,7 +321,9 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                         {" on "}
                         {row().noun}{" "}
                         <span class="font-data text-xs break-all">{row().instance}</span>
-                        <Show when={status(row())}>{(s) => <span class="ml-2 text-xs text-faint">{s()}</span>}</Show>
+                        <Show when={status(row())}>
+                          {(s) => <span class={`ml-2 text-xs ${s().warn ? "text-warning" : "text-faint"}`}>{s().text}</span>}
+                        </Show>
                       </span>
                       <span class="flex shrink-0 items-center gap-1">
                         <Show when={canManage(row())}>

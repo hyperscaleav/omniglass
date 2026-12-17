@@ -132,6 +132,50 @@ describe("RelationshipsPanel", () => {
       expect(never.container.textContent).toContain("not reported yet");
     });
 
+    it("says missing since when a record is missing, in the warning tone", async () => {
+      const gone = rel("dev-42", { last_reported_at: ago(900), presence: "missing", missing_since: ago(300) });
+      const q = await mount({ id: CODEC, rels: { relationships: [gone] } });
+      expect(flat(row(q, gone))).toContain("missing since 5m ago");
+      expect(flat(row(q, gone))).not.toContain("last reported");
+      const words = within(row(q, gone)).getByText("missing since 5m ago");
+      expect(words.className).toContain("text-warning");
+    });
+
+    it("keeps last reported for a live row and not reported yet for one never reported", async () => {
+      const live = rel("dev-42", { last_reported_at: ago(7), presence: "live" });
+      const q = await mount({ id: CODEC, rels: { relationships: [live] } });
+      expect(flat(row(q, live))).toContain("last reported 7s ago");
+      expect(within(row(q, live)).getByText("last reported 7s ago").className).not.toContain("text-warning");
+      cleanup();
+      const never = rel("dev-43", { presence: "never_reported" });
+      const n = await mount({ id: CODEC, rels: { relationships: [never] } });
+      expect(flat(row(n, never))).toContain("not reported yet");
+    });
+
+    it("says the service is not heard when its record cannot be told", async () => {
+      const unknown = rel("dev-42", { last_reported_at: ago(120), presence: "unknown" });
+      const q = await mount({ id: CODEC, rels: { relationships: [unknown] } });
+      expect(flat(row(q, unknown))).toContain("last reported 2m ago, service not heard");
+      cleanup();
+      const none = rel("dev-43", { presence: "unknown" });
+      const n = await mount({ id: CODEC, rels: { relationships: [none] } });
+      expect(flat(row(n, none))).toContain("service not heard");
+    });
+
+    it("says nothing on a managed row that is live, and the same words for the others", async () => {
+      const live = managed("dev-42", { presence: "live" });
+      const q = await mount({ id: CODEC, rels: { relationships: [live] } });
+      expect(flat(row(q, live))).not.toMatch(/reported|missing|heard/);
+      cleanup();
+      const gone = managed("dev-42", { presence: "missing" });
+      const m = await mount({ id: CODEC, rels: { relationships: [gone] } });
+      expect(within(row(m, gone)).getByText("missing").className).toContain("text-warning");
+      cleanup();
+      const never = managed("dev-42", { presence: "never_reported" });
+      const n = await mount({ id: CODEC, rels: { relationships: [never] } });
+      expect(flat(row(n, never))).toContain("not reported yet");
+    });
+
     it("uses the noun port for a management relationship on a port", async () => {
       const port = managed("3", { key: undefined, value: undefined, upstream_instance: "3" });
       const q = await mount({ id: CODEC, rels: { relationships: [port] } });
