@@ -20,9 +20,9 @@ import (
 // These tests stand a database at the schema before the move, fill the old
 // tables as the old server did, migrate forward, and compare.
 
-const bindingsMoveVersion = "20261217072040"
+const bindingsMoveVersion = "20261217140005"
 
-const bindingsMoveFile = "migrations/20261217072040_bindings_become_relationships.sql"
+const bindingsMoveFile = "migrations/20261217140005_bindings_become_relationships.sql"
 
 // oldStore is a database one step below the move: 3 services, 40 systems and
 // 40 components with 1,200 bindings between them, 700 unbound identities, one

@@ -566,7 +566,7 @@ type emitFault struct {
 // declares no records): its identity, then every emit skip does not name (a
 // walk reads its get's emits and its rows' apart). A record whose identity
 // does not resolve lands nothing but its log lines (a log line never fans
-// out and carries no identity).
+// out and carries no record key).
 func (fn *BakedFunction) interpretRecord(p Payload, ts time.Time, record int, skip func(BakedEmit) bool) ([]Emitted, recordFaults) {
 	if p.docs == nil {
 		p.docs = &parsedDocs{}

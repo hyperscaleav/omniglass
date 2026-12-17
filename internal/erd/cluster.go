@@ -86,6 +86,10 @@ var Subsystems = []Cluster{
 		// management_relationship is a component managing another on a record
 		// or a port, which a command can be sent through (#3633).
 		"relationship_type", "observation_relationship", "observation_relationship_live", "unmatched_record", "relationship_history", "management_relationship",
+		// Whether each record a service has named is still in its list (#3633):
+		// what was last written for each owner and service, the services whose
+		// records can go missing with time, and when that pass last ran.
+		"record_presence_state", "record_presence_watch", "record_presence_pass",
 		// table_read and table_instance are which rows each table a task
 		// reads last saw (#2886, ADR-2877): a table row is live while the
 		// latest complete read of its table saw it.

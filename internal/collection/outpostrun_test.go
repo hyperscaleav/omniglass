@@ -88,7 +88,7 @@ func TestRunSampleOf(t *testing.T) {
 	// A record's identity (#1386) crosses too, so a preview shows which
 	// owner each sample is about; an unidentified sample carries none.
 	id := collection.RunSampleOf(collection.Sample{Name: "call-state", Text: "idle", IsText: true, Identity: &driver.Identity{Key: "ucc-room-id", Value: "r2"}})
-	if id.Identity == nil || id.Identity.Key != "ucc-room-id" || id.Identity.Value != "r2" || p.Identity != nil {
+	if id.RecordKey == nil || id.RecordKey.Key != "ucc-room-id" || id.RecordKey.Value != "r2" || p.RecordKey != nil {
 		t.Errorf("identified = %+v, unidentified = %+v", id, p)
 	}
 	// A table row's instance (#2889, ADR-2877 point 3) crosses too, so a

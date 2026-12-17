@@ -1578,6 +1578,91 @@
      }
     ]
    },
+   "record_presence_pass": {
+    "columns": [
+     {
+      "name": "only_row",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true",
+      "pk": true
+     },
+     {
+      "name": "checked_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "record_presence_pass_only_row_check",
+      "expr": "CHECK (only_row)"
+     }
+    ]
+   },
+   "record_presence_state": {
+    "columns": [
+     {
+      "name": "service_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "presence",
+      "type": "text",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "record_presence_state_owner_kind_check",
+      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text])))"
+     },
+     {
+      "name": "record_presence_state_presence_check",
+      "expr": "CHECK ((presence = ANY (ARRAY['live'::text, 'missing'::text, 'ended'::text])))"
+     }
+    ]
+   },
+   "record_presence_watch": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "unheard_since",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "resumed_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ]
+   },
    "relationship_history": {
     "columns": [
      {
@@ -10081,93 +10166,6 @@
      {
       "name": "outpost_loss",
       "type": "jsonb",
-      "nullable": true
-     }
-    ]
-   }
-  },
-  "unclustered": {
-   "record_presence_pass": {
-    "columns": [
-     {
-      "name": "only_row",
-      "type": "boolean",
-      "nullable": false,
-      "default": "true",
-      "pk": true
-     },
-     {
-      "name": "checked_at",
-      "type": "timestamp with time zone",
-      "nullable": false
-     }
-    ],
-    "checks": [
-     {
-      "name": "record_presence_pass_only_row_check",
-      "expr": "CHECK (only_row)"
-     }
-    ]
-   },
-   "record_presence_state": {
-    "columns": [
-     {
-      "name": "service_id",
-      "type": "uuid",
-      "nullable": false,
-      "pk": true
-     },
-     {
-      "name": "owner_id",
-      "type": "uuid",
-      "nullable": false,
-      "pk": true
-     },
-     {
-      "name": "owner_kind",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "instance",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "presence",
-      "type": "text",
-      "nullable": false
-     }
-    ],
-    "checks": [
-     {
-      "name": "record_presence_state_owner_kind_check",
-      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text])))"
-     },
-     {
-      "name": "record_presence_state_presence_check",
-      "expr": "CHECK ((presence = ANY (ARRAY['live'::text, 'missing'::text, 'ended'::text])))"
-     }
-    ]
-   },
-   "record_presence_watch": {
-    "columns": [
-     {
-      "name": "component_id",
-      "type": "uuid",
-      "nullable": false,
-      "pk": true,
-      "fk": true,
-      "fk_target": "component.id"
-     },
-     {
-      "name": "unheard_since",
-      "type": "timestamp with time zone",
-      "nullable": true
-     },
-     {
-      "name": "resumed_at",
-      "type": "timestamp with time zone",
       "nullable": true
      }
     ]

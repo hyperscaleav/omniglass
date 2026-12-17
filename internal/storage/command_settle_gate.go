@@ -167,10 +167,10 @@ func valueMapDelays(raw json.RawMessage) bool {
 }
 
 // tableReadEmitSQL is whether some driver reads the key named $1 as a table
-// (an snmp walk, or a records poll with no identity), the one kind of read
+// (an snmp walk, or a records poll with no record key), the one kind of read
 // that confirms a value which has not changed (table_instance).
 const tableReadEmitSQL = `exists (select 1 from driver d where jsonb_path_exists(d.spec,
-	'$.polls[*] ? ((exists(@.records) || exists(@.request.walk)) && !(exists(@.identity))).emits[*] ? (@.name == $k)',
+	'$.polls[*] ? (` + pollReadsTable + `).emits[*] ? (@.name == $k)',
 	jsonb_build_object('k', $1::text)))`
 
 // checkTableRead refuses a delay on a target no driver reads as a table:
@@ -182,7 +182,7 @@ func checkTableRead(ctx context.Context, q querier, target string) error {
 		return fmt.Errorf("storage: is %s read as a table: %w", target, err)
 	}
 	if !ok {
-		return fmt.Errorf("%w: settle_after_seconds needs a target read as a table (an snmp walk or a records poll with no identity), which %q is not: "+
+		return fmt.Errorf("%w: settle_after_seconds needs a target read as a table (an snmp walk or a records poll with no record key), which %q is not: "+
 			"a property is stored only when it changes, so only a complete table read confirms that a value still holds", ErrCommandTypeInvalid, target)
 	}
 	return nil
@@ -221,7 +221,7 @@ func confirmedAt(ctx context.Context, q querier, ownerKind, arc, instance, key s
 	if err := q.QueryRow(ctx, `select max(ti.last_observed_at) from endpoint e join table_instance ti on ti.endpoint_id = e.id
 			join driver d on d.id = e.driver_id
 		where e.component = $1::uuid and ti.instance = $2 and ti.missing_since is null and ti.ended_at is null
-		  and jsonb_path_exists(d.spec, '$.polls[*] ? (@.name == $f && (exists(@.records) || exists(@.request.walk)) && !(exists(@.identity))).emits[*] ? (@.name == $k)',
+		  and jsonb_path_exists(d.spec, '$.polls[*] ? (@.name == $f && `+pollReadsTable+`).emits[*] ? (@.name == $k)',
 			jsonb_build_object('f', ti.function_name, 'k', $3::text))`, arc, instance, key).Scan(&at); err != nil {
 		return nil, fmt.Errorf("storage: confirmation of instance %s: %w", instance, err)
 	}
