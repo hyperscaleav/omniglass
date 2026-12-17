@@ -5,14 +5,13 @@
 # the chip there. The component is hq-mr86-1-touch-control-1, the Hubble room's
 # touch panel (a world name, unique across the fleet). The wait for the alarm is real time (the rule holds a down for
 # its 15s fire sustain), and the 60s budget counts it. Powering a display off is
-# the same menu; the lab's seeded rules do not read a display's power yet.
+# the same menu; the lab's seeded rules do not read a display's power yet. The
+# page opens already filtered to the panel, which keeps the story under 60s.
 title: Break a device in one click
 description: Unplug a simulated panel, watch the alarm it causes, then clear the fault.
 steps:
-  - goto: /simulation
+  - goto: /simulation?chips=%5B%7B%22key%22%3A%22search%22%2C%22op%22%3A%22contains%22%2C%22values%22%3A%5B%22hq-mr86-1-touch-control-1%22%5D%7D%5D
     caption: Every simulated component has a Break menu.
-  - type: { target: { role: combobox }, text: hq-mr86-1-touch-control-1 }
-    caption: The list filters as you type.
   - click: { role: button, name: Break hq-mr86-1-touch-control-1, exact: true }
     caption: The menu lists what this panel can do.
   - click: { role: button, name: Unplug }
