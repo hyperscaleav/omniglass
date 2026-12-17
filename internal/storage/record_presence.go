@@ -151,7 +151,13 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 			for i := range rel {
 				writes[i] = PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.RecordPresence, Instance: svc[i], Value: presence[i], TS: now}
 			}
-			if err := p.writePropertySamples(ctx, tx, gatewayWriter(writerclass.Process), writes, true); err != nil {
+			// Each owner is named by its id, which is its primary key, so the
+			// batch is told so and does not look each one up again.
+			bt := newBatchTx(tx)
+			for i := range rel {
+				bt.arcs[kind[i]+"\x00"+owner[i]] = owner[i]
+			}
+			if err := p.writePropertySamples(ctx, bt, gatewayWriter(writerclass.Process), writes, true); err != nil {
 				return err
 			}
 			_, err = tx.Exec(ctx, `update observation_relationship_live l set presence_written = u.presence
