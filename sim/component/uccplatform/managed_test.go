@@ -189,10 +189,25 @@ func TestTheManagedListLeavesOutWhatTheFaultNames(t *testing.T) {
 	if got := strings.Join(list(), " "); got != "dev-a dev-b dev-c" {
 		t.Fatalf("the list = %q, want all three", got)
 	}
-	if err := f.Write(pathLeftOut, "dev-c"); err != nil {
-		t.Fatal(err)
+	if res := route(t, "POST /api/devices/left-out").Handle(f, spec.HTTPRequest{Body: map[string]any{"devices": "dev-c"}}); res.Status != 0 {
+		t.Fatalf("the fault route answered %d", res.Status)
 	}
 	if got := strings.Join(list(), " "); got != "dev-a dev-b" {
 		t.Errorf("with dev-c left out the list = %q, want dev-a dev-b", got)
+	}
+}
+
+func TestTheLeftOutFaultIsLiftedByAnEmptyList(t *testing.T) {
+	f, _, _ := managedFake()
+	set := func(ids string) {
+		t.Helper()
+		if res := route(t, "POST /api/devices/left-out").Handle(f, spec.HTTPRequest{Body: map[string]any{"devices": ids}}); res.Status != 0 {
+			t.Fatalf("the fault route answered %d", res.Status)
+		}
+	}
+	set("dev-a")
+	set("")
+	if got := spec.String(f, pathLeftOut); got != "" {
+		t.Errorf("the fault holds %q after an empty list, want it lifted", got)
 	}
 }
