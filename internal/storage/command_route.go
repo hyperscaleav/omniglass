@@ -301,30 +301,39 @@ const (
 
 // managedInstancePresence is the presence of the instance a management
 // relationship is on (a record by its key, or a port, keyID then empty): the
-// observation relationship on the same record says it, live over ended; else
+// observation relationship on the same record says it (live, then missing,
+// then never reported, then ended); else
 // the upstream's table rows; and unknown when nothing lists it.
 func managedInstancePresence(ctx context.Context, q querier, upstreamID, keyID, instance string) (string, error) {
 	var presence string
-	err := q.QueryRow(ctx, `
-		with observed as (
-			select r.ended_at, l.last_reported_at from observation_relationship r
-			left join observation_relationship_live l on l.relationship_id = r.id
-			where r.upstream_component_id = $1::uuid and r.key_id = nullif($2, '')::uuid and r.value = $3),
-		listed as (
-			select ti.ended_at, ti.missing_since from endpoint e join table_instance ti on ti.endpoint_id = e.id
-			where e.component = $1::uuid and ti.instance = $3)
-		select case
-			when exists (select 1 from observed where ended_at is null and last_reported_at is not null) then '`+presenceLive+`'
-			when exists (select 1 from observed where ended_at is null) then '`+presenceNeverReported+`'
-			when exists (select 1 from observed) then '`+presenceEnded+`'
-			when exists (select 1 from listed where ended_at is null and missing_since is null) then '`+presenceLive+`'
-			when exists (select 1 from listed where ended_at is null) then '`+presenceMissing+`'
-			when exists (select 1 from listed) then '`+presenceEnded+`'
-			else '`+presenceUnknown+`' end`, upstreamID, keyID, instance).Scan(&presence)
+	err := q.QueryRow(ctx, `select `+managedPresenceSQL("$1::uuid", "nullif($2, '')::uuid", "$3"), upstreamID, keyID, instance).Scan(&presence)
 	if err != nil {
 		return "", fmt.Errorf("storage: is %s reported: %w", instance, err)
 	}
 	return presence, nil
+}
+
+// managedPresenceSQL is managedInstancePresence as an SQL expression over the
+// upstream component, the record's key and its value or port (each an SQL
+// expression), so a list of relationships can read it row by row.
+func managedPresenceSQL(upstream, key, instance string) string {
+	observed := func(where string) string {
+		return `exists (select 1 from observation_relationship ro left join observation_relationship_live lo on lo.relationship_id = ro.id
+			where ro.upstream_component_id = ` + upstream + ` and ro.key_id = ` + key + ` and ro.value = ` + instance + where + `)`
+	}
+	listed := func(where string) string {
+		return `exists (select 1 from endpoint eo join table_instance ti on ti.endpoint_id = eo.id
+			where eo.component = ` + upstream + ` and ti.instance = ` + instance + where + `)`
+	}
+	return `case
+		when ` + observed(` and ro.ended_at is null and lo.last_reported_at is not null and lo.missing_since is null`) + ` then '` + presenceLive + `'
+		when ` + observed(` and ro.ended_at is null and lo.missing_since is not null`) + ` then '` + presenceMissing + `'
+		when ` + observed(` and ro.ended_at is null`) + ` then '` + presenceNeverReported + `'
+		when ` + observed(``) + ` then '` + presenceEnded + `'
+		when ` + listed(` and ti.ended_at is null and ti.missing_since is null`) + ` then '` + presenceLive + `'
+		when ` + listed(` and ti.ended_at is null`) + ` then '` + presenceMissing + `'
+		when ` + listed(``) + ` then '` + presenceEnded + `'
+		else '` + presenceUnknown + `' end`
 }
 
 // checkManagedParams holds the params the managing component's own command

@@ -420,16 +420,19 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 
 	views := make([]*ogv1.TelemetryBatch, 0, len(ev.GetGroups()))
 	var tasks []string
-	var tables []*storage.TableReadWrite // parallel to views
+	var tables []*storage.TableReadWrite  // parallel to views
+	var listed []*storage.RecordReadWrite // parallel to views
 	for _, g := range ev.GetGroups() {
 		v := groupView(ev, g)
 		table := tableReadOf(g, outpost)
-		if taskBound(v) == 0 && table == nil {
+		list := recordReadOf(g, outpost)
+		if taskBound(v) == 0 && table == nil && list == nil {
 			continue // nothing the group's task owns: no owner to resolve
 		}
 		views = append(views, v)
 		tasks = append(tasks, g.GetTaskId())
 		tables = append(tables, table)
+		listed = append(listed, list)
 	}
 	var owners map[string]storage.TaskOwner
 	var gone map[string]bool // tasks with no row at all, among those not resolved
@@ -458,6 +461,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		owner storage.TaskOwner
 		bind  ingestBinding
 		table *storage.TableReadWrite
+		list  *storage.RecordReadWrite
 	}
 	resolved := make([]resolvedGroup, 0, len(views))
 	wants := map[string][]storage.IdentityKey{}
@@ -483,7 +487,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 			sampled = append(sampled, v)
 			identityWants(wants, v, bind.ObservedBy)
 		}
-		resolved = append(resolved, resolvedGroup{view: v, owner: owner, bind: bind, table: tables[i]})
+		resolved = append(resolved, resolvedGroup{view: v, owner: owner, bind: bind, table: tables[i], list: listed[i]})
 	}
 	var reg collection.Catalog
 	var identities map[string]*storage.IdentityResolution
@@ -500,7 +504,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 	for _, r := range resolved {
 		v := r.view
 		group := storage.IngestGroup{TaskID: v.GetTaskId(), Writer: r.bind.Writer, LogLines: taskLogWrites(v, r.owner),
-			SeenEndpoint: r.owner.EndpointID, TableRead: r.table}
+			SeenEndpoint: r.owner.EndpointID, TableRead: r.table, RecordRead: r.list}
 		if sampleCount(v) > 0 {
 			rows := s.deriveSamples(v, r.bind, reg, identities, t)
 			group.Metrics, group.Properties, group.Events = rows.Metrics, rows.Properties, rows.Events
@@ -584,6 +588,36 @@ func tableReadOf(g *ogv1.TaskGroup, outpost string) *storage.TableReadWrite {
 	}
 	return &storage.TableReadWrite{Instances: rows}
 }
+
+// recordReadOf is a group's complete read of a service's record list (#3633)
+// as the gateway records it, or nil when it carries none. A read naming more
+// records than any read may, or a key or value no record may have, is not the
+// outpost's word on the list: it is dropped with a warning, its samples still
+// landing, and each record stays as it was.
+func recordReadOf(g *ogv1.TaskGroup, outpost string) *storage.RecordReadWrite {
+	rr := g.GetRecordRead()
+	if rr == nil {
+		return nil
+	}
+	values := rr.GetValues()
+	if len(values) > maxTableRows {
+		slog.Warn(recordReadRefusedLog, "facility", "ingest", "outpost", outpost, "task", g.GetTaskId(), "records", len(values), "error", "more records than a read may hold")
+		return nil
+	}
+	for _, v := range values {
+		if err := driver.ValidIdentity(driver.Identity{Key: rr.GetKey(), Value: v}); err != nil {
+			slog.Warn(recordReadRefusedLog, "facility", "ingest", "outpost", outpost, "task", g.GetTaskId(), "error", "a record's value "+err.Error())
+			return nil
+		}
+	}
+	if rr.GetKey() == "" {
+		slog.Warn(recordReadRefusedLog, "facility", "ingest", "outpost", outpost, "task", g.GetTaskId(), "error", "no key")
+		return nil
+	}
+	return &storage.RecordReadWrite{Key: rr.GetKey(), Values: values}
+}
+
+const recordReadRefusedLog = "record read refused: it is not a read's, each record stays as it was"
 
 const tableReadRefusedLog = "table read refused: the rows it names are not a read's, the table's latest read stands"
 

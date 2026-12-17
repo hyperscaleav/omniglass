@@ -67,6 +67,9 @@ func (f fakeStore) GetOutpost(context.Context, string, scope.Set) (*storage.Outp
 func (f fakeStore) RecordHeardAges(context.Context) (int, error) {
 	return 0, nil
 }
+func (f fakeStore) RecordPresencePass(context.Context) (int, error) {
+	return 0, nil
+}
 func (f fakeStore) OutpostCheckins(context.Context) ([]storage.OutpostCheckin, error) {
 	return nil, nil
 }

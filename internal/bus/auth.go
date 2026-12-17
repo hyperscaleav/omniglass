@@ -44,6 +44,9 @@ type Store interface {
 	// RecordHeardAges writes how long each service that only pushes has been
 	// quiet (#3633), over the whole set at once.
 	RecordHeardAges(ctx context.Context) (int, error)
+	// RecordPresencePass marks the records not reported in time as missing and
+	// writes the presence of every record that changed (#3633).
+	RecordPresencePass(ctx context.Context) (int, error)
 	RecordPlatformMetrics(ctx context.Context, rows []storage.PlatformMetric) error
 	// StampRuleSweep, MarkServerSeen, ReleaseRuleSweep and ServerSweepAges are
 	// the rule sweep age's shared-database half (#1986): this server's

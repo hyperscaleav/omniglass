@@ -115,6 +115,13 @@ type Relationship struct {
 	// LastReportedAt is when the upstream last reported the record (an
 	// observation's), nil until it has.
 	LastReportedAt *time.Time
+	// MissingSince is when an observation's record went missing (a complete
+	// read of the service's list left it out, or it was not reported in time),
+	// nil while it is not.
+	MissingSince *time.Time
+	// Presence is what the upstream says of the record: live, missing, ended,
+	// never_reported, or unknown while the service is not heard (#3633).
+	Presence string
 }
 
 // RelationshipList is relationships as the caller may see them: those whose
@@ -206,7 +213,9 @@ var relationshipReads = map[string]relationshipSQL{
 		cols: `r.id::text as rel_id, 'observation' as rel_type, 'component', r.upstream_component_id::text, uc.name as up_name, coalesce(uc.label, ''), r.upstream_instance as up_instance,
 	case when r.downstream_system_id is not null then 'system' else 'component' end,
 	coalesce(r.downstream_component_id, r.downstream_system_id)::text, coalesce(ds.name, dc.name) as down_name, coalesce(ds.label, dc.label, ''), r.downstream_instance,
-	pt.name as key_name, r.value, r.by, r.created_at, r.ended_at, l.last_reported_at`,
+	pt.name as key_name, r.value, r.by, r.created_at, r.ended_at, l.last_reported_at, l.missing_since,
+	` + heardPresenceSQL(`case when r.ended_at is not null then '`+presenceEnded+`' when l.last_reported_at is null then '`+presenceNeverReported+`'
+		when l.missing_since is not null then '`+presenceMissing+`' else '`+presenceLive+`' end`, "r.upstream_component_id"),
 		from: ` from observation_relationship r
 	join component uc on uc.id = r.upstream_component_id
 	left join component dc on dc.id = r.downstream_component_id
@@ -217,12 +226,21 @@ var relationshipReads = map[string]relationshipSQL{
 	relationship.TypeManagement: {
 		cols: `r.id::text as rel_id, 'management' as rel_type, 'component', r.upstream_component_id::text, uc.name as up_name, coalesce(uc.label, ''), r.upstream_instance as up_instance,
 	'component', r.downstream_component_id::text, dc.name as down_name, coalesce(dc.label, ''), r.downstream_instance,
-	coalesce(pt.name, '') as key_name, coalesce(r.value, ''), r.by, r.created_at, r.ended_at, null::timestamptz`,
+	coalesce(pt.name, '') as key_name, coalesce(r.value, ''), r.by, r.created_at, r.ended_at, null::timestamptz, null::timestamptz,
+	` + heardPresenceSQL(`case when r.ended_at is not null then '`+presenceEnded+`' else `+managedPresenceSQL("r.upstream_component_id", "r.key_id", "r.upstream_instance")+` end`, "r.upstream_component_id"),
 		from: ` from management_relationship r
 	join component uc on uc.id = r.upstream_component_id
 	join component dc on dc.id = r.downstream_component_id
 	left join property_type pt on pt.id = r.key_id`,
 	},
+}
+
+// heardPresenceSQL is a presence expression read as unknown when it says live
+// or missing and the service component (an SQL expression) is not heard: the
+// outage is the service's, so what it lists cannot be told.
+func heardPresenceSQL(presence, service string) string {
+	return `(select case when p in ('` + presenceLive + `', '` + presenceMissing + `') and ` + serviceUnheardSQL(service) + ` then '` + presenceUnknown + `' else p end
+		from (select ` + presence + ` as p) x)`
 }
 
 // readRelationship reads one relationship of a type by id, live or ended.
@@ -235,7 +253,7 @@ func scanRelationship(row pgx.Row, extra ...any) (*Relationship, error) {
 	var r Relationship
 	dest := append([]any{&r.ID, &r.Type, &r.UpstreamKind, &r.UpstreamID, &r.UpstreamName, &r.UpstreamLabel, &r.UpstreamInstance,
 		&r.DownstreamKind, &r.DownstreamID, &r.DownstreamName, &r.DownstreamLabel, &r.DownstreamInstance,
-		&r.Key, &r.Value, &r.By, &r.CreatedAt, &r.EndedAt, &r.LastReportedAt}, extra...)
+		&r.Key, &r.Value, &r.By, &r.CreatedAt, &r.EndedAt, &r.LastReportedAt, &r.MissingSince, &r.Presence}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err
 	}

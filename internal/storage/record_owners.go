@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"log/slog"
 )
 
 // The ingest's read of where each record goes (#1282, #3633): every record one
@@ -107,6 +108,14 @@ func (p *PG) ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityK
 	}
 	if err := observationLive.stamp(ctx, p.pool, reported, liveStampEvery); err != nil {
 		return nil, fmt.Errorf("storage: stamp the records reported: %w", err)
+	}
+	// A record reported is listed again: it is no longer missing, and its
+	// presence is written if it changed (a first report is a change).
+	if err := p.clearRecordsReported(ctx, reported); err != nil {
+		return nil, err
+	}
+	if err := p.syncRecordPresence(ctx, nil, reported); err != nil {
+		slog.Warn("record presence write failed", "facility", "ingest", "error", err.Error())
 	}
 	return out, nil
 }

@@ -39,6 +39,11 @@ type IngestGroup struct {
 	// collection-failed is a read that did not complete, which marks the
 	// task's table stale and changes none of its rows.
 	TableRead *TableReadWrite
+	// RecordRead is a complete read of the list of records the group's task
+	// reads from its service (#3633): every record it listed. The landing
+	// marks each record of the service on that key that the read left out as
+	// missing. Nil when the task lists none or its read was not complete.
+	RecordRead *RecordReadWrite
 }
 
 // TableReadWrite is one complete table read: the instance of every row it

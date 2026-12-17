@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 )
 
 // A service can send its values to us instead of being asked (#3633). Its
@@ -89,4 +91,28 @@ func (s *Spec) validateHealthCheck() error {
 		return fmt.Errorf("driver: health_check every %q differs from poll %q's schedule of %s: say the same time in both", hc.Every, hc.Poll, at.Every)
 	}
 	return nil
+}
+
+// RecordDue is how long a record of one key may go unreported before it is
+// missing (#3633): the record_every of the observation that names the key,
+// for the kind of subject it is about (system or component; empty for either).
+type RecordDue struct {
+	Key, For string
+	Every    time.Duration
+}
+
+// RecordDues is each observation's record_every, in the spec's order. An
+// observation with no record_every, or one that does not parse, has none, and
+// its records never go missing for want of a report. Pure.
+func (s *Spec) RecordDues() []RecordDue {
+	var out []RecordDue
+	for _, p := range s.Provides {
+		if p.Type != relationship.TypeObservation || p.RecordKey == nil {
+			continue
+		}
+		if d, err := time.ParseDuration(p.RecordEvery); err == nil && d > 0 {
+			out = append(out, RecordDue{Key: p.RecordKey.Key, For: p.For, Every: d})
+		}
+	}
+	return out
 }

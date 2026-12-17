@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -164,6 +165,16 @@ func (p *PG) LandBatch(ctx context.Context, b IngestBatch) (LandResult, error) {
 	if errors.As(err, &lanes) {
 		err = lanes.err
 	}
+	if err == nil && res.Landed {
+		// A complete read may have marked records missing. The presence is
+		// written after the landing commits; a failure here is the clock
+		// pass's to make good, so it never fails a landed batch.
+		if services := recordReadServices(recordReads(b.groups(), res.Refused)); len(services) > 0 {
+			if serr := p.syncRecordPresence(ctx, services, nil); serr != nil {
+				slog.Warn("record presence write failed", "facility", "ingest", "error", serr.Error())
+			}
+		}
+	}
 	return res, err
 }
 
@@ -321,6 +332,9 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 			}
 		}
 		if err := recordTableReads(ctx, bt, tableReads(groups, res.Refused)); err != nil {
+			return err
+		}
+		if err := markRecordsLeftOut(ctx, bt, recordReads(groups, res.Refused)); err != nil {
 			return err
 		}
 		if hook, ok := ctx.Value(landHookKey{}).(func(context.Context, pgx.Tx) error); ok {

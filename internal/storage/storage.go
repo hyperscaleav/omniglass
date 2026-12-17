@@ -1192,6 +1192,10 @@ type Gateway interface {
 	// RecordHeardAges writes heard-age-ratio for every component whose driver
 	// only receives pushes and says how often (#3633), and returns how many.
 	RecordHeardAges(ctx context.Context) (int, error)
+	// RecordPresencePass marks each record not reported for its record_every as
+	// missing, and writes record-presence for every record whose presence
+	// changed (#3633). It returns how many it marked.
+	RecordPresencePass(ctx context.Context) (int, error)
 	PlatformMetricInstancesAt(ctx context.Context, componentID, key string, value float64) ([]string, error)
 	// QueueForecastInputs reads what the capacity forecast job needs from the
 	// platform metric history and the task table (#3281).
