@@ -1,23 +1,49 @@
 import { api } from "../api/client";
-import type { RelationshipBody } from "../api/api.gen";
+import { RelationshipBodyCarries, type RelationshipBody, type RelationshipTypeBody } from "../api/api.gen";
 import { query } from "@solidjs/router";
 import { entityLabel } from "./entities";
+import type { Component } from "./components";
 
-// The relationships a component or a system is in (#3632, #3633, Epic #3624):
-// thin typed wrappers over the generated client, and the pure code that turns
-// them into the rows of the one Relationships panel.
+// The relationships a component or a system is in (#3632, #3633, #3634, Epic
+// #3624): thin typed wrappers over the generated client, and the pure code that
+// turns them into the rows of the one Relationships panel.
 //
-// A relationship joins an upstream (a service, or a component that manages) to
-// a downstream (what is observed or managed). The panel reads each one from
-// this page's side, in the type's own words: "Observed by UCC Platform as
-// dev-42" on the codec, "Observes Codec as dev-42" on the platform.
+// A relationship joins an upstream (a PDU, a switch, a service) to a downstream
+// (what is powered, connected, observed or managed). The panel reads each one
+// from this page's side, in the type's own words: "Observed by UCC Platform" on
+// the codec, "Observes Codec" on the platform, "Powered by pdu-1 on outlet 3" on
+// the display. The words are the catalog's (GET /relationship-types) and the
+// driver's, never a table of the console's own.
 
 export type Relationship = RelationshipBody;
+export type RelationshipType = RelationshipTypeBody;
+export type Catalog = Map<string, RelationshipType>;
 export type SubjectKind = "component" | "system";
 
-// What the panel shows. The other types belong to the Dependencies panel until
-// the two are merged, so a row of another type is left out here.
-const PANEL_TYPES = new Set(["observation", "management"]);
+export const catalogOf = (list: RelationshipType[] | undefined): Catalog => new Map((list ?? []).map((t) => [t.name, t]));
+
+export async function listRelationshipTypes(): Promise<RelationshipType[]> {
+  const { data, error } = await api.GET("/relationship-types");
+  if (error) throw error;
+  return data?.relationship_types ?? [];
+}
+
+export const relationshipTypesQuery = query(listRelationshipTypes, "relationship-types");
+
+// singular is a catalog noun as one row of it: outlets is an outlet, supplies a
+// supply, card-slots a card slot.
+export function singular(plural: string): string {
+  const spaced = plural.replace(/-/g, " ");
+  if (spaced.endsWith("ies")) return `${spaced.slice(0, -3)}y`;
+  return spaced.endsWith("s") ? spaced.slice(0, -1) : spaced;
+}
+
+// relies is whether a type is one the downstream relies on its upstream by: the
+// upstream's own state explains the downstream going dark (the catalog's
+// explains behavior, in its instance_state scope). That is power, connection,
+// host and signal.
+export const relies = (t: RelationshipType | undefined): boolean =>
+  !!t?.behaviors?.some((b) => b.name === "explains" && b.scopes?.includes("instance_state"));
 
 export type SubjectRelationships = {
   relationships: Relationship[];
@@ -32,14 +58,14 @@ export async function listSubjectRelationships(kind: SubjectKind, id: string): P
   if (kind === "system") {
     const { data, error } = await api.GET("/systems/{name}/relationships", { params: { path: { name: id } } });
     if (error) throw error;
-    return { relationships: (data?.relationships ?? []).filter((r) => PANEL_TYPES.has(r.type)), hidden: data?.hidden ?? 0 };
+    return { relationships: data?.relationships ?? [], hidden: data?.hidden ?? 0 };
   }
-  // No type filter: the panel shows both types, and the two hidden counts
-  // (one per end) are one number here.
+  // No type filter: the panel shows every type, and the two hidden counts (one
+  // per end) are one number here.
   const { data, error } = await api.GET("/components/{name}/relationships", { params: { path: { name: id } } });
   if (error) throw error;
   return {
-    relationships: (data?.relationships ?? []).filter((r) => PANEL_TYPES.has(r.type)),
+    relationships: data?.relationships ?? [],
     hidden: (data?.hidden_downstreams ?? 0) + (data?.hidden_upstreams ?? 0),
   };
 }
@@ -55,37 +81,68 @@ export type PanelRow = {
   side: "downstream" | "upstream";
   verb: string;
   other: { kind: string; id: string; name: string; label?: string };
-  // The port a management relationship is on, which a person knows it by.
-  port?: string;
-  // The ID the service knows the thing by, or the port. An ID is the service's
+  // The row of the upstream the relationship is on (an outlet, a port), which
+  // a person knows it by, with the word for it. Not set for a record, which is
+  // the service's own bookkeeping.
+  onRow?: string;
+  noun: string;
+  // The row of the downstream it is on (a supply), with its word.
+  intoRow?: string;
+  intoNoun: string;
+  // The ID the service knows the thing by, or the row. An ID is the service's
   // own bookkeeping, so a line never shows it: it is on the name's tip.
   instance: string;
 };
 
 // An observation is always under the service's own ID for the thing. A
 // management relationship is too, or it is on a port, and then has no key.
-const port = (r: Relationship) => (r.key ? undefined : r.upstream_instance);
+const onRow = (r: Relationship) => (r.key ? undefined : r.upstream_instance || undefined);
 
-export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string): PanelRow {
+// nounOf is the word for the row a relationship is on: the one its upstream's
+// driver counts such rows by, else the one the catalog gives its type when that
+// is a single kind of row. A type that takes several (a PDU's outlet, a switch's
+// PoE port) with a driver that says none has no word.
+function nounOf(r: Relationship, catalog?: Catalog): string {
+  if (r.upstream_row) return r.upstream_row;
+  const kinds = (catalog?.get(r.type)?.upstream_instances ?? []).filter((k) => r.key || k !== "records");
+  return kinds.length === 1 ? singular(kinds[0]!) : "";
+}
+
+export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string, catalog?: Catalog): PanelRow {
   // A system is only ever observed, so it is always the downstream.
   const down = kind === "system" || r.downstream_id === subjectId;
+  const common = {
+    rel: r,
+    onRow: onRow(r),
+    noun: onRow(r) ? nounOf(r, catalog) : "",
+    intoRow: r.downstream_instance || undefined,
+    intoNoun: r.downstream_row ?? "",
+    instance: r.value ?? r.upstream_instance ?? "",
+  };
   return down
-    ? {
-        rel: r,
-        side: "downstream",
-        verb: r.downstream_verb,
-        other: { kind: r.upstream_kind, id: r.upstream_id, name: r.upstream, label: r.upstream_label },
-        port: port(r),
-        instance: r.value ?? r.upstream_instance ?? "",
-      }
-    : {
-        rel: r,
-        side: "upstream",
-        verb: r.upstream_verb,
-        other: { kind: r.downstream_kind, id: r.downstream_id, name: r.downstream, label: r.downstream_label },
-        port: port(r),
-        instance: r.value ?? r.upstream_instance ?? "",
-      };
+    ? { ...common, side: "downstream", verb: r.downstream_verb, other: { kind: r.upstream_kind, id: r.upstream_id, name: r.upstream, label: r.upstream_label } }
+    : { ...common, side: "upstream", verb: r.upstream_verb, other: { kind: r.downstream_kind, id: r.downstream_id, name: r.downstream, label: r.downstream_label } };
+}
+
+// where is the rows a line is on, as words after the other end: "on outlet 3",
+// "on port ge2", with the downstream's row after it: ", supply 2".
+export function where(row: PanelRow): string {
+  const up = row.onRow ? ` on ${row.noun ? `${row.noun} ` : ""}${row.onRow}` : "";
+  const into = row.intoRow ? `, ${row.intoNoun ? `${row.intoNoun} ` : ""}${row.intoRow}` : "";
+  return up + into;
+}
+
+// A mark on a row its upstream reports off: "port ge2 down", "outlet 3 off",
+// which is what explains the component being dark.
+export function rowMark(row: PanelRow): { text: string; tip: string } | undefined {
+  const r = row.rel;
+  if (!r.upstream_off || !r.upstream_state || !row.onRow) return undefined;
+  const what = `${row.noun ? `${row.noun} ` : ""}${row.onRow}`;
+  const upstream = entityLabel({ label: r.upstream_label, name: r.upstream });
+  return {
+    text: `${what} ${r.upstream_state}`,
+    tip: `${upstream} reports ${what} ${r.upstream_state}. What it ${r.type === "connection" ? "connects" : "feeds"} is dark until it comes back.`,
+  };
 }
 
 export const otherLabel = (row: PanelRow) => entityLabel({ label: row.other.label, name: row.other.name });
@@ -93,28 +150,35 @@ export const otherLabel = (row: PanelRow) => entityLabel({ label: row.other.labe
 const TYPE_ORDER: Record<string, number> = { observation: 0, management: 1 };
 const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-// panelRows lists what this page is the downstream of first (what observes or
-// manages it), then what it is the upstream of. Within each, rows sort by the
-// other end, then the ID, then the type, so the two facts about one thing
+// panelRows lists what this page relies on first (what powers, connects, hosts,
+// observes or manages it), then what relies on it. Within each, the types the
+// page relies on by come first, by type; a page's own rows (a PDU's outlets, a
+// switch's ports) in the order of the row, and the rest by the other end. Then
+// the other end, the ID and the type, so the two facts about one thing
 // (observed, managed) sit next to each other.
-export function panelRows(rels: Relationship[] | undefined, kind: SubjectKind, subjectId: string): PanelRow[] {
+export function panelRows(rels: Relationship[] | undefined, kind: SubjectKind, subjectId: string, catalog?: Catalog): PanelRow[] {
+  const relied = (row: PanelRow) => relies(catalog?.get(row.rel.type));
   return (rels ?? [])
-    .map((r) => panelRow(r, kind, subjectId))
-    .sort(
-      (a, b) =>
-        (a.side === b.side ? 0 : a.side === "downstream" ? -1 : 1) ||
+    .map((r) => panelRow(r, kind, subjectId, catalog))
+    .sort((a, b) => {
+      if (a.side !== b.side) return a.side === "downstream" ? -1 : 1;
+      if (relied(a) !== relied(b)) return relied(a) ? -1 : 1;
+      if (relied(a) && a.rel.type !== b.rel.type) return a.rel.type.localeCompare(b.rel.type);
+      const ownRows = relied(a) && a.side === "upstream";
+      return (
+        (ownRows ? byText.compare(a.instance, b.instance) : 0) ||
         byText.compare(otherLabel(a), otherLabel(b)) ||
         byText.compare(a.instance, b.instance) ||
-        (TYPE_ORDER[a.rel.type] ?? 9) - (TYPE_ORDER[b.rel.type] ?? 9),
-    );
+        (TYPE_ORDER[a.rel.type] ?? 9) - (TYPE_ORDER[b.rel.type] ?? 9)
+      );
+    });
 }
 
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
 // sentence is a row in words, for a button's name and a confirm: "Observes
-// Codec", "Managed by Switch 1 on port 3". The detail is rowDetails' for it.
-export const sentence = (row: PanelRow, detail?: string) =>
-  `${capital(row.verb)} ${otherLabel(row)}${row.port ? ` on port ${row.port}` : ""}${detail ? ` (${detail})` : ""}`;
+// Codec", "Powered by pdu-1 on outlet 3". The detail is rowDetails' for it.
+export const sentence = (row: PanelRow, detail?: string) => `${capital(row.verb)} ${otherLabel(row)}${where(row)}${detail ? ` (${detail})` : ""}`;
 
 // instanceTip says the ID the service knows the thing by, for a person who has
 // to find it in the service's own console.
@@ -150,4 +214,56 @@ export function matches(row: PanelRow, text: string, address?: string): boolean 
   const t = text.trim().toLowerCase();
   if (!t) return true;
   return [row.other.name, row.other.label ?? "", address ?? "", row.instance].some((s) => s.toLowerCase().includes(t));
+}
+
+// The form that makes a relationship from a component's page: this component is
+// the downstream. It offers the types made between two components with no
+// record, which is what relies on what (a record is made from a service's
+// Unmatched list). Each type's words, rows and extra fields are its catalog row.
+export const formTypes = (catalog: Catalog | RelationshipType[]): RelationshipType[] =>
+  [...(Array.isArray(catalog) ? catalog : catalog.values())]
+    .filter((t) => t.upstream_kinds?.includes("component") && t.downstream_kinds?.includes("component") && !t.extra_columns?.includes("key"))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+// instanceInput labels the input for the row of the upstream by the type's own
+// row nouns ("Outlet, port or output"), or is undefined for a type with none.
+export function instanceInput(t: RelationshipType): { label: string; required: boolean } | undefined {
+  const nouns = (t.upstream_instances ?? []).map(singular);
+  if (nouns.length === 0) return undefined;
+  const words = nouns.length === 1 ? nouns[0]! : `${nouns.slice(0, -1).join(", ")} or ${nouns[nouns.length - 1]}`;
+  return { label: capital(words), required: t.upstream_instance_required };
+}
+
+export const wantsCarries = (t: RelationshipType): boolean => !!t.extra_columns?.includes("carries");
+
+// What a signal can carry is the API's own list.
+export const CARRIES: string[] = Object.values(RelationshipBodyCarries);
+
+// upstreamChoices is what the form's picker offers: the components matching the
+// filter (label, name or product, case-insensitive), never the component itself
+// (a self-reference is refused), each sorted by what it reads as. The server
+// stays the authority on a loop; the picker does not try to predict one.
+export function upstreamChoices(components: Component[], selfId: string, query: string): Component[] {
+  const q = query.trim().toLowerCase();
+  return components
+    .filter((c) => c.id !== selfId && c.name !== selfId)
+    .filter((c) => !q || `${entityLabel(c)} ${c.name} ${c.product ?? ""}`.toLowerCase().includes(q))
+    .sort((a, b) => entityLabel(a).localeCompare(entityLabel(b)));
+}
+
+// makeRelationship makes one relationship with this component as its
+// downstream, each end addressed by its uuid so two that share a name never
+// collide (ADR-0062).
+export async function makeRelationship(spec: { type: string; upstream: string; downstream: string; instance?: string; carries?: string }): Promise<void> {
+  const { error } = await api.POST("/relationships", {
+    body: {
+      type: spec.type,
+      upstream: spec.upstream,
+      downstream: spec.downstream,
+      downstream_kind: "component",
+      ...(spec.instance ? { upstream_instance: spec.instance } : {}),
+      ...(spec.carries ? { carries: spec.carries } : {}),
+    },
+  });
+  if (error) throw error;
 }

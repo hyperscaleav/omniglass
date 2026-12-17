@@ -2,7 +2,6 @@
   "components/AddComponentFlow.tsx",
   "components/AlarmTimeline.tsx",
   "components/ComponentDetail.tsx",
-  "components/DependenciesPanel.tsx",
   "components/EndpointDetail.tsx",
   "components/IssueCommandForm.tsx",
   "components/LocationDetail.tsx",

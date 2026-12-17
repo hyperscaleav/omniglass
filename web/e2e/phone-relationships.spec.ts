@@ -1,13 +1,13 @@
 import { test, expect, devices } from "@playwright/test";
 
-// On a phone the Dependencies heading keeps its count and its Add upstream
-// button inside the card (#3668); on a desktop they stay on the heading's line.
-// Measured in a real browser (jsdom has no layout). Skips without the e2e login
-// (make test-e2e).
+// On a phone the Relationships heading keeps its count and its Add upstream
+// button inside the card (#3668, #3634); on a desktop they stay on the heading's
+// line. Measured in a real browser (jsdom has no layout). Skips without the e2e
+// login (make test-e2e).
 const USER = process.env.OG_E2E_USER;
 const PASSWORD = process.env.OG_E2E_PASSWORD;
 
-test.describe("a component's Dependencies heading", () => {
+test.describe("a component's Relationships heading", () => {
   test.skip(!USER || !PASSWORD, "set OG_E2E_USER/OG_E2E_PASSWORD (run via `make test-e2e`)");
 
   for (const view of [
@@ -22,16 +22,27 @@ test.describe("a component's Dependencies heading", () => {
       await page.locator("#login-password").fill(PASSWORD as string);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await page.waitForURL((url) => !url.pathname.endsWith("/login"));
-      // The run's lab starts with no components, so the test makes its own.
-      const made = await page.request.post("/api/v1/components", { data: { name: `e2e-dep-${Date.now()}`, product: "generic-device" } });
-      expect(made.ok()).toBeTruthy();
-      await page.goto(`/web/components/${(await made.json()).id}`);
+      // The run's lab starts with no components, so the test makes its own: a
+      // display with a PDU feeding it, so the heading has a count to hold.
+      const stamp = Date.now();
+      const made = async (name: string) => {
+        const r = await page.request.post("/api/v1/components", { data: { name, product: "generic-device" } });
+        expect(r.ok()).toBeTruthy();
+        return (await r.json()).id as string;
+      };
+      const display = await made(`e2e-rel-display-${stamp}`);
+      const pdu = await made(`e2e-rel-pdu-${stamp}`);
+      const related = await page.request.post("/api/v1/relationships", {
+        data: { type: "power", upstream: pdu, upstream_instance: "3", downstream: display, downstream_kind: "component" },
+      });
+      expect(related.ok()).toBeTruthy();
+      await page.goto(`/web/components/${display}`);
 
       const add = page.getByRole("button", { name: "Add upstream" });
       await expect(add).toBeVisible();
-      const card = page.getByTestId("leaf-dependencies");
-      const heading = card.getByText("Dependencies", { exact: true });
-      const count = card.getByText(/upstream · \d+ downstream/);
+      const card = page.getByTestId("relationships");
+      const heading = card.getByText("Relationships", { exact: true });
+      const count = card.getByText(/\d+ upstream · \d+ downstream/);
       const inside = async () => {
         const box = (await card.boundingBox())!;
         for (const el of [heading, count, add]) {
@@ -48,7 +59,7 @@ test.describe("a component's Dependencies heading", () => {
       }
       // With the form open the same heading stands over it.
       await add.click();
-      await expect(page.getByTestId("dep-form")).toBeVisible();
+      await expect(page.getByTestId("relationship-form")).toBeVisible();
       await inside();
       await ctx.close();
     });

@@ -3,7 +3,6 @@ import { useSearchParams } from "@solidjs/router";
 import { keyPrefix, revalidated, useRead, useReads } from "../lib/read";
 import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
-import DependenciesPanel from "./DependenciesPanel";
 import RelationshipsPanel from "./RelationshipsPanel";
 import SystemName from "./SystemName";
 import HealthBadge from "./HealthBadge";
@@ -543,11 +542,15 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 </ul>
               </Show>
             </section>
-            {/* What it needs and what needs it (#2428). */}
+            {/* What it relies on and what relies on it, what observes and
+                manages it, a service's records, and what is proposed (#2428,
+                #3633, #3634). A quiet component its caller may not update draws
+                nothing. */}
             <Show when={component()}>
               {(c) => (
-                <DependenciesPanel
-                  component={c().id}
+                <RelationshipsPanel
+                  kind="component"
+                  id={c().id}
                   canUpdate={can(me.data, "component", "update") && (Array.isArray(c().actions) ? c().actions!.includes("update") : true)}
                   canDecide={can(me.data, "component", "update")}
                 />
@@ -561,17 +564,6 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 <section data-testid="leaf-rules" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
                   <EffectiveRules entity={{ kind: "component", id: c().id }} parent={product() ? entityLabel(product()!) : c().product} />
                 </section>
-              )}
-            </Show>
-            {/* What observes or manages it, and a service's records, observed
-                and unmatched (#3633). Nothing renders on a quiet component. */}
-            <Show when={component()}>
-              {(c) => (
-                <RelationshipsPanel
-                  kind="component"
-                  id={c().id}
-                  canUpdate={can(me.data, "component", "update") && (Array.isArray(c().actions) ? c().actions!.includes("update") : true)}
-                />
               )}
             </Show>
             {/* A simulated component says so, with its live hits (#890). */}

@@ -173,6 +173,13 @@ describe("EndpointDetail", () => {
     expect(ladder.textContent).not.toMatch(/[1-9]\d*s ago/);
   });
 
+  it("calls the session section Session, since a connection is a relationship between components", async () => {
+    await mountDrawer();
+    const section = document.querySelector('[data-field="session"]') as HTMLElement;
+    expect(within(section).getByText("Session", { selector: ".eyebrow" })).toBeTruthy();
+    expect(within(section).queryByText("Connection")).toBeNull();
+  });
+
   it("lists held gate reasons beside the session", async () => {
     await mountDrawer();
     const reasons = screen.getByTestId("gate-reasons");
