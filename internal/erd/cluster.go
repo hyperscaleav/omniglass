@@ -90,6 +90,10 @@ var Subsystems = []Cluster{
 		// reached through, what it runs on and what sends it signal, and the
 		// relationships discovery proposes.
 		"power_relationship", "connection_relationship", "host_relationship", "signal_relationship", "relationship_proposal",
+		// Whether each record a service has named is still in its list (#3633):
+		// what was last written for each owner and service, the services whose
+		// records can go missing with time, and when that pass last ran.
+		"record_presence_state", "record_presence_watch", "record_presence_pass",
 		// table_read and table_instance are which rows each table a task
 		// reads last saw (#2886, ADR-2877): a table row is live while the
 		// latest complete read of its table saw it.

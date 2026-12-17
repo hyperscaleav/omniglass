@@ -4066,7 +4066,7 @@
             "type": "integer"
           },
           "settle_after_seconds": {
-            "description": "A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window",
+            "description": "A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no record key), since a property is stored only when it changes. Below the settle window",
             "format": "int64",
             "type": "integer"
           },
@@ -5040,7 +5040,7 @@
             "type": "integer"
           },
           "settle_after_seconds": {
-            "description": "A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window",
+            "description": "A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no record key), since a property is stored only when it changes. Below the settle window",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -20097,7 +20097,7 @@
         ],
         "type": "object"
       },
-      "RunIdentity": {
+      "RunRecordKey": {
         "additionalProperties": false,
         "properties": {
           "key": {
@@ -20118,10 +20118,6 @@
       "RunSample": {
         "additionalProperties": false,
         "properties": {
-          "identity": {
-            "$ref": "#/components/schemas/RunIdentity",
-            "description": "The record the sample came from (a key and its value), when its function names one; the sample lands on the system or component the service's observation relationship for that record points at"
-          },
           "instance": {
             "description": "Which value of the key the sample is (a table's row, an outlet or a port; a static name[instance] emit's instance); absent for the key's own value",
             "type": "string"
@@ -20140,6 +20136,10 @@
           "name": {
             "description": "The key the emit landed",
             "type": "string"
+          },
+          "record_key": {
+            "$ref": "#/components/schemas/RunRecordKey",
+            "description": "The record the sample came from (a key and its value), when its function names one; the sample lands on the system or component the service's observation relationship for that record points at"
           },
           "text": {
             "description": "A property's value, or an event's or log line's message",

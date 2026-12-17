@@ -2689,7 +2689,7 @@ export type CommandTypeBody = {
   power_outlet_param?: string;
   /** A disruptive type's quiet period: how long the outpost runs no poll, probe or session dial against the held endpoints after delivery. 0 on a type that is not disruptive */
   quiet_seconds: number;
-  /** A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window */
+  /** A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no record key), since a property is stored only when it changes. Below the settle window */
   settle_after_seconds?: number;
   /** How long the device is given to actuate before a mismatch is a failed command */
   settle_window_seconds: number;
@@ -3593,7 +3593,7 @@ export type CreateCommandTypeInputBody = {
      */
   quiet_seconds?: number;
   /**
-     * A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window
+     * A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no record key), since a property is stored only when it changes. Below the settle window
      * @minimum 0
      */
   settle_after_seconds?: number;
@@ -9595,7 +9595,7 @@ export type PlatformViewOutputBody = {
   system?: PlatformSystemBody;
 };
 
-export type RunIdentity = {
+export type RunRecordKey = {
   /** The record's key, a registered property type */
   key: string;
   /** The service's own id for the record */
@@ -9608,8 +9608,6 @@ export type RunIdentity = {
 export type RunSampleLabels = {[key: string]: string};
 
 export type RunSample = {
-  /** The record the sample came from (a key and its value), when its function names one; the sample lands on the system or component the service's observation relationship for that record points at */
-  identity?: RunIdentity;
   /** Which value of the key the sample is (a table's row, an outlet or a port; a static name[instance] emit's instance); absent for the key's own value */
   instance?: string;
   /** The sample's labels */
@@ -9618,6 +9616,8 @@ export type RunSample = {
   lane?: string;
   /** The key the emit landed */
   name: string;
+  /** The record the sample came from (a key and its value), when its function names one; the sample lands on the system or component the service's observation relationship for that record points at */
+  record_key?: RunRecordKey;
   /** A property's value, or an event's or log line's message */
   text?: string;
   /** When the sample was taken */

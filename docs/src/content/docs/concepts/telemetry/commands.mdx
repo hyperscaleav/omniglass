@@ -151,7 +151,8 @@ picks the way:
 
 The command stays on the codec. Its row, its events, its outcome and the value it sets are all the
 codec's. The read adds `via`, which names the relationship and the component that sends it. A reader
-who may not see that component gets `hidden` and no name.
+who may not see that component gets `hidden` and no name. In the console, the opened command says
+**Sent via** and links to that component.
 
 **It takes permission on both ends.** You need `command:issue` on the codec and on the component that
 sends. Without the second, the answer is a 403. It names the sending component only if you may read
@@ -280,7 +281,7 @@ confirms** the instance at or after issue plus the delay: a property is stored o
 so the row of a value that held is not rewritten, and the table's last complete read
 (`table_instance.last_observed_at`, stamped on arrival by the database clock the issue time comes
 from) is what says it still held. So a delay is refused on a target no driver reads as a table (an
-snmp walk or a records poll with no identity); on any other key settlement is as it was. A
+snmp walk or a records poll with no record key); on any other key settlement is as it was. A
 `value_map` maps a value param's value to the value it intends, one it must be observed **passing
 through** since issue, and its own delay: `set-outlet`'s `reboot` intends `on` through `off`, a 10 s
 delay past the PDU's 5 s cycle. Such a command settles only when its value matches, the instance was

@@ -20,9 +20,9 @@ import (
 // these tests plant rows under the old names, migrate forward, and read the
 // same rows by the new names.
 
-const observedByRenameVersion = "20261217055124"
+const observedByRenameVersion = "20261217140001"
 
-const observedByRenameFile = "migrations/20261217055124_observed_by_rename.sql"
+const observedByRenameFile = "migrations/20261217140001_observed_by_rename.sql"
 
 // oldNameAt is a database one step below the rename, holding a row under each
 // old column name, and the ids those rows name.

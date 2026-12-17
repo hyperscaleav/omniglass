@@ -778,6 +778,19 @@ collection: {
     outpost_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  record_presence_pass: {
+    shape: sql_table
+    only_row: boolean {constraint: primary_key}
+  }
+  record_presence_state: {
+    shape: sql_table
+    owner_id: uuid {constraint: primary_key}
+    service_id: uuid {constraint: primary_key}
+  }
+  record_presence_watch: {
+    shape: sql_table
+    component_id: uuid {constraint: primary_key}
+  }
   relationship_history: {
     shape: sql_table
     id: bigint {constraint: primary_key}
@@ -947,22 +960,6 @@ audit: {
   }
 }
 
-unclustered: {
-  record_presence_pass: {
-    shape: sql_table
-    only_row: boolean {constraint: primary_key}
-  }
-  record_presence_state: {
-    shape: sql_table
-    owner_id: uuid {constraint: primary_key}
-    service_id: uuid {constraint: primary_key}
-  }
-  record_presence_watch: {
-    shape: sql_table
-    component_id: uuid {constraint: primary_key}
-  }
-}
-
 audit.audit_log.actor_user_id -> identity.users.id
 audit.audit_log.real_actor_user_id -> identity.users.id
 catalog.component_type.parent_id -> catalog.component_type.id
@@ -1008,6 +1005,7 @@ collection.property_observed.location_id -> fleet.location.id
 collection.property_observed.outpost_id -> collection.outpost.user_id
 collection.property_observed.property_type_id -> telemetry.property_type.id
 collection.property_observed.system_id -> fleet.system.id
+collection.record_presence_watch.component_id -> fleet.component.id
 collection.relationship_proposal.downstream_component_id -> fleet.component.id
 collection.relationship_proposal.downstream_system_id -> fleet.system.id
 collection.relationship_proposal.key_id -> telemetry.property_type.id
@@ -1251,7 +1249,6 @@ telemetry.system_event_rule_state.rule_id -> telemetry.system_event_rule.id
 telemetry.system_event_rule_state.system_id -> fleet.system.id
 telemetry.system_event_rule_variable_read.binding_id -> telemetry.system_event_rule_binding.id
 telemetry.system_event_rule_variable_read.rule_id -> telemetry.system_event_rule.id
-unclustered.record_presence_watch.component_id -> fleet.component.id
 ```
 
 <!-- erd:end -->

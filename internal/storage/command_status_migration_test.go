@@ -257,7 +257,7 @@ func TestTheRoutedCommandMigrationsRunTwiceChangeNothing(t *testing.T) {
 		return s
 	}
 	before := snapshot()
-	for _, name := range []string{"20261217055501_relationship_management.sql", "20261217055502_relationship_view_management.sql", "20261217055503_routed_command.sql"} {
+	for _, name := range []string{"20261217140002_relationship_management.sql", "20261217140003_relationship_view_management.sql", "20261217140004_routed_command.sql"} {
 		raw, err := fs.ReadFile(db.FS, "migrations/"+name)
 		if err != nil {
 			t.Fatal(err)

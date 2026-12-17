@@ -511,3 +511,21 @@ func TestAQuietServiceWithAHealthCheckAlarmsOnlyWhenTheCheckStops(t *testing.T) 
 		t.Fatalf("the health check stopped: alarms = %+v, want one open root, reachability-lost", got)
 	}
 }
+
+// A service that only pushes is heard from when it pushes, so its health is
+// known from its first push on. Until then nothing has been heard and it
+// reads unknown.
+func TestAPushedServiceReadsHealthyOnceItHasPushed(t *testing.T) {
+	t.Parallel()
+	r := newHeardRig(t)
+	r.service("bookings-1", "lab-bookings")
+	want := func(health string) {
+		t.Helper()
+		if got, err := r.gw.ComponentHealth(r.ctx, r.ids["bookings-1"]); err != nil || got != health {
+			t.Errorf("health is %q (%v), want %q", got, err, health)
+		}
+	}
+	want("unknown")
+	r.heard("bookings-1", time.Now())
+	want("healthy")
+}
