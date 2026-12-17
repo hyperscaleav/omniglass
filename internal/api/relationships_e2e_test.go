@@ -485,7 +485,7 @@ func TestManagementRelationshipOverHTTP(t *testing.T) {
 		says   string
 	}{
 		"to a system":      {toSystem, http.StatusUnprocessableEntity, "a system takes none"},
-		"a second subject": {manageBody("ucc-cloud", "D-1", "panel-1"), http.StatusConflict, "already has a live management relationship"},
+		"a second subject": {manageBody("ucc-cloud", "D-1", "panel-1"), http.StatusConflict, "something is already managed under this ID or port"},
 		"a loop":           {manageBody("panel-1", "D-1", "ucc-cloud"), http.StatusConflict, "close a loop"},
 		"on nothing":       {map[string]any{"type": "management", "upstream": "ucc-cloud", "downstream_kind": "component", "downstream": "panel-1"}, http.StatusUnprocessableEntity, "a port"},
 	} {

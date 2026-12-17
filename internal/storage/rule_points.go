@@ -186,7 +186,7 @@ var platformReported = sync.OnceValue(func() string {
 // those its driver emits (emitted: matched bare or at an instance), and
 // heard-age-ratio when its driver only receives pushes and says how often
 // (#3633), since the server writes that key for exactly those products, and
-// record-presence for every product (#3633), since a service may list a
+// listed-by-service for every product (#3633), since a service may list a
 // record about any component and the server writes it only where one does.
 func productKeysSQL() string {
 	return `select pk.key, false from ` + platformReported() + ` where pk.namespace = p.namespace and pk.product = p.name
@@ -197,7 +197,7 @@ func productKeysSQL() string {
 			cross join lateral jsonb_array_elements(coalesce(f->'emits', '[]'::jsonb)) e
 			where d.id = p.driver_id
 		union all select '` + writerclass.HeardAgeRatio + `', false from driver d where d.id = p.driver_id and ` + pushedOnlyExpectingSQL + `
-		union all select '` + writerclass.RecordPresence + `', false`
+		union all select '` + writerclass.ListedByService + `', false`
 }
 
 // reportedBySQL is whether the product row p reports the key k (an SQL

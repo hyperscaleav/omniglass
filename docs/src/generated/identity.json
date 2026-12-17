@@ -559,7 +559,7 @@
     {
       "table": "record_presence_state",
       "shape": "id only",
-      "reason": "the record-presence the server last wrote for one owner and one service, and the instance it wrote it under (#3633), keyed by both; nothing addresses it by name",
+      "reason": "the listed-by-service the server last wrote for one owner and one service, and the instance it wrote it under (#3633), keyed by both; nothing addresses it by name",
       "labelled": false
     },
     {

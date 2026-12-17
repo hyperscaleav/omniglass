@@ -144,7 +144,7 @@ extract the transport cannot read, and `records` on anything but a JSON body. A
 
 When a poll returns the service's whole list, add `lists_records: true`. A read that gets every page
 without error then tells Omniglass which records the service no longer lists, and each one is marked
-[missing](/concepts/fleet/relationships/#when-a-service-stops-listing-a-record). Use it on the poll
+[missing](/concepts/fleet/relationships/#when-a-service-stops-listing-something). Use it on the poll
 that lists every room or every component, and not on one that lists only some, such as a list of
 volumes.
 

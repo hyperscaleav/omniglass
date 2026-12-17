@@ -216,7 +216,7 @@ func TestSeedFactsSeverityAndRules(t *testing.T) {
 		names = append(names, r.Name)
 		rules[r.Name] = r
 	}
-	want := []string{"reachability-lost", "port-link-down", "light-source-worn", "filter-due", "battery-low", "storage-full", "recorder-failed", "lamp-out", "agent-stale", "ingest-lag-high", "outpost-silent", "not-heard", "record-not-listed", "outpost-upgrade-required", "outpost-version-differs", "rule-sweep-stalled", "worklist-stale", "disk-nearly-full", "retention-behind",
+	want := []string{"reachability-lost", "port-link-down", "light-source-worn", "filter-due", "battery-low", "storage-full", "recorder-failed", "lamp-out", "agent-stale", "ingest-lag-high", "outpost-silent", "not-heard", "not-listed-by-service", "outpost-upgrade-required", "outpost-version-differs", "rule-sweep-stalled", "worklist-stale", "disk-nearly-full", "retention-behind",
 		"process-heap-growing", "process-goroutines-growing", "db-size-growing", "queue-forecast-high", "queue-saturating"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("event_rules = %v, want the official rules %v in file order", names, want)
@@ -232,7 +232,7 @@ func TestSeedFactsSeverityAndRules(t *testing.T) {
 		{Name: "not-heard", SampleKey: "heard-age-ratio", Fire: "value > 1", Clear: "value <= 1", Severity: "high"},
 		// A service that stopped listing a record raises a warning on the
 		// component the record is about (#3633).
-		{Name: "record-not-listed", SampleKey: "record-presence", Fire: `value == "missing"`, Clear: `value == "live" || value == "ended"`, Severity: "warning"},
+		{Name: "not-listed-by-service", SampleKey: "listed-by-service", Fire: `value == "missing"`, Clear: `value == "live" || value == "ended"`, Severity: "warning"},
 		{Name: "outpost-upgrade-required", SampleKey: "release-skew", Fire: "value >= 2", Clear: "value < 2", Severity: "high"},
 		{Name: "outpost-version-differs", SampleKey: "release-skew", Fire: "value == 1", Clear: "value != 1", Severity: "warning"},
 		// Every worklist pull refused for a sustained stretch, so the outpost

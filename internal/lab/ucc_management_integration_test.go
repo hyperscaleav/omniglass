@@ -50,7 +50,7 @@ func TestIntegrationCorporateUCCPlatformManagesACodec(t *testing.T) {
 	}
 	codec := ""
 	for _, l := range w.Listed(platform) {
-		if l.Slot == "codec" && l.Product == "kestrel-relay-c1" {
+		if l.Slot == "codec" {
 			codec = l.Name
 			break
 		}

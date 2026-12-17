@@ -55,17 +55,16 @@ export type PanelRow = {
   side: "downstream" | "upstream";
   verb: string;
   other: { kind: string; id: string; name: string; label?: string };
-  // What joins the other end to the instance: "as" dev-42 (the id the service
-  // knows it by), "on port" 3.
-  joint: string;
+  // The port a management relationship is on, which a person knows it by.
+  port?: string;
+  // The ID the service knows the thing by, or the port. An ID is the service's
+  // own bookkeeping, so a line never shows it: it is on the name's tip.
   instance: string;
 };
 
-// joint reads the row a relationship is on. An observation is always on a
-// record, which is the service's own id for the thing: "as dev-42". A
-// management relationship is on a record too, or on a port (it then carries no
-// key): "on port 3".
-const joint = (r: Relationship) => (r.key ? "as" : "on port");
+// An observation is always under the service's own ID for the thing. A
+// management relationship is too, or it is on a port, and then has no key.
+const port = (r: Relationship) => (r.key ? undefined : r.upstream_instance);
 
 export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string): PanelRow {
   // A system is only ever observed, so it is always the downstream.
@@ -76,7 +75,7 @@ export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string):
         side: "downstream",
         verb: r.downstream_verb,
         other: { kind: r.upstream_kind, id: r.upstream_id, name: r.upstream, label: r.upstream_label },
-        joint: joint(r),
+        port: port(r),
         instance: r.value ?? r.upstream_instance ?? "",
       }
     : {
@@ -84,7 +83,7 @@ export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string):
         side: "upstream",
         verb: r.upstream_verb,
         other: { kind: r.downstream_kind, id: r.downstream_id, name: r.downstream, label: r.downstream_label },
-        joint: joint(r),
+        port: port(r),
         instance: r.value ?? r.upstream_instance ?? "",
       };
 }
@@ -96,8 +95,8 @@ const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base"
 
 // panelRows lists what this page is the downstream of first (what observes or
 // manages it), then what it is the upstream of. Within each, rows sort by the
-// other end, then the record, then the type, so the two facts about one record
-// and one other end (observed, managed) sit next to each other.
+// other end, then the ID, then the type, so the two facts about one thing
+// (observed, managed) sit next to each other.
 export function panelRows(rels: Relationship[] | undefined, kind: SubjectKind, subjectId: string): PanelRow[] {
   return (rels ?? [])
     .map((r) => panelRow(r, kind, subjectId))
@@ -113,11 +112,40 @@ export function panelRows(rels: Relationship[] | undefined, kind: SubjectKind, s
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
 // sentence is a row in words, for a button's name and a confirm: "Observes
-// Codec as dev-42".
-export const sentence = (row: PanelRow) => `${capital(row.verb)} ${otherLabel(row)} ${row.joint} ${row.instance}`;
+// Codec", "Managed by Switch 1 on port 3". The detail is rowDetails' for it.
+export const sentence = (row: PanelRow, detail?: string) =>
+  `${capital(row.verb)} ${otherLabel(row)}${row.port ? ` on port ${row.port}` : ""}${detail ? ` (${detail})` : ""}`;
+
+// instanceTip says the ID the service knows the thing by, for a person who has
+// to find it in the service's own console.
+export function instanceTip(row: PanelRow): string | undefined {
+  if (!row.rel.key) return undefined;
+  const service = entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream });
+  return `ID in ${service}: ${row.instance}`;
+}
+
+// rowDetails tells apart the lines that would read the same, by relationship
+// id: by the other end's name where two things share a label, and by the
+// service's ID where one thing is linked twice. Every other line needs nothing.
+export function rowDetails(rows: PanelRow[], address: (row: PanelRow) => string | undefined): Map<string, string> {
+  const alike = new Map<string, PanelRow[]>();
+  for (const r of rows) {
+    const text = [r.side, sentence(r), address(r) ?? ""].join("\u0000");
+    alike.set(text, [...(alike.get(text) ?? []), r]);
+  }
+  const out = new Map<string, string>();
+  for (const group of alike.values()) {
+    if (group.length < 2) continue;
+    for (const r of group) {
+      const twice = group.some((o) => o !== r && o.other.id === r.other.id);
+      out.set(r.rel.id, twice ? r.instance : r.other.name);
+    }
+  }
+  return out;
+}
 
 // matches is the filter: the text is looked for in the other end's name, label
-// and address (the location or system beside its name), and in the record.
+// and address (the location or system beside its name), and in the ID.
 export function matches(row: PanelRow, text: string, address?: string): boolean {
   const t = text.trim().toLowerCase();
   if (!t) return true;
