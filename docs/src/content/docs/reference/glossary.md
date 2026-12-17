@@ -15,9 +15,9 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | --- | --- | --- | --- | --- |
 | **alarm** | A raised problem on a component, with a severity, from the moment it raises until it clears. | `/alarms` | `alarm` | incident, alert |
 | **alarm correlation** | Reading the dependency graph to tell which alarms an upstream alarm explains, so one root alarm stands for an alarm storm. |  |  |  |
+| **caused alarm** | An alarm a root alarm explains, kept as its own alarm and grouped under the root, whose notifications are held back by design while it is one. |  |  | consequential |
 | **command** | One instruction sent to a component, typed by a command type, and its outcome. |  | `command` |  |
 | **component** | One managed device or service, an instance of a product, placed at a location and usually a member of a system. | `/components` | `component` |  |
-| **consequential alarm** | An alarm a root alarm explains, kept as its own alarm and grouped under the root, whose notifications are held back by design while it is one. |  |  |  |
 | **declared value** | The state an operator declares a component or system should hold, which reconcile compares with what the device reports. |  |  | declared config, desired state, desired value, set the config, config drift, override on value |
 | **degraded** | The health of a system that still works but has lost something it should have. |  |  |  |
 | **dependency proposal** | A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it. | `/dependency-proposals` |  |  |

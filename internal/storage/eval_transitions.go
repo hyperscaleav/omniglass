@@ -623,7 +623,7 @@ func askArgs(asks []rootAsk) (fi []int32, fs, fn []string, fw []bool, si []int32
 
 // failingMemberRoots is, for each ask, the roots of its failing members
 // (#3656): each member it names offers the root each alarm behind its fault
-// stands under while it is an unpromoted consequence, or the alarm itself,
+// stands under while it is an unpromoted caused alarm, or the alarm itself,
 // with whether that root is outside the ask's system. For an alarm about the
 // whole system those are the member's open alarms at its strongest health
 // effect (#3696), so a degraded member explains a degraded system; for a rule

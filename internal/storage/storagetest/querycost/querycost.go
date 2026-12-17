@@ -11,7 +11,10 @@
 // What fails a test is growth, never time. A statement that runs once per item
 // shows as ten times the calls at ten times the size, on any machine, and a
 // time does not repeat from one machine to the next. A path that has to run a
-// statement per item says so, with its reason, in Path.PerItem.
+// statement per item says so, with its reason, in Path.PerItem. The reason
+// covers the runs, not what each reads: a statement that runs once per item
+// and reads more on every run as the list grows fails whatever the reason
+// (#3729).
 package querycost
 
 import (
@@ -49,7 +52,8 @@ type Path struct {
 	// What Setup runs is not measured.
 	Setup func(t testing.TB, db *DB, items int) func() error
 	// PerItem names the statements allowed to run once per item, as a part of
-	// their SQL, each with the reason it has to.
+	// their SQL, each with the reason it has to. None may read the whole list
+	// each time.
 	PerItem map[string]string
 	// Verify fails t when the path did not do its work, so that a path with
 	// nothing to do does not pass as a cheap one. It is not measured.
@@ -108,6 +112,7 @@ type Cost struct {
 	Calls     int64
 	Time, JIT time.Duration
 	Returned  int64
+	Pages     int64  // table and index pages it read, over all its calls
 	Read      int64  // rows its slowest run read from tables; -1 when no plan was logged
 	Plan      string // the plan of its slowest run, "" when none took a millisecond
 	id        string
@@ -183,7 +188,8 @@ func measure(t *testing.T, p Path, items int) Run {
 	out.Elapsed -= min(spent, out.Elapsed)
 
 	rows, err := db.Conn.Query(ctx, `select queryid::text, query, calls, total_exec_time, rows,
-			jit_generation_time + jit_inlining_time + jit_optimization_time + jit_emission_time
+			jit_generation_time + jit_inlining_time + jit_optimization_time + jit_emission_time,
+			shared_blks_hit + shared_blks_read
 		from pg_stat_statements where dbid = (select oid from pg_database where datname = current_database())
 		  and query not like '%`+ours+`%' and query not like '%pg_stat_statements%'`)
 	if err != nil {
@@ -192,7 +198,7 @@ func measure(t *testing.T, p Path, items int) Run {
 	costs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Cost, error) {
 		c := Cost{Read: -1}
 		var ms, jit float64
-		err := r.Scan(&c.id, &c.SQL, &c.Calls, &ms, &c.Returned, &jit)
+		err := r.Scan(&c.id, &c.SQL, &c.Calls, &ms, &c.Returned, &jit, &c.Pages)
 		c.Time, c.JIT = millis(ms), millis(jit)
 		return c, err
 	})
@@ -206,7 +212,8 @@ func measure(t *testing.T, p Path, items int) Run {
 		}
 		// Two ids can share one text (a temp table's, a search path's).
 		if had, ok := out.Costs[c.SQL]; ok {
-			c.Calls, c.Time, c.JIT, c.Returned = c.Calls+had.Calls, c.Time+had.Time, c.JIT+had.JIT, c.Returned+had.Returned
+			c.Calls, c.Time, c.JIT = c.Calls+had.Calls, c.Time+had.Time, c.JIT+had.JIT
+			c.Returned, c.Pages = c.Returned+had.Returned, c.Pages+had.Pages
 		}
 		out.Costs[c.SQL] = c
 	}
@@ -222,6 +229,15 @@ func millis(ms float64) time.Duration { return time.Duration(ms * float64(time.M
 // more than doubled, by more than a handful.
 func grows(small, large int64) bool { return large > 2*small && large-small >= step }
 
+// perCall is the pages one call read, on average.
+func (c Cost) perCall() int64 { return c.Pages / max(c.Calls, 1) }
+
+// readsMore reports whether a statement that runs once per item also reads
+// more on every run as the items grow, which is every item for every item.
+func readsMore(small, large Cost) bool {
+	return grows(small.Calls, large.Calls) && grows(small.perCall(), large.perCall())
+}
+
 // transactionSQL is what opens and closes a transaction. A path with one
 // transaction per item is named by the statements inside it.
 var transactionSQL = regexp.MustCompile(`(?i)^\s*(begin|commit|rollback|savepoint|release|set local)\b`)
@@ -230,12 +246,18 @@ var transactionSQL = regexp.MustCompile(`(?i)^\s*(begin|commit|rollback|savepoin
 func (r Report) Growing() []string {
 	var out []string
 	for _, c := range r.sorted() {
-		small := r.Small.Costs[c.SQL].Calls
-		if !grows(small, c.Calls) || transactionSQL.MatchString(c.SQL) || r.reason(c.SQL) != "" {
+		small := r.Small.Costs[c.SQL]
+		if !grows(small.Calls, c.Calls) || transactionSQL.MatchString(c.SQL) {
 			continue
 		}
-		out = append(out, fmt.Sprintf("%s: a statement runs once per item: %d calls for %d items, %d for %d: %s",
-			r.Path.Name, small, r.Small.Items, c.Calls, r.Large.Items, oneLine(c.SQL, 300)))
+		if r.reason(c.SQL) == "" {
+			out = append(out, fmt.Sprintf("%s: a statement runs once per item: %d calls for %d items, %d for %d: %s",
+				r.Path.Name, small.Calls, r.Small.Items, c.Calls, r.Large.Items, oneLine(c.SQL, 300)))
+		}
+		if readsMore(small, c) {
+			out = append(out, fmt.Sprintf("%s: a statement runs once per item and reads more on every run: %d pages a call for %d items, %d for %d, and no reason covers that: %s",
+				r.Path.Name, small.perCall(), r.Small.Items, c.perCall(), r.Large.Items, oneLine(c.SQL, 300)))
+		}
 	}
 	if r.Path.LocksPerItem == "" && grows(int64(r.Small.MaxLocks), int64(r.Large.MaxLocks)) {
 		out = append(out, fmt.Sprintf("%s: the locks held grow with the items: %d for %d items, %d for %d",
@@ -280,15 +302,18 @@ func (r Report) Markdown() string {
 	fmt.Fprintf(&b, "| whole path | %s | %s |\n", ms(r.Small.Elapsed), ms(r.Large.Elapsed))
 	fmt.Fprintf(&b, "| most locks held | %d | %d |\n", r.Small.MaxLocks, r.Large.MaxLocks)
 	fmt.Fprintf(&b, "| longest one transaction held its rows | %s | %s |\n\n", ms(r.Small.Held), ms(r.Large.Held))
-	b.WriteString("| Statement | Calls | Time | Compile time | Rows read (slowest run) | Rows returned | Per item |\n|---|---|---|---|---|---|---|\n")
+	b.WriteString("| Statement | Calls | Time | Compile time | Rows read (slowest run) | Pages per call | Rows returned | Per item |\n|---|---|---|---|---|---|---|---|\n")
 	left := 0
 	all := r.sorted()
 	for i, c := range all {
-		small := r.Small.Costs[c.SQL].Calls
+		small := r.Small.Costs[c.SQL]
 		per := ""
-		if grows(small, c.Calls) {
+		if grows(small.Calls, c.Calls) {
 			if per = r.reason(c.SQL); per == "" {
 				per = "**yes**"
+			}
+			if readsMore(small, c) {
+				per += " **and reads more each time**"
 			}
 		}
 		if transactionSQL.MatchString(c.SQL) || (i >= shown && per == "") {
@@ -299,8 +324,8 @@ func (r Report) Markdown() string {
 		if c.Read >= 0 {
 			read = strconv.FormatInt(c.Read, 10)
 		}
-		fmt.Fprintf(&b, "| `%s` | %d to %d | %s | %s | %s | %d | %s |\n",
-			strings.ReplaceAll(strings.ReplaceAll(oneLine(c.SQL, 90), "|", `\|`), "`", "'"), small, c.Calls, ms(c.Time), ms(c.JIT), read, c.Returned, per)
+		fmt.Fprintf(&b, "| `%s` | %d to %d | %s | %s | %s | %d to %d | %d | %s |\n",
+			strings.ReplaceAll(strings.ReplaceAll(oneLine(c.SQL, 90), "|", `\|`), "`", "'"), small.Calls, c.Calls, ms(c.Time), ms(c.JIT), read, small.perCall(), c.perCall(), c.Returned, per)
 	}
 	if left > 0 {
 		fmt.Fprintf(&b, "\n%d more statements, all cheaper or only opening and closing transactions.\n", left)

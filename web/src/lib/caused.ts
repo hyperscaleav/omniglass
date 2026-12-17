@@ -1,7 +1,7 @@
 import type { AlarmRootBody, FleetHealthOutputBody } from "../api/api.gen";
 
 // One alarm causing others, in the console (#3102, ADR-2895): an alarm the
-// server marks consequential names the alarm that caused it, every list folds
+// server marks caused names the alarm that caused it, every list folds
 // what an alarm caused under it (#3671), and an owner pulled down only by
 // such alarms reads impacted by the cause. Pure words and grouping; the server
 // decides what caused what, and names a cause only where the reader may open
@@ -12,7 +12,7 @@ export type AlarmRoot = AlarmRootBody;
 // CauseGroup is one alarm and the alarms in the same list it caused.
 export type CauseGroup<A> = { alarm: A; caused: A[] };
 
-type Caused = { id: string; consequential: boolean; root: Pick<AlarmRoot, "id"> | null; clearedAt?: string | null };
+type Caused = { id: string; caused: boolean; root: Pick<AlarmRoot, "id"> | null; clearedAt?: string | null };
 
 // groupByCause gathers a list into its causes, each with what it caused, all in
 // the list's own order. An alarm whose cause is not in the list (filtered out,
@@ -25,7 +25,7 @@ type Caused = { id: string; consequential: boolean; root: Pick<AlarmRoot, "id"> 
 export function groupByCause<A extends Caused>(alarms: readonly A[], strays: "in place" | "last" = "in place"): CauseGroup<A>[] {
   const at = new Map(alarms.map((a, i) => [a.id, i] as const));
   const causeOf = (a: A): A | undefined => {
-    const i = a.consequential && a.root && a.root.id !== a.id ? at.get(a.root.id) : undefined;
+    const i = a.caused && a.root && a.root.id !== a.id ? at.get(a.root.id) : undefined;
     const cause = i === undefined ? undefined : alarms[i];
     return cause?.clearedAt && !a.clearedAt ? undefined : cause;
   };
@@ -48,7 +48,7 @@ export function groupByCause<A extends Caused>(alarms: readonly A[], strays: "in
   }
   const all = [...groups.values()];
   if (strays === "in place") return all;
-  const stray = (g: CauseGroup<A>) => g.alarm.consequential;
+  const stray = (g: CauseGroup<A>) => g.alarm.caused;
   return [...all.filter((g) => !stray(g)), ...all.filter(stray)];
 }
 

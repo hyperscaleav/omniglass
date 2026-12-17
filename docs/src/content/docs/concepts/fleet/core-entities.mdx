@@ -346,7 +346,7 @@ outlet switched off does. It holds nothing on its own: a down port is an explana
 edge's hold still follows the switch's own gate.
 
 Every kind, `signal` included, also says whose outage explains whose alarms: an alarm on a
-component whose upstream is in outage, along any edge and transitively, is a consequence of that
+component whose upstream is in outage, along any edge and transitively, is caused by that
 outage ([ADR-2895](/developer/architecture/decisions/adr-2895/)).
 A `signal` edge exists for that alone: the role words the explanation, and every role behaves the same.
 

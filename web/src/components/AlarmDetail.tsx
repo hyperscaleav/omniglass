@@ -111,7 +111,7 @@ export default function AlarmDetail(props: {
         </Show>
         <Show when={a().snoozed_until}><KVStacked label="Snoozed" value={<SnoozedBadge alarm={a()} />} /></Show>
         {/* What caused it, as far as the reader may see. */}
-        <Show when={a().consequential}>
+        <Show when={a().caused}>
           <KVStacked label="Caused by" value={
             <span data-testid="alarm-root" class="text-xs">
               <Show when={root()} fallback="an upstream outage">

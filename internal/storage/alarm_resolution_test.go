@@ -12,7 +12,7 @@ import (
 )
 
 // The order of resolution (#3101, ADR-2895): when a root alarm clears, its
-// consequences are judged again by their own rules. One whose condition
+// caused alarms are judged again by their own rules. One whose condition
 // cleared with the root closes naming it and tells nobody (its raise was
 // never told); one still failing once its rule's fire sustain has run since
 // the root cleared becomes a root of its own and notifies then.
@@ -25,7 +25,7 @@ type resolutionRig struct {
 
 // newResolutionRig is the correlation fixture with a rule on reachability
 // (fire sustain 10 s, clear at once) firing on both displays behind a down
-// switch, each a consequence of the switch's hand-raised outage.
+// switch, each caused by the switch's hand-raised outage.
 func newResolutionRig(t *testing.T) *resolutionRig {
 	t.Helper()
 	f := newCorrFixture(t)
@@ -46,7 +46,7 @@ func newResolutionRig(t *testing.T) *resolutionRig {
 		r.elapse(t, 12*time.Second)
 		r.probe(t, d, "down")
 		if a := r.ruleAlarm(t, d); a == nil || a.RootAlarmID != r.root.ID {
-			t.Fatalf("%s's probe-lost alarm = %+v, want a consequence of the switch", d, a)
+			t.Fatalf("%s's probe-lost alarm = %+v, want caused by the switch", d, a)
 		}
 	}
 	return r
@@ -108,7 +108,7 @@ func (r *resolutionRig) live(t *testing.T, alarmID, transition string) int {
 // The root clears: the display that recovers with it closes naming it and
 // tells nobody; the one still down past its rule's sustain since the clear
 // is promoted, a root of its own, and notifies once.
-func TestARootsClearClosesItsRecoveredConsequencesAndPromotesTheRest(t *testing.T) {
+func TestARootsClearClosesItsRecoveredCausedAlarmsAndPromotesTheRest(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
 	if err := r.gw.ClearAlarm(r.ctx, "", "switch-1", r.root.ID); err != nil {
@@ -120,20 +120,20 @@ func TestARootsClearClosesItsRecoveredConsequencesAndPromotesTheRest(t *testing.
 		t.Fatalf("display-2 read up after the root cleared and stayed open: %+v", recovered)
 	}
 	if n := r.live(t, recovered.ID, "cleared") + r.live(t, recovered.ID, "raised"); n != 0 {
-		t.Errorf("display-2's recovery told %d rows; a consequence nobody was told of closes quietly", n)
+		t.Errorf("display-2's recovery told %d rows; a caused alarm nobody was told of closes quietly", n)
 	}
 
 	// Still down, under its sustain since the root cleared: not yet.
 	r.probe(t, "display-1", "down")
 	r.sweep(t)
 	still := r.ruleAlarm(t, "display-1")
-	if !still.Consequential() || r.live(t, still.ID, "raised") != 0 {
-		t.Fatalf("display-1 under its 10 s sustain since the root cleared = %+v, %d told; want still a consequence", still, r.live(t, still.ID, "raised"))
+	if !still.Caused() || r.live(t, still.ID, "raised") != 0 {
+		t.Fatalf("display-1 under its 10 s sustain since the root cleared = %+v, %d told; want still a caused alarm", still, r.live(t, still.ID, "raised"))
 	}
 	r.elapse(t, 11*time.Second)
 	r.sweep(t)
 	promoted := r.ruleAlarm(t, "display-1")
-	if promoted.Consequential() || promoted.PromotedAt == nil || promoted.RootAlarmID != r.root.ID {
+	if promoted.Caused() || promoted.PromotedAt == nil || promoted.RootAlarmID != r.root.ID {
 		t.Fatalf("display-1 still down past its sustain since the root cleared = %+v, want promoted, its old root kept", promoted)
 	}
 	if n := r.live(t, promoted.ID, "raised"); n != 1 {
@@ -153,24 +153,24 @@ func TestARootsClearClosesItsRecoveredConsequencesAndPromotesTheRest(t *testing.
 	}
 }
 
-// A hand-raised consequence, which no rule judges again, is promoted by the
+// A hand-raised caused alarm, which no rule judges again, is promoted by the
 // first sweep after its root clears.
-func TestAHandRaisedConsequenceIsPromotedWhenItsRootClears(t *testing.T) {
+func TestAHandRaisedCausedAlarmIsPromotedWhenItsRootClears(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
 	hand := r.raise(t, "decoder-1", "high", "no-signal")
-	if a := r.alarm(t, "decoder-1", hand.ID); !a.Consequential() {
-		t.Fatalf("decoder alarm = %+v, want a consequence", a)
+	if a := r.alarm(t, "decoder-1", hand.ID); !a.Caused() {
+		t.Fatalf("decoder alarm = %+v, want a caused alarm", a)
 	}
 	r.sweep(t)
-	if a := r.alarm(t, "decoder-1", hand.ID); !a.Consequential() {
+	if a := r.alarm(t, "decoder-1", hand.ID); !a.Caused() {
 		t.Fatalf("decoder alarm promoted while its root is open: %+v", a)
 	}
 	if err := r.gw.ClearAlarm(r.ctx, "", "switch-1", r.root.ID); err != nil {
 		t.Fatal(err)
 	}
 	r.sweep(t)
-	if a := r.alarm(t, "decoder-1", hand.ID); a.Consequential() || a.PromotedAt == nil {
+	if a := r.alarm(t, "decoder-1", hand.ID); a.Caused() || a.PromotedAt == nil {
 		t.Errorf("decoder alarm after its root cleared = %+v, want promoted", a)
 	}
 }
@@ -202,10 +202,10 @@ func TestAPromotionWaitingOnAClearPromotesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	if a := r.alarm(t, "decoder-1", hand.ID); a.PromotedAt != nil {
-		t.Errorf("a cleared consequence was promoted: %+v", a)
+		t.Errorf("a cleared caused alarm was promoted: %+v", a)
 	}
 	if n := r.live(t, hand.ID, "raised"); n != 0 {
-		t.Errorf("a cleared consequence was told raised %d times", n)
+		t.Errorf("a cleared caused alarm was told raised %d times", n)
 	}
 }
 
@@ -222,7 +222,7 @@ func (r *resolutionRig) keepDown(t *testing.T, comp string) {
 
 // The root's component is deleted (#3663): nothing explains the display's
 // alarm any more, so once it is still failing it is told, once.
-func TestAConsequenceWhoseRootsComponentIsDeletedIsToldOnce(t *testing.T) {
+func TestACausedAlarmWhoseRootsComponentIsDeletedIsToldOnce(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
 	if err := r.gw.DeleteComponent(r.ctx, "", "switch-1", r.all, r.all); err != nil {
@@ -230,7 +230,7 @@ func TestAConsequenceWhoseRootsComponentIsDeletedIsToldOnce(t *testing.T) {
 	}
 	r.keepDown(t, "display-1")
 	a := r.ruleAlarm(t, "display-1")
-	if !a.Active() || a.Consequential() || a.PromotedAt == nil {
+	if !a.Active() || a.Caused() || a.PromotedAt == nil {
 		t.Fatalf("display-1 after its root's component was deleted = %+v, want open and promoted", a)
 	}
 	if n := r.live(t, a.ID, "raised"); n != 1 {
@@ -244,7 +244,7 @@ func TestAConsequenceWhoseRootsComponentIsDeletedIsToldOnce(t *testing.T) {
 
 // The relationship to the root is removed while the root is still open
 // (#3663): the root no longer explains the display, so it is told once.
-func TestAConsequenceWhoseRelationshipIsRemovedIsToldOnce(t *testing.T) {
+func TestACausedAlarmWhoseRelationshipIsRemovedIsToldOnce(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
 	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
@@ -252,7 +252,7 @@ func TestAConsequenceWhoseRelationshipIsRemovedIsToldOnce(t *testing.T) {
 	}
 	r.keepDown(t, "display-1")
 	a := r.ruleAlarm(t, "display-1")
-	if !a.Active() || a.Consequential() || a.PromotedAt == nil {
+	if !a.Active() || a.Caused() || a.PromotedAt == nil {
 		t.Fatalf("display-1 after its relationship was removed = %+v, want open and promoted", a)
 	}
 	if n := r.live(t, a.ID, "raised"); n != 1 {
@@ -263,15 +263,15 @@ func TestAConsequenceWhoseRelationshipIsRemovedIsToldOnce(t *testing.T) {
 		t.Errorf("more sweeps told it again: %d rows", n)
 	}
 	// display-2 still sits behind the open switch alarm: it stays quiet.
-	if b := r.ruleAlarm(t, "display-2"); !b.Consequential() || r.live(t, b.ID, "raised") != 0 {
-		t.Errorf("display-2 = %+v, want still a quiet consequence", b)
+	if b := r.ruleAlarm(t, "display-2"); !b.Caused() || r.live(t, b.ID, "raised") != 0 {
+		t.Errorf("display-2 = %+v, want still a quiet caused alarm", b)
 	}
 }
 
-// A relationship above another consequence is removed: the display is told
+// A relationship above another caused alarm is removed: the display is told
 // once, and the speaker behind it stays quiet under the display's alarm, which
 // now explains it as a root.
-func TestAConsequenceBehindAPromotedOneStaysQuiet(t *testing.T) {
+func TestACausedAlarmBehindAPromotedOneStaysQuiet(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
 	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "display-1", Kind: "path"}, r.all, r.all); err != nil {
@@ -283,17 +283,17 @@ func TestAConsequenceBehindAPromotedOneStaysQuiet(t *testing.T) {
 	}
 	r.keepDown(t, "display-1")
 	d := r.ruleAlarm(t, "display-1")
-	if d.Consequential() || d.PromotedAt == nil || r.live(t, d.ID, "raised") != 1 {
+	if d.Caused() || d.PromotedAt == nil || r.live(t, d.ID, "raised") != 1 {
 		t.Fatalf("display-1 = %+v, told %d; want promoted and told once", d, r.live(t, d.ID, "raised"))
 	}
-	if a := r.alarm(t, "speaker-1", hand.ID); !a.Consequential() || a.RootAlarmID != d.ID || r.live(t, hand.ID, "raised") != 0 {
-		t.Errorf("speaker alarm = %+v, told %d; want a quiet consequence of display-1's alarm", a, r.live(t, hand.ID, "raised"))
+	if a := r.alarm(t, "speaker-1", hand.ID); !a.Caused() || a.RootAlarmID != d.ID || r.live(t, hand.ID, "raised") != 0 {
+		t.Errorf("speaker alarm = %+v, told %d; want a quiet caused alarm under display-1's alarm", a, r.live(t, hand.ID, "raised"))
 	}
 }
 
 // Another open alarm still explains the display: it moves under that one
 // and nobody is told.
-func TestAConsequenceWhoseRelationshipIsRemovedMovesToAnotherRoot(t *testing.T) {
+func TestACausedAlarmWhoseRelationshipIsRemovedMovesToAnotherRoot(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
 	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "display-1", storage.ComponentDependencySpec{Upstream: "server-1", Kind: "path"}, r.all, r.all); err != nil {
@@ -305,8 +305,8 @@ func TestAConsequenceWhoseRelationshipIsRemovedMovesToAnotherRoot(t *testing.T) 
 	}
 	r.keepDown(t, "display-1")
 	a := r.ruleAlarm(t, "display-1")
-	if a.RootAlarmID != other.ID || !a.Consequential() {
-		t.Fatalf("display-1 = %+v, want a consequence of the server's alarm %s", a, other.ID)
+	if a.RootAlarmID != other.ID || !a.Caused() {
+		t.Fatalf("display-1 = %+v, want caused by the server's alarm %s", a, other.ID)
 	}
 	if n := r.live(t, a.ID, "raised"); n != 0 {
 		t.Errorf("a re-rooted alarm was told %d times, want 0", n)
@@ -314,7 +314,7 @@ func TestAConsequenceWhoseRelationshipIsRemovedMovesToAnotherRoot(t *testing.T) 
 }
 
 // An alarm that is closing when it loses its root tells nobody.
-func TestAConsequenceThatClearsAfterItsRootIsGoneTellsNobody(t *testing.T) {
+func TestACausedAlarmThatClearsAfterItsRootIsGoneTellsNobody(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
 	if err := r.gw.DeleteComponent(r.ctx, "", "switch-1", r.all, r.all); err != nil {
@@ -327,7 +327,7 @@ func TestAConsequenceThatClearsAfterItsRootIsGoneTellsNobody(t *testing.T) {
 	}
 	r.sweep(t)
 	if n := r.live(t, a.ID, "raised") + r.live(t, a.ID, "cleared"); n != 0 {
-		t.Errorf("a closed consequence told %d rows, want 0", n)
+		t.Errorf("a closed caused alarm told %d rows, want 0", n)
 	}
 	if b := r.ruleAlarm(t, "display-1"); b.PromotedAt != nil {
 		t.Errorf("a closed alarm was promoted: %+v", b)
@@ -506,7 +506,7 @@ func TestTheUpgradeTellsAnAlarmStrandedBeforeIt(t *testing.T) {
 	if a := r.ruleAlarm(t, "display-1"); a.PromotedAt == nil || r.live(t, a.ID, "raised") != 1 {
 		t.Errorf("the stranded alarm = %+v, told %d; want promoted and told once", a, r.live(t, a.ID, "raised"))
 	}
-	if a := r.ruleAlarm(t, "display-2"); a.PromotedAt != nil || !a.Consequential() {
+	if a := r.ruleAlarm(t, "display-2"); a.PromotedAt != nil || !a.Caused() {
 		t.Errorf("display-2, still below its root, = %+v; want quiet", a)
 	}
 }

@@ -1,7 +1,7 @@
 import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { RowAlarm } from "../lib/alarm_row";
-import type { CauseGroup } from "../lib/consequence";
+import type { CauseGroup } from "../lib/caused";
 import { useSeverity } from "../lib/severity";
 import { createToggles } from "../lib/toggles";
 import { AlarmQuickActions } from "./AlarmActions";
