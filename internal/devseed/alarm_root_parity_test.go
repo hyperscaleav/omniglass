@@ -27,12 +27,12 @@ import (
 // alarms already open, a switch port going dark under what is plugged into
 // it, a PDU, the switch it powers and what the switch reaches all down at
 // once, a hand-raised alarm under an open outage, which stands alone since no
-// rule says what it is about (#3737), and the training room's
-// routing fault, whose system rule explains the no-picture rule, and a PDU
-// outlet switched off on purpose, which holds what it feeds. Each phase
-// records the root of every alarm it raised, as "<owner> <rule>" ("" for a
-// root), and but for the hand-raised alarm the record is the one the chooser
-// kept before it was one function. A root is named by owner and rule, not instance: alarms raised on
+// rule says what it is about (#3737), the training room's routing fault, whose
+// system rule explains the no-picture rule, and a PDU outlet switched off on
+// purpose, which holds what it feeds. Each phase records the root of every
+// alarm it raised, as "<owner> <rule>" ("" for a root), and but for the
+// hand-raised alarm the record is the one the chooser kept before it was one
+// function. A root is named by owner and rule, not instance: alarms raised on
 // one component's endpoints in one round are equal in age, and which of them
 // the others name is the tie-break on id.
 func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {

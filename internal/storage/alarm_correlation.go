@@ -17,7 +17,7 @@ import (
 // is caused by one on its upstream only where a defined cause says so
 // (correlate.Causes: what the upstream's rule reads, the kinds of relationship
 // it travels along, what the alarm's own rule reads), and only when it did not
-// open first. Its root_alarm_id names the root alarm, the nearest such
+// open long before it (correlate.NoticeGap). Its root_alarm_id names the root alarm, the nearest such
 // upstream's, a chain flattened to one root. Any other alarm is a root.
 // internal/correlate is the one chooser (#3632): storage reads a round's
 // inputs in one statement and records what correlate.Decide answers. It is
@@ -54,9 +54,8 @@ var linkInstanceSQL = `(case when k.key = '` + PortLinkKey + `' and a.dedup_key 
 // named_rule the rules that read a value one of them names: not a rule on an
 // operator's own key of the same name, which takes the shipped one's place. An
 // alarm of any other rule, or raised by hand, causes nothing and nothing causes
-// it. It walks as the chooser does, along the
-// defined causes (cause), each component passed with the value it would show
-// there. With $2, each raised alarm that can cause others (its level takes its
+// it. It walks as the chooser does, along the defined causes, each component
+// passed with the value it would show there. With $2, each raised alarm that can cause others (its level takes its
 // component out, or it is a port's link alarm, which reaches only what hangs
 // off that port) walks down, and the open, unpromoted alarms below it that it
 // can cause, and that name no root, or name one on a component at or below it,
