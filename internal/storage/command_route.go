@@ -211,6 +211,11 @@ func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, comp
 			return nil, err
 		}
 		if why == "" {
+			if m.relType == relationship.TypePower {
+				if refusal, err := sharedFeedRefusal(ctx, tx, m, componentID, sc.ComponentRead); err != nil || refusal != nil {
+					return nil, errOrRefusal(refusal, err)
+				}
+			}
 			return m, nil
 		}
 		if blocked == nil {
@@ -223,11 +228,84 @@ func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, comp
 	return nil, forbidden
 }
 
-// noPowerRefusal is the refusal for a power cycle of a component that nothing
-// is known to power: nil for any other command, for a component with a live
-// power relationship (its upstream just cannot send it), and for one whose own
-// driver binds the command. A command type is a power cycle when some driver's
-// power provides names it; its instances say which word the sentence uses.
+// errOrRefusal is the error to return for a refusal or an error, a refusal
+// never a typed nil.
+func errOrRefusal(refusal *CommandRouteRefusal, err error) error {
+	if err != nil {
+		return err
+	}
+	return refusal
+}
+
+// sharedFeedRefusal is the refusal for a power cycle whose outlet or port
+// feeds something besides the component asked about: cutting it would cut them
+// too, with no hold and no word. It names the others the caller may read
+// (readable is the caller's component:read) and says that there is more for
+// the rest, then the way forward: command the outlet or port itself on the
+// upstream, or end a relationship that is out of date. Nil when the component
+// has the outlet or port to itself.
+func sharedFeedRefusal(ctx context.Context, q querier, m *commandManager, componentID string, readable scope.Set) (*CommandRouteRefusal, error) {
+	rows, err := q.Query(ctx, `select distinct r.downstream_component_id::text, c.name
+		from power_relationship r join component c on c.id = r.downstream_component_id
+		where r.upstream_component_id = $1::uuid and r.upstream_instance = $2 and r.downstream_component_id <> $3::uuid and r.ended_at is null
+		order by c.name`, m.id, m.instance, componentID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: what else %s feeds on %s: %w", m.name, m.instance, err)
+	}
+	defer rows.Close()
+	var ids, names []string
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		ids, names = append(ids, id), append(names, name)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	seen, err := inScopeIDs(ctx, q, componentTable, ids, readable)
+	if err != nil {
+		return nil, err
+	}
+	var named []string
+	hidden := false
+	for i, id := range ids {
+		if seen[id] {
+			named = append(named, names[i])
+		} else {
+			hidden = true
+		}
+	}
+	if hidden {
+		named = append(named, "something else you cannot see")
+	}
+	noun := m.noun
+	if noun == "" {
+		noun = "outlet or port"
+	}
+	return &CommandRouteRefusal{Reason: fmt.Sprintf("%s %s of %s also feeds %s, so cycling it would cut them too; command the %s itself on %s (%s) to cut them all, or end the power relationship that is out of date",
+		noun, m.instance, m.name, joinWithAnd(named), noun, m.name, m.sends.CommandType)}, nil
+}
+
+// joinWithAnd is "a", "a and b", "a, b and c".
+func joinWithAnd(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// noPowerRefusal is the refusal for a power cycle that cannot go anywhere: a
+// component nothing is known to power, or one whose live power relationships
+// are all with upstreams that cannot send this cycle. It is nil for any other
+// command and for a component whose own driver binds the command. A command
+// type is a power cycle when some driver's power provides names it; its
+// instances say which word the sentence uses.
 func noPowerRefusal(ctx context.Context, q querier, ct *CommandType, componentID string) error {
 	var instances string
 	var live, own bool
@@ -240,8 +318,15 @@ func noPowerRefusal(ctx context.Context, q querier, ct *CommandType, componentID
 	if err != nil {
 		return fmt.Errorf("storage: is %s a power cycle: %w", ct.Name, err)
 	}
-	if instances == "" || live || own {
+	if instances == "" || own {
 		return nil
+	}
+	if live {
+		// Something feeds it, but nothing that does can send this cycle: a
+		// camera on a PoE port asked for the outlet cycle, or the other way. It
+		// would be queued for no one and time out blaming the component's own
+		// driver. The upstream is not named: the caller may not read it.
+		return &CommandRouteRefusal{Reason: "what feeds this component cannot carry out " + ct.Name + ", so it cannot be power-cycled this way"}
 	}
 	what := "what powers this"
 	if instances == "ports" {

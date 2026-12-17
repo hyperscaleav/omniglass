@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/hyperscaleav/omniglass/internal/key"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"log/slog"
 	"maps"
 	"slices"
@@ -401,7 +402,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		out = append(out, d)
 		// A command sent for another component is held by the server's own
 		// record too, since that component is often read by another outpost.
-		delivered = append(delivered, dispatch{id: r.id, endpointID: r.endpointID, holds: r.managed && d.Disruptive})
+		delivered = append(delivered, dispatch{id: r.id, endpointID: r.endpointID, holds: r.managed && d.Disruptive, power: r.managed && r.managedType == relationship.TypePower})
 	}
 	if err := p.holdSets(ctx, asks); err != nil {
 		return nil, err
@@ -470,6 +471,9 @@ type dispatch struct {
 	id         int64
 	endpointID string
 	holds      bool
+	// power is a command sent through a power relationship: it is checked,
+	// as it is claimed, against what else its outlet or port feeds.
+	power bool
 }
 
 // markDispatched stamps one pull's deliveries (#1626, #1631): dispatched_at
@@ -495,14 +499,26 @@ func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int6
 	ids := make([]int64, len(delivered))
 	endpoints := make([]string, len(delivered))
 	holds := map[int64]bool{}
+	var powerIDs []int64
 	for i, d := range delivered {
 		ids[i], endpoints[i] = d.id, d.endpointID
 		if d.holds {
 			holds[d.id] = true
 		}
+		if d.power {
+			powerIDs = append(powerIDs, d.id)
+		}
 	}
 	err := p.sampleWrite(ctx, "mark commands dispatched", func(ctx context.Context, tx pgx.Tx) error {
 		clear(claimed) // the write may run again
+		// A power cycle that went through an outlet or port that now feeds
+		// something else is not sent: it is failed here, in the claim's own
+		// transaction, with the reason on the command.
+		if stopped, err := failSharedFeeds(ctx, tx, powerIDs); err != nil {
+			return err
+		} else if len(stopped) > 0 {
+			ids, endpoints = keepNotStopped(delivered, stopped)
+		}
 		rows, err := tx.Query(ctx, `
 			update command c set dispatched_at = now(), first_dispatched_at = coalesce(c.first_dispatched_at, now()),
 				delivery_count = c.delivery_count + 1, dispatched_endpoint_id = u.endpoint_id
@@ -562,6 +578,70 @@ func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int6
 		return nil, err
 	}
 	return claimed, nil
+}
+
+// sharedFeedReason is why a power cycle was not sent: the outlet or port it
+// goes through feeds something else by the time it was claimed.
+const sharedFeedReason = "not sent: another component now shares the power this would cut, so it was left alone; command the outlet or port itself, or end the power relationship that is out of date"
+
+// failSharedFeeds fails each of these power cycles that has not been
+// delivered and whose outlet or port now feeds a component besides the one it
+// is for. A relationship may be added between the issue, which checks, and the
+// claim, so this checks again; a command already taken once is left alone (its
+// cycle may have run). It returns the ids it failed.
+func failSharedFeeds(ctx context.Context, tx pgx.Tx, ids []int64) (map[int64]bool, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := tx.Query(ctx, `select c.id from command c
+		where c.id = any($1::bigint[]) and c.relationship_type = 'power' and c.status = 'issued' and c.delivery_count = 0
+		  and exists (select 1 from power_relationship o
+			where o.upstream_component_id = c.via_component_id and o.upstream_instance = c.target_instance
+			  and o.downstream_component_id <> c.target_id and o.ended_at is null)
+		order by c.id for update of c`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("storage: which power cycles share their outlet: %w", err)
+	}
+	var stopped []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		stopped = append(stopped, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(stopped) == 0 {
+		return nil, nil
+	}
+	now, err := dbNow(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]bool{}
+	for _, id := range stopped {
+		if err := recordOutcome(ctx, tx, id, settlementOutcome{status: "failed", by: SettledByReply, reason: sharedFeedReason}, now); err != nil {
+			return nil, fmt.Errorf("storage: fail command %d, whose outlet is shared: %w", id, err)
+		}
+		out[id] = true
+	}
+	return out, nil
+}
+
+// keepNotStopped is the ids and endpoints of the deliveries not in stopped.
+func keepNotStopped(delivered []dispatch, stopped map[int64]bool) ([]int64, []string) {
+	var ids []int64
+	var endpoints []string
+	for _, d := range delivered {
+		if !stopped[d.id] {
+			ids, endpoints = append(ids, d.id), append(endpoints, d.endpointID)
+		}
+	}
+	return ids, endpoints
 }
 
 // recordCommandLatency writes one per-command latency sample under a
