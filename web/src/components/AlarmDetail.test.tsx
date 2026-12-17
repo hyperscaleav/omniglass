@@ -68,6 +68,16 @@ describe("an alarm in the side panel", () => {
     expect(screen.queryByRole("button", { name: /^Acknowledge/ })).toBeNull();
   });
 
+  it("drops a snooze and a cause the row knew once the alarm no longer has them, and keeps its place", async () => {
+    const row = { ...onComponent, snoozed_until: "2099-01-01T00:00:00Z", snoozed_by: "bob", consequential: true, location_path: "HQ / Floor 2", systems: ["boardroom"] } as Alarm;
+    await mount(row, { component: [onComponent] });
+    expect(await screen.findByRole("button", { name: "Snooze No route to host" })).toBeTruthy();
+    expect(screen.queryByText("Snoozed")).toBeNull();
+    expect(screen.queryByTestId("alarm-root")).toBeNull();
+    expect(value("Location")).toBe("HQ / Floor 2");
+    expect(value("System")).toBe("boardroom");
+  });
+
   it("says it cleared when it clears while it is open, and has nothing left to acknowledge", async () => {
     const { held, changed } = await mount(onComponent, { component: [onComponent] });
     expect(screen.getByRole("button", { name: /^Acknowledge/ })).toBeTruthy();

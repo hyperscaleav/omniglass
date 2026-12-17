@@ -59,11 +59,16 @@ export default function AlarmDetail(props: {
   // A failed read leaves what the row knew.
   const onComponent = useRead(componentAlarmsLive, () => !sys() && !!props.alarm.component_id && ([props.alarm.component_id] as const), { retry: false });
   const onSystem = useRead(systemAlarmsLive, () => sys() && !!props.alarm.system_id && ([props.alarm.system_id] as const), { retry: false });
-  // The record over the row: the record has no place or systems on it, so what
-  // it leaves out is kept. Once read it is kept too, for an old alarm that clears
-  // and leaves the list.
+  // The record in place of the row, with the row's place and systems, which the
+  // record never carries. Nothing else is kept from the row: a field the record
+  // leaves out (a snooze, a cause) is one the alarm no longer has. Once read it
+  // is kept, for an old alarm that clears and leaves the list.
   const record = createMemo<Alarm | undefined>((prev) => (sys() ? onSystem.data : onComponent.data)?.find((x) => x.id === props.alarm.id) ?? prev);
-  const a = createMemo<Alarm>(() => ({ ...props.alarm, ...record() }));
+  const a = createMemo<Alarm>(() => {
+    const { location, location_id, location_path, systems, system_ids } = props.alarm;
+    const r = record();
+    return r ? { location, location_id, location_path, systems, system_ids, ...r } : props.alarm;
+  });
   const root = () => a().root_alarm;
 
   return (
