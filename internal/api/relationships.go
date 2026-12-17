@@ -76,7 +76,7 @@ type relationshipOnDeleteBody struct {
 
 type relationshipBehaviorBody struct {
 	Name     string   `json:"name" doc:"The behavior, such as explains or routes_values"`
-	Scopes   []string `json:"scopes,omitempty" doc:"For explains: where a downstream alarm is a consequence of an upstream one"`
+	Scopes   []string `json:"scopes,omitempty" doc:"For explains: where a downstream alarm is caused by an upstream one"`
 	Mode     string   `json:"mode,omitempty" doc:"For takes_down: whole or in_band"`
 	Triggers []string `json:"triggers,omitempty" doc:"For takes_down: what takes the downstream down"`
 	Things   []string `json:"things,omitempty" doc:"For inherits: what flows"`

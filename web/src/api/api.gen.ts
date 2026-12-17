@@ -727,14 +727,14 @@ export type AlarmBody = {
   /** Who acknowledged it, by name; empty while unacknowledged, or once that user has been purged (the audit log keeps the name) */
   acknowledged_by?: string;
   active: boolean;
+  /** Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is caused by root_alarm, grouped under it, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root */
+  caused?: boolean;
   /** Null while the alarm is active */
   cleared_at?: string;
   /** The component the alarm is on, by name; empty for a system's alarm */
   component: string;
   /** The component's uuid, the stable form of component; empty for a system's alarm */
   component_id: string;
-  /** Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed as a consequence of an upstream outage while it is one (its clear too, unless its raise was told). False for a root */
-  consequential?: boolean;
   /** What the alarm is about: one open alarm per (component, dedup_key) */
   dedup_key: string;
   id: string;
@@ -751,7 +751,7 @@ export type AlarmBody = {
   message: string;
   /** What the alarm is on: a component, or a system for a system event rule's evaluation over its slots together (#3200) */
   owner_kind: AlarmBodyOwnerKind;
-  /** When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise */
+  /** When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise */
   promoted_at?: string;
   raised_at: string;
   /** The rule that raised the alarm, by name: an event rule on a component's alarm, a system event rule on a system's; absent when an operator raised it */
@@ -760,7 +760,7 @@ export type AlarmBody = {
   raised_by_rule_id?: string;
   /** The catalog the raising rule is in: component_event_rule (on a component's alarm) or system_event_rule (on a system's); absent when an operator raised it */
   raised_by_rule_kind?: AlarmBodyRaisedByRuleKind;
-  /** The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one) */
+  /** The root alarm this one is (or, once promoted, was) caused by: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (caused still says it is one) */
   root_alarm?: AlarmRootBody;
   /** The severity level the alarm was raised at, by name (see /severity-levels) */
   severity: string;
@@ -851,7 +851,7 @@ export type AlarmTimelineEntryBody = {
   target?: string;
   /** The alarm transition a notification is about: raised or cleared */
   transition?: string;
-  /** The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage) */
+  /** The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is caused by an upstream outage) */
   what: string;
 };
 
@@ -6084,7 +6084,7 @@ export type FleetDotBody = {
 };
 
 /**
- * Why the health is what it is: impacted when every alarm holding the owner at its health is a consequence of a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)
+ * Why the health is what it is: impacted when every alarm holding the owner at its health is caused by a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)
  */
 export type FleetHealthOutputBodyCause = typeof FleetHealthOutputBodyCause[keyof typeof FleetHealthOutputBodyCause];
 
@@ -6101,18 +6101,18 @@ export type HealthAlarmBody = {
   acknowledged_at?: string;
   /** Who acknowledged it, by name; empty while unacknowledged, or once that user has been purged (the audit log keeps the name) */
   acknowledged_by?: string;
+  /** Whether an upstream's outage explains this alarm: it is caused by root_alarm. False for a root */
+  caused?: boolean;
   /** The component the alarm is on, by name; empty when it is on a child system */
   component: string;
   /** The component's uuid; empty when the alarm is on a child system */
   component_id: string;
-  /** Whether an upstream's outage explains this alarm: it is a consequence of root_alarm. False for a root */
-  consequential?: boolean;
   id: string;
   /** What a rule's alarm is about within its component: the instance of the sample its rule judged, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that judges one series per component */
   instance?: string;
   message: string;
   raised_at: string;
-  /** The root alarm this one is a consequence of; absent for a root, and when the root's component is outside the caller's component:read */
+  /** The root alarm this one is caused by; absent for a root, and when the root's component is outside the caller's component:read */
   root_alarm?: AlarmRootBody;
   severity: string;
   /** Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name) */
@@ -6209,7 +6209,7 @@ export type HealthSystemBody = {
 };
 
 /**
- * Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were
+ * Why the health was what it was from this transition: impacted when every alarm pulling the owner down was caused by an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were
  */
 export type HealthTransitionBodyCause = typeof HealthTransitionBodyCause[keyof typeof HealthTransitionBodyCause];
 
@@ -6220,7 +6220,7 @@ export const HealthTransitionBodyCause = {
 } as const;
 
 export type HealthTransitionBody = {
-  /** Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were */
+  /** Why the health was what it was from this transition: impacted when every alarm pulling the owner down was caused by an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were */
   cause?: HealthTransitionBodyCause;
   /** healthy, degraded, or outage; a transition recorded by an older release may also read incomplete, a slot short of parts never put in, which is now the system-incomplete rule's alarm */
   health: string;
@@ -6239,7 +6239,7 @@ export type FleetHealthOutputBody = {
   alarms?: AlarmBody[] | null;
   /** The health in force when the range opened: the last recorded transition before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it */
   carried_in?: string;
-  /** Why the health is what it is: impacted when every alarm holding the owner at its health is a consequence of a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102) */
+  /** Why the health is what it is: impacted when every alarm holding the owner at its health is caused by a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102) */
   cause?: FleetHealthOutputBodyCause;
   /** When this owner's health was first recorded; absent if never. How long it has been watched, whatever the range */
   first_recorded_at?: string;
@@ -6872,7 +6872,7 @@ export const NotificationBodyChannel = {
 } as const;
 
 /**
- * queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is a consequence of an upstream outage (the reason in last_error, and the root in root_alarm)
+ * queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is caused by an upstream outage (the reason in last_error, and the root in root_alarm)
  */
 export type NotificationBodyStatus = typeof NotificationBodyStatus[keyof typeof NotificationBodyStatus];
 
@@ -6931,10 +6931,10 @@ export type NotificationBody = {
   recipient?: string;
   /** True when the row is addressed to a person whose name the caller may not see */
   recipient_withheld?: boolean;
-  /** On a row suppressed because its alarm is a consequence of an upstream's outage: the root alarm that notifies for it. Absent when the caller's component:read does not admit the root's component (last_error still says it is a consequence) */
+  /** On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. Absent when the caller's component:read does not admit the root's component (last_error still says it is a caused alarm) */
   root_alarm?: AlarmRootBody;
   sent_at?: string;
-  /** queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is a consequence of an upstream outage (the reason in last_error, and the root in root_alarm) */
+  /** queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is caused by an upstream outage (the reason in last_error, and the root in root_alarm) */
   status: NotificationBodyStatus;
   /** The rendered subject */
   subject: string;
@@ -7636,7 +7636,7 @@ export type RelationshipBehaviorBody = {
   /** The behavior, such as explains or routes_values */
   name: string;
   /**
-     * For explains: where a downstream alarm is a consequence of an upstream one
+     * For explains: where a downstream alarm is caused by an upstream one
      * @nullable
      */
   scopes?: string[] | null;
@@ -8220,7 +8220,7 @@ export type SystemEventRuleBody = {
   /** The rule's global switch: off, it evaluates nowhere, whatever its bindings say */
   enabled: boolean;
   /**
-     * The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one
+     * The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its caused alarm, its notifications suppressed while it is one
      * @nullable
      */
   explains: string[] | null;
@@ -24555,7 +24555,7 @@ export const getRetryNotificationUrl = (id: string,) => {
 }
 
 /**
- * Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed, or is a consequence of an upstream outage), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.
+ * Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed, or is caused by an upstream outage), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.
  * @summary Retry a failed notification
  */
 export const retryNotification = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<retryNotificationResponse> => {

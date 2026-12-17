@@ -94,7 +94,7 @@ func (f *sysAlarmFixture) toldOnceAfterRestart(t *testing.T, alarmID string) {
 		t.Fatalf("nothing explains the alarm any more: told %s, want it raised once", got)
 	}
 	for _, a := range f.open(t) {
-		if a.ID == alarmID && (a.Consequential() || a.PromotedAt == nil) {
+		if a.ID == alarmID && (a.Caused() || a.PromotedAt == nil) {
 			t.Errorf("the alarm = %+v, want it standing on its own", a)
 		}
 	}

@@ -9,7 +9,7 @@ import (
 )
 
 // Health is severity plus a structured cause (#3102, ADR-2895): a component,
-// system or location pulled down only by consequences of an upstream outage
+// system or location pulled down only by alarms caused by an upstream outage
 // reads impacted by that outage's root alarm, recorded on each transition;
 // mixed reads own, still naming the root it sits under. The worst-wins value
 // never moves for it, and a change of cause at one value is a transition.
@@ -64,7 +64,7 @@ func TestHealthRecordsWhetherItIsImpactedByAnUpstreamOutage(t *testing.T) {
 	// A second bar in the slot, down for its own reason (nothing it depends
 	// on is out): mixed reads own, naming bar-2's alarm, the root inside the
 	// system, recorded as a transition at the same value. Every alarm on bar-1 is a
-	// consequence while its switch is out, so the mix is across components.
+	// caused alarm while its switch is out, so the mix is across components.
 	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-2", ProductName: &f.bar.Name}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}

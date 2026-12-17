@@ -1,6 +1,6 @@
 // Package correlate is the one root chooser (#2895, ADR-2895, #3632): given
-// what explains an alarm, it names the root alarm the alarm is a consequence
-// of. Pure: storage reads the inputs once a round and records the answer.
+// what explains an alarm, it names the root alarm the alarm is caused
+// by. Pure: storage reads the inputs once a round and records the answer.
 //
 // The precedence, stated once (Choose): a relationship root first (today the
 // dependency edges, walked up from the alarm's component), then rule-to-rule
@@ -27,7 +27,7 @@ type Edge struct {
 // severity takes its component out (an outage explains everything downstream
 // of the component); Instance is what it is about within its component, so an
 // alarm on a switch's port explains the component plugged into that port.
-// Root is the alarm's own root while it is consequential (and not promoted)
+// Root is the alarm's own root while it is caused (and not promoted)
 // and that root is open, "" when it is a root. Named is the root it names
 // as stored, open or not ("" for none; Root when unset), and NamedOn that
 // root's component: adoption reads them. NamedOn is required whenever Named
@@ -45,7 +45,7 @@ type Alarm struct {
 }
 
 // rootID is the root an explaining alarm passes on: its own root when it is
-// consequential, else itself.
+// caused, else itself.
 func (a Alarm) rootID() string {
 	if a.Root != "" {
 		return a.Root
@@ -76,7 +76,7 @@ func explains(a Alarm, e Edge) bool {
 	return a.Outage
 }
 
-// Choose is the root an alarm is a consequence of, and whether it has one,
+// Choose is the root an alarm is caused by, and whether it has one,
 // by the one precedence: the alarms its relationships offer (the nearest
 // level of explaining alarms up its dependencies), then the open alarms of
 // the rules that explain its rule. The first step offering any decides: its
@@ -106,7 +106,7 @@ func earliest(found []Alarm) Alarm {
 	})
 }
 
-// Root names the root alarm a component's alarms are consequences of, and
+// Root names the root alarm a component's alarms are caused by, and
 // whether there is one: Choose over the alarms its relationships offer.
 func Root(component string, edges []Edge, alarms []Alarm) (string, bool) {
 	id, _, ok := newGraph(edges, alarms).root(component)
@@ -400,9 +400,9 @@ type Link struct {
 }
 
 // Lift flattens chains of roots: an open, unpromoted alarm whose root is
-// itself an unpromoted consequence of an open root moves up to that root, and
-// on until the chain ends, so every consequence names one root (a mid rule
-// rooted after its own consequences were rooted under it leaves them two
+// itself an unpromoted alarm caused by an open root moves up to that root, and
+// on until the chain ends, so every caused alarm names one root (a mid rule
+// rooted after its own caused alarms were rooted under it leaves them two
 // levels deep). It returns each alarm of from whose root moves, to its new
 // root. A chain never lifts an alarm onto itself, and a cycle terminates.
 func Lift(from []string, links map[string]Link) map[string]string {

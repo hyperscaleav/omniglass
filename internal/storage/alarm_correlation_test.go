@@ -17,8 +17,8 @@ import (
 )
 
 // Dependency correlation (#3100, ADR-2895): an alarm on a component whose
-// upstream is in outage, along any kind of edge and transitively, is a
-// consequence of that outage. It is marked with its root alarm, stays its own
+// upstream is in outage, along any kind of edge and transitively, is
+// caused by that outage. It is marked with its root alarm, stays its own
 // row, and its notifications are written suppressed naming the root, so a down
 // switch pages once.
 
@@ -125,7 +125,7 @@ func TestASwitchOutageRootsItsDependentsAlarmsAndPagesOnce(t *testing.T) {
 	for _, c := range []string{"display-1", "display-2", "decoder-1"} {
 		kids = append(kids, f.raise(t, c, "high", "unreachable"))
 	}
-	if r := f.alarm(t, "switch-1", root.ID); r.Consequential() {
+	if r := f.alarm(t, "switch-1", root.ID); r.Caused() {
 		t.Errorf("the switch's own alarm = %+v, want a root", r)
 	}
 	queued := 0
@@ -139,35 +139,35 @@ func TestASwitchOutageRootsItsDependentsAlarmsAndPagesOnce(t *testing.T) {
 	}
 	for _, k := range kids {
 		a := f.alarm(t, k.ComponentName, k.ID)
-		if !a.Consequential() || a.RootAlarmID != root.ID || a.RootComponentName != "switch-1" {
-			t.Errorf("%s's alarm = root %q on %q, want consequential of the switch's %s", k.ComponentName, a.RootAlarmID, a.RootComponentName, root.ID)
+		if !a.Caused() || a.RootAlarmID != root.ID || a.RootComponentName != "switch-1" {
+			t.Errorf("%s's alarm = root %q on %q, want caused of the switch's %s", k.ComponentName, a.RootAlarmID, a.RootComponentName, root.ID)
 		}
 		ns := f.rows(t, k.ID)
 		if len(ns) == 0 {
 			t.Errorf("%s's raise wrote no row; a suppressed row stays on the alarm's history", k.ComponentName)
 		}
 		for _, n := range ns {
-			if n.Status != storage.NotificationSuppressed || n.LastError != storage.ConsequenceSuppressed || n.RootComponentName != "switch-1" {
-				t.Errorf("%s's %s row = %s %q root %q, want suppressed as a consequence, its root read as switch-1", k.ComponentName, n.Transition, n.Status, n.LastError, n.RootComponentName)
+			if n.Status != storage.NotificationSuppressed || n.LastError != storage.CausedSuppressed || n.RootComponentName != "switch-1" {
+				t.Errorf("%s's %s row = %s %q root %q, want suppressed as a caused alarm, its root read as switch-1", k.ComponentName, n.Transition, n.Status, n.LastError, n.RootComponentName)
 			}
 		}
 	}
 	// A degraded upstream explains nothing.
 	f.raise(t, "amp-1", "warning", "hot")
-	if s := f.alarm(t, "speaker-1", f.raise(t, "speaker-1", "high", "no-audio").ID); s.Consequential() {
+	if s := f.alarm(t, "speaker-1", f.raise(t, "speaker-1", "high", "no-audio").ID); s.Caused() {
 		t.Errorf("the speaker's alarm under a degraded amplifier = root %q, want a root of its own", s.RootAlarmID)
 	}
 }
 
 // A signal upstream roots too: a down video server explains its decoder's
 // "no signal". And an alarm open before its upstream's outage becomes
-// consequential when the outage opens, its clear then still notifying since
+// caused when the outage opens, its clear then still notifying since
 // its raise was announced.
 func TestAnOutageRootsTheOpenAlarmsOfWhatDependsOnIt(t *testing.T) {
 	t.Parallel()
 	f := newCorrFixture(t)
 	early := f.raise(t, "decoder-1", "high", "no-signal")
-	if a := f.alarm(t, "decoder-1", early.ID); a.Consequential() {
+	if a := f.alarm(t, "decoder-1", early.ID); a.Caused() {
 		t.Fatalf("with nothing upstream down the decoder's alarm = root %q, want a root", a.RootAlarmID)
 	}
 	// Its raise reaches people before the server goes down.
@@ -199,7 +199,7 @@ func TestAnOutageRootsTheOpenAlarmsOfWhatDependsOnIt(t *testing.T) {
 
 // A cycle across kinds keeps the older outage the root: the switch is
 // powered from a PDU whose management port is on that switch. The PDU's
-// outage opens first, so the switch's, opened after, is its consequence,
+// outage opens first, so the switch's, opened after, is its caused alarm,
 // and the PDU's alarm is not moved under the newer one.
 func TestACycleAcrossKindsKeepsTheOlderOutageTheRoot(t *testing.T) {
 	t.Parallel()
@@ -225,7 +225,7 @@ func TestACycleAcrossKindsKeepsTheOlderOutageTheRoot(t *testing.T) {
 
 // An upstream that recovers in the same round a dependent fails roots
 // nothing: the round's ends are cleared before its raises are rooted, so the
-// display's new alarm is not named a consequence of the switch alarm that
+// display's new alarm is not named caused by the switch alarm that
 // closed beside it.
 func TestAnUpstreamEndingInTheRoundADependentFiresRootsNothing(t *testing.T) {
 	t.Parallel()
@@ -315,8 +315,8 @@ func TestAQueuedRaiseIsSuppressedOnceItsUpstreamsOutageOpens(t *testing.T) {
 		t.Error("the display's raise was sent after the switch's outage explained it")
 	}
 	for _, n := range f.rows(t, child.ID) {
-		if n.Status != storage.NotificationSuppressed || n.LastError != storage.ConsequenceSuppressed || n.RootComponentName != "switch-1" {
-			t.Errorf("the display's %s row = %s %q root %q, want suppressed as a consequence of switch-1", n.Transition, n.Status, n.LastError, n.RootComponentName)
+		if n.Status != storage.NotificationSuppressed || n.LastError != storage.CausedSuppressed || n.RootComponentName != "switch-1" {
+			t.Errorf("the display's %s row = %s %q root %q, want suppressed as caused by switch-1", n.Transition, n.Status, n.LastError, n.RootComponentName)
 		}
 	}
 	if err := f.gw.ClearAlarm(f.ctx, "", "display-1", child.ID); err != nil {
@@ -370,7 +370,7 @@ func TestOnlyAPortsLinkAlarmRootsWhatIsPluggedIntoIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := f.raise(t, "speaker-1", "high", "unreachable")
-	if a := f.alarm(t, "speaker-1", first.ID); a.Consequential() {
+	if a := f.alarm(t, "speaker-1", first.ID); a.Caused() {
 		t.Errorf("a warning on switch-1 rooted speaker-1: %+v", a.RootAlarmID)
 	}
 	// A rule on the port's link, a warning (the switch is not out), roots the
@@ -388,11 +388,11 @@ func TestOnlyAPortsLinkAlarmRootsWhatIsPluggedIntoIt(t *testing.T) {
 		}
 	}
 	link("ge5")
-	if a := f.alarm(t, "speaker-1", first.ID); a.Consequential() {
+	if a := f.alarm(t, "speaker-1", first.ID); a.Caused() {
 		t.Errorf("ge5 going down rooted the speaker on ge2: %+v", a.RootAlarmID)
 	}
 	link("ge2")
-	if a := f.alarm(t, "speaker-1", first.ID); !a.Consequential() || a.RootComponentName != "switch-1" {
+	if a := f.alarm(t, "speaker-1", first.ID); !a.Caused() || a.RootComponentName != "switch-1" {
 		t.Errorf("ge2 going down left the speaker plugged into it = root %q, want switch-1's port alarm", a.RootAlarmID)
 	}
 }
@@ -426,7 +426,7 @@ func TestAnOutagesAdoptionSkipsAnAlarmRowItCannotLock(t *testing.T) {
 	if err := tx.Rollback(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if a := f.alarm(t, "display-1", child.ID); a.Consequential() {
+	if a := f.alarm(t, "display-1", child.ID); a.Caused() {
 		t.Errorf("the held alarm was rooted through its lock: %+v", a.RootAlarmID)
 	}
 }

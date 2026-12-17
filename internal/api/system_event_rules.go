@@ -43,7 +43,7 @@ type systemEventRuleBody struct {
 	ClearEventType   string                    `json:"clear_event_type,omitempty" doc:"The event type the rule writes on the system when it clears, by name; absent, it writes none"`
 	Message          string                    `json:"message,omitempty" doc:"The message its events and alarm carry; the rule's label or name when empty"`
 	Enabled          bool                      `json:"enabled" doc:"The rule's global switch: off, it evaluates nowhere, whatever its bindings say"`
-	Explains         []string                  `json:"explains" doc:"The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one"`
+	Explains         []string                  `json:"explains" doc:"The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its caused alarm, its notifications suppressed while it is one"`
 	Slots            []string                  `json:"slots" doc:"The slots its criteria name (slot.<name>): a standard it binds to must declare every one. Empty for a rule that reads only members, unslotted, slots and system"`
 	Reads            []systemEventRuleReadBody `json:"reads" doc:"The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system"`
 	Variables        []string                  `json:"variables" doc:"The variables the criteria read by name (var[\"<name>\"]), sorted, each resolved for the system evaluated; a write of one evaluates again the systems under it"`
