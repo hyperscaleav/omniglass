@@ -291,7 +291,7 @@ type ownerRef struct {
 //
 // Each owner is recomputed once per call, however many of its descendants the
 // call touches, and from its direct inputs only: a system from its alarms, a
-// location from its children's recorded verdicts (locationHealth). So the
+// location from its children's recorded verdicts (locationChildren and rollUpLocations in health_batch.go). So the
 // cost of a write is its chain's length, not the size of the fleet under it
 // (#1562).
 //
@@ -560,7 +560,7 @@ func (p *PG) movedOrDefer(ctx context.Context, tx pgx.Tx, deferred *healthDeferr
 }
 
 // bottomUp orders a location chain so every location comes after each of its
-// children in the set, which is the order locationHealth needs: a location
+// children in the set, which is the order the location rollup needs: a location
 // folds its children's recorded verdicts, so a child has to be recorded before
 // its parent reads it. parents maps a location's id to its parent's; the set is
 // closed upward (locationsOver returns every ancestor), so a location's depth
@@ -862,7 +862,7 @@ func (p *PG) componentHealthCause(ctx context.Context, q txQuerier, componentID 
 	return values[componentID], causes[componentID], nil
 }
 
-// locationHealthCause is locationHealth with its cause (#3102): the same
+// locationHealthCause is the one-location read with its cause (#3102): the same
 // direct children's recorded rows, read with their recorded cause and root.
 func (p *PG) locationHealthCause(ctx context.Context, q txQuerier, locationID string) (health.Value, health.Cause, error) {
 	rows, err := locationChildren(ctx, q, []string{locationID})
@@ -1046,7 +1046,7 @@ type SystemHealthEntry struct {
 // a caller sees a verdict for exactly the systems it sees rows for, and an empty
 // scope is an empty answer rather than a refusal.
 //
-// The shape is locationHealth's, one `distinct on` pass over the series rather
+// The shape is locationChildren's, one `distinct on` pass over the series rather
 // than a correlated latest-row subquery per system, so a fleet of fifteen
 // thousand systems reads the property series once and not once per row.
 //

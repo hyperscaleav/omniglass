@@ -93,7 +93,8 @@ sets, and so is a system fire of a rule another rule explains, so the notificati
 suppressed. The evaluator's own transitions write no audit row. On the bench's transition-heavy batches the
 statements that write transitions stay at about five a tier however many there are, and a batch with
 dependency edges, an explained rule, notifying action rules and a room for every system costs the same number
-of statements for 12 rooms as for 3.
+of statements for 12 rooms as for 3. The one exception is the tick that clears them: the evaluator
+re-reads each series it clears (three statements a component), so that tick still grows with the batch.
 
 Every derived sample carries its lineage on the row: `provenance` says where it came from (observed,
 calculated, intended or declared), and a calculated row names its `source_rule` and the rule's id, so its
