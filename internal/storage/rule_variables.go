@@ -66,6 +66,11 @@ var (
 	// on: writing them would read the variable's value back through the
 	// rule's outcome.
 	ErrCriteriaVariableForbidden = errors.New("storage: criteria reading a variable need variable read over every owner they evaluate on")
+	// ErrCriteriaUpstreamForbidden is criteria reading a value through a
+	// relationship (#3634) written by a caller without an all-scope component
+	// read: moving the line would tell them a value of a component they may not
+	// read, and which component that is changes whenever the relationship does.
+	ErrCriteriaUpstreamForbidden = errors.New("storage: criteria reading a value through a relationship need an all-scope component read")
 )
 
 // numberValueTypes are the variable types criteria read: var binds numbers.

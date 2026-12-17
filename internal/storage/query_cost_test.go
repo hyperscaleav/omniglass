@@ -749,7 +749,7 @@ func outletFleet(t testing.TB, db *querycost.DB, items int) func() error {
 	db.Exec(t, `insert into power_relationship (upstream_component_id, upstream_instance, downstream_component_id, by)
 		select (select id from component where name = 'pdu'), substr(name, 9), id, 'seed' from component where name like 'display-%'`)
 	if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{Name: drawsNothing, SampleKey: "power-state",
-		Fire: rules.Criteria{Expr: drawFire}, Severity: "average", FireEventType: "rule-fired"}, scope.Set{All: true}); err != nil {
+		Fire: rules.Criteria{Expr: drawFire}, Severity: "average", FireEventType: "rule-fired", ComponentRead: scope.Set{All: true}}, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	db.Exec(t, `insert into component_event_rule_binding (rule_id, product_id, official)

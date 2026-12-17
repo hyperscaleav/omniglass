@@ -43,7 +43,7 @@ func newDrawRig(t *testing.T) *drawRig {
 func (r *drawRig) rule(t *testing.T, name, fire string) *storage.EventRule {
 	t.Helper()
 	made, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: name, SampleKey: "power-state",
-		Fire: rules.Criteria{Expr: fire}, Severity: "average", FireEventType: "rule-fired"}, r.all)
+		Fire: rules.Criteria{Expr: fire}, Severity: "average", FireEventType: "rule-fired", ComponentRead: r.all}, r.all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,14 +169,14 @@ func TestSavingARuleChecksWhatItReadsThroughARelationship(t *testing.T) {
 		"a key that is no literal": {`upstream.power[key] == 1`, "upstream"},
 	} {
 		_, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "refused", SampleKey: "power-state",
-			Fire: rules.Criteria{Expr: c.fire}, FireEventType: "rule-fired"}, all)
+			Fire: rules.Criteria{Expr: c.fire}, FireEventType: "rule-fired", ComponentRead: all}, all)
 		var at *rules.CriteriaError
 		if !errors.Is(err, storage.ErrEventRuleInvalid) || !errors.As(err, &at) || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want a refusal of the criteria naming %q", name, err, c.want)
 		}
 	}
 	typo := rules.Criteria{Expr: `upstream.power["outlet-curent"] < 1`}
-	if _, err := r.gw.UpdateEventRule(r.ctx, "", drawsNothing, storage.EventRulePatch{Fire: &typo}, all); !errors.Is(err, storage.ErrEventRuleInvalid) {
+	if _, err := r.gw.UpdateEventRule(r.ctx, "", drawsNothing, storage.EventRulePatch{Fire: &typo, ComponentRead: all}, all); !errors.Is(err, storage.ErrEventRuleInvalid) {
 		t.Errorf("an edit to a key that is none: %v, want a refusal", err)
 	}
 	if _, err := r.gw.CreateEventRuleBinding(r.ctx, "", drawsNothing, storage.EventRuleBindingSpec{Component: "display-1",
@@ -412,8 +412,40 @@ func TestARuleThatFiresWithoutItsUpstreamIsRefused(t *testing.T) {
 	t.Parallel()
 	r := newDrawRig(t)
 	_, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "off-or-overdraw", SampleKey: "power-state",
-		Fire: rules.Criteria{Expr: `value == "off" || upstream.power["outlet-current"] > 5`}, Severity: "average", FireEventType: "rule-fired"}, r.all)
+		Fire: rules.Criteria{Expr: `value == "off" || upstream.power["outlet-current"] > 5`}, Severity: "average", FireEventType: "rule-fired",
+		ComponentRead: r.all}, r.all)
 	if !errors.Is(err, storage.ErrEventRuleInvalid) || !strings.Contains(err.Error(), "&&") {
 		t.Errorf("a rule reading the outlet under || was saved, or refused for another reason: %v", err)
+	}
+}
+
+// A rule that reads a value through a relationship can read any component, and
+// which one changes whenever the relationship does, so writing one takes an
+// all-scope component read. A check of today's upstream would go stale.
+func TestARuleReadingThroughARelationshipTakesAnAllScopeRead(t *testing.T) {
+	t.Parallel()
+	r := newDrawRig(t)
+	narrow := scope.Set{IDs: []string{r.comps["display-1"]}}
+	spec := storage.EventRuleSpec{Name: "reads-a-pdu", SampleKey: "power-state", Fire: rules.Criteria{Expr: drawFire},
+		Severity: "average", FireEventType: "rule-fired", ComponentRead: narrow}
+	if _, err := r.gw.CreateEventRule(r.ctx, "", spec, r.all); !errors.Is(err, storage.ErrCriteriaUpstreamForbidden) {
+		t.Errorf("a rule reading a PDU, saved under a narrow read: %v, want forbidden", err)
+	}
+	reads := rules.Criteria{Expr: drawFire}
+	if _, err := r.gw.UpdateEventRule(r.ctx, "", drawsNothing, storage.EventRulePatch{Fire: &reads, ComponentRead: narrow}, r.all); err != nil {
+		t.Errorf("an edit that leaves the criteria as they are: %v, want it saved", err)
+	}
+	other := rules.Criteria{Expr: `value == "on" && upstream.power["outlet-current"] < 0.3`}
+	if _, err := r.gw.UpdateEventRule(r.ctx, "", drawsNothing, storage.EventRulePatch{Fire: &other, ComponentRead: narrow}, r.all); !errors.Is(err, storage.ErrCriteriaUpstreamForbidden) {
+		t.Errorf("an edit of the criteria under a narrow read: %v, want forbidden", err)
+	}
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "own-only", SampleKey: "power-state",
+		Fire: rules.Criteria{Expr: `value == "off"`}, Severity: "average", FireEventType: "rule-fired", ComponentRead: narrow}, r.all); err != nil {
+		t.Errorf("a rule that reads no relationship under a narrow read: %v, want it saved", err)
+	}
+	fire := rules.Criteria{Expr: drawFire}
+	if _, err := r.gw.CreateEventRuleBinding(r.ctx, "", "own-only", storage.EventRuleBindingSpec{Component: "display-1",
+		Overrides: storage.EventRuleOverrides{Fire: &fire}, VariableRead: r.all}, narrow, narrow); !errors.Is(err, storage.ErrCriteriaUpstreamForbidden) {
+		t.Errorf("a binding reading a PDU by someone who reads only the display: %v, want forbidden", err)
 	}
 }

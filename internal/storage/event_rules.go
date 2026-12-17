@@ -125,6 +125,10 @@ type EventRuleSpec struct {
 	// reading a variable need it over every owner they evaluate on
 	// (ErrCriteriaVariableForbidden). It grants nothing else.
 	VariableRead scope.Set
+	// ComponentRead is the caller's component read scope (#3634): criteria
+	// reading a value through a relationship need it all-scope
+	// (ErrCriteriaUpstreamForbidden). It grants nothing else.
+	ComponentRead scope.Set
 	// Bind, on a create, binds the new rule at this point (its Product,
 	// Component or Transport) in the same transaction, as every rule kind's
 	// create may (#3333): a point the rule does not fit refuses the create
@@ -158,6 +162,8 @@ type EventRulePatch struct {
 	// reading a variable need it over every owner they evaluate on
 	// (ErrCriteriaVariableForbidden). It grants nothing else.
 	VariableRead scope.Set
+	// ComponentRead is EventRuleSpec's.
+	ComponentRead scope.Set
 }
 
 // Event rule sentinels.
@@ -594,6 +600,9 @@ func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRule
 	if err != nil {
 		return nil, err
 	}
+	if err := requireUpstreamRead(r.FireCriteria, r.ClearCriteria, spec.ComponentRead); err != nil {
+		return nil, err
+	}
 	fire, clear, err := ruleArgs(r)
 	if err != nil {
 		return nil, err
@@ -749,6 +758,11 @@ func (p *PG) UpdateEventRule(ctx context.Context, actorID, name string, patch Ev
 		}
 		if vars, err = eventRuleVariables(ctx, tx, r, varRead); err != nil {
 			return nil, err
+		}
+		if !sameRuleJSON(r.FireCriteria, old.FireCriteria) || !sameRuleJSON(r.ClearCriteria, old.ClearCriteria) {
+			if err := requireUpstreamRead(r.FireCriteria, r.ClearCriteria, patch.ComponentRead); err != nil {
+				return nil, err
+			}
 		}
 	}
 	// A patch that changes nothing writes nothing: no version bump, no audit.

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
 // A component event rule reads a value of another component through a
@@ -150,6 +151,20 @@ func writeUpstreamReads(ctx context.Context, tx pgx.Tx, ruleID, bindingID string
 		select $1::uuid, nullif($2, '')::uuid, k.t, k.k, k.l from unnest($3::text[], $4::text[], $5::text[]) as k(t, k, l)`,
 		ruleID, bindingID, types, names, lanes); err != nil {
 		return fmt.Errorf("storage: record what a rule reads through relationships: %w", err)
+	}
+	return nil
+}
+
+// requireUpstreamRead refuses criteria that read a value through a relationship
+// unless the caller's component read is all-scope (ErrCriteriaUpstreamForbidden).
+// It is not held to today's upstream: a relationship made later would pass it by.
+func requireUpstreamRead(fire rules.Criteria, clear *rules.Criteria, componentRead scope.Set) error {
+	if componentRead.All {
+		return nil
+	}
+	reads, err := rules.CriteriaUpstreamReads(fire, clear)
+	if err == nil && len(reads) > 0 {
+		return ErrCriteriaUpstreamForbidden
 	}
 	return nil
 }

@@ -105,6 +105,23 @@ func TestARuleReadsThroughARelationshipOverHTTP(t *testing.T) {
 		t.Errorf("a caller who may not read the PDU was shown %+v, want no component", p)
 	}
 
+	// Someone who may change disp-1 but not read its PDU cannot write criteria of
+	// their own that read the PDU: moving the line would tell them its current.
+	c.do(owner, http.MethodPost, "/event-rules", map[string]any{"name": "probe", "sample_key": "power-state", "severity": "average",
+		"fire_event_type": "rule-fired", "fire_criteria": map[string]any{"expr": `value == "nothing"`}}, http.StatusCreated)
+	operator := setupScopedUser(t, ctx, dsn, "disp-operator", grantSpec{role: "operator", scopeKind: "component", scopeID: ids["disp-1"]})
+	reads := map[string]any{"expr": `value == "on" && upstream.power["outlet-current"] > 1.0`}
+	c.do(operator, http.MethodPost, "/event-rules/local/probe/bindings", map[string]any{"component": "disp-1", "fire_criteria": reads}, http.StatusForbidden)
+	var bound struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(c.do(operator, http.MethodPost, "/event-rules/local/probe/bindings", map[string]any{"component": "disp-1"},
+		http.StatusCreated), &bound); err != nil {
+		t.Fatal(err)
+	}
+	c.do(operator, http.MethodPatch, "/event-rules/local/probe/bindings/"+bound.ID, map[string]any{"fire_criteria": reads}, http.StatusForbidden)
+	c.do(owner, http.MethodPatch, "/event-rules/local/probe/bindings/"+bound.ID, map[string]any{"fire_criteria": reads}, http.StatusOK)
+
 	type alarms struct {
 		Alarms []struct {
 			RaisedByRule string `json:"raised_by_rule"`

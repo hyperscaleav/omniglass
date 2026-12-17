@@ -546,6 +546,9 @@ func (p *PG) createBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule strin
 	if err != nil {
 		return nil, err
 	}
+	if fire, clear := overridingCriteria(ov); requireUpstreamRead(fire, clear, read) != nil {
+		return nil, ErrCriteriaUpstreamForbidden
+	}
 	comps, err := bindingReach(ctx, tx, pt.kind, pt.productID, pt.componentID, pt.transport)
 	if err != nil {
 		return nil, err
@@ -742,6 +745,10 @@ func (p *PG) UpdateEventRuleBinding(ctx context.Context, actorID, rule, binding 
 	criteria := patch.Fire.Set || patch.Clear.Set
 	if criteria {
 		if vars, err = bindingVariables(ctx, tx, r, ov, patch.VariableRead, old.ComponentID); err != nil {
+			return nil, err
+		}
+		fire, clear := overridingCriteria(ov)
+		if err := requireUpstreamRead(fire, clear, read); err != nil {
 			return nil, err
 		}
 	}
