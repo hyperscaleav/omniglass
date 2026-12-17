@@ -1,8 +1,8 @@
 # An endpoint reached through a closed upstream is held, with that upstream named as the cause
 #
-# A path dependency says a component is reached through another: a touch panel behind its room's
-# videobar. It was recorded and not yet followed. Now the outpost follows it: while the upstream's gate
-# is closed, the dependent's in-band endpoints carry an upstream reason naming it, their polls are
+# A connection says a component is reached through another: a touch panel behind its room's
+# videobar. The outpost follows it: while the upstream's gate
+# is closed, the downstream component's in-band endpoints carry an upstream reason naming it, their polls are
 # held and their probes are not run, so the videobar alone reads as down. Once the videobar reopens,
 # the panel waits for its own probe to read up (#1652).
 
@@ -22,10 +22,10 @@ Enter
 Wait
 Show
 
-Type "# Record it as a path edge"
+Type "# Record it as a connection"
 Enter
 Wait
-Type `omniglass component dependency create "$p" --kind path --upstream "$b" >/dev/null && omniglass component dependency list "$p" | jq -c '.upstreams[] | {component, upstream, kind}'`
+Type `omniglass relationship create --type connection --upstream "$b" --downstream-kind component --downstream "$p" >/dev/null && omniglass component relationship list "$p" | jq -c --arg p "$p" '.relationships[] | select(.downstream == $p) | {downstream, upstream, type}'`
 Enter
 Wait
 
@@ -58,7 +58,7 @@ Type `omniglass component reachability list "$b" | jq -c '.endpoints[] | {endpoi
 Enter
 Wait
 
-Type "# The panel is closed by the path: an upstream reason naming the videobar"
+Type "# The panel is closed by the connection: an upstream reason naming the videobar"
 Enter
 Wait
 Type `omniglass component reachability list "$p" | jq -c '.endpoints[] | {endpoint, gate_reasons: [.gate_reasons[]? | {kind, since, component}]}'`
