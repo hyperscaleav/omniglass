@@ -142,7 +142,6 @@ async function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, membership
     "/components/{name}/effective-variables": { variables: [] },
     "/components/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
     "/components/{name}/effective-secrets": { secrets: [] },
-    "/components/{name}/dependencies": { upstream: [], downstream: [] },
     "/components/{name}/relationships": { relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 },
     "/components/{name}/unmatched": { records: [] },
     "/components/{name}/instances": { keys: [] },

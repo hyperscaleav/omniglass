@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { distantHolders, groupDependents, dependencyChoices, refusalWords, upstreamHolds, kindLabel, evidenceWords, disagreeing, portDown, type Proposal } from "./dependencies";
+import { distantHolders, groupDependents, dependencyChoices, refusalWords, upstreamHolds, kindLabel, evidenceWords, disagreeing, dependencyOf, type Proposal } from "./dependencies";
 import type { Component } from "./components";
 import { uuidFor } from "./testids";
 import type { Reachability } from "./reachability";
@@ -101,11 +101,19 @@ describe("disagreeing", () => {
   });
 });
 
-describe("portDown", () => {
-  it("is true only for an edge whose port the upstream reports down", () => {
-    expect(portDown({ port: "ge2", port_state: "down" })).toBe(true);
-    expect(portDown({ port: "ge2", port_state: "up" })).toBe(false);
-    expect(portDown({ port: "ge2", port_state: "unknown" })).toBe(false);
-    expect(portDown({})).toBe(false);
+// The panel shows four relationship types in its own words (#3634); the
+// Relationships panel shows the other two.
+describe("dependencyOf", () => {
+  const rel = (type: string, over = {}) =>
+    ({ id: "r", type, upstream: "u", upstream_id: "U", downstream: "d", downstream_id: "D", ...over }) as never;
+  it("reads each type in the panel's words, the instance as an outlet or a port", () => {
+    expect(dependencyOf(rel("power", { upstream_instance: "3" }))).toMatchObject({ kind: "power", outlet: "3", component: "d", component_id: "D", upstream: "u", upstream_id: "U" });
+    expect(dependencyOf(rel("connection", { upstream_instance: "ge1" }))).toMatchObject({ kind: "path", port: "ge1", outlet: undefined });
+    expect(dependencyOf(rel("host"))).toMatchObject({ kind: "host", outlet: undefined, port: undefined });
+    expect(dependencyOf(rel("signal", { carries: "media" }))).toMatchObject({ kind: "signal", role: "media" });
+  });
+  it("leaves out what the Relationships panel shows", () => {
+    expect(dependencyOf(rel("observation"))).toBeNull();
+    expect(dependencyOf(rel("management"))).toBeNull();
   });
 });

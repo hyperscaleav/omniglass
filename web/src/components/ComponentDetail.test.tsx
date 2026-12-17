@@ -123,7 +123,6 @@ function world(w: World = {}): Table {
     "/components/{name}/effective-variables": { variables: [] },
     "/components/{name}/effective-secrets": { secrets: [] },
     "/components/{name}/effective-placement": w.placement ?? { placement: { source: "default" }, candidates: [] },
-    "/components/{name}/dependencies": { upstream: [], downstream: [] },
     "/components/{name}/relationships": { relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 },
     "/components/{name}/unmatched": { records: [] },
     "/views/components/{name}/event-rules": { event_rules: [], actions: [] },
