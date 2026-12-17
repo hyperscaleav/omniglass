@@ -51,6 +51,20 @@ func TestExpectEveryIsTheShortestDeclared(t *testing.T) {
 	}
 }
 
+// The shortest time a driver may declare is taken; only expect_every has one,
+// since nothing times a record_every yet.
+func TestTheShortestExpectEveryIsTaken(t *testing.T) {
+	t.Parallel()
+	s, err := driver.Parse([]byte(pushedOnly))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Provides[0].ExpectEvery, s.Provides[0].RecordEvery = "30s", "5s"
+	if err := s.Validate(relCatalog()); err != nil {
+		t.Errorf("30s is refused: %v", err)
+	}
+}
+
 // A pushed-only driver holds nothing that needs an endpoint, and each refusal
 // says what to change.
 func TestAPushedOnlyDriverIsRefusedWhatNeedsAnEndpoint(t *testing.T) {
@@ -59,17 +73,18 @@ func TestAPushedOnlyDriverIsRefusedWhatNeedsAnEndpoint(t *testing.T) {
 		mut  func(*driver.Spec)
 		want string
 	}{
-		"no provides":    {func(s *driver.Spec) { s.Provides = nil }, "names no transport"},
-		"a poll":         {func(s *driver.Spec) { s.Polls = validSpec().Polls }, "names no transport"},
-		"a command":      {func(s *driver.Spec) { s.Commands = []driver.CommandBinding{{CommandType: "set-power"}} }, "names no transport"},
-		"an input":       {func(s *driver.Spec) { s.Inputs = []driver.Input{{Name: "host", Kind: "string"}} }, "inputs"},
-		"a session":      {func(s *driver.Spec) { s.Session = &driver.SessionSpec{} }, "session"},
-		"a ladder":       {func(s *driver.Spec) { s.Ladder = &driver.Ladder{} }, "ladder"},
-		"a collector":    {func(s *driver.Spec) { s.Collector = "server" }, "collector"},
-		"unmatched":      {func(s *driver.Spec) { s.Unmatched = "log" }, "unmatched"},
-		"a health check": {func(s *driver.Spec) { s.HealthCheck = &driver.HealthCheck{Poll: "api-health", Every: "5m"} }, "health_check"},
-		"a bad serves":   {func(s *driver.Spec) { s.Provides[0].Serves = "lunch" }, `serves "lunch"`},
-		"no expect time": {func(s *driver.Spec) { s.Provides[0].ExpectEvery = "often" }, "expect_every"},
+		"no provides":      {func(s *driver.Spec) { s.Provides = nil }, "names no transport"},
+		"a poll":           {func(s *driver.Spec) { s.Polls = validSpec().Polls }, "names no transport"},
+		"a command":        {func(s *driver.Spec) { s.Commands = []driver.CommandBinding{{CommandType: "set-power"}} }, "names no transport"},
+		"an input":         {func(s *driver.Spec) { s.Inputs = []driver.Input{{Name: "host", Kind: "string"}} }, "inputs"},
+		"a session":        {func(s *driver.Spec) { s.Session = &driver.SessionSpec{} }, "session"},
+		"a ladder":         {func(s *driver.Spec) { s.Ladder = &driver.Ladder{} }, "ladder"},
+		"a collector":      {func(s *driver.Spec) { s.Collector = "server" }, "collector"},
+		"unmatched":        {func(s *driver.Spec) { s.Unmatched = "log" }, "unmatched"},
+		"a health check":   {func(s *driver.Spec) { s.HealthCheck = &driver.HealthCheck{Poll: "api-health", Every: "5m"} }, "health_check"},
+		"a bad serves":     {func(s *driver.Spec) { s.Provides[0].Serves = "lunch" }, `serves "lunch"`},
+		"too short a time": {func(s *driver.Spec) { s.Provides[0].ExpectEvery = "29s" }, `expect_every "29s" is under 30s`},
+		"no expect time":   {func(s *driver.Spec) { s.Provides[0].ExpectEvery = "often" }, "expect_every"},
 	} {
 		s, err := driver.Parse([]byte(pushedOnly))
 		if err != nil {

@@ -145,8 +145,12 @@ func (s *Spec) validateRelationships(cat Catalog) error {
 			if !records {
 				return fmt.Errorf("driver: %s %s applies to records only", where, name)
 			}
-			if d, err := time.ParseDuration(every); err != nil || d <= 0 {
+			d, err := time.ParseDuration(every)
+			if err != nil || d <= 0 {
 				return fmt.Errorf("driver: %s %s %q is not a duration above zero", where, name, every)
+			}
+			if name == "expect_every" && d < MinExpectEvery {
+				return fmt.Errorf("driver: %s expect_every %q is under 30s, the shortest quiet the server can time: it checks every 15 seconds, so say 30s or more", where, every)
 			}
 		}
 		key := p.Type + "/" + p.For

@@ -547,14 +547,15 @@ provides:
 
 | Field | What it says |
 |---|---|
-| `serves` | What the service is for, in a word or two |
+| `serves` | What the records are about. One of three: `meeting`, `booking` or `recording` |
 | `record_key` | The key the service names its records by: a registered property type |
 | `values` | The catalog names a record carries |
-| `expect_every` | The longest the service should go without pushing. Past it, the [Not heard](/concepts/fleet/relationships/#when-a-service-goes-quiet) alarm raises |
+| `expect_every` | The longest the service should go without pushing, `30s` or more. Past it, the [Not heard](/concepts/fleet/relationships/#when-a-service-goes-quiet) alarm raises |
 | `record_every` | How often each record should come. It is checked and stored, and nothing reads it yet |
 
-The shortest `expect_every` counts when a driver declares more than one. Both times are durations above
-zero, such as `90s` or `2m`. A driver with no transport may not declare inputs, a session, a ladder, a
+The shortest `expect_every` counts when a driver declares more than one. Both times are durations, such as
+`90s` or `2m`. An `expect_every` under `30s` is refused: the server checks every 15 seconds, so it cannot
+time a shorter quiet. A driver with no transport may not declare inputs, a session, a ladder, a
 collector, stars or a `health_check`: each of those needs an endpoint, and the save says which to drop.
 
 **A service that pushes only on change** leaves `expect_every` out and names a health check instead, at

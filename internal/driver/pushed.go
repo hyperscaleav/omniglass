@@ -13,6 +13,11 @@ import (
 // changes may be quiet for hours, so its driver names a health check instead:
 // a poll that shows the service is still up.
 
+// MinExpectEvery is the shortest expect_every a driver may declare. The server
+// looks every 15 seconds at a time it writes at most every 5, so it could not
+// tell a shorter quiet from its own delay.
+const MinExpectEvery = 30 * time.Second
+
 // HealthCheck names the poll that shows a service which pushes only on change
 // is still up.
 type HealthCheck struct {
