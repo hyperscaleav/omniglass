@@ -40,5 +40,6 @@ CREATE TABLE IF NOT EXISTS public.record_presence_pass (
 DROP TABLE IF EXISTS public.record_presence_pass;
 DROP TABLE IF EXISTS public.record_presence_watch;
 DROP INDEX IF EXISTS public.observation_relationship_live_missing_idx;
-ALTER TABLE public.observation_relationship_live DROP COLUMN IF EXISTS presence_written;
-ALTER TABLE public.observation_relationship_live DROP COLUMN IF EXISTS missing_since;
+-- The two columns stay. Nothing reads them once this is rolled back, and
+-- dropping them would leave a gap in the table's column numbers, so a database
+-- that took this migration late would differ from a fresh one.

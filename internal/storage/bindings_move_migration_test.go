@@ -453,3 +453,65 @@ func TestMovingTheBindingsLateEndsAtTheSameSchema(t *testing.T) {
 		t.Errorf("the list joins %d management relationships to the observation of the same record, want 1", n)
 	}
 }
+
+// TestAMovedRecordTakesTheTimeOfTheNewestValueItsServiceLanded: a binding kept
+// no time of its own for when its service last reported the record, so a
+// command through a manager would be refused as never reported until the
+// service reported again, hours later for a service that pushes only on
+// change. Each moved record takes the time of the newest value its service
+// landed on its owner; a value another service landed counts for nothing; and
+// a record with no value stays never reported (#3633).
+func TestAMovedRecordTakesTheTimeOfTheNewestValueItsServiceLanded(t *testing.T) {
+	t.Parallel()
+	o := plantOldStore(t)
+	mustExec(t, o.conn, `insert into property_type (name, official, data_type) values ('t-mode', false, 'string')`)
+	// svc-1 landed a property on dev-2 (record R-1 of t-device-id), svc-2 a
+	// later one on it, and svc-1 a metric on room-2 (record R-1 of t-room-id)
+	// and an older property there too.
+	mustExec(t, o.conn, `insert into property (owner_kind, component_id, property_type_id, value, provenance, source, observed_by_id, ts)
+		select 'component', d.id, pt.id, '"x"', 'observed', 'svc/ep', s.id, timestamptz '2026-12-01 10:00+00'
+		from component d, component s, property_type pt where d.name = 'dev-2' and s.name = 'svc-1' and pt.name = 't-mode'`)
+	mustExec(t, o.conn, `insert into property (owner_kind, component_id, property_type_id, value, provenance, source, observed_by_id, ts)
+		select 'component', d.id, pt.id, '"y"', 'observed', 'svc/ep', s.id, timestamptz '2026-12-03 10:00+00'
+		from component d, component s, property_type pt where d.name = 'dev-2' and s.name = 'svc-2' and pt.name = 't-mode'`)
+	mustExec(t, o.conn, `insert into property (owner_kind, system_id, property_type_id, value, provenance, source, observed_by_id, ts)
+		select 'system', d.id, pt.id, '"x"', 'observed', 'svc/ep', s.id, timestamptz '2020-01-01 08:00+00'
+		from system d, component s, property_type pt where d.name = 'room-2' and s.name = 'svc-1' and pt.name = 't-mode'`)
+	mustExec(t, o.conn, `with s as (insert into metric_series (metric_type_id, owner_kind, system_id, provenance, source, observed_by_id)
+			select (select id from metric_type limit 1), 'system', d.id, 'observed', 'svc/ep', c.id
+			from system d, component c where d.name = 'room-2' and c.name = 'svc-1' returning id)
+		insert into metric (series_id, ts, value) select id, ts, 1 from s, (values (date_trunc('minute', now()) - interval '1 hour'), (date_trunc('minute', now()) - interval '2 hours')) v(ts)`)
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	var newestMetric string
+	if err := o.conn.QueryRow(context.Background(), `select to_char(date_trunc('minute', now()) - interval '1 hour', 'YYYY-MM-DD HH24:MI')`).Scan(&newestMetric); err != nil {
+		t.Fatal(err)
+	}
+	reported := func(service, key, value string) string {
+		t.Helper()
+		var at *time.Time
+		err := o.conn.QueryRow(context.Background(), `select l.last_reported_at from observation_relationship r
+			join component c on c.id = r.upstream_component_id join property_type pt on pt.id = r.key_id
+			left join observation_relationship_live l on l.relationship_id = r.id
+			where c.name = $1 and pt.name = $2 and r.value = $3`, service, key, value).Scan(&at)
+		if err != nil {
+			t.Fatalf("%s %s %s: %v", service, key, value, err)
+		}
+		if at == nil {
+			return "never"
+		}
+		return at.UTC().Format("2006-01-02 15:04")
+	}
+	for _, c := range []struct{ service, key, value, want string }{
+		{"svc-1", "t-device-id", "R-1", "2026-12-01 10:00"}, // its own property, not svc-2's later one
+		{"svc-1", "t-room-id", "R-1", newestMetric},         // its newest metric, over an older property
+		{"svc-2", "t-device-id", "R-1", "2026-12-03 10:00"}, // svc-2's own
+		{"svc-2", "t-room-id", "R-1", "never"},              // landed nothing on room-2
+		{"svc-1", "t-device-id", "R-2", "never"},
+	} {
+		if got := reported(c.service, c.key, c.value); got != c.want {
+			t.Errorf("%s's record %s %s last reported %s, want %s", c.service, c.key, c.value, got, c.want)
+		}
+	}
+}
