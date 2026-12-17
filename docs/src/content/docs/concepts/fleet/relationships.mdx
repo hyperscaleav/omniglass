@@ -359,16 +359,21 @@ about. The service's own page shows it too, so you can read it from either end.
 - **Where it landed.** Every value, event and log line read says which service it came through, as
   `observed_by`: a name, a label and an id. The console reads it the same way everywhere: "observed by
   UCC Platform", the label (the name when it has none) as a link to that service, on a value's origin,
-  an alarm, and a log line in the Timeline. A reader who may not view the service (`component:read`)
+  an alarm, and an event or a log line in the Timeline. A reader who may not view the service (`component:read`)
   sees the name and label and no id, so there is no link.
 - **What a service reported on others.** The service's page lists the newest value of each thing it
   reported, and its events and log lines, each named and linked to the component or system it
   landed on, by its label with its address beside it, as the Relationships panel names an end (the
-  API sends `owner` and `owner_label`). The Telemetry tab holds the values. The Timeline holds the events and lines, over the
-  range the page shows.
+  API sends `owner` and `owner_label`). The Telemetry tab holds the values, systems and components
+  apart as the Relationships panel keeps them, each with when the service last reported it
+  (`observed_at`, the same field the owner's own read carries; a property is stored only when it
+  changes, so `ts` is when it last changed). The Timeline holds the events and lines, over the
+  range the page shows, the newest 200 of each (`more` says there are others; narrow the range).
 - **Both ends must be viewable.** The service and the thing it reported on are each checked against
   what the reader may view. A row on something the reader may not view is not named. It is
-  counted, and the console says "and 12 more you cannot see".
+  counted, and the console says "and 12 more you cannot see". A count of events or lines follows
+  the time range and nothing else, so a severity or a word you search for never moves it, and it stops
+  at 1000 (`hidden_capped`, shown as "1000+").
 - **Ended relationships still count.** The lists start from the service's relationships, ended ones
   too, so data a service reported keeps showing after the relationship ends.
 - **Two endpoints, two rows.** A service that reports one key through two of its endpoints keeps two

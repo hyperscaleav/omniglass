@@ -524,7 +524,7 @@ This component's live relationships at either end: the records it reports about 
 
 List the events a component reported on others
 
-Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden and never named.
+Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden (up to 1000) and never named. Past the newest 200 it says more.
 
 - Route: `GET /api/v1/components/{name}/reported/events`
 - Gate: `component:read`
@@ -541,7 +541,7 @@ Returns the occurrences the component, a service, reported on the components and
 
 List the log lines a component reported on others
 
-Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden and never named.
+Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden (up to 1000, by the range alone, never by the filter) and never named. Past the newest 200 it says more.
 
 - Route: `GET /api/v1/components/{name}/reported/logs`
 - Gate: `component:read`

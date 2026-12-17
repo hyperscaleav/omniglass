@@ -65,7 +65,7 @@ function stub(reads: Read[], permissions: string[] = ["*:*"]) {
       if (path === "/views:run") {
         const b = body!.bindings[0];
         const result = { covered_from: ago(10000), cursor: "b.1", entities: [], from: b.from, to: b.to } as Record<string, unknown>;
-        if (b.primitive === "event") result.events = [{ id: 1, entity: "disp", key: "power-changed", message: "power off", origin: "caught", ts: ago(41) }];
+        if (b.primitive === "event") result.events = [{ id: 1, entity: "disp", key: "power-changed", message: "power off", origin: "caught", ts: ago(41), observed_by: { name: "meetings-cloud", label: "UCC Platform", id: uuidFor("tl-svc") } }];
         if (b.primitive === "log") result.logs = [
             { id: 2, entity: "disp", message: "link down", severity: "error", ts: ago(39) },
             // A device clock hours behind: read by arrival, so it sits at its arrival.
@@ -145,6 +145,17 @@ describe("TimelineOverlay", () => {
     // power declares off then on: off is the first hue (blue), on the second (copper).
     // endpoint-reachable declares nothing: down sorts before up.
     expect(fills(reach)).toEqual(["rgb(198, 117, 68)", "rgb(54, 144, 227)", "rgb(198, 117, 68)"]);
+  });
+
+  it("names the service an event came through where the event opens, linked to it (#3739)", async () => {
+    stub([]);
+    mount(() => hour);
+    await waitFor(() => expect(screen.getByTestId("timeline-events-row").querySelector("[role=button]")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("timeline-events-row").querySelector("[role=button]")!);
+    const link = await screen.findByRole("link", { name: /UCC Platform/ });
+    expect(screen.getByTestId("timeline-detail").textContent).toContain("observed by UCC Platform");
+    expect(link.getAttribute("href")).toMatch(new RegExp(`/components/${uuidFor("tl-svc")}$`));
+    expect(screen.getByTestId("timeline-detail").textContent).not.toContain("meetings-cloud");
   });
 
   it("opens a command's arc and an alarm's history from their marks", async () => {

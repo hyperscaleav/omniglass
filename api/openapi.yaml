@@ -14384,19 +14384,26 @@ components:
           description: The service
           type: string
         events:
-          description: The occurrences the service reported on components and systems the caller may view, newest first
+          description: The occurrences the service reported on components and systems the caller may view, newest first, the newest 200
           items:
             $ref: "#/components/schemas/ReportedEventBody"
           type:
             - array
             - "null"
         hidden:
-          description: How many it reported in the range on components and systems the caller may not view. Counted, never named
+          description: How many it reported in the range on components and systems the caller may not view, counted up to 1000. Counted, never named, and by the range alone
           format: int64
           type: integer
+        hidden_capped:
+          description: True when hidden stopped counting at 1000 and there are more
+          type: boolean
+        more:
+          description: True when the caller may view more in the range than events holds; narrow the range to see them
+          type: boolean
       required:
         - component
         - events
+        - more
         - hidden
       type: object
     ReportedLogBody:
@@ -14464,19 +14471,26 @@ components:
           description: The service
           type: string
         hidden:
-          description: How many it reported in the range on components the caller may not view. Counted, never named
+          description: "How many it reported in the range on components the caller may not view, counted up to 1000. Counted, never named, and by the range alone: the severity and text filters do not change it"
           format: int64
           type: integer
+        hidden_capped:
+          description: True when hidden stopped counting at 1000 and there are more
+          type: boolean
         logs:
-          description: The lines the service reported on components the caller may view, newest first
+          description: The lines the service reported on components the caller may view, newest first, the newest 200
           items:
             $ref: "#/components/schemas/ReportedLogBody"
           type:
             - array
             - "null"
+        more:
+          description: True when the caller may view more matching lines in the range than logs holds; narrow the range or the filter to see them
+          type: boolean
       required:
         - component
         - logs
+        - more
         - hidden
       type: object
     ReportedValueBody:
@@ -14500,6 +14514,10 @@ components:
         label:
           description: The type's label, when it has one
           type: string
+        observed_at:
+          description: When the service last reported the value, the time an operator reads as last reported, the same field the owner's own read carries
+          format: date-time
+          type: string
         owner:
           description: The component or system it landed on, by its current name
           type: string
@@ -14519,7 +14537,7 @@ components:
           description: True when every relationship that placed the value on its owner has ended, so it is history and not current
           type: boolean
         ts:
-          description: When that value was reported
+          description: When that value last changed. A property is stored only when it changes, so this is older than observed_at for one that stood still; for a metric it is the newest sample's time
           format: date-time
           type: string
         unit:
@@ -14532,6 +14550,7 @@ components:
         - key
         - value
         - ts
+        - observed_at
         - owner_kind
         - owner
         - owner_id
@@ -20355,6 +20374,9 @@ components:
           type: string
         message:
           type: string
+        observed_by:
+          $ref: "#/components/schemas/ObservedByBody"
+          description: The service the occurrence came through (#3739), by its current name and label and id. The id is left out when the caller may not view that component. Absent for an occurrence the owner reported itself
         origin:
           description: caught, caused, derived or scheduled
           type: string
@@ -24702,7 +24724,7 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/reported/events:
     get:
-      description: Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden and never named.
+      description: Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden (up to 1000) and never named. Past the newest 200 it says more.
       operationId: list-component-reported-events
       parameters:
         - description: The service's name, or a dotted address
@@ -24750,7 +24772,7 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/reported/logs:
     get:
-      description: Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden and never named.
+      description: Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden (up to 1000, by the range alone, never by the filter) and never named. Past the newest 200 it says more.
       operationId: list-component-reported-logs
       parameters:
         - description: The service's name, or a dotted address

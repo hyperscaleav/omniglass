@@ -10,7 +10,7 @@ import { rangeQuery, type TimeRange } from "./time_range";
 
 export const REPORTED_PREFIX = "reported";
 
-export type Reported<T> = { rows: T[]; hidden: number; total?: number };
+export type Reported<T> = { rows: T[]; hidden: number; total?: number; hiddenCapped?: boolean; more?: boolean };
 
 export async function reportedValues(component: string): Promise<Reported<ReportedValueBody>> {
   const res = await api.GET("/components/{name}/reported/values", { params: { path: { name: component }, query: {} } });
@@ -28,7 +28,7 @@ export async function reportedEvents(component: string, range: TimeRange): Promi
   const { since, until } = windowOf(range);
   const res = await api.GET("/components/{name}/reported/events", { params: { path: { name: component }, query: { since, until } } });
   if (res.error) throw res.error;
-  return { rows: res.data!.events ?? [], hidden: res.data!.hidden };
+  return { rows: res.data!.events ?? [], hidden: res.data!.hidden, hiddenCapped: res.data!.hidden_capped, more: res.data!.more };
 }
 
 export const reportedEventsQuery = query(reportedEvents, `${REPORTED_PREFIX}-events`);
@@ -37,11 +37,18 @@ export async function reportedLogs(component: string, range: TimeRange): Promise
   const { since, until } = windowOf(range);
   const res = await api.GET("/components/{name}/reported/logs", { params: { path: { name: component }, query: { since, until } } });
   if (res.error) throw res.error;
-  return { rows: res.data!.logs ?? [], hidden: res.data!.hidden };
+  return { rows: res.data!.logs ?? [], hidden: res.data!.hidden, hiddenCapped: res.data!.hidden_capped, more: res.data!.more };
 }
 
 export const reportedLogsQuery = query(reportedLogs, `${REPORTED_PREFIX}-logs`);
 
 // hiddenWords is the one line for what the reader may not view; empty for none.
-export const hiddenWords = (n: number, shown: number): string =>
-  n <= 0 ? "" : shown > 0 ? `and ${n} more you cannot see` : `${n} you cannot see`;
+// A count that stopped at its cap reads "1000+".
+export const hiddenWords = (n: number, shown: number, capped = false): string => {
+  const count = `${n}${capped ? "+" : ""}`;
+  return n <= 0 ? "" : shown > 0 ? `and ${count} more you cannot see` : `${count} you cannot see`;
+};
+
+// moreWords is the line for rows the reader may view that the page did not
+// draw, which a narrower range shows.
+export const moreWords = (what: string): string => `Only the newest ${what} are shown. Narrow the time range to see more.`;

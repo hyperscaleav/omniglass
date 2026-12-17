@@ -10566,12 +10566,16 @@ export type ReportedEventsOutputBody = {
   /** The service */
   component: string;
   /**
-     * The occurrences the service reported on components and systems the caller may view, newest first
+     * The occurrences the service reported on components and systems the caller may view, newest first, the newest 200
      * @nullable
      */
   events: ReportedEventBody[] | null;
-  /** How many it reported in the range on components and systems the caller may not view. Counted, never named */
+  /** How many it reported in the range on components and systems the caller may not view, counted up to 1000. Counted, never named, and by the range alone */
   hidden: number;
+  /** True when hidden stopped counting at 1000 and there are more */
+  hidden_capped?: boolean;
+  /** True when the caller may view more in the range than events holds; narrow the range to see them */
+  more: boolean;
 };
 
 /**
@@ -10618,13 +10622,17 @@ export type ReportedLogsOutputBody = {
   readonly $schema?: string;
   /** The service */
   component: string;
-  /** How many it reported in the range on components the caller may not view. Counted, never named */
+  /** How many it reported in the range on components the caller may not view, counted up to 1000. Counted, never named, and by the range alone: the severity and text filters do not change it */
   hidden: number;
+  /** True when hidden stopped counting at 1000 and there are more */
+  hidden_capped?: boolean;
   /**
-     * The lines the service reported on components the caller may view, newest first
+     * The lines the service reported on components the caller may view, newest first, the newest 200
      * @nullable
      */
   logs: ReportedLogBody[] | null;
+  /** True when the caller may view more matching lines in the range than logs holds; narrow the range or the filter to see them */
+  more: boolean;
 };
 
 /**
@@ -10660,6 +10668,8 @@ export type ReportedValueBody = {
   kind: ReportedValueBodyKind;
   /** The type's label, when it has one */
   label?: string;
+  /** When the service last reported the value, the time an operator reads as last reported, the same field the owner's own read carries */
+  observed_at: string;
   /** The component or system it landed on, by its current name */
   owner: string;
   /** Its uuid, the stable form of owner */
@@ -10670,7 +10680,7 @@ export type ReportedValueBody = {
   owner_label?: string;
   /** True when every relationship that placed the value on its owner has ended, so it is history and not current */
   relationship_ended?: boolean;
-  /** When that value was reported */
+  /** When that value last changed. A property is stored only when it changes, so this is older than observed_at for one that stood still; for a metric it is the newest sample's time */
   ts: string;
   /** The metric's unit, when it has one */
   unit?: string;
@@ -11114,6 +11124,8 @@ export type ViewEventBody = {
   /** The event type's name */
   key: string;
   message: string;
+  /** The service the occurrence came through (#3739), by its current name and label and id. The id is left out when the caller may not view that component. Absent for an occurrence the owner reported itself */
+  observed_by?: ObservedByBody;
   /** caught, caused, derived or scheduled */
   origin: string;
   /** The occurrence's lineage; history rows only */
@@ -19513,7 +19525,7 @@ export const getListComponentReportedEventsUrl = (name: string,
 }
 
 /**
- * Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden and never named.
+ * Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden (up to 1000) and never named. Past the newest 200 it says more.
  * @summary List the events a component reported on others
  */
 export const listComponentReportedEvents = async (name: string,
@@ -19566,7 +19578,7 @@ export const getListComponentReportedLogsUrl = (name: string,
 }
 
 /**
- * Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden and never named.
+ * Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden (up to 1000, by the range alone, never by the filter) and never named. Past the newest 200 it says more.
  * @summary List the log lines a component reported on others
  */
 export const listComponentReportedLogs = async (name: string,

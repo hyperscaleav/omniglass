@@ -14,8 +14,8 @@ const CODEC = uuidFor("codec-1");
 const BOARDROOM = uuidFor("boardroom-a");
 const T = "2026-12-17T10:00:00Z";
 
-const value = { kind: "metric", key: "participant-count", label: "Participants", owner_kind: "component", owner: "codec-1", owner_label: "Codec One", owner_id: CODEC, ts: T, value: 7, unit: "people" };
-const sysValue = { kind: "property", key: "meeting-active", owner_kind: "system", owner: "boardroom-a", owner_label: "Boardroom A", owner_id: BOARDROOM, ts: T, value: "yes" };
+const value = { kind: "metric", key: "participant-count", label: "Participants", owner_kind: "component", owner: "codec-1", owner_label: "Codec One", owner_id: CODEC, ts: T, observed_at: T, value: 7, unit: "people" };
+const sysValue = { kind: "property", key: "meeting-active", owner_kind: "system", owner: "boardroom-a", owner_label: "Boardroom A", owner_id: BOARDROOM, ts: T, observed_at: T, value: "yes" };
 
 // The lists a row's address comes from, as the Relationships panel reads them.
 const SITE = uuidFor("site-1");
@@ -32,10 +32,10 @@ describe("ReportedValues", () => {
     await server.settle();
     const rows = q.getAllByTestId("reported-value-row");
     expect(rows).toHaveLength(2);
-    expect(rows[0].textContent).toContain("Participants");
-    expect(rows[0].textContent).toContain("7 people");
-    expect(rows[0].querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${CODEC}$`));
-    expect(rows[1].querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/systems/${BOARDROOM}$`));
+    expect(rows[1].textContent).toContain("Participants");
+    expect(rows[1].textContent).toContain("7 people");
+    expect(rows[1].querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${CODEC}$`));
+    expect(rows[0].querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/systems/${BOARDROOM}$`));
     expect(q.getByTestId("reported-hidden").textContent).toBe("and 12 more you cannot see");
   });
 
@@ -44,12 +44,36 @@ describe("ReportedValues", () => {
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
     const rows = q.getAllByTestId("reported-value-row");
-    expect(rows[0].textContent).toContain("Codec One");
-    expect(rows[0].textContent).toContain("Boardroom A");
-    expect(rows[0].textContent).not.toContain("codec-1");
+    expect(rows[1].textContent).toContain("Codec One");
     expect(rows[1].textContent).toContain("Boardroom A");
-    expect(rows[1].textContent).toContain("Headquarters");
-    expect(rows[1].textContent).not.toContain("boardroom-a");
+    expect(rows[1].textContent).not.toContain("codec-1");
+    expect(rows[0].textContent).toContain("Boardroom A");
+    expect(rows[0].textContent).toContain("Headquarters");
+    expect(rows[0].textContent).not.toContain("boardroom-a");
+  });
+
+  it("groups systems and components as the Relationships panel does, each under its heading", async () => {
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [value, sysValue], total: 2, hidden: 0 } });
+    const q = render(() => <ReportedValues component="ucc" />);
+    await server.settle();
+    const sys = q.getByTestId("reported-group-systems");
+    const comp = q.getByTestId("reported-group-components");
+    expect(sys.textContent).toContain("Systems (1)");
+    expect(sys.textContent).toContain("Boardroom A");
+    expect(sys.textContent).not.toContain("Codec One");
+    expect(comp.textContent).toContain("Components (1)");
+    expect(comp.textContent).toContain("Codec One");
+    expect(sys.compareDocumentPosition(comp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows when the service last reported a value, not when it last changed (#3739)", async () => {
+    const stale = { ...sysValue, ts: "2020-01-01T00:00:00Z", observed_at: T };
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [stale], total: 1, hidden: 0 } });
+    const q = render(() => <ReportedValues component="ucc" />);
+    await server.settle();
+    const cell = q.getAllByTestId("reported-value-row")[0].querySelectorAll("td")[3].textContent!;
+    expect(cell).toContain("Dec 17");
+    expect(cell).not.toContain("Jan 1,");
   });
 
   it("says which endpoint two rows of one key came through, and marks a value whose relationship ended", async () => {
@@ -98,6 +122,18 @@ describe("ReportedEvents", () => {
     expect(rows[1].textContent).toContain("call-started: Weekly sync");
     expect(rows[0].querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${CODEC}$`));
     expect(q.getByTestId("reported-hidden").textContent).toBe("and 3 more you cannot see");
+  });
+
+  it("says when the lists stop at their limit and when the hidden count stopped at its cap (#3739)", async () => {
+    const server = serve({
+      ...lists,
+      "/components/{name}/reported/events": { component: "ucc", events: [{ key: "call-started", owner_kind: "system", owner: "boardroom-a", owner_label: "Boardroom A", owner_id: BOARDROOM, ts: T }], more: true, hidden: 1000, hidden_capped: true },
+      "/components/{name}/reported/logs": { component: "ucc", logs: null, more: false, hidden: 0 },
+    });
+    const q = render(() => <ReportedEvents component="ucc" range={DEFAULT_RANGE} />);
+    await server.settle();
+    expect(q.getByTestId("reported-more").textContent).toBe("Only the newest events are shown. Narrow the time range to see more.");
+    expect(q.getByTestId("reported-hidden").textContent).toBe("and 1000+ more you cannot see");
   });
 
   it("draws nothing when there is nothing", async () => {

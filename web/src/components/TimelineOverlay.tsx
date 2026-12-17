@@ -916,6 +916,7 @@ function Detail(props: {
                   <span class="shrink-0 tabular-nums text-faint">{props.fmt(e.ts)}</span>
                   <span class="shrink-0 font-data">{e.key}</span>
                   <span class="min-w-0 truncate text-base-content/70">{e.message}</span>
+                  <ObservedByLink by={e.observed_by} />
                 </li>
               )}
             </For>

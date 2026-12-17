@@ -1,6 +1,6 @@
 import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { hiddenWords, reportedEventsQuery, reportedLogsQuery } from "../lib/reported";
+import { hiddenWords, moreWords, reportedEventsQuery, reportedLogsQuery } from "../lib/reported";
 import { useRead } from "../lib/read";
 import { fmtTime } from "../lib/format";
 import type { TimeRange } from "../lib/time_range";
@@ -26,6 +26,8 @@ export default function ReportedEvents(props: { component: string; range: TimeRa
   });
   const addressOf = useOwnerAddress(() => rows().length > 0);
   const hidden = () => (ev.data?.hidden ?? 0) + (lg.data?.hidden ?? 0);
+  const capped = () => !!ev.data?.hiddenCapped || !!lg.data?.hiddenCapped;
+  const more = () => (ev.data?.more ? (lg.data?.more ? "events and log lines" : "events") : lg.data?.more ? "log lines" : "");
   return (
     <Show when={rows().length > 0 || hidden() > 0}>
       <section data-testid="reported-events" class="flex min-w-0 flex-col gap-1 text-sm">
@@ -44,7 +46,8 @@ export default function ReportedEvents(props: { component: string; range: TimeRa
             </For>
           </ul>
         </Show>
-        <Show when={hidden() > 0}><p data-testid="reported-hidden" class="text-xs text-muted">{hiddenWords(hidden(), rows().length)}</p></Show>
+        <Show when={more()}>{(what) => <p data-testid="reported-more" class="text-xs text-muted">{moreWords(what())}</p>}</Show>
+        <Show when={hidden() > 0}><p data-testid="reported-hidden" class="text-xs text-muted">{hiddenWords(hidden(), rows().length, capped())}</p></Show>
       </section>
     </Show>
   );
