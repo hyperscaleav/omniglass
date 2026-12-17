@@ -5,7 +5,7 @@ import Popover from "./ui/Popover";
 import Button from "./Button";
 import ActionFailure from "./ActionFailure";
 import { Moon } from "./icons";
-import { ALARM_TIMELINE_PREFIX, COMPONENT_ALARMS_PREFIX, FLEET_ALARMS_PREFIX, SNOOZE_PRESETS, snoozeAlarm, snoozedUntilWords, unsnoozeAlarm, type AlarmOwner } from "../lib/alarms";
+import { ALARM_TIMELINE_PREFIX, COMPONENT_ALARMS_PREFIX, FLEET_ALARMS_PREFIX, SNOOZE_PRESETS, SYSTEM_ALARMS_PREFIX, snoozeAlarm, snoozedUntilWords, unsnoozeAlarm, type AlarmOwner } from "../lib/alarms";
 import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
 import { fleetViewQuery } from "../lib/fleet";
 import { can, useMe } from "../lib/auth";
@@ -26,7 +26,7 @@ const acting = (verb: string, alarm: Snoozable) => (alarm.message ? `${verb} ${a
 // error held in the row would vanish under the operator. The key is the
 // surface (a list-owned id from createUniqueId, which outlives its rows) plus
 // the alarm, since one alarm is often on screen twice at once (the blade's
-// Why strip and its alarms panel), and two menus opened together would
+// Alarms box and its alarms panel), and two menus opened together would
 // dismiss each other.
 const [openMenu, setOpenMenu] = createSignal<string | null>(null);
 const [errors, setErrors] = createSignal<Record<string, string>>({});
@@ -50,16 +50,16 @@ export const SNOOZE_TIP =
 
 // SnoozedBadge (#1318): the snooze on the alarm, for every reader
 // (a viewer sees it and holds no control). It names who set it and the exact
-// deadline in its tooltip.
-export function SnoozedBadge(props: { alarm: Snoozable }): JSX.Element {
+// deadline in its tooltip. `short` says only "snoozed", for a one-line row.
+export function SnoozedBadge(props: { alarm: Snoozable; short?: boolean; class?: string }): JSX.Element {
   return (
     <Show when={props.alarm.snoozed_until}>
       {(until) => (
         <Tooltip as="span" tabIndex={0}
-          class="badge badge-snoozed badge-xs h-auto min-h-4 shrink-0 whitespace-nowrap"
+          class={`badge badge-snoozed badge-xs h-auto min-h-4 shrink-0 whitespace-nowrap ${props.class ?? ""}`}
           content={`Its notifications are recorded, not sent, until ${fmtTime(until())}${props.alarm.snoozed_by ? `, snoozed by ${props.alarm.snoozed_by}` : ""}`}
         >
-          {snoozedUntilWords(until())}
+          {props.short ? "snoozed" : snoozedUntilWords(until())}
         </Tooltip>
       )}
     </Show>
@@ -83,7 +83,8 @@ export default function SnoozeButton(props: { componentId: string; alarm: Snooza
 // canAcknowledge). Its failure floats under the AlarmActions group, one short
 // line with Retry (ActionFailure), never in the row's flow.
 // A system's alarm (#3200) passes its owner: the snooze is the system's.
-export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; alarm: Snoozable; surface: string; allowed: boolean }): JSX.Element {
+// `compact` draws the moon alone, amber while the alarm is snoozed.
+export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; alarm: Snoozable; surface: string; allowed: boolean; compact?: boolean }): JSX.Element {
   const owner = () => props.owner ?? props.componentId;
   const [busy, setBusy] = createSignal(false);
   const key = () => `${props.surface}:${props.alarm.id}`;
@@ -103,6 +104,7 @@ export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; 
         ALARM_TIMELINE_PREFIX,
         // A system's own alarms ride its health report (#3200).
         SYSTEM_HEALTH_PREFIX,
+        SYSTEM_ALARMS_PREFIX,
       ]);
     } catch (e) {
       setError(key(), describeError(e));
@@ -115,13 +117,13 @@ export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; 
       <Show
         when={!props.alarm.snoozed_until}
         fallback={
-          <Button size="xs" intent="quiet" loading={busy()} label={acting("Unsnooze", props.alarm)} title={"End the snooze now. If the alarm is still raised, people are told again."}
+          <Button size="xs" intent={props.compact ? "warn" : "quiet"} square={props.compact} icon={props.compact ? Moon : undefined} loading={busy()} label={acting("Unsnooze", props.alarm)} title={props.compact ? "Snoozed. Click to end the snooze now" : "End the snooze now. If the alarm is still raised, people are told again."} tipThrough={props.compact}
             onClick={() => void run(() => unsnoozeAlarm(owner(), props.alarm.id))}>
             Unsnooze
           </Button>
         }
       >
-        <Popover class="btn btn-quiet btn-xs gap-1.5"
+        <Popover class={["btn btn-quiet btn-xs", { "btn-square": !!props.compact, "gap-1.5": !props.compact }]}
           placement="bottom-end"
           open={openMenu() === key()}
           onOpenChange={(o) => {
@@ -129,7 +131,8 @@ export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; 
             else if (openMenu() === key()) setOpenMenu(null);
           }}
           aria-label={acting("Snooze", props.alarm)}
-          title={SNOOZE_TIP}
+          title={props.compact ? "Snooze: silence this alarm for a while" : SNOOZE_TIP}
+          titleThrough={props.compact}
           disabled={busy()}
           contentClass="menu z-50 w-44 rounded-box border border-base-300 bg-base-100 p-1.5 shadow-2xl focus:outline-none"
           contentLabel="Snooze for"
@@ -152,7 +155,7 @@ export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; 
           }
         >
           <Moon size={14} />
-          Snooze
+          <Show when={!props.compact}>Snooze</Show>
         </Popover>
       </Show>
       <Show when={err()}>

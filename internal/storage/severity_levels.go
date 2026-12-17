@@ -318,7 +318,7 @@ func (p *PG) UpdateSeverityLevel(ctx context.Context, actorID, name string, patc
 	// alarm at this level, and health is recorded, not computed on read:
 	// recompute each one in this transaction. A re-rank no longer moves health.
 	if updated.HealthEffect != old.HealthEffect {
-		if err := p.recomputeAtSeverityLevel(ctx, tx, updated.Name); err != nil {
+		if err := p.recomputeAtSeverityLevel(withChange(ctx), tx, updated.Name); err != nil {
 			return nil, err
 		}
 	}

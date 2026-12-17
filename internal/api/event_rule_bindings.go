@@ -130,7 +130,7 @@ type updateEventRuleBindingInput struct {
 // effectiveFieldBody says where one field of an effective rule came from, the
 // same for every rule kind (#3257): the rule, or the binding at a point.
 type effectiveFieldBody struct {
-	From      string `json:"from" enum:"rule,product,component,transport,standard,system" doc:"The rule's own value (rule), or the binding at that point that overrides it"`
+	From      string `json:"from" enum:"rule,product,component,transport,platform,standard,system" doc:"The rule's own value (rule), or the binding at that point that overrides it"`
 	BindingID string `json:"binding_id,omitempty" doc:"The overriding binding's uuid"`
 }
 

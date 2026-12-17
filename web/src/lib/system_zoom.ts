@@ -7,6 +7,10 @@
 // computes a figure: every number and every health on a card is the server's
 // own, which is the console-computes-no-health rule the health module states.
 //
+// A slot holds components or child systems (#3645), never both, so a name is
+// looked up among the kind its slot holds: a child system by the id the
+// health report's members carry, a component by its dot.
+//
 // The occupant wire carries names, not ids (a slot's assigned_to is the
 // component's name within this system), so the shared-with chip resolves an
 // occupant to its dot BY NAME within this system's own dots. Two members of
@@ -18,8 +22,9 @@ import type { AlarmRoot } from "./consequence";
 import type { EffectiveSlotBody, FleetHealthOutputBody, HealthSlotBody } from "../api/api.gen";
 import type { FleetView } from "./fleet";
 import { entityLabel } from "./entities";
-import { slotWords, sortAlarms } from "./alarms";
-import type { SeverityLevel } from "./severity";
+import { slotNameWords, slotWords, sortAlarms } from "./alarms";
+import { holdsSystems } from "./child_slots";
+import { severityScale, type SeverityLevel, type SeverityScale } from "./severity";
 
 export type FleetHealth = FleetHealthOutputBody;
 export type HealthSlot = HealthSlotBody;
@@ -32,6 +37,9 @@ export type SlotOccupant = {
   // fleet projection carries no dot for the name, which the wire never does
   // for an assigned member; the page then renders the name without a link.
   componentId: string;
+  // The child system's id in a slot that holds systems (#3645); componentId is
+  // then empty, the way the API's own occupant fields read.
+  systemId?: string;
   // Down means the occupant's OWN health is outage: it holds the slot and
   // cannot serve it, the opposite of a slot nobody filled.
   down: boolean;
@@ -50,10 +58,11 @@ export type SlotVM = {
   label: string;
   quorum: number;
   satisfying: number;
+  // Occupants with no open alarm that means outage or degraded.
+  healthy: number;
   short: number;
   // Occupants beyond quorum: the redundancy an operator wants to see racked.
   spare: number;
-  impact: string;
   impaired: boolean;
   active: boolean;
   choice?: string;
@@ -65,10 +74,8 @@ export type SlotVM = {
   // named (#3033). They hold seats, so they are neither an unstaffed gap nor
   // a position's label.
   hidden: number;
-  // The kind of gap a short slot has: unstaffed (nobody assigned enough, a
-  // commissioning gap, reads incomplete) or occupant-down (assigned hardware
-  // failing, the slot's declared impact applies). none when whole.
-  gap: "none" | "unstaffed" | "occupant-down";
+  // The seats nobody fills, the slots read's own count (understaffed).
+  empty: number;
 };
 
 export type AlternateVM = { name: string; active: boolean; slots: SlotVM[] };
@@ -99,8 +106,11 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
       .filter((s) => s.id !== systemId && (s.dots ?? []).some((d) => d.component === componentId))
       .map((s) => entityLabel(s));
 
+  const childByName = new Map((health.members ?? []).filter((m) => m.kind === "system").map((m) => [m.name, m.id]));
+
   const toSlot = (r: HealthSlot): SlotVM => {
     const decl = declaredByName.get(r.name);
+    const ofSystems = !!decl && holdsSystems(decl);
     const positions = decl?.positions ?? [];
     const labels = decl?.position_labels ?? [];
     // The slots read lists occupants by name with their positions beside them,
@@ -113,33 +123,28 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
       if (positions[i] !== undefined) positionsByName.set(name, [...(positionsByName.get(name) ?? []), positions[i]]);
     });
     const occupants: SlotOccupant[] = (r.assigned_to ?? []).map((name, i) => {
-      const dot = dotsByName.get(name);
+      const dot = ofSystems ? undefined : dotsByName.get(name);
       const pos = positionsByName.get(name)?.shift();
       const positionLabel = pos !== undefined && labels[pos - 1] ? labels[pos - 1] : undefined;
       const position = pos ?? i + 1;
       return {
         name,
         componentId: dot?.component ?? "",
+        systemId: ofSystems ? (childByName.get(name) ?? "") : undefined,
         position,
         down: (r.down ?? []).includes(name),
         sharedWith: dot ? sharedWith(dot.component) : [],
         positionLabel,
       };
     });
-    const down = (r.down ?? []).length > 0;
-    const hidden = r.hidden ?? 0;
-    // Every assignee holds a seat, named or not: a slot with as many as its
-    // quorum wants is impaired because an occupant is failing, not because
-    // nobody was assigned.
-    const held = occupants.length + hidden;
     return {
       name: r.name,
       label: entityLabel(r),
       quorum: r.quorum,
       satisfying: r.satisfying,
+      healthy: r.healthy,
       short: r.short,
       spare: r.spare ?? 0,
-      impact: r.impact,
       impaired: r.impaired,
       active: r.active,
       choice: r.choice,
@@ -147,8 +152,8 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
       acceptedTypes: decl?.accepted_types ?? [],
       pinnedProducts: decl?.pinned_products ?? [],
       occupants,
-      hidden,
-      gap: !r.impaired ? "none" : down || (hidden > 0 && held >= r.quorum) ? "occupant-down" : "unstaffed",
+      hidden: r.hidden ?? 0,
+      empty: decl?.understaffed ?? 0,
     };
   };
 
@@ -177,7 +182,7 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
   for (const c of choices) c.alternates.sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
 
   // Members filling no slot: the system's dots minus every occupant name.
-  const occupied = new Set(slots.flatMap((s) => s.occupants.map((o) => o.name)));
+  const occupied = new Set(slots.flatMap((s) => s.occupants.filter((o) => o.systemId === undefined).map((o) => o.name)));
   const noSlot = (self?.dots ?? [])
     .filter((d) => !occupied.has(d.name))
     .map((d) => ({ componentId: d.component, name: d.name, sharedWith: sharedWith(d.component) }));
@@ -199,13 +204,17 @@ export type AlarmRow = {
   // reachability alarm names), "" when it has none: two alarms of one rule on
   // one component differ only here.
   instance: string;
+  // The component the alarm is on, or the child system's name for a child's.
   component: string;
   componentId: string | null;
+  // The child system's id, for an alarm on one (owner "child").
+  systemId?: string;
   slotLabel: string;
-  // Where the alarmed member sits (#2459): "impairs <slot>" when its alarm is
-  // why the slot is impaired, "in <slot>" when it sits in a slot its alarm
-  // does not impair, "not in a slot" when it fills none (shown, and moving
-  // nothing above the component, ADR-2459).
+  // Where the alarmed member sits (#2459): "in <slot>, below its quorum" when
+  // its alarm is why the slot has too few working components, "in <slot>,
+  // optional" or "covered by a spare" when the alarm could move the system's
+  // health but does not, "not in a slot" when it fills none. A component in no
+  // slot still counts toward the system's health.
   where: string;
   outsideSlot: boolean;
   raisedAt: string;
@@ -221,9 +230,10 @@ export type AlarmRow = {
   // it, and the root as far as the reader may open it (null otherwise).
   consequential: boolean;
   root: AlarmRoot | null;
-  // Who owns it (#3200): a member, or the system itself for a standard
-  // rule's evaluation over its slots together (componentId is then null).
-  owner: "component" | "system";
+  // Who owns it (#3200): a component, a child system in a slot (#3645), or the
+  // system itself for a rule's evaluation over its slots together
+  // (componentId is null for the last two).
+  owner: "component" | "child" | "system";
   // The raising rule by name ("" for a hand-raised alarm), and for a system's
   // alarm the slots it is about, each with the member evaluated there.
   rule: string;
@@ -231,15 +241,49 @@ export type AlarmRow = {
   // The slots by name alone, what the strip shows; slots carries the members
   // too, for its tooltip.
   slotNames: string;
-  // Drawn under its root: a consequence whose root is on the strip.
-  nested: boolean;
 };
+
+// onMember reads who a member's alarm is on: its component, or the child system
+// the slot holds (#3645), which the wire names by system and system_id.
+type MemberAlarm = NonNullable<NonNullable<FleetHealth["members"]>[number]["alarms"]>[number];
+function onMember(a: MemberAlarm, fallback?: string): Pick<AlarmRow, "owner" | "component" | "componentId" | "systemId"> {
+  if (a.system_id) return { owner: "child", component: a.system ?? "", componentId: null, systemId: a.system_id };
+  return { owner: "component", component: a.component, componentId: a.component_id || fallback || null };
+}
+
+// slotAlarmEffects is what the system's own open alarms do to its health, by
+// the slot each is about, the worst where a slot has two: what a slot's line
+// takes its colour from, so it never says worse than the system's rules do.
+export function slotAlarmEffects(health: FleetHealth | undefined, scale: Pick<SeverityScale, "effect">): Map<string, "degraded" | "outage"> {
+  const out = new Map<string, "degraded" | "outage">();
+  for (const a of health?.alarms ?? []) {
+    const effect = scale.effect(a.severity);
+    if (effect === "none") continue;
+    for (const s of a.slots ?? []) if (s.slot && out.get(s.slot) !== "outage") out.set(s.slot, effect);
+  }
+  return out;
+}
+
+// uncounted says why an alarm in this slot leaves the system's health alone: the
+// slot needs nothing, or it has enough components without this one. "" for an
+// alarm that does move it, and for a level that never does.
+function uncounted(slot: HealthSlotBody, effect: "none" | "degraded" | "outage"): string {
+  if (effect === "none") return "";
+  if (slot.quorum === 0) return ", optional";
+  const enough = effect === "outage" ? slot.satisfying : slot.healthy;
+  return enough >= slot.quorum ? ", covered by a spare" : "";
+}
 
 export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null): AlarmRow[] {
   // The alarm wire names its component twice (healthAlarmBody): by name, the
   // text an operator recognises, and by uuid (component_id), the identity the
   // link opens. Names repeat across rooms, so nothing matches on the name.
   const rows: AlarmRow[] = [];
+  const scale = severityScale(levels);
+  const inSlot = (slot: HealthSlotBody, severity: string): string => {
+    const level = scale.look(severity);
+    return `in ${entityLabel(slot)}${level.known ? uncounted(slot, level.effect) : ""}`;
+  };
   for (const r of health.slots ?? []) {
     if (!r.active) continue;
     for (const a of r.alarms ?? []) {
@@ -248,10 +292,9 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         severity: a.severity,
         message: a.message,
         instance: a.instance ?? "",
-        component: a.component,
-        componentId: a.component_id || null,
+        ...onMember(a),
         slotLabel: entityLabel(r),
-        where: `impairs ${entityLabel(r)}`,
+        where: r.impaired ? `in ${entityLabel(r)}, below its quorum` : inSlot(r, a.severity),
         outsideSlot: false,
         raisedAt: a.raised_at,
         acknowledged: a.acknowledged ?? false,
@@ -261,16 +304,14 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         snoozedBy: a.snoozed_by ?? "",
         consequential: a.consequential ?? false,
         root: a.root_alarm ?? null,
-        owner: "component",
         rule: "",
         slots: "",
         slotNames: "",
-        nested: false,
       });
     }
   }
   // Every member's open alarms (#2459), slotted or not, after the slots'
-  // own: a slot's row says it impairs, so it wins the dedupe below. A member
+  // own: a slot's row says whether the slot is below its quorum, so it wins the dedupe below. A member
   // that sits only in a build not in use stays out, for the reason above.
   const activeSlots = (health.slots ?? []).filter((r) => r.active);
   for (const m of health.members ?? []) {
@@ -284,10 +325,9 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         severity: a.severity,
         message: a.message,
         instance: a.instance ?? "",
-        component: a.component,
-        componentId: a.component_id || m.id || null,
+        ...onMember(a, m.id),
         slotLabel: slot ? entityLabel(slot) : "",
-        where: slot ? `in ${entityLabel(slot)}` : "not in a slot",
+        where: slot ? inSlot(slot, a.severity) : "not in a slot",
         outsideSlot: m.outside_slot,
         raisedAt: a.raised_at,
         acknowledged: a.acknowledged ?? false,
@@ -297,11 +337,9 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         snoozedBy: a.snoozed_by ?? "",
         consequential: a.consequential ?? false,
         root: a.root_alarm ?? null,
-        owner: "component",
         rule: "",
         slots: "",
         slotNames: "",
-        nested: false,
       });
     }
   }
@@ -329,8 +367,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
       owner: "system",
       rule: a.raised_by_rule ?? "",
       slots: slotWords(a.slots),
-      slotNames: (a.slots ?? []).map((x) => x.slot).join(", "),
-      nested: false,
+      slotNames: slotNameWords(a.slots),
     });
   }
   // The wire repeats an alarm under every slot its down component staffs;
@@ -338,26 +375,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
   // occurrence after the worst-first sort wins.
   const sorted = sortAlarms(rows.map((r) => ({ ...r, raised_at: r.raisedAt })), levels).map(({ raised_at: _, ...r }) => r as AlarmRow);
   const seen = new Set<string>();
-  return nestUnderRoots(sorted.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true))));
-}
-
-// nestUnderRoots draws a consequence directly under its root when the root
-// is on the strip (#3102, #3209), marked nested; one whose root is not keeps
-// its place in the worst-first order. Roots keep that order too.
-export function nestUnderRoots(rows: AlarmRow[]): AlarmRow[] {
-  const here = new Set(rows.map((r) => r.id));
-  const under = new Map<string, AlarmRow[]>();
-  for (const r of rows) {
-    const rid = r.consequential ? r.root?.id : undefined;
-    if (rid && rid !== r.id && here.has(rid)) under.set(rid, [...(under.get(rid) ?? []), { ...r, nested: true }]);
-  }
-  const placed = new Set([...under.values()].flat().map((r) => r.id));
-  const out: AlarmRow[] = [];
-  for (const r of rows) {
-    if (placed.has(r.id)) continue;
-    out.push(r, ...(under.get(r.id) ?? []));
-  }
-  return out;
+  return sorted.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
 }
 
 // The header's since-when (#785): the last recorded transition and its age. Null
@@ -383,6 +401,8 @@ export function sinceOf(health: FleetHealth, now: number): { ts: string; ms: num
 export type CardSlot = { label: string; position?: string };
 export type ComponentCard = {
   componentId: string;
+  // Set for a child system in a slot (#3645), componentId then empty.
+  systemId?: string;
   name: string;
   down: boolean;
   shared: string[];
@@ -394,9 +414,11 @@ export type SlotGroup = {
   label: string;
   quorum: number;
   satisfying: number;
+  healthy: number;
   short: number;
   spare: number;
-  impact: string;
+  // The seats nobody fills, the server's count.
+  empty: number;
   // The occupant names, in position order; empty for an unstaffed slot.
   members: string[];
   // Occupants the reader may not open: counted, never named (#3033).
@@ -416,12 +438,14 @@ export function componentCards(vm: SystemZoomVM): SystemBody {
   ];
 
   const groups: SlotGroup[] = [];
-  const byComponent = new Map<string, ComponentCard>();
-  const card = (o: { componentId: string; name: string; down?: boolean; sharedWith?: string[] }): ComponentCard => {
-    let c = byComponent.get(o.name);
+  // Keyed by kind and name: a child system may share a component's name.
+  const byMember = new Map<string, ComponentCard>();
+  const keyOf = (o: { name: string; systemId?: string }) => `${o.systemId === undefined ? "component" : "system"}:${o.name}`;
+  const card = (o: { componentId: string; systemId?: string; name: string; down?: boolean; sharedWith?: string[] }): ComponentCard => {
+    let c = byMember.get(keyOf(o));
     if (!c) {
-      c = { componentId: o.componentId, name: o.name, down: o.down ?? false, shared: o.sharedWith ?? [], slots: [], noSlot: false };
-      byComponent.set(o.name, c);
+      c = { componentId: o.componentId, systemId: o.systemId, name: o.name, down: o.down ?? false, shared: o.sharedWith ?? [], slots: [], noSlot: false };
+      byMember.set(keyOf(o), c);
     }
     return c;
   };
@@ -437,9 +461,10 @@ export function componentCards(vm: SystemZoomVM): SystemBody {
         label: slot.label,
         quorum: slot.quorum,
         satisfying: slot.satisfying,
+        healthy: slot.healthy,
         short: slot.short,
         spare: slot.spare,
-        impact: slot.impact,
+        empty: slot.empty,
         members: slot.occupants.map((o) => o.name),
         hidden: slot.hidden,
         memberCards: [],
@@ -450,6 +475,7 @@ export function componentCards(vm: SystemZoomVM): SystemBody {
       c.down = c.down || o.down;
       c.shared = [...new Set([...c.shared, ...o.sharedWith])];
       c.slots.push({ label: slot.label, position: o.positionLabel });
+      if (grouped) groups[groups.length - 1].memberCards.push(c);
     }
   }
   for (const m of vm.noSlot) {
@@ -459,8 +485,7 @@ export function componentCards(vm: SystemZoomVM): SystemBody {
   // A grouped slot's occupants render inside the group, full card and all
   // badges; the flat row holds only components whose every slot is ungrouped
   // (plus the no-slot members).
-  const groupedNames = new Set(groups.flatMap((g) => g.members));
-  for (const g of groups) g.memberCards = g.members.map((n) => byComponent.get(n)!).filter(Boolean);
-  const cards = [...byComponent.values()].filter((c) => !groupedNames.has(c.name));
+  const grouped = new Set(groups.flatMap((g) => g.memberCards));
+  const cards = [...byMember.values()].filter((c) => !grouped.has(c));
   return { cards, groups };
 }

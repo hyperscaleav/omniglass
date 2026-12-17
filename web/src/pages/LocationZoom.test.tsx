@@ -49,8 +49,8 @@ const view: FleetView = {
       name: "lobby-av",
       label: "Lobby AV",
       location: uuidFor("lz-hq"),
-      health: "incomplete",
-      dots: [{ component: uuidFor("lz-c-sign"), name: "display-1", health: "incomplete", primary: true, shared: false }],
+      health: "healthy",
+      dots: [{ component: uuidFor("lz-c-sign"), name: "display-1", health: "healthy", primary: true, shared: false }],
     },
     // A second system at hq, so hq is a location shared by two and keeps its
     // own view.
@@ -83,17 +83,18 @@ const view: FleetView = {
   ],
 } as unknown as FleetView;
 
-// The lobby system's health: an unstaffed slot, which must read incomplete on
-// the card, in the server's own words, never outage.
+// The lobby system's health: an unstaffed slot. The system reads healthy and
+// carries the system-incomplete Warning, which the card lists in the server's
+// own words.
 const lobbyHealth: FleetHealth = {
-  health: "incomplete",
+  health: "healthy",
+  alarms: [{ id: "lobby-inc", severity: "warning", message: "A slot has fewer components than it needs", raised_at: "2026-10-18T10:00:00Z", slots: [{ slot: "signage" }] }],
   slots: [
     {
       name: "signage",
       label: "Signage",
-      impact: "outage",
       quorum: 2,
-      satisfying: 1,
+      satisfying: 1, healthy: 1,
       short: 1,
       spare: 0,
       impaired: true,
@@ -241,8 +242,9 @@ describe("a folder location (#872)", () => {
     await mount();
     const lobby = screen.getByTestId(`system-summary-${uuidFor("lz-s-lobby")}`);
     expect(within(lobby).getByText("Lobby AV")).toBeTruthy();
-    expect(within(lobby).getByText("incomplete")).toBeTruthy();
-    expect(within(lobby).getByText(/1 of 2 slots filled/)).toBeTruthy();
+    expect(within(lobby).getByText("healthy")).toBeTruthy();
+    expect(within(lobby).queryByText("incomplete")).toBeNull();
+    expect(within(lobby).getByText("A slot has fewer components than it needs")).toBeTruthy();
     expect(screen.getByTestId(`system-summary-${uuidFor("lz-s-sign")}`)).toBeTruthy();
     fireEvent.click(lobby);
     expect(await screen.findByTestId("system-page")).toBeTruthy();

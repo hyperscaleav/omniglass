@@ -39,6 +39,9 @@ $ make test
 ```
 
 <!-- A PR that closes a bug or flaky-test issue changes a test, or says why not
-     on a line of its own: regression-test: none (reason) -->
+     on a line of its own: regression-test: none (reason)
+     A PR that changes a query, an index or a migration pastes the table from
+     make query-cost here, outside a code fence, or says why not on a line of
+     its own: query-cost: none (reason) -->
 
 </details>

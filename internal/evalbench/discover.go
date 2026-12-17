@@ -425,7 +425,7 @@ func discoverSystemPictures(ctx context.Context, conn *pgx.Conn, f *Fleet) error
 	rows, err := conn.Query(ctx, `select s.id::text, s.name, r.id::text, r.name, rd.slot_name, rd.key,
 			a.component_id::text, coalesce(sl.expected_input, '')
 		from system s
-		join system_event_rule_binding b on (b.system_id = s.id or b.standard_id = s.standard_id) and coalesce(b.enabled, true)
+		join system_event_rule_binding b on (b.platform or b.system_id = s.id or b.standard_id = s.standard_id) and coalesce(b.enabled, true)
 		join system_event_rule r on r.id = b.rule_id and r.enabled
 		join system_event_rule_read rd on rd.rule_id = r.id and (rd.binding_id is null or rd.binding_id = b.id)
 		left join system_slot sl on sl.name = rd.slot_name and (sl.system_id = s.id or (sl.system_id is null and sl.standard_id = s.standard_id))

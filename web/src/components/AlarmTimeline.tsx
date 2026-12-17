@@ -18,12 +18,12 @@ const KIND_CHIP: Record<string, { word: string; tip: string; cls: string }> = {
   notification: { word: "notify", tip: "A notification this transition queued: a message to a target, and how its delivery stands", cls: "badge-outline badge-accent" },
 };
 
-// AlarmTimeline is one alarm's history, opened in place under its row (#950):
-// the events that carry the alarm (an event rule's fire event, which opened
+// AlarmTimeline is one alarm's history, in its side panel (#3671) or opened in
+// place under its row (#950): the events that carry the alarm (an event rule's fire event, which opened
 // it, and its clear event, which resolved it) merged by time with its audit
 // rows (the raise, each acknowledgement, the clear). An event is what the
 // rule saw; an audit row is what was done to the alarm, and by whom. It
-// renders only while its row is open, so a closed row costs no read; while
+// renders only while its row or panel is open, so a closed row costs no read; while
 // open it refreshes on the alarm list's cadence (paused while the tab is
 // hidden), and an acknowledge or clear refreshes it at once. Every age on it
 // is read against one clock, taken when its entries land, so the order the
@@ -170,11 +170,10 @@ function RetryButton(props: { id: string; component: string; alarmId: string; on
 }
 
 // createTimelineToggles is the open state of a list's alarm timelines, by
-// alarm id, and the disclosure each row carries: every alarm row that opens
-// its history (the Why strips, the alarms panel, a rule's open alarms, an
-// Activity event that carries an alarm) opens it the same way, in place under
-// the row, and any number can be open at once. A drawer is for forms; a row's
-// history is read where the row is. The toggle is named by what the alarm
+// alarm id, and the disclosure each row carries: every row that opens
+// its history in place (the alarms panel, a rule's open alarms, an occurrence
+// that carries an alarm) opens it the same way, under the row, and any number
+// can be open at once. The toggle is named by what the alarm
 // says (its message), and points at the panel it opens (aria-controls).
 export function createTimelineToggles() {
   const { isOpen, toggle, panelId } = createToggles("alarm-timeline");

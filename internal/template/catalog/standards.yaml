@@ -33,7 +33,6 @@ templates:
           label: Main Display
           accepted_types: [display]
           # A meeting room whose main display fails does not work (#2736).
-          impact: outage
           expected_input: hdmi1
         - name: touch-control
           label: Touch Control

@@ -10,7 +10,7 @@ import { ago, freezeClock } from "../testing/clock";
 // The snooze control (#1318): a menu of durations on an unsnoozed alarm, an
 // Unsnooze on a snoozed one, nothing for a caller without alarm:snooze, and a
 // badge every reader sees. Each test mounts the control twice for one alarm,
-// as the component blade does (its Why strip and its alarms panel), on two
+// as the component blade does (its Alarms box and its alarms panel), on two
 // surfaces.
 const operator: Me = { user: { id: "p", kind: "person" }, permissions: ["alarm:snooze"], grants: [] };
 const viewer: Me = { user: { id: "v", kind: "person" }, permissions: ["alarm:read"], grants: [] };

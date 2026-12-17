@@ -232,11 +232,24 @@ var componentConfig = scopedConfig[Component]{
 	// that still owns endpoints is occupied too (#138): the FK would SET NULL
 	// their component and strand them, and their tasks, in the all-scope-only
 	// bucket, so the delete is refused instead of cascaded (#528 owns cascade).
-	beforeDelete: func(ctx context.Context, _ *PG, tx pgx.Tx, before *Component) error {
+	// Its systems' rules read it whether it fills a slot or not (#3696), so
+	// each is marked due while its memberships still say which they are.
+	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, before *Component) error {
 		if err := refusePlatformComponent(ctx, tx, before.ID); err != nil {
 			return err
 		}
-		return refuseOwnedEndpoints(ctx, tx, before.ID)
+		if err := refuseOwnedEndpoints(ctx, tx, before.ID); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `select system_id::text from system_member where component_id = $1::uuid order by 1`, before.ID)
+		if err != nil {
+			return fmt.Errorf("storage: systems of component %s: %w", before.ID, err)
+		}
+		systems, err := scanNames(rows, "systems of a component")
+		if err != nil {
+			return err
+		}
+		return p.markSystemsChanged(ctx, tx, systems...)
 	},
 }
 
@@ -624,6 +637,12 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "create", "component", c.ID, nil, c); err != nil {
 		return nil, err
+	}
+	if spec.SystemName != nil {
+		// The system's rules read every component in it (#3696).
+		if err := p.markSystemsChanged(ctx, tx, sysID); err != nil {
+			return nil, err
+		}
 	}
 	return c, nil
 }

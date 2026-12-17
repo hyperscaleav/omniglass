@@ -63,7 +63,7 @@ func TestASystemOwnsItsMetricsAndProperties(t *testing.T) {
 	// A huddle room staffed by two components, each a slot's occupant.
 	run("system", "create", "--name", "huddle-1")
 	for _, slot := range []string{"left", "right"} {
-		run("system", "slot", "update", "huddle-1", slot, "--label", slot, "--quorum", "1", "--impact", "none")
+		run("system", "slot", "update", "huddle-1", slot, "--label", slot, "--quorum", "1")
 	}
 	all := scope.Set{All: true}
 	for slot, comp := range map[string]string{"left": "panel-l", "right": "panel-r"} {

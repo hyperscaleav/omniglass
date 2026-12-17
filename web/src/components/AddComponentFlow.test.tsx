@@ -61,8 +61,8 @@ const secrets = [
 const fleet = { connected: true, outposts: [{ outpost: "edge-hq", connected: true, last_seen: "", capabilities: {}, impairments: { available: true }, components: [{ component_id: "x", component: "display-1", product: "boreal-edge-55", address: "127.60.0.4", hits: 1, hits_by_protocol: {}, impaired: false, serving: true, status: "running" }] }] };
 const plan = { outpost: "edge-hq", product: "boreal-edge-55", address: "127.60.0.9", endpoints: [{ driver: "boreal-edge-snmp", inputs: { host: "127.60.0.9", port: "161", community: "sim-community" } }] };
 const slots = [
-  { name: "display", label: "Display", accepted_types: ["display"], pinned_products: null, assigned: 0, assigned_to: [], from_standard: true, impact: "outage", quorum: 1 },
-  { name: "codec", label: "Codec", accepted_types: ["codec"], pinned_products: null, assigned: 0, assigned_to: [], from_standard: true, impact: "outage", quorum: 1 },
+  { name: "display", label: "Display", accepted_types: ["display"], pinned_products: null, assigned: 0, assigned_to: [], from_standard: true, quorum: 1 },
+  { name: "codec", label: "Codec", accepted_types: ["codec"], pinned_products: null, assigned: 0, assigned_to: [], from_standard: true, quorum: 1 },
 ];
 
 type Calls = string[] & { server: Server };

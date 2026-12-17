@@ -209,6 +209,14 @@ describe("AlarmsPanel", () => {
     expect(getByText(/this component has no active alarm/i)).toBeTruthy();
   });
 
+  it("does not call an unobserved component healthy", async () => {
+    const { getByText, queryByText } = await mount({
+      over: { "/components/{name}/alarms": { component: "disp-1", alarms: [], health: "unknown" } },
+    });
+    expect(getByText(/its own health is unknown/i)).toBeTruthy();
+    expect(queryByText(/its own health is healthy/i)).toBeNull();
+  });
+
   it("raises an alarm with its severity and message", async () => {
     const { getByLabelText, getByText, server } = await mount();
     fireEvent.change(getByLabelText("Alarm severity"), { target: { value: "high" } });
@@ -317,7 +325,7 @@ describe("AlarmsPanel", () => {
     expect(options.map((o) => o.value)).toEqual(["info", "warning", "average", "high", "disaster"]);
     expect(options.map((o) => o.textContent)).toEqual([
       "Info (does not affect health)",
-      "Warning (degrades it, still working)",
+      "Warning (does not affect health)",
       "Average (degrades it, still working)",
       "High (takes this component out)",
       "Disaster (takes this component out)",

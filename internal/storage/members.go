@@ -122,9 +122,7 @@ func (p *PG) addMemberOnce(ctx context.Context, actorID, systemName, componentNa
 	if err != nil {
 		return err
 	}
-	// The component's primary system may have moved, and with it what it
-	// resolves its variables to (#3255).
-	if err := p.ownersMoved(ctx, tx, []string{componentID}, nil); err != nil {
+	if err := p.memberMoved(ctx, tx, systemID, componentID); err != nil {
 		return err
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "update", "system_member", systemID, before, after); err != nil {
@@ -134,6 +132,25 @@ func (p *PG) addMemberOnce(ctx context.Context, actorID, systemName, componentNa
 		return fmt.Errorf("storage: commit add member: %w", err)
 	}
 	return nil
+}
+
+// memberMoved is what a component joining or leaving a system moves beyond
+// the membership itself. Its primary system may have moved, and with it what
+// it resolves its variables to (#3255). The system's rules read every
+// component in it, in a slot or not (#3696), so the system is marked due, and
+// its health is written again, since which roots are outside the system turns
+// on its members. The marks go after the rule rows (ownersMoved's order) and
+// one recompute goes last (#3489).
+func (p *PG) memberMoved(ctx context.Context, tx pgx.Tx, systemID, componentID string) error {
+	hctx, deferred := deferHealth(ctx)
+	if err := p.ownersMoved(hctx, tx, []string{componentID}, nil); err != nil {
+		return err
+	}
+	if err := p.markSystemsChanged(ctx, tx, systemID); err != nil {
+		return err
+	}
+	deferred.systems.add(ownerRef{ID: systemID})
+	return deferred.flush(ctx, p, tx)
 }
 
 // addMemberTx is the insert on its own, so the assignment path can bind a
@@ -256,9 +273,7 @@ func (p *PG) removeMemberOnce(ctx context.Context, actorID, systemName, componen
 	if err := p.cascadeComponentLabel(ctx, tx, componentID); err != nil {
 		return err
 	}
-	// The component's primary system may have moved, and with it what it
-	// resolves its variables to (#3255).
-	if err := p.ownersMoved(ctx, tx, []string{componentID}, nil); err != nil {
+	if err := p.memberMoved(ctx, tx, systemID, componentID); err != nil {
 		return err
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "system_member", systemID, before, nil); err != nil {

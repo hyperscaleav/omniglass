@@ -7,7 +7,7 @@ import { Zap } from "./icons";
 import { createBoundCommands } from "../lib/bound_commands";
 
 // Send command (#2466): the step that resolves the alarm the operator is
-// reading. It opens the same IssueCommandForm the component's Activity tab
+// reading. It opens the same IssueCommandForm the component's Timeline tab
 // offers, with the component filled in, and is drawn only when the caller may
 // issue a command AND a driver on one of the component's endpoints binds one
 // (createBoundCommands, the same answer the panel's Issue button gives).
@@ -24,17 +24,19 @@ export function useSendCommand(componentId: () => string) {
   return { available: () => b.canIssue() && b.bound().length > 0, bound: b.bound };
 }
 
-export default function SendCommandButton(props: { componentId: string; name?: string; bound: string[] }): JSX.Element {
+export default function SendCommandButton(props: { componentId: string; name?: string; bound: string[]; words?: boolean }): JSX.Element {
   const name = () => props.name ?? props.componentId;
   return (
     <Button
-      square
+      square={!props.words}
       size="xs"
       icon={Zap}
       label="Send command"
-      title={`Send a command to ${name()}: the same form as its Activity tab`}
+      title={`Send a command to ${name()}`}
       onClick={() => setRequest({ componentId: props.componentId, name: name(), types: props.bound })}
-    />
+    >
+      Send command
+    </Button>
   );
 }
 

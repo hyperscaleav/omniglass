@@ -8,6 +8,7 @@ import SystemTypeSelect from "./SystemTypeSelect";
 import { Plus } from "./icons";
 import { useFormActions } from "../lib/formactions";
 import { useMe, can } from "../lib/auth";
+import { componentSlots } from "../lib/child_slots";
 import { entityLabel } from "../lib/entities";
 import { nameStemError } from "../lib/validate";
 import { standardsQuery } from "../lib/standards";
@@ -61,7 +62,9 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
   const types = useRead(componentTypesQuery, () => can(me.data, "component_type", "read") && ([] as const));
   const [d, setD] = createSignal<Omit<StandardSystemDraft, "location">>({ standard: "", systemType: "", name: "", label: "", outpost: "", products: {}, addresses: {} });
   const set = <K extends keyof Omit<StandardSystemDraft, "location">>(k: K, v: StandardSystemDraft[K]) => setD({ ...d(), [k]: v });
-  const slots = useHeldSlots(byName, () => d().standard);
+  const declared = useHeldSlots(byName, () => d().standard);
+  // A slot that holds systems takes no product, so the walk leaves it out (#3645).
+  const slots = createMemo(() => { const all = declared(); return all && componentSlots(all); });
   // The product each slot holds: the operator's pick, else the walk's pre-selection.
   const preset = createMemo(() => preselect(slots() ?? []));
   // Without the reads the walk offers products from, nothing is chosen and
@@ -92,7 +95,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
     set("addresses", { ...d().addresses, [slot]: list });
   };
   const { busy, err, submit } = useSubmit(async () => {
-    const slotCount = (slots() ?? []).length; // read before the refetches below
+    const slotCount = (declared() ?? []).length; // read before the refetches below
     const made = await createSystemFromStandard(systemFromStandardBody({ ...d(), products: chosen(), location: location.value() }));
     await revalidated([systemsQuery.key, componentsQuery.key, standardsQuery.key, fleetViewQuery.key]);
     pushToast({ tone: "success", title: createdNote(made, slotCount) });

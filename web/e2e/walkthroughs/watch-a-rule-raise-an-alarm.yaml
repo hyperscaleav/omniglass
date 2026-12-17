@@ -1,45 +1,35 @@
-# Watch a rule raise an alarm (#921): unplug a simulated component from its
-# own page, open the system it serves, and watch the official rule
+# Watch a rule raise an alarm (#921): a simulated component has just been
+# unplugged; open the system it serves, and watch the official rule
 # reachability-lost wait out its sustain and open a High alarm that moves the
 # system, live. The component is hq-mr86-1-touch-control-1, the touch panel of
-# the Hubble meeting room at headquarters, which fills the Touch Control slot
-# of the system hq-mr86-1 (Hubble), so the alarm takes that system to
-# degraded.
+# the system hq-mr86-1 (Hubble), which fills its Touch Control slot, so the
+# shipped rule component-outage takes that system to outage.
 #
-# The wait is real time, and the 60s budget counts it. The outpost finds the
-# panel down on its first check-in after the simulator's next 2s pull (the
-# lab's outpost checks in every 2s, internal/lab) and the
-# probe's timeout; the rule then holds for its seeded 15s fire sustain
-# (internal/seed/event_rules.yaml) and opens the alarm on the server's 5s
-# sweep tick; and the system's view shows it on its next 5s poll.
+# The wait is real time, and the 60s budget counts it. From the unplug to the
+# open alarm took 25 to 41s over 48 runs, a median of 31s (#3645): the outpost
+# has to find the panel down, the rule then holds for its seeded 15s fire
+# sustain (internal/seed/event_rules.yaml), and the alarm opens on the server's
+# next sweep. So the panel is unplugged in setup, off camera: with the clicks
+# that unplug it on camera the recording ran past 60s most times. Those clicks
+# are break-a-device-in-one-click's to show.
 #
 # The system's view refreshes on its own (#940), so it is opened in the page,
 # from the panel's Systems it serves, before the alarm opens, and the alarm
-# lands in Why while it is open: no reload. Recorded, it runs 44 to 50s.
-# Following the alarm's event on Activity to the rule's blade, which lists the
-# open alarm, was measured at 57.9s, too near the budget to hold every time,
-# and plugging the panel back in to watch the alarm clear is further still
-# (the replug is three clicks back on the panel's page, then its own
-# detection); the rules guide says both in words.
+# lands in Alarms while it is open: no reload.
 title: Watch a rule raise an alarm
-description: Unplug a simulated touch panel from its page, open the system it serves, and watch the official reachability rule open a High alarm that takes the system to degraded while you look.
+description: A simulated touch panel has just been unplugged. Open the system it serves, and watch the official reachability rule open a High alarm that takes the system to outage while you look.
+setup:
+  - put: /components/hq-mr86-1-touch-control-1/impairment
+    body: { unplugged: true }
 steps:
   - goto: /components/hq-mr86-1-touch-control-1
-    caption: The Hubble room's touch panel fills the Touch Control slot of its system. It reads healthy.
-  - click: { role: button, name: Open simulation }
-    caption: The panel is simulated, so it can be broken on purpose from its own page.
-  - click: { role: tab, name: Impairments }
-    caption: Impairments are set on their own tab.
-  - click: '#sim-unplugged'
-    caption: Unplug it. The simulated panel goes dark on every protocol, as if its cable were pulled.
-  - click: { role: button, name: Save impairment }
-    caption: Save. The panel is marked unplugged, and the simulator applies it on its next pull.
-  - press: Escape
-    caption: Close the simulation. The panel's page lists the systems it serves.
+    caption: This is the touch panel in the Hubble system.
+  - wait: { text: unplugged, exact: true }
+    caption: It was unplugged a moment ago.
   - click: '[data-testid="leaf-memberships"] button:has([data-system-label]:text-is("Hubble"))'
-    caption: Open the system it serves. It still reads healthy; the official rule waits for a down to hold 15s, so one failed probe never pages.
-  - wait: { selector: '[data-testid="alarm-strip"]:has-text("hq-mr86-1-touch-control-1")', timeout: 45000 }
-    caption: The down held, so the rule opened a High alarm on the panel. The system's view refreshes on its own, so Why names it with no reload.
+    caption: Open the system. The rule waits 15 seconds, so one missed check never pages.
+  - wait: { selector: '[data-testid="alarms-box"]:has-text("hq-mr86-1-touch-control-1")', timeout: 45000 }
+    caption: The panel stayed down, so the rule opened a High alarm, with no reload.
     poster: true
   - wait: { role: group, name: Touch Control }
-    caption: The alarm takes the panel out, so Touch Control is short and the system reads degraded.
+    caption: Nothing else fills Touch Control, so the system reads outage.

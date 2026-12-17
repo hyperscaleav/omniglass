@@ -64,7 +64,7 @@ func TestSeverityLevelAPI(t *testing.T) {
 		t.Fatalf("levels = %+v, want the five seeded, least severe first", list.SeverityLevels)
 	}
 	for _, l := range list.SeverityLevels {
-		wantEffect := map[string]string{"info": "none", "warning": "degraded", "average": "degraded", "high": "outage", "disaster": "outage"}[l.Name]
+		wantEffect := map[string]string{"info": "none", "warning": "none", "average": "degraded", "high": "outage", "disaster": "outage"}[l.Name]
 		if l.HealthEffect != wantEffect || l.Outage != (wantEffect == "outage") || !l.Official {
 			t.Errorf("level %+v: want official, outage exactly at high and above", l)
 		}

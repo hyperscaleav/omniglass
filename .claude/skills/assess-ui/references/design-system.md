@@ -125,7 +125,7 @@ CLI is generated the same way. `make gen` regenerates all of it; a non-empty dif
   iterate stable string keys, so a rebuild (a toggle, a health read arriving) keeps each row's
   element, its focus and an open menu. Its columns answer the outline's own width through
   container queries rather than the window's, since the sidebar and the blade take their share
-  first. Health is four fixed slots (healthy, incomplete, degraded, outage), glyph and count,
+  first. Health is three fixed slots (healthy, degraded, outage), glyph and count,
   where healthy wears a muted green beside the full trouble hues (ADR-0154).
 - **A detail view is one per system, its location as context.** Systems are the unit; locations are
   folders and metadata; components are pieces of systems (#872). A system's view
@@ -338,14 +338,18 @@ badge-success` for up/enabled/responding, `badge-soft badge-error` for down, `ba
 badge-warning` for stale). A **neutral** state (an outpost that has never checked in, a disabled task,
 an unknown health) does **not** use `badge-neutral`: against this theme's dark `base-100`
 (`#080c16`) it renders near-black, and `theme-badges.test.ts` bans it. The app's neutral chip is
-`badge-ghost`, which `app.css` restyles from daisyUI's transparent default into a soft grey fill
-tinted from the text color, so it reads as a visible pill at the same weight as the soft hues. The
-same reason keeps `type` values (endpoint/task `type`) as plain `font-data` text, not a
-`badge-neutral` chip. A **healthy** health wears green from one token, `--og-healthy` (ADR-0154):
+`badge-ghost`, a soft grey tinted from the text color. The same reason keeps `type` values
+(endpoint/task `type`) as plain `font-data` text, not a `badge-neutral` chip. A **healthy** health wears green from one token, `--og-healthy` (ADR-0154):
 `badge-healthy` on a pill and `bg-healthy` on a strip at the trouble hues' weight, `text-healthy`
 (muted) on dense views such as the outline and the map. A glyph that stands for one component (an
 outline slot, a map marker's icon) takes its hue from `healthHue`, every health in its own colour,
 so a known healthy health never reads as the grey unknown chip.
+
+Every tinted badge (the soft hues, the grey, the house badges such as `badge-healthy`, and the tag
+pill) takes its fill and border from **one rule** in `app.css`, so badges in one list look like one
+set. A badge only names its color (`--badge-hue`) and, where that color is hard to read as text, a
+darker or lighter `--badge-ink`. Never give a badge its own fill or border: `contrast.test.ts` fails
+it, and also checks that the text is readable and that each box shows about as clearly as the next.
 
 A **severity** wears its level's color, one map for the whole console (`SEVERITY_BADGE` beside
 `SeverityBadge`): gray is the `badge-ghost` neutral chip, blue `badge-info`, green `badge-success`,
@@ -355,7 +359,7 @@ from a high. The chip shows the level's label; whether it takes a component out 
 `outage` flag, never a comparison against a level name.
 
 A held **session** wears `SessionPill` (#1059), on `HealthBadge`'s recipe of glyph, word and hue:
-establishing the incomplete look (a dashed ring: not yet, not broken), up `badge-success`,
+establishing a dashed ring (not yet, not broken), up `badge-success`,
 recovering `badge-info` (the outpost is working on it), down `badge-error`, and rejected
 `badge-warning` with a refusal glyph, because it is the one state that waits on an operator and must
 not read as down. Beside it sits its age, and a state whose endpoint has delivered nothing for the

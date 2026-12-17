@@ -2,12 +2,10 @@ import { describe, it, expect } from "vitest";
 import {
   healthHue,
   activeSlots,
-  impactPhrase,
   inactiveSlots,
   quorumLabel,
   healthOf,
-  healthRank,
-  worstHealth,
+  hiddenNote,
   type FleetHealth,
   type HealthSlot,
 } from "./health";
@@ -15,10 +13,9 @@ import {
 const slot = (over: Partial<HealthSlot>): HealthSlot => ({
   name: "main-display",
   label: "Main display",
-  impact: "outage",
   impaired: true,
   quorum: 2,
-  satisfying: 1,
+  satisfying: 1, healthy: 1,
   short: 1,
   spare: 0,
   down: [],
@@ -32,35 +29,14 @@ const slot = (over: Partial<HealthSlot>): HealthSlot => ({
 describe("healthOf", () => {
   it("narrows to the three states the console knows", () => {
     expect(healthOf("healthy")).toBe("healthy");
-    expect(healthOf("incomplete")).toBe("incomplete");
     expect(healthOf("degraded")).toBe("degraded");
     expect(healthOf("outage")).toBe("outage");
   });
-  it("is null for anything else, rather than guessing", () => {
+  it("is null for anything else, rather than guessing, and for incomplete, which is history only", () => {
+    expect(healthOf("incomplete")).toBeNull();
     expect(healthOf(undefined)).toBeNull();
     expect(healthOf("")).toBeNull();
     expect(healthOf("brand-new-state")).toBeNull();
-  });
-});
-
-describe("worstHealth", () => {
-  it("takes the worst, which is how a location rolls up its systems", () => {
-    expect(worstHealth(["healthy", "outage", "degraded"])).toBe("outage");
-    expect(worstHealth(["healthy", "degraded"])).toBe("degraded");
-    expect(worstHealth(["incomplete", "degraded"])).toBe("degraded");
-    expect(worstHealth(["healthy", "incomplete"])).toBe("incomplete");
-    expect(worstHealth(["healthy", "healthy"])).toBe("healthy");
-  });
-  it("ignores states it cannot read, and is null when nothing is readable", () => {
-    expect(worstHealth(["healthy", undefined, "nonsense"])).toBe("healthy");
-    expect(worstHealth([])).toBeNull();
-  });
-  it("ranks outage above degraded above healthy", () => {
-    expect(healthRank("outage")).toBeGreaterThan(healthRank("degraded"));
-    // incomplete sits between healthy and degraded: worth surfacing above a
-    // clean system, worth burying under anything actually broken.
-    expect(healthRank("degraded")).toBeGreaterThan(healthRank("incomplete"));
-    expect(healthRank("incomplete")).toBeGreaterThan(healthRank("healthy"));
   });
 });
 
@@ -80,9 +56,9 @@ describe("activeSlots and inactiveSlots", () => {
   const withInactiveChoice = {
     health: "healthy",
     slots: [
-      slot({ name: "video-bar", label: "Video bar", impaired: false, impact: "outage", active: true, choice: "conferencing", alternate: "all-in-one" }),
-      slot({ name: "codec", label: "Codec", impaired: true, impact: "outage", active: false, choice: "conferencing", alternate: "component-built" }),
-      slot({ name: "camera", label: "Camera", impaired: true, impact: "outage", active: false, choice: "conferencing", alternate: "component-built" }),
+      slot({ name: "video-bar", label: "Video bar", impaired: false, active: true, choice: "conferencing", alternate: "all-in-one" }),
+      slot({ name: "codec", label: "Codec", impaired: true, active: false, choice: "conferencing", alternate: "component-built" }),
+      slot({ name: "camera", label: "Camera", impaired: true, active: false, choice: "conferencing", alternate: "component-built" }),
     ],
   } as unknown as FleetHealth;
 
@@ -95,14 +71,15 @@ describe("activeSlots and inactiveSlots", () => {
   });
 });
 
-describe("quorumLabel and impactPhrase", () => {
+describe("quorumLabel", () => {
   it("reads the fill against the quorum in the API's own terms", () => {
-    expect(quorumLabel({ satisfying: 1, quorum: 2 })).toBe("1 of 2 satisfying");
+    expect(quorumLabel({ satisfying: 1, healthy: 1, quorum: 2 })).toBe("1 of 2 working");
   });
-  it("says what an impaired slot means for its system", () => {
-    expect(impactPhrase("outage")).toBe("outage");
-    expect(impactPhrase("degraded")).toBe("degraded");
-    expect(impactPhrase("none")).toBe("no change");
+  it("adds the healthy count only where it is lower than the working count", () => {
+    expect(quorumLabel({ satisfying: 2, healthy: 1, quorum: 2 })).toBe("2 of 2 working, 1 healthy");
+  });
+  it("calls a slot with a quorum of 0 optional", () => {
+    expect(quorumLabel({ satisfying: 0, healthy: 0, quorum: 0 })).toBe("Optional");
   });
 });
 
@@ -112,7 +89,6 @@ describe("quorumLabel and impactPhrase", () => {
 describe("healthHue", () => {
   it("tones each health with its own hue, healthy in the muted tier", () => {
     expect(healthHue("healthy")).toBe("text-healthy");
-    expect(healthHue("incomplete")).toBe("text-incomplete");
     expect(healthHue("degraded")).toBe("text-warning");
     expect(healthHue("outage")).toBe("text-error");
   });
@@ -120,5 +96,14 @@ describe("healthHue", () => {
     expect(healthHue("healthy", true)).toBe("text-healthy");
     expect(healthHue(null, true)).toBe("text-error");
     expect(healthHue(null)).toBe("text-faint");
+  });
+});
+
+// A reader who cannot open an occupant is told how many there are, never who (#3033).
+describe("hiddenNote", () => {
+  it("counts the hidden members of the slots in play, and says nothing for none", () => {
+    expect(hiddenNote({ slots: [slot({ hidden: 1 }), slot({ name: "b", hidden: 2 }), slot({ name: "c", hidden: 4, active: false })] } as FleetHealth)).toBe("3 not visible to you");
+    expect(hiddenNote({ slots: [slot({})] } as FleetHealth)).toBe("");
+    expect(hiddenNote(undefined)).toBe("");
   });
 });

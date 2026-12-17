@@ -15,8 +15,8 @@ export default function SystemEmpty(props: { systemId: string; hasStandard: bool
     <div data-testid="system-empty" class="flex flex-col gap-3 rounded-box border border-dashed border-base-300 bg-base-100 p-5">
       <h3 class="text-sm font-semibold">No components yet</h3>
       <p class="max-w-prose text-[13px] text-base-content/70">
-        A system is the thing Omniglass monitors: a room's conference setup, a signage wall. Its health comes from the components that serve it.
-        Each component fills a <strong>slot</strong>, a role the system needs (a main display, a codec), and the system reads healthy while its slots are staffed.
+        A system is the thing Omniglass monitors: a conference setup, a signage wall. Each component fills a <strong>slot</strong>, a
+        role the system needs (a main display, a codec). When too little of what fills a slot is working, an alarm opens on the system and sets its health.
       </p>
       <Show when={mayAdd()} fallback={<p class="text-xs text-muted">Adding a component needs <code>component:create</code> and <code>endpoint:create</code>.</p>}>
         <div class="flex flex-wrap gap-2">

@@ -5,6 +5,7 @@ import { SnoozeControl } from "./SnoozeButton";
 import TroubleshootButton from "./TroubleshootButton";
 import Button from "./Button";
 import { Check } from "./icons";
+import AcknowledgedMark from "./AcknowledgedMark";
 import SendCommandButton, { useSendCommand } from "./SendCommandButton";
 import type { createTimelineToggles } from "./AlarmTimeline";
 import { can, useMe } from "../lib/auth";
@@ -25,6 +26,10 @@ import type { AlarmOwner } from "../lib/alarms";
 // is not drawn, and the group is not drawn when none is). Callers that already
 // know the permissions (the alarms panel) pass `allow`. Only this file imports
 // AcknowledgeButton and SnoozeControl (alarm-actions-guard.test.ts).
+//
+// AlarmQuickActions (#3671) is the group on a one-line alarm row: Acknowledge
+// and Snooze as icons, each in a place of its own, so a row without one of them
+// still lines up with the rest. Everything else is in the side panel.
 export type AlarmActionsAlarm = {
   id: string;
   message?: string;
@@ -62,8 +67,10 @@ export default function AlarmActions(props: {
   // The snooze menu's surface key (a createUniqueId the list owns).
   surface?: string;
   // A surface with a narrow slot lets the buttons wrap (and end-align) instead of
-  // overflowing it (the system page's Why slot on a phone, #2568).
-  wrap?: boolean;
+  // overflowing it; "start" lines them up on the left (the side panel).
+  wrap?: boolean | "start";
+  // Every button says its name, where there is room for it (the side panel).
+  words?: boolean;
   show: AlarmActionsShow;
   allow?: { ack?: boolean; snooze?: boolean };
 }): JSX.Element {
@@ -90,7 +97,7 @@ export default function AlarmActions(props: {
     );
   return (
     <Show when={hasMember()}>
-    <div data-alarm-actions class={["relative inline-flex items-center gap-1.5 self-center", { "shrink-0 flex-nowrap": !props.wrap, "max-w-full flex-wrap justify-end": props.wrap }]}>
+    <div data-alarm-actions class={["relative inline-flex items-center gap-1.5 self-center", { "shrink-0 flex-nowrap": !props.wrap, "max-w-full flex-wrap": !!props.wrap, "justify-end": props.wrap === true }]}>
       <Show when={props.show.ack}>
         <AcknowledgeButton componentId={props.componentId} owner={owner()} alarm={props.alarm} allowed={props.allow?.ack} />
       </Show>
@@ -105,11 +112,38 @@ export default function AlarmActions(props: {
         <SnoozeControl componentId={props.componentId} owner={owner()} alarm={props.alarm} surface={props.surface ?? "alarm-actions"} allowed={snoozeAllowed()} />
       </Show>
       <Show when={commandable()}>
-        <SendCommandButton componentId={props.componentId} name={props.alarm.component} bound={sendCommand.bound()} />
+        <SendCommandButton componentId={props.componentId} name={props.alarm.component} bound={sendCommand.bound()} words={props.words} />
       </Show>
-      <Show when={troubleshootable()}>{(t) => <TroubleshootButton alarm={t()} />}</Show>
+      <Show when={troubleshootable()}>{(t) => <TroubleshootButton alarm={t()} words={props.words} />}</Show>
       <Show when={props.show.timeline}>{(tl) => tl().button(props.alarm.id, props.alarm.message ?? "")}</Show>
     </div>
     </Show>
+  );
+}
+
+export function AlarmQuickActions(props: {
+  componentId: string;
+  systemId?: string;
+  alarm: AlarmActionsAlarm & { acknowledged_by?: string; acknowledged_at?: string };
+  surface: string;
+  // A cleared alarm: who acknowledged it, and nothing left to press.
+  cleared?: boolean;
+}): JSX.Element {
+  const me = useMe();
+  const owner = (): AlarmOwner | undefined => (props.systemId ? { kind: "system", id: props.systemId } : undefined);
+  const PLACE = "inline-flex size-6 items-center justify-center";
+  return (
+    <div data-alarm-actions data-testid="alarm-controls" class="relative inline-flex shrink-0 items-center gap-1.5">
+      <span data-slot="acknowledge" class={PLACE}>
+        <Show when={props.alarm.acknowledged} fallback={<Show when={!props.cleared}><AcknowledgeButton compact componentId={props.componentId} owner={owner()} alarm={props.alarm} /></Show>}>
+          <AcknowledgedMark by={props.alarm.acknowledged_by} at={props.alarm.acknowledged_at} />
+        </Show>
+      </span>
+      <span data-slot="snooze" class={PLACE}>
+        <Show when={!props.cleared}>
+          <SnoozeControl compact componentId={props.componentId} owner={owner()} alarm={props.alarm} surface={props.surface} allowed={can(me.data, "alarm", "snooze")} />
+        </Show>
+      </span>
+    </div>
   );
 }

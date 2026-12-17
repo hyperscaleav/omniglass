@@ -55,7 +55,7 @@ func StandardSpec(t *Template, opt StandardOptions) (storage.StandardFromTemplat
 	for _, r := range s.Slots {
 		f.Slots = append(f.Slots, storage.TemplateSlot{
 			SystemSlotSpec: storage.SystemSlotSpec{
-				Name: r.Name, Label: r.Label, Quorum: r.Quorum, Capacity: r.Capacity, Impact: r.Impact,
+				Name: r.Name, Label: r.Label, Quorum: r.Quorum, Capacity: r.Capacity,
 				AcceptedTypes: r.AcceptedTypes, PinnedProducts: r.PinnedProducts, ExpectedInput: r.ExpectedInput,
 			},
 			Choice: r.Choice, Alternate: r.Alternate,

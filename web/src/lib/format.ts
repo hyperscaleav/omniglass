@@ -1,11 +1,14 @@
 // Relative time ("3m ago", "in 2h"), ported from the design's primitives.
 export function rel(iso: string, now: number = Date.now()): string {
-  const diff = (now - new Date(iso).getTime()) / 1000;
-  const fut = diff < 0;
-  const a = Math.abs(diff);
-  const f =
-    a < 60 ? `${Math.round(a)}s` : a < 3600 ? `${Math.round(a / 60)}m` : a < 86400 ? `${Math.round(a / 3600)}h` : `${Math.round(a / 86400)}d`;
-  return fut ? `in ${f}` : `${f} ago`;
+  const f = ageShort(iso, now);
+  return now < new Date(iso).getTime() ? `in ${f}` : `${f} ago`;
+}
+
+// ageShort is how far an instant is from now in one unit and no words ("42m",
+// "3d"), for a column whose header says what it counts from.
+export function ageShort(iso: string, now: number = Date.now()): string {
+  const a = Math.abs((now - new Date(iso).getTime()) / 1000);
+  return a < 60 ? `${Math.round(a)}s` : a < 3600 ? `${Math.round(a / 60)}m` : a < 86400 ? `${Math.round(a / 3600)}h` : `${Math.round(a / 86400)}d`;
 }
 
 // describeError pulls a human message out of a thrown API error: the client

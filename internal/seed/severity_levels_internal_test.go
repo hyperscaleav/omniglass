@@ -21,7 +21,7 @@ func TestSeededLevelsDeclareTheirHealthEffect(t *testing.T) {
 	if err := yaml.Unmarshal(severityLevelsYAML, &doc); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"info": "none", "warning": "degraded", "average": "degraded", "high": "outage", "disaster": "outage"}
+	want := map[string]string{"info": "none", "warning": "none", "average": "degraded", "high": "outage", "disaster": "outage"}
 	if len(doc.Levels) != len(want) {
 		t.Fatalf("seed has %d levels, want %d", len(doc.Levels), len(want))
 	}

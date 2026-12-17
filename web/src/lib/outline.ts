@@ -18,7 +18,7 @@ import { systemAddress } from "./system_name";
 // Pure, so everything an operator could dispute (where a component lands, what
 // a count says, what folds) is unit-tested without a DOM.
 
-export type Lights = { healthy: number; incomplete: number; degraded: number; outage: number };
+export type Lights = { healthy: number; degraded: number; outage: number };
 
 // address is the label of the location the system sits at when it says more
 // than the system's own label does (lib/system_name.ts, #2757); the location's
@@ -82,11 +82,10 @@ export type OutlineInput = {
   componentIcon?: (product: string) => string;
 };
 
-const emptyLights = (): Lights => ({ healthy: 0, incomplete: 0, degraded: 0, outage: 0 });
+const emptyLights = (): Lights => ({ healthy: 0, degraded: 0, outage: 0 });
 
 function addLights(into: Lights, from: Lights): void {
   into.healthy += from.healthy;
-  into.incomplete += from.incomplete;
   into.degraded += from.degraded;
   into.outage += from.outage;
 }

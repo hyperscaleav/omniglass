@@ -20,8 +20,8 @@ import (
 // of the keys the bound rules read, and their streaks. The locks are taken
 // per statement rather than per system (the systems' evaluating locks, then
 // every rule's shared, each in id order), the due marks are spent in one
-// statement, and the alarm correlation reads and lifts once for the batch. A
-// transition (a rule firing or ending on a fill) still writes its own rows,
+// statement before anything is read, and the alarm correlation reads
+// and lifts once for the batch. A transition (a rule firing or ending on a fill) still writes its own rows,
 // as the set-based writes of #3351 will batch. Lock order is the one
 // evaluateSystemRules documents: a batch never waits for a lock of a level
 // above one it holds, and takes a rule's evaluating lock only in the one
@@ -36,6 +36,7 @@ type systemBatch struct {
 	rules     map[string]SystemEventRule               // rule id -> rule
 	slots     map[string]map[string]*ruleSlot          // system -> slot name -> slot
 	values    map[string]map[string]map[string]string  // component -> key -> instance -> value
+	own       map[string]map[string]string             // system -> key -> its own value the rules read
 	vars      map[string]map[string]float64            // system -> number variables the rules read
 }
 
@@ -60,12 +61,6 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	}
 	// Ownership again, under the locks (#3311): a system handed off since the
 	// tick read it is its new holder's, marked due for that holder, durably.
-	// The batch writes no due mark until it holds its rules' shared locks
-	// (level 3, below): a binding write holds its rule exclusive and then
-	// marks the systems it reaches due. While a system had one mark row, a
-	// mark written first would hold that write's insert while the batch
-	// waited on its rule; a mark is now a row of its own and waits on no one
-	// (#3650), and the order is kept.
 	var mine, elsewhere []string
 	for _, id := range systems {
 		if _, ok := p.evaluationHolder().Holds(SystemKey(id)); ok {
@@ -82,11 +77,21 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 		}
 	}
 	if len(mine) == 0 {
-		// No rule lock is taken, so the marks can wait on no one.
+		// Nothing here to evaluate.
 		return p.markStandardRulesDue(ctx, tx, elsewhere...)
 	}
 	b := &systemBatch{}
 	var err error
+	// This evaluation spends the systems' durable marks; it commits with them,
+	// so a failure leaves the marks for the next tick. It deletes only the
+	// marks it sees, before it reads anything else of the systems, so a mark
+	// from a write not yet committed outlives it and the next tick reads that
+	// write's values (evaluateSystemRulesIn, #3650). A mark waits on no one, so
+	// spending them before the rules' locks holds up no writer.
+	kept, changes, err := spendSystemMarks(ctx, tx, mine)
+	if err != nil {
+		return err
+	}
 	if b.standards, err = systemStandards(ctx, tx, mine); err != nil {
 		return err
 	}
@@ -96,11 +101,9 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 			live = append(live, id) // a system gone since it was marked has nothing to evaluate
 		}
 	}
-	// Level 3: the rules' shared locks, before the marks are spent, as
+	// Level 3: the rules' shared locks, before the batch writes any mark, as
 	// evaluateSystemRulesIn takes them. A binding write holds its rule
-	// exclusive and then marks the systems it reaches due; while a system had
-	// one mark row, a mark spent first held that write's insert while the
-	// batch waited on its rule (the order is kept, #3650).
+	// exclusive and then marks the systems it reaches due.
 	var unlocked []string
 	if len(live) > 0 {
 		if unlocked, err = p.lockBatchRules(ctx, tx, live, b); err != nil {
@@ -109,13 +112,6 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	}
 	if err := p.markStandardRulesDue(ctx, tx, elsewhere...); err != nil {
 		return err
-	}
-	// This evaluation spends the systems' durable marks; it commits with them,
-	// so a failure leaves the marks for the next tick. It deletes only the
-	// marks it sees, so a mark from a write not yet committed outlives it and
-	// the next tick reads that write's values (evaluateSystemRulesIn, #3650).
-	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = any($1::uuid[])`, mine); err != nil {
-		return fmt.Errorf("storage: spend the standard rule marks: %w", err)
 	}
 	if len(live) == 0 {
 		return nil
@@ -128,11 +124,14 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 			return fmt.Errorf("storage: keep %d systems due: %w", len(unlocked), err)
 		}
 	}
+	if err := p.readBatchSlots(ctx, tx, live, b); err != nil {
+		return err
+	}
 	evaluated, err := b.compile(ctx, tx, live, unlocked)
 	if err != nil {
 		return err
 	}
-	if err := p.readBatchSlots(ctx, tx, live, evaluated, b); err != nil {
+	if err := p.readBatchValues(ctx, tx, live, evaluated, b); err != nil {
 		return err
 	}
 	if err := readSystemStreaks(ctx, tx, live, writes); err != nil {
@@ -144,6 +143,7 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	// fire written on its own recomputed its system's chain at once, and the
 	// next system's lock came after the first one's locations (#3489).
 	hctx, deferred := deferHealth(ctx)
+	deferred.systems.add(kept...)
 	ctx, tb := withTransitions(hctx)
 	for _, id := range live {
 		seen, err := p.evaluateOneOfBatch(ctx, tx, id, evaluated[id], b, now)
@@ -152,10 +152,13 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 		}
 		seenBy[id] = seen
 	}
+	if err := recordSystemChanges(ctx, tx, changes); err != nil {
+		return err
+	}
 	if err := p.flushSystemTransitions(ctx, tx, tb.sys); err != nil {
 		return err
 	}
-	if err := p.correlateSystemAlarmsMany(immediate(ctx), tx, live); err != nil {
+	if err := p.correlateSystemAlarmsMany(immediate(ctx), tx, live, now); err != nil {
 		return err
 	}
 	if err := deferred.flush(ctx, p, tx); err != nil {
@@ -187,8 +190,8 @@ func systemStandards(ctx context.Context, tx pgx.Tx, systems []string) (map[stri
 // system's bindings by rule, most specific first.
 func systemsBindingsReaching(ctx context.Context, tx pgx.Tx, systems []string) (map[string]map[string][]systemBindingRow, error) {
 	rows, err := tx.Query(ctx, `select s.id::text, `+systemBindingRowCols+` from system_event_rule_binding b
-		join system s on s.id = any($1::uuid[]) and (b.system_id = s.id or b.standard_id = s.standard_id)
-		order by s.id, b.rule_id, b.system_id is null`, systems)
+		join system s on s.id = any($1::uuid[]) and (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
+		order by s.id, b.rule_id, b.system_id is null, b.standard_id is null`, systems)
 	if err != nil {
 		return nil, fmt.Errorf("storage: bindings reaching %d systems: %w", len(systems), err)
 	}
@@ -212,13 +215,13 @@ func systemsBindingsReaching(ctx context.Context, tx pgx.Tx, systems []string) (
 // by alarm identity.
 func heldOnSystems(ctx context.Context, tx pgx.Tx, systems []string) (map[string]map[string]heldFill, error) {
 	rows, err := tx.Query(ctx, `
-		select f.system_id::text, f.rule_id::text, f.identity, coalesce(a.id::text, ''), true
+		select f.system_id::text, f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`
 		from system_event_rule_firing f
 		left join alarm a on a.system_id = f.system_id and a.cleared_at is null
 			and a.dedup_key = 'standard-rule:' || f.rule_id::text || ':' || f.identity
 		where f.system_id = any($1::uuid[])
 		union all
-		select a.system_id::text, a.system_event_rule_id::text, substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.id::text, false
+		select a.system_id::text, a.system_event_rule_id::text, substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.id::text, false, `+heldSlotsSQL+`
 		from alarm a
 		where a.system_id = any($1::uuid[]) and a.cleared_at is null and a.system_event_rule_id is not null
 		  and a.dedup_key like 'standard-rule:%'
@@ -232,7 +235,7 @@ func heldOnSystems(ctx context.Context, tx pgx.Tx, systems []string) (map[string
 	for rows.Next() {
 		var sys string
 		var h heldFill
-		if err := rows.Scan(&sys, &h.ruleID, &h.identity, &h.alarmID, &h.firing); err != nil {
+		if err := rows.Scan(&sys, &h.ruleID, &h.identity, &h.alarmID, &h.firing, &h.slots); err != nil {
 			return nil, err
 		}
 		if out[sys] == nil {
@@ -326,9 +329,6 @@ func (p *PG) lockBatchRules(ctx context.Context, tx pgx.Tx, systems []string, b 
 func (b *systemBatch) compile(ctx context.Context, tx pgx.Tx, systems, unlocked []string) (map[string][]evaluatedRule, error) {
 	bound := map[string]bool{}
 	for _, id := range systems {
-		if b.standards[id] == "" {
-			continue
-		}
 		for r := range b.by[id] {
 			bound[r] = true
 		}
@@ -348,17 +348,16 @@ func (b *systemBatch) compile(ctx context.Context, tx pgx.Tx, systems, unlocked 
 	}
 	out := make(map[string][]evaluatedRule, len(systems))
 	for _, id := range systems {
-		std := b.standards[id]
-		if std == "" {
-			continue
-		}
 		var mine []SystemEventRule
 		for _, r := range rs {
 			if _, ok := b.by[id][r.ID]; ok {
 				mine = append(mine, r)
 			}
 		}
-		ev, err := compileBound(ctx, tx, id, std, b.by[id], mine)
+		if len(mine) == 0 {
+			continue
+		}
+		ev, err := compileBound(ctx, tx, id, slotNamesOf(b.slots[id]), b.by[id], mine)
 		if err != nil {
 			return nil, err
 		}
@@ -370,19 +369,17 @@ func (b *systemBatch) compile(ctx context.Context, tx pgx.Tx, systems, unlocked 
 	return out, nil
 }
 
-// readBatchSlots reads the slots of the systems that have a rule to evaluate,
-// and the values of the keys those rules read, of every member of a slot they
-// read: one statement each (and the choice a slot is on, for the rare system
-// with one).
-func (p *PG) readBatchSlots(ctx context.Context, tx pgx.Tx, systems []string, evaluated map[string][]evaluatedRule, b *systemBatch) error {
+// readBatchSlots reads the slots of the systems a rule is bound to, which its
+// rules compile against: one statement (and the choice a slot is on, for the
+// rare system with one).
+func (p *PG) readBatchSlots(ctx context.Context, tx pgx.Tx, systems []string, b *systemBatch) error {
 	var withRules []string
 	for _, id := range systems {
-		if len(evaluated[id]) > 0 {
+		if len(b.by[id]) > 0 {
 			withRules = append(withRules, id)
 		}
 	}
 	b.slots = map[string]map[string]*ruleSlot{}
-	b.values = map[string]map[string]map[string]string{}
 	if len(withRules) == 0 {
 		return nil
 	}
@@ -401,26 +398,64 @@ func (p *PG) readBatchSlots(ctx context.Context, tx pgx.Tx, systems []string, ev
 		}
 	}
 	b.slots = slots
+	return nil
+}
+
+// readBatchValues reads, for the systems that have a rule to evaluate, the
+// values of the keys those rules read, of every member they read them on,
+// and of the systems themselves, and the strongest health effect among each
+// member's open alarms when a rule reads those: one statement each.
+func (p *PG) readBatchValues(ctx context.Context, tx pgx.Tx, systems []string, evaluated map[string][]evaluatedRule, b *systemBatch) error {
+	var withRules []string
+	for _, id := range systems {
+		if len(evaluated[id]) > 0 {
+			withRules = append(withRules, id)
+		}
+	}
+	b.values = map[string]map[string]map[string]string{}
+	b.own = map[string]map[string]string{}
+	if len(withRules) == 0 {
+		return nil
+	}
+	slots := b.slots
 	comps, props, metrics := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	var whole []map[string]*ruleSlot
+	var all []evaluatedRule
 	for _, id := range withRules {
 		for _, r := range evaluated[id] {
 			for _, c := range componentIDsOf(r.evaluate, slots[id]) {
 				comps[c] = true
 			}
-			for _, rd := range r.evaluate.Reads() {
-				if rd.Metric {
-					metrics[rd.Key] = true
-				} else {
-					props[rd.Key] = true
-				}
+			ps, ms := memberKeysRead(r.evaluate)
+			for _, k := range ps {
+				props[k] = true
+			}
+			for _, k := range ms {
+				metrics[k] = true
 			}
 		}
+		if readsAlarms(evaluated[id]) {
+			whole = append(whole, slots[id])
+		}
+		all = append(all, evaluated[id]...)
 	}
-	values, err := p.memberValuesOf(ctx, tx, sortedKeys(comps), sortedKeys(props), sortedKeys(metrics))
+	var bySystem []map[string]*ruleSlot
+	for _, id := range withRules {
+		bySystem = append(bySystem, slots[id])
+	}
+	values, err := p.memberValuesOf(ctx, tx, sortedKeys(comps), childrenIn(bySystem...), sortedKeys(props), sortedKeys(metrics))
 	if err != nil {
 		return err
 	}
 	b.values = values
+	if err := markEffects(ctx, tx, whole...); err != nil {
+		return err
+	}
+	if sp, sm := systemKeysRead(all); len(sp)+len(sm) > 0 {
+		if b.own, err = p.systemOwnValues(ctx, tx, withRules, sp, sm); err != nil {
+			return err
+		}
+	}
 	// The number variables the rules read, resolved down each system's
 	// cascade (#3255), one statement for the batch (#3356).
 	names := map[string]bool{}
@@ -493,16 +528,17 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 	sys := ownerRef{ID: systemID}
 	held := b.held[systemID]
 	seen := map[string]bool{}
-	evaluating := map[string]bool{}
+	evaluating, offChoice := map[string]bool{}, map[string]bool{}
 	if len(evaluated) > 0 {
 		slots := b.slots[systemID]
 		// The system's number variables, as the batch resolved them (#3255).
 		vars := b.vars[systemID]
 		for _, r := range evaluated {
 			evaluating[r.ID] = true
-			for _, f := range fillsOf(r.evaluate, slots, b.values) {
-				if len(f.members) < len(r.evaluate.SlotsRead()) {
-					continue // a read slot with no member: no fill, nothing to evaluate
+			for _, f := range fillsOf(r.evaluate, slots, b.values, b.own[systemID]) {
+				if f.gone {
+					offChoice[r.ID] = f.offChoice
+					continue // a named slot with no member, or not in use: nothing to evaluate
 				}
 				identity := f.identity(r.evaluate.SlotsRead())
 				key := standardRuleDedup(r.ID, identity)
@@ -510,14 +546,14 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 				evalRuleCounted(ctx, r.ID)
 				action := rules.Hold
 				if f.missing == "" {
-					a, _, err := r.evaluate.Decide(f.values, vars)
+					a, _, err := r.evaluate.DecideFill(f.fill, vars)
 					if err != nil {
 						slog.Warn("system event rule could not evaluate a fill", "facility", "rules", "rule", r.Name, "system", systemID, "error", err.Error())
 					} else {
 						action = a
 					}
 				}
-				if err := p.stepStandardRule(ctx, tx, sys, r, f, identity, held[key], action, now); err != nil {
+				if err := p.stepStandardRule(ctx, tx, sys, r, f, identity, held[key], action, vars, now); err != nil {
 					return nil, err
 				}
 			}
@@ -533,10 +569,7 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 		if seen[key] {
 			continue
 		}
-		reason, why := ClearReasonRule, "its rule no longer evaluates this system"
-		if evaluating[h.ruleID] {
-			reason, why = ClearReasonReplaced, "its member left the slot"
-		}
+		reason, why := unseenFillClear(evaluating[h.ruleID], h.identity, offChoice[h.ruleID])
 		r, ok := b.rules[h.ruleID]
 		rp := &r
 		if !ok {

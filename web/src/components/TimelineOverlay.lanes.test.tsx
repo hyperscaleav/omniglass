@@ -51,6 +51,13 @@ function stub(o: Opts = {}) {
           health: "healthy",
           alarms: [{ id: "a2", owner_kind: "component", component: "disp", component_id: "disp", severity: "high", message: "Loss high", raised_by_rule: "loss-high", raised_by_rule_id: ruleMetric, raised_at: ago(40), cleared_at: ago(26), acknowledged: false, active: false, dedup_key: "k" }],
         });
+      if (path === "/systems/sys/alarms")
+        return json({
+          alarms: [
+            { id: "s1", owner_kind: "component", component: "rack-a.sw-01", component_id: uuidFor("lane-sw"), severity: "high", message: "Disk full", raised_by_rule: "storage-full", raised_at: ago(40), cleared_at: ago(26), acknowledged: false, active: false, dedup_key: "k1" },
+            { id: "s2", owner_kind: "system", component: "", severity: "high", message: "Routing unsure", raised_by_rule: "routing-confidence-display", raised_at: ago(30), cleared_at: ago(20), acknowledged: false, active: false, dedup_key: "k2" },
+          ],
+        });
       if (path.endsWith("/alarms")) return json({ alarms: [] });
       if (path.endsWith("/commands")) return json({ commands: o.commands ?? [] });
       if (path === "/auth/me") return json({ username: "dev", permissions: o.permissions ?? ["*:*"] });
@@ -235,5 +242,17 @@ describe("TimelineOverlay as the one home", () => {
     expect(rows[0].textContent).toContain("Core Switch");
     expect(rows[0].textContent).not.toContain("rack-a.sw-01");
     expect(rows[1].textContent).toContain("rack-a.sw-02");
+  });
+
+  it("labels a member's alarm by its label and a system's own alarm as this system", async () => {
+    stub();
+    mount({ kind: "systems", id: "sys", commands: false });
+    await waitFor(() => expect(screen.getAllByTestId("timeline-alarm-row")).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByTestId("timeline-alarm-row")[0].textContent).toContain("Core Switch"));
+    const rows = screen.getAllByTestId("timeline-alarm-row");
+    const text = rows.map((r) => r.textContent ?? "");
+    expect(text.some((t) => t.includes("Core Switch · storage-full") && !t.includes("rack-a.sw-01"))).toBe(true);
+    expect(text.some((t) => t.includes("This system · routing-confidence-display"))).toBe(true);
+    expect(text.some((t) => t.trimStart().startsWith("·"))).toBe(false);
   });
 });

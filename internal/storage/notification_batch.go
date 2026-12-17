@@ -368,7 +368,7 @@ func (p *PG) factsMany(ctx context.Context, q querier, kind string, asks []notif
 		rs, err := q.Query(ctx, `
 			select a.id::text, s.id::text, s.name, coalesce(s.label, ''),
 				a.severity, coalesce(sl.label, ''), a.message, a.raised_at, a.cleared_at, coalesce(`+alarmRuleNameSQL+`, ''),
-				coalesce((select string_agg(x.slot_name, ', ' order by x.slot_name) from alarm_slot x where x.alarm_id = a.id), '')
+				coalesce((select string_agg(x.slot_name, ', ' order by x.slot_name) from alarm_slot x where x.alarm_id = a.id and x.slot_name <> ''), '')
 			from unnest($1::uuid[], $2::uuid[]) as t(a, o)
 			join alarm a on a.id = t.a and a.system_id = t.o
 			join system s on s.id = a.system_id
@@ -691,7 +691,8 @@ func systemPlaceChains(ctx context.Context, q querier, ids []string) (map[string
 // alarmSnoozes is alarmSnooze for many alarms: the snooze in force on each,
 // by alarm id, as the reason a row about it is suppressed (absent when it is
 // not snoozed). With lock it first takes each alarm's snooze lock SHARED, in
-// key order, to the end of the caller's transaction (alarmSnooze says why).
+// key order, to the end of the caller's transaction (alarmSnooze says why), or
+// one lock for all of them past maxSnoozeLocks.
 func alarmSnoozes(ctx context.Context, q txQuerier, alarmIDs []string, lock bool) (map[string]string, error) {
 	out := map[string]string{}
 	if len(alarmIDs) == 0 {
@@ -727,6 +728,10 @@ func alarmSnoozes(ctx context.Context, q txQuerier, alarmIDs []string, lock bool
 		}
 		sort.Strings(locks)
 		locks = slices.Compact(locks)
+		if len(locks) > maxSnoozeLocks {
+			// Too many to lock one by one: every snooze at once.
+			locks = []string{snoozeFleetLock}
+		}
 		if _, err := q.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended(k, 0)) from unnest($1::text[]) as k`, locks); err != nil {
 			return nil, fmt.Errorf("storage: lock the snoozes on %d alarms: %w", len(ids), err)
 		}
@@ -754,7 +759,10 @@ func alarmSnoozes(ctx context.Context, q txQuerier, alarmIDs []string, lock bool
 // consequenceSuppressions is consequenceSuppression for many alarms on one
 // transition: the neutral reason each consequence's rows are suppressed with, by
 // alarm id (absent for an alarm that is not one, or for the clear of a raise
-// that was announced).
+// that was announced). An alarm whose root was deleted, or stopped explaining
+// it, is still one until it is promoted (dueConsequenceSQL,
+// dueSystemConsequenceSQL), so one that closes first closes as quietly as it
+// opened.
 func consequenceSuppressions(ctx context.Context, q querier, alarmIDs []string, transition string) (map[string]string, error) {
 	out := map[string]string{}
 	if len(alarmIDs) == 0 {
@@ -762,7 +770,8 @@ func consequenceSuppressions(ctx context.Context, q querier, alarmIDs []string, 
 	}
 	rows, err := q.Query(ctx, `select a.id::text, exists (select 1 from notification n where n.alarm_id = a.id and n.transition = 'raised'
 			and n.status <> 'suppressed')
-		from alarm a where a.id = any($1::uuid[]) and a.root_alarm_id is not null and a.promoted_at is null`, alarmIDs)
+		from alarm a where a.id = any($1::uuid[]) and a.promoted_at is null
+		  and (a.root_alarm_id is not null or a.root_gone)`, alarmIDs)
 	if err != nil {
 		return nil, fmt.Errorf("storage: consequences among %d alarms: %w", len(alarmIDs), err)
 	}

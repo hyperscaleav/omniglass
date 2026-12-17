@@ -43,6 +43,11 @@ export type FlatConfig<T> = {
   filterPlaceholder?: string;
   initialChips?: Chip[];
   columns: FlatColumn<T>[];
+  // The list's own rows in place of the table, for a surface whose rows are not
+  // one table line each (the Alarms page's folded groups). It gets the rows the
+  // filter and the sort leave and draws its own header, whose sort the columns
+  // still declare. Loading, empty and no-match keep the list's shared lines.
+  body?: (ctx: { rows: Accessor<T[]>; open: (r: T) => void; sort: Accessor<SortState>; onSort: (key: string) => void }) => JSX.Element;
   // No rows at all: a line, or a teaching face (a function, given the create
   // action when the viewer may create) that replaces the line, as Inbox does.
   empty?: string | ((ctx: { create?: () => void }) => JSX.Element);
@@ -70,9 +75,6 @@ export type FlatConfig<T> = {
   // supplies the key; when `openId` changes to a new value whose row is loaded, its
   // detail Drawer opens once (closing it does not re-open, until openId changes).
   rowId?: (r: T) => string;
-  // keepRows keeps each row's DOM by its rowId across a polled read, so a focused
-  // button or an open popover in it survives the poll (#3394). Needs rowId, unique.
-  keepRows?: boolean;
   // A second address a row answers to (its uuid, where rowId is its name), so a link
   // minted before a rename still lands on it (ADR-0062: the route takes either).
   rowAlt?: (r: T) => string | undefined;
@@ -241,17 +243,16 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
                   "min-h-0 flex-1 overflow-y-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-base-200": cfg.fill,
                 }]}
               >
-                <FlatTable
+                <Show when={cfg.body && shown().length > 0} fallback={<FlatTable
                   columns={cfg.columns}
                   rows={shown()}
-                  rowKey={cfg.keepRows && cfg.rowId ? cfg.rowId : undefined}
                   fixedLayout={cfg.fixedLayout}
                   sort={sort()}
                   onSort={toggleSort}
                   // A list with nothing in it has no columns to head: the empty state
                   // stands alone (#2431). Loading keeps the head (the rows land
                   // under it), and a filter that matches nothing keeps it too.
-                  showHead={!!cfg.loading?.() || cfg.rows().length > 0}
+                  showHead={!cfg.body && (!!cfg.loading?.() || cfg.rows().length > 0)}
                   rowClass={(r) => `${cfg.rowClass?.(r) ?? ""} ${openable ? "cursor-pointer hover:bg-base-100" : ""}`}
                   onRowClick={openable ? openRow : undefined}
                   trailingClass="text-faint"
@@ -295,7 +296,9 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
                       </For>
                     </Show>
                   }
-                />
+                />}>
+                  {cfg.body!({ rows: shown, open: openRow, sort, onSort: toggleSort })}
+                </Show>
               </div>
               <Show when={cfg.footer}>
                 <div class="flex items-center justify-between border-t border-base-300 px-3 py-2.5 text-xs text-faint">

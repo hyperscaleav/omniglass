@@ -200,7 +200,7 @@ func TestAdmissionStandardBindScopeFirst(t *testing.T) {
 	r := newScopedAdmission(t, api.WithCapacityCosts(costs), api.WithCapacityDeployment(dep))
 	r.c.do(r.owner, http.MethodPost, "/metric-types", map[string]any{"name": "avg-temp", "data_type": "float"}, http.StatusCreated)
 	r.c.do(r.owner, http.MethodPost, "/standards", map[string]any{"name": "busy", "label": "Busy"}, http.StatusCreated)
-	if _, err := r.gw.SetSystemSlot(r.ctx, "", "standard", "busy", storage.SystemSlotSpec{Name: "left", Label: "left", Quorum: 1, Impact: "none"}); err != nil {
+	if _, err := r.gw.SetSystemSlot(r.ctx, "", "standard", "busy", storage.SystemSlotSpec{Name: "left", Label: "left", Quorum: new(0)}); err != nil {
 		t.Fatal(err)
 	}
 	r.c.do(r.owner, http.MethodPost, "/system-calc-rules", map[string]any{"name": "temp-mean",

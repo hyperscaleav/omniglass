@@ -95,7 +95,7 @@ export function IdentityCell(props: { entity: Labelled; weight?: number }) {
       <Show when={showName()}>
         <span class="truncate font-data text-[11px] text-faint">
           <Show when={namespace()}>
-            <span class="opacity-70">{namespace()}/</span>
+            <span>{namespace()}/</span>
           </Show>
           {props.entity.name}
         </span>

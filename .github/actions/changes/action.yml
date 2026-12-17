@@ -41,5 +41,8 @@ runs:
         if [ "$EVENT" = pull_request ]; then
           files=$(gh api "repos/${REPO}/pulls/${NUMBER}/files" --paginate \
             --jq '.[] | .filename, (.previous_filename // empty)')
+          # The event's word on a draft can be old (#3711): a push just before the
+          # PR was marked ready can be the run that is left. So ask.
+          if [ "$DRAFT" = true ]; then DRAFT=$(gh api "repos/${REPO}/pulls/${NUMBER}" --jq .draft); fi
         fi
         printf '%s\n' "$files" | bash scripts/ci-changes.sh | tee -a "$GITHUB_OUTPUT"

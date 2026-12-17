@@ -7,7 +7,7 @@
 // explains. Among the alarms a step offers, the earliest opened is the root
 // (then the smaller id), and its own root is passed on, so a chain names one
 // root. A component's alarm is rooted by its relationships only; a system's
-// alarm by explains only.
+// alarm by its failing members' roots, then explains (ChooseSystem, #3656).
 package correlate
 
 import (
@@ -356,6 +356,39 @@ func Decide(r Round) Decision {
 		}
 	}
 	return d
+}
+
+// Recheck asks again what roots each of r's raised alarms that names an open
+// root, after a relationship was removed or changed. Nothing is hidden: every
+// alarm in the round is open and counts. It returns each alarm whose root
+// moved, to its new root, "" for none. One alarm's move can change the answer
+// for an alarm below it, so it goes over them until nothing moves, to 64
+// times, the depth a walk goes to.
+func Recheck(r Round) map[string]string {
+	alarms := slices.Clone(r.Alarms)
+	g := newGraph(r.Edges, alarms)
+	moved := map[string]string{}
+	for range 64 {
+		changed := false
+		for _, id := range r.Raised {
+			i, ok := g.at[id]
+			if !ok || alarms[i].Root == "" {
+				continue
+			}
+			x := &alarms[i]
+			root, on, _ := g.root(x.Component)
+			if root == x.Root {
+				continue
+			}
+			x.Root, x.Named, x.NamedOn = root, root, on
+			moved[id] = root
+			changed = true
+		}
+		if !changed {
+			break
+		}
+	}
+	return moved
 }
 
 // Link is one alarm's place in a chain of roots: the root it names ("" for
