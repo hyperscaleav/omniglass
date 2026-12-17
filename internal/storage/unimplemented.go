@@ -1075,17 +1075,8 @@ func (UnimplementedGateway) RemoveMember(context.Context, string, string, string
 func (UnimplementedGateway) SetPrimaryMember(context.Context, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
 	return nil
 }
-func (UnimplementedGateway) CreateComponentDependency(context.Context, string, string, ComponentDependencySpec, scope.Set, scope.Set) (*ComponentDependency, error) {
-	return &ComponentDependency{}, nil
-}
-func (UnimplementedGateway) ListComponentDependencies(context.Context, string, scope.Set) (*ComponentDependencyList, error) {
-	return &ComponentDependencyList{}, nil
-}
 func (UnimplementedGateway) DiscoverSwitchPorts(context.Context, time.Time) (DependencyDiscovery, error) {
 	return DependencyDiscovery{}, nil
-}
-func (UnimplementedGateway) DeleteComponentDependency(context.Context, string, string, string, string, scope.Set, scope.Set) error {
-	return nil
 }
 func (UnimplementedGateway) AssignSlot(context.Context, string, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
 	return nil

@@ -6,7 +6,7 @@ import type { ApprovalBody } from "../api/api.gen";
 import { type Component as Comp } from "../lib/components";
 import { type FleetView } from "../lib/fleet";
 import { uuidFor } from "../lib/testids";
-import { serve, reply, type Table } from "../testing/server";
+import { serve, reply, type Req, type Table } from "../testing/server";
 
 // The Dependencies panel on a component's page (#2428): the trio is the
 // seeded one, a bar with one upstream (the power conditioner) and two
@@ -22,17 +22,34 @@ const SWITCH = uuidFor("switch-1");
 const now = Date.now();
 
 const edge = (component: string, upstream: string, kind: Dependency["kind"], outlet?: string): Dependency => ({
+  id: uuidFor(`${kind}:${component}:${upstream}`),
   component,
   component_id: uuidFor(component),
   upstream,
   upstream_id: uuidFor(upstream),
   kind,
   outlet,
+});
+
+// asRelationship is an edge as the relationships route returns it.
+const asRelationship = (d: Dependency) => ({
+  id: d.id,
+  type: d.kind === "path" ? "connection" : d.kind,
+  by: "hand",
+  upstream_kind: "component",
+  upstream: d.upstream,
+  upstream_id: d.upstream_id,
+  upstream_instance: d.outlet ?? d.port,
+  upstream_verb: "",
+  downstream_kind: "component",
+  downstream: d.component,
+  downstream_id: d.component_id,
+  downstream_verb: "",
+  carries: d.role,
   created_at: new Date(now).toISOString(),
 });
 
 const trio: Dependencies = {
-  component: "bar-a",
   upstreams: [edge("bar-a", "power-1", "power", "1")],
   dependents: [edge("panel-1", "bar-a", "host"), edge("display-1", "bar-a", "path"), edge("panel-1", "bar-a", "path")],
   hidden: 0,
@@ -93,10 +110,24 @@ function asApproval(p: Proposal): ApprovalBody {
 
 type State = { deps: Dependencies; proposals: Proposal[] };
 
+// answer is the route's read of the state. What the caller cannot see is all
+// hidden connections, plus two hidden observations when there are any, which
+// this panel must not count.
+function answer(deps: Dependencies, req: Req) {
+  const type = req.query.get("type");
+  const of = (n: number, t: string) => (!type || type === t ? n : 0);
+  return {
+    component: "bar-a",
+    relationships: [...deps.upstreams, ...deps.dependents].map(asRelationship).filter((r) => !type || r.type === type),
+    hidden_upstreams: of(deps.hidden, "connection"),
+    hidden_downstreams: of(deps.hidden ? 2 : 0, "observation"),
+  };
+}
+
 async function mount(opts: { deps?: Dependencies; canUpdate?: boolean; canDecide?: boolean; holdBy?: string; proposals?: Proposal[]; routes?: (state: State) => Table } = {}) {
   const state: State = { deps: opts.deps ?? trio, proposals: opts.proposals ?? [] };
   const server = serve({
-    "/components/{name}/dependencies": () => state.deps,
+    "/components/{name}/relationships": (req: Req) => answer(state.deps, req),
     "/approvals": () => ({ items: state.proposals.map(asApproval), hidden: 0, waiting: state.proposals.length, more: false }),
     "/components": { components: comps },
     "/views/fleet": fleet,
@@ -168,12 +199,12 @@ describe("DependenciesPanel", () => {
   });
 
   it("renders nothing for a viewer when the component has no edges", async () => {
-    const q = await mount({ canUpdate: false, deps: { component: "bar-a", upstreams: [], dependents: [], hidden: 0 } });
+    const q = await mount({ canUpdate: false, deps: { upstreams: [], dependents: [], hidden: 0 } });
     expect(q.queryByTestId("leaf-dependencies")).toBeNull();
   });
 
   it("says so in one line when it has no edges, and still offers Add", async () => {
-    const q = await mount({ deps: { component: "bar-a", upstreams: [], dependents: [], hidden: 0 } });
+    const q = await mount({ deps: { upstreams: [], dependents: [], hidden: 0 } });
     expect(q.getByText("No dependencies recorded.")).toBeTruthy();
     expect(q.getByRole("button", { name: "Add upstream" })).toBeTruthy();
   });
@@ -192,9 +223,9 @@ describe("DependenciesPanel", () => {
   it("adds a dependency, sends the kind and outlet, and the list gains the row", async () => {
     const q = await mount({
       routes: (state) => ({
-        "POST /components/{name}/dependencies": () => {
-          state.deps = { ...trio, upstreams: [...trio.upstreams!, edge("bar-a", "switch-1", "path")] };
-          return reply(edge("bar-a", "switch-1", "path"), 201);
+        "POST /relationships": () => {
+          state.deps = { ...trio, upstreams: [...trio.upstreams, edge("bar-a", "switch-1", "path")] };
+          return reply(asRelationship(edge("bar-a", "switch-1", "path")), 201);
         },
       }),
     });
@@ -204,9 +235,9 @@ describe("DependenciesPanel", () => {
     // A path edge has no outlet.
     expect(q.queryByLabelText("Outlet")).toBeNull();
     fireEvent.click(q.getByRole("button", { name: "Add dependency" }));
-    const posts = () => q.server.callsTo("POST", `/components/${BAR}/dependencies`);
+    const posts = () => q.server.callsTo("POST", "/relationships");
     await waitFor(() => expect(posts()).toHaveLength(1));
-    expect(posts()[0].body).toEqual({ upstream: SWITCH, kind: "path" });
+    expect(posts()[0].body).toEqual({ type: "connection", upstream: SWITCH, downstream: BAR, downstream_kind: "component" });
     await waitFor(() => expect(within(q.getByTestId("dep-upstream")).getByRole("link", { name: "Core switch" })).toBeTruthy());
     expect(q.queryByTestId("dep-form")).toBeNull();
   });
@@ -224,7 +255,7 @@ describe("DependenciesPanel", () => {
   it("shows the server's refusal of a cycle in place and keeps the form open", async () => {
     const q = await mount({
       routes: () => ({
-        "POST /components/{name}/dependencies": reply({ status: 422, title: "Unprocessable Entity", detail: "the upstream already depends on this component through edges of this kind, so this edge would close a cycle" }, 422),
+        "POST /relationships": reply({ status: 422, title: "Unprocessable Entity", detail: "the upstream already depends on this component through edges of this kind, so this edge would close a cycle" }, 422),
       }),
     });
     fireEvent.click(q.getByRole("button", { name: "Add upstream" }));
@@ -239,7 +270,7 @@ describe("DependenciesPanel", () => {
   it("removes an upstream after a confirm, and the list loses the row", async () => {
     const q = await mount({
       routes: (state) => ({
-        "DELETE /components/{name}/dependencies/{kind}/{upstream}": () => {
+        "DELETE /relationships/{id}": () => {
           state.deps = { ...trio, upstreams: [] };
           return reply(null, 204);
         },
@@ -249,7 +280,7 @@ describe("DependenciesPanel", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(/stops being a power upstream/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(q.server.callsTo("DELETE", `/components/${BAR}/dependencies/power/${PDU}`)).toHaveLength(1));
+    await waitFor(() => expect(q.server.callsTo("DELETE", `/relationships/${trio.upstreams[0].id}`)).toHaveLength(1));
     await waitFor(() => expect(q.getByText("Depends on nothing.")).toBeTruthy());
   });
 
@@ -266,7 +297,7 @@ describe("DependenciesPanel", () => {
   it("shows a refused remove in the confirm and keeps the row", async () => {
     const q = await mount({
       routes: () => ({
-        "DELETE /components/{name}/dependencies/{kind}/{upstream}": reply({ status: 403, title: "Forbidden", detail: "outside your component:update scope" }, 403),
+        "DELETE /relationships/{id}": reply({ status: 403, title: "Forbidden", detail: "outside your component:update scope" }, 403),
       }),
     });
     fireEvent.click(q.getByRole("button", { name: "Remove Power conditioner as power upstream" }));
@@ -284,14 +315,14 @@ describe("DependenciesPanel", () => {
   // A signal edge (#3099): the component's function depends on the upstream,
   // and the edge names the role of what flows.
   it("shows a signal edge with its role", async () => {
-    const up = { ...edge("bar-a", "switch-1", "signal"), role: "media" } as Dependency;
+    const up = { ...edge("bar-a", "switch-1", "signal"), role: "media" as const };
     const q = await mount({ deps: { ...trio, upstreams: [up] } });
     expect(within(q.getByTestId("dep-upstream")).getByText(/Signal · media/)).toBeTruthy();
   });
 
   it("adds a signal edge naming its role, and offers neither outlet nor port", async () => {
     const q = await mount({
-      routes: () => ({ "POST /components/{name}/dependencies": reply({ ...edge("bar-a", "switch-1", "signal"), role: "audio" }, 201) }),
+      routes: () => ({ "POST /relationships": reply(asRelationship({ ...edge("bar-a", "switch-1", "signal"), role: "audio" }), 201) }),
     });
     fireEvent.click(q.getByRole("button", { name: "Add upstream" }));
     fireEvent.change(q.getByLabelText("Upstream component"), { target: { value: SWITCH } });
@@ -300,45 +331,23 @@ describe("DependenciesPanel", () => {
     expect(q.queryByLabelText("Port")).toBeNull();
     fireEvent.change(q.getByLabelText("Signal role"), { target: { value: "audio" } });
     fireEvent.click(q.getByRole("button", { name: "Add dependency" }));
-    await waitFor(() => expect(q.server.callsTo("POST", `/components/${BAR}/dependencies`)[0]?.body).toEqual({ upstream: SWITCH, kind: "signal", role: "audio" }));
+    await waitFor(() => expect(q.server.callsTo("POST", "/relationships")[0]?.body).toEqual({ type: "signal", upstream: SWITCH, downstream: BAR, downstream_kind: "component", carries: "audio" }));
   });
 
   // A switch port (#2875): a path edge names the port the component is
-  // plugged into, and a port the switch reports down explains it.
-  it("shows the port of a path edge, and marks a port the switch reports down", async () => {
-    const up = { ...edge("bar-a", "switch-1", "path"), port: "ge3", port_state: "down" } as Dependency;
-    const q = await mount({ deps: { ...trio, upstreams: [up] } });
+  // plugged into.
+  it("shows the port of a path edge, and both edges to one switch on two ports", async () => {
+    const one = { ...edge("bar-a", "switch-1", "path"), port: "ge3" };
+    const two = { ...one, id: uuidFor("second"), port: "ge4" };
+    const q = await mount({ deps: { ...trio, upstreams: [one, two] } });
     const row = within(q.getByTestId("dep-upstream"));
     expect(row.getByText(/Path · port ge3/)).toBeTruthy();
-    expect(row.getByTestId("dep-port-down").textContent).toContain("port ge3 down");
-  });
-
-  it("marks no port down while the switch reports it up", async () => {
-    const up = { ...edge("bar-a", "switch-1", "path"), port: "ge3", port_state: "up" } as Dependency;
-    const q = await mount({ deps: { ...trio, upstreams: [up] } });
-    expect(q.queryByTestId("dep-port-down")).toBeNull();
-    expect(q.queryByTestId("dep-port-unknown")).toBeNull();
-  });
-
-  it("says so when the switch reports no link on the named port, so a mistyped port is visible", async () => {
-    const up = { ...edge("bar-a", "switch-1", "path"), port: "Ge3", port_state: "unknown" } as Dependency;
-    const q = await mount({ deps: { ...trio, upstreams: [up] } });
-    expect(q.queryByTestId("dep-port-down")).toBeNull();
-    expect(q.getByTestId("dep-port-unknown").textContent).toContain("Ge3: no link reported");
-  });
-
-  it("marks a dependent's port the switch reports down or no link on, on the switch's own card", async () => {
-    const down = { ...edge("panel-1", "bar-a", "path"), port: "ge2", port_state: "down" } as Dependency;
-    const unknown = { ...edge("display-1", "bar-a", "path"), port: "ge33", port_state: "unknown" } as Dependency;
-    const q = await mount({ deps: { ...trio, dependents: [down, unknown] } });
-    const rows = within(q.getByTestId("dep-downstream"));
-    expect(within(rows.getByTestId(`dep-down-${PANEL}`)).getByTestId("dep-port-down").textContent).toContain("port ge2 down");
-    expect(within(rows.getByTestId(`dep-down-${DISPLAY}`)).getByTestId("dep-port-unknown").textContent).toContain("ge33: no link reported");
+    expect(row.getByText(/Path · port ge4/)).toBeTruthy();
   });
 
   it("offers an optional port on a path edge and sends it", async () => {
     const q = await mount({
-      routes: () => ({ "POST /components/{name}/dependencies": reply({ ...edge("bar-a", "switch-1", "path"), port: "ge3" }, 201) }),
+      routes: () => ({ "POST /relationships": reply(asRelationship({ ...edge("bar-a", "switch-1", "path"), port: "ge3" }), 201) }),
     });
     fireEvent.click(q.getByRole("button", { name: "Add upstream" }));
     fireEvent.change(q.getByLabelText("Upstream component"), { target: { value: SWITCH } });
@@ -347,7 +356,7 @@ describe("DependenciesPanel", () => {
     expect(add.disabled).toBe(false);
     fireEvent.input(q.getByLabelText("Port"), { target: { value: "ge3" } });
     fireEvent.click(add);
-    await waitFor(() => expect(q.server.callsTo("POST", `/components/${BAR}/dependencies`)[0]?.body).toEqual({ upstream: SWITCH, kind: "path", port: "ge3" }));
+    await waitFor(() => expect(q.server.callsTo("POST", "/relationships")[0]?.body).toEqual({ type: "connection", upstream: SWITCH, downstream: BAR, downstream_kind: "component", upstream_instance: "ge3" }));
   });
 
   const proposal = (over: Partial<Proposal> = {}): Proposal =>
@@ -386,13 +395,13 @@ describe("DependenciesPanel", () => {
   });
 
   it("approves a proposal, and the edge it records replaces it in the card", async () => {
-    const recorded = { ...edge("bar-a", "switch-1", "path"), port: "ge1", port_state: "up" } as Dependency;
+    const recorded = { ...edge("bar-a", "switch-1", "path"), port: "ge1" };
     const q = await mount({
       proposals: [proposal()],
       routes: (state) => ({
         "POST /approvals:approve": () => {
           state.proposals = [];
-          state.deps = { ...trio, upstreams: [...trio.upstreams!, recorded] };
+          state.deps = { ...trio, upstreams: [...trio.upstreams, recorded] };
           return { results: [{ id: uuidFor("prop-1"), result: "approved" }], decided: 1, approved: 1, rejected: 0, refused: 0 };
         },
       }),

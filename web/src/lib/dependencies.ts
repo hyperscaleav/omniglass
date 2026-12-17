@@ -1,5 +1,5 @@
 import { api } from "../api/client";
-import type { ApprovalBody, ComponentDependencyBody, ListComponentDependenciesOutputBody, ProposalEvidenceBody, ReachGateReasonBody } from "../api/api.gen";
+import type { ApprovalBody, ProposalEvidenceBody, ReachGateReasonBody, RelationshipBody } from "../api/api.gen";
 
 type Approval = ApprovalBody;
 import { entityLabel } from "./entities";
@@ -7,18 +7,54 @@ import type { Component } from "./components";
 import type { Reachability } from "./reachability";
 import { query } from "@solidjs/router";
 
-// The component dependencies data layer (#2428, #1648): thin typed wrappers
-// over the generated client plus the pure derivations the panel renders.
+// The data behind the Dependencies panel (#2428, #1648): thin typed wrappers
+// over the generated client plus the pure code that shapes what the panel
+// draws.
 //
-// A dependency edge says a component needs another (its UPSTREAM) by power
-// (fed from one of the upstream's outlets), host (hosted by it), path
-// (reached through it) or signal (its function depends on it, #3099). It is a fact about the dependent, so a write costs
-// component:update on it. The list answers both ways in one read: the
-// upstreams of the component and its dependents (the downstream).
+// The panel shows four of the relationship types (#3634): power (fed from one
+// of the upstream's outlets), host (hosted by it), connection (reached through
+// it) and signal (its function depends on it, #3099). It still uses its own
+// words for them, path for a connection and role for what a signal carries,
+// until the two panels are one; this file is the one place that turns a
+// relationship into those words and back.
 
-export type Dependency = ComponentDependencyBody;
-export type Dependencies = ListComponentDependenciesOutputBody;
-export type DependencyKind = Dependency["kind"];
+export type DependencyKind = "power" | "host" | "path" | "signal";
+export type SignalRole = "media" | "audio" | "control";
+
+// A dependency is one live relationship, as the panel draws it.
+export type Dependency = {
+  id: string;
+  component: string;
+  component_id: string;
+  upstream: string;
+  upstream_id: string;
+  kind: DependencyKind;
+  outlet?: string;
+  port?: string;
+  role?: SignalRole;
+};
+export type Dependencies = { upstreams: Dependency[]; dependents: Dependency[]; hidden: number };
+
+const KIND_OF_TYPE: Record<string, DependencyKind> = { power: "power", host: "host", connection: "path", signal: "signal" };
+const TYPE_OF_KIND: Record<DependencyKind, string> = { power: "power", host: "host", path: "connection", signal: "signal" };
+
+// dependencyOf is a relationship as the panel draws it, or null for a type the
+// Relationships panel shows (an observation, a management).
+export function dependencyOf(r: RelationshipBody): Dependency | null {
+  const kind = KIND_OF_TYPE[r.type];
+  if (!kind) return null;
+  return {
+    id: r.id,
+    component: r.downstream,
+    component_id: r.downstream_id,
+    upstream: r.upstream,
+    upstream_id: r.upstream_id,
+    kind,
+    outlet: kind === "power" ? r.upstream_instance : undefined,
+    port: kind === "path" ? r.upstream_instance : undefined,
+    role: r.carries as SignalRole | undefined,
+  };
+}
 
 export const DEPENDENCY_KINDS: { kind: DependencyKind; label: string; hint: string }[] = [
   { kind: "power", label: "Power", hint: "Fed from one of the upstream's outlets, so cycling that outlet holds this component." },
@@ -26,8 +62,6 @@ export const DEPENDENCY_KINDS: { kind: DependencyKind; label: string; hint: stri
   { kind: "path", label: "Path", hint: "Reached through the upstream (a gateway, or the network switch it is plugged into, at a port), so while the upstream's gate is closed this component's in-band endpoints are held, and a port the switch reports down explains it being dark." },
   { kind: "signal", label: "Signal", hint: "Its function depends on the upstream (a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor). It holds nothing: this component stays polled, and when the upstream stops answering its no-signal alarm reads as caused by that." },
 ];
-
-export type SignalRole = NonNullable<Dependency["role"]>;
 
 // The roles a signal edge carries (#3099): what flows from the upstream. They
 // word the explanation and behave the same.
@@ -42,33 +76,42 @@ export function kindLabel(k: string): string {
   return hit ? hit.label : k;
 }
 
+// listDependencies reads the component's relationships and keeps the four
+// types the panel shows. The counts of what the caller cannot see are over
+// every type, so when there are any, they are read again for these four alone.
 export async function listDependencies(component: string): Promise<Dependencies> {
-  const { data, error } = await api.GET("/components/{name}/dependencies", { params: { path: { name: component } } });
-  if (error) throw error;
-  return data as Dependencies;
+  const read = async (type?: string) => {
+    const { data, error } = await api.GET("/components/{name}/relationships", { params: { path: { name: component }, query: { type } } });
+    if (error) throw error;
+    return { rows: data?.relationships ?? [], hidden: (data?.hidden_upstreams ?? 0) + (data?.hidden_downstreams ?? 0) };
+  };
+  const all = await read();
+  const hidden = all.hidden > 0 ? (await Promise.all(Object.keys(KIND_OF_TYPE).map(read))).reduce((n, r) => n + r.hidden, 0) : 0;
+  const deps = all.rows.map(dependencyOf).filter((d): d is Dependency => d !== null);
+  return { upstreams: deps.filter((d) => d.component_id === component), dependents: deps.filter((d) => d.upstream_id === component), hidden };
 }
 
 export const dependenciesQuery = query(listDependencies, "component-dependencies");
 
-export async function addDependency(component: string, upstream: string, kind: DependencyKind, outlet?: string, port?: string, role?: SignalRole): Promise<Dependency> {
-  const { data, error } = await api.POST("/components/{name}/dependencies", {
-    params: { path: { name: component } },
+export async function addDependency(component: string, upstream: string, kind: DependencyKind, outlet?: string, port?: string, role?: SignalRole): Promise<void> {
+  const instance = kind === "power" ? outlet : kind === "path" ? port : undefined;
+  const { error } = await api.POST("/relationships", {
     body: {
+      type: TYPE_OF_KIND[kind],
       upstream,
-      kind,
-      ...(kind === "power" && outlet ? { outlet } : {}),
-      ...(kind === "path" && port ? { port } : {}),
-      ...(kind === "signal" && role ? { role } : {}),
+      downstream: component,
+      downstream_kind: "component",
+      ...(instance ? { upstream_instance: instance } : {}),
+      ...(kind === "signal" && role ? { carries: role } : {}),
     },
   });
   if (error) throw error;
-  return data as Dependency;
 }
 
-export async function removeDependency(component: string, kind: DependencyKind, upstream: string): Promise<void> {
-  const { error } = await api.DELETE("/components/{name}/dependencies/{kind}/{upstream}", {
-    params: { path: { name: component, kind, upstream } },
-  });
+// removeDependency ends the relationship: it was true until now, so its
+// history stays.
+export async function removeDependency(id: string): Promise<void> {
+  const { error } = await api.DELETE("/relationships/{id}", { params: { path: { id } } });
   if (error) throw error;
 }
 
@@ -124,9 +167,6 @@ export function upstreamHolds(reach: Reachability | undefined): Map<string, stri
   return out;
 }
 
-// edgeKey is a row's stable handle across polls.
-export const edgeKey = (d: Pick<Dependency, "component_id" | "upstream_id" | "kind">) => `${d.kind}:${d.component_id}:${d.upstream_id}`;
-
 // A downstream component, once, with every kind of edge it holds on this one:
 // a panel both hosted by and reached through a bar is one dependent with two
 // kinds, not two rows. First-seen order is kept (the server orders by kind,
@@ -154,13 +194,6 @@ export function groupDependents(edges: Dependency[]): Dependent[] {
 export function distantHolders(holds: Map<string, string>, upstreams: { upstream_id: string }[]): { id: string; name: string }[] {
   const direct = new Set(upstreams.map((u) => u.upstream_id));
   return [...holds].filter(([id]) => !direct.has(id)).map(([id, name]) => ({ id, name }));
-}
-
-// portDown is whether an edge's port is one its upstream reports down (#2875):
-// the switch port the component is plugged into has no link, which explains
-// the component being dark the way an outlet switched off does.
-export function portDown(d: { port?: string; port_state?: string }): boolean {
-  return !!d.port && d.port_state === "down";
 }
 
 // Proposed connections (#2875, #3754): an edge a discovery source found

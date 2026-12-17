@@ -53,7 +53,7 @@ func TestACausedAlarmNamesItsRootWithinScopeOverHTTP(t *testing.T) {
 	f := newDependencyE2E(t)
 	codecOnly := userWithGrants(t, f.ctx, f.dsn, "codec-viewer",
 		[]grant{{role: "viewer", scopeKind: "component", scopeID: f.ids["codec-1"]}})
-	f.c.do(f.owner, http.MethodPost, "/components/codec-1/dependencies", depBody("pdu-1", "path", ""), http.StatusCreated)
+	f.relate(f.owner, "connection", "pdu-1", "", "codec-1", http.StatusCreated)
 	root := f.stopAnswering("pdu-1", "pdu unreachable")
 	f.stopAnswering("codec-1", "codec unreachable")
 
@@ -107,7 +107,7 @@ func TestASuppressedNotificationNamesItsRootOnlyWithinScopeOverHTTP(t *testing.T
 	f.c.do(f.owner, http.MethodPost, "/notification-targets", map[string]any{"name": "ops-chat", "kind": "webhook", "url": "https://hooks.example.com/ops"}, http.StatusCreated)
 	f.c.do(f.owner, http.MethodPost, "/action-rules", map[string]any{"name": "page-ops", "on": []string{"raised", "cleared"},
 		"when": "severity_rank >= 40", "targets": []string{"ops-chat"}}, http.StatusCreated)
-	f.c.do(f.owner, http.MethodPost, "/components/codec-1/dependencies", depBody("pdu-1", "path", ""), http.StatusCreated)
+	f.relate(f.owner, "connection", "pdu-1", "", "codec-1", http.StatusCreated)
 	f.stopAnswering("pdu-1", "secret pdu message")
 	child := f.stopAnswering("codec-1", "codec unreachable")
 	type wire struct {
@@ -157,7 +157,7 @@ func TestHealthReadsImpactedByItsRootWithinScopeOverHTTP(t *testing.T) {
 	f := newDependencyE2E(t)
 	codecOnly := userWithGrants(t, f.ctx, f.dsn, "codec-viewer",
 		[]grant{{role: "viewer", scopeKind: "component", scopeID: f.ids["codec-1"]}})
-	f.c.do(f.owner, http.MethodPost, "/components/codec-1/dependencies", depBody("pdu-1", "power", "2"), http.StatusCreated)
+	f.relate(f.owner, "power", "pdu-1", "2", "codec-1", http.StatusCreated)
 	f.stopAnswering("pdu-1", "pdu dark")
 	f.stopAnswering("codec-1", "codec unreachable")
 	type root struct{ Component string }

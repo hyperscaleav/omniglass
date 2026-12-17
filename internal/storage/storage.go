@@ -1251,15 +1251,6 @@ type Gateway interface {
 	RemoveMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error
 	SetPrimaryMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error
 
-	// Component dependencies (#1648): an edge from a dependent to its upstream,
-	// of kind power (with the outlet), host, path (with an optional port) or
-	// signal (with its role). A write resolves the
-	// dependent in read then update and the upstream in read; a cycle within a
-	// kind is refused. A disruptive command's hold set follows the power and
-	// host edges (ResolveHoldSet).
-	CreateComponentDependency(ctx context.Context, actorID, component string, spec ComponentDependencySpec, read, update scope.Set) (*ComponentDependency, error)
-	ListComponentDependencies(ctx context.Context, component string, read scope.Set) (*ComponentDependencyList, error)
-	DeleteComponentDependency(ctx context.Context, actorID, component, kind, upstream string, read, update scope.Set) error
 	// DiscoverSwitchPorts is the server's discovery pass: every switch's
 	// tables reconciled into its waiting proposals (#3754).
 	DiscoverSwitchPorts(ctx context.Context, now time.Time) (DependencyDiscovery, error)

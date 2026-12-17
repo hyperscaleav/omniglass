@@ -433,7 +433,7 @@ func runIntoSecond(t *testing.T, holders []*lockHolder, keys []string, done <-ch
 }
 
 // A component batch takes its health locks once, in the one order (#3489).
-// A fire on a component with a dependency edge is written on its own, and
+// A fire on a component with a relationship is written on its own, and
 // each raise recomputed its component's chain at once: proj-1, room-101, hq,
 // then proj-2. A raise on proj-2 elsewhere (the sweep's) takes proj-2's lock
 // and then hq's. Two sessions hold the two projectors' locks; the batch
@@ -456,9 +456,7 @@ func TestAComponentBatchTakesNoComponentsHealthLockAfterALocations(t *testing.T)
 		t.Fatal(err)
 	}
 	// The edge sends the batch's fires through the one-at-a-time path.
-	if _, err := f.gw.CreateComponentDependency(ctx, "", f.projectorN, storage.ComponentDependencySpec{Upstream: "proj-2", Kind: "path"}, f.all, f.all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, f.gw, "connection", f.projectorN, "proj-2", "")
 	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "lamp-hot",
 		SampleKey: "room-temperature", Fire: criteria("gt", 30), Severity: "high", Message: "Lamp running hot"}, f.all); err != nil {
 		t.Fatal(err)

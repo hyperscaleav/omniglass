@@ -32,7 +32,7 @@ const DefaultLaneWorkers = 16
 // the job is taken off its lane (admit), not when it is queued, so a poll
 // queued behind a command that closed the gate (a reboot) is held, not
 // sent: counted held once per due, released the moment the gate opens. A
-// probe of an endpoint a path upstream holds (#1652) is held the same way,
+// probe of an endpoint a connection upstream holds (#1652) is held the same way,
 // in the pass and again at admit, released when the upstream opens. The
 // heartbeat keeps the outpost's housekeeping and sets no task's cadence.
 
@@ -175,7 +175,7 @@ type dispatcher struct {
 	kinds    map[string][]delivery.Kind // each task's taskKinds, read at sync
 	inflight map[string]bool
 	held     map[string]string // held poll id to its endpoint
-	// heldProbes is each probe a path upstream holds (#1652) to its
+	// heldProbes is each probe a connection upstream holds (#1652) to its
 	// endpoint: released when the upstream opens, as its polls stay held
 	// until the probe reads the endpoint up.
 	heldProbes map[string]string
@@ -404,7 +404,7 @@ func (d *dispatcher) pass(ctx context.Context, now time.Time) int {
 		e.at, e.slot, e.fresh, e.extra = next, next, false, false
 		heap.Fix(&d.due, e.idx)
 		if !poll && d.cfg.sessions.upstreamHeld(t.EndpointID) {
-			// A path upstream holds the endpoint (#1652): its probe is not
+			// A connection upstream holds the endpoint (#1652): its probe is not
 			// run, so the endpoint gives no verdict while the cause is
 			// upstream, and nothing failed. It counts held once per due and
 			// runs the moment the upstream opens.
@@ -473,7 +473,7 @@ func gapExcess(gap, every time.Duration) time.Duration {
 // is no failure and starts no backoff: counted held, and run again the
 // moment the gate opens. A refusal at the rung a poll sends its own request
 // at is runPoll's to count. A probe in a disruptive command's quiet period
-// waits it out; one a path upstream holds (#1652) is not run, counted held
+// waits it out; one a connection upstream holds (#1652) is not run, counted held
 // like a poll and run again the moment the upstream opens. false when the
 // job ends here.
 func (d *dispatcher) admit(t collection.TaskSpec) bool {
@@ -521,7 +521,7 @@ func (d *dispatcher) deferTo(id string, until time.Time) {
 // releaseLocked makes due at once what was waiting on a gate that opened: a
 // refused poll whose held session reads up again (#1049), and a held poll
 // whose endpoint's gate no longer holds it (#1650), and a held probe whose
-// path upstream opened (#1652). None is a due of its own.
+// connection upstream opened (#1652). None is a due of its own.
 func (d *dispatcher) releaseLocked(now time.Time) {
 	for _, id := range d.cfg.sched.refusedIDs() {
 		t, ok := d.tasks[id]

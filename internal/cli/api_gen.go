@@ -2629,92 +2629,6 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			parent := &cobra.Command{
-				Use:   "dependency",
-				Short: "Commands for the dependency resource",
-			}
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					var fKind string
-					var fOutlet string
-					var fPort string
-					var fRole string
-					var fUpstream string
-					cmd := &cobra.Command{
-						Use:     "create <name>",
-						Short:   "Record that a component depends on another",
-						Long:    "Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind) or signal (its function depends on the upstream, a decoder on a video server; it holds nothing, and names its role, media, audio or control, required on this kind and refused on the others). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).\n\nArguments:\n  <name>  Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
-						Example: "  omniglass component dependency create codec-1 --kind kind --upstream upstream",
-						Args:    pathArgs(1),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							path := fmt.Sprintf("/api/v1/components/%s/dependencies", pathSegment(args[0]))
-							body := map[string]any{}
-							if cmd.Flags().Changed("kind") {
-								body["kind"] = fKind
-							}
-							if cmd.Flags().Changed("outlet") {
-								body["outlet"] = fOutlet
-							}
-							if cmd.Flags().Changed("port") {
-								body["port"] = fPort
-							}
-							if cmd.Flags().Changed("role") {
-								body["role"] = fRole
-							}
-							if cmd.Flags().Changed("upstream") {
-								body["upstream"] = fUpstream
-							}
-							return runAPICommand(cmd, "POST", path, body)
-						},
-					}
-					cmd.Flags().StringVar(&fKind, "kind", "", "How it depends: power, host, path or signal")
-					_ = cmd.MarkFlagRequired("kind")
-					cmd.Flags().StringVar(&fOutlet, "outlet", "", "The upstream's outlet that feeds this component: required on a power edge, refused on any other")
-					cmd.Flags().StringVar(&fPort, "port", "", "The upstream's port this component is plugged into, as the upstream's port table names it (ge3): optional on a path edge, refused on any other. A port the upstream reports down explains this component")
-					cmd.Flags().StringVar(&fRole, "role", "", "What flows from the upstream on a signal edge: media, audio or control. Required on a signal edge, refused on any other")
-					cmd.Flags().StringVar(&fUpstream, "upstream", "", "Name or uuid of the component this one depends on, or a dotted address")
-					_ = cmd.MarkFlagRequired("upstream")
-					return cmd
-				}()
-				return cmd
-			}())
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					cmd := &cobra.Command{
-						Use:     "delete <name> <kind> <upstream>",
-						Short:   "Remove a component's dependency on another",
-						Long:    "Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either. Hard delete: the row is removed.\n\nArguments:\n  <name>  Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.\n  <upstream>  Name or uuid of the upstream component, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
-						Example: "  omniglass component dependency delete codec-1 power pdu-1",
-						Args:    pathArgs(3),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							path := fmt.Sprintf("/api/v1/components/%s/dependencies/%s/%s", pathSegment(args[0]), pathSegment(args[1]), pathSegment(args[2]))
-							return runAPICommand(cmd, "DELETE", path, nil)
-						},
-					}
-					return cmd
-				}()
-				return cmd
-			}())
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					cmd := &cobra.Command{
-						Use:     "list <name>",
-						Short:   "List what a component depends on and what depends on it",
-						Long:    "This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it), path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it) or signal (its function depends on it, with the role of what flows: media, audio or control). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed; a signal edge holds nothing. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.\n\nArguments:\n  <name>  Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
-						Example: "  omniglass component dependency list codec-1",
-						Args:    pathArgs(1),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							path := fmt.Sprintf("/api/v1/components/%s/dependencies", pathSegment(args[0]))
-							return runAPICommand(cmd, "GET", path, nil)
-						},
-					}
-					return cmd
-				}()
-				return cmd
-			}())
-			return parent
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			parent := &cobra.Command{
 				Use:   "effective-placement",
 				Short: "Commands for the effective-placement resource",
 			}
@@ -4786,7 +4700,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create an event rule",
-					Long:    "Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create, with an all-scope grant.",
+					Long:    "Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.relationship_instances) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create, with an all-scope grant.",
 					Example: "  omniglass event-rule create --fire-criteria <json> --fire-event-type fire_event_type --name name --sample-key sample_key",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {

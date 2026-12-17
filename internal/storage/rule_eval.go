@@ -54,8 +54,10 @@ type ruleOwner struct {
 	// typeName is the component's type by name, "" when its product names
 	// none: the criteria's component.type (#957).
 	typeName string
-	// ports is the criteria's component.dependent_ports (#2895).
-	ports []string
+	// instances is the criteria's component.relationship_instances, read for
+	// the first rule that names it (relationshipInstances).
+	instances     rules.RelationshipInstances
+	instancesRead bool
 	// bindings is every event rule binding reaching the component: its own,
 	// its product's, and those of the transports its endpoints are on (#3252).
 	bindings []bindingRow
@@ -171,10 +173,9 @@ func (e *ruleEvaluator) ownerFacts(ctx context.Context, tx pgx.Tx, componentID s
 	}
 	o := &ruleOwner{comp: Component{ID: componentID}}
 	var bound []byte
-	if err := tx.QueryRow(ctx, `select c.name, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+`,
-			`+componentBindingsSQL("c.id", "")+` from component c
+	if err := tx.QueryRow(ctx, `select c.name, coalesce(ct.name, ''), `+componentBindingsSQL("c.id", "")+` from component c
 		left join product p on p.id = c.product_id left join component_type ct on ct.id = p.component_type_id
-		where c.id = $1::uuid`, componentID).Scan(&o.comp.Name, &o.typeName, &o.ports, &bound); err != nil {
+		where c.id = $1::uuid`, componentID).Scan(&o.comp.Name, &o.typeName, &bound); err != nil {
 		return nil, fmt.Errorf("storage: rule owner %s: %w", componentID, err)
 	}
 	var err error
@@ -1854,9 +1855,10 @@ type ruleCandidate struct {
 	observers []observerValue
 	inForce   bool
 	pending   *string
-	// The component's name and type, which the criteria may read.
+	// The component's name and type, and the instances its relationships are
+	// on (readCandidateInstances), which the criteria may read.
 	componentName, componentType string
-	componentPorts               []string
+	instances                    rules.RelationshipInstances
 }
 
 // drifted reports whether the rule's state on the series disagrees with
@@ -1873,7 +1875,7 @@ func (p *PG) drifted(c ruleCandidate) bool {
 	action, rank := rules.Hold, -1
 	for _, ov := range c.observers {
 		a, err := p.decideSample(c.rule, rules.Sample{Value: ov.value, Key: c.rule.SampleKey, Instance: c.instance, Source: ov.source,
-			Component: rules.Component{Name: c.componentName, Type: c.componentType, DependentPorts: c.componentPorts}})
+			Component: rules.Component{Name: c.componentName, Type: c.componentType, RelationshipInstances: c.instances}})
 		if err != nil {
 			continue
 		}
@@ -2129,6 +2131,9 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 		if err != nil {
 			return err
 		}
+		if err := p.readCandidateInstances(ctx, cands); err != nil {
+			return err
+		}
 		for _, c := range cands {
 			switch {
 			case p.readsHistory(c.rule):
@@ -2229,7 +2234,7 @@ func ruleCandidates(ctx context.Context, q querier, lane rules.Lane, from, to in
 	for rows.Next() {
 		var c ruleCandidate
 		var raw, bound []byte
-		rule, err := scanEventRuleTrailing(rows, &c.component, &c.instance, &raw, &c.inForce, &c.pending, &c.componentName, &c.componentType, &c.componentPorts, &bound)
+		rule, err := scanEventRuleTrailing(rows, &c.component, &c.instance, &raw, &c.inForce, &c.pending, &c.componentName, &c.componentType, &bound)
 		if err != nil {
 			return nil, err
 		}
@@ -2283,7 +2288,7 @@ func ruleCandidatesSQL(lane rules.Lane, days string) string {
 				and c.instance = tc.instance)
 			or exists (select 1 from alarm a where a.component_id = tc.component_id and a.cleared_at is null
 				and %[5]s)),
-			st.pending, comp.name, coalesce(ct.name, ''), `+dependentPortsSQL("comp.id")+`, `+componentBindingsSQL("tc.component_id", "r.id")+`
+			st.pending, comp.name, coalesce(ct.name, ''), `+componentBindingsSQL("tc.component_id", "r.id")+`
 		from touched tc
 		join component comp on comp.id = tc.component_id
 		left join product pr on pr.id = comp.product_id

@@ -37,8 +37,7 @@ func (e *ruleEvaluator) prefetchOwners(ctx context.Context, tx pgx.Tx, comps []s
 	if len(want) == 0 {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `select c.id::text, c.name, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+`,
-			`+componentBindingsSQL("c.id", "")+` from component c
+	rows, err := tx.Query(ctx, `select c.id::text, c.name, coalesce(ct.name, ''), `+componentBindingsSQL("c.id", "")+` from component c
 		left join product p on p.id = c.product_id left join component_type ct on ct.id = p.component_type_id
 		where c.id = any($1::uuid[])`, want)
 	if err != nil {
@@ -48,7 +47,7 @@ func (e *ruleEvaluator) prefetchOwners(ctx context.Context, tx pgx.Tx, comps []s
 	for rows.Next() {
 		o := &ruleOwner{}
 		var bound []byte
-		if err := rows.Scan(&o.comp.ID, &o.comp.Name, &o.typeName, &o.ports, &bound); err != nil {
+		if err := rows.Scan(&o.comp.ID, &o.comp.Name, &o.typeName, &bound); err != nil {
 			return fmt.Errorf("storage: rule owners: %w", err)
 		}
 		if o.bindings, err = decodeBindings(bound); err != nil {
@@ -109,6 +108,9 @@ func (e *ruleEvaluator) prepare(ctx context.Context, tx pgx.Tx, marks []seriesMa
 	}
 	slices.Sort(comps)
 	if err := e.prefetchOwners(ctx, tx, slices.Compact(comps)); err != nil {
+		return err
+	}
+	if err := e.prefetchInstances(ctx, tx, marks); err != nil {
 		return err
 	}
 	series := e.seriesOf(marks)

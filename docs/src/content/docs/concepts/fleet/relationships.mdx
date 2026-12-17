@@ -518,11 +518,9 @@ ids. A reader who may not read a service (`component:read`) sees its name and no
 
 ## Limits today
 
-- **Alarms, polling and the console still read dependencies.** A power, connection, host or signal
-  relationship is kept and listed. Only a power cycle reads one so far: it goes through the power
-  relationship that feeds a component, and holds what runs on it or loses power with it, as
-  [Commands](/concepts/telemetry/commands/#power-cycled-through-what-feeds-it) says. Make a
-  dependency too when you need any other effect. Moving those readers over is part of
+- **The console calls these four dependencies.** A component's page lists its power, connection, host and
+  signal relationships on the Dependencies card, which says path for a connection. The Relationships card
+  shows the rest. They become one card with
   [#3634](https://github.com/hyperscaleav/omniglass/issues/3634).
 - **Only a connection is proposed.** Switch port discovery proposes one from a switch's neighbor and
   forwarding tables. Nothing proposes a power, host or signal relationship yet, so make those by hand

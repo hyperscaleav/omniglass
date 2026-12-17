@@ -436,6 +436,7 @@ func (p *PG) decideApproval(ctx context.Context, actorID, verb, id string, sc Ap
 	if err := tx.Commit(ctx); err != nil {
 		return name, nil, fmt.Errorf("storage: commit %s approval: %w", verb, err)
 	}
+	p.relationshipsMoved(ctx, done.Ended, done.Relationship)
 	return name, done, nil
 }
 

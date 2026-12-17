@@ -5,44 +5,17 @@ import (
 	"math"
 	"slices"
 	"strconv"
+
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 )
 
-// Dependency kinds (#1648): what a component_dependency edge says the
-// dependent needs from its upstream.
-const (
-	// DependencyPower: the dependent is fed from an outlet of the upstream
-	// (a PDU). A power command on that outlet takes the dependent down whole.
-	DependencyPower = "power"
-	// DependencyHost: the dependent is hosted by the upstream (a chassis and
-	// its line card, a codec and the peripheral it reboots), so whatever
-	// disrupts the upstream disrupts it.
-	DependencyHost = "host"
-	// DependencyPath: the dependent is reached through the upstream (a
-	// gateway). Stored here, read by the upstream gate (#1652), never by the
-	// hold set.
-	DependencyPath = "path"
-	// DependencySignal: the dependent's function depends on the upstream (a
-	// decoder on a video server, a speaker on an amplifier, #3099). It holds
-	// nothing, the dependent stays reachable and its "no signal" is worth
-	// seeing; it exists so the upstream's outage explains the dependent's
-	// alarms (ADR-2895). Its role words that explanation.
-	DependencySignal = "signal"
-)
-
-// The roles a signal edge carries (#3099): what flows from the upstream, for
-// the explanation's wording only; every role behaves the same.
-const (
-	SignalMedia   = "media"
-	SignalAudio   = "audio"
-	SignalControl = "control"
-)
-
-// HoldEdge is one dependency edge as the hold-set loader reads it.
-type HoldEdge struct {
-	ComponentID string // the dependent
-	UpstreamID  string // what it depends on
-	Kind        string
-	Outlet      string // set on a power edge only
+// HoldRelationship is one live power or host relationship as the hold-set
+// loader reads it.
+type HoldRelationship struct {
+	Type             string // power or host
+	Upstream         string
+	UpstreamInstance string // the outlet, port or output of a power relationship
+	Downstream       string
 }
 
 // HoldEndpoint is one endpoint of a component the walk can reach, with the
@@ -57,15 +30,15 @@ type HoldEndpoint struct {
 
 // HoldInput is everything ResolveHoldSet reads: the command's target and the
 // outpost delivering it, whether the command type is a power command and the
-// outlet its params name, and the edges and endpoints reachable from the
-// target.
+// outlet its params name, and the relationships and endpoints reachable from
+// the target.
 type HoldInput struct {
-	Target    string
-	Outpost   string
-	Power     bool
-	Outlet    string
-	Edges     []HoldEdge
-	Endpoints []HoldEndpoint
+	Target        string
+	Outpost       string
+	Power         bool
+	Outlet        string
+	Relationships []HoldRelationship
+	Endpoints     []HoldEndpoint
 }
 
 // ResolveHoldSet names the endpoints a disruptive command closes the gates
@@ -73,19 +46,27 @@ type HoldInput struct {
 //
 // A command that is not a power command takes its target down: the target's
 // in-band endpoints are held (an out-of-band one, a BMC, answers through a
-// reboot), and so are the in-band endpoints of every host dependent,
+// reboot), and so are the in-band endpoints of everything that runs on it,
 // transitively. A power command on an outlet takes down what that outlet
-// feeds: every endpoint of each component with a power edge to the target on
-// the outlet, out-of-band included (it loses power too), plus those
-// components' host dependents' in-band endpoints. The PDU itself keeps
+// feeds: every endpoint of each component with a power relationship to the
+// target on the outlet, out-of-band included (it loses power too), plus the
+// in-band endpoints of what runs on those components. The PDU itself keeps
 // running, so its own endpoints are never held by a power command.
-// Containment (parent_id) is not read and neither are path edges. The walk
+// Containment (parent_id) is not read, and neither is a connection or a
+// signal: what is behind a gateway is not taken down by its reboot. The walk
 // keeps a visited set, so a cycle that got in anyway terminates.
+//
+// A command routed through a relationship (a power cycle) is held by another
+// walk, holdSet in command_hold_walk.go. The two answer different questions.
+// That one also goes on through what a fed component feeds in turn, spares a
+// component another supply keeps up (a quorum group), and counts across every
+// outpost. This one names the gates one outpost closes for a command a person
+// sent to the target itself.
 func ResolveHoldSet(in HoldInput) []string {
-	hostDependents := map[string][]string{}
-	for _, e := range in.Edges {
-		if e.Kind == DependencyHost {
-			hostDependents[e.UpstreamID] = append(hostDependents[e.UpstreamID], e.ComponentID)
+	runsOn := map[string][]string{}
+	for _, r := range in.Relationships {
+		if r.Type == relationship.TypeHost {
+			runsOn[r.Upstream] = append(runsOn[r.Upstream], r.Downstream)
 		}
 	}
 
@@ -95,11 +76,11 @@ func ResolveHoldSet(in HoldInput) []string {
 	var queue []string
 	if in.Power {
 		// The PDU keeps running: visited, never held.
-		for _, e := range in.Edges {
-			if e.Kind == DependencyPower && e.UpstreamID == in.Target && in.Outlet != "" && e.Outlet == in.Outlet && !visited[e.ComponentID] {
-				visited[e.ComponentID] = true
-				whole[e.ComponentID] = true
-				queue = append(queue, e.ComponentID)
+		for _, r := range in.Relationships {
+			if r.Type == relationship.TypePower && r.Upstream == in.Target && in.Outlet != "" && r.UpstreamInstance == in.Outlet && !visited[r.Downstream] {
+				visited[r.Downstream] = true
+				whole[r.Downstream] = true
+				queue = append(queue, r.Downstream)
 			}
 		}
 	} else {
@@ -109,7 +90,7 @@ func ResolveHoldSet(in HoldInput) []string {
 	for len(queue) > 0 {
 		c := queue[0]
 		queue = queue[1:]
-		for _, d := range hostDependents[c] {
+		for _, d := range runsOn[c] {
 			if visited[d] {
 				continue
 			}

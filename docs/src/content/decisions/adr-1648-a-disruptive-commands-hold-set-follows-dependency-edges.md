@@ -50,3 +50,11 @@ refs: [1648, 1651, 1652, 1653, 1654, 1655, 1656]
   holding a host dependent's out-of-band endpoints on a reboot (they answer through it, as the
   target's do); holding the PDU's own endpoints on a power command (the PDU stays up while its
   outlet is off).
+- **Amended (2026-12-17, #3634):** the edges are [relationships](/concepts/fleet/relationships/) now ([ADR-3624](/developer/architecture/decisions/adr-3624/)), one table
+  a type, and `component_dependency` is gone. A `path` edge is a `connection`, the outlet is the relationship's
+  `upstream_instance`, and the walk reads live relationships only. What each kind holds is as decided above, with two
+  changes. Making a power or connection relationship costs `component:update` on the upstream too, where an
+  edge cost only `component:read`. Removing one ends it and keeps its history. Two walks answer two
+  questions and both stay: `ResolveHoldSet` names the endpoints one outpost closes for a direct command,
+  and the walk for a command sent through another component names every component it takes down, on every
+  outpost, and spares one with another live feed in its quorum group.

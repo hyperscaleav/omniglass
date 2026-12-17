@@ -260,9 +260,7 @@ func TestACausedAlarmWhoseRootsComponentIsDeletedIsToldOnce(t *testing.T) {
 func TestACausedAlarmWhoseRelationshipIsRemovedIsToldOnce(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
-	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
-		t.Fatal(err)
-	}
+	unrelate(t, r.gw, "connection", "display-1", "switch-1")
 	r.keepDown(t, "display-1")
 	a := r.ruleAlarm(t, "display-1")
 	if !a.Active() || a.Caused() || a.PromotedAt == nil {
@@ -287,13 +285,9 @@ func TestACausedAlarmWhoseRelationshipIsRemovedIsToldOnce(t *testing.T) {
 func TestACausedAlarmBehindAPromotedOneStaysQuiet(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "display-1", Kind: "path"}, r.all, r.all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, r.gw, "connection", "speaker-1", "display-1", "")
 	behind := r.down(t, "speaker-1")
-	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
-		t.Fatal(err)
-	}
+	unrelate(t, r.gw, "connection", "display-1", "switch-1")
 	r.keepDown(t, "display-1")
 	d := r.ruleAlarm(t, "display-1")
 	if d.Caused() || d.PromotedAt == nil || r.live(t, d.ID, "raised") != 1 {
@@ -309,13 +303,9 @@ func TestACausedAlarmBehindAPromotedOneStaysQuiet(t *testing.T) {
 func TestACausedAlarmWhoseRelationshipIsRemovedMovesToAnotherRoot(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "display-1", storage.ComponentDependencySpec{Upstream: "server-1", Kind: "path"}, r.all, r.all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, r.gw, "connection", "display-1", "server-1", "")
 	other := r.down(t, "server-1")
-	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
-		t.Fatal(err)
-	}
+	unrelate(t, r.gw, "connection", "display-1", "switch-1")
 	r.keepDown(t, "display-1")
 	a := r.ruleAlarm(t, "display-1")
 	if a.RootAlarmID != other.ID || !a.Caused() {
@@ -357,9 +347,7 @@ func TestAnAlarmThatNeverHadARootIsNotToldAgainWhenARelationshipIsRemoved(t *tes
 		t.Fatalf("amp alarm = %+v, want no root", a)
 	}
 	before := r.live(t, own.ID, "raised")
-	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
-		t.Fatal(err)
-	}
+	unrelate(t, r.gw, "connection", "display-1", "switch-1")
 	if err := r.gw.DeleteComponent(r.ctx, "", "server-1", r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
@@ -374,9 +362,7 @@ func TestAnAlarmThatNeverHadARootIsNotToldAgainWhenARelationshipIsRemoved(t *tes
 func TestTwoSweepsTellALostRootAlarmOnce(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
-	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
-		t.Fatal(err)
-	}
+	unrelate(t, r.gw, "connection", "display-1", "switch-1")
 	r.probe(t, "display-1", "down")
 	done := make(chan error, 4)
 	for i := 0; i < 4; i++ {
@@ -424,12 +410,12 @@ func TestAnAlarmCommittedAfterItsRelationshipWasSweptIsStillTold(t *testing.T) {
 			steps := []func() error{
 				func() error {
 					return alarm.QueryRow(r.ctx, `insert into alarm (owner_kind, component_id, severity, message, dedup_key, root_alarm_id)
-						select 'component', d.component_id, 'high', 'no picture', 'late', $1::uuid from component_dependency d
-						where d.component_id = $2::uuid and d.upstream_id = $3::uuid returning id::text`,
+						select 'component', r.downstream_component_id, 'high', 'no picture', 'late', $1::uuid from connection_relationship r
+						where r.downstream_component_id = $2::uuid and r.upstream_component_id = $3::uuid and r.ended_at is null returning id::text`,
 						r.root.ID, r.comps["display-1"], r.comps["switch-1"]).Scan(&late)
 				},
 				func() error {
-					_, err := removal.Exec(r.ctx, `delete from component_dependency where component_id = $1::uuid and upstream_id = $2::uuid`,
+					_, err := removal.Exec(r.ctx, `update connection_relationship set ended_at = now() where downstream_component_id = $1::uuid and upstream_component_id = $2::uuid`,
 						r.comps["display-1"], r.comps["switch-1"])
 					return err
 				},
@@ -471,9 +457,7 @@ func TestAnAlarmCommittedAfterItsRelationshipWasSweptIsStillTold(t *testing.T) {
 func TestARecheckPassesOverAHeldAlarmAndComesBack(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
-	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
-		t.Fatal(err)
-	}
+	unrelate(t, r.gw, "connection", "display-1", "switch-1")
 	id := r.ruleAlarm(t, "display-1").ID
 	tx, err := r.conn.Begin(r.ctx)
 	if err != nil {

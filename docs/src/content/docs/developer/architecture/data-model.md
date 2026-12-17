@@ -142,12 +142,6 @@ fleet: {
     parent_id: uuid {constraint: foreign_key}
     product_id: uuid {constraint: foreign_key}
   }
-  component_dependency: {
-    shape: sql_table
-    id: uuid {constraint: primary_key}
-    component_id: uuid {constraint: foreign_key}
-    upstream_id: uuid {constraint: foreign_key}
-  }
   component_push_live: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
@@ -1041,8 +1035,6 @@ content.tag_binding.tag_id -> content.tag.id
 fleet.component.location_id -> fleet.location.id
 fleet.component.parent_id -> fleet.component.id
 fleet.component.product_id -> catalog.product.id
-fleet.component_dependency.component_id -> fleet.component.id
-fleet.component_dependency.upstream_id -> fleet.component.id
 fleet.component_push_live.component_id -> fleet.component.id
 fleet.endpoint.component -> fleet.component.id
 fleet.endpoint.driver_id -> catalog.driver.id
@@ -1251,7 +1243,7 @@ telemetry.system_event_rule_variable_read.rule_id -> telemetry.system_event_rule
   roles and the impersonation trail. System slots, their typed guards and a standard's choices render
   here too.
 - **fleet**: what is monitored: locations and their types' contracts, systems and membership,
-  components and their dependency edges, and the endpoints a component is reached through.
+  components and the relationships between them, and the endpoints a component is reached through.
 - **catalog**: what the fleet is typed by: vendors, products, drivers, component types, system types
   and standards, their contracts, and the shadow rows an admin's fork of a shipped row lives in.
 - **telemetry**: the five lanes ([metrics and properties](/concepts/telemetry/properties/),

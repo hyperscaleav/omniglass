@@ -243,9 +243,7 @@ func TestAPlannedRebootHoldsThePortAlarmOfTheSwitchItIsPluggedInto(t *testing.T)
 	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "sw-9"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "codec-9", storage.ComponentDependencySpec{Upstream: "sw-9", Kind: "path", Port: "ge3"}, all, all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, r.gw, "connection", "codec-9", "sw-9", "ge3")
 	var sw string
 	if err := r.conn.QueryRow(r.ctx, `select id::text from component where name = 'sw-9'`).Scan(&sw); err != nil {
 		t.Fatal(err)

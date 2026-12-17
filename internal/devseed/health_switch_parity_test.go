@@ -199,7 +199,8 @@ func (r *rootRig) listedChanges(t *testing.T) []listedCase {
 	}
 	upstream := func(comp, up string) {
 		t.Helper()
-		_, err := r.gw.CreateComponentDependency(r.ctx, "", comp, storage.ComponentDependencySpec{Upstream: up, Kind: "path"}, all, all)
+		_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "connection", Upstream: up, DownstreamKind: "component", Downstream: comp, By: "seed"},
+			storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all})
 		must(err)
 	}
 	var out []listedCase

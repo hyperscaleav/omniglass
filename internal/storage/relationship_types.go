@@ -37,6 +37,14 @@ func conflictingRelationship(format string, args ...any) error {
 	return &RelationshipRefusal{Conflict: true, Reason: fmt.Sprintf(format, args...)}
 }
 
+// What a signal carries (#3099): what flows from the upstream. It words the
+// explanation of an alarm, and every one behaves the same.
+const (
+	SignalMedia   = "media"
+	SignalAudio   = "audio"
+	SignalControl = "control"
+)
+
 // QuorumGroupMax is the longest name of a quorum group, in characters; the
 // tables' CHECKs hold the same.
 const QuorumGroupMax = 64

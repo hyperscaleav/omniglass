@@ -130,7 +130,7 @@ func (j *ruleJudges) firstFault(r EventRule) bool {
 // age (ruleHistory), empty for a rule that reads neither.
 func (p *PG) decide(r EventRule, o *ruleOwner, instance, source string, value any, h ruleHistory) (rules.Action, bool) {
 	s := rules.Sample{Value: value, Key: r.SampleKey, Instance: instance, Source: source,
-		Component: rules.Component{Name: o.comp.Name, Type: o.typeName, DependentPorts: o.ports}, Window: h.window, Age: h.age,
+		Component: rules.Component{Name: o.comp.Name, Type: o.typeName, RelationshipInstances: h.instances}, Window: h.window, Age: h.age,
 		Variables: h.vars}
 	action, err := p.decideSample(r, s)
 	if err != nil {

@@ -28,7 +28,7 @@ type fedReboot struct {
 // wire (ferrite-pdu-snmp's walk, ferrite-pdu-api's switch) on a simulated
 // Ferrite PDU whose outlet 2 feeds a simulated people counter, wired as the
 // simulator is handed it: the sensor's snapshot names the outlet its power
-// dependency names. sink is the network the arbiter settles to, settled on a
+// relationship names. sink is the network the arbiter settles to, settled on a
 // beat as the simulator run mode does; dark says whether the sensor answers
 // now. The reboot's quiet is short and its hold long, so the hold ends on the
 // sensor's own up reading. Each of before runs on the stack once it is wired,
@@ -92,9 +92,9 @@ func rebootAFedOutletBooting(t *testing.T, outpostName string, sink sim.NetSink,
 	s.secret("census-key", "api-key", map[string]string{"key": "census-lab-key"})
 	web := s.attachHTTP("sensor-1", "sensor-fast", outpostName, map[string]string{
 		"host": s.ips[sensorProfile], "port": fmt.Sprint(s.httpPort(sensorProfile)), "key": "census-key"})
-	if code := s.api(owner, http.MethodPost, "/components/sensor-1/dependencies",
-		map[string]any{"upstream": "power-1", "kind": "power", "outlet": "2"}, nil); code >= 300 {
-		t.Fatalf("depend sensor-1 on power-1 outlet 2 = %d", code)
+	if code := s.api(owner, http.MethodPost, "/relationships",
+		map[string]any{"type": "power", "upstream": "power-1", "upstream_instance": "2", "downstream_kind": "component", "downstream": "sensor-1"}, nil); code >= 300 {
+		t.Fatalf("power sensor-1 from outlet 2 of power-1 = %d", code)
 	}
 	s.setDisruption("set-outlet", 2*time.Second, 120*time.Second)
 	s.runOutpostReporting(outpostName, time.Second)

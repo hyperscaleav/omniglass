@@ -28,23 +28,21 @@ func TestQueryCostOfCheckingAlarmsBelowARemovedRelationship(t *testing.T) {
 	querycost.Check(t, querycost.Path{
 		Name: "check the quiet alarms below a removed relationship",
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
-			ctx, all := context.Background(), scope.Set{All: true}
+			ctx := context.Background()
 			gw := db.Gateway(t)
 			if err := seed.Run(ctx, gw); err != nil {
 				t.Fatal(err)
 			}
 			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['core', 'access']) n`)
 			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
-			db.Exec(t, `insert into component_dependency (component_id, upstream_id, kind)
-				select c.id, u.id, 'path' from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end
+			db.Exec(t, `insert into connection_relationship (downstream_component_id, upstream_component_id, by)
+				select c.id, u.id, 'seed' from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end
 				where c.name = 'access' or c.name like 'leaf-%'`)
 			db.Exec(t, unreachableSQL, `core`)
 			db.Exec(t, unreachableSQL, `leaf-%`)
 			db.Exec(t, `update alarm set root_alarm_id = (select a.id from alarm a join component c on c.id = a.component_id where c.name = 'core')
 				where component_id in (select id from component where name like 'leaf-%')`)
-			if err := gw.DeleteComponentDependency(ctx, "", "access", "path", "core", all, all); err != nil {
-				t.Fatal(err)
-			}
+			unrelate(t, gw, "connection", "access", "core")
 			return func() error { return gw.ExportRecheckRoots(ctx) }
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
@@ -79,8 +77,8 @@ func TestQueryCostOfAnOutageMovingTheAlarmsBelowIt(t *testing.T) {
 			}
 			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['core', 'access']) n`)
 			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
-			db.Exec(t, `insert into component_dependency (component_id, upstream_id, kind)
-				select c.id, u.id, 'path' from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end
+			db.Exec(t, `insert into connection_relationship (downstream_component_id, upstream_component_id, by)
+				select c.id, u.id, 'seed' from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end
 				where c.name = 'access' or c.name like 'leaf-%'`)
 			db.Exec(t, unreachableSQL, `access`)
 			db.Exec(t, unreachableSQL, `leaf-%`)

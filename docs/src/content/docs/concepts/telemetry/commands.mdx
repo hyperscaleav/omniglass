@@ -74,16 +74,16 @@ driver's command binding scales it to the device's own range on the way out.
 
 A disruptive delivery carries a **hold set**: the endpoints the command takes down. The outpost
 closes each one's [gate](/concepts/collection/outposts/#implicit-reachability) with reason `disrupted`
-before it sends. The server computes the set with one pure function over the
-[dependency edges](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits):
+before it sends. The server computes the set with one pure function over the live
+[power and host relationships](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits):
 
 - **A reboot** holds the target's in-band endpoints and those of every component it **hosts**,
   transitively. An **out-of-band** endpoint (a BMC, a management port) answers through a reboot, so
   its gate stays open.
 - **A power command** holds every endpoint of each component fed from that outlet, out-of-band ones
   included, and the in-band endpoints of what those host. The PDU's own endpoints stay open.
-- **Containment holds nothing**: a child is not held because its parent rebooted, and a `path`
-  dependent is held by the `upstream` gate reason, not by the disruption.
+- **Containment holds nothing**: a child is not held because its parent rebooted, and what is
+  connected through the target is held by the `upstream` gate reason, not by the disruption.
 
 After quiet, each endpoint reopens on its own first up reading that began after quiet. The walk keeps
 a visited set, so a cycle cannot loop it. In the lab a simulated outlet really darkens what it feeds

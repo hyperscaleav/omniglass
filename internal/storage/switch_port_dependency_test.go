@@ -209,60 +209,6 @@ func (r *switchRig) connect(t *testing.T, comp, port string) error {
 	return err
 }
 
-func (r *switchRig) upstreams(t *testing.T, comp string) []storage.ComponentDependency {
-	t.Helper()
-	l, err := r.gw.ListComponentDependencies(context.Background(), comp, scope.Set{All: true})
-	if err != nil {
-		t.Fatalf("list dependencies of %s: %v", comp, err)
-	}
-	return l.Upstreams
-}
-
-func TestAPathEdgeNamesItsPortAndThePortsLinkExplainsIt(t *testing.T) {
-	t.Parallel()
-	r := newSwitchRig(t)
-	ctx := context.Background()
-	all := scope.Set{All: true}
-
-	if _, err := r.gw.CreateComponentDependency(ctx, r.actor, "cam-r", storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "power", Outlet: "1", Port: "ge2"}, all, all); !errors.Is(err, storage.ErrDependencyInvalid) {
-		t.Fatalf("a power edge naming a port = %v, want ErrDependencyInvalid", err)
-	}
-	d, err := r.gw.CreateComponentDependency(ctx, r.actor, "cam-r", storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "path", Port: "ge2"}, all, all)
-	if err != nil {
-		t.Fatalf("declare the camera on ge2: %v", err)
-	}
-	if d.Port != "ge2" || d.Kind != "path" {
-		t.Fatalf("created = %+v, want a path edge on ge2", d)
-	}
-	ups := r.upstreams(t, "cam-r")
-	if len(ups) != 1 || ups[0].Port != "ge2" || ups[0].PortState != storage.PortUp {
-		t.Fatalf("the camera's upstream = %+v, want sw-r on ge2, up", ups)
-	}
-
-	// The switch reports ge2 down: the camera's upstream port explains it,
-	// on its own page and on the switch's.
-	r.read(t, "ports", map[string]map[string]string{"ge1": {"link-state": "up"}, "ge2": {"link-state": "down"}})
-	ups = r.upstreams(t, "cam-r")
-	if len(ups) != 1 || ups[0].PortState != storage.PortDown {
-		t.Fatalf("ge2 down: the camera's upstream = %+v, want its port down", ups)
-	}
-	l, err := r.gw.ListComponentDependencies(ctx, "sw-r", all)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(l.Dependents) != 1 || l.Dependents[0].ComponentName != "cam-r" || l.Dependents[0].Port != "ge2" || l.Dependents[0].PortState != storage.PortDown {
-		t.Fatalf("the switch's dependents = %+v, want the camera on ge2, down", l.Dependents)
-	}
-
-	// A port the switch has never reported reads as unknown, not up.
-	if _, err := r.gw.CreateComponentDependency(ctx, r.actor, "tp-r", storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "path", Port: "ge9"}, all, all); err != nil {
-		t.Fatal(err)
-	}
-	if ups := r.upstreams(t, "tp-r"); len(ups) != 1 || ups[0].PortState != storage.PortUnknown {
-		t.Fatalf("an unreported port = %+v, want unknown", ups)
-	}
-}
-
 func TestTheSwitchTablesProposeEachPluggedComponentWithItsEvidence(t *testing.T) {
 	t.Parallel()
 	r := newSwitchRig(t)

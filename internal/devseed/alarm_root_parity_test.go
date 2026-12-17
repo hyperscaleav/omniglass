@@ -48,9 +48,9 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	// The rack's switch reaches the room's network devices, port by port, and
 	// is itself powered from the PDU's fourth outlet.
 	for port, dep := range map[string]string{"ge1": c("display-endpoint"), "ge2": c("touch-control"), "ge3": c("scheduling-panel"), "ge4": c("people-counter"), "ge5": c("camera")} {
-		r.depend(t, dep, storage.ComponentDependencySpec{Upstream: sw, Kind: "path", Port: port})
+		r.relate(t, "connection", sw, port, dep)
 	}
-	r.depend(t, sw, storage.ComponentDependencySpec{Upstream: pdu, Kind: "power", Outlet: "4"})
+	r.relate(t, "power", pdu, "4", sw)
 
 	got := map[string]map[string]string{}
 
@@ -224,10 +224,12 @@ func (r *rootRig) now(t *testing.T) time.Time {
 	return now
 }
 
-func (r *rootRig) depend(t *testing.T, comp string, spec storage.ComponentDependencySpec) {
+// relate makes a relationship on an instance of the upstream.
+func (r *rootRig) relate(t *testing.T, relType, upstream, instance, downstream string) {
 	t.Helper()
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", comp, spec, r.all, r.all); err != nil {
-		t.Fatalf("%s depends on %s: %v", comp, spec.Upstream, err)
+	if _, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: relType, Upstream: upstream, UpstreamInstance: instance,
+		DownstreamKind: "component", Downstream: downstream, By: "seed"}, storage.RelationshipScopes{ComponentRead: r.all, ComponentUpdate: r.all}); err != nil {
+		t.Fatalf("make a %s relationship from %s %s to %s: %v", relType, upstream, instance, downstream, err)
 	}
 }
 

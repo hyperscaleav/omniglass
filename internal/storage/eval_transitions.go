@@ -38,7 +38,7 @@ import (
 //
 // A round's raised component alarms are rooted together, in sets, by the one
 // root chooser (rootRoundTx, #3632): one statement reads what it decides from
-// (the dependency edges above the round's components and the open alarms on
+// (the relationships above the round's components and the open alarms on
 // them), and what the raises explain is adopted in one write, before the
 // notifications the roots suppress. A system fire of a rule another rule
 // explains is written set-based, its root found for its round in one

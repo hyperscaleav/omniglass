@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/hyperscaleav/omniglass/internal/key"
-	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"log/slog"
 	"maps"
 	"slices"
@@ -17,7 +15,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/metrictime"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	"github.com/jackc/pgx/v5"
 )
@@ -83,7 +83,7 @@ type CommandDelivery struct {
 	// closes the gate of every endpoint in HoldEndpoints before it sends,
 	// runs nothing against them for QuietSeconds, then reopens each on its
 	// own first up verdict, with HoldSeconds the backstop. Empty for any
-	// other command. The hold set follows the dependency graph (#1648,
+	// other command. The hold set follows the relationships (#1648,
 	// ResolveHoldSet): the target's in-band endpoints and its host
 	// dependents', or for a power command what the named outlet feeds, each
 	// placed on this outpost.
@@ -1116,11 +1116,34 @@ type holdAsk struct {
 	HoldInput
 }
 
+// takenDownTypes are the types a hold-set walk follows, and takenDownSQL the
+// relationships it follows from a component it has reached (w): what runs on
+// it and, at the target of a power command, what its outlets feed.
+var (
+	takenDownTypes = []string{relationship.TypeHost, relationship.TypePower}
+	takenDownSQL   = joinLiveSQL(takenDownTypes, `r.upstream = w.id and (r.type = '`+relationship.TypeHost+`' or (w.power and w.id = w.target))`)
+)
+
+// holdWalkSQL is what each ask takes down: the targets are $1, and $2 says
+// which of them a power command is for.
+var holdWalkSQL = `
+	with recursive ask as (
+		select ord, target::uuid as target, power from unnest($1::text[], $2::bool[]) with ordinality as a(target, power, ord)
+	),
+	reach(ord, power, target, id) as (
+		select ord, power, target, target from ask
+		union
+		select w.ord, w.power, w.target, r.downstream from reach w ` + takenDownSQL + `
+	)
+	select w.ord - 1, r.type, w.id::text, r.upstream_instance, r.downstream::text
+	from reach w ` + takenDownSQL + `
+	order by w.ord, w.id, r.downstream, r.type, r.upstream_instance`
+
 // holdSets loads what ResolveHoldSet reads for a pull's disruptive
-// deliveries: the components reachable from each target over host edges (and,
-// for a power command, the power edges from the target), the power and host
-// edges among them, and their endpoints placed on the delivering outpost. It
-// is two statements however many commands a pull reboots. The walk is a union
+// deliveries: the live host relationships below each target (and, for a power
+// command, the target's own power relationships), and the endpoints of the
+// components they reach that are placed on the delivering outpost. It is two
+// statements however many commands a pull reboots. The walk is a union
 // recursive CTE, so a cycle that got in anyway terminates.
 func (p *PG) holdSets(ctx context.Context, asks []holdAsk) error {
 	if len(asks) == 0 {
@@ -1139,36 +1162,23 @@ func (p *PG) holdSets(ctx context.Context, asks []holdAsk) error {
 		targets[i], outposts[i], power[i] = a.Target, a.Outpost, a.Power
 		reached(a.Target, i)
 	}
-	rows, err := p.pool.Query(ctx, `
-		with recursive ask as (
-			select ord, target::uuid as target, power from unnest($1::text[], $2::bool[]) with ordinality as a(target, power, ord)
-		),
-		reach(ord, power, target, id) as (
-			select ord, power, target, target from ask
-			union
-			select r.ord, r.power, r.target, d.component_id from component_dependency d join reach r on d.upstream_id = r.id
-			where d.kind = 'host' or (d.kind = 'power' and r.power and d.upstream_id = r.target)
-		)
-		select r.ord - 1, d.component_id::text, d.upstream_id::text, d.kind, coalesce(d.outlet, '')
-		from component_dependency d join reach r on d.upstream_id = r.id
-		where d.kind in ('host', 'power')
-		order by r.ord, d.upstream_id, d.component_id, d.kind, d.outlet`, targets, power)
+	rows, err := p.pool.Query(ctx, holdWalkSQL, targets, power)
 	if err != nil {
-		return fmt.Errorf("storage: hold-set edges: %w", err)
+		return fmt.Errorf("storage: hold-set relationships: %w", err)
 	}
 	for rows.Next() {
 		var i int
-		var e HoldEdge
-		if err := rows.Scan(&i, &e.ComponentID, &e.UpstreamID, &e.Kind, &e.Outlet); err != nil {
+		var r HoldRelationship
+		if err := rows.Scan(&i, &r.Type, &r.Upstream, &r.UpstreamInstance, &r.Downstream); err != nil {
 			rows.Close()
-			return fmt.Errorf("storage: scan hold-set edge: %w", err)
+			return fmt.Errorf("storage: scan hold-set relationship: %w", err)
 		}
-		asks[i].Edges = append(asks[i].Edges, e)
-		reached(e.ComponentID, i)
+		asks[i].Relationships = append(asks[i].Relationships, r)
+		reached(r.Downstream, i)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("storage: hold-set edges: %w", err)
+		return fmt.Errorf("storage: hold-set relationships: %w", err)
 	}
 	components := slices.Sorted(maps.Keys(reach))
 	slices.Sort(outposts)

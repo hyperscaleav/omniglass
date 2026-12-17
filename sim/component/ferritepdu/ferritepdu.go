@@ -14,7 +14,7 @@
 // off, and its power face (Outlets) hands those to the engine, which darkens
 // what an outlet feeds while it is off and for the fed product's boot delay
 // after it comes back on. Which component an outlet feeds is the platform's
-// power dependency, not the family's.
+// power relationship, not the family's.
 //
 // In a room whose scenario declares a lab calendar the load follows the room's
 // day (behave.OutletCurrent): outlet 1 the video chain, 2 the processors, 3 the

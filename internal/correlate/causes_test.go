@@ -12,22 +12,22 @@ import (
 // minutes is a moment m minutes after the tests' start, as at takes it.
 func minutes(m int) int { return m * 60 }
 
-// Every pair of values, along every kind: only the defined causes name a
+// Every pair of values, along every type: only the defined causes name a
 // root, and every other pair leaves the alarm alone.
 func TestOnlyADefinedCauseNamesARoot(t *testing.T) {
 	t.Parallel()
 	const reach, link, signal, lamp, hand = correlate.ReachableKey, correlate.LinkKey, correlate.SignalKey, "lamp-state", ""
 	causes := map[string]bool{}
-	for _, c := range []string{"path", "power", "host"} {
+	for _, c := range []string{"connection", "power", "host"} {
 		causes[reach+" "+c+" "+reach] = true
 	}
-	causes[link+" path "+reach] = true
+	causes[link+" connection "+reach] = true
 	causes[reach+" signal "+signal] = true
 	keys := []string{reach, link, signal, lamp, hand}
 	for _, up := range keys {
-		for _, kind := range []string{"path", "power", "host", "signal"} {
+		for _, kind := range []string{"connection", "power", "host", "signal"} {
 			for _, down := range keys {
-				e := correlate.Edge{Dependent: "display", Upstream: "switch", Kind: kind, Port: "ge2"}
+				e := correlate.Edge{Downstream: "display", Upstream: "switch", Type: kind, UpstreamInstance: "ge2"}
 				cause := correlate.Alarm{ID: "cause", Component: "switch", Key: up, Since: at(0), Outage: true}
 				if up == link {
 					cause.Instance = "ge2"
@@ -57,7 +57,7 @@ func TestOnlyADefinedCauseNamesARoot(t *testing.T) {
 // and looks below it, and on a recheck.
 func TestAnAlarmThatOpenedFirstIsNotCaused(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("display", "switch", "path")}
+	edges := []correlate.Edge{edge("display", "switch", "connection")}
 	for _, c := range []struct {
 		before int // seconds the display opened before the switch
 		want   string
@@ -86,7 +86,7 @@ func TestAnAlarmThatOpenedFirstIsNotCaused(t *testing.T) {
 // switch, which is no root. So it stands alone.
 func TestAChainComparesTheTimeWithTheRootItWouldName(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("display", "switch", "path"), edge("switch", "pdu", "power")}
+	edges := []correlate.Edge{edge("display", "switch", "connection"), edge("switch", "pdu", "power")}
 	display, sw, pdu := outage("d", "display", 0), outage("s", "switch", minutes(4)), outage("p", "pdu", minutes(8))
 	display.Root = "s"
 	d := correlate.Decide(correlate.Round{Edges: edges, Alarms: []correlate.Alarm{display, sw, pdu}, Raised: []string{"p"}, Adopt: []string{"d", "s"}, Adopting: true})
@@ -115,7 +115,7 @@ func TestAChainComparesTheTimeWithTheRootItWouldName(t *testing.T) {
 // since the first one opened long before the second, so it is not under it.
 func TestAnOldAlarmIsNotCausedByAnOutageThatOpensAgain(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("display", "switch", "path")}
+	edges := []correlate.Edge{edge("display", "switch", "connection")}
 	old, again := outage("d", "display", 0), outage("s2", "switch", minutes(30))
 	old.Named, old.NamedOn = "s1", "switch" // the first outage, cleared
 	d := correlate.Decide(correlate.Round{Edges: edges, Alarms: []correlate.Alarm{old, again}, Raised: []string{"s2"}, Adopt: []string{"d"}, Adopting: true})
@@ -128,7 +128,7 @@ func TestAnOldAlarmIsNotCausedByAnOutageThatOpensAgain(t *testing.T) {
 // after it, or a root that names one itself.
 func TestNoAlarmNamesARootThatOpenedLongAfterIt(t *testing.T) {
 	t.Parallel()
-	kinds := []string{"path", "power", "host", "signal"}
+	kinds := []string{"connection", "power", "host", "signal"}
 	keys := []string{correlate.ReachableKey, correlate.ReachableKey, correlate.SignalKey}
 	grouped, alone := 0, 0
 	for seed := range int64(4000) {

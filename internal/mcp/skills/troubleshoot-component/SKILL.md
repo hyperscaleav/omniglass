@@ -47,8 +47,8 @@ before the symptom started is the lead.
 
 ## 4. What is around it?
 
-Read its dependencies with `tool:list-component-dependencies`. A component
-that depends on a faulted one inherits its fault; fix the one it depends on.
+Read its relationships with `tool:list-component-relationships`. A component
+with a faulted upstream inherits its fault; fix the upstream.
 
 ## 5. Propose a fix, then wait
 

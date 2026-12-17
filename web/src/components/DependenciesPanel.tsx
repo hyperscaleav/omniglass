@@ -22,12 +22,10 @@ import {
   disagreeing,
   dismissProposal,
   evidenceWords,
-  portDown,
   proposalsQuery,
   dependenciesQuery,
   dependencyChoices,
   distantHolders,
-  edgeKey,
   groupDependents,
   kindLabel,
   refusalWords,
@@ -49,17 +47,16 @@ import { withBase } from "../lib/base";
 // "the switch is down, which holds these six devices" reads off the switch's
 // page. Rows link to the other component.
 //
-// An edge is a fact about the dependent, so adding and removing are on the
-// UPSTREAM list and need update on this component (canUpdate, from the page's
-// own row); a downstream row is edited from the dependent's page. A viewer
-// sees both lists read-only. The server stays the authority: a cycle, a
-// self-reference, a repeated edge or a missing outlet is refused and its
-// reason shows in place, beside the form that asked.
+// An edge is a relationship read by its downstream (#3634), so adding and
+// removing are on the UPSTREAM list and need update on this component
+// (canUpdate, from the page's own row); a downstream row is edited from the
+// dependent's page. A viewer sees both lists read-only. The server stays the
+// authority: some types need update on the upstream too, and that, a cycle, a
+// self-reference, a repeated edge or a missing outlet is refused with its
+// reason in place, beside the form that asked.
 //
 // A path edge may name the upstream's port (#2875): a component plugged into
-// a network switch, the port the switch's port table names. A port the switch
-// reports down is marked on the row, which is what explains the component
-// being dark. Below the lists, PROPOSED are the edges discovery found evidence
+// a network switch, the port the switch's port table names. Below the lists, PROPOSED are the edges discovery found evidence
 // for (the switch's LLDP neighbor and forwarding tables), each with the table
 // entries behind it, for an operator to approve (the edge is recorded) or
 // reject (it is not proposed again). A decision is a fact about the
@@ -142,7 +139,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
     setBusy(true);
     setRemoveRefusal(null);
     try {
-      await removeDependency(props.component, d.kind, d.upstream_id);
+      await removeDependency(d.id);
       setRemoving(null);
       await refresh();
     } catch (e) {
@@ -187,42 +184,10 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
     </Tooltip>
   );
 
-  const PortDown = (p: { d: Dependency; upstream: string }) => (
-    <Show when={portDown(p.d)}>
-      <Tooltip
-        as="span"
-        tabIndex={0}
-        data-testid="dep-port-down"
-        class="badge badge-error badge-sm badge-outline whitespace-nowrap"
-        content={`${p.upstream} reports port ${p.d.port} down: no link, and no PoE through it. Whatever is plugged into it is dark until the port comes back.`}
-      >
-        port {p.d.port} down
-      </Tooltip>
-    </Show>
-  );
-
-  // A named port the switch reports no link on: not yet read, or not one of
-  // its ports (a typo), so a down port there would explain nothing.
-  const PortUnknown = (p: { d: Dependency; upstream: string }) => (
-    <Show when={!!p.d.port && p.d.port_state === "unknown"}>
-      <Tooltip
-        as="span"
-        tabIndex={0}
-        data-testid="dep-port-unknown"
-        class="badge badge-ghost badge-sm whitespace-nowrap text-muted"
-        content={`${p.upstream} reports no link for a port named ${p.d.port}: it has not read its port table yet, or names its ports otherwise. Check the spelling against the port names its port table reads, or a port going down here will explain nothing.`}
-      >
-        {p.d.port}: no link reported
-      </Tooltip>
-    </Show>
-  );
-
   const UpstreamRow = (p: { d: Dependency }) => (
-    <li data-testid={`dep-up-${edgeKey(p.d)}`} class="flex items-center gap-2 px-3 py-1.5">
+    <li data-testid={`dep-up-${p.d.id}`} class="flex items-center gap-2 px-3 py-1.5">
       <a href={withBase(`/components/${p.d.upstream_id}`)} class="min-w-0 flex-1 truncate hover:underline">{labelOf(p.d.upstream_id, p.d.upstream)}</a>
       <KindBadge kind={p.d.kind} outlet={p.d.outlet} port={p.d.port} role={p.d.role} />
-      <PortDown d={p.d} upstream={labelOf(p.d.upstream_id, p.d.upstream)} />
-      <PortUnknown d={p.d} upstream={labelOf(p.d.upstream_id, p.d.upstream)} />
       <Show when={holds().has(p.d.upstream_id)}>
         <Tooltip as="span" tabIndex={0} data-testid="dep-holding" class="badge badge-error badge-sm badge-outline" content="This upstream's gate is closed on this component's endpoints, so they are held until it opens.">holding this</Tooltip>
       </Show>
@@ -236,7 +201,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
   const DownstreamRow = (p: { dep: Dependent }) => (
     <li data-testid={`dep-down-${p.dep.id}`} class="flex items-center gap-2 px-3 py-1.5">
       <a href={withBase(`/components/${p.dep.id}`)} class="min-w-0 flex-1 truncate hover:underline">{labelOf(p.dep.id, p.dep.name)}</a>
-      <For each={p.dep.edges} keyed={edgeKey}>{(e) => <><KindBadge kind={e().kind} outlet={e().outlet} port={e().port} role={e().role} /><PortDown d={e()} upstream="This component" /><PortUnknown d={e()} upstream="This component" /></>}</For>
+      <For each={p.dep.edges} keyed={(e) => e.id}>{(e) => <KindBadge kind={e().kind} outlet={e().outlet} port={e().port} role={e().role} />}</For>
       <HealthBadge health={healthOf(p.dep.id)} size="sm" />
     </li>
   );
@@ -331,7 +296,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
             <Eyebrow label="Upstream" hint="What this component needs. If one of these is down, a power, host or path edge holds this component and explains why it stopped answering, and a signal edge explains why it has no signal. Its other alarms stand alone." />
             <Show when={upstreams().length > 0} fallback={<p class="text-muted">Depends on nothing.</p>}>
               <ul data-testid="dep-upstream" class="divide-y divide-base-300 rounded-field border border-base-300">
-                <For each={upstreams()} keyed={edgeKey}>{(d) => <UpstreamRow d={d()} />}</For>
+                <For each={upstreams()} keyed={(d) => d.id}>{(d) => <UpstreamRow d={d()} />}</For>
               </ul>
             </Show>
             <Show when={further().length > 0}>

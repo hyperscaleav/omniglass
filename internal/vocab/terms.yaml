@@ -494,7 +494,7 @@ terms:
         allow: '(?i)\b(?:error|critical),? alert,? (?:and|or) emergency\b|\bpop-up \*alert\*'
   - word: alarm correlation
     plural: alarm correlations
-    definition: Using the dependencies and a short list of defined causes to tell which alarms another alarm caused, so one root alarm stands for an alarm storm.
+    definition: Using the relationships between components and a short list of defined causes to tell which alarms another alarm caused, so one root alarm stands for an alarm storm.
     audience: operator
   - word: root alarm
     plural: root alarms

@@ -34,3 +34,18 @@ func (p *PG) ExportRoundTakes(ctx context.Context, alarmID string) ([]string, er
 	round, _, err := readRound(ctx, tx, []string{alarmID}, true)
 	return round.Adopt, err
 }
+
+// ExportCollectStrings reads a query's one text column.
+var ExportCollectStrings = collectStrings
+
+// ExportRelationshipReads is the busy reads of what a component relies on, by
+// name, each with arguments that start at one component.
+func ExportRelationshipReads(component string) map[string][]any {
+	one := []string{component}
+	return map[string][]any{
+		"the root round":            {roundInputsSQL, one, true},
+		"the recheck":               {quietBelowSQL, one},
+		"the walk of a reboot":      {holdWalkSQL, one, []bool{false}},
+		"the walk of a power cycle": {holdWalkSQL, one, []bool{true}},
+	}
+}

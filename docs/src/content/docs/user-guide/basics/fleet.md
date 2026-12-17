@@ -542,13 +542,9 @@ dependency edge is one of four kinds: **power** (fed from an outlet of the upstr
 through the upstream, a gateway or a switch) or **signal** (its function depends on the upstream, a
 decoder on a video server, a speaker on an amplifier, read with its role: media, audio or control).
 A signal edge holds nothing; it says which component going down leaves this one with no signal. **Upstream** lists what this component depends on,
-each linked, with its kind (and the outlet, on a power edge, the port, on a path edge to a switch, or the role, on a signal edge), its health, **port ge2 down** when
-the switch reports that port down (no link and no PoE through it, which explains this component being
-dark), **ge2: no link reported** when the switch reports no link on that port (not read yet, or not
-a port it has: check the spelling), and **holding this** when
+each linked, with its kind (and the outlet, on a power edge, the port, on a path edge to a switch, or the role, on a signal edge), its health, and **holding this** when
 that upstream's gate is closed on this component's endpoints right now, so they are held until it
-opens; when the holder is further up a chain (a core switch behind the switch this one depends on), it is named under the list as **Held through**, or, when it is a component you cannot open, the hold is stated without naming it. **Downstream** lists what depends on this component, one row for each (with its port, and the
-same **port down** or **no link reported** mark, on a switch's card), with every kind it
+opens; when the holder is further up a chain (a core switch behind the switch this one depends on), it is named under the list as **Held through**, or, when it is a component you cannot open, the hold is stated without naming it. **Downstream** lists what depends on this component, one row for each, with every kind it
 depends by: when this one goes down it holds them, so "the switch is down, which holds these six
 devices" reads off the switch's page. A component outside your read is counted (**and 2 more you
 cannot see**), never named. A component with no edges says so in one line.
@@ -561,10 +557,11 @@ and for a power edge name the outlet that feeds it, for a path edge to a switch,
 port it is plugged into, as the switch names it (`ge2`), or for a signal edge its role. The server stays the authority and says why in
 the form when it refuses: an edge that would close a cycle (the upstream already depends on this
 component through edges of the same kind), a repeat of an edge already recorded, or a power edge
-with no outlet. The X on an upstream row removes that edge after a confirm. A downstream row is the
+with no outlet. It also refuses when you cannot update the upstream and the kind needs it, as power and path do.
+The X on an upstream row ends that relationship after a confirm, and its history stays. A downstream row is the
 other component's own fact, so it is edited from that component's page; without update on this
-component, the card is read-only. The CLI does the same with `omniglass component dependency`
-(`list`, `create`, `delete`).
+component, the card is read-only. The CLI does the same with `omniglass component relationship list` and
+`omniglass relationship` (`create`, `delete`), where a path is a `connection`.
 
 ::walkthrough{#add-a-dependency}
 

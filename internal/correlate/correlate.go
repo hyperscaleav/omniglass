@@ -5,9 +5,8 @@
 // One component's alarm causes another's only where Causes (causes.go) says
 // it can (ADR-3737). Being nearby, or open at the same time, is not enough.
 //
-// The precedence, stated once (Choose): a relationship root first (today the
-// dependency edges, walked up from the alarm's component along the defined
-// causes), then rule-to-rule explains. Among the alarms a step offers, the earliest opened is the root
+// The precedence, stated once (Choose): a relationship root first (walked
+// up from the alarm's component along the defined causes), then rule-to-rule explains. Among the alarms a step offers, the earliest opened is the root
 // (then the smaller id), and its own root is passed on, so a chain names one
 // root. A component's alarm is rooted by its relationships only; a system's
 // alarm by its failing members' roots, then explains (ChooseSystem, #3656).
@@ -19,11 +18,13 @@ import (
 	"time"
 )
 
-// Edge is one dependency edge: Dependent depends on Upstream, of any kind
-// (power, host, path, signal). Port is a path edge's port on the upstream,
-// "" for none.
+// Edge is one live relationship as a walk takes it: Downstream relies on
+// Upstream, of any type a cause travels along (power, connection, host,
+// signal). UpstreamInstance is what on the upstream it is on (a connection's
+// port, a power relationship's outlet), "" for nothing. An instance of one
+// type is never another's: port 3 is not outlet 3.
 type Edge struct {
-	Dependent, Upstream, Kind, Port string
+	Downstream, Upstream, Type, UpstreamInstance string
 }
 
 // Alarm is an open alarm: one that may explain others, or one that looks for
@@ -78,16 +79,16 @@ func (a Alarm) rootSince() time.Time {
 }
 
 // explains reports whether a, open on e's upstream, is cause c at work along
-// e: its rule reads the value c names, and e is a kind c travels along. A
-// cause on a port holds on the edge on that port alone, whatever the alarm's
+// e: its rule reads the value c names, and e is of a type c travels along. A
+// cause on a port holds on the relationship on that port alone, whatever the alarm's
 // level (a port alarm at an outage level says nothing of another port); any
 // other holds on every such edge, when the alarm takes the upstream out.
 func explains(a Alarm, c Cause, e Edge) bool {
-	if a.Component != e.Upstream || a.Key != c.Key || !slices.Contains(c.Along, e.Kind) {
+	if a.Component != e.Upstream || a.Key != c.Key || !slices.Contains(c.Along, e.Type) {
 		return false
 	}
 	if c.OnPort {
-		return a.Instance != "" && a.Instance == e.Port
+		return a.Instance != "" && a.Instance == e.UpstreamInstance
 	}
 	return a.Outage
 }
@@ -105,7 +106,7 @@ func openedFirst(x Alarm, since time.Time) bool {
 
 // Choose is the root an alarm is caused by, and whether it has one,
 // by the one precedence: the alarms its relationships offer (the nearest
-// level of explaining alarms up its dependencies), then the open alarms of
+// level of explaining alarms up its relationships), then the open alarms of
 // the rules that explain its rule. The first step offering any decides: its
 // earliest alarm by Since (then the smaller id) wins, and that alarm's own
 // root is passed on.
@@ -155,7 +156,7 @@ func newGraph(edges []Edge, alarms []Alarm) *graph {
 	g := &graph{up: map[string][]Edge{}, down: map[string][]Edge{}, alarms: alarms, at: map[string]int{},
 		byComp: map[string][]int{}, hidden: map[string]bool{}}
 	for _, e := range edges {
-		g.up[e.Dependent] = append(g.up[e.Dependent], e)
+		g.up[e.Downstream] = append(g.up[e.Downstream], e)
 		g.down[e.Upstream] = append(g.down[e.Upstream], e)
 	}
 	for i, a := range alarms {
@@ -190,7 +191,7 @@ type state struct{ component, key string }
 
 // offered is the alarms x's component's relationships offer as its root. The
 // walk goes up a level at a time from x, each step a defined cause (Causes):
-// along a kind the cause travels, from what it causes to what it reads, each
+// along a type the cause travels, from what it causes to what it reads, each
 // state visited once (a cycle terminates). The first level holding an
 // explaining alarm is the one offered. A component in between needs no alarm
 // of its own: its upstream's outage explains what is below both. An alarm
@@ -198,7 +199,7 @@ type state struct{ component, key string }
 // walk goes on past it. Nothing on x's own component ever roots it: an
 // upstream reached back through a cycle is skipped, and so is an alarm
 // whose chain of roots, followed to its end, passes an alarm of the
-// component's own (a cycle across kinds would otherwise root two alarms at
+// component's own (a cycle across types would otherwise root two alarms at
 // each other).
 func (g *graph) offered(x Alarm) []Alarm {
 	own := map[string]bool{}
@@ -217,7 +218,7 @@ func (g *graph) offered(x Alarm) []Alarm {
 					continue
 				}
 				for _, e := range g.up[s.component] {
-					if e.Upstream == x.Component || !slices.Contains(c.Along, e.Kind) {
+					if e.Upstream == x.Component || !slices.Contains(c.Along, e.Type) {
 						continue
 					}
 					for _, i := range g.byComp[e.Upstream] {
@@ -275,12 +276,12 @@ func (g *graph) below(x Alarm) (map[state]int, map[string]bool) {
 					continue
 				}
 				for _, e := range g.down[s.component] {
-					if d == 1 && !explains(x, c, e) || !slices.Contains(c.Along, e.Kind) {
+					if d == 1 && !explains(x, c, e) || !slices.Contains(c.Along, e.Type) {
 						continue
 					}
-					if to := (state{e.Dependent, c.Causes}); !visitedAt(depth, to) {
+					if to := (state{e.Downstream, c.Causes}); !visitedAt(depth, to) {
 						depth[to] = d
-						passed[e.Dependent] = true
+						passed[e.Downstream] = true
 						next = append(next, to)
 					}
 				}
@@ -297,7 +298,7 @@ func visitedAt(depth map[state]int, s state) bool {
 }
 
 // Round is what one evaluation round reads to root its component alarms: the
-// dependency edges above every component it judges (and so between each raise
+// relationships above every component it judges (and so between each raise
 // and what it may adopt), every open alarm on the components those edges
 // name that a defined cause can read or be read by, the alarms the round raised
 // in the order it raised them, and, when it is Adopting, the open alarms

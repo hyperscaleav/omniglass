@@ -27,7 +27,7 @@
     {
       "table": "alarm_root_recheck_due",
       "shape": "id only",
-      "reason": "a component whose dependency was removed or changed, so the quiet alarms below it are checked again (#3663); the sweep's work list, never named",
+      "reason": "a component whose relationship was made, ended or changed, so the quiet alarms below it are checked again (#3663); the sweep's work list, never named",
       "labelled": false
     },
     {
@@ -146,12 +146,6 @@
       "table": "component_calc_rule_variable_read",
       "shape": "id only",
       "reason": "a variable a component calc rule or an overriding binding reads (#3256), derived from the reduce at save; what a variable write marks again, never named",
-      "labelled": false
-    },
-    {
-      "table": "component_dependency",
-      "shape": "id only",
-      "reason": "a dependency edge (#1648), keyed by its dependent, upstream and kind; addressed through its dependent by kind and upstream, never named",
       "labelled": false
     },
     {
