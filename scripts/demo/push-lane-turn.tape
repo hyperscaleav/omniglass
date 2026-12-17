@@ -39,7 +39,7 @@ Wait
 Type "# Push by hand too, every 5 seconds, so the measured window holds more turns"
 Enter
 Wait
-Type `(while :; do omniglass telemetry push --owner '{"kind":"system","ref":"hq-huddle-room-1"}' --metrics '[{"name":"occupancy-count","value":3}]' >/dev/null 2>&1; sleep 5; done) & pusher=$!`
+Type `(while :; do omniglass telemetry push --owner '{"kind":"component","ref":"hq-booking-1"}' --records '[{"record_key":{"key":"booking-room-id","value":"hq-huddle-room-1"},"metrics":[{"name":"occupancy-count","value":3}]}]' >/dev/null 2>&1; sleep 5; done) & pusher=$!`
 Enter
 Wait
 Type "# Measure the lab for 2 minutes; the run sums every window's push-lane figures into its delivery table"
