@@ -84,7 +84,7 @@ func registerExpressionRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodPost,
 		Path:        "/expressions:validate",
 		Summary:     "Validate an expression",
-		Description: "Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.",
+		Description: "Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property); a value read through a relationship (upstream.power[\"outlet-current\"]) is typed by its own key, and a relationship type or key that cannot be read is a diagnostic. For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *validateExpressionInput) (*validateExpressionOutput, error) {
 		site, ok := rules.LookupSite(in.Body.Site)
 		if !ok {
@@ -94,8 +94,11 @@ func registerExpressionRoutes(api huma.API, a *authenticator, gw storage.Gateway
 			return nil, huma.Error422UnprocessableEntity("site " + site.Name + " needs the sample key the rule reads (key)")
 		}
 		valueType := site.Variants[0].ValueType
+		var lane rules.Lane
+		var dataType string
 		if in.Body.Key != "" {
-			lane, dataType, err := gw.SampleKeyType(ctx, in.Body.Key)
+			var err error
+			lane, dataType, err = gw.SampleKeyType(ctx, in.Body.Key)
 			if errors.Is(err, storage.ErrSampleKeyNotFound) {
 				return nil, huma.Error422UnprocessableEntity("sample key " + in.Body.Key + " is not a registered property or metric")
 			}
@@ -109,6 +112,21 @@ func registerExpressionRoutes(api huma.API, a *authenticator, gw storage.Gateway
 			return nil, huma.Error500InternalServerError("the site has no environment for value type " + valueType)
 		}
 		env := v.Env
+		var unread error
+		if site.Name == rules.SiteCriteria {
+			// A fault in what the criteria read through a relationship is a
+			// diagnostic of the expression, as any other is.
+			reading, err := criteriaValidateEnv(ctx, gw, in.Body.Source, lane, dataType)
+			var fault *rules.CriteriaError
+			switch {
+			case errors.As(err, &fault):
+				unread = err
+			case err != nil:
+				return nil, huma.Error500InternalServerError("reading the keys the criteria read failed")
+			default:
+				env = reading
+			}
+		}
 		if site.Bindings != "" {
 			var err error
 			tier := in.Body.Tier
@@ -130,7 +148,10 @@ func registerExpressionRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		if site.Bindings != "" {
 			check = rules.CheckCalc
 		}
-		diags, err := check(in.Body.Source, env)
+		diags, err := []expression.Diagnostic(nil), unread
+		if unread == nil {
+			diags, err = check(in.Body.Source, env)
+		}
 		if err != nil {
 			d := expressionDiagnostic{Phase: "type", Severity: string(expression.SeverityError), Message: err.Error()}
 			var ee *expression.Error
@@ -146,7 +167,11 @@ func registerExpressionRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		}
 		b.OK = err == nil
 		b.Bindings = []expressionBinding{}
-		for _, x := range env.Bindings() {
+		bindings := v.Bindings()
+		if site.Bindings != "" {
+			bindings = env.Bindings()
+		}
+		for _, x := range bindings {
 			b.Bindings = append(b.Bindings, expressionBinding{Name: x.Name, Type: x.Type, Doc: x.Doc})
 		}
 		b.Builtins = env.Builtins()
@@ -154,6 +179,28 @@ func registerExpressionRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		b.Budget = expressionBudget{Iterations: budget.Iterations, Memory: budget.Memory, Deadline: budget.Deadline.String()}
 		return out, nil
 	})
+}
+
+// criteriaValidateEnv is the environment criteria are checked against: the
+// site's, with the keys the source reads through relationships, each typed
+// (#3634). What the source may not read is a *rules.CriteriaError.
+func criteriaValidateEnv(ctx context.Context, gw storage.Gateway, source string, lane rules.Lane, dataType string) (expression.Env, error) {
+	reads, err := rules.UpstreamReads("source", source)
+	if err != nil {
+		return expression.Env{}, err
+	}
+	types := map[string]string{}
+	for _, k := range rules.UpstreamKeysOf(reads) {
+		l, dt, err := gw.SampleKeyType(ctx, k.Key)
+		if errors.Is(err, storage.ErrSampleKeyNotFound) {
+			continue
+		}
+		if err != nil {
+			return expression.Env{}, err
+		}
+		types[k.Key] = rules.ValueTypeFor(l, dt)
+	}
+	return rules.CriteriaEnvReading(lane, dataType, reads, types)
 }
 
 // calcValidateEnv binds a calc rule's inputs for the validate route: each
