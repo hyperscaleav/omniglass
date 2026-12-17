@@ -1175,6 +1175,29 @@ Example:
 omniglass component recomputeLabels
 ```
 
+### `omniglass component relationship`
+
+Commands for the relationship resource
+
+#### `omniglass component relationship list`
+
+List a component's relationships
+
+```
+omniglass component relationship list <name>
+```
+
+This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
+
+Arguments:
+  <name>  Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component relationship list ucc-platform
+```
+
 ### `omniglass component removeTag`
 
 Remove a tag value from a component

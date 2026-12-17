@@ -3547,6 +3547,30 @@ func generatedCommands() []*cobra.Command {
 			return cmd
 		}())
 		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "relationship",
+				Short: "Commands for the relationship resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "List a component's relationships",
+						Long:    "This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.\n\nArguments:\n  <name>  Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component relationship list ucc-platform",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/relationships", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fKey string
 				cmd := &cobra.Command{
@@ -8459,7 +8483,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Make a relationship",
-					Long:    "Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on the system. One record has one subject: a record that already has a live observation relationship on this service is a 409, and so is one an identity binding already routes. An observation relationship to a component is a 422 until the component's Relationships panel ships. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship lets go of its record's row in the service's unbound list.",
+					Long:    "Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. One record has one subject: a record that already has a live observation relationship on this service is a 409, and so is one an identity binding already routes. A service does not observe itself (422): its own values already land on it. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship lets go of its record's row in the service's unbound list.",
 					Example: "  omniglass relationship create --downstream downstream --downstream-kind downstream_kind --type type --upstream upstream",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8492,9 +8516,9 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fDownstream, "downstream", "", "Name, uuid or dotted address of the downstream: for an observation, the system the record describes")
+				cmd.Flags().StringVar(&fDownstream, "downstream", "", "Name, uuid or dotted address of the downstream: for an observation, the system or component the record describes")
 				_ = cmd.MarkFlagRequired("downstream")
-				cmd.Flags().StringVar(&fDownstreamKind, "downstream-kind", "", "What kind of thing the downstream is; an observation points to a system for now")
+				cmd.Flags().StringVar(&fDownstreamKind, "downstream-kind", "", "What kind of thing the downstream is: an observation points to a system or a component")
 				_ = cmd.MarkFlagRequired("downstream-kind")
 				cmd.Flags().StringVar(&fKey, "key", "", "For an observation, the record's key: a registered property type naming what kind of id the value is")
 				cmd.Flags().StringVar(&fType, "type", "", "The relationship type; observation is the one that can be made today")
@@ -8503,7 +8527,7 @@ func generatedCommands() []*cobra.Command {
 				_ = cmd.MarkFlagRequired("upstream")
 				cmd.Flags().StringVar(&fUpstreamInstance, "upstream-instance", "", "The row of the upstream it is on: for an observation, the record, which is its value (the default when omitted)")
 				cmd.Flags().StringVar(&fUpstreamKind, "upstream-kind", "", "What kind of thing the upstream is; component when omitted")
-				cmd.Flags().StringVar(&fValue, "value", "", "For an observation, the record's value: the service's own id for the system, 1 to 256 characters")
+				cmd.Flags().StringVar(&fValue, "value", "", "For an observation, the record's value: the service's own id for what it describes, 1 to 256 characters")
 				return cmd
 			}()
 			return cmd

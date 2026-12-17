@@ -16,7 +16,7 @@ import (
 // Relationships (#3632, Epic #3624): how two things in the fleet are joined.
 // Each type keeps its own table (<type>_relationship); phase 0 builds the
 // observation type, a component (a service such as a UCC platform) observing a
-// system on one record it reports. A relationship is made, listed, ended (its
+// system or another component on one record it reports. A relationship is made, listed, ended (its
 // row stays, ended_at set, and its history with it) and, once ended, purged
 // (the row and its history go, an audit row remains). Every write a person or
 // token makes writes one audit row under resource "relationship"; a seed
@@ -32,10 +32,9 @@ var (
 	ErrRelationshipTypeUnknown = errors.New("storage: unknown relationship type")
 	// ErrRelationshipEndKind is an end whose kind the type does not allow.
 	ErrRelationshipEndKind = errors.New("storage: the relationship type does not allow this kind at this end")
-	// ErrRelationshipDownstreamComponent is an observation relationship to a
-	// component, which phase 1 of #3624 builds; until then only a system can
-	// be observed through one.
-	ErrRelationshipDownstreamComponent = errors.New("storage: an observation relationship can point only to a system for now")
+	// ErrRelationshipItself is a relationship whose two ends are one thing: a
+	// service's value with no record already lands on the service.
+	ErrRelationshipItself = errors.New("storage: a relationship does not point back at its own upstream")
 	// ErrRelationshipInstance is an upstream instance that is not the record
 	// the relationship names: an observation names its record by its value.
 	ErrRelationshipInstance = errors.New("storage: an observation relationship's upstream instance is its record's value")
@@ -178,7 +177,9 @@ const observationCols = `r.id::text, 'observation', 'component', r.upstream_comp
 	coalesce(r.downstream_component_id, r.downstream_system_id)::text, coalesce(ds.name, dc.name), coalesce(ds.label, dc.label, ''), r.downstream_instance,
 	pt.name, r.value, r.by, r.created_at, r.ended_at, l.last_reported_at`
 
-const observationFrom = ` from observation_relationship r
+const observationFrom = ` from observation_relationship r` + observationJoins
+
+const observationJoins = `
 	join component uc on uc.id = r.upstream_component_id
 	left join component dc on dc.id = r.downstream_component_id
 	left join system ds on ds.id = r.downstream_system_id
@@ -271,9 +272,9 @@ func (p *PG) ReconcileRelationshipTypes(ctx context.Context, types []relationshi
 }
 
 // CreateRelationship makes one relationship, in one transaction with its
-// audit row when a person or a token makes it. Phase 0 builds observation:
-// a component observing a system on one record, named by its key (a
-// registered property type) and value. The downstream resolves in its kind's
+// audit row when a person or a token makes it. Observation is the type built:
+// a component observing a system or another component on one record, named by
+// its key (a registered property type) and value. The downstream resolves in its kind's
 // read then update; the upstream in component read, then the type's
 // upstream_permission (update for an observation). Each refusal from an end
 // is wrapped in RelationshipEndError. The record is locked as an identity
@@ -292,9 +293,6 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	}
 	if !t.AllowsEnd("upstream", spec.UpstreamKind) || !t.AllowsEnd("downstream", spec.DownstreamKind) {
 		return nil, ErrRelationshipEndKind
-	}
-	if t.Name == relationship.TypeObservation && spec.DownstreamKind == relationship.KindComponent {
-		return nil, ErrRelationshipDownstreamComponent
 	}
 	if spec.By == "" {
 		spec.By = relationship.ByHand
@@ -328,6 +326,9 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	upID, err := resolveRelationshipEnd(ctx, tx, "upstream", spec.UpstreamKind, spec.Upstream, sc.read(spec.UpstreamKind), upAction)
 	if err != nil {
 		return nil, err
+	}
+	if spec.UpstreamKind == spec.DownstreamKind && upID == downID {
+		return nil, ErrRelationshipItself
 	}
 	keyID, err := identityKeyID(ctx, tx, spec.Key)
 	if err != nil {
@@ -598,6 +599,18 @@ func (p *PG) ListSystemRelationships(ctx context.Context, system string, sc Rela
 	return p.runRelationshipList(ctx, systemRelationshipsQuery(s.ID, sc))
 }
 
+// ListComponentRelationships is one component's relationships, at either end:
+// the component resolves in component read (a non-disclosing not-found outside
+// it), and each live relationship is named when the caller can read its other
+// end, else counted in Hidden.
+func (p *PG) ListComponentRelationships(ctx context.Context, component string, sc RelationshipScopes) (*RelationshipList, error) {
+	c, err := scopedByNameInScope(ctx, p.pool, componentConfig, component, "component", sc.ComponentRead)
+	if err != nil {
+		return nil, err
+	}
+	return p.runRelationshipList(ctx, componentRelationshipsQuery(c.ID, sc))
+}
+
 // relationshipListQuery is a relationship list's two statements over one
 // type's own table: Rows names the live rows whose both ends the caller can
 // read, and Hidden counts the rest the list selects. Both carry the caller's
@@ -621,21 +634,30 @@ func fleetRelationshipsQuery(upstreamKind, upstreamID, downstreamKind, downstrea
 		args = append(args, e.id)
 		conds = append(conds, fmt.Sprintf("r.%s = $%d::uuid", relationship.EndColumn(e.end, e.kind), len(args)))
 	}
-	return observationListQuery(conds, args, true, sc)
+	return observationListQuery("observation_relationship", conds, args, true, sc)
 }
 
 // systemRelationshipsQuery is one system's list statements. An observation's
 // upstream is always a component, so the system is its downstream, read by
 // the table's own column so the downstream index serves it.
 func systemRelationshipsQuery(systemID string, sc RelationshipScopes) relationshipListQuery {
-	return observationListQuery([]string{"r.downstream_system_id = $1::uuid"}, []any{systemID}, false, sc)
+	return observationListQuery("observation_relationship", []string{"r.downstream_system_id = $1::uuid"}, []any{systemID}, false, sc)
 }
 
-// observationListQuery renders a list's statements over observation_relationship
-// for the conditions conds (bound from $1 by args). With anchorDownstream, a
+// componentRelationshipsQuery is one component's list statements: the records
+// it reports about others, and the records others report about it, each read by
+// that end's own index.
+func componentRelationshipsQuery(componentID string, sc RelationshipScopes) relationshipListQuery {
+	return observationListQuery(`(select * from observation_relationship where upstream_component_id = $1::uuid and ended_at is null
+		union all select * from observation_relationship where downstream_component_id = $1::uuid and ended_at is null)`, nil, []any{componentID}, false, sc)
+}
+
+// observationListQuery renders a list's statements over source, the
+// observation_relationship rows to list (the table, or a part of it), for the
+// conditions conds (bound from $1 by args). With anchorDownstream, a
 // row whose downstream the caller cannot read is left out of both statements;
 // a row whose other end it cannot read is counted, never named.
-func observationListQuery(conds []string, args []any, anchorDownstream bool, sc RelationshipScopes) relationshipListQuery {
+func observationListQuery(source string, conds []string, args []any, anchorDownstream bool, sc RelationshipScopes) relationshipListQuery {
 	cf := newNamedReadFilter(componentTable, sc.ComponentRead, len(args)+1, "vis_comp")
 	sf := newNamedReadFilter(systemTable, sc.SystemRead, len(args)+1+len(cf.Args), "vis_sys")
 	args = append(append(args, cf.Args...), sf.Args...)
@@ -653,11 +675,11 @@ func observationListQuery(conds []string, args []any, anchorDownstream bool, sc 
 	with := joinReadFilters(cf, sf)
 	return relationshipListQuery{
 		Rows: with + `
-		select ` + observationCols + observationFrom + `
+		select ` + observationCols + ` from ` + source + ` r` + observationJoins + `
 		where ` + where + ` and ` + visible + `
 		order by coalesce(ds.name, dc.name), uc.name, pt.name, r.value, r.id`,
 		Hidden: with + `
-		select count(*) from observation_relationship r
+		select count(*) from ` + source + ` r
 		where ` + where + ` and not ` + visible,
 		Args: args,
 	}

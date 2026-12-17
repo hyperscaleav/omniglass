@@ -1746,6 +1746,9 @@ func (UnimplementedGateway) ListRelationships(context.Context, RelationshipFilte
 func (UnimplementedGateway) ListSystemRelationships(context.Context, string, RelationshipScopes) (*RelationshipList, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) ListComponentRelationships(context.Context, string, RelationshipScopes) (*RelationshipList, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) EndRelationship(context.Context, string, string, RelationshipScopes) error {
 	return nil
 }

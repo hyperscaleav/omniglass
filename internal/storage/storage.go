@@ -819,6 +819,7 @@ type Gateway interface {
 	CreateRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error)
 	ListRelationships(ctx context.Context, f RelationshipFilter, sc RelationshipScopes) (*RelationshipList, error)
 	ListSystemRelationships(ctx context.Context, system string, sc RelationshipScopes) (*RelationshipList, error)
+	ListComponentRelationships(ctx context.Context, component string, sc RelationshipScopes) (*RelationshipList, error)
 	EndRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error
 	PurgeRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error
 	// ComponentHealth is one component's own verdict, by its id, from its

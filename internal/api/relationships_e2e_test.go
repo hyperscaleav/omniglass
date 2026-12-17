@@ -56,6 +56,13 @@ func observeBody(service, value, system string) map[string]any {
 		"key": "ucc-room-id", "value": value}
 }
 
+// observeComponentBody is observeBody for a record about a component.
+func observeComponentBody(service, value, component string) map[string]any {
+	b := observeBody(service, value, component)
+	b["downstream_kind"] = "component"
+	return b
+}
+
 func (f *bindingE2E) relationships(tok, path string) relationshipListWire {
 	f.t.Helper()
 	var w relationshipListWire
@@ -177,16 +184,13 @@ func TestRelationshipRoundTripsOverHTTP(t *testing.T) {
 	}
 }
 
-// An observation relationship to a component is refused with its plain
-// reason, and an identity is held by a binding or a relationship, never
+// A service does not observe itself, refused with its plain reason, and an identity is held by a binding or a relationship, never
 // both, each refusal saying which holds it.
 func TestRelationshipRefusalsOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newBindingE2E(t)
-	body := observeBody("ucc-cloud", "D-1", "panel-1")
-	body["downstream_kind"] = "component"
-	if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", body); st != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "only to a system") {
-		t.Errorf("observing a component = %d %s, want 422 saying it points only to a system for now", st, raw)
+	if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", observeComponentBody("ucc-cloud", "D-1", "ucc-cloud")); st != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "does not observe itself") {
+		t.Errorf("a service observing itself = %d %s, want 422 saying it does not", st, raw)
 	}
 	f.c.do(f.owner, http.MethodPut, bindPath("ucc-cloud", "ucc-room-id", "R-1"), ownerBody("system", "room-a"), http.StatusOK)
 	if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-1", "room-a")); st != http.StatusConflict || !strings.Contains(string(raw), "identity binding") {

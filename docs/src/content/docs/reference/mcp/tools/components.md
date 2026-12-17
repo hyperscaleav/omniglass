@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-34 tools.
+35 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -42,6 +42,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-component-properties`](#list-component-properties) | List a component's properties and where each stands | `component:read` | read-only, idempotent |
 | [`list-component-property-series`](#list-component-property-series) | Read one property series' change history | `component:read` | read-only, idempotent |
 | [`get-component-reachability`](#get-component-reachability) | Read a component's per-endpoint reachability | `component:read` | read-only, idempotent |
+| [`list-component-relationships`](#list-component-relationships) | List a component's relationships | `component:read` | read-only, idempotent |
 | [`list-unbound-identities`](#list-unbound-identities) | List the identities an observing component reported that no binding places | `component:read` | read-only, idempotent |
 | [`list-component-tags`](#list-component-tags) | List tags on a component | `component:read` | read-only, idempotent |
 | [`remove-component-tag`](#remove-component-tag) | Remove a tag value from a component | `component:update` | destructive |
@@ -553,6 +554,21 @@ Composes, per endpoint, the latest reachability, the probe-layer signals that co
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+
+## `list-component-relationships`
+
+List a component's relationships
+
+This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
+
+- Route: `GET /api/v1/components/{name}/relationships`
+- Gate: `component:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 
 ## `list-unbound-identities`
 

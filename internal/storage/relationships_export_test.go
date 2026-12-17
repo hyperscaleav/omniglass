@@ -9,6 +9,13 @@ func ExportRelationshipsSQL(downstreamKind, downstreamID string, sc Relationship
 	return q.Rows, q.Hidden, q.Args
 }
 
+// ExportComponentRelationshipsSQL is one component's relationship list
+// statements.
+func ExportComponentRelationshipsSQL(componentID string, sc RelationshipScopes) (rows, hidden string, args []any) {
+	q := componentRelationshipsQuery(componentID, sc)
+	return q.Rows, q.Hidden, q.Args
+}
+
 // ExportSystemRelationshipsSQL is one system's relationship list statements.
 func ExportSystemRelationshipsSQL(systemID string, sc RelationshipScopes) (rows, hidden string, args []any) {
 	q := systemRelationshipsQuery(systemID, sc)

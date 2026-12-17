@@ -1076,6 +1076,16 @@ export interface paths {
       error: og.getComponentReachabilityResponseError["data"];
     };
   };
+  "/components/{name}/relationships": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentRelationshipsResponseSuccess["data"];
+      error: og.listComponentRelationshipsResponseError["data"];
+    };
+  };
   "/components/{name}/simulation": {
     get: {
       path: { "name": string };
