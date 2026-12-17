@@ -26,7 +26,7 @@ steps:
     caption: Switching a tab changes only the blade.
   - click: { role: tab, name: Overview }
     caption: Back to Overview, where the alarm names its component.
-  - click: "aside[data-blade] [data-testid=alarms-box] [data-testid=alarm-on] button:has-text('hq-mr86-1-video-bar-1')"
+  - click: "aside[data-blade] [data-testid=alarms-box] [data-alarm]:has-text('Video feed frozen') [data-testid=alarm-on] button:has-text('hq-mr86-1-video-bar-1')"
     caption: Open the video bar. Its panel stacks over the system's.
   - wait: { selector: 'aside[data-blade] [data-testid=leaf-collection]' }
     caption: What it is, the systems it serves and how it is collected.

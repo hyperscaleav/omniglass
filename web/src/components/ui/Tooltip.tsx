@@ -22,9 +22,9 @@ import type { Component } from "solid-js";
 export const TOOLTIP_CLASS =
   "z-100 max-w-56 rounded-box border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs font-normal normal-case leading-snug tracking-normal text-base-content shadow-lg";
 
-// A tip for a button in a column of them: the pointer goes through it, so it
-// never blocks the button of the row it lies over.
-export const TOOLTIP_THROUGH_CLASS = `${TOOLTIP_CLASS} pointer-events-none`;
+// The card of a tip the pointer goes through (app.css takes its positioner out
+// of the pointer's way too).
+export const TOOLTIP_THROUGH_CLASS = `${TOOLTIP_CLASS} tip-through`;
 
 export type TooltipProps = Omit<JSX.HTMLAttributes<HTMLElement>, "content"> & {
   content: JSX.Element;
@@ -39,6 +39,10 @@ export type TooltipProps = Omit<JSX.HTMLAttributes<HTMLElement>, "content"> & {
   onOpenChange?: (open: boolean) => void;
   contentClass?: string;
   contentTestId?: string;
+  // For a button in a column of them: the tip closes as the pointer leaves the
+  // button and the pointer goes through it, so it never blocks the button of
+  // the row it lies over.
+  through?: boolean;
   children?: JSX.Element;
   // as={A} and the like forward their own props (href, activeClass, target).
   [attr: string]: any;
@@ -47,7 +51,7 @@ export type TooltipProps = Omit<JSX.HTMLAttributes<HTMLElement>, "content"> & {
 export default function Tooltip(props: TooltipProps) {
   const root = props;
   const own = props;
-  const trigger = omit(props, "placement", "gutter", "openDelay", "closeDelay", "open", "onOpenChange", "content", "as", "contentClass", "contentTestId", "children");
+  const trigger = omit(props, "placement", "gutter", "openDelay", "closeDelay", "open", "onOpenChange", "content", "as", "contentClass", "contentTestId", "through", "children");
   const bare = omit(trigger, "tabIndex", "tabindex");
   // An empty tip (a conditional that resolved to nothing) is no tooltip: the
   // trigger renders bare, without the tabIndex a tip would earn.
@@ -64,7 +68,8 @@ export default function Tooltip(props: TooltipProps) {
         placement={root.placement ?? "top"}
         gutter={root.gutter ?? 4}
         openDelay={root.openDelay ?? 150}
-        closeDelay={root.closeDelay ?? 100}
+        closeDelay={root.closeDelay ?? (root.through ? 0 : 100)}
+        ignoreSafeArea={root.through}
         open={root.open}
         onOpenChange={root.onOpenChange}
       >
@@ -72,7 +77,7 @@ export default function Tooltip(props: TooltipProps) {
           {own.children}
         </K.Trigger>
         <K.Portal>
-          <K.Content class={own.contentClass ?? TOOLTIP_CLASS} data-testid={own.contentTestId}>{own.content}</K.Content>
+          <K.Content class={own.contentClass ?? (own.through ? TOOLTIP_THROUGH_CLASS : TOOLTIP_CLASS)} data-testid={own.contentTestId}>{own.content}</K.Content>
         </K.Portal>
       </K>
     </Show>

@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 import { Popover as K } from "@kobalte/core/popover";
 import { Tooltip as KT } from "@kobalte/core/tooltip";
-import { TOOLTIP_CLASS } from "./Tooltip";
+import { TOOLTIP_CLASS, TOOLTIP_THROUGH_CLASS } from "./Tooltip";
 import type { Placement } from "./placement";
 
 // Popover: a floating panel opened by a button (#2485), over Kobalte Popover:
@@ -15,8 +15,8 @@ import type { Placement } from "./placement";
 // children is the trigger's content and every other attribute (class,
 // aria-label, title, disabled) lands on the trigger, a <button>. content is
 // the panel; contentClass styles it (the house menu card by default) and
-// contentLabel names it. titleClass replaces the title's tooltip card. open/onOpenChange control it, so a choice in the
-// panel can close it. initialFocus picks what takes the focus as the panel
+// contentLabel names it. titleThrough is the Tooltip's `through` for
+// the title. open/onOpenChange control it, so a choice in the panel can close it. initialFocus picks what takes the focus as the panel
 // opens (the choice already made, #2304), else Kobalte's first focusable.
 // Kobalte 2 moves the focus into a modal popover only, so this one does it: to
 // the element initialFocus names, else the panel's first focusable, else the panel.
@@ -31,7 +31,7 @@ export type PopoverProps = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "co
   onOpenChange?: (open: boolean) => void;
   contentClass?: string;
   contentLabel?: string;
-  titleClass?: string;
+  titleThrough?: boolean;
   initialFocus?: (panel: HTMLElement) => HTMLElement | null | undefined;
   children: JSX.Element;
 };
@@ -59,15 +59,15 @@ export default function Popover(props: PopoverProps) {
   let opener: HTMLElement | null = null;
   const root = props;
   const own = props;
-  const trigger = omit(props, "placement", "gutter", "open", "onOpenChange", "content", "contentClass", "contentLabel", "titleClass", "initialFocus", "children");
+  const trigger = omit(props, "placement", "gutter", "open", "onOpenChange", "content", "contentClass", "contentLabel", "titleThrough", "initialFocus", "children");
   return (
     <K placement={root.placement ?? "bottom-end"} gutter={root.gutter ?? 4} open={root.open} onOpenChange={root.onOpenChange}>
       <Show when={trigger.title} fallback={<K.Trigger {...trigger}>{own.children}</K.Trigger>}>
         {/* a title is a tooltip (#2486): shown on hover and keyboard focus, not the native attribute */}
-        <KT gutter={4} openDelay={150} closeDelay={100}>
+        <KT gutter={4} openDelay={150} closeDelay={own.titleThrough ? 0 : 100} ignoreSafeArea={own.titleThrough}>
           <KT.Trigger as={K.Trigger} {...(trigger as object)} title={undefined}>{own.children}</KT.Trigger>
           <KT.Portal>
-            <KT.Content class={own.titleClass ?? TOOLTIP_CLASS}>{trigger.title}</KT.Content>
+            <KT.Content class={own.titleThrough ? TOOLTIP_THROUGH_CLASS : TOOLTIP_CLASS}>{trigger.title}</KT.Content>
           </KT.Portal>
         </KT>
       </Show>

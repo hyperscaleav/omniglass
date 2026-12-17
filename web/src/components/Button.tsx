@@ -44,8 +44,8 @@ export default function Button(props: {
   disabled?: boolean;
   onClick?: (e: MouseEvent) => void;
   title?: string;
-  // Replaces the title's tooltip card (Tooltip's contentClass).
-  tipClass?: string;
+  // The Tooltip's `through`, for a button in a column of them.
+  tipThrough?: boolean;
   // Accessible name. For a square (icon-only) button it is the only name, so set
   // it. For a labelled button it overrides the text name (rarely needed).
   label?: string;
@@ -109,7 +109,7 @@ export default function Button(props: {
     <Show when={props.title} fallback={plain()}>
       <Tooltip
         content={props.title}
-        contentClass={props.tipClass}
+        through={props.tipThrough}
         type={props.type ?? "button"}
         class={cls()}
         onClick={(e: MouseEvent) => {

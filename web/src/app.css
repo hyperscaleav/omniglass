@@ -431,3 +431,9 @@ tr.og-blink > td:first-child { box-shadow: inset 3px 0 0 var(--color-primary); }
   box-shadow: none !important;
   cursor: not-allowed;
 }
+
+/* A tip for a button in a column of them (Tooltip's `through`): the pointer goes
+   through the card and the box that places it, to the row underneath. */
+[data-popper-positioner]:has(> .tip-through) {
+  pointer-events: none !important;
+}

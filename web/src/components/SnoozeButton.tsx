@@ -10,7 +10,7 @@ import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
 import { fleetViewQuery } from "../lib/fleet";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
-import Tooltip, { TOOLTIP_THROUGH_CLASS } from "./ui/Tooltip";
+import Tooltip from "./ui/Tooltip";
 
 type Snoozable = { id: string; message?: string; snoozed_until?: string; snoozed_by?: string };
 
@@ -117,7 +117,7 @@ export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; 
       <Show
         when={!props.alarm.snoozed_until}
         fallback={
-          <Button size="xs" intent={props.compact ? "warn" : "quiet"} square={props.compact} icon={props.compact ? Moon : undefined} loading={busy()} label={acting("Unsnooze", props.alarm)} title={props.compact ? "Snoozed. Click to end the snooze now" : "End the snooze now. If the alarm is still raised, people are told again."} tipClass={props.compact ? TOOLTIP_THROUGH_CLASS : undefined}
+          <Button size="xs" intent={props.compact ? "warn" : "quiet"} square={props.compact} icon={props.compact ? Moon : undefined} loading={busy()} label={acting("Unsnooze", props.alarm)} title={props.compact ? "Snoozed. Click to end the snooze now" : "End the snooze now. If the alarm is still raised, people are told again."} tipThrough={props.compact}
             onClick={() => void run(() => unsnoozeAlarm(owner(), props.alarm.id))}>
             Unsnooze
           </Button>
@@ -132,7 +132,7 @@ export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; 
           }}
           aria-label={acting("Snooze", props.alarm)}
           title={props.compact ? "Snooze: silence this alarm for a while" : SNOOZE_TIP}
-          titleClass={props.compact ? TOOLTIP_THROUGH_CLASS : undefined}
+          titleThrough={props.compact}
           disabled={busy()}
           contentClass="menu z-50 w-44 rounded-box border border-base-300 bg-base-100 p-1.5 shadow-2xl focus:outline-none"
           contentLabel="Snooze for"
