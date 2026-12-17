@@ -42,6 +42,17 @@ describe("ValueOrigin", () => {
     expect(screen.getByTestId("value-origin").textContent).toBe(fanned.label);
   });
 
+  it("links a pushed value's service by its label when the label and the name differ (#3739)", () => {
+    const id = "00000000-0000-4000-8000-000000000003";
+    inRouter(() => (
+      <ValueOrigin origin={{ kind: "pushed", label: "pushed by UCC Platform", summary: "Pushed to the API by UCC Platform.", sender: "meetings-cloud", observed_by: { name: "meetings-cloud", label: "UCC Platform", id } }} />
+    ));
+    const a = screen.getByTestId("value-origin-observer") as HTMLAnchorElement;
+    expect(a.textContent).toBe("UCC Platform");
+    expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}$`));
+    expect(document.body.textContent).not.toContain("meetings-cloud");
+  });
+
   it("has no link without an id", () => {
     inRouter(() => <ValueOrigin origin={fanned} />);
     expect(screen.queryByTestId("value-origin-observer")).toBeNull();

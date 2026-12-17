@@ -301,6 +301,22 @@ func TestAPushedRecordNamesTheServiceItCameThrough(t *testing.T) {
 	}
 }
 
+// A pushed value names the service by its label in both sentences, so the
+// console can find the label in the words and link it (#3739).
+func TestAPushedValueNamesTheServiceByLabelInBothSentences(t *testing.T) {
+	o := lookup(t).Observed("call-state", "Meeting Platform/push", "", writerclass.Collected)
+	o.ObservedByLabel = "UCC Platform"
+	if got, want := o.Summary(), "Pushed to the API by UCC Platform."; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+	if got, want := o.Label(), "pushed by UCC Platform"; got != want {
+		t.Errorf("label = %q, want %q", got, want)
+	}
+	if got, want := o.Restrict().Summary(), "Pushed to the API by UCC Platform."; got != want {
+		t.Errorf("restricted summary = %q, want %q", got, want)
+	}
+}
+
 // The sentence and the label name the observing component by its label when it
 // has one, and by its name when it has none (#3739).
 func TestOriginNamesTheObservingComponentByLabel(t *testing.T) {

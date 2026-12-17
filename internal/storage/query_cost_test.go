@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -607,6 +608,56 @@ func TestQueryCostOfReadingWhatAServiceReported(t *testing.T) {
 			}
 		},
 	})
+}
+
+// A system's property keeps its past values, and a long-lived series has many.
+// The values read picks each series' newest one by an index, so its cost is the
+// number of series and never how much history each holds (#3739). The history
+// here is older than the value in force and landed after it, so a read that
+// took the highest id would also give the wrong value; this checks both.
+func TestQueryCostOfReadingWhatAServiceReportedDoesNotReadHistory(t *testing.T) {
+	t.Parallel()
+	const deep = 3 // the series given a history, the first the read picks
+	r := querycost.Check(t, querycost.Path{
+		Name: "read the values a service reported on systems that keep a long history",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw, id := reportedFixture(t, db, items)
+			db.Exec(t, `insert into property (ts, owner_kind, system_id, property_type_id, instance, value, provenance, source, observed_by_id)
+				select now() - interval '1 hour' - n * interval '1 second', 'system', y.id, (select id from property_type where name = 'call-state'), '',
+					to_jsonb(case when n % 2 = 0 then 'idle' else 'ringing' end), 'observed', 'ucc/http', $2::uuid
+				from (select id from system order by name limit $1) y cross join generate_series(1, $3::int) n`, deep, id, items*10)
+			db.Exec(t, `analyze property`)
+			return func() error {
+				v, err := gw.ReportedValues(ctx, id, 200, all, all)
+				if err != nil {
+					return err
+				}
+				for _, row := range v.Rows {
+					if row.Kind == "property" && row.OwnerKind == "system" && string(row.Value) != `"active"` {
+						return fmt.Errorf("%s %s reads %s, want the value in force, active", row.Owner, row.Key, row.Value)
+					}
+				}
+				return nil
+			}
+		},
+	})
+	// What the read may touch: each stamp row of the service (all four of its
+	// series per record, at most) and one row per series it returns. A read of
+	// each series' history is many times that.
+	checked := false
+	for _, c := range r.Large.Costs {
+		if !strings.Contains(c.SQL, "from property pr") || !strings.Contains(c.SQL, "pr.system_id") || c.Read < 0 {
+			continue
+		}
+		checked = true
+		if limit := int64(4*r.Large.Items) + 10*c.Returned; c.Read > limit {
+			t.Errorf("the system properties read reads %d rows to return %d, over %d: it reads each series' history\n%s", c.Read, c.Returned, limit, c.Plan)
+		}
+	}
+	if !checked {
+		t.Log("the system properties read was too quick to log a plan, so its rows read were not checked")
+	}
 }
 
 // A service's batch lands a log line on each component its records are about,

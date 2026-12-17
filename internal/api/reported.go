@@ -31,7 +31,8 @@ type reportedValueBody struct {
 	Endpoint          string          `json:"endpoint,omitempty" doc:"The service's endpoint the value came through. A service that reports one key through two endpoints has two rows, and this tells them apart"`
 	RelationshipEnded bool            `json:"relationship_ended,omitempty" doc:"True when every relationship that placed the value on its owner has ended, so it is history and not current"`
 	Value             json.RawMessage `json:"value" doc:"The newest value the service reported"`
-	TS                time.Time       `json:"ts" doc:"When that value was reported"`
+	TS                time.Time       `json:"ts" doc:"When that value last changed. A property is stored only when it changes, so this is older than observed_at for one that stood still; for a metric it is the newest sample's time"`
+	ObservedAt        time.Time       `json:"observed_at" doc:"When the service last reported the value, the time an operator reads as last reported, the same field the owner's own read carries"`
 	OwnerKind         string          `json:"owner_kind" enum:"component,system" doc:"What the value landed on"`
 	Owner             string          `json:"owner" doc:"The component or system it landed on, by its current name"`
 	OwnerLabel        string          `json:"owner_label,omitempty" doc:"What an operator reads for it; absent when it has no label, and owner stands in"`
@@ -72,9 +73,11 @@ type reportedEventsInput struct {
 
 type reportedEventsOutput struct {
 	Body struct {
-		Component string              `json:"component" doc:"The service"`
-		Events    []reportedEventBody `json:"events" doc:"The occurrences the service reported on components and systems the caller may view, newest first"`
-		Hidden    int                 `json:"hidden" doc:"How many it reported in the range on components and systems the caller may not view. Counted, never named"`
+		Component    string              `json:"component" doc:"The service"`
+		Events       []reportedEventBody `json:"events" doc:"The occurrences the service reported on components and systems the caller may view, newest first, the newest 200"`
+		More         bool                `json:"more" doc:"True when the caller may view more in the range than events holds; narrow the range to see them"`
+		Hidden       int                 `json:"hidden" doc:"How many it reported in the range on components and systems the caller may not view, counted up to 1000. Counted, never named, and by the range alone"`
+		HiddenCapped bool                `json:"hidden_capped,omitempty" doc:"True when hidden stopped counting at 1000 and there are more"`
 	}
 }
 
@@ -104,9 +107,11 @@ type reportedLogsInput struct {
 
 type reportedLogsOutput struct {
 	Body struct {
-		Component string            `json:"component" doc:"The service"`
-		Logs      []reportedLogBody `json:"logs" doc:"The lines the service reported on components the caller may view, newest first"`
-		Hidden    int               `json:"hidden" doc:"How many it reported in the range on components the caller may not view. Counted, never named"`
+		Component    string            `json:"component" doc:"The service"`
+		Logs         []reportedLogBody `json:"logs" doc:"The lines the service reported on components the caller may view, newest first, the newest 200"`
+		More         bool              `json:"more" doc:"True when the caller may view more matching lines in the range than logs holds; narrow the range or the filter to see them"`
+		Hidden       int               `json:"hidden" doc:"How many it reported in the range on components the caller may not view, counted up to 1000. Counted, never named, and by the range alone: the severity and text filters do not change it"`
+		HiddenCapped bool              `json:"hidden_capped,omitempty" doc:"True when hidden stopped counting at 1000 and there are more"`
 	}
 }
 
@@ -146,7 +151,7 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		out.Body.Values = make([]reportedValueBody, 0, len(res.Rows))
 		for _, r := range res.Rows {
 			out.Body.Values = append(out.Body.Values, reportedValueBody{Kind: r.Kind, Key: r.Key, Label: r.Label, Unit: r.Unit, Instance: r.Instance, Endpoint: r.Endpoint, RelationshipEnded: r.RelationshipEnded,
-				Value: r.Value, TS: r.TS, OwnerKind: r.OwnerKind, Owner: r.Owner, OwnerID: r.OwnerID})
+				Value: r.Value, TS: r.TS, ObservedAt: r.ObservedAt, OwnerKind: r.OwnerKind, Owner: r.Owner, OwnerID: r.OwnerID})
 		}
 		labels, err := gw.EntityLabels(ctx, valueOwnerIDs(out.Body.Values))
 		if err != nil {
@@ -164,7 +169,7 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/reported/events",
 		Summary:     "List the events a component reported on others",
-		Description: "Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden and never named.",
+		Description: "Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden (up to 1000) and never named. Past the newest 200 it says more.",
 	}, "component", "read"), func(ctx context.Context, in *reportedEventsInput) (*reportedEventsOutput, error) {
 		rng, err := historyRange(in.Since, in.Until, eventHistoryWindow)
 		if err != nil {
@@ -179,7 +184,7 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			return nil, huma.Error500InternalServerError("read what the service reported")
 		}
 		out := &reportedEventsOutput{}
-		out.Body.Component, out.Body.Hidden = v.name, res.Hidden
+		out.Body.Component, out.Body.Hidden, out.Body.HiddenCapped, out.Body.More = v.name, res.Hidden, res.HiddenCapped, res.More
 		out.Body.Events = make([]reportedEventBody, 0, len(res.Rows))
 		for _, e := range res.Rows {
 			out.Body.Events = append(out.Body.Events, reportedEventBody{TS: e.TS, Key: e.Key, Instance: e.Instance, Message: e.Message,
@@ -201,7 +206,7 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/reported/logs",
 		Summary:     "List the log lines a component reported on others",
-		Description: "Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden and never named.",
+		Description: "Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden (up to 1000, by the range alone, never by the filter) and never named. Past the newest 200 it says more.",
 	}, "component", "read"), func(ctx context.Context, in *reportedLogsInput) (*reportedLogsOutput, error) {
 		rng, err := historyRange(in.Since, in.Until, logHistoryWindow)
 		if err != nil {
@@ -219,7 +224,7 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			return nil, huma.Error500InternalServerError("read what the service reported")
 		}
 		out := &reportedLogsOutput{}
-		out.Body.Component, out.Body.Hidden = v.name, res.Hidden
+		out.Body.Component, out.Body.Hidden, out.Body.HiddenCapped, out.Body.More = v.name, res.Hidden, res.HiddenCapped, res.More
 		out.Body.Logs = make([]reportedLogBody, 0, len(res.Rows))
 		for _, l := range res.Rows {
 			out.Body.Logs = append(out.Body.Logs, reportedLogBody{TS: l.TS, ReceivedAt: l.ReceivedAt, Source: l.Source, Severity: l.Severity, Facility: l.Facility,

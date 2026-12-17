@@ -188,6 +188,21 @@ func TestViewTailRowsCarryTheServiceALogLineCameThrough(t *testing.T) {
 	}
 }
 
+// A live event carries the service it came through the same way (#3739).
+func TestViewTailRowsCarryTheServiceAnEventCameThrough(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	matches := []viewMatch{newViewMatch(storage.ViewBinding{Primitive: tail.LaneEvent, Kind: "component", Window: time.Hour}, []storage.ViewEntity{{ID: "c1"}}, 0)}
+	commits := []tail.Commit{{Rows: []tail.Row{
+		{Lane: tail.LaneEvent, OwnerKind: "component", OwnerID: "c1", TS: now, ID: 1, Key: "call-started", ObservedByID: "svc"},
+		{Lane: tail.LaneEvent, OwnerKind: "component", OwnerID: "c1", TS: now, ID: 2, Key: "own"},
+	}}}
+	out := viewTailRows(matches, commits, []uint64{1}, now)
+	if len(out) != 1 || len(out[0].Events) != 2 || out[0].Events[0].observerID != "svc" || out[0].Events[1].observerID != "" {
+		t.Fatalf("event rows: %+v", out)
+	}
+}
+
 // TestViewLimitTagsMatchTheirConstants holds the struct-tag limits (which a
 // tag cannot derive) to the constants they restate (#2258).
 func TestViewLimitTagsMatchTheirConstants(t *testing.T) {

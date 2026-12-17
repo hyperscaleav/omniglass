@@ -93,8 +93,12 @@ type ReportedValue struct {
 	Unit      string
 	Instance  string
 	Value     json.RawMessage
-	TS        time.Time
-	OwnerKind string // "component" or "system"
+	// TS is when the value last changed (a property is stored only then) or, for
+	// a metric, when its newest sample was taken. ObservedAt is when the service
+	// last reported it, which is later than TS for a property that stood still.
+	TS         time.Time
+	ObservedAt time.Time
+	OwnerKind  string // "component" or "system"
 	OwnerID   string
 	Owner     string // its current name
 	// Endpoint is the service's endpoint the series came through: a service
@@ -163,7 +167,7 @@ func (p *PG) ReportedValues(ctx context.Context, serviceID string, limit int, co
 			where s.observed_by_id = $1::uuid and s.provenance = 'observed' and s.owner_id = any($2::uuid[])
 			order by owner, mt.name, s.instance, endpoint
 			limit $3)
-		select 'metric', p.owner_kind, p.owner_id::text, p.owner, p.key, p.label, p.unit, p.instance, n.ts, to_jsonb(n.value), p.endpoint
+		select 'metric', p.owner_kind, p.owner_id::text, p.owner, p.key, p.label, p.unit, p.instance, n.ts, to_jsonb(n.value), p.endpoint, n.ts
 		from picked p
 		cross join lateral (`+metricNewestSQL("p.id", lane)+`) n
 		order by p.owner, p.key, p.instance, p.endpoint`, serviceID, viewable, limit)
@@ -181,17 +185,18 @@ func (p *PG) ReportedValues(ctx context.Context, serviceID string, limit int, co
 			continue
 		}
 		// The series come from the stamp table, which holds one row each, and
-		// the newest value of each from the owner's own property index.
+		// the newest value of each from the owner's own series index
+		// (property_series_idx, property_system_series_idx).
 		props, err := p.pool.Query(ctx, fmt.Sprintf(`
 			with picked as (
 				select o.%[2]s as owner_id, o.property_type_id, o.instance, `+ownerNameSQL("o."+arm.col)+` as owner, pt.name as key, coalesce(pt.label, '') as label,
-					regexp_replace(o.observer, '^.*/', '') as endpoint
+					regexp_replace(o.observer, '^.*/', '') as endpoint, o.observed_at
 				from property_observed o
 				join property_type pt on pt.id = o.property_type_id
 				where o.observer like $1::text || '/%%' and o.provenance = 'observed' and o.%[2]s = any($2::uuid[])
 				order by owner, pt.name, o.instance, endpoint
 				limit $3)
-			select 'property', '%[1]s', p.owner_id::text, p.owner, p.key, p.label, '', p.instance, n.ts, n.value, p.endpoint
+			select 'property', '%[1]s', p.owner_id::text, p.owner, p.key, p.label, '', p.instance, n.ts, n.value, p.endpoint, p.observed_at
 			from picked p
 			cross join lateral (select pr.ts, pr.value from property pr
 				where pr.%[2]s = p.owner_id and pr.property_type_id = p.property_type_id and pr.instance = p.instance
@@ -239,7 +244,7 @@ func collectReportedValues(rows pgx.Rows, into []ReportedValue) ([]ReportedValue
 	for rows.Next() {
 		var v ReportedValue
 		var raw []byte
-		if err := rows.Scan(&v.Kind, &v.OwnerKind, &v.OwnerID, &v.Owner, &v.Key, &v.Label, &v.Unit, &v.Instance, &v.TS, &raw, &v.Endpoint); err != nil {
+		if err := rows.Scan(&v.Kind, &v.OwnerKind, &v.OwnerID, &v.Owner, &v.Key, &v.Label, &v.Unit, &v.Instance, &v.TS, &raw, &v.Endpoint, &v.ObservedAt); err != nil {
 			return nil, fmt.Errorf("storage: scan a reported value: %w", err)
 		}
 		v.Value = copyRaw(raw)
@@ -264,8 +269,30 @@ type ReportedEvent struct {
 // ReportedEvents is the events a service reported in a window, newest first,
 // the first limit of them, and how many more the reader may not view.
 type ReportedEvents struct {
-	Rows   []ReportedEvent
-	Hidden int
+	Rows []ReportedEvent
+	// More is true when the reader may view more in the range than Rows holds.
+	More bool
+	// Hidden counts, up to ReportedHiddenCap, what the reader may not view;
+	// HiddenCapped is true when there are more than that.
+	Hidden       int
+	HiddenCapped bool
+}
+
+// ReportedHiddenCap is the most a reported read counts as hidden. A wide range
+// would otherwise count every row of a busy service, and a count the reader can
+// move by narrowing the range tells them nothing worth that cost.
+const ReportedHiddenCap = 1000
+
+// cappedHidden counts the rows the select names, stopping at the cap. The
+// select is a bare "select 1 from ... where ..." with no limit of its own.
+func cappedHidden(ctx context.Context, q querier, sel string, args ...any) (n int, capped bool, err error) {
+	if err := q.QueryRow(ctx, "select count(*) from ("+sel+" limit "+fmt.Sprint(ReportedHiddenCap+1)+") capped", args...).Scan(&n); err != nil {
+		return 0, false, err
+	}
+	if n > ReportedHiddenCap {
+		return ReportedHiddenCap, true, nil
+	}
+	return n, false, nil
 }
 
 // ReportedEvents lists the events the service reported on the components and
@@ -281,15 +308,15 @@ func (p *PG) ReportedEvents(ctx context.Context, serviceID string, rng HistoryRa
 	if len(owners.hiddenComponents)+len(owners.hiddenSystems) > 0 {
 		cbound, cargs := rng.predicate("e.ts", serviceID)
 		cargs = append(cargs, owners.hiddenComponents, owners.hiddenSystems)
-		if err := p.pool.QueryRow(ctx, fmt.Sprintf(`select count(*) from event e where e.observed_by_id = $1::uuid and %s
-			and (e.component_id = any($%d::uuid[]) or e.system_id = any($%d::uuid[]))`, cbound, len(cargs)-1, len(cargs)), cargs...).Scan(&out.Hidden); err != nil {
+		if out.Hidden, out.HiddenCapped, err = cappedHidden(ctx, p.pool, fmt.Sprintf(`select 1 from event e where e.observed_by_id = $1::uuid and %s
+			and (e.component_id = any($%d::uuid[]) or e.system_id = any($%d::uuid[]))`, cbound, len(cargs)-1, len(cargs)), cargs...); err != nil {
 			return out, fmt.Errorf("storage: count the events %s reported: %w", serviceID, err)
 		}
 	}
 	if len(owners.components)+len(owners.systems) == 0 || limit <= 0 {
 		return out, nil
 	}
-	bound, args := rng.predicate("e.ts", serviceID, limit)
+	bound, args := rng.predicate("e.ts", serviceID, limit+1)
 	args = append(args, owners.components, owners.systems)
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select e.id, e.ts, et.name, e.instance, e.message, e.attributes, e.owner_kind, coalesce(e.component_id, e.system_id)::text,
@@ -311,6 +338,9 @@ func (p *PG) ReportedEvents(ctx context.Context, serviceID string, rng HistoryRa
 		}
 		out.Rows = append(out.Rows, e)
 	}
+	if len(out.Rows) > limit {
+		out.Rows, out.More = out.Rows[:limit], true
+	}
 	return out, rows.Err()
 }
 
@@ -318,8 +348,16 @@ func (p *PG) ReportedEvents(ctx context.Context, serviceID string, rng HistoryRa
 // each naming the component it landed on in Component, and how many more the
 // reader may not view.
 type ReportedLogs struct {
-	Rows   []LogLine
-	Hidden int
+	Rows []LogLine
+	// More is true when the reader may view more matching lines in the range
+	// than Rows holds.
+	More bool
+	// Hidden counts, up to ReportedHiddenCap, the lines in the range on
+	// components the reader may not view. It follows the time range alone, never
+	// the filter: a count that moved with the text would let a reader find a
+	// line they may not see by guessing it. HiddenCapped is true past the cap.
+	Hidden       int
+	HiddenCapped bool
 }
 
 // ReportedLogs lists the log lines the service reported on the components it
@@ -331,20 +369,17 @@ func (p *PG) ReportedLogs(ctx context.Context, serviceID string, rng HistoryRang
 		return ReportedLogs{}, err
 	}
 	var out ReportedLogs
-	bound, args := rng.predicate(logArrival, serviceID, limit)
+	bound, args := rng.predicate(logArrival, serviceID, limit+1)
 	cond, args, err := filter.where(args)
 	if err != nil {
 		return out, err
 	}
 	if len(owners.hiddenComponents) > 0 {
+		// Never the filter's text or severity: see ReportedLogs.Hidden.
 		cbound, cargs := rng.predicate(logArrival, serviceID)
-		ccond, cargs, err := filter.where(cargs)
-		if err != nil {
-			return out, err
-		}
 		cargs = append(cargs, owners.hiddenComponents)
-		if err := p.pool.QueryRow(ctx, fmt.Sprintf(`select count(*) from log_line where observed_by_id = $1::uuid and component_id = any($%d::uuid[]) and %s%s`,
-			len(cargs), cbound, ccond), cargs...).Scan(&out.Hidden); err != nil {
+		if out.Hidden, out.HiddenCapped, err = cappedHidden(ctx, p.pool, fmt.Sprintf(`select 1 from log_line where observed_by_id = $1::uuid and component_id = any($%d::uuid[]) and %s`,
+			len(cargs), cbound), cargs...); err != nil {
 			return out, fmt.Errorf("storage: count the lines %s reported: %w", serviceID, err)
 		}
 	}
@@ -369,6 +404,9 @@ func (p *PG) ReportedLogs(ctx context.Context, serviceID string, rng HistoryRang
 			return out, fmt.Errorf("storage: scan a reported log line: %w", err)
 		}
 		out.Rows = append(out.Rows, l)
+	}
+	if len(out.Rows) > limit {
+		out.Rows, out.More = out.Rows[:limit], true
 	}
 	return out, rows.Err()
 }

@@ -296,6 +296,16 @@ func (o Origin) observer() string {
 	return o.ObservedBy
 }
 
+// pusher is how a pushed value's sentences name who sent it: the service it
+// came through by its label when it has one (the console links that), else the
+// sender's own name.
+func (o Origin) pusher() string {
+	if o.ObservedBy != "" {
+		return o.observer()
+	}
+	return o.Sender
+}
+
 // poss is a name's possessive: an apostrophe after an s, else 's.
 func poss(n string) string {
 	if strings.HasSuffix(n, "s") {
@@ -360,7 +370,7 @@ func (o Origin) Label() string {
 		return "outpost"
 	case KindPushed:
 		if o.Sender != "" {
-			return "pushed by " + o.Sender
+			return "pushed by " + o.pusher()
 		}
 		return "pushed"
 	}
@@ -410,7 +420,7 @@ func (o Origin) Summary() string {
 		return "Reported by an outpost itself, not by a driver's function."
 	case KindPushed:
 		if o.Sender != "" {
-			return "Pushed to the API by " + o.Sender + "."
+			return "Pushed to the API by " + o.pusher() + "."
 		}
 		return "Pushed to the API."
 	}
