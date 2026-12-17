@@ -758,9 +758,10 @@ describe("RelationshipsPanel", () => {
       expect(alone.queryByTestId("relationships-components")).toBeNull();
     });
 
-    it("counts its upstreams and downstreams beside the heading", async () => {
+    it("leaves the counts to the headings on a page that is not a service", async () => {
       const q = await mountBar([poweredBy(), connectedThrough(), hostsPanel()]);
-      expect(q.container.textContent).toContain("2 upstream · 1 downstream");
+      expect(q.container.textContent).not.toMatch(/\d+ upstream|\d+ downstream/);
+      expect(q.container.textContent).toContain("Components (1)");
     });
 
     it("shows the other end's health on a type it relies on, and none on a service's row", async () => {

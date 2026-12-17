@@ -249,7 +249,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const counts = () =>
     isService()
       ? [`${observed()} observed`, managed() > 0 ? `${managed()} managed` : "", `${unmatched().length} unmatched`].filter(Boolean).join(" · ")
-      : `${rows().filter((r) => r.side === "downstream").length} upstream · ${rows().filter((r) => r.side === "upstream").length} downstream`;
+      : "";
 
   // What the caller may write: this page, and the row's other end. The type's
   // catalog row says what the upstream asks for (read or update); the
@@ -554,7 +554,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
           right={
             <span class="flex items-center gap-3">
               <Show when={rows().length > 0 || unmatched().length > 0}>
-                <span class="text-xs tabular-nums text-muted">{counts()}</span>
+                <Show when={counts()}><span class="text-xs tabular-nums text-muted">{counts()}</span></Show>
               </Show>
               <Show when={addable()}>
                 <Button size="xs" icon={Plus} expanded={adding()} controls={`relationship-form-${formId}`} onClick={openForm}>Add upstream</Button>
