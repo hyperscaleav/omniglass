@@ -108,18 +108,23 @@ const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base"
 
 // panelRows lists what this page is the downstream of first (what observes or
 // manages it), then what it is the upstream of. Within each, rows sort by the
-// other end, then the ID, then the type, so the two facts about one thing
-// (observed, managed) sit next to each other.
-export function panelRows(rels: Relationship[] | undefined, kind: SubjectKind, subjectId: string): PanelRow[] {
+// other end: its label, then the system or location it is in once those are
+// read, so five Conferencing Bars read Huddle 1, Huddle 2 in order. The two
+// facts about one thing (observed, managed) sit next to each other.
+export function panelRows(rels: Relationship[] | undefined, kind: SubjectKind, subjectId: string, address?: (row: PanelRow) => string | undefined): PanelRow[] {
   return (rels ?? [])
     .map((r) => panelRow(r, kind, subjectId))
+    .map((row) => ({ row, at: address?.(row) ?? "" }))
     .sort(
-      (a, b) =>
+      ({ row: a, at: aAt }, { row: b, at: bAt }) =>
         (a.side === b.side ? 0 : a.side === "downstream" ? -1 : 1) ||
         byText.compare(otherLabel(a), otherLabel(b)) ||
+        byText.compare(aAt, bAt) ||
+        byText.compare(a.other.name, b.other.name) ||
         byText.compare(a.instance, b.instance) ||
         (TYPE_ORDER[a.rel.type] ?? 9) - (TYPE_ORDER[b.rel.type] ?? 9),
-    );
+    )
+    .map(({ row }) => row);
 }
 
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);

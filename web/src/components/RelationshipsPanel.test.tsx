@@ -293,6 +293,17 @@ describe("RelationshipsPanel", () => {
       expect(q.getByText("Components (1)")).toBeTruthy();
     });
 
+    it("lists components that share a label in the order of the systems they are in", async () => {
+      const huddles = ["Huddle 2", "Huddle 10", "Huddle 1"].map((label) => ({ ...systems[0]!, id: uuidFor(label), name: label.toLowerCase().replace(" ", "-"), label }));
+      const bars: Comp[] = huddles.map((s) => ({
+        id: uuidFor(`bar-${s.name}`), name: `bar-${s.name}`, label: "Conferencing Bar", system: s.name, system_id: s.id, system_count: 1, actions: ["update"],
+      }));
+      const rels = bars.map((b, i) => rel(`dev-${i}`, { downstream: b.name, downstream_id: b.id, downstream_label: b.label }));
+      const q = await mount({ rels: { relationships: rels }, systems: [...systems, ...huddles], components: [...components, ...bars] });
+      const lines = [...q.getByRole("list", { name: "Components" }).querySelectorAll("li")].map(flat);
+      expect(lines.map((l) => /Huddle \d+/.exec(l)?.[0])).toEqual(["Huddle 1", "Huddle 2", "Huddle 10"]);
+    });
+
     it("draws no heading with nothing under it, and none over what this page relies on", async () => {
       const q = await mount({ rels: { relationships: [boardroom] } });
       expect(q.getByText("Systems (1)")).toBeTruthy();
@@ -545,13 +556,13 @@ describe("RelationshipsPanel", () => {
         expect(within(q.getByTestId("unmatched-records")).getAllByText(/^zr-lost-/).length).toBe(25);
         fireEvent.click(q.getByRole("button", { name: "Show 25 more of 50" }));
         expect(panel.querySelectorAll("li[data-testid^=relationship-]").length).toBe(35);
-        fireEvent.click(q.getByRole("button", { name: "Show 25 more of 25" }));
+        fireEvent.click(q.getByRole("button", { name: "Show 25 more" }));
         expect(panel.querySelectorAll("li[data-testid^=relationship-]").length).toBe(60);
         // The rows are all there; the unmatched list still has its own button.
-        expect(q.getAllByRole("button", { name: /^Show \d+ more of/ }).length).toBe(1);
-        fireEvent.click(q.getByRole("button", { name: "Show 15 more of 15" }));
+        expect(q.getAllByRole("button", { name: /^Show \d+ more/ }).length).toBe(1);
+        fireEvent.click(q.getByRole("button", { name: "Show 15 more" }));
         expect(within(q.getByTestId("unmatched-records")).getAllByText(/^zr-lost-/).length).toBe(40);
-        expect(q.queryByRole("button", { name: /^Show \d+ more of/ })).toBeNull();
+        expect(q.queryByRole("button", { name: /^Show \d+ more/ })).toBeNull();
       });
 
       it("keeps the components in sight below many systems, and opens one list without the other", async () => {
@@ -559,7 +570,7 @@ describe("RelationshipsPanel", () => {
         const q = await mount({ rels: { relationships: [...many, ...codecs] }, systems: manySystems });
         const count = (name: string) => q.getByRole("list", { name }).querySelectorAll("li[data-testid^=relationship-]").length;
         expect([count("Systems"), count("Components")]).toEqual([10, 10]);
-        fireEvent.click(q.getByRole("button", { name: "Show 2 more of 2" }));
+        fireEvent.click(q.getByRole("button", { name: "Show 2 more" }));
         expect([count("Systems"), count("Components")]).toEqual([10, 12]);
         // The filter covers both, and a heading with no match goes.
         fireEvent.input(q.getByLabelText("Filter relationships"), { target: { value: "codec 1" } });

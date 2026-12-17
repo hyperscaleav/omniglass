@@ -88,6 +88,10 @@ const KEYS_SHOWN = 4;
 
 const stableKeys = { equals: (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]) };
 
+// What a button for more says: how many it shows, and of how many when that is
+// not all of them.
+const moreWords = (left: number) => (left > PAGE ? `Show ${PAGE} more of ${left}` : `Show ${left} more`);
+
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
 export default function RelationshipsPanel(props: { kind: SubjectKind; id: string; canUpdate: boolean }): JSX.Element {
@@ -138,7 +142,9 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const filterShown = () => rows().length + unmatched().length > FILTER_FROM;
   const text = () => filter().trim().toLowerCase();
   const details = createMemo(() => rowDetails(rows(), addressOf));
-  const keptRows = createMemo(() => rows().filter((r) => matches(r, filter(), addressOf(r))));
+  // The rows again, in the order of the addresses the lists above gave.
+  const ordered = createMemo(() => panelRows(relsQ.data?.relationships, props.kind, props.id, addressOf));
+  const keptRows = createMemo(() => ordered().filter((r) => matches(r, filter(), addressOf(r))));
   const keptUnmatched = createMemo(() => unmatched().filter((u) => !text() || u.value.toLowerCase().includes(text()) || u.key.toLowerCase().includes(text())));
   const groups = ROW_GROUPS.map((g) => {
     const [limit, setLimit] = createSignal(GROUP_PAGE);
@@ -372,7 +378,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                   <Show when={g.left() > 0}>
                     <div>
                       <Button size="xs" onClick={g.more}>
-                        Show {Math.min(PAGE, g.left())} more of {g.left()}
+                        {moreWords(g.left())}
                       </Button>
                     </div>
                   </Show>
@@ -505,7 +511,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
             <Show when={keptUnmatched().length > unmatchedLimit()}>
               <div>
                 <Button size="xs" onClick={() => setUnmatchedLimit(unmatchedLimit() + PAGE)}>
-                  Show {Math.min(PAGE, keptUnmatched().length - unmatchedLimit())} more of {keptUnmatched().length - unmatchedLimit()}
+                  {moreWords(keptUnmatched().length - unmatchedLimit())}
                 </Button>
               </div>
             </Show>
