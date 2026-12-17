@@ -160,6 +160,12 @@ func (w KeyWriter) observedBy() any {
 	return w.Component
 }
 
+// observedByID is observedBy as an id, "" for a writer that records none.
+func observedByID(w KeyWriter) string {
+	id, _ := w.observedBy().(string)
+	return id
+}
+
 // sourceRendered is a sample row's source as a read shows it: a fanned row
 // names its observing component by its current name (the component its
 // observed_by_id holds) and its endpoint, so a renamed observing component still reads

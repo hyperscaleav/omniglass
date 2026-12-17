@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -25,6 +26,12 @@ import (
 // slice's load-bearing rule: an alarm and the verdict it caused must never be
 // separately visible, and a verdict computed later would stamp its transition at
 // the time somebody looked rather than the time the fleet changed.
+
+// AlarmObserver is one service named on an alarm (#3633).
+type AlarmObserver struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
 
 // Alarm is one raised problem on a component. ClearedAt is nil while the alarm
 // is active; clearing keeps the row, so the record of what was wrong and when
@@ -85,6 +92,12 @@ type Alarm struct {
 	RootMessage       string
 	RootRaisedAt      *time.Time
 	RootClearedAt     *time.Time
+	// ObservedBy names the services whose values hold the alarm's rule firing
+	// (#3633), by current name, sorted by name. It is the last set the firing
+	// held while the alarm was open and stays on the row once it clears. Empty
+	// for a hand-raised alarm and for one held by values a component reported
+	// itself.
+	ObservedBy []AlarmObserver
 	// PromotedAt is when a caused alarm became a root of its own (#3101): its
 	// root cleared and it was still failing once its rule's fire sustain had
 	// run since. RootAlarmID stays, as history. nil otherwise.
@@ -283,7 +296,16 @@ var alarmCols = `a.id, coalesce(a.component_id::text, ''), coalesce((select c.na
 	` + rootCol("(select c.name from component c where c.id = r.component_id)") + `, ` + rootCol("r.message") + `,
 	(select r.raised_at from alarm r where r.id = a.root_alarm_id), (select r.cleared_at from alarm r where r.id = a.root_alarm_id),
 	a.promoted_at, a.owner_kind, coalesce(a.system_id::text, ''), coalesce((select s.name from system s where s.id = a.system_id), ''),
-	case when a.system_event_rule_id is not null then 'system_event_rule' when a.raised_by_rule_id is not null then 'component_event_rule' else '' end`
+	case when a.system_event_rule_id is not null then 'system_event_rule' when a.raised_by_rule_id is not null then 'component_event_rule' else '' end,
+	` + alarmObservedBySQL
+
+// alarmObservedBySQL reads the services named on the alarm (#3633) as a json
+// list of {id, name}, by their current names. An alarm that names none, the
+// common case, reads no component. A scalar subquery, so it rides the UPDATE
+// ... RETURNING reads; an id whose component is gone has no row to read, so it
+// drops out of the list and never breaks a read.
+const alarmObservedBySQL = `case when a.observed_by = '{}' then '[]'::jsonb else coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name) order by c.name)
+	from component c where c.id = any(a.observed_by)), '[]'::jsonb) end`
 
 // rootCol reads one text column of the alarm's root (#3100) as a scalar
 // subquery, ” with no root, so it rides UPDATE ... RETURNING as the snooze
@@ -309,13 +331,19 @@ func scanAlarmWith(row pgx.Row, extra ...any) (*Alarm, error) {
 	var a Alarm
 	var ackUsername, ackServiceName, ackOutpostName *string
 	var snzUsername, snzServiceName, snzOutpostName *string
+	var observedBy []byte
 	dest := append([]any{&a.ID, &a.ComponentID, &a.ComponentName, &a.Severity, &a.Message,
 		&a.DedupKey, &a.RaisedAt, &a.ClearedAt, &a.RaisedByRuleID, &a.RaisedByRule, &a.AcknowledgedAt, &ackUsername, &ackServiceName, &ackOutpostName,
 		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName, &a.InstanceMissingSince,
 		&a.RootAlarmID, &a.RootComponentID, &a.RootComponentName, &a.RootMessage, &a.RootRaisedAt, &a.RootClearedAt, &a.PromotedAt,
-		&a.OwnerKind, &a.SystemID, &a.SystemName, &a.RaisedByRuleKind}, extra...)
+		&a.OwnerKind, &a.SystemID, &a.SystemName, &a.RaisedByRuleKind, &observedBy}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err
+	}
+	if len(observedBy) > 0 {
+		if err := json.Unmarshal(observedBy, &a.ObservedBy); err != nil {
+			return nil, fmt.Errorf("storage: read the services on an alarm: %w", err)
+		}
 	}
 	a.AcknowledgedBy = userIdent(ackUsername, ackServiceName, ackOutpostName)
 	a.SnoozedBy = userIdent(snzUsername, snzServiceName, snzOutpostName)

@@ -202,6 +202,9 @@ recompute.
 - **The event is derived**: `origin = derived`, naming its rule in `derived_by_rule_id` and, in
   `source_rule`, the rule's name and version as they were when it was written. It carries the rule's
   message, the sample's key and value, and the alarm it opened or resolved in `event.alarm_id`.
+- **The firing names the services behind it.** When the values that hold a firing came through
+  observation relationships, the firing and its alarm list those services in `observed_by`
+  ([relationships](/concepts/fleet/relationships/#which-services-observed-the-values-behind-an-alarm)).
 - **Turning a severity on or off** moves alarms, not firings, so it writes no event
   ([rules](/admin-guide/automation/rules/#firing-and-what-a-rule-writes)).
 

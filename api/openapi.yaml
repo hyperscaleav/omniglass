@@ -589,6 +589,13 @@ components:
           type: string
         message:
           type: string
+        observed_by:
+          description: "The services whose values hold the alarm's rule firing (#3633), by current name: the observing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read is named and its id left out, as a value's observed_by is. Absent for a hand-raised alarm and when the values were the component's own"
+          items:
+            $ref: "#/components/schemas/AlarmObserverBody"
+          type:
+            - array
+            - "null"
         owner_kind:
           description: "What the alarm is on: a component, or a system for a system event rule's evaluation over its slots together (#3200)"
           enum:
@@ -677,6 +684,18 @@ components:
       required:
         - name
         - value
+      type: object
+    AlarmObserverBody:
+      additionalProperties: false
+      properties:
+        id:
+          description: The service's uuid, the stable form of name; left out when the caller may not read the service (component:read)
+          type: string
+        name:
+          description: The service, by its current name
+          type: string
+      required:
+        - name
       type: object
     AlarmRootBody:
       additionalProperties: false
