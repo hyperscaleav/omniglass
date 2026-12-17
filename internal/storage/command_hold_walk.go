@@ -97,11 +97,18 @@ func walkHold(start string, powerLost bool, g holdGraph, kept map[string]bool) m
 	return held
 }
 
-// loadHoldGraph reads the live host and power relationships below start.
-func loadHoldGraph(ctx context.Context, q querier, start string) (holdGraph, error) {
+// loadHoldGraph reads the live host and power relationships below the starts,
+// a level of the walk at a time, however many starts there are.
+func loadHoldGraph(ctx context.Context, q querier, starts []string) (holdGraph, error) {
 	g := holdGraph{host: map[string][]string{}, power: map[string][]powerFeed{}, supplies: map[string][]powerFeed{}}
-	seen := map[string]bool{start: true}
-	frontier := []string{start}
+	seen := map[string]bool{}
+	var frontier []string
+	for _, id := range starts {
+		if !seen[id] {
+			seen[id] = true
+			frontier = append(frontier, id)
+		}
+	}
 	for len(frontier) > 0 {
 		var next []string
 		rows, err := q.Query(ctx, `select 'host', upstream_component_id::text, downstream_component_id::text, ''
@@ -155,28 +162,35 @@ func loadHoldGraph(ctx context.Context, q querier, start string) (holdGraph, err
 	return g, rows.Err()
 }
 
-// dropsWhatItFeeds is whether any driver on the component says a reboot of it
-// takes the power of what it feeds (a PoE switch).
-func dropsWhatItFeeds(ctx context.Context, q querier, componentID string) (bool, error) {
-	rows, err := q.Query(ctx, `select d.spec from endpoint e join driver d on d.id = e.driver_id where e.component = $1::uuid`, componentID)
+// dropWhatTheyFeed is the components, of those asked, with a driver that says
+// a reboot of the component takes the power of what it feeds (a PoE switch).
+func dropWhatTheyFeed(ctx context.Context, q querier, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `select e.component::text, d.spec from endpoint e join driver d on d.id = e.driver_id
+		where e.component = any($1::uuid[]) and jsonb_path_exists(d.spec, '$.provides[*] ? (@.reboot_drops_power == true)')`, ids)
 	if err != nil {
-		return false, fmt.Errorf("storage: drivers of %s: %w", componentID, err)
+		return nil, fmt.Errorf("storage: drivers of %v: %w", ids, err)
 	}
 	defer rows.Close()
 	for rows.Next() {
+		var id string
 		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			return false, err
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
 		}
 		if sp, err := driver.Parse(raw); err == nil && sp.RebootDropsPower() {
-			return true, nil
+			out[id] = true
 		}
 	}
-	return false, rows.Err()
+	return out, rows.Err()
 }
 
 // holdTargets writes the hold of each command in ids: one row for each
-// component the command takes down.
+// component the command takes down. It reads the relationships once for all
+// of them, and writes the rows in one statement.
 func holdTargets(ctx context.Context, tx pgx.Tx, ids []int64) error {
 	rows, err := tx.Query(ctx, `select c.id, c.target_id::text, coalesce(c.relationship_type, '') from command c
 		where c.id = any($1::bigint[]) and c.target_kind = 'component' order by c.id`, ids)
@@ -188,6 +202,7 @@ func holdTargets(ctx context.Context, tx pgx.Tx, ids []int64) error {
 		target, rtype string
 	}
 	var cmds []cmd
+	var targets, notPower []string
 	for rows.Next() {
 		var c cmd
 		if err := rows.Scan(&c.id, &c.target, &c.rtype); err != nil {
@@ -195,27 +210,36 @@ func holdTargets(ctx context.Context, tx pgx.Tx, ids []int64) error {
 			return err
 		}
 		cmds = append(cmds, c)
+		targets = append(targets, c.target)
+		if c.rtype != relationship.TypePower {
+			notPower = append(notPower, c.target)
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	if len(cmds) == 0 {
+		return nil
+	}
+	drops, err := dropWhatTheyFeed(ctx, tx, notPower)
+	if err != nil {
+		return err
+	}
+	g, err := loadHoldGraph(ctx, tx, targets)
+	if err != nil {
+		return err
+	}
+	var holdIDs []int64
+	var holdComponents []string
 	for _, c := range cmds {
-		lost := c.rtype == relationship.TypePower
-		if !lost {
-			var err error
-			if lost, err = dropsWhatItFeeds(ctx, tx, c.target); err != nil {
-				return err
-			}
+		for _, id := range holdSet(c.target, c.rtype == relationship.TypePower || drops[c.target], g) {
+			holdIDs, holdComponents = append(holdIDs, c.id), append(holdComponents, id)
 		}
-		g, err := loadHoldGraph(ctx, tx, c.target)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `insert into command_hold (command_id, component_id) select $1, unnest($2::uuid[])
-			on conflict on constraint command_hold_key do nothing`, c.id, holdSet(c.target, lost, g)); err != nil {
-			return fmt.Errorf("storage: hold what command %d takes down: %w", c.id, err)
-		}
+	}
+	if _, err := tx.Exec(ctx, `insert into command_hold (command_id, component_id) select * from unnest($1::bigint[], $2::uuid[])
+		on conflict on constraint command_hold_key do nothing`, holdIDs, holdComponents); err != nil {
+		return fmt.Errorf("storage: hold what %d commands take down: %w", len(cmds), err)
 	}
 	return nil
 }
