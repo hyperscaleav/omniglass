@@ -7,7 +7,7 @@
         "power",
         "host"
       ],
-      "on_port": false,
+      "on_instance": false,
       "causes": "endpoint-reachable",
       "says": "a component stops answering",
       "then": "a component that depends on it stops answering"
@@ -17,17 +17,27 @@
       "along": [
         "connection"
       ],
-      "on_port": true,
+      "on_instance": true,
       "causes": "endpoint-reachable",
       "says": "a switch port goes dark",
       "then": "the component plugged into that port stops answering"
+    },
+    {
+      "key": "outlet-state",
+      "along": [
+        "power"
+      ],
+      "on_instance": true,
+      "causes": "endpoint-reachable",
+      "says": "a power outlet is off",
+      "then": "the component that outlet powers stops answering"
     },
     {
       "key": "endpoint-reachable",
       "along": [
         "signal"
       ],
-      "on_port": false,
+      "on_instance": false,
       "causes": "signal-state",
       "says": "a component stops answering",
       "then": "a component it feeds has no signal"

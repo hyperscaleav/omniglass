@@ -792,6 +792,13 @@ rule says what it is about.
   on a port already dark raises the alarm after the sustain, and ending the last connection clears it. The
   match is exact: a connection's port must be spelled as the switch names it (`ge2`, its `ifName`), the
   spelling a discovery proposal carries.
+- **An outlet speaks for what it powers.** On a `power` relationship that names an outlet, an open alarm
+  on the PDU about that outlet explains the component the outlet powers, and no other. One rule ships for
+  it: **`outlet-power-off`** fires when an outlet with a live power relationship on it reads `off` for 15 s.
+  It raises one `average` alarm on the PDU about that outlet, for the same reason as the port's: the PDU
+  still works, so it reads degraded, not out. An outlet that powers nothing raises nothing, since a spare
+  outlet is often left off. The alarm clears when the outlet reads `on`, or when nothing is powered from it
+  any more. Making or ending the relationship evaluates the rule again for that outlet.
 - **It is checked when the alarm opens, and when an outage opens above it.** When an alarm that can cause
   others opens, every open alarm below it that it could have caused is checked again. A root already
   named is kept, except that a chain flattens to its new root. The graph is read as
@@ -861,9 +868,11 @@ rule says what it is about.
   ([one outage, not a storm](/user-guide/daily-work/alarms/#one-outage-not-a-storm);
   [health carries its cause](/concepts/health-and-alarms/health/#health-carries-its-cause)).
 
-A planned disruption (a reboot, an outlet cycle) raises no alarm while its hold stands, the
-`port-link-down` alarm of the switch port its device is plugged into included,
-so it never roots one: correlation is for the outages nobody planned.
+A planned disruption (a reboot, a power cycle) raises no alarm while its hold stands, so it never roots
+one: correlation is for the outages nobody planned. The hold covers the `port-link-down` alarm of the
+switch port the component is plugged into, and the `outlet-power-off` alarm of the outlet the command cut.
+The outlet's hold is over as soon as the outlet reads `on` again. If it stays off past the command's hold,
+the alarm is raised.
 
 ## Namespacing
 

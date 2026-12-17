@@ -84,6 +84,16 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	r.link(t, sw, "ge2", "up")
 	r.reach(t, "up", c("touch-control"), c("people-counter"))
 
+	// A PDU's outlet going off by itself under what it powers: the outlet's
+	// alarm roots it, and nothing on another outlet (#3634).
+	from = r.now(t)
+	r.outlet(t, pdu, "3", "off")
+	r.reach(t, "down", c("amplifier"), sw)
+	r.sweep(t)
+	got["a dark outlet"] = r.roots(t, from)
+	r.outlet(t, pdu, "3", "on")
+	r.reach(t, "up", c("amplifier"), sw)
+
 	// A PDU, the switch it powers and what the switch reaches, all down in
 	// one round: the chain names one root.
 	from = r.now(t)
@@ -131,6 +141,11 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 			c("people-counter") + " reachability-lost": "",
 			c("touch-control") + " reachability-lost":  sw + " port-link-down",
 			sw + " port-link-down":                     "",
+		},
+		"a dark outlet": {
+			c("amplifier") + " reachability-lost": pdu + " " + storage.OutletRule,
+			sw + " reachability-lost":             "",
+			pdu + " " + storage.OutletRule:        "",
 		},
 		"a chain in one round": {
 			c("amplifier") + " reachability-lost":        pdu + " reachability-lost",
@@ -279,10 +294,22 @@ func (r *rootRig) outage(t *testing.T, comps ...string) {
 // link lands a switch port's link state through the push lane.
 func (r *rootRig) link(t *testing.T, sw, port, value string) {
 	t.Helper()
+	r.state(t, sw, storage.PortLinkKey, port, value)
+}
+
+// outlet lands a PDU outlet's state through the push lane.
+func (r *rootRig) outlet(t *testing.T, pdu, outlet, value string) {
+	t.Helper()
+	r.state(t, pdu, storage.OutletStateKey, outlet, value)
+}
+
+// state lands one instance of a property of a component through the push lane.
+func (r *rootRig) state(t *testing.T, comp, key, instance, value string) {
+	t.Helper()
 	r.clock = later(r.clock)
-	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids[sw],
-		Key: storage.PortLinkKey, Instance: port, Value: value, TS: r.clock}}); err != nil {
-		t.Fatalf("link %s %s %s: %v", sw, port, value, err)
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids[comp],
+		Key: key, Instance: instance, Value: value, TS: r.clock}}); err != nil {
+		t.Fatalf("%s %s %s %s: %v", comp, key, instance, value, err)
 	}
 }
 

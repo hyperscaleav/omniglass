@@ -6182,6 +6182,18 @@
    "clear_event_type": "rule-cleared"
   },
   {
+   "name": "outlet-power-off",
+   "label": "Outlet off",
+   "description": "A power outlet that another component gets its power from is off.",
+   "sample_key": "outlet-state",
+   "fire": "value == \"off\" \u0026\u0026 instance in component.relationship_instances.power",
+   "clear": "value == \"on\" || !(instance in component.relationship_instances.power)",
+   "fire_sustain": "15s",
+   "severity": "average",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
    "name": "light-source-worn",
    "label": "Light source worn",
    "description": "A projector's light source has less than a tenth of its rated life left, so its picture is dimming and a replacement is due.",

@@ -64,6 +64,15 @@ const PortLinkKey = correlate.LinkKey
 // about that port, which roots the alarms of what is plugged in (ADR-2895).
 const PortLinkRule = "port-link-down"
 
+// OutletStateKey is the property a PDU reports each outlet on or off by, one
+// instance per outlet (outlet-state[3]).
+const OutletStateKey = correlate.OutletKey
+
+// OutletRule is the shipped event rule on OutletStateKey (#3634): an outlet
+// that powers a component and reads off raises one alarm on the PDU, the root
+// of the alarms on what it powers.
+const OutletRule = "outlet-power-off"
+
 // heldInstancesSQL is the instances of component c.id that a live
 // relationship of a type is on, sorted: one list of a rule's
 // component.relationship_instances.

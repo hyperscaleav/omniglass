@@ -48,7 +48,7 @@ These rules ship with Omniglass, rendered here from the seed itself:
 
 All of them are **official**: they update with Omniglass, so they are read-only, and the blade footer shows one
 "Official, read-only" note in place of Edit and Delete. `reachability-lost` and `port-link-down` watch the fleet's
-reachability, and two watch a projector's own wear (#3175): `light-source-worn` opens a warning on a
+reachability, `outlet-power-off` watches the power outlets that other components rely on (#3634), and two watch a projector's own wear (#3175): `light-source-worn` opens a warning on a
 projector with less than a tenth of its rated light-source life left, and `filter-due` a warning on one
 whose air filter is past its clean interval. Five more watch the rest of a teaching space's gear fail
 inside itself (#3220): `battery-low` a warning on a component whose battery has less than a tenth of its
