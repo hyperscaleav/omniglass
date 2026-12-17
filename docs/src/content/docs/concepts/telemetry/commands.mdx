@@ -151,7 +151,8 @@ picks the way:
 
 The command stays on the codec. Its row, its events, its outcome and the value it sets are all the
 codec's. The read adds `via`, which names the relationship and the component that sends it. A reader
-who may not see that component gets `hidden` and no name.
+who may not see that component gets `hidden` and no name. In the console, the opened command says
+**Sent via** and links to that component.
 
 **It takes permission on both ends.** You need `command:issue` on the codec and on the component that
 sends. Without the second, the answer is a 403. It names the sending component only if you may read
