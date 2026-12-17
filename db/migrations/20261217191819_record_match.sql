@@ -181,21 +181,6 @@ LANGUAGE sql STABLE AS $f$
   SELECT EXISTS (SELECT 1 FROM up WHERE id = outer_id)
 $f$;
 
--- The match scope (#3760), the line a service's records never land outside of:
--- what is at the service's location or below it. A service with no location
--- takes the nearest one above it; one at the top of the fleet with no location
--- matches everywhere, and one inside another that has none matches nothing.
-CREATE OR REPLACE FUNCTION public.match_scope_holds(service uuid, target_component uuid, target_system uuid) RETURNS boolean
-LANGUAGE sql STABLE AS $f$
-  SELECT coalesce((
-    SELECT CASE
-      WHEN s.place IS NOT NULL THEN coalesce(public.location_within(
-        CASE WHEN target_component IS NOT NULL THEN public.component_place(target_component) ELSE public.system_place(target_system) END, s.place), false)
-      ELSE s.top END
-    FROM (SELECT public.component_chain_place(c.id) AS place, c.parent_id IS NULL AS top FROM public.component c WHERE c.id = service) s
-  ), false)
-$f$;
-
 -- Every property insert, whatever path writes it, keeps match_value: one
 -- statement for each insert statement, and nothing at all when no driver
 -- compares any of its keys.
@@ -430,7 +415,6 @@ DROP FUNCTION IF EXISTS public.match_due_field_changed();
 DROP FUNCTION IF EXISTS public.match_due_field_added();
 DROP FUNCTION IF EXISTS public.match_due_value();
 DROP FUNCTION IF EXISTS public.match_value_keep();
-DROP FUNCTION IF EXISTS public.match_scope_holds(uuid, uuid, uuid);
 DROP FUNCTION IF EXISTS public.location_within(uuid, uuid);
 DROP FUNCTION IF EXISTS public.component_place(uuid);
 DROP FUNCTION IF EXISTS public.component_chain_place(uuid);

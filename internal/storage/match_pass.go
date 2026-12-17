@@ -22,7 +22,7 @@ import (
 //
 // The match scope is the safety line. Whoever holds a service's token chooses
 // every field of the records it sends, so where they may land is decided by
-// where the service is and by nothing it says: match_scope_holds is in the
+// where the service is and by nothing it says: inMatchScopeSQL is in the
 // query that finds candidates, and again in the one that writes the link.
 
 // What the pass found for a record.

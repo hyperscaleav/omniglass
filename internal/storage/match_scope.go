@@ -66,7 +66,7 @@ type matchReach struct {
 }
 
 // matchReaches reads the match scope of each service with match lines that is
-// a component or sits inside it, as match_scope_holds reads it.
+// a component or sits inside it, as inMatchScopeSQL reads it.
 func matchReaches(ctx context.Context, tx pgx.Tx, componentID string) (map[string]matchReach, error) {
 	rows, err := tx.Query(ctx, `
 		with recursive sub(id) as (
