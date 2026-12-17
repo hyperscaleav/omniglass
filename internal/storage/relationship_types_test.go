@@ -151,7 +151,7 @@ func TestARelationshipOutsideItsTypesRulesIsRefused(t *testing.T) {
 		"the same connection again":   {join("connection", "up-1", "", "down-1"), true, "already have a live connection relationship"},
 		"the same signal, other load": {with(sig, func(s *storage.RelationshipSpec) { s.Carries = "audio" }), true, "already have a live signal relationship"},
 		"a second host":               {join("host", "up-2", "", "down-1"), true, "already has a live host relationship"},
-		"a second card in one slot":   {join("host", "up-1", "3", "down-2"), true, "this slot already has a live host relationship"},
+		"a second card in one slot":   {join("host", "up-1", "3", "down-2"), true, "this card slot already has a live host relationship"},
 	} {
 		_, err := f.gw.CreateRelationship(f.ctx, f.actor, c.spec, allRelScopes())
 		if why, conflict := refusedWith(err); conflict != c.conflict || !strings.Contains(why, c.says) {

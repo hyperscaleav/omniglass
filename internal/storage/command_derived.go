@@ -92,7 +92,7 @@ func (p *PG) ListDerivedCommands(ctx context.Context, componentID string, sc Com
 		return nil, nil
 	}
 	labels := map[string]string{}
-	lr, err := p.pool.Query(ctx, `select name, label from command_type where name = any($1::text[])`, types)
+	lr, err := p.pool.Query(ctx, `select name, label from command_type_in_effect() command_type where name = any($1::text[])`, types)
 	if err != nil {
 		return nil, fmt.Errorf("storage: label the derived commands: %w", err)
 	}
