@@ -865,14 +865,14 @@ func (p *PG) componentHealthCause(ctx context.Context, q txQuerier, componentID 
 // locationHealthCause is locationHealth with its cause (#3102): the same
 // direct children's recorded rows, read with their recorded cause and root.
 func (p *PG) locationHealthCause(ctx context.Context, q txQuerier, locationID string) (health.Value, health.Cause, error) {
-	kids, err := locationKids(ctx, q, []string{locationID})
+	rows, err := locationChildren(ctx, q, []string{locationID})
 	if err != nil {
 		return health.Healthy, health.Cause{}, err
 	}
-	values := make([]health.Value, len(kids))
-	children := make([]health.Valued, len(kids))
-	for i, k := range kids {
-		values[i], children[i] = k.valued.Value, k.valued
+	values := make([]health.Value, len(rows))
+	children := make([]health.Valued, len(rows))
+	for i, c := range rows {
+		values[i], children[i] = c.valued.Value, c.valued
 	}
 	return health.RollUp(values), health.RollUpCause(children), nil
 }

@@ -50,19 +50,19 @@ func rowOf(v health.Value, c health.Cause) recordedRow {
 func perLocation(order []ownerRef, db map[string]recordedRow, systemsIn, locsUnder map[string][]string) []healthRecord {
 	var out []healthRecord
 	for _, l := range order {
-		var kids []health.Valued
+		var children []health.Valued
 		var values []health.Value
 		for _, s := range systemsIn[l.ID] {
 			if row := db[s]; row.has {
-				kids, values = append(kids, row.valued()), append(values, row.value)
+				children, values = append(children, row.valued()), append(values, row.value)
 			}
 		}
 		for _, c := range locsUnder[l.ID] {
 			if row := db[c]; row.has {
-				kids, values = append(kids, row.valued()), append(values, row.value)
+				children, values = append(children, row.valued()), append(values, row.value)
 			}
 		}
-		v, c := health.RollUp(values), health.RollUpCause(kids)
+		v, c := health.RollUp(values), health.RollUpCause(children)
 		db[l.ID] = rowOf(v, c)
 		out = append(out, healthRecord{id: l.ID, value: v, cause: c})
 	}
@@ -92,10 +92,10 @@ func TestRollUpLocationsMatchesTheOneLocationAtATimeRollup(t *testing.T) {
 		}
 		db := map[string]recordedRow{}
 		systemsIn := map[string][]string{}
-		var kids []locationKid
-		recordedKid := func(loc, id string, isLoc bool, row recordedRow) {
+		var children []locationChild
+		recordedChild := func(loc, id string, isLoc bool, row recordedRow) {
 			if row.has {
-				kids = append(kids, locationKid{loc: loc, id: id, isLoc: isLoc, valued: row.valued()})
+				children = append(children, locationChild{loc: loc, id: id, isLoc: isLoc, valued: row.valued()})
 			}
 		}
 		for i, l := range ids {
@@ -108,7 +108,7 @@ func TestRollUpLocationsMatchesTheOneLocationAtATimeRollup(t *testing.T) {
 					row = recordedRow{}
 				}
 				db[sid] = row
-				recordedKid(l, sid, false, row)
+				recordedChild(l, sid, false, row)
 			}
 		}
 		// Which locations the recompute moves: a random set closed upward.
@@ -137,12 +137,12 @@ func TestRollUpLocationsMatchesTheOneLocationAtATimeRollup(t *testing.T) {
 			}
 			db[l] = row
 			if parent, ok := parents[l]; ok {
-				recordedKid(parent, l, true, row)
+				recordedChild(parent, l, true, row)
 			}
 		}
 		order := bottomUp(set, parents)
 		want := perLocation(order, db, systemsIn, locsUnder)
-		got := rollUpLocations(order, parents, kids)
+		got := rollUpLocations(order, parents, children)
 		if len(got) != len(want) {
 			t.Fatalf("seed %d: %d records, want %d", seed, len(got), len(want))
 		}
@@ -164,14 +164,14 @@ func TestRollUpLocationsReadsFreshVerdictsForChildrenInTheSet(t *testing.T) {
 	root := "alarm-1"
 	order := []ownerRef{{ID: "room"}, {ID: "building"}}
 	parents := map[string]string{"room": "building"}
-	kids := []locationKid{
+	children := []locationChild{
 		// the system in the room is down, and the room's own stale row says healthy
 		{loc: "room", id: "sys", valued: recordedValued(health.Outage, false, root, &since)},
 		{loc: "building", id: "room", isLoc: true, valued: recordedValued(health.Healthy, false, "", nil)},
 		// a sibling room outside the set, degraded
 		{loc: "building", id: "other-room", isLoc: true, valued: recordedValued(health.Degraded, true, "", nil)},
 	}
-	got := rollUpLocations(order, parents, kids)
+	got := rollUpLocations(order, parents, children)
 	if len(got) != 2 || got[0].id != "room" || got[1].id != "building" {
 		t.Fatalf("records = %+v, want the room then the building", got)
 	}
