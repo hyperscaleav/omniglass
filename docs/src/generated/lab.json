@@ -128,7 +128,7 @@
     {
       "id": "break-a-device-in-one-click",
       "title": "Break a device in one click",
-      "description": "Unplug a simulated panel from its row's Break menu, watch the fault chip and the reachability alarm it causes, then clear the fault from the chip.",
+      "description": "Unplug a simulated panel, watch the alarm it causes, then clear the fault.",
       "lab": [],
       "setup": []
     },
@@ -401,7 +401,7 @@
     {
       "id": "send-a-command-from-an-alarm",
       "title": "Send a command from an alarm",
-      "description": "A display has an alarm. Send it the power command from the alarm's own row, picking the value from the list the command accepts, and follow it until the display's reply settles it.",
+      "description": "A display has an alarm. Open the alarm and send it the power command from there, picking the value from the list the command accepts, and follow it until the display's reply settles it.",
       "lab": [],
       "setup": [
         "omniglass component alarm create hq-divisible-conference-1-main-display-1 --dedup-key walkthrough-send-command --message 'Display left on after hours' --severity high"
@@ -469,7 +469,7 @@
     {
       "id": "triage-the-alarm-queue",
       "title": "Triage the alarm queue",
-      "description": "Filter the fleet's alarm queue to the worst severities, acknowledge one alarm, snooze another and hand a third to omnibot, from the rows.",
+      "description": "Filter the fleet's alarm queue to the worst severities, acknowledge one alarm, snooze another, and open a third to hand it to omnibot.",
       "lab": [],
       "setup": [
         "omniglass component create --label 'Queue demo display' --location hq-tower-12-01 --name queue-demo-display --product boreal-edge-55",
@@ -481,7 +481,7 @@
     {
       "id": "troubleshoot-an-alarm",
       "title": "Troubleshoot an alarm",
-      "description": "Hand an alarm to omnibot from its row and read where it says the fault is.",
+      "description": "Open an alarm, hand it to omnibot, and read where it says the fault is.",
       "lab": [],
       "setup": [
         "omniglass component alarm create hq-mr86-1-video-bar-1 --dedup-key walkthrough-troubleshoot --message 'Video feed lost' --severity high"

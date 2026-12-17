@@ -11,7 +11,7 @@ import { withBase } from "../lib/base";
 // a child system's. The server names a root only to a reader who may open it;
 // otherwise it reads "impacted by an upstream outage".
 const HINT = {
-  "impacted by": "Not its own fault: every alarm pulling this down is a consequence of an upstream outage. It recovers when the root does; the root alarm pages for it.",
+  "impacted by": "Not its own fault: an upstream outage caused every alarm pulling this down. It recovers when the upstream does, and the upstream's alarm pages for it.",
   "caused by": "Where it starts: the alarm on this one explains the alarm that sets the system's health.",
 } as const;
 

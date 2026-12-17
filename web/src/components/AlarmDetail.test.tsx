@@ -1,0 +1,107 @@
+import { afterEach, describe, expect, it } from "vitest";
+import AlarmDetail, { alarmTitle } from "./AlarmDetail";
+import type { Alarm } from "../lib/alarms";
+import { cleanup, fireEvent, render, screen, waitFor } from "../testing/render";
+import { serve, type Req } from "../testing/server";
+import { SEEDED_LEVELS } from "../lib/testseverity";
+
+afterEach(cleanup);
+
+const CID = "11111111-1111-4111-8111-111111111111";
+const SID = "22222222-2222-4222-8222-222222222222";
+const base = { severity: "high", message: "No route to host", raised_at: "2026-08-15T14:00:00Z", active: true, acknowledged: false };
+const onComponent = { ...base, id: "al-1", owner_kind: "component", component: "bar-1", component_id: CID } as Alarm;
+const onSystem = { ...base, id: "al-s", owner_kind: "system", component: "", component_id: "", system: "boardroom", system_id: SID, message: "No picture", severity: "warning" } as Alarm;
+
+// The panel over a server that holds the records, with the page's stream in the
+// test's hands.
+async function mount(alarm: Alarm, records: { component?: object[]; system?: object[] } = {}, where?: string) {
+  let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const held = { component: records.component ?? [], system: records.system ?? [] };
+  const server = serve({
+    "/auth/me": { user: { id: "u-1", kind: "person" }, person: { username: "alice" }, permissions: [">"], grants: [] },
+    "/severity-levels": { severity_levels: SEEDED_LEVELS },
+    "/components/{name}/alarms": () => ({ alarms: held.component }),
+    "/systems/{name}/alarms": () => ({ alarms: held.system }),
+    "/components/{name}/alarms/{id}:timeline": { entries: [] },
+    "/drivers": { drivers: [] },
+    "/endpoints": { endpoints: [] },
+    "POST /components/{name}/alarms/{id}:acknowledge": () => {
+      held.component = held.component.map((a) => ({ ...a, acknowledged: true, acknowledged_by: "alice", acknowledged_at: "2026-08-15T15:00:00Z" }));
+      return held.component[0];
+    },
+    "/views:watch": (_: Req) => new Response(new ReadableStream<Uint8Array>({ start: (c) => (stream = c) }), { status: 200, headers: { "content-type": "text/event-stream" } }),
+  });
+  render(() => <><h2>{alarmTitle(alarm)}</h2><AlarmDetail alarm={alarm} where={where} surface="t" /></>);
+  await server.settle();
+  const changed = async (topic: string) => {
+    await waitFor(() => expect(stream).toBeDefined());
+    stream!.enqueue(new TextEncoder().encode(`id: b.2\nevent: changed\ndata: ${JSON.stringify({ topic, kind: topic.split(":")[0], id: "x", op: "update", v: 1 })}\n\n`));
+  };
+  return { server, held, changed };
+}
+
+// value is what stands under a label.
+const value = (label: string) => screen.getByText(label).parentElement!.textContent!.slice(label.length);
+
+describe("an alarm in the side panel", () => {
+  it("opens on what the row knew, and fills in the rule from the alarm's own record", async () => {
+    await mount(onComponent, { component: [{ ...onComponent, raised_by_rule: "icmp-unreachable", raised_by_rule_kind: "event_rule" }] }, "Main Display");
+    expect(screen.getByTestId("alarm-full-message").textContent).toBe("No route to host");
+    expect(value("Component")).toBe("bar-1");
+    expect(value("Slot")).toBe("Main Display");
+    expect((await screen.findByRole("link", { name: "icmp-unreachable" })).getAttribute("href")).toContain("/event-rules?open=");
+    expect(screen.queryByText("Cleared")).toBeNull();
+  });
+
+  it("keeps what the row knew when the record cannot be read", async () => {
+    const { server } = await mount({ ...onComponent, location_path: "HQ / Floor 2" } as Alarm);
+    server.set("/components/{name}/alarms", () => new Response("{}", { status: 502 }));
+    expect(value("Location")).toBe("HQ / Floor 2");
+    expect(screen.getByTestId("alarm-full-message").textContent).toBe("No route to host");
+  });
+
+  it("says who acknowledged it once the reader does, without closing", async () => {
+    await mount(onComponent, { component: [onComponent] });
+    fireEvent.click(await screen.findByRole("button", { name: /^Acknowledge/ }));
+    expect(await screen.findByText(/^by alice, /)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Acknowledge/ })).toBeNull();
+  });
+
+  it("drops a snooze and a cause the row knew once the alarm no longer has them, and keeps its place", async () => {
+    const row = { ...onComponent, snoozed_until: "2099-01-01T00:00:00Z", snoozed_by: "bob", consequential: true, location_path: "HQ / Floor 2", systems: ["boardroom"] } as Alarm;
+    await mount(row, { component: [onComponent] });
+    expect(await screen.findByRole("button", { name: "Snooze No route to host" })).toBeTruthy();
+    expect(screen.queryByText("Snoozed")).toBeNull();
+    expect(screen.queryByTestId("alarm-root")).toBeNull();
+    expect(value("Location")).toBe("HQ / Floor 2");
+    expect(value("System")).toBe("boardroom");
+  });
+
+  it("says it cleared when it clears while it is open, and has nothing left to acknowledge", async () => {
+    const { held, changed } = await mount(onComponent, { component: [onComponent] });
+    expect(screen.getByRole("button", { name: /^Acknowledge/ })).toBeTruthy();
+    held.component = [{ ...onComponent, active: false, cleared_at: "2026-08-15T14:05:00Z" }];
+    await changed(`component:${CID}`);
+    expect(await screen.findByText("Cleared")).toBeTruthy();
+    expect(value("Lasted")).toBe("5m");
+    expect(screen.queryByRole("button", { name: /^Acknowledge/ })).toBeNull();
+  });
+
+  it("reads a system's alarm from its system: its slots, its cause, and no timeline", async () => {
+    const cause = { id: "al-1", component: "bar-1", component_id: CID, message: "No route to host", raised_at: base.raised_at };
+    const { server } = await mount(onSystem, { system: [{ ...onSystem, raised_by_rule: "no-picture", raised_by_rule_kind: "system_event_rule", slots: [{ slot: "display", component: "bar-1", component_id: CID }], consequential: true, root_alarm: cause }] });
+    expect(await screen.findByText("Raised by system rule")).toBeTruthy();
+    expect(value("System")).toBe("boardroom");
+    expect(value("Slots")).toContain("display");
+    expect(screen.getByTestId("alarm-root").textContent).toMatch(/^No route to host on bar-1$/);
+    expect(screen.getByRole("link", { name: "bar-1" }).getAttribute("href")).toBe(`/components/${CID}`);
+    expect(screen.getByTestId("alarm-no-effect")).toBeTruthy();
+    expect(server.calls.some((c) => c.path.includes("/components/"))).toBe(false);
+  });
+
+  it("says an alarm was caused by something the reader may not see, without naming it", async () => {
+    await mount({ ...onComponent, consequential: true } as Alarm);
+    expect(screen.getByTestId("alarm-root").textContent).toBe("an upstream outage");
+  });
+});

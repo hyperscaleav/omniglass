@@ -18,7 +18,7 @@ const STATUS: Record<Notification["status"], { word: string; tone: string; tip: 
   suppressed: { word: "snoozed", tone: "badge-ghost", tip: "Snoozed: the alarm was snoozed, so the message was recorded and deliberately not sent" },
 };
 
-const CONSEQUENCE = { word: "held back", tone: "badge-ghost", tip: "Held back: the alarm is a consequence of an upstream outage, so the message was recorded and not sent; the root alarm notifies for it" };
+const CONSEQUENCE = { word: "held back", tone: "badge-ghost", tip: "Held back: an upstream outage caused this alarm, so the message was recorded and not sent; the upstream's alarm notifies for it" };
 
 export const isConsequenceReason = (reason?: string | null) => !!reason && reason.startsWith("a consequence of an upstream outage");
 

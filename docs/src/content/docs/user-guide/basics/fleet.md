@@ -176,10 +176,11 @@ Cause before arithmetic:
 
 - The top of the page gives the health, the reason the server recorded for it, and **caused by** with a
   link to the component or system it started at, when that is known and you may open it.
-- **Alarms** leads, worst first: severity, message, the down component (click it to open its
-  panel), the slot it impairs, and how long it has been raised. It is there
-  only while something is alarming, shows up to three alarms in full, and past that scrolls and says how
-  many there are. What is below it moves when an alarm opens or clears
+- **Alarms** leads, worst first, one line each: severity, message, the down component (click it to open
+  its panel), and how long ago it was raised. What an alarm caused is folded under it. Click a line to
+  open the [alarm in a side panel](/user-guide/daily-work/alarms/), which names the slot it impairs. The box
+  is there only while something is alarming, shows up to four lines in full, and scrolls past that; the
+  count beside its name holds every alarm, the folded ones too. What is below it moves when an alarm opens or clears
   ([ADR-3203](/developer/architecture/decisions/adr-3203/)). A component's page has the same box.
 - **At a glance** comes next, its values picked the way [a component's](#at-a-glance) are. The
   system's own starred values lead, under the system's name: a meeting platform's driver that
@@ -217,7 +218,7 @@ Cause before arithmetic:
   [component's rules](#a-component) use.
 - A shared component is marked **also in** the other system; a member filling no slot reads
   **not in a slot**, a normal state, and the system names those members with the way to place them.
-  Its open alarms are in **Alarms** with every other member's, marked **not in a slot**. Nothing
+  Its open alarms are in **Alarms** with every other member's, and their side panel says **not in a slot**. Nothing
   covers for it, so an alarm on it that means outage or degraded raises an alarm on the system.
 
 ## Overview: the map and the data

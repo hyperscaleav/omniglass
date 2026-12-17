@@ -88,6 +88,7 @@ function world(w: World = {}): Table {
     "/components/{name}/alarms": {
       alarms: [{ id: "al-1", component: "videobar-1", component_id: CID, severity: "high", message: "No route to host", raised_at: iso(9600), active: true, acknowledged: false, raised_by_rule: "icmp-unreachable" }],
     },
+    "/components/{name}/alarms/{id}:timeline": { entries: [{ at: "2026-08-15T14:00:00Z", kind: "event", what: "icmp-unreachable", alarm: "al-1" }] },
     "/components/{name}/properties": { properties: w.properties ?? [{ property_type_name: "serial-number", label: "Serial Number", value: "SN-1183", is_set: true, from_contract: true }] },
     "/components/{name}/metrics": { metrics: w.metrics ?? [{ metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false }] },
     "/components/{name}/commands": { commands: [] },
@@ -186,6 +187,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// An alarm's row opens it in the side panel (#3671), which holds its full text,
+// its rule, what caused it, its actions and its timeline.
+const openAlarm = async (box: HTMLElement, message: string) => {
+  fireEvent.click(within(box).getByText(message));
+  return (await screen.findByTestId("alarm-full-message")).closest<HTMLElement>("[role=dialog]")!;
+};
+
 describe("a location the reader may not read (#3040)", () => {
   // A second system shares the room, so the room is not the component's
   // system's alone and its location card shows.
@@ -232,12 +240,21 @@ describe("one body in two hosts", () => {
     expect(blade.getAttribute("data-blade-width")).toBe("wide");
   });
 
-  it("each alarm row carries the rule, the actions and Troubleshoot in both hosts", async () => {
+  it("an alarm's row opens its rule, its actions and its timeline in the side panel, in both hosts", async () => {
+    const check = async () => {
+      const panel = await openAlarm(await screen.findByTestId("alarms-box"), "No route to host");
+      expect(within(panel).getByRole("link", { name: "icmp-unreachable" }).getAttribute("href")).toContain("/event-rules?open=");
+      expect(within(panel).getByRole("button", { name: "Ask omnibot" })).toBeTruthy();
+      expect(within(panel).getByRole("button", { name: /^Acknowledge/ })).toBeTruthy();
+      expect(within(panel).getByRole("button", { name: /^Snooze/ })).toBeTruthy();
+      expect(await within(panel).findByRole("list", { name: "Timeline of No route to host" })).toBeTruthy();
+    };
     await mountPage();
-    const box = await screen.findByTestId("alarms-box");
-    expect(within(box).getByText(/by rule/).textContent).toContain("icmp-unreachable");
-    expect(within(box).getByRole("button", { name: "Troubleshoot No route to host with omnibot" })).toBeTruthy();
-    expect(within(within(box).getByTestId("alarm-controls")).getAllByRole("button").length).toBeGreaterThan(1);
+    await check();
+    cleanup();
+    await Promise.resolve(); // a live read of the same key, left in the same tick, would be reused
+    await mountBlade();
+    await check();
   });
 });
 
@@ -277,14 +294,17 @@ describe("the Alarms box", () => {
   it("says who acknowledged an alarm and when, as a system page does", async () => {
     await mountPage(undefined, alarms([alarm({ acknowledged: true, acknowledged_by: "alice", acknowledged_at: iso(60) })]));
     const box = await screen.findByTestId("alarms-box");
-    expect(within(box).getByRole("heading", { name: "Alarms" })).toBeTruthy();
-    expect(within(box).getByText(/^10m · acknowledged by alice /)).toBeTruthy();
+    expect(within(box).getByRole("heading", { name: "Alarms (1)" })).toBeTruthy();
+    expect(within(box).getAllByRole("img", { name: "Acknowledged by alice" }).length).toBeGreaterThan(0);
+    expect(within(box).queryByRole("button", { name: /^Acknowledge/ })).toBeNull();
+    const panel = await openAlarm(box, "No route to host");
+    expect(within(panel).getByText(/^by alice, /)).toBeTruthy();
   });
 
-  it("names an upstream system's rule that explains the alarm, with no link to a component", async () => {
+  it("names the alarm that caused this one, with no link when it is not on a component", async () => {
     await mountPage(undefined, alarms([alarm({ consequential: true, root_alarm: { id: "r", component: "", component_id: "", message: "Routing mismatch", raised_at: iso(700) } })]));
-    const root = within(await screen.findByTestId("alarms-box")).getByTestId("alarm-root");
-    expect(root).toHaveTextContent(/^explained by /);
+    const root = within(await openAlarm(await screen.findByTestId("alarms-box"), "No route to host")).getByTestId("alarm-root");
+    expect(root).toHaveTextContent(/^Routing mismatch$/);
     expect(within(root).queryByRole("link")).toBeNull();
   });
 });
