@@ -522,7 +522,16 @@ The projector's `hdmi1` carries the room's own source and `hdmi2` is the lectern
 empty until one is plugged in, so a projector switched to `hdmi2` with nothing there reads no signal
 too, its `signal-state` `absent`, and raises nothing: whether no signal is a fault depends on the
 room, which is the standard's judgement over its slots (#3200), not one box's. Device faults need no `NET_ADMIN`:
-they are state, not network.
+they are state, not network. The one exception is `hangs` (below).
+
+A codec's `hangs` fault (#3633) locks it up. Its own endpoint stops answering, so the codec reads down,
+though the platform that manages it still reads up. A reboot ends the hang, and a reboot the codec
+cannot hear is the point: ask for it on the codec and the platform sends it. The reboot ends the lockup, not the
+planted fault. The fault stays planted until you clear it, and clearing it and planting it again hangs the codec
+again. Making a component stop answering is a network block, so unlike the other device faults it needs
+`NET_ADMIN` and the simulator's `--impairments` (the lab's outposts have both), and the simulator logs a
+warning once when it is missing. The platform can only reboot or set the volume of a component the
+same simulator process serves.
 
 A simulated component cannot refuse one protocol while the others answer, and an operator cannot pin
 an arbitrary state path outside the faults its family declares.
@@ -803,6 +812,15 @@ Components that read the calendar:
     `model` and `vendor` as the catalog names its product, its `app_version` (the version the component
     itself reports), and the reference's numbers for its type and status (`1` online, `0` offline).
     One room's own list names its managed components with their address.
+  - **Reboot and volume** (#3633) are the platform's own routes, not the reference's. A reboot route
+    reboots a managed codec. A volume route takes a number from 0 to 100 and sets the
+    codec's volume. A volumes list is a token-paged list of each managed component's volume
+    (`device_id`, `volume`), only for components that have one. The platform does not hold these
+    values: it passes the command to the codec's own simulation in the same world and reads the volume back
+    from it. A component the platform does not list answers 404, and one it lists but cannot reach
+    answers 409. The `ucc-rooms` driver's `management` entry sends a codec's `reboot` and `set-volume`
+    through these routes (see [relationships](/concepts/fleet/relationships/)), and its `volumes` poll reads
+    each codec's volume back to the codec.
   - **Webhooks**, signed as every post is: a meeting's start and end at each calendar boundary, one a
     tick, none for what was already running when it was subscribed, and a participant's join and leave
     when the platform's own routes post them, each in the reference's envelope (`event`, `event_ts`,

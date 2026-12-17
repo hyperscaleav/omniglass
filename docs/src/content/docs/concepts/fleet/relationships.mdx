@@ -191,10 +191,10 @@ A `management` entry also says what can be sent through it, and how:
   "instances": "records",
   "record_key": { "key": "ucc-device-id", "unique": true },
   "operations": {
-    "reboot": { "command": "device-reboot", "device": "$instance" }
+    "reboot": { "command": "device-reboot", "record": "$instance" }
   },
   "declared_value_writes": {
-    "volume": { "command": "device-volume", "device": "$instance" }
+    "volume": { "command": "set-device-volume", "record": "$instance" }
   }
 }
 ```
