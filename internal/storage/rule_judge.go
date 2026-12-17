@@ -42,12 +42,15 @@ type ruleJudgeKey struct {
 	// (EventRule.criteriaFrom), "" for the rule's own: an override compiles
 	// once per binding version, and an edit to it is a new key (#3252).
 	from string
+	// upstream is the keys the criteria read through relationships and their
+	// types (#3634), "" for the rules that read none.
+	upstream string
 }
 
 const ruleJudgeCap = 4096
 
 func judgeKey(r EventRule) ruleJudgeKey {
-	return ruleJudgeKey{r.ID, r.Version, r.dataType, r.criteriaFrom}
+	return ruleJudgeKey{r.ID, r.Version, r.dataType, r.criteriaFrom, r.upstream.print()}
 }
 
 // judge is the rule's compiled criteria, compiled on its version's first
@@ -60,7 +63,7 @@ func (j *ruleJudges) judge(r EventRule) (*rules.Judge, error) {
 		return c.judge, c.err
 	}
 	j.mu.Unlock()
-	jj, err := rules.Compile(r.SampleLane, r.dataType, r.FireCriteria, r.ClearCriteria)
+	jj, err := rules.CompileReading(r.SampleLane, r.dataType, r.FireCriteria, r.ClearCriteria, r.upstream.types())
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.judges == nil || len(j.judges) >= ruleJudgeCap {
@@ -131,8 +134,12 @@ func (j *ruleJudges) firstFault(r EventRule) bool {
 func (p *PG) decide(r EventRule, o *ruleOwner, instance, source string, value any, h ruleHistory) (rules.Action, bool) {
 	s := rules.Sample{Value: value, Key: r.SampleKey, Instance: instance, Source: source,
 		Component: rules.Component{Name: o.comp.Name, Type: o.typeName, RelationshipInstances: h.instances}, Window: h.window, Age: h.age,
-		Variables: h.vars}
+		Variables: h.vars, Upstream: h.upstream}
 	action, err := p.decideSample(r, s)
+	if errors.Is(err, rules.ErrNoUpstreamValue) {
+		// The rule waits for the upstream's first value: no fault to log.
+		return rules.Hold, false
+	}
 	if err != nil {
 		if p.judges.firstFault(r) {
 			slog.Warn("event rule cannot evaluate a sample; it holds (logged once per rule version per process)", "facility", "rules",

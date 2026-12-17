@@ -113,6 +113,9 @@ func (e *ruleEvaluator) prepare(ctx context.Context, tx pgx.Tx, marks []seriesMa
 	if err := e.prefetchInstances(ctx, tx, marks); err != nil {
 		return err
 	}
+	if err := e.prefetchUpstream(ctx, tx, marks); err != nil {
+		return err
+	}
 	series := e.seriesOf(marks)
 	if len(series) == 0 {
 		return nil

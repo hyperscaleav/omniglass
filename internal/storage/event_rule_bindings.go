@@ -51,6 +51,9 @@ type EventRuleOverrides struct {
 	Clear        *rules.Criteria
 	FireSustain  *time.Duration
 	ClearSustain *time.Duration
+	// upstream are the keys the criteria read through a relationship (#3634),
+	// found by prepareOverrides.
+	upstream upstreamKeys
 }
 
 // EventRuleBindingSpec is a binding to make: exactly one of Product (a name
@@ -299,10 +302,15 @@ func prepareOverrides(ctx context.Context, q querier, r EventRule, ov *EventRule
 	if ov.Clear != nil {
 		clear = ov.Clear
 	}
-	j, err := rules.Compile(r.SampleLane, r.dataType, fire, clear)
+	j, upstream, err := compileEventRule(ctx, q, r, fire, clear)
+	var fault *rules.CriteriaError
+	if err != nil && !errors.As(err, &fault) {
+		return err
+	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrEventRuleBindingInvalid, err)
 	}
+	ov.upstream = upstream
 	if ov.Fire != nil {
 		f := j.Fire()
 		ov.Fire = &f
@@ -568,6 +576,11 @@ func (p *PG) createBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule strin
 	if err := writeVariableReads(ctx, tx, componentVariableReads, r.ID, id, vars); err != nil {
 		return nil, err
 	}
+	fire, clear := overridingCriteria(ov)
+	if err := writeUpstreamReads(ctx, tx, r.ID, id, fire, clear, ov.upstream); err != nil {
+		return nil, err
+	}
+	r.upstream = r.upstream.with(ov.upstream)
 	created, err := getBinding(ctx, tx, id)
 	if err != nil {
 		return nil, err
@@ -754,6 +767,11 @@ func (p *PG) UpdateEventRuleBinding(ctx context.Context, actorID, rule, binding 
 		if err := writeVariableReads(ctx, tx, componentVariableReads, r.ID, old.ID, vars); err != nil {
 			return nil, err
 		}
+		fire, clear := overridingCriteria(ov)
+		if err := writeUpstreamReads(ctx, tx, r.ID, old.ID, fire, clear, check.upstream); err != nil {
+			return nil, err
+		}
+		r.upstream = r.upstream.with(check.upstream)
 	}
 	updated, err := getBinding(ctx, tx, old.ID)
 	if err != nil {

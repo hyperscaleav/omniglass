@@ -82,6 +82,9 @@ type EventRule struct {
 	// on the property lane, "" on the metric lane or for a key that is gone:
 	// it types the value the criteria read (#957).
 	dataType string
+	// upstream are the keys the rule, or any of its bindings, reads through a
+	// relationship (#3634), each with its lane and type.
+	upstream upstreamKeys
 	// criteriaFrom, on the copy a binding's override makes (effectiveRule),
 	// names the binding versions its criteria came from; "" is the rule's
 	// own. It keys the compiled criteria (ruleJudges).
@@ -175,7 +178,8 @@ func ruleCols(a string) string {
 	(extract(epoch from %[1]ssample_window) * 1000000)::bigint,
 	coalesce(%[1]sseverity, ''), (select name from event_type where id = %[1]sfire_event_type_id),
 	coalesce((select name from event_type where id = %[1]sclear_event_type_id), ''), %[1]smessage, %[1]senabled, %[1]sofficial, %[1]sversion, %[1]screated_at, %[1]supdated_at,
-	coalesce((select data_type from property_type_in_effect() property_type where name = %[1]ssample_key and %[1]ssample_lane = 'property'), '')`, a)
+	coalesce((select data_type from property_type_in_effect() property_type where name = %[1]ssample_key and %[1]ssample_lane = 'property'), ''),
+	`+upstreamColumn, a)
 }
 
 var eventRuleCols = ruleCols("")
@@ -200,11 +204,11 @@ func scanEventRuleWith(row pgx.Row, lead ...any) (EventRule, error) {
 
 func scanEventRuleCols(row pgx.Row, lead, trail []any) (EventRule, error) {
 	var r EventRule
-	var fire, clear []byte
+	var fire, clear, upstream []byte
 	var lane string
 	var fireUs, clearUs, windowUs int64
 	dest := append(lead, &r.ID, &r.Name, &r.Label, &r.Description, &r.SampleKey, &lane, &fire, &clear,
-		&fireUs, &clearUs, &windowUs, &r.Severity, &r.FireEventType, &r.ClearEventType, &r.Message, &r.Enabled, &r.Official, &r.Version, &r.CreatedAt, &r.UpdatedAt, &r.dataType)
+		&fireUs, &clearUs, &windowUs, &r.Severity, &r.FireEventType, &r.ClearEventType, &r.Message, &r.Enabled, &r.Official, &r.Version, &r.CreatedAt, &r.UpdatedAt, &r.dataType, &upstream)
 	dest = append(dest, trail...)
 	err := row.Scan(dest...)
 	if err != nil {
@@ -213,6 +217,9 @@ func scanEventRuleCols(row pgx.Row, lead, trail []any) (EventRule, error) {
 	r.SampleLane = rules.Lane(lane)
 	r.FireSustain, r.ClearSustain = time.Duration(fireUs)*time.Microsecond, time.Duration(clearUs)*time.Microsecond
 	r.SampleWindow = time.Duration(windowUs) * time.Microsecond
+	if r.upstream, err = decodeUpstreamKeys(upstream); err != nil {
+		return r, err
+	}
 	if err := json.Unmarshal(fire, &r.FireCriteria); err != nil {
 		return r, fmt.Errorf("storage: event rule %q fire criteria: %w", r.Name, err)
 	}
@@ -274,10 +281,15 @@ func prepareEventRule(ctx context.Context, q querier, r *EventRule, check ruleCh
 		// does not compile (an unknown binding, a non-bool result, a bad
 		// short form) is refused with its field, line and column, and is
 		// never stored. The stored form is always the expression (#957).
-		j, err := rules.Compile(r.SampleLane, r.dataType, r.FireCriteria, r.ClearCriteria)
+		j, upstream, err := compileEventRule(ctx, q, *r, r.FireCriteria, r.ClearCriteria)
+		var fault *rules.CriteriaError
+		if err != nil && !errors.As(err, &fault) {
+			return err
+		}
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrEventRuleInvalid, err)
 		}
+		r.upstream = r.upstream.with(upstream)
 		r.FireCriteria, r.ClearCriteria = j.Fire(), j.Clear()
 		if err := checkSampleWindow(*r, j); err != nil {
 			return err
@@ -601,6 +613,10 @@ func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRule
 	if err := writeVariableReads(ctx, tx, componentVariableReads, created.ID, "", vars); err != nil {
 		return nil, err
 	}
+	if err := writeUpstreamReads(ctx, tx, created.ID, "", r.FireCriteria, r.ClearCriteria, r.upstream); err != nil {
+		return nil, err
+	}
+	created.upstream = r.upstream
 	if err := p.settleRuleWrite(ctx, tx, actorID, nil, created); err != nil {
 		return nil, err
 	}
@@ -762,6 +778,10 @@ func (p *PG) UpdateEventRule(ctx context.Context, actorID, name string, patch Ev
 		if err := writeVariableReads(ctx, tx, componentVariableReads, old.ID, "", vars); err != nil {
 			return nil, err
 		}
+		if err := writeUpstreamReads(ctx, tx, old.ID, "", r.FireCriteria, r.ClearCriteria, r.upstream); err != nil {
+			return nil, err
+		}
+		updated.upstream = r.upstream
 	}
 	if err := p.settleRuleWrite(ctx, tx, actorID, &old, updated); err != nil {
 		return nil, err
@@ -1032,6 +1052,10 @@ func (p *PG) UpsertEventRule(ctx context.Context, spec EventRuleSpec) error {
 	if err := writeVariableReads(ctx, tx, componentVariableReads, upserted.ID, "", vars); err != nil {
 		return err
 	}
+	if err := writeUpstreamReads(ctx, tx, upserted.ID, "", r.FireCriteria, r.ClearCriteria, r.upstream); err != nil {
+		return err
+	}
+	upserted.upstream = upserted.upstream.with(r.upstream)
 	if err := p.settleRuleWrite(ctx, tx, "", old, upserted); err != nil {
 		return err
 	}

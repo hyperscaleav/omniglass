@@ -7073,6 +7073,12 @@
       "name": "eval_key",
       "type": "text",
       "nullable": false
+     },
+     {
+      "name": "upstream_moved",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ]
    },
@@ -7453,6 +7459,51 @@
      {
       "name": "component_event_rule_state_pending_check",
       "expr": "CHECK ((pending = ANY (ARRAY['fire'::text, 'clear'::text])))"
+     }
+    ]
+   },
+   "component_event_rule_upstream_read": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component_event_rule.id"
+     },
+     {
+      "name": "binding_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component_event_rule_binding.id"
+     },
+     {
+      "name": "relationship_type",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "key",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "lane",
+      "type": "text",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "component_event_rule_upstream_read_lane_check",
+      "expr": "CHECK ((lane = ANY (ARRAY['property'::text, 'metric'::text])))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "component_event_rule_upstream_read_entry_key",
+      "definition": "CREATE UNIQUE INDEX component_event_rule_upstream_read_entry_key ON public.component_event_rule_upstream_read USING btree (rule_id, binding_id, relationship_type, key) NULLS NOT DISTINCT"
      }
     ]
    },
