@@ -1138,7 +1138,7 @@
       "nullable": true
      },
      {
-      "name": "field_value",
+      "name": "said_value",
       "type": "text",
       "nullable": true
      }
@@ -2059,7 +2059,7 @@
       "fk_target": "property_type.id"
      },
      {
-      "name": "field_value",
+      "name": "said_value",
       "type": "text",
       "nullable": true
      },
@@ -2132,7 +2132,7 @@
       "fk_target": "property_type.id"
      },
      {
-      "name": "field_value",
+      "name": "said_value",
       "type": "text",
       "nullable": false
      }
@@ -2140,7 +2140,7 @@
     "checks": [
      {
       "name": "service_record_field_value_check",
-      "expr": "CHECK (((char_length(field_value) \u003e= 1) AND (char_length(field_value) \u003c= 256)))"
+      "expr": "CHECK (((char_length(said_value) \u003e= 1) AND (char_length(said_value) \u003c= 256)))"
      }
     ]
    },

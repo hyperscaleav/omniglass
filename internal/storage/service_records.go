@@ -60,7 +60,7 @@ func writeServiceRecords(ctx context.Context, tx pgx.Tx, recs []ServiceRecordWri
 			join named k on k.name = u.key
 			join named f on f.name = u.field
 			left join service_record_field have on have.service_id = u.service and have.key_id = k.id and have.value = u.value and have.field_key_id = f.id
-			where have.field_value is distinct from u.says
+			where have.said_value is distinct from u.says
 			  and (exists (select 1 from observation_relationship r where r.upstream_component_id = u.service and r.key_id = k.id and r.value = u.value and r.ended_at is null)
 			    or exists (select 1 from unmatched_record m where m.observed_by_id = u.service and m.key_id = k.id and m.value = u.value))
 		), rec as (
@@ -68,9 +68,9 @@ func writeServiceRecords(ctx context.Context, tx pgx.Tx, recs []ServiceRecordWri
 			select distinct service, key_id, value from changed order by 1, 2, 3
 			on conflict do nothing
 		)
-		insert into service_record_field (service_id, key_id, value, field_key_id, field_value)
+		insert into service_record_field (service_id, key_id, value, field_key_id, said_value)
 		select service, key_id, value, field_key_id, says from changed order by 1, 2, 3, 4
-		on conflict (service_id, key_id, value, field_key_id) do update set field_value = excluded.field_value`,
+		on conflict (service_id, key_id, value, field_key_id) do update set said_value = excluded.said_value`,
 		services, keys, values, fields, says); err != nil {
 		return fmt.Errorf("storage: keep what the batch's records say: %w", err)
 	}

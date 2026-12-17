@@ -204,13 +204,13 @@ func dueRecords(ctx context.Context, tx pgx.Tx, marks []int64, drivers []matchDr
 			union
 			select m.component_id, null from due join system_member m on m.system_id = due.system_id),
 		vals(cand, says) as materialized (
-			select field_key_id, field_value from due where field_value is not null
+			select field_key_id, said_value from due where said_value is not null
 			union select v.key_id, v.value from touched t join match_value v on v.component_id = t.component_id where v.value is not null
 			union select v.key_id, v.value from touched t join match_value v on v.system_id = t.system_id where v.value is not null
-			union select f.field_key_id, f.field_value from touched t
+			union select f.field_key_id, f.said_value from touched t
 				join observation_relationship r on r.downstream_component_id = t.component_id and r.ended_at is null
 				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value
-			union select f.field_key_id, f.field_value from touched t
+			union select f.field_key_id, f.said_value from touched t
 				join observation_relationship r on r.downstream_system_id = t.system_id and r.ended_at is null
 				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value),
 		rec(service_id, key_id, value) as (
@@ -219,13 +219,13 @@ func dueRecords(ctx context.Context, tx pgx.Tx, marks []int64, drivers []matchDr
 			union select s.service_id, s.key_id, s.value from service_record s
 				where exists (select 1 from due where due.service_id is null and due.component_id is null and due.system_id is null and due.field_key_id is null)
 			union select f.service_id, f.key_id, f.value from vals join pairs on pairs.cand = vals.cand
-				join service_record_field f on f.field_value = vals.says and f.field_key_id = pairs.rec)
+				join service_record_field f on f.said_value = vals.says and f.field_key_id = pairs.rec)
 		select s.service_id::text, s.key_id::text, t.name, s.value, svc.driver_id::text,
 			coalesce(r.id::text, ''), coalesce(r.by, ''), coalesce(r.downstream_component_id, r.downstream_system_id)::text,
 			c.parent_id is not null and component_chain_place(c.id) is null,
 			array(select ft.name from service_record_field f join property_type ft on ft.id = f.field_key_id
 				where f.service_id = s.service_id and f.key_id = s.key_id and f.value = s.value order by f.field_key_id),
-			array(select f.field_value from service_record_field f
+			array(select f.said_value from service_record_field f
 				where f.service_id = s.service_id and f.key_id = s.key_id and f.value = s.value order by f.field_key_id)
 		from rec join service_record s using (service_id, key_id, value)
 		join svc on svc.id = s.service_id
@@ -376,7 +376,7 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 			where (v.component_id is not null) = (ask.kind = 'component' or ask.members)
 			union all
 			select ask.*, r.downstream_component_id, r.downstream_system_id, r.id
-			from ask join service_record_field f on f.field_value = ask.says and f.field_key_id = ask.cand
+			from ask join service_record_field f on f.said_value = ask.says and f.field_key_id = ask.cand
 			join observation_relationship r on r.upstream_component_id = f.service_id and r.key_id = f.key_id and r.value = f.value and r.ended_at is null
 			where (r.downstream_component_id is not null) = (ask.kind = 'component' or ask.members)
 			  and not exists (select 1 from match_value v where v.owner_id = coalesce(r.downstream_component_id, r.downstream_system_id)
@@ -387,7 +387,7 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 						where o.owner_id = coalesce(h.component_id, h.system_id) and o.key_id = h.cand and o.value <> h.says)
 					else exists (select 1 from observation_relationship r
 						join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.field_key_id = h.cand
-						where r.ended_at is null and f.field_value <> h.says and r.id is distinct from h.link
+						where r.ended_at is null and f.said_value <> h.says and r.id is distinct from h.link
 						  and (r.downstream_component_id = h.component_id or r.downstream_system_id = h.system_id)) end as torn
 			from hits h left join sound on sound.rel = h.rel
 			where h.rel is null or (sound.rel is not null and (h.link is null or not h.link = any(sound.through)))
@@ -458,7 +458,7 @@ func holdWholeLine(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int, h
 		), hits as materialized (
 			select w.*, v.value as says, null::uuid as rel from want w join match_value v on v.owner_id = w.owner and v.key_id = w.key_id where v.value is not null
 			union all
-			select w.*, f.field_value, r.id from want w
+			select w.*, f.said_value, r.id from want w
 			join observation_relationship r on (r.downstream_component_id = w.owner or r.downstream_system_id = w.owner) and r.ended_at is null
 			join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.field_key_id = w.key_id
 			where not exists (select 1 from match_value v where v.owner_id = w.owner and v.key_id = w.key_id and v.value is not null)
@@ -570,7 +570,7 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 		kinds, found, cands = append(kinds, kind), append(found, int32(len(r.found))), append(cands, pgTextArray(ids))
 	}
 	if _, err := tx.Exec(ctx, `
-		update service_record s set outcome = u.outcome, line = nullif(u.line, ''), field_key_id = t.id, field_value = nullif(u.says, ''),
+		update service_record s set outcome = u.outcome, line = nullif(u.line, ''), field_key_id = t.id, said_value = nullif(u.says, ''),
 			target_kind = nullif(u.kind, ''), found = u.found, candidate_ids = u.cands::uuid[], decided_at = now()
 		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::text[])
 			as u(service, key_id, value, outcome, line, field, says, kind, found, cands)

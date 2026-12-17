@@ -89,9 +89,9 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 					where c.id = s.service and d.spec @? '$.provides[*].match[*]') as matches
 			from (select distinct service from ask) s
 		)
-		select ask.n, case when svc.matches then coalesce(s.outcome, '') else '' end, coalesce(s.line, ''), coalesce(ft.label, ''), coalesce(s.field_value, ''),
+		select ask.n, case when svc.matches then coalesce(s.outcome, '') else '' end, coalesce(s.line, ''), coalesce(ft.label, ''), coalesce(s.said_value, ''),
 			coalesce(s.target_kind, ''), s.found, svc.at_location, s.candidate_ids::text[],
-			array(select array[f.name, f.label, sf.field_value] from service_record_field sf join property_type f on f.id = sf.field_key_id
+			array(select array[f.name, f.label, sf.said_value] from service_record_field sf join property_type f on f.id = sf.field_key_id
 				where sf.service_id = s.service_id and sf.key_id = s.key_id and sf.value = s.value and sf.field_key_id <> s.key_id
 				order by case f.name when 'manufacturer' then 0 when 'model-number' then 1 else 2 end, f.label, f.name),
 			array(select array[x.kind, x.id, x.name, x.label] from (

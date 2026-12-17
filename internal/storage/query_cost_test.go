@@ -269,7 +269,7 @@ func TestQueryCostOfMatchingRecords(t *testing.T) {
 				select (select id from component where name = 'ucc'), (select id from property_type where name = 'ucc-device-id'), 'd' || n, 1, now(), now() from generate_series(1, $1::int) n`, items)
 			db.Exec(t, `insert into service_record (service_id, key_id, value) select observed_by_id, key_id, value from unmatched_record`)
 			db.Exec(t, `delete from match_due`)
-			db.Exec(t, `insert into service_record_field (service_id, key_id, value, field_key_id, field_value)
+			db.Exec(t, `insert into service_record_field (service_id, key_id, value, field_key_id, said_value)
 				select observed_by_id, key_id, value, (select id from property_type where name = 'serial-number'), 'SN-' || substr(value, 2) from unmatched_record`)
 			db.Exec(t, `update match_key set refilled = true`)
 			for _, table := range []string{"component", "match_value", "service_record", "service_record_field", "unmatched_record", "match_due", "observation_relationship"} {

@@ -39,7 +39,7 @@ CREATE INDEX IF NOT EXISTS match_value_key_idx ON public.match_value (key_id);
 -- A record a service reported with a compared field, linked or not, and what
 -- the matching pass found for it. outcome is null until the pass has looked.
 -- line is the match line that decided (or the first one tried), field_key_id
--- and field_value the record's field it looked up, found how many components
+-- and said_value the record's field it looked up, found how many components
 -- or systems it found, and candidate_ids the first of them.
 CREATE TABLE IF NOT EXISTS public.service_record (
     service_id uuid NOT NULL REFERENCES public.component(id) ON DELETE CASCADE,
@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS public.service_record (
     outcome text,
     line text,
     field_key_id uuid REFERENCES public.property_type(id) ON DELETE SET NULL,
-    field_value text,
+    said_value text,
     target_kind text,
     found integer NOT NULL DEFAULT 0,
     candidate_ids uuid[] NOT NULL DEFAULT '{}',
@@ -67,12 +67,12 @@ CREATE TABLE IF NOT EXISTS public.service_record_field (
     key_id uuid NOT NULL,
     value text NOT NULL,
     field_key_id uuid NOT NULL REFERENCES public.property_type(id) ON DELETE CASCADE,
-    field_value text NOT NULL,
+    said_value text NOT NULL,
     PRIMARY KEY (service_id, key_id, value, field_key_id),
     FOREIGN KEY (service_id, key_id, value) REFERENCES public.service_record (service_id, key_id, value) ON DELETE CASCADE,
-    CONSTRAINT service_record_field_value_check CHECK (char_length(field_value) BETWEEN 1 AND 256)
+    CONSTRAINT service_record_field_value_check CHECK (char_length(said_value) BETWEEN 1 AND 256)
 );
-CREATE INDEX IF NOT EXISTS service_record_field_value_idx ON public.service_record_field (field_value, field_key_id);
+CREATE INDEX IF NOT EXISTS service_record_field_value_idx ON public.service_record_field (said_value, field_key_id);
 CREATE INDEX IF NOT EXISTS service_record_field_key_idx ON public.service_record_field (field_key_id);
 
 -- What the matching pass has to look at again: a record, a whole service, a
@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS public.match_due (
     component_id uuid,
     system_id uuid,
     field_key_id uuid,
-    field_value text
+    said_value text
 );
 
 -- What a link made by a match stands on: the line that made it, and the link
@@ -199,7 +199,7 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     INSERT INTO public.match_due (component_id, system_id) VALUES (NEW.component_id, NEW.system_id);
   ELSE
-    INSERT INTO public.match_due (component_id, system_id, field_key_id, field_value)
+    INSERT INTO public.match_due (component_id, system_id, field_key_id, said_value)
       VALUES (OLD.component_id, OLD.system_id, OLD.key_id, OLD.value);
   END IF;
   RETURN NULL;
@@ -228,8 +228,8 @@ CREATE TRIGGER match_due_field_added AFTER INSERT ON public.service_record_field
 CREATE OR REPLACE FUNCTION public.match_due_field_changed() RETURNS trigger
 LANGUAGE plpgsql AS $f$
 BEGIN
-  INSERT INTO public.match_due (service_id, key_id, value, component_id, system_id, field_key_id, field_value)
-  SELECT o.service_id, o.key_id, o.value, r.downstream_component_id, r.downstream_system_id, o.field_key_id, o.field_value
+  INSERT INTO public.match_due (service_id, key_id, value, component_id, system_id, field_key_id, said_value)
+  SELECT o.service_id, o.key_id, o.value, r.downstream_component_id, r.downstream_system_id, o.field_key_id, o.said_value
   FROM was o LEFT JOIN public.observation_relationship r
     ON r.upstream_component_id = o.service_id AND r.key_id = o.key_id AND r.value = o.value AND r.ended_at IS NULL;
   RETURN NULL;
@@ -252,8 +252,8 @@ BEGIN
   IF TG_OP <> 'INSERT' THEN
     -- Nothing carries these values now, so the records that compared equal
     -- to them are looked at too.
-    INSERT INTO public.match_due (field_key_id, field_value)
-      SELECT f.field_key_id, f.field_value FROM public.service_record_field f
+    INSERT INTO public.match_due (field_key_id, said_value)
+      SELECT f.field_key_id, f.said_value FROM public.service_record_field f
       WHERE f.service_id = r.upstream_component_id AND f.key_id = r.key_id AND f.value = r.value;
   END IF;
   RETURN NULL;
