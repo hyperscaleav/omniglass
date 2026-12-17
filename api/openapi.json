@@ -27415,6 +27415,10 @@
           "message": {
             "type": "string"
           },
+          "observed_by": {
+            "$ref": "#/components/schemas/ObservedByBody",
+            "description": "The service the line came through (#3739), by its current name and id. The id is left out when the caller may not view that component. Absent for a line the component reported itself"
+          },
           "received_at": {
             "description": "When the server received the line, the order the read pages in",
             "format": "date-time",

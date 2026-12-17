@@ -172,6 +172,22 @@ func TestViewTailRowsFoldsEachBinding(t *testing.T) {
 	}
 }
 
+// A live log line carries the service it came through to the body that is sent,
+// where fillViewObservers names it and checks the reader's view (#3739).
+func TestViewTailRowsCarryTheServiceALogLineCameThrough(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	matches := []viewMatch{newViewMatch(storage.ViewBinding{Primitive: tail.LaneLog, Kind: "component", Window: time.Hour}, []storage.ViewEntity{{ID: "c1"}}, 0)}
+	commits := []tail.Commit{{Rows: []tail.Row{
+		{Lane: tail.LaneLog, OwnerKind: "component", OwnerID: "c1", TS: now, ID: 1, Message: "relayed", ObservedByID: "svc"},
+		{Lane: tail.LaneLog, OwnerKind: "component", OwnerID: "c1", TS: now, ID: 2, Message: "own"},
+	}}}
+	out := viewTailRows(matches, commits, []uint64{1}, now)
+	if len(out) != 1 || len(out[0].Logs) != 2 || out[0].Logs[0].observerID != "svc" || out[0].Logs[1].observerID != "" {
+		t.Fatalf("log rows: %+v", out)
+	}
+}
+
 // TestViewLimitTagsMatchTheirConstants holds the struct-tag limits (which a
 // tag cannot derive) to the constants they restate (#2258).
 func TestViewLimitTagsMatchTheirConstants(t *testing.T) {

@@ -320,6 +320,10 @@ type viewLogBody struct {
 	Attributes    json.RawMessage `json:"attributes,omitempty"`
 	Labels        json.RawMessage `json:"labels,omitempty" doc:"History rows only"`
 	CorrelationID string          `json:"correlation_id,omitempty" doc:"History rows only"`
+	ObservedBy    *observedByBody `json:"observed_by,omitempty" doc:"The service the line came through (#3739), by its current name and id. The id is left out when the caller may not view that component. Absent for a line the component reported itself"`
+	// observerID is the service's id as the store kept it; fillViewObservers
+	// turns it into ObservedBy.
+	observerID string
 }
 
 type viewResultBody struct {
@@ -383,7 +387,7 @@ func toViewResultBody(cursor string, r storage.ViewResult) viewResultBody {
 	for _, l := range r.Logs {
 		out.Logs = append(out.Logs, viewLogBody{Entity: l.Component, ID: l.ID, TS: l.TS, ReceivedAt: l.ReceivedAt, Source: l.Source,
 			Severity: l.Severity, Facility: l.Facility, Instance: l.Instance, Message: l.Message,
-			Attributes: json.RawMessage(l.Attributes), Labels: json.RawMessage(l.Labels), CorrelationID: l.CorrelationID})
+			Attributes: json.RawMessage(l.Attributes), Labels: json.RawMessage(l.Labels), CorrelationID: l.CorrelationID, observerID: l.ObservedByID})
 	}
 	return out
 }
@@ -532,12 +536,53 @@ func viewTailRows(matches []viewMatch, commits []tail.Commit, seqs []uint64, now
 						received = &at
 					}
 					body.Logs = append(body.Logs, viewLogBody{Entity: r.OwnerID, ID: r.ID, TS: r.TS, ReceivedAt: received, Source: r.Channel,
-						Severity: r.Severity, Facility: r.Facility, Instance: r.Instance, Message: r.Message, Attributes: json.RawMessage(r.Attributes)})
+						Severity: r.Severity, Facility: r.Facility, Instance: r.Instance, Message: r.Message, Attributes: json.RawMessage(r.Attributes), observerID: r.ObservedByID})
 				}
 			}
 		}
 		if n > 0 {
 			out = append(out, body)
+		}
+	}
+	return out
+}
+
+// fillViewObservers names the service each log line came through (#3739): its
+// current name from the id the store kept, then its id left off where the caller
+// may not view that component, as the log routes do. One name read and one scope
+// read for all the lines given.
+func (a *authenticator) fillViewObservers(ctx context.Context, gw storage.Gateway, lines []*viewLogBody) error {
+	seen := map[string]bool{}
+	var ids []string
+	for _, l := range lines {
+		if l.observerID != "" && !seen[l.observerID] {
+			seen[l.observerID] = true
+			ids = append(ids, l.observerID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	names, err := gw.ComponentNames(ctx, ids)
+	if err != nil {
+		return err
+	}
+	var refs []*observedByBody
+	for _, l := range lines {
+		if name, ok := names[l.observerID]; ok && l.observerID != "" {
+			l.ObservedBy = &observedByBody{Name: name, ID: l.observerID}
+			refs = append(refs, l.ObservedBy)
+		}
+	}
+	return a.scrubObservedBy(ctx, gw, refs)
+}
+
+// logsOfResults is every log line in the results, for fillViewObservers.
+func logsOfResults(rs []viewResultBody) []*viewLogBody {
+	var out []*viewLogBody
+	for i := range rs {
+		for j := range rs[i].Logs {
+			out = append(out, &rs[i].Logs[j])
 		}
 	}
 	return out
@@ -569,6 +614,9 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 		out.Body.Results = make([]viewResultBody, 0, len(snap.Results))
 		for _, r := range snap.Results {
 			out.Body.Results = append(out.Body.Results, toViewResultBody(snap.Cursor, r))
+		}
+		if err := a.fillViewObservers(ctx, gw, logsOfResults(out.Body.Results)); err != nil {
+			return nil, huma.Error500InternalServerError("name the services lines came through", err)
 		}
 		return out, nil
 	})
@@ -702,7 +750,16 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 			defer startSSE(hctx, "no-store")()
 			w := newSSEWriter(hctx.BodyWriter())
 			stands := func() bool { return a.callerStands(ctx) }
-			streamViews(hctx.Context(), hub, w, viewStream{matches: matches, topics: follow, reset: reset, resetTopics: resetTopics, gone: goneTopics},
+			streamViews(hctx.Context(), hub, w, viewStream{matches: matches, topics: follow, reset: reset, resetTopics: resetTopics, gone: goneTopics,
+				observers: func(sctx context.Context, lines []*viewLogBody) error {
+					// The caller's grants ride the request's context, the stream's
+					// own lifetime bounds the read.
+					c, cancel := context.WithCancel(context.WithoutCancel(ctx))
+					defer cancel()
+					stop := context.AfterFunc(sctx, cancel)
+					defer stop()
+					return a.fillViewObservers(c, gw, lines)
+				}},
 				viewWatchClock{life: life, beat: limits.heartbeat, stands: stands, shutdown: shutdown.Done(), every: changeTopicEvery})
 		}}, nil
 	})
@@ -727,6 +784,10 @@ type viewStream struct {
 	reset       []int
 	resetTopics bool
 	gone        []string
+	// observers names the service each live log line came through and drops
+	// its id where the caller may not view it (#3739); nil leaves them as they
+	// are.
+	observers func(ctx context.Context, lines []*viewLogBody) error
 }
 
 // streamViews follows the tail for a watch's bindings and topics until the
@@ -818,6 +879,17 @@ func streamViews(ctx context.Context, hub *tail.Hub, w *sseWriter, s viewStream,
 		id := cursor
 		if waiting {
 			id = ""
+		}
+		if s.observers != nil {
+			var lines []*viewLogBody
+			for i := range rows {
+				for j := range rows[i].Logs {
+					lines = append(lines, &rows[i].Logs[j])
+				}
+			}
+			if err := s.observers(ctx, lines); err != nil {
+				return err
+			}
 		}
 		if err := w.send(id, "rows", viewRowsEvent{Cursor: cursor, Bindings: rows}); err != nil {
 			return err

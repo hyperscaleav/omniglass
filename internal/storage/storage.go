@@ -288,6 +288,10 @@ type Gateway interface {
 	// subtree/exclude-root logic the enforcement uses. It backs per-row UI action
 	// gating (one query per action scope answers a whole page).
 	InScopeIDs(ctx context.Context, resource string, ids []string, set scope.Set) (map[string]bool, error)
+	// ComponentNames answers each component id's current name, for a read that
+	// names a service by id (a log line's observed_by, #3739). It does no scope
+	// check: the caller scrubs the id it hands on, as a value's origin does.
+	ComponentNames(ctx context.Context, ids []string) (map[string]string, error)
 
 	// The location CRUD surface. Every method takes the caller's resolved scope
 	// (a required input, so no path queries unscoped), expands it to a row filter,

@@ -482,3 +482,26 @@ func joinReadFilters(fs ...readFilter) string {
 	}
 	return `with recursive ` + strings.Join(ctes, ", ")
 }
+
+// ComponentNames answers each component id's current name (see Gateway). An id
+// that is not a component, or not a uuid, is left out.
+func (p *PG) ComponentNames(ctx context.Context, ids []string) (map[string]string, error) {
+	out := make(map[string]string, len(ids))
+	valid := uuidRoots(ids)
+	if len(valid) == 0 {
+		return out, nil
+	}
+	rows, err := p.pool.Query(ctx, `select id::text, name from component where id = any($1::uuid[])`, valid)
+	if err != nil {
+		return nil, fmt.Errorf("storage: component names: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, fmt.Errorf("storage: scan component name: %w", err)
+		}
+		out[id] = name
+	}
+	return out, rows.Err()
+}

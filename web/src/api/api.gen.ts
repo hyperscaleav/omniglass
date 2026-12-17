@@ -11121,6 +11121,8 @@ export type ViewLogBody = {
   /** History rows only */
   labels?: unknown;
   message: string;
+  /** The service the line came through (#3739), by its current name and id. The id is left out when the caller may not view that component. Absent for a line the component reported itself */
+  observed_by?: ObservedByBody;
   /** When the server received the line, the order the read pages in */
   received_at?: string;
   severity?: string;

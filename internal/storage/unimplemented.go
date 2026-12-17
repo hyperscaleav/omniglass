@@ -250,6 +250,10 @@ func (UnimplementedGateway) DeleteLocationType(context.Context, string, string) 
 func (UnimplementedGateway) InScopeIDs(context.Context, string, []string, scope.Set) (map[string]bool, error) {
 	return nil, nil
 }
+
+func (UnimplementedGateway) ComponentNames(context.Context, []string) (map[string]string, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) ResolveActionTarget(context.Context, string, string, scope.Set, scope.Set) (string, error) {
 	return "", nil
 }

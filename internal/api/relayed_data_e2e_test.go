@@ -249,3 +249,37 @@ func TestAServicesReportedReadsNeedViewOnBothEndsOverHTTP(t *testing.T) {
 	got, _ = r.reported(t, r.owner, "logs")
 	same("logs after the relationships ended", got, []string{"codec joined codec-2"})
 }
+
+// The Timeline reads log lines through /views:run, and it names the service a
+// line came through the same way the log routes do (#3739): name and id for a
+// reader who can view the service, the name alone for one who cannot.
+func TestTheViewsLogLaneNamesTheServiceALineCameThroughOverHTTP(t *testing.T) {
+	t.Parallel()
+	r := newRelayedRig(t)
+	lane := func(tok string) *obsRef {
+		t.Helper()
+		var out struct {
+			Results []struct {
+				Logs []struct {
+					Message    string  `json:"message"`
+					ObservedBy *obsRef `json:"observed_by"`
+				} `json:"logs"`
+			} `json:"results"`
+		}
+		body := map[string]any{"bindings": []map[string]any{{"primitive": "log", "kind": "component", "refs": []string{"codec-2"}, "window_seconds": 3600}}}
+		if err := json.Unmarshal(r.c.do(tok, http.MethodPost, "/views:run", body, http.StatusOK), &out); err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Results) != 1 || len(out.Results[0].Logs) != 1 {
+			t.Fatalf("the log lane = %+v, want one line", out)
+		}
+		return out.Results[0].Logs[0].ObservedBy
+	}
+	if got := lane(r.owner); got == nil || *got != (obsRef{Name: "meetings-cloud", ID: r.service}) {
+		t.Errorf("owner sees %+v, want the service by name and id", got)
+	}
+	codecOnly := userWithGrants(t, r.ctx, r.dsn, "codec-only", []grant{{role: "viewer", scopeKind: "component", scopeID: r.codec}})
+	if got := lane(codecOnly); got == nil || *got != (obsRef{Name: "meetings-cloud"}) {
+		t.Errorf("a reader of the component alone sees %+v, want the name and no id", got)
+	}
+}

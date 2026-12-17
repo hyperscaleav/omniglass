@@ -73,3 +73,19 @@ describe("ReportedEvents", () => {
     expect(q.queryByTestId("reported-events")).toBeNull();
   });
 });
+
+describe("ObservedByLink", () => {
+  it("links the service when the reader may view it, names it when not, and draws nothing for a line the component reported itself", async () => {
+    const { default: ObservedByLink } = await import("./ObservedByLink");
+    const a = render(() => <ObservedByLink by={{ name: "ucc-platform", id: CODEC }} />);
+    expect(a.getByTestId("observed-by").textContent).toBe("through ucc-platform");
+    expect(a.getByRole("link").getAttribute("href")).toMatch(new RegExp(`/components/${CODEC}$`));
+    a.unmount();
+    const b = render(() => <ObservedByLink by={{ name: "ucc-platform" }} />);
+    expect(b.queryByRole("link")).toBeNull();
+    expect(b.getByTestId("observed-by").textContent).toBe("through ucc-platform");
+    b.unmount();
+    const c = render(() => <ObservedByLink />);
+    expect(c.queryByTestId("observed-by")).toBeNull();
+  });
+});

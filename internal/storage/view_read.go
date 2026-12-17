@@ -964,7 +964,7 @@ func (p *PG) viewLogs(ctx context.Context, q querier, b ViewBinding, ids []strin
 	args = append(args, limit+1)
 	rows, err := q.Query(ctx, fmt.Sprintf(`
 		select id, ts, component_id::text, instance, source,
-			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at
+			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, coalesce(observed_by_id::text, '')
 		from log_line
 		where component_id = any($1::uuid[]) and %[1]s >= $2 and %[1]s < $3%[2]s%[3]s
 		order by %[1]s desc, id desc
@@ -975,7 +975,7 @@ func (p *PG) viewLogs(ctx context.Context, q querier, b ViewBinding, ids []strin
 	defer rows.Close()
 	for rows.Next() {
 		var l LogLine
-		if err := rows.Scan(&l.ID, &l.TS, &l.Component, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt); err != nil {
+		if err := rows.Scan(&l.ID, &l.TS, &l.Component, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt, &l.ObservedByID); err != nil {
 			return fmt.Errorf("storage: scan view log: %w", err)
 		}
 		r.Logs = append(r.Logs, l)

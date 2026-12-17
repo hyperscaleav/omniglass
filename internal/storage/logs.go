@@ -233,7 +233,7 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 	for i, l := range landed {
 		landedRows(ctx, tail.Row{Lane: tail.LaneLog, OwnerKind: "component", OwnerID: arcs[i], Instance: instances[i], TS: ts[i],
 			ID: l.id, ReceivedAt: l.received, Message: messages[i], Severity: nullText(sevs[i]), Facility: nullText(facs[i]), Channel: sources[i],
-			Attributes: nullJSON(attrs[i])})
+			Attributes: nullJSON(attrs[i]), ObservedByID: observers[i]})
 	}
 	return nil
 }

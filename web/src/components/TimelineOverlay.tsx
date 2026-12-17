@@ -64,6 +64,7 @@ import {
   type TimeWindow,
   type ValueSpan,
 } from "../lib/timeline_lanes";
+import ObservedByLink from "./ObservedByLink";
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
 import { createSizeWatch } from "../lib/size_watch";
@@ -930,6 +931,7 @@ function Detail(props: {
                   <span class="shrink-0 tabular-nums text-faint">{props.fmt(l.ts)}</span>
                   <span class="shrink-0 font-data" style={{ color: logFill(l.severity) }}>{l.severity ?? "-"}</span>
                   <Tooltip as="span" class="min-w-0 truncate text-base-content/70" content={l.message}>{l.message}</Tooltip>
+                  <ObservedByLink by={l.observed_by} />
                 </li>
               )}
             </For>
