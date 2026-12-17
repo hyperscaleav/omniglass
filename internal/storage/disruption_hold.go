@@ -55,11 +55,15 @@ func plannedDisruption(published string) (int64, bool) {
 // (outletHeld), or r reads through the component's power relationship and a
 // command cut the outlet it is on (powerUpstreamHeld), and now is inside that
 // command's hold, its last delivery plus its type's hold_seconds by the
-// server's clock. It reads; it takes no lock.
-func heldByPlannedDisruption(ctx context.Context, q querier, r EventRule, componentID, instance string, now time.Time) (bool, error) {
+// server's clock. It reads; it takes no lock. outletCut, when not nil, is
+// whether the outlet the component is on is so cut, already read.
+func heldByPlannedDisruption(ctx context.Context, q querier, r EventRule, componentID, instance string, now time.Time, outletCut *bool) (bool, error) {
 	if readsThroughPower(r) {
-		held, err := powerUpstreamHeld(ctx, q, r, componentID, now)
-		if err != nil || held {
+		if outletCut != nil {
+			if *outletCut {
+				return true, nil
+			}
+		} else if held, err := powerUpstreamHeld(ctx, q, r, componentID, now); err != nil || held {
 			return held, err
 		}
 	}
@@ -127,23 +131,30 @@ func outletHeld(ctx context.Context, q querier, r EventRule, pduID, outlet strin
 }
 
 // outletHoldSQL is whether a command's cut of outlet $2 of component $1 still
-// holds at $3. A command acts on the outlet when it intends a value there (a
-// power cycle asked of what the outlet powers does, on the PDU), or when its
-// type names the param that holds the outlet. One that gives power (set-outlet
-// on) is not disruptive and holds nothing.
-var outletHoldSQL = `with key as (select id from property_type_in_effect() property_type where name = '` + OutletStateKey + `'),
+// holds at $3 (outletHoldExpr).
+var outletHoldSQL = `select ` + outletHoldExpr("$1::uuid", "$2", "$3::timestamptz")
+
+// outletHoldExpr is whether a command's cut of an outlet still holds at a time,
+// the PDU, the outlet and the time SQL expressions. A command acts on the
+// outlet when it intends a value there (a power cycle asked of what the outlet
+// powers does, on the PDU), or when its type names the param that holds the
+// outlet. One that gives power (set-outlet on) is not disruptive and holds
+// nothing.
+func outletHoldExpr(pdu, outlet, now string) string {
+	return `(with key as (select id from property_type_in_effect() property_type where name = '` + OutletStateKey + `'),
 	cut(id) as (
-		select p.command_id from property p where p.owner_kind = 'component' and p.component_id = $1::uuid and p.instance = $2
+		select p.command_id from property p where p.owner_kind = 'component' and p.component_id = ` + pdu + ` and p.instance = ` + outlet + `
 			and p.provenance = 'intended' and p.command_id is not null and p.property_type_id = (select id from key)
 		union
 		select c.id from command c join command_type ct on ct.id = c.command_type_id
-		where c.owner_kind = 'component' and c.component_id = $1::uuid and c.params ->> ct.power_outlet_param = $2)
+		where c.owner_kind = 'component' and c.component_id = ` + pdu + ` and c.params ->> ct.power_outlet_param = ` + outlet + `)
 	select exists (select 1 from cut join command c on c.id = cut.id join command_type ct on ct.id = c.command_type_id
 		where ct.disruptive and (ct.disruptive_when is null or ct.disruptive_when -> 'in' @> (c.params -> (ct.disruptive_when ->> 'param')))
-		  and ` + holdRunningSQL("$3::timestamptz") + `
-		  and not exists (select 1 from property p where p.owner_kind = 'component' and p.component_id = $1::uuid and p.instance = $2
+		  and ` + holdRunningSQL(now) + `
+		  and not exists (select 1 from property p where p.owner_kind = 'component' and p.component_id = ` + pdu + ` and p.instance = ` + outlet + `
 			and p.provenance = 'observed' and p.property_type_id = (select id from key)
-			and p.value #>> '{}' = 'on' and p.ts > coalesce(c.executed_at, c.dispatched_at)))`
+			and p.value #>> '{}' = 'on' and p.ts > coalesce(c.executed_at, c.dispatched_at))))`
+}
 
 // portLagBudget bounds how long a connected component reading up explains its port
 // still reading down (#2895): the switch's walk lags the device's own probe

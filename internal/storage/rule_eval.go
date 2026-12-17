@@ -62,6 +62,10 @@ type ruleOwner struct {
 	// upstreamRead the keys read so far (upstreamValues).
 	upstream     rules.UpstreamValues
 	upstreamRead map[upstreamLane]bool
+	// outletCut is whether a planned command has the one outlet the component
+	// is on cut at the batch's time, read with its upstream values
+	// (prefetchUpstream); nil when not read, and a fire asks (powerUpstreamHeld).
+	outletCut *bool
 	// bindings is every event rule binding reaching the component: its own,
 	// its product's, and those of the transports its endpoints are on (#3252).
 	bindings []bindingRow
@@ -515,6 +519,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 			return a, holders, nil
 		}
 		s := sampled(value)
+		s.outletCut = o.outletCut
 		if ok {
 			// A sample the rule could not evaluate moves no one's place in
 			// the firing's observers.
@@ -582,7 +587,7 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 	if effect == rules.Fire {
 		// A planned disruption holds a due fire back: the streak waits
 		// (heldByPlannedDisruption).
-		held, err := heldByPlannedDisruption(ctx, tx, r, comp.ID, instance, now)
+		held, err := heldByPlannedDisruption(ctx, tx, r, comp.ID, instance, now, s.outletCut)
 		if err != nil {
 			return err
 		}
@@ -1013,6 +1018,9 @@ type transitionSample struct {
 	holders   []string
 	full      bool
 	observers []string
+	// outletCut is the owner's (ruleOwner.outletCut), so a fire on a batch's
+	// sample asks nothing more of the outlet it reads.
+	outletCut *bool
 }
 
 func sampled(v any) transitionSample { return transitionSample{value: v, ok: true} }
@@ -1446,7 +1454,7 @@ func (p *PG) sweepStreakIn(ctx context.Context, tx pgx.Tx, d dueStreak) error {
 	if live && d.streak.Pending == rules.Fire {
 		// A fire a planned disruption holds back keeps its streak unclaimed
 		// for a later sweep (heldByPlannedDisruption).
-		held, err := heldByPlannedDisruption(ctx, tx, r, d.component, d.instance, d.now)
+		held, err := heldByPlannedDisruption(ctx, tx, r, d.component, d.instance, d.now, nil)
 		if err != nil || held {
 			return err
 		}

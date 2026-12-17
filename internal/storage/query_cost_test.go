@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -802,6 +803,51 @@ func TestQueryCostOfLandingAPDUThatDisplaysRead(t *testing.T) {
 			}
 			if marked != items {
 				t.Errorf("the landing marked %d displays, want %d", marked, items)
+			}
+		},
+	})
+}
+
+// The event pass after that landing evaluates each display it marked, in
+// batches: its statements grow with the batches, not with the displays.
+func TestQueryCostOfEvaluatingTheDisplaysAPDUWoke(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "evaluate the displays a PDU's poll marked",
+		LocksPerItem: "a batch locks each mark it evaluates and each series it writes",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			land := outletFleet(t, db, items)
+			if err := land(); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `analyze`)
+			gw := db.Gateway(t)
+			gw.EventKicks() // the pass runs when asked, not inside the landing
+			return func() error {
+				// A tick evaluates one batch; the pass is done when no mark is left.
+				for range 50 {
+					if err := gw.EventTick(context.Background()); err != nil {
+						return err
+					}
+					var left int
+					if err := db.Conn.QueryRow(context.Background(), `select count(*) from component_event_due where upstream_moved`).Scan(&left); err != nil {
+						return err
+					}
+					if left == 0 {
+						return nil
+					}
+				}
+				return errors.New("marks still left after 50 ticks")
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var open int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from alarm a join component_event_rule r on r.id = a.raised_by_rule_id
+				where r.name = $1 and a.cleared_at is null`, drawsNothing).Scan(&open); err != nil {
+				t.Fatal(err)
+			}
+			if open != items {
+				t.Errorf("the pass raised %d alarms, want %d", open, items)
 			}
 		},
 	})

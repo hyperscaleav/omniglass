@@ -8,9 +8,11 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
@@ -273,33 +275,44 @@ func onlyUpstreamSQL() string {
 }
 
 // readUpstream reads, in one statement, the values of keys through the live
-// relationships of comps. Every component asked for is in the answer.
-func (p *PG) readUpstream(ctx context.Context, q querier, comps []string, keys []upstreamLane) (map[string]rules.UpstreamValues, error) {
+// relationships of comps. Every component asked for is in the answer. Given
+// a time (cutAt), it also reads, for each component on one outlet, whether a
+// planned command has that outlet cut then (outletHoldExpr), so a batch that
+// fires a rule reading the outlet asks no more (powerUpstreamHeld); cut holds
+// only the components it was read for.
+func (p *PG) readUpstream(ctx context.Context, q querier, comps []string, keys []upstreamLane, cutAt *time.Time) (map[string]rules.UpstreamValues, map[string]bool, error) {
 	if len(comps) == 0 || len(keys) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	days, err := p.metricLane(ctx, q)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := make(map[string]rules.UpstreamValues, len(comps))
 	for _, c := range comps {
 		out[c] = rules.UpstreamValues{Values: map[rules.UpstreamKey]any{}}
 	}
+	cut := map[string]bool{}
 	types, names, lanes := upstreamColumns(keys)
-	rows, err := q.Query(ctx, `select l.downstream::text, l.type, coalesce(k.key, ''), v.value
+	rows, err := q.Query(ctx, `select l.downstream::text, l.type, coalesce(k.key, ''), v.value,
+			case when l.type = '`+relationship.TypePower+`' and $5::timestamptz is not null
+				then `+outletHoldExpr("l.upstream", "l.instance", "$5::timestamptz")+` end
 		from (`+onlyUpstreamSQL()+`) l
 		left join unnest($2::text[], $3::text[], $4::text[]) as k(type, key, lane) on k.type = l.type
-		left join lateral (`+upstreamValueSQL(days)+`) v on true`, comps, types, names, lanes)
+		left join lateral (`+upstreamValueSQL(days)+`) v on true`, comps, types, names, lanes, cutAt)
 	if err != nil {
-		return nil, fmt.Errorf("storage: values read through relationships: %w", err)
+		return nil, nil, fmt.Errorf("storage: values read through relationships: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var comp, typ, key string
 		var value *string
-		if err := rows.Scan(&comp, &typ, &key, &value); err != nil {
-			return nil, fmt.Errorf("storage: values read through relationships: %w", err)
+		var held *bool
+		if err := rows.Scan(&comp, &typ, &key, &value, &held); err != nil {
+			return nil, nil, fmt.Errorf("storage: values read through relationships: %w", err)
+		}
+		if held != nil {
+			cut[comp] = *held
 		}
 		v := out[comp]
 		if !slices.Contains(v.Related, typ) {
@@ -310,7 +323,7 @@ func (p *PG) readUpstream(ctx context.Context, q querier, comps []string, keys [
 		}
 		out[comp] = v
 	}
-	return out, rows.Err()
+	return out, cut, rows.Err()
 }
 
 func upstreamColumns(keys []upstreamLane) (types, names, lanes []string) {
@@ -325,7 +338,7 @@ func upstreamColumns(keys []upstreamLane) (types, names, lanes []string) {
 // components together (prefetchUpstream).
 func (o *ruleOwner) upstreamValues(ctx context.Context, p *PG, q querier, keys []upstreamLane) (rules.UpstreamValues, error) {
 	if slices.ContainsFunc(keys, func(k upstreamLane) bool { return !o.upstreamRead[k] }) {
-		read, err := p.readUpstream(ctx, q, []string{o.comp.ID}, keys)
+		read, _, err := p.readUpstream(ctx, q, []string{o.comp.ID}, keys, nil)
 		if err != nil {
 			return rules.UpstreamValues{}, err
 		}
@@ -378,12 +391,15 @@ func (e *ruleEvaluator) prefetchUpstream(ctx context.Context, q querier, marks [
 	comps = slices.Compact(comps)
 	slices.SortFunc(keys, func(a, b upstreamLane) int { return strings.Compare(a.String(), b.String()) })
 	keys = slices.Compact(keys)
-	read, err := e.p.readUpstream(ctx, q, comps, keys)
+	read, cut, err := e.p.readUpstream(ctx, q, comps, keys, &e.now)
 	if err != nil {
 		return err
 	}
 	for id, v := range read {
-		e.owner[id].tookUpstream(v, keys)
+		o := e.owner[id]
+		o.tookUpstream(v, keys)
+		held := cut[id] // a component on no one outlet has none cut
+		o.outletCut = &held
 	}
 	return nil
 }
