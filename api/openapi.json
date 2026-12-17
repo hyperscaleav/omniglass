@@ -14884,6 +14884,10 @@
             "description": "The service's uuid, the stable form of name, so a link survives a rename; left out when the caller may not view the service (component:read), who then sees the name alone",
             "type": "string"
           },
+          "label": {
+            "description": "What an operator reads for the service; absent when it has no label, and the name stands in",
+            "type": "string"
+          },
           "name": {
             "description": "The service, by its current name",
             "type": "string"
@@ -19243,6 +19247,10 @@
             ],
             "type": "string"
           },
+          "owner_label": {
+            "description": "What an operator reads for it; absent when it has no label, and owner stands in",
+            "type": "string"
+          },
           "ts": {
             "description": "When the occurrence happened",
             "format": "date-time",
@@ -19331,6 +19339,10 @@
             "enum": [
               "component"
             ],
+            "type": "string"
+          },
+          "owner_label": {
+            "description": "What an operator reads for it; absent when it has no label, and owner stands in",
             "type": "string"
           },
           "received_at": {
@@ -19441,6 +19453,10 @@
               "component",
               "system"
             ],
+            "type": "string"
+          },
+          "owner_label": {
+            "description": "What an operator reads for it; absent when it has no label, and owner stands in",
             "type": "string"
           },
           "relationship_ended": {

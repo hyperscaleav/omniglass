@@ -82,8 +82,9 @@ type alarmBody struct {
 // observedByBody is a service a value, event, log line or alarm came through
 // (#3633, #3739): the one shape every read uses.
 type observedByBody struct {
-	Name string `json:"name" doc:"The service, by its current name"`
-	ID   string `json:"id,omitempty" doc:"The service's uuid, the stable form of name, so a link survives a rename; left out when the caller may not view the service (component:read), who then sees the name alone"`
+	Name  string `json:"name" doc:"The service, by its current name"`
+	Label string `json:"label,omitempty" doc:"What an operator reads for the service; absent when it has no label, and the name stands in"`
+	ID    string `json:"id,omitempty" doc:"The service's uuid, the stable form of name, so a link survives a rename; left out when the caller may not view the service (component:read), who then sees the name alone"`
 }
 
 func toObservedByBodies(obs []storage.AlarmObserver) []observedByBody {
@@ -116,8 +117,18 @@ func (a *authenticator) scrubObservedBy(ctx context.Context, gw storage.Gateway,
 	if err != nil {
 		return err
 	}
+	labels, err := gw.EntityLabels(ctx, ids)
+	if err != nil {
+		return err
+	}
 	for _, r := range refs {
-		if r != nil && !visible[r.ID] {
+		if r == nil {
+			continue
+		}
+		if r.Label == "" {
+			r.Label = labels[r.ID]
+		}
+		if !visible[r.ID] {
 			r.ID = ""
 		}
 	}

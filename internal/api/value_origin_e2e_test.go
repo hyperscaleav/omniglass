@@ -20,8 +20,9 @@ import (
 // obsRef is the service a value came through: its name, and its id when the
 // caller may view it (#3739).
 type obsRef struct {
-	Name string `json:"name"`
-	ID   string `json:"id"`
+	Name  string `json:"name"`
+	ID    string `json:"id"`
+	Label string `json:"label"`
 }
 
 // name is the service's name, empty for no service.

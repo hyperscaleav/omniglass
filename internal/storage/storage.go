@@ -292,6 +292,11 @@ type Gateway interface {
 	// names a service by id (a log line's observed_by, #3739). It does no scope
 	// check: the caller scrubs the id it hands on, as a value's origin does.
 	ComponentNames(ctx context.Context, ids []string) (map[string]string, error)
+	// EntityLabels answers the label of each component or system id that has
+	// one, for a read that names the other end of a relationship by what an
+	// operator reads (#3739). An id with no label, or that is neither, is left
+	// out. No scope check: the caller decides what it may show.
+	EntityLabels(ctx context.Context, ids []string) (map[string]string, error)
 
 	// The location CRUD surface. Every method takes the caller's resolved scope
 	// (a required input, so no path queries unscoped), expands it to a row filter,

@@ -691,6 +691,8 @@ export const AlarmBodyRaisedByRuleKind = {
 export type ObservedByBody = {
   /** The service's uuid, the stable form of name, so a link survives a rename; left out when the caller may not view the service (component:read), who then sees the name alone */
   id?: string;
+  /** What an operator reads for the service; absent when it has no label, and the name stands in */
+  label?: string;
   /** The service, by its current name */
   name: string;
 };
@@ -10552,6 +10554,8 @@ export type ReportedEventBody = {
   owner_id: string;
   /** What the occurrence landed on */
   owner_kind: ReportedEventBodyOwnerKind;
+  /** What an operator reads for it; absent when it has no label, and owner stands in */
+  owner_label?: string;
   /** When the occurrence happened */
   ts: string;
 };
@@ -10597,6 +10601,8 @@ export type ReportedLogBody = {
   owner_id: string;
   /** What the line landed on: always a component, since a system keeps no log of its own */
   owner_kind: ReportedLogBodyOwnerKind;
+  /** What an operator reads for it; absent when it has no label, and owner stands in */
+  owner_label?: string;
   /** When the server received the line, beside the time it claims */
   received_at?: string;
   /** The line's severity, when classified */
@@ -10660,6 +10666,8 @@ export type ReportedValueBody = {
   owner_id: string;
   /** What the value landed on */
   owner_kind: ReportedValueBodyOwnerKind;
+  /** What an operator reads for it; absent when it has no label, and owner stands in */
+  owner_label?: string;
   /** True when every relationship that placed the value on its owner has ended, so it is history and not current */
   relationship_ended?: boolean;
   /** When that value was reported */

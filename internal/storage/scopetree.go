@@ -505,3 +505,27 @@ func (p *PG) ComponentNames(ctx context.Context, ids []string) (map[string]strin
 	}
 	return out, rows.Err()
 }
+
+// EntityLabels answers the label of each component or system id that has one
+// (see Gateway). An id with no label, or that is neither, is left out.
+func (p *PG) EntityLabels(ctx context.Context, ids []string) (map[string]string, error) {
+	out := make(map[string]string, len(ids))
+	valid := uuidRoots(ids)
+	if len(valid) == 0 {
+		return out, nil
+	}
+	rows, err := p.pool.Query(ctx, `select id::text, label from component where id = any($1::uuid[]) and coalesce(label, '') <> ''
+		union all select id::text, label from system where id = any($1::uuid[]) and coalesce(label, '') <> ''`, valid)
+	if err != nil {
+		return nil, fmt.Errorf("storage: entity labels: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, label string
+		if err := rows.Scan(&id, &label); err != nil {
+			return nil, fmt.Errorf("storage: scan an entity label: %w", err)
+		}
+		out[id] = label
+	}
+	return out, rows.Err()
+}

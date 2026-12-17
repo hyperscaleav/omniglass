@@ -300,3 +300,22 @@ func TestAPushedRecordNamesTheServiceItCameThrough(t *testing.T) {
 		t.Errorf("restricted pushed record: %+v (label %q)", r, r.Label())
 	}
 }
+
+// The sentence and the label name the observing component by its label when it
+// has one, and by its name when it has none (#3739).
+func TestOriginNamesTheObservingComponentByLabel(t *testing.T) {
+	o := valueorigin.Origin{Kind: valueorigin.KindPolled, Driver: "ucc-rooms", Polls: []string{"rooms"}, Endpoint: "https", ObservedBy: "hq-meeting-1"}
+	if got := o.Summary(); got != "Read by ucc-rooms' rooms poll, observed by hq-meeting-1." {
+		t.Errorf("without a label: %q", got)
+	}
+	o.ObservedByLabel = "UCC Platform"
+	if got := o.Summary(); got != "Read by ucc-rooms' rooms poll, observed by UCC Platform." {
+		t.Errorf("with a label: %q", got)
+	}
+	if got := o.Label(); !strings.HasSuffix(got, "observed by UCC Platform") {
+		t.Errorf("label = %q, want it to end with observed by UCC Platform", got)
+	}
+	if got := o.Restrict().Summary(); got != "Observed by UCC Platform, a component outside your scope." {
+		t.Errorf("restricted: %q", got)
+	}
+}

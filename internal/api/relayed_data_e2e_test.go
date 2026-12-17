@@ -86,13 +86,13 @@ func (r *relayedRig) read(t *testing.T, tok string) through {
 func TestValuesNameTheServiceTheyCameThroughOverHTTP(t *testing.T) {
 	t.Parallel()
 	r := newRelayedRig(t)
-	want := obsRef{Name: "meetings-cloud", ID: r.service}
+	want := obsRef{Name: "meetings-cloud", ID: r.service, Label: "Generic Device"}
 	if got := r.read(t, r.owner); got != (through{want, want, want}) {
 		t.Errorf("owner sees %+v, want %+v on each", got, want)
 	}
 	// Can view codec-2, cannot view the service.
 	codecOnly := userWithGrants(t, r.ctx, r.dsn, "codec-only", []grant{{role: "viewer", scopeKind: "component", scopeID: r.codec}})
-	name := obsRef{Name: "meetings-cloud"}
+	name := obsRef{Name: "meetings-cloud", Label: "Generic Device"}
 	if got := r.read(t, codecOnly); got != (through{name, name, name}) {
 		t.Errorf("a reader of the component alone sees %+v, want the name and no id on each", got)
 	}
@@ -105,7 +105,7 @@ func TestValuesNameTheServiceTheyCameThroughOverHTTP(t *testing.T) {
 	if _, err := conn.Exec(r.ctx, `update component set name = 'meetings-cloud-eu' where id = $1`, r.service); err != nil {
 		t.Fatal(err)
 	}
-	renamed := obsRef{Name: "meetings-cloud-eu", ID: r.service}
+	renamed := obsRef{Name: "meetings-cloud-eu", ID: r.service, Label: "Generic Device"}
 	if got := r.read(t, r.owner); got != (through{renamed, renamed, renamed}) {
 		t.Errorf("after a rename the owner sees %+v, want %+v on each", got, renamed)
 	}
@@ -275,11 +275,11 @@ func TestTheViewsLogLaneNamesTheServiceALineCameThroughOverHTTP(t *testing.T) {
 		}
 		return out.Results[0].Logs[0].ObservedBy
 	}
-	if got := lane(r.owner); got == nil || *got != (obsRef{Name: "meetings-cloud", ID: r.service}) {
+	if got := lane(r.owner); got == nil || *got != (obsRef{Name: "meetings-cloud", ID: r.service, Label: "Generic Device"}) {
 		t.Errorf("owner sees %+v, want the service by name and id", got)
 	}
 	codecOnly := userWithGrants(t, r.ctx, r.dsn, "codec-only", []grant{{role: "viewer", scopeKind: "component", scopeID: r.codec}})
-	if got := lane(codecOnly); got == nil || *got != (obsRef{Name: "meetings-cloud"}) {
+	if got := lane(codecOnly); got == nil || *got != (obsRef{Name: "meetings-cloud", Label: "Generic Device"}) {
 		t.Errorf("a reader of the component alone sees %+v, want the name and no id", got)
 	}
 }
@@ -413,5 +413,69 @@ func TestAValueFromAnEndedRelationshipSaysSoOverHTTP(t *testing.T) {
 	}
 	if !ended() {
 		t.Error("a value from an ended relationship does not say so")
+	}
+}
+
+// Every read that names the service says its label beside its name, so the
+// console reads "UCC Platform" and not "meetings-cloud", and says it to a
+// reader who may not open the service too, as it does the name (#3739). A
+// reported row says the label of the component or system it landed on.
+func TestTheServiceAndTheOwnersAreNamedByLabelOverHTTP(t *testing.T) {
+	t.Parallel()
+	r := newRelayedRig(t)
+	conn, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(r.ctx)
+	if _, err := conn.Exec(r.ctx, `update component set label = 'Meetings Cloud' where id = $1`, r.service); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(r.ctx, `update component set label = 'Codec Two' where id = $1`, r.codec); err != nil {
+		t.Fatal(err)
+	}
+	want := obsRef{Name: "meetings-cloud", ID: r.service, Label: "Meetings Cloud"}
+	if got := r.read(t, r.owner); got != (through{want, want, want}) {
+		t.Errorf("owner sees %+v, want %+v on each", got, want)
+	}
+	codecOnly := userWithGrants(t, r.ctx, r.dsn, "codec-only", []grant{{role: "viewer", scopeKind: "component", scopeID: r.codec}})
+	noID := obsRef{Name: "meetings-cloud", Label: "Meetings Cloud"}
+	if got := r.read(t, codecOnly); got != (through{noID, noID, noID}) {
+		t.Errorf("a reader of the component alone sees %+v, want the name and label and no id on each", got)
+	}
+	// The value's origin sentence reads the label.
+	if o := r.metrics(t, r.owner, "/components/codec-2/metrics")["participant-count"].Origin; o == nil || !strings.Contains(o.Summary, "observed by Meetings Cloud") {
+		t.Errorf("origin = %+v, want a summary that says observed by Meetings Cloud", o)
+	}
+	var vals struct {
+		Values []struct {
+			Owner      string `json:"owner"`
+			OwnerLabel string `json:"owner_label"`
+		} `json:"values"`
+	}
+	if err := json.Unmarshal(r.c.do(r.owner, http.MethodGet, "/components/meetings-cloud/reported/values", nil, http.StatusOK), &vals); err != nil || len(vals.Values) == 0 {
+		t.Fatalf("reported values = %+v, %v", vals, err)
+	}
+	for _, v := range vals.Values {
+		if v.Owner == "codec-2" && v.OwnerLabel != "Codec Two" {
+			t.Errorf("reported value owner_label = %q, want Codec Two", v.OwnerLabel)
+		}
+	}
+	var logs struct {
+		Logs []struct {
+			Owner      string `json:"owner"`
+			OwnerLabel string `json:"owner_label"`
+		} `json:"logs"`
+	}
+	if err := json.Unmarshal(r.c.do(r.owner, http.MethodGet, "/components/meetings-cloud/reported/logs", nil, http.StatusOK), &logs); err != nil || len(logs.Logs) == 0 || logs.Logs[0].OwnerLabel != "Codec Two" {
+		t.Errorf("reported logs = %+v, %v, want owner_label Codec Two", logs, err)
+	}
+	var evs struct {
+		Events []struct {
+			OwnerLabel string `json:"owner_label"`
+		} `json:"events"`
+	}
+	if err := json.Unmarshal(r.c.do(r.owner, http.MethodGet, "/components/meetings-cloud/reported/events", nil, http.StatusOK), &evs); err != nil || len(evs.Events) == 0 || evs.Events[0].OwnerLabel != "Codec Two" {
+		t.Errorf("reported events = %+v, %v, want owner_label Codec Two", evs, err)
 	}
 }

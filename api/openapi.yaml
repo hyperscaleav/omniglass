@@ -11100,6 +11100,9 @@ components:
         id:
           description: The service's uuid, the stable form of name, so a link survives a rename; left out when the caller may not view the service (component:read), who then sees the name alone
           type: string
+        label:
+          description: What an operator reads for the service; absent when it has no label, and the name stands in
+          type: string
         name:
           description: The service, by its current name
           type: string
@@ -14353,6 +14356,9 @@ components:
             - component
             - system
           type: string
+        owner_label:
+          description: What an operator reads for it; absent when it has no label, and owner stands in
+          type: string
         ts:
           description: When the occurrence happened
           format: date-time
@@ -14419,6 +14425,9 @@ components:
           description: "What the line landed on: always a component, since a system keeps no log of its own"
           enum:
             - component
+          type: string
+        owner_label:
+          description: What an operator reads for it; absent when it has no label, and owner stands in
           type: string
         received_at:
           description: When the server received the line, beside the time it claims
@@ -14502,6 +14511,9 @@ components:
           enum:
             - component
             - system
+          type: string
+        owner_label:
+          description: What an operator reads for it; absent when it has no label, and owner stands in
           type: string
         relationship_ended:
           description: True when every relationship that placed the value on its owner has ended, so it is history and not current

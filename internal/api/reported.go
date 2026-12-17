@@ -34,6 +34,7 @@ type reportedValueBody struct {
 	TS                time.Time       `json:"ts" doc:"When that value was reported"`
 	OwnerKind         string          `json:"owner_kind" enum:"component,system" doc:"What the value landed on"`
 	Owner             string          `json:"owner" doc:"The component or system it landed on, by its current name"`
+	OwnerLabel        string          `json:"owner_label,omitempty" doc:"What an operator reads for it; absent when it has no label, and owner stands in"`
 	OwnerID           string          `json:"owner_id" doc:"Its uuid, the stable form of owner"`
 }
 
@@ -59,6 +60,7 @@ type reportedEventBody struct {
 	Attributes json.RawMessage `json:"attributes,omitempty" doc:"Structured fields it carried, when present"`
 	OwnerKind  string          `json:"owner_kind" enum:"component,system" doc:"What the occurrence landed on"`
 	Owner      string          `json:"owner" doc:"The component or system it landed on, by its current name"`
+	OwnerLabel string          `json:"owner_label,omitempty" doc:"What an operator reads for it; absent when it has no label, and owner stands in"`
 	OwnerID    string          `json:"owner_id" doc:"Its uuid, the stable form of owner"`
 }
 
@@ -88,6 +90,7 @@ type reportedLogBody struct {
 	CorrelationID string          `json:"correlation_id,omitempty" doc:"Threads related lines and their derived events"`
 	OwnerKind     string          `json:"owner_kind" enum:"component" doc:"What the line landed on: always a component, since a system keeps no log of its own"`
 	Owner         string          `json:"owner" doc:"The component it landed on, by its current name"`
+	OwnerLabel    string          `json:"owner_label,omitempty" doc:"What an operator reads for it; absent when it has no label, and owner stands in"`
 	OwnerID       string          `json:"owner_id" doc:"Its uuid, the stable form of owner"`
 }
 
@@ -145,6 +148,13 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			out.Body.Values = append(out.Body.Values, reportedValueBody{Kind: r.Kind, Key: r.Key, Label: r.Label, Unit: r.Unit, Instance: r.Instance, Endpoint: r.Endpoint, RelationshipEnded: r.RelationshipEnded,
 				Value: r.Value, TS: r.TS, OwnerKind: r.OwnerKind, Owner: r.Owner, OwnerID: r.OwnerID})
 		}
+		labels, err := gw.EntityLabels(ctx, valueOwnerIDs(out.Body.Values))
+		if err != nil {
+			return nil, huma.Error500InternalServerError("read what the service reported")
+		}
+		for i := range out.Body.Values {
+			out.Body.Values[i].OwnerLabel = labels[out.Body.Values[i].OwnerID]
+		}
 		return out, nil
 	})
 
@@ -174,6 +184,13 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		for _, e := range res.Rows {
 			out.Body.Events = append(out.Body.Events, reportedEventBody{TS: e.TS, Key: e.Key, Instance: e.Instance, Message: e.Message,
 				Attributes: json.RawMessage(e.Attributes), OwnerKind: e.OwnerKind, Owner: e.Owner, OwnerID: e.OwnerID})
+		}
+		labels, err := gw.EntityLabels(ctx, eventOwnerIDs(out.Body.Events))
+		if err != nil {
+			return nil, huma.Error500InternalServerError("read what the service reported")
+		}
+		for i := range out.Body.Events {
+			out.Body.Events[i].OwnerLabel = labels[out.Body.Events[i].OwnerID]
 		}
 		return out, nil
 	})
@@ -209,6 +226,37 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 				Message: l.Message, Attributes: json.RawMessage(l.Attributes), Labels: json.RawMessage(l.Labels), CorrelationID: l.CorrelationID,
 				OwnerKind: "component", Owner: l.Component, OwnerID: l.ComponentID})
 		}
+		labels, err := gw.EntityLabels(ctx, logOwnerIDs(out.Body.Logs))
+		if err != nil {
+			return nil, huma.Error500InternalServerError("read what the service reported")
+		}
+		for i := range out.Body.Logs {
+			out.Body.Logs[i].OwnerLabel = labels[out.Body.Logs[i].OwnerID]
+		}
 		return out, nil
 	})
+}
+
+func valueOwnerIDs(rows []reportedValueBody) []string {
+	ids := make([]string, len(rows))
+	for i, r := range rows {
+		ids[i] = r.OwnerID
+	}
+	return ids
+}
+
+func eventOwnerIDs(rows []reportedEventBody) []string {
+	ids := make([]string, len(rows))
+	for i, r := range rows {
+		ids[i] = r.OwnerID
+	}
+	return ids
+}
+
+func logOwnerIDs(rows []reportedLogBody) []string {
+	ids := make([]string, len(rows))
+	for i, r := range rows {
+		ids[i] = r.OwnerID
+	}
+	return ids
 }

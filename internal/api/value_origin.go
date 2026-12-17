@@ -36,7 +36,7 @@ func toValueOriginBody(o valueorigin.Origin) *valueOriginBody {
 	b := &valueOriginBody{Kind: string(o.Kind), Label: o.Label(), Summary: o.Summary(), Driver: o.Driver, Polls: o.Polls, Listeners: o.Listeners,
 		Endpoint: o.Endpoint, Sender: o.Sender, Rule: o.Rule, RuleID: o.RuleID, Restricted: o.Restricted}
 	if o.ObservedBy != "" {
-		b.ObservedBy = &observedByBody{Name: o.ObservedBy, ID: o.ObservedByID}
+		b.ObservedBy = &observedByBody{Name: o.ObservedBy, Label: o.ObservedByLabel, ID: o.ObservedByID}
 	}
 	return b
 }
@@ -63,7 +63,17 @@ func (a *authenticator) redactOrigins(ctx context.Context, gw storage.Gateway, o
 			return err
 		}
 	}
+	var labels map[string]string
+	if len(ids) > 0 {
+		var err error
+		if labels, err = gw.EntityLabels(ctx, ids); err != nil {
+			return err
+		}
+	}
 	for _, o := range origins {
+		if o.ObservedByID != "" {
+			o.ObservedByLabel = labels[o.ObservedByID]
+		}
 		if o.ObservedByID != "" && !visible[o.ObservedByID] {
 			*o = o.Restrict()
 			o.ObservedByID = ""

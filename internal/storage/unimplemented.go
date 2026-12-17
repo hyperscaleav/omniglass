@@ -254,6 +254,9 @@ func (UnimplementedGateway) InScopeIDs(context.Context, string, []string, scope.
 func (UnimplementedGateway) ComponentNames(context.Context, []string) (map[string]string, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) EntityLabels(context.Context, []string) (map[string]string, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) ResolveActionTarget(context.Context, string, string, scope.Set, scope.Set) (string, error) {
 	return "", nil
 }
