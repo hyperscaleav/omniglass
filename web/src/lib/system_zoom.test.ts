@@ -427,10 +427,10 @@ describe("alarmRows, the system's own alarms", () => {
   });
   it("carries what caused each alarm, for the box to fold it", () => {
     const root = sysAlarm({ id: "sa-root", message: "Routing mismatch", severity: "warning", raised_by_rule: "routing" });
-    const kid = sysAlarm({ id: "sa-kid", severity: "high", consequential: true, root_alarm: { id: "sa-root", component: "", component_id: "", message: "Routing mismatch" } });
+    const kid = sysAlarm({ id: "sa-kid", severity: "high", caused: true, root_alarm: { id: "sa-root", component: "", component_id: "", message: "Routing mismatch" } });
     const rows = alarmRows({ ...health, alarms: [kid, root] } as never, SEEDED_LEVELS);
-    expect(rows.find((r) => r.id === "sa-kid")).toMatchObject({ consequential: true, root: { id: "sa-root" } });
-    expect(rows.find((r) => r.id === "sa-root")).toMatchObject({ consequential: false, root: null });
+    expect(rows.find((r) => r.id === "sa-kid")).toMatchObject({ caused: true, root: { id: "sa-root" } });
+    expect(rows.find((r) => r.id === "sa-root")).toMatchObject({ caused: false, root: null });
   });
 });
 

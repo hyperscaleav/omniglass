@@ -97,8 +97,8 @@ type healthAlarmBody struct {
 	SnoozedUntil *time.Time `json:"snoozed_until,omitempty" doc:"Until when the alarm (by component and dedup_key) is snoozed: its notifications are written suppressed until then. Null while it is not snoozed. Independent of acknowledged and cleared_at"`
 	SnoozedBy    string     `json:"snoozed_by,omitempty" doc:"Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name)"`
 	// Dependency correlation (#3100), as the alarm list carries it.
-	Consequential bool           `json:"consequential,omitempty" doc:"Whether an upstream's outage explains this alarm: it is a consequence of root_alarm. False for a root"`
-	RootAlarm     *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is a consequence of; absent for a root, and when the root's component is outside the caller's component:read"`
+	Caused    bool           `json:"caused,omitempty" doc:"Whether an upstream's outage explains this alarm: it is caused by root_alarm. False for a root"`
+	RootAlarm *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is caused by; absent for a root, and when the root's component is outside the caller's component:read"`
 }
 
 type healthSlotBody struct {
@@ -162,7 +162,7 @@ type healthTransitionBody struct {
 	TS     time.Time `json:"ts"`
 	Health string    `json:"health" doc:"healthy, degraded, or outage; a transition recorded by an older release may also read incomplete, a slot short of parts never put in, which is now the system-incomplete rule's alarm"`
 	// The cause recorded with the transition (#3102, ADR-2895).
-	Cause     string         `json:"cause,omitempty" enum:"own,impacted" doc:"Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were"`
+	Cause     string         `json:"cause,omitempty" enum:"own,impacted" doc:"Why the health was what it was from this transition: impacted when every alarm pulling the owner down was caused by an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were"`
 	RootAlarm *alarmRootBody `json:"root_alarm,omitempty" doc:"The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none, and when its component is outside the caller's component:read"`
 }
 
@@ -178,7 +178,7 @@ type fleetHealthOutput struct {
 		Transitions     []healthTransitionBody `json:"transitions" doc:"The recorded transitions over the window, oldest first: one entry per change, never a sample"`
 		CarriedIn       string                 `json:"carried_in,omitempty" doc:"The health in force when the range opened: the last recorded transition before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it"`
 		FirstRecordedAt *time.Time             `json:"first_recorded_at,omitempty" doc:"When this owner's health was first recorded; absent if never. How long it has been watched, whatever the range"`
-		Cause           string                 `json:"cause,omitempty" enum:"own,impacted" doc:"Why the health is what it is: impacted when every alarm holding the owner at its health is a consequence of a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)"`
+		Cause           string                 `json:"cause,omitempty" enum:"own,impacted" doc:"Why the health is what it is: impacted when every alarm holding the owner at its health is caused by a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)"`
 		RootAlarm       *alarmRootBody         `json:"root_alarm,omitempty" doc:"The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none, and when its component is outside the caller's component:read (cause still says impacted)"`
 		Alarms          []alarmBody            `json:"alarms,omitempty" doc:"A system's own open alarms (#3200), each raised by a system event rule (the shipped ones among them), naming the slots and, within the caller's component:read, the members behind it. They decide the system's health, by their level's health effect. Absent for a location and a component"`
 	}
@@ -299,7 +299,7 @@ func toHealthAlarmBodies(alarms []storage.Alarm) []healthAlarmBody {
 			Acknowledged:   a.Acknowledged(),
 			SnoozedUntil:   a.SnoozedUntil,
 			SnoozedBy:      a.SnoozedBy,
-			Consequential:  a.Consequential(),
+			Caused:         a.Caused(),
 			RootAlarm:      rootBodyOf(a),
 		})
 	}

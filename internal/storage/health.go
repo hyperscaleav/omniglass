@@ -111,7 +111,7 @@ type HealthReport struct {
 	// every alarm in the system, the ones a spare covers for included (#2459).
 	Members []HealthMember
 	// Cause is why the verdict is what it is (#3102, ADR-2895): "impacted"
-	// when every alarm pulling the owner down is a consequence of an upstream
+	// when every alarm pulling the owner down is caused by an upstream
 	// outage, "own" otherwise, "" when healthy. RootAlarmID is the earliest
 	// root it sits under, impacted or mixed, its component beside it; the
 	// API names it only within the reader's component read.
@@ -862,7 +862,7 @@ func (p *PG) componentHealth(ctx context.Context, q txQuerier, componentID strin
 
 // componentHealthCause is a component's own live verdict and its cause
 // (#3102), from its active alarms in one statement: each alarm's level's
-// effect, and its root while it is a consequence (named, not promoted), with
+// effect, and its root while it is a caused alarm (named, not promoted), with
 // the root's start.
 func (p *PG) componentHealthCause(ctx context.Context, q txQuerier, componentID string) (health.Value, health.Cause, error) {
 	values, causes, err := componentHealthCauses(ctx, q, []string{componentID})

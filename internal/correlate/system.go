@@ -17,11 +17,11 @@ type MemberRoot struct {
 	Outside bool
 }
 
-// ChooseSystem is the root a system alarm is a consequence of, and whether
+// ChooseSystem is the root a system alarm is caused by, and whether
 // it has one, by the one precedence: its failing members' roots first (as a
 // relationship root comes first for a component's alarm), then the open
-// alarms of the rules that explain its rule (Choose). The alarm is a
-// consequence of an outside root only when every failing member's root is
+// alarms of the rules that explain its rule (Choose). The alarm is
+// caused by an outside root only when every failing member's root is
 // outside: then it names the earliest of them. Otherwise it names the
 // earliest root inside, so one member dead on its own keeps the trouble the
 // system's own, whichever failed first. Pure.

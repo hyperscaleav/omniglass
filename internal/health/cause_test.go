@@ -14,7 +14,7 @@ func rootAt(id string, s int) health.Cause {
 }
 
 // A component is impacted only when every alarm pulling it down is a
-// consequence; mixed reads own, still naming the earliest root it sits under
+// caused alarm; mixed reads own, still naming the earliest root it sits under
 // (#3102, ADR-2895). An alarm whose level moves nothing pulls nothing.
 func TestComponentCause(t *testing.T) {
 	t.Parallel()
@@ -25,8 +25,8 @@ func TestComponentCause(t *testing.T) {
 	}{
 		{"no alarm", nil, health.Cause{}},
 		{"own outage", []health.CauseAlarm{{Effect: "outage"}}, health.Cause{}},
-		{"a consequence", []health.CauseAlarm{{Effect: "outage", Root: "sw", RootSince: c0}}, rootAt("sw", 0)},
-		{"an info consequence beside nothing", []health.CauseAlarm{{Effect: "none", Root: "sw", RootSince: c0}}, health.Cause{}},
+		{"a caused alarm", []health.CauseAlarm{{Effect: "outage", Root: "sw", RootSince: c0}}, rootAt("sw", 0)},
+		{"an info caused alarm beside nothing", []health.CauseAlarm{{Effect: "none", Root: "sw", RootSince: c0}}, health.Cause{}},
 		{"two roots, the earliest", []health.CauseAlarm{
 			{Effect: "outage", Root: "late", RootSince: c0.Add(time.Minute)},
 			{Effect: "outage", Root: "early", RootSince: c0},

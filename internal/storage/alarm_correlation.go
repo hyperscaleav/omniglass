@@ -15,7 +15,7 @@ import (
 // Dependency correlation (#2895, ADR-2895). An alarm on a component whose
 // upstream, along any kind of dependency edge and transitively, is in outage
 // (or, on a path edge naming a port, whose upstream has an open alarm about
-// that port) is a consequence of that outage: its root_alarm_id names the
+// that port) is caused by that outage: its root_alarm_id names the
 // root alarm, the nearest such upstream's, a chain flattened to one root.
 // internal/correlate is the one chooser (#3632): storage reads a round's
 // inputs in one statement and records what correlate.Decide answers. It is
@@ -25,9 +25,9 @@ import (
 // already named is kept unless it is an alarm the new outage itself now
 // explains, which flattens the chain.
 //
-// A consequential alarm stays its own row. What it changes is who is told:
+// A caused alarm stays its own row. What it changes is who is told:
 // its notifications are written suppressed with a neutral reason (ADR-1318's
-// primitive, consequenceSuppression), and the console groups it under the
+// primitive, causedSuppression), and the console groups it under the
 // root.
 
 // linkInstanceSQL is, over an alarm a joined to its raising component rule
@@ -211,51 +211,51 @@ func rootNow(ctx context.Context, q querier, alarmID string) (string, error) {
 	return correlate.Decide(round).Raised[alarmID], nil
 }
 
-// ConsequenceSuppressed is the reason a consequence's notification is
+// CausedSuppressed is the reason a caused alarm's notification is
 // written suppressed with (#3100). It is neutral on purpose: a notification
 // row is read under its own alarm's component scope, and the root may be on
 // a component its reader cannot open, so the root is never denormalized into
 // it. A read names the root through the alarm, under the reader's scope.
-const ConsequenceSuppressed = "a consequence of an upstream outage: its root alarm notifies for it"
+const CausedSuppressed = "caused by an upstream outage: its root alarm notifies for it"
 
-// consequenceSuppression is the reason a transition of alarmID is written
-// suppressed because the alarm is a consequence (#3100), "" when it is not:
+// causedSuppression is the reason a transition of alarmID is written
+// suppressed because the alarm is a caused alarm (#3100), "" when it is not:
 // the alarm names a root, and the transition is its raise, or a clear of a
 // raise that was never announced (every raise row suppressed, or none
 // written). A raise still queued counts as announced, so its clear is
 // queued too, and the delivery tick, which takes the older raise first,
 // judges the clear again once the raise has settled. An alarm
 // whose raise did reach people always has its clear told.
-func consequenceSuppression(ctx context.Context, q querier, alarmID, transition string) (string, error) {
-	out, err := consequenceSuppressions(ctx, q, []string{alarmID}, transition)
+func causedSuppression(ctx context.Context, q querier, alarmID, transition string) (string, error) {
+	out, err := causedSuppressions(ctx, q, []string{alarmID}, transition)
 	if err != nil {
 		return "", err
 	}
 	return out[alarmID], nil
 }
 
-// consequenceRootSQL, over an alarm row in an UPDATE ... RETURNING, is its
-// root while it is a consequence (named, not promoted), ” otherwise: what a
+// causedRootSQL, over an alarm row in an UPDATE ... RETURNING, is its
+// root while it is a caused alarm (named, not promoted), ” otherwise: what a
 // clear's audit image names (#3101).
-// ConsequenceCleared and ConsequencePromoted are what a consequence's clear
+// CausedCleared and CausedPromoted are what a caused alarm's clear
 // and promotion read as on its timeline (#3101). Neutral, as the suppression
 // reason is: the timeline is read under the alarm's own scope, and the root
 // is named through the alarm read, within the reader's.
 const (
-	ConsequenceCleared  = "cleared while a consequence of an upstream outage"
-	ConsequencePromoted = "its root cleared and it is still failing: now a root of its own, told as raised"
+	CausedCleared  = "cleared while caused by an upstream outage"
+	CausedPromoted = "its root cleared and it is still failing: now a root of its own, told as raised"
 )
 
-const consequenceRootSQL = `case when promoted_at is null then coalesce(root_alarm_id::text, '') else '' end`
+const causedRootSQL = `case when promoted_at is null then coalesce(root_alarm_id::text, '') else '' end`
 
-// dueConsequenceSQL selects the open consequences due for promotion at $1:
+// dueCausedSQL selects the open caused alarms due for promotion at $1:
 // root cleared, the raising rule's fire sustain run since, no clear pending
 // on its series; or root gone (its row deleted, or the relationship that
 // made it explain the alarm removed: root_gone, alarm_root_gone.sql), which
 // waits on no sustain, as a system alarm's does (systemRootLostSQL). An alarm
 // that never had a root has root_gone false and is never due. promoteDue
 // lists them; promoteOne rechecks one.
-var dueConsequenceSQL = `select a.id::text from alarm a
+var dueCausedSQL = `select a.id::text from alarm a
 		left join alarm r on r.id = a.root_alarm_id
 		left join component_event_rule er on er.id = a.raised_by_rule_id
 		where a.cleared_at is null and a.promoted_at is null and a.component_id is not null
@@ -264,14 +264,14 @@ var dueConsequenceSQL = `select a.id::text from alarm a
 		  and not exists (select 1 from component_event_rule_state s where s.rule_id = a.raised_by_rule_id
 			and s.component_id = a.component_id and s.instance = ` + ruleKeyInstanceSQL("a.dedup_key") + ` and s.pending = 'clear')`
 
-// promoteDue promotes, as of now, every open consequence whose root has
+// promoteDue promotes, as of now, every open caused alarm whose root has
 // cleared and which is still failing once its raising rule's fire sustain
 // has run since that clear (#3101, ADR-2895): still failing is its rule
 // still firing with no clear pending on its series; a hand-raised one, which
 // no rule judges again, is due at the root's clear. Each is promoted in its
 // own transaction (promoteOne). The sweep calls it.
 func (p *PG) promoteDue(ctx context.Context, now time.Time) error {
-	rows, err := p.pool.Query(ctx, dueConsequenceSQL+` order by a.id`, now)
+	rows, err := p.pool.Query(ctx, dueCausedSQL+` order by a.id`, now)
 	if err != nil {
 		return fmt.Errorf("storage: due promotions: %w", err)
 	}
@@ -281,15 +281,15 @@ func (p *PG) promoteDue(ctx context.Context, now time.Time) error {
 	}
 	for _, id := range ids {
 		if err := p.promoteOne(ctx, id, now); err != nil {
-			slog.Warn("a consequence whose root cleared was not promoted", "facility", "rules", "alarm", id, "error", err.Error())
+			slog.Warn("a caused alarm whose root cleared was not promoted", "facility", "rules", "alarm", id, "error", err.Error())
 		}
 	}
 	return nil
 }
 
-// promoteOne judges one due consequence again under its series' rule lock and
+// promoteOne judges one due caused alarm again under its series' rule lock and
 // its row lock: still open, unpromoted, its root cleared. If another outage
-// upstream now explains it, it is re-pointed there and stays a consequence;
+// upstream now explains it, it is re-pointed there and stays a caused alarm;
 // otherwise it is promoted, audited, health recomputed, and announced as
 // raised through the one queue seam, as a snooze's end announces (ADR-1318).
 func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) error {
@@ -321,7 +321,7 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 		return fmt.Errorf("storage: lock alarm %s: %w", alarmID, err)
 	}
 	var due bool
-	if err := tx.QueryRow(ctx, `select exists (`+dueConsequenceSQL+` and a.id = $2::uuid)`, now, alarmID).Scan(&due); err != nil {
+	if err := tx.QueryRow(ctx, `select exists (`+dueCausedSQL+` and a.id = $2::uuid)`, now, alarmID).Scan(&due); err != nil {
 		return fmt.Errorf("storage: recheck alarm %s: %w", alarmID, err)
 	}
 	if !due {
@@ -348,7 +348,7 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 		return fmt.Errorf("storage: promote alarm %s: %w", alarmID, err)
 	}
 	if err := writeAlarmAudit(ctx, tx, "", "promote", alarmID, map[string]any{"promoted_at": nil, "root_alarm_id": root},
-		map[string]any{"component": compName, "dedup_key": dedup, "promoted_at": promoted, "root_alarm_id": root, "Message": ConsequencePromoted}); err != nil {
+		map[string]any{"component": compName, "dedup_key": dedup, "promoted_at": promoted, "root_alarm_id": root, "Message": CausedPromoted}); err != nil {
 		return err
 	}
 	if err := p.RecomputeHealth(ctx, tx, compID); err != nil {
@@ -382,7 +382,7 @@ const takeRootRechecksSQL = `with due as (
 	)
 	select distinct component_id::text from due`
 
-// recheckRoots checks again the open consequences below every component
+// recheckRoots checks again the open caused alarms below every component
 // whose relationship was removed or changed (#3663). The trigger on
 // component_dependency marks the dependent's component
 // (alarm_root_recheck_due); the alarms to check are the open, unpromoted ones

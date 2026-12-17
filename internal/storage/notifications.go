@@ -89,7 +89,7 @@ type Notification struct {
 	SentAt        *time.Time
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
-	// The root of a row suppressed as a consequence (#3100): read through
+	// The root of a row suppressed as a caused alarm (#3100): read through
 	// the alarm at read time, never stored on the row, so a reader's scope
 	// decides whether it is named (the API scrubs it). Empty otherwise.
 	RootAlarmID, RootComponentID, RootComponentName, RootMessage string
@@ -111,10 +111,10 @@ const notificationCols = `n.id::text, n.alarm_id::text, coalesce(n.component_id:
 	case when n.status = 'queued' then n.next_attempt_at end, n.last_status, coalesce(n.last_error, ''), n.sent_at, n.created_at, n.updated_at,
 	coalesce(nr.id::text, ''), coalesce(nr.component_id::text, ''), coalesce((select c.name from component c where c.id = nr.component_id), ''), coalesce(nr.message, '')`
 
-// notificationRootJoin joins a row suppressed as a consequence to its alarm's
+// notificationRootJoin joins a row suppressed as a caused alarm to its alarm's
 // root (#3100), aliased nr; every read of notificationCols carries it.
 const notificationRootJoin = ` left join lateral (select r.id, r.component_id, r.message from alarm na join alarm r on r.id = na.root_alarm_id
-		where na.id = n.alarm_id and n.status = 'suppressed' and n.last_error = '` + ConsequenceSuppressed + `') nr on true`
+		where na.id = n.alarm_id and n.status = 'suppressed' and n.last_error = '` + CausedSuppressed + `') nr on true`
 
 // RecipientView is who may see a person-addressed row's recipient (#1341,
 // decision 5): the recipient themselves (Self, their user uuid) and a
@@ -486,7 +486,7 @@ func (p *PG) DeliverNext(ctx context.Context, send SendFunc) (bool, error) {
 	}
 	// A raise queued before its upstream's outage committed (two raises
 	// racing, #3100) is judged again here, the alarm marked, and the row
-	// suppressed as a consequence rather than sent.
+	// suppressed as a caused alarm rather than sent.
 	if suppressed == "" {
 		// A system's alarm (#3204) is correlated by its standard rule's
 		// declaration, never along a component's dependencies.
@@ -506,7 +506,7 @@ func (p *PG) DeliverNext(ctx context.Context, send SendFunc) (bool, error) {
 		}
 		// A clear is judged again too: its raise, queued ahead of it when
 		// the clear was written, may have been suppressed since.
-		if suppressed, err = consequenceSuppression(ctx, tx, ns.AlarmID, ns.Transition); err != nil {
+		if suppressed, err = causedSuppression(ctx, tx, ns.AlarmID, ns.Transition); err != nil {
 			return true, err
 		}
 	}

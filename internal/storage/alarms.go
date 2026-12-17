@@ -76,7 +76,7 @@ type Alarm struct {
 	// row, nil otherwise. A held alarm is never resolved by the absence; it
 	// clears when the instance ends, with that reason.
 	InstanceMissingSince *time.Time
-	// RootAlarmID names the root alarm this one is a consequence of (#3100,
+	// RootAlarmID names the root alarm this one is caused by (#3100,
 	// ADR-2895): an upstream's outage explains it. "" for a root. The root's
 	// component, message and times ride beside it, read through the root.
 	RootAlarmID       string
@@ -85,7 +85,7 @@ type Alarm struct {
 	RootMessage       string
 	RootRaisedAt      *time.Time
 	RootClearedAt     *time.Time
-	// PromotedAt is when a consequence became a root of its own (#3101): its
+	// PromotedAt is when a caused alarm became a root of its own (#3101): its
 	// root cleared and it was still failing once its rule's fire sustain had
 	// run since. RootAlarmID stays, as history. nil otherwise.
 	PromotedAt *time.Time
@@ -165,9 +165,9 @@ func (a Alarm) Active() bool { return a.ClearedAt == nil }
 // alarm. It says nothing about whether the alarm is still raised.
 func (a Alarm) Acknowledged() bool { return a.AcknowledgedAt != nil }
 
-// Consequential reports whether an upstream's outage explains the alarm: it
+// Caused reports whether an upstream's outage explains the alarm: it
 // names a root alarm (#3100).
-func (a Alarm) Consequential() bool { return a.RootAlarmID != "" && a.PromotedAt == nil }
+func (a Alarm) Caused() bool { return a.RootAlarmID != "" && a.PromotedAt == nil }
 
 // Snoozed reports whether the alarm is snoozed.
 func (a Alarm) Snoozed() bool { return a.SnoozedUntil != nil }
@@ -485,7 +485,7 @@ func (p *PG) ClearAlarm(ctx context.Context, actorID, componentName, alarmID str
 	if err := tx.QueryRow(ctx, `
 		update alarm set cleared_at = now(), updated_at = now()
 		where id = $1 and component_id = $2::uuid and cleared_at is null
-		returning cleared_at, dedup_key, `+consequenceRootSQL, alarmID, component.ID).Scan(&cleared, &dedupKey, &root); err != nil {
+		returning cleared_at, dedup_key, `+causedRootSQL, alarmID, component.ID).Scan(&cleared, &dedupKey, &root); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAlarmNotFound
 		}
@@ -494,7 +494,7 @@ func (p *PG) ClearAlarm(ctx context.Context, actorID, componentName, alarmID str
 	// Both images, and the dedup key: an alarm's audit rows outlive it (#1339).
 	image := map[string]any{"component": component.Name, "dedup_key": dedupKey, "cleared_at": cleared}
 	// A hand clear keeps its own meaning; the image names the root it was
-	// a consequence of (#3101).
+	// caused by (#3101).
 	if root != "" {
 		image["root_alarm_id"] = root
 	}
@@ -1060,7 +1060,7 @@ func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string,
 		update alarm set cleared_at = now(), updated_at = now(), cleared_reason = nullif($4, '')
 		where component_id = $1::uuid and dedup_key = $2 and cleared_at is null
 		  and raised_by_rule_id is not distinct from $3::uuid
-		returning id, cleared_at, `+consequenceRootSQL, component.ID, dedupKey, ruleID, cause.reason).Scan(&alarmID, &cleared, &root)
+		returning id, cleared_at, `+causedRootSQL, component.ID, dedupKey, ruleID, cause.reason).Scan(&alarmID, &cleared, &root)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -1071,10 +1071,10 @@ func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string,
 	if cause.reason != "" {
 		image["reason"], image["Message"] = cause.reason, cause.message
 	}
-	// A consequence that clears names its root (#3101): with the root still
+	// A caused alarm that clears names its root (#3101): with the root still
 	// open, or cleared before it and not yet promoted, it closes with it.
 	// A hand clear keeps its own meaning; the image names the root it was
-	// a consequence of (#3101).
+	// caused by (#3101).
 	if root != "" {
 		image["root_alarm_id"] = root
 	}

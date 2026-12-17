@@ -34,8 +34,8 @@ func TestSystemValue(t *testing.T) {
 	}
 }
 
-// The cause is impacted only when every alarm holding the system is a
-// consequence of a root outside it, and the named root is the root of the
+// The cause is impacted only when every alarm holding the system is
+// caused by a root outside it, and the named root is the root of the
 // earliest-opened holding alarm, a root alarm naming itself.
 func TestSystemCause(t *testing.T) {
 	t.Parallel()

@@ -10,7 +10,7 @@ import (
 
 // A recompute of many components and systems records exactly what
 // recomputing them one at a time does (#3447): each component's verdict from
-// its own alarms, a consequence's cause naming its root, each system's from
+// its own alarms, a caused alarm's cause naming its root, each system's from
 // its slots' members and its own alarms.
 func TestARecomputeOfManyOwnersRecordsWhatOneAtATimeDoes(t *testing.T) {
 	t.Parallel()
