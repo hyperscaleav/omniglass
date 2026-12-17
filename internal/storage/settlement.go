@@ -137,11 +137,11 @@ func (p *PG) settleCheck(ctx context.Context, q txQuerier, ct *CommandType, owne
 	// Each command is judged on its series (commandSeriesSQL): its own
 	// instance, else the endpoint it was dispatched over, else none, an
 	// owner-level intent judged on every instance (ADR-0456).
-	sql := fmt.Sprintf(`select c.id, `+commandSeriesSQL+`
+	sql := `select c.id, ` + commandSeriesSQL + `
 		from command c
-		where c.status = 'issued' and c.owner_kind = $1 and c.%s = $2
-		  and c.command_type_id = $3 and c.instance = $4
-		order by c.id`, col)
+		where c.status = 'issued' and ` + seriesKindSQL + ` = $1 and ` + seriesOwnerSQL(col) + ` = $2
+		  and c.command_type_id = $3 and ` + seriesInstanceSQL + ` = $4
+		order by c.id`
 	pending, err := p.pendingCommands(ctx, q, sql, ownerKind, arc, ct.ID, instance)
 	if err != nil {
 		return fmt.Errorf("storage: settle check %s/%s: %w", ownerID, ct.Name, err)
@@ -518,11 +518,11 @@ func (p *PG) settleOnObservation(ctx context.Context, q txQuerier, ownerKind, ar
 		// The series settleCheck judges a command on: the observation's
 		// instance reaches a command on that series and every owner-level
 		// one, and never a command on another series.
-		sql := fmt.Sprintf(`select c.id, `+commandSeriesSQL+` from command c
-			where c.status = 'issued' and c.owner_kind = $1 and c.%s = $2 and c.command_type_id = $3
-			  and (`+commandSeriesSQL+` in ($4::text, '') or ($4::text = '' and `+commandSeriesSQL+` like '@%%')
-				or (c.relationship_id is not null and c.instance = $4::text))
-			order by c.id`, col)
+		sql := `select c.id, ` + commandSeriesSQL + ` from command c
+			where c.status = 'issued' and ` + seriesKindSQL + ` = $1 and ` + seriesOwnerSQL(col) + ` = $2 and c.command_type_id = $3
+			  and (` + commandSeriesSQL + ` in ($4::text, '') or ($4::text = '' and ` + commandSeriesSQL + ` like '@%')
+				or (c.relationship_id is not null and ` + seriesInstanceSQL + ` = $4::text))
+			order by c.id`
 		pending, err := p.pendingCommands(ctx, q, sql, ownerKind, arc, ct.ID, instance)
 		if err != nil {
 			return fmt.Errorf("storage: commands awaiting %s: %w", propertyKey, err)
@@ -542,8 +542,8 @@ func (p *PG) settleOnObservation(ctx context.Context, q txQuerier, ownerKind, ar
 // #1630). It ends the command holds that are over (endCommandHolds) too. The
 // server runs it on a short interval.
 func (p *PG) SweepCommandSettlements(ctx context.Context) error {
-	rows, err := p.pool.Query(ctx, `select distinct c.owner_kind,
-			coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text, ct.name, c.instance
+	rows, err := p.pool.Query(ctx, `select distinct `+seriesKindSQL+`,
+			coalesce(`+seriesOwnerSQL("component_id")+`, c.system_id, c.location_id, c.outpost_id)::text, ct.name, `+seriesInstanceSQL+`
 		from command c join command_type ct on ct.id = c.command_type_id
 		where c.status = 'issued' and (c.ts < now() - case when `+commandOpensIntendedSQL+`
 			then make_interval(secs => ct.settle_window_seconds) else interval '`+deliveryTTL+`' end

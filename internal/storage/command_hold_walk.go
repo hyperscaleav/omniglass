@@ -1,0 +1,221 @@
+package storage
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
+	"github.com/jackc/pgx/v5"
+)
+
+// What a routed command holds is every component it takes down (#3634): the
+// one it is for, what runs on it, and what its loss of power takes down in
+// turn. It walks the host and power relationships below the component and
+// never above it, so the PDU or switch that sends a power cycle is not held.
+
+// powerFeed is one live power relationship: the upstream feeds the downstream,
+// and a group says which of a component's supplies stand in for each other.
+type powerFeed struct{ up, down, group string }
+
+// holdGraph is the live relationships under one component.
+type holdGraph struct {
+	host     map[string][]string    // upstream to the components that run on it
+	power    map[string][]powerFeed // upstream to the feeds it gives
+	supplies map[string][]powerFeed // downstream to every live feed it has
+}
+
+// holdSet is what goes down with start: start itself, what runs on any
+// component that is down, and what a component that lost its power feeds.
+// powerLost says start itself loses its power (a cycle through the supply
+// that feeds it, or a reboot that drops what it feeds); one whose supply
+// another feed of the same group keeps up is not taken down. Pure.
+func holdSet(start string, powerLost bool, g holdGraph) []string {
+	kept := map[string]bool{}
+	var held map[string]bool
+	for range 8 {
+		held = walkHold(start, powerLost, g, kept)
+		grew := false
+		for x, feeds := range g.supplies {
+			if kept[x] || x == start {
+				continue
+			}
+			for _, f := range feeds {
+				if f.group == "" || !held[f.up] {
+					continue
+				}
+				if slices.ContainsFunc(feeds, func(o powerFeed) bool { return o.group == f.group && o.up != f.up && !held[o.up] }) {
+					kept[x], grew = true, true
+					break
+				}
+			}
+		}
+		if !grew {
+			break
+		}
+	}
+	out := make([]string, 0, len(held))
+	for id := range held {
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// walkHold is one pass of holdSet over the components kept up by another
+// supply. A component down with no power loses what it feeds; one down only
+// because what it runs on is down does not.
+func walkHold(start string, powerLost bool, g holdGraph, kept map[string]bool) map[string]bool {
+	lost := map[string]bool{start: powerLost}
+	queue := []string{start}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		add := func(to string, noPower bool) {
+			prev, seen := lost[to]
+			if !seen || (noPower && !prev) {
+				lost[to] = prev || noPower
+				queue = append(queue, to)
+			}
+		}
+		for _, to := range g.host[id] {
+			add(to, false)
+		}
+		if lost[id] {
+			for _, f := range g.power[id] {
+				if !kept[f.down] {
+					add(f.down, true)
+				}
+			}
+		}
+	}
+	held := make(map[string]bool, len(lost))
+	for id := range lost {
+		held[id] = true
+	}
+	return held
+}
+
+// loadHoldGraph reads the live host and power relationships below start.
+func loadHoldGraph(ctx context.Context, q querier, start string) (holdGraph, error) {
+	g := holdGraph{host: map[string][]string{}, power: map[string][]powerFeed{}, supplies: map[string][]powerFeed{}}
+	seen := map[string]bool{start: true}
+	frontier := []string{start}
+	for len(frontier) > 0 {
+		var next []string
+		rows, err := q.Query(ctx, `select 'host', upstream_component_id::text, downstream_component_id::text, ''
+			from host_relationship where upstream_component_id = any($1::uuid[]) and ended_at is null
+			union all
+			select 'power', upstream_component_id::text, downstream_component_id::text, coalesce(quorum_group, '')
+			from power_relationship where upstream_component_id = any($1::uuid[]) and ended_at is null`, frontier)
+		if err != nil {
+			return g, fmt.Errorf("storage: what runs on or is fed by %v: %w", frontier, err)
+		}
+		for rows.Next() {
+			var kind string
+			var f powerFeed
+			if err := rows.Scan(&kind, &f.up, &f.down, &f.group); err != nil {
+				rows.Close()
+				return g, err
+			}
+			if kind == "host" {
+				g.host[f.up] = append(g.host[f.up], f.down)
+			} else {
+				g.power[f.up] = append(g.power[f.up], f)
+			}
+			if !seen[f.down] {
+				seen[f.down] = true
+				next = append(next, f.down)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return g, err
+		}
+		frontier = next
+	}
+	all := make([]string, 0, len(seen))
+	for id := range seen {
+		all = append(all, id)
+	}
+	rows, err := q.Query(ctx, `select upstream_component_id::text, downstream_component_id::text, coalesce(quorum_group, '')
+		from power_relationship where downstream_component_id = any($1::uuid[]) and ended_at is null`, all)
+	if err != nil {
+		return g, fmt.Errorf("storage: what feeds %v: %w", all, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var f powerFeed
+		if err := rows.Scan(&f.up, &f.down, &f.group); err != nil {
+			return g, err
+		}
+		g.supplies[f.down] = append(g.supplies[f.down], f)
+	}
+	return g, rows.Err()
+}
+
+// dropsWhatItFeeds is whether any driver on the component says a reboot of it
+// takes the power of what it feeds (a PoE switch).
+func dropsWhatItFeeds(ctx context.Context, q querier, componentID string) (bool, error) {
+	rows, err := q.Query(ctx, `select d.spec from endpoint e join driver d on d.id = e.driver_id where e.component = $1::uuid`, componentID)
+	if err != nil {
+		return false, fmt.Errorf("storage: drivers of %s: %w", componentID, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return false, err
+		}
+		if sp, err := driver.Parse(raw); err == nil && sp.RebootDropsPower() {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+// holdTargets writes the hold of each command in ids: one row for each
+// component the command takes down.
+func holdTargets(ctx context.Context, tx pgx.Tx, ids []int64) error {
+	rows, err := tx.Query(ctx, `select c.id, c.target_id::text, coalesce(c.relationship_type, '') from command c
+		where c.id = any($1::bigint[]) and c.target_kind = 'component' order by c.id`, ids)
+	if err != nil {
+		return fmt.Errorf("storage: what %d commands act on: %w", len(ids), err)
+	}
+	type cmd struct {
+		id            int64
+		target, rtype string
+	}
+	var cmds []cmd
+	for rows.Next() {
+		var c cmd
+		if err := rows.Scan(&c.id, &c.target, &c.rtype); err != nil {
+			rows.Close()
+			return err
+		}
+		cmds = append(cmds, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, c := range cmds {
+		lost := c.rtype == relationship.TypePower
+		if !lost {
+			var err error
+			if lost, err = dropsWhatItFeeds(ctx, tx, c.target); err != nil {
+				return err
+			}
+		}
+		g, err := loadHoldGraph(ctx, tx, c.target)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `insert into command_hold (command_id, component_id) select $1, unnest($2::uuid[])
+			on conflict on constraint command_hold_key do nothing`, c.id, holdSet(c.target, lost, g)); err != nil {
+			return fmt.Errorf("storage: hold what command %d takes down: %w", c.id, err)
+		}
+	}
+	return nil
+}

@@ -34,13 +34,7 @@ func startCommandHolds(ctx context.Context, tx pgx.Tx, holds, claimed map[int64]
 	if len(ids) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `insert into command_hold (command_id, component_id)
-		select c.id, c.target_id from command c where c.id = any($1::bigint[]) and c.target_kind = 'component'
-		order by c.id
-		on conflict on constraint command_hold_key do nothing`, ids); err != nil {
-		return fmt.Errorf("storage: hold what %d commands take down: %w", len(ids), err)
-	}
-	return nil
+	return holdTargets(ctx, tx, ids)
 }
 
 // holdRunningSQL is whether command c of type ct is inside its hold at now
