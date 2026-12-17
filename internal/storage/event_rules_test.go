@@ -87,8 +87,8 @@ func TestEventRules(t *testing.T) {
 	if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "scoped", SampleKey: "room-temperature", Fire: criteria("gt", 1), Severity: "high"}, none); !errors.Is(err, storage.ErrEventRuleForbidden) {
 		t.Fatalf("a scoped create: err %v, want ErrEventRuleForbidden", err)
 	}
-	if list, err := gw.ListEventRules(ctx, none); err != nil || len(list) != 25 {
-		t.Fatalf("a scoped reader lists %d rules (%v), want all 25 (two authored, the official reachability-lost, not-heard, port-link-down, light-source-worn, filter-due, battery-low, storage-full, recorder-failed, lamp-out, agent-stale, ingest-lag-high, outpost-silent, worklist-stale, rule-sweep-stalled, disk-nearly-full, retention-behind, process-heap-growing, process-goroutines-growing, db-size-growing, queue-forecast-high, queue-saturating, outpost-upgrade-required and outpost-version-differs)", len(list), err)
+	if list, err := gw.ListEventRules(ctx, none); err != nil || len(list) != 26 {
+		t.Fatalf("a scoped reader lists %d rules (%v), want all 26 (two authored, the official reachability-lost, not-heard, record-not-listed, port-link-down, light-source-worn, filter-due, battery-low, storage-full, recorder-failed, lamp-out, agent-stale, ingest-lag-high, outpost-silent, worklist-stale, rule-sweep-stalled, disk-nearly-full, retention-behind, process-heap-growing, process-goroutines-growing, db-size-growing, queue-forecast-high, queue-saturating, outpost-upgrade-required and outpost-version-differs)", len(list), err)
 	}
 	if r, err := gw.GetEventRule(ctx, "reach-lost", none); err != nil || r.Name != "reach-lost" {
 		t.Fatalf("a scoped reader gets %+v (%v), want reach-lost", r, err)
@@ -99,8 +99,8 @@ func TestEventRules(t *testing.T) {
 	if err := gw.DeleteEventRule(ctx, "", "reach-lost", none); !errors.Is(err, storage.ErrEventRuleForbidden) {
 		t.Fatalf("a scoped delete: err %v, want ErrEventRuleForbidden", err)
 	}
-	if list, _ := gw.ListEventRules(ctx, all); len(list) != 25 {
-		t.Fatalf("an all-scope reader lists %d rules, want 25 (the two authored and the official reachability-lost, not-heard, port-link-down, light-source-worn, filter-due, battery-low, storage-full, recorder-failed, lamp-out, agent-stale, ingest-lag-high, outpost-silent, worklist-stale, rule-sweep-stalled, disk-nearly-full, retention-behind, process-heap-growing, process-goroutines-growing, db-size-growing, queue-forecast-high, queue-saturating, outpost-upgrade-required and outpost-version-differs)", len(list))
+	if list, _ := gw.ListEventRules(ctx, all); len(list) != 26 {
+		t.Fatalf("an all-scope reader lists %d rules, want 26 (the two authored and the official reachability-lost, not-heard, record-not-listed, port-link-down, light-source-worn, filter-due, battery-low, storage-full, recorder-failed, lamp-out, agent-stale, ingest-lag-high, outpost-silent, worklist-stale, rule-sweep-stalled, disk-nearly-full, retention-behind, process-heap-growing, process-goroutines-growing, db-size-growing, queue-forecast-high, queue-saturating, outpost-upgrade-required and outpost-version-differs)", len(list))
 	}
 
 	// An update bumps the version; disabling is an update.
