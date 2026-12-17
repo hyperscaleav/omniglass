@@ -1,8 +1,12 @@
 package driver
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/relationship"
@@ -13,8 +17,8 @@ import (
 // observes systems on the records it lists), and uses, the types its
 // component expects as a downstream (a display powered by a PDU). Each
 // entry names a type of the relationship type catalog, and each field is
-// held to that type's row. Phase 0 parses and validates them; the catalog
-// holds observation, so that is the one type a driver can name today.
+// held to that type's row: a driver can name the types the catalog holds,
+// observation and management (#3633).
 
 // Provide is one relationship type a driver's component can be the upstream of.
 type Provide struct {
@@ -40,6 +44,81 @@ type Provide struct {
 	// from a pushed service; RecordEvery how often each record must.
 	ExpectEvery string `json:"expect_every,omitempty"`
 	RecordEvery string `json:"record_every,omitempty"`
+	// Operations are the commands this component can send another one it
+	// manages, by the command type asked of that component (reboot), and
+	// DeclaredValueWrites the ones that set a value on it, by the property or
+	// metric they set (volume). Each names one of this driver's own commands.
+	// Management only.
+	Operations          map[string]ManagedCommand `json:"operations,omitempty"`
+	DeclaredValueWrites map[string]ManagedCommand `json:"declared_value_writes,omitempty"`
+}
+
+// InstancePlaceholder is the argument value that becomes the relationship's
+// upstream instance: the record, or the port, the managed component is on.
+const InstancePlaceholder = "$instance"
+
+// ManagedCommand is one of a driver's own commands as it is sent for a
+// component it manages: the command type, and the params that go with it
+// beside it in the same object, such as {"command": "device-reboot",
+// "record": "$instance"}.
+type ManagedCommand struct {
+	Command string
+	Args    map[string]json.RawMessage
+}
+
+// UnmarshalJSON reads the command and takes every other field as a param.
+func (m *ManagedCommand) UnmarshalJSON(raw []byte) error {
+	args := map[string]json.RawMessage{}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return err
+	}
+	if c, ok := args["command"]; ok {
+		if err := json.Unmarshal(c, &m.Command); err != nil {
+			return fmt.Errorf("command: %w", err)
+		}
+		delete(args, "command")
+	}
+	m.Args = args
+	return nil
+}
+
+// MarshalJSON writes the object UnmarshalJSON reads.
+func (m ManagedCommand) MarshalJSON() ([]byte, error) {
+	out := make(map[string]any, len(m.Args)+1)
+	for k, v := range m.Args {
+		out[k] = v
+	}
+	out["command"] = m.Command
+	return json.Marshal(out)
+}
+
+// ArgsFor is the params this command carries for one instance, the
+// placeholder filled in.
+func (m ManagedCommand) ArgsFor(instance string) map[string]json.RawMessage {
+	out := make(map[string]json.RawMessage, len(m.Args))
+	for k, v := range m.Args {
+		if text, ok := argText(v); ok && text == InstancePlaceholder {
+			v, _ = json.Marshal(instance)
+		}
+		out[k] = v
+	}
+	return out
+}
+
+func argText(raw json.RawMessage) (string, bool) {
+	var s string
+	err := json.Unmarshal(raw, &s)
+	return s, err == nil
+}
+
+// Provide is the spec's first entry for a relationship type, or nil.
+func (s *Spec) Provide(relType string) *Provide {
+	for i := range s.Provides {
+		if s.Provides[i].Type == relType {
+			return &s.Provides[i]
+		}
+	}
+	return nil
 }
 
 // ProvideState is the one value of a provided relationship that says the
@@ -149,6 +228,9 @@ func (s *Spec) validateRelationships(cat Catalog) error {
 				return fmt.Errorf("driver: %s %s %q is not a duration above zero", where, name, every)
 			}
 		}
+		if err := s.validateManaged(where, t, p, cat); err != nil {
+			return err
+		}
 		key := p.Type + "/" + p.For
 		if p.RecordKey != nil {
 			key += "/" + p.RecordKey.Key
@@ -193,6 +275,74 @@ func (s *Spec) validateRelationships(cat Catalog) error {
 				}
 			}
 		}
+	}
+	return nil
+}
+
+// validateManaged holds a provides entry's operations and declared value
+// writes to its type, to the driver's own commands and to the catalogs.
+func (s *Spec) validateManaged(where string, t relationship.Type, p Provide, cat Catalog) error {
+	if len(p.Operations) > 0 && !t.Has(relationship.BehaviorRoutesCommands) {
+		return fmt.Errorf("driver: %s names operations, but a %s relationship passes no commands on", where, t.Name)
+	}
+	if len(p.DeclaredValueWrites) > 0 && !t.Has(relationship.BehaviorRoutesDeclaredValues) {
+		return fmt.Errorf("driver: %s names declared_value_writes, but a %s relationship passes no declared values on", where, t.Name)
+	}
+	if t.Has(relationship.BehaviorRoutesCommands) && len(p.Operations)+len(p.DeclaredValueWrites) == 0 {
+		return fmt.Errorf("driver: %s names no operations and no declared_value_writes, so nothing can be sent through it", where)
+	}
+	for _, name := range slices.Sorted(maps.Keys(p.Operations)) {
+		if cat != nil && !cat.CommandTypeExists(name) {
+			return fmt.Errorf("driver: %s operation %q is not a command type", where, name)
+		}
+		if err := s.validateManagedCommand(fmt.Sprintf("%s operation %q", where, name), p.Operations[name]); err != nil {
+			return err
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(p.DeclaredValueWrites)) {
+		at, m := fmt.Sprintf("%s declared_value_writes %q", where, key), p.DeclaredValueWrites[key]
+		if err := s.validateManagedCommand(at, m); err != nil {
+			return err
+		}
+		if cat == nil {
+			continue
+		}
+		if lane, ok := cat.LaneOf(key); !ok || (lane != "property" && lane != "metric") {
+			return fmt.Errorf("driver: %s is in no catalog of properties or metrics", at)
+		}
+		// The value is confirmed by reading what the command sets, so the two
+		// must be one key.
+		if target := cat.CommandTarget(m.Command); target != key {
+			return fmt.Errorf("driver: %s is sent by command %q, which sets %q", at, m.Command, target)
+		}
+	}
+	return nil
+}
+
+func (s *Spec) validateManagedCommand(at string, m ManagedCommand) error {
+	if m.Command == "" {
+		return fmt.Errorf("driver: %s names no command", at)
+	}
+	if !slices.ContainsFunc(s.Commands, func(c CommandBinding) bool { return c.CommandType == m.Command }) {
+		return fmt.Errorf("driver: %s names command %q, which this driver does not have", at, m.Command)
+	}
+	told := false
+	for _, name := range slices.Sorted(maps.Keys(m.Args)) {
+		raw := bytes.TrimSpace(m.Args[name])
+		if len(raw) == 0 || raw[0] == '[' || raw[0] == '{' || string(raw) == "null" {
+			return fmt.Errorf("driver: %s argument %q takes one value, a string, a number or true or false", at, name)
+		}
+		text, ok := argText(m.Args[name])
+		if !ok || !strings.HasPrefix(text, "$") {
+			continue
+		}
+		if text != InstancePlaceholder {
+			return fmt.Errorf("driver: %s argument %q is %q; the one placeholder is %s", at, name, text, InstancePlaceholder)
+		}
+		told = true
+	}
+	if !told {
+		return fmt.Errorf("driver: %s never says which instance it is for: give one argument the value %s", at, InstancePlaceholder)
 	}
 	return nil
 }

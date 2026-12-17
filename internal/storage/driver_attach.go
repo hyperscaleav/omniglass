@@ -38,7 +38,7 @@ type catalogMaps struct {
 	commands map[string]bool
 	// commandTargets holds which commands have a target (target_property_type
 	// or target_metric_type), false for fire-and-forget commands.
-	commandTargets map[string]bool
+	commandTargets map[string]string
 	secrets        map[string]bool
 	// calcOwned are the metric and property names a calc rule outputs: keys
 	// of the calc writer class, which a driver may not emit (ADR-0161).
@@ -55,7 +55,7 @@ func (c catalogMaps) ResolveKey(name string) (string, string, bool) {
 }
 func (c catalogMaps) EventPayloadSchema(name string) []byte { return c.schemas[name] }
 func (c catalogMaps) CommandTypeExists(name string) bool    { return c.commands[name] }
-func (c catalogMaps) CommandHasTarget(name string) bool     { return c.commandTargets[name] }
+func (c catalogMaps) CommandTarget(name string) string      { return c.commandTargets[name] }
 func (c catalogMaps) SecretTypeExists(name string) bool     { return c.secrets[name] }
 func (c catalogMaps) WriterClass(name string) writerclass.Class {
 	return writerclass.Of(name, c.calcOwned[name])
@@ -77,7 +77,7 @@ func loadDriverCatalogIn(ctx context.Context, q querier, namespace string) (cata
 		namespaces:     map[string]string{},
 		schemas:        map[string][]byte{},
 		commands:       map[string]bool{},
-		commandTargets: map[string]bool{},
+		commandTargets: map[string]string{},
 		secrets:        map[string]bool{},
 		calcOwned:      map[string]bool{},
 	}
@@ -151,18 +151,20 @@ func loadDriverCatalogIn(ctx context.Context, q querier, namespace string) (cata
 		}
 	}
 	targetRows, err := q.Query(ctx, `
-		select name from `+catalogRows("command_type", namespace)+` t
-		where target_property_type_id is not null or target_metric_type_id is not null`)
+		select t.name, coalesce(pt.name, mt.name) from `+catalogRows("command_type", namespace)+` t
+		left join property_type pt on pt.id = t.target_property_type_id
+		left join metric_type mt on mt.id = t.target_metric_type_id
+		where pt.id is not null or mt.id is not null`)
 	if err != nil {
 		return cat, fmt.Errorf("storage: load command targets: %w", err)
 	}
 	for targetRows.Next() {
-		var name string
-		if err := targetRows.Scan(&name); err != nil {
+		var name, target string
+		if err := targetRows.Scan(&name, &target); err != nil {
 			targetRows.Close()
 			return cat, fmt.Errorf("storage: scan command target: %w", err)
 		}
-		cat.commandTargets[name] = true
+		cat.commandTargets[name] = target
 	}
 	targetRows.Close()
 	if err := targetRows.Err(); err != nil {
