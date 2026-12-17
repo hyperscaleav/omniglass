@@ -551,7 +551,7 @@ provides:
 | `record_key` | The key the service names its records by: a registered property type |
 | `values` | The catalog names a record carries |
 | `expect_every` | The longest the service should go without pushing, `30s` or more. Past it, the [Not heard](/concepts/fleet/relationships/#when-a-service-goes-quiet) alarm raises |
-| `record_every` | How often each record should come. It is checked and stored, and nothing reads it yet |
+| `record_every` | The longest a record can go without being reported. Past it, the record is [missing](/concepts/fleet/relationships/#when-a-service-stops-listing-a-record) |
 
 The shortest `expect_every` counts when a driver declares more than one. Both times are durations, such as
 `90s` or `2m`. An `expect_every` under `30s` is refused: the server checks every 15 seconds, so it cannot
@@ -575,6 +575,27 @@ polls:
 ```
 
 What the services push is on [relationships](/concepts/fleet/relationships/#a-service-that-sends-its-own-records).
+
+## A poll that lists every record
+
+A poll that reads `records` and a `record_key` can say it returns the service's whole list, with
+`lists_records: true`:
+
+```yaml
+polls:
+  - name: devices
+    schedule: { every: 30s }
+    request: { path: /api/devices }
+    records: devices
+    record_key: { key: ucc-device-id, extract: { jsonpath: id } }
+    lists_records: true
+```
+
+When one run reads every page with no error and no cap, each live record on that key that the
+list left out is [missing](/concepts/fleet/relationships/#when-a-service-stops-listing-a-record). An
+empty list read to the end counts. A run that stopped early, was capped, or had an element with no
+record key says nothing about what is missing. A save refuses `lists_records` on a poll with no
+`records` or no `record_key`, and a second poll on the same key in one driver.
 
 ## A driver that receives webhooks
 

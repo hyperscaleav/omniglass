@@ -119,6 +119,43 @@ leaves `expect_every` out and names a `health_check` instead: a poll an outpost 
 answers, silence means nothing has changed. When it stops answering, the service's own reachability
 alarm says so.
 
+## When a service stops listing a record
+
+A service can stop knowing about a component or a system and say nothing. The record just stops
+coming. Omniglass notices in two ways, and each one marks the record **missing**.
+
+- **The service lists its records.** A poll that returns the whole list says so with
+  `lists_records: true`
+  ([the driver spec](/developer/integration/driver-spec/#a-poll-that-lists-every-record)). When one
+  read gets every page, with no error and no cap, each live record on that key that the read left
+  out is missing. An empty list that was read to the end counts: it says the service has none.
+- **The service says how often each record should come.** The driver's `record_every` is the
+  longest a record can go without being reported. Past it, the record is missing. This is how a
+  service that only pushes, and so has no list to read, is checked.
+
+A record reported again, by any poll, post or push, is live again. A record the service never
+reported is never reported, and stays that way: there is nothing yet to lose.
+
+**The server writes the presence on the component or system the record is about.** The property is
+`record-presence`, with the observing service as its instance. It reads `live`, `missing` or
+`ended`, and the server writes it only when it changes. No driver, rule or operator can write it. The
+relationship's own `presence` says one more thing, `unknown`, and only when the service itself is not
+heard, since then Omniglass cannot say whether the record is still listed.
+
+The shipped **Not listed by its service** rule (`record-not-listed`, warning) raises one alarm on that
+component or system when the presence is `missing`, and clears it when the record is live or ended.
+It is below outage, so the component stays up. It causes nothing, nothing causes it, and it leaves
+the service's own health as it was. It comes bound to every built-in and lab product. A command sent
+through the relationship still goes while the record is missing.
+
+- **While the service is not heard**, no record goes missing by time. The service's own
+  [Not heard](#when-a-service-goes-quiet) alarm or its reachability alarm already says what is wrong.
+  When it is heard again, each record gets a whole `record_every` before it can go missing.
+- **After the server was away** for more than 30 seconds, the time it was away is not counted, as for
+  a quiet service.
+- **The relationship API** lists `presence` and `missing_since` on each relationship, on the fleet,
+  system and component lists.
+
 ## Management: one component sends another's commands
 
 Some devices can be controlled through something else. A UCC platform can reboot a codec it lists,
@@ -280,9 +317,6 @@ slot assignments and system membership, not from relationships.
   service in their source, and `GET /components/{name}/relationships` lists what observes and manages a
   component, but its page has no Relationships panel yet
   ([#1396](https://github.com/hyperscaleav/omniglass/issues/1396)).
-- **A missing record raises nothing.** A driver may say how often each record should come
-  (`record_every`), but nothing reads it yet: a service that is heard and leaves one record out raises
-  no alarm ([#3633](https://github.com/hyperscaleav/omniglass/issues/3633)).
 - **Rules do not read observed values yet.** A system's event rules read its values through its slots,
   and a slot filled through an observation relationship arrives with the health model work
   ([#3636](https://github.com/hyperscaleav/omniglass/issues/3636)).

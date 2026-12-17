@@ -184,12 +184,14 @@ func (f *fanIngest) webhookLane(ev *ogv1.TelemetryBatch) (string, *ogv1.Telemetr
 }
 
 // landed is every observed row on a system, as evaluation key value instance
-// source, sorted.
+// source, sorted. The presence of a record, which the server writes, is not one
+// the service landed, so it is left out.
 func (f *fanIngest) landed(t *testing.T) []string {
 	t.Helper()
 	rows, err := f.conn.Query(f.ctx, `
 		select s.name, t.name, p.value #>> '{}', p.instance, p.source, p.provenance from property p
 			join system s on s.id = p.system_id join property_type t on t.id = p.property_type_id where p.provenance = 'observed'
+				and t.name <> 'record-presence'
 		union all
 		select s.name, t.name, m.value::text, m.instance, m.source, m.provenance from `+storagetest.MetricRows+` m
 			join system s on s.id = m.system_id join metric_type t on t.id = m.metric_type_id where m.provenance = 'observed'`)
@@ -301,7 +303,7 @@ func TestFanOutFollowsTheRelationships(t *testing.T) {
 	probed.Metrics = append(probed.Metrics, &ogv1.MetricSample{Name: "tcp-connect-time", Value: 1, Identity: room("zr-x")})
 	subject, ev = f.outpostLane(probed)
 	f.deliver(t, subject, ev, "")
-	if n := f.count(t, `select count(*) from property p join system s on s.id = p.system_id where s.name = 'room-c' and p.provenance = 'observed'`); n != 1 {
+	if n := f.count(t, `select count(*) from property p join system s on s.id = p.system_id where s.name = 'room-c' and p.provenance = 'observed' and p.property_type_id <> (select id from property_type where name = 'record-presence')`); n != 1 {
 		t.Errorf("once observed, room-c holds %d call-state rows, want one", n)
 	}
 	if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` m join metric_type t on t.id = m.metric_type_id where t.name = 'tcp-connect-time'`); n != 0 {
@@ -587,7 +589,7 @@ func TestAFannedValueIsLiveWhileItsObserverStillReportsIt(t *testing.T) {
 	if got := callState(f); got != "" {
 		t.Fatalf("the relationship ended: call-state is %q, want no live value", got)
 	}
-	if n := f.count(t, `select count(*) from property p join system s on s.id = p.system_id where s.name = 'room-a' and p.provenance = 'observed'`); n != 1 {
+	if n := f.count(t, `select count(*) from property p join system s on s.id = p.system_id where s.name = 'room-a' and p.provenance = 'observed' and p.property_type_id <> (select id from property_type where name = 'record-presence')`); n != 1 {
 		t.Fatalf("the relationship ended: room-a holds %d property rows, want its one row kept", n)
 	}
 
@@ -621,7 +623,7 @@ func TestARenamedObserverIsStillOneObserver(t *testing.T) {
 	}
 	rows := func() int {
 		return f.count(t, `select count(*) from property p join system s on s.id = p.system_id
-			where s.name = 'room-a' and p.provenance = 'observed'`)
+			where s.name = 'room-a' and p.provenance = 'observed' and p.property_type_id <> (select id from property_type where name = 'record-presence')`)
 	}
 	subject, ev := f.outpostLane(callState("active"))
 	f.deliver(t, subject, ev, "")

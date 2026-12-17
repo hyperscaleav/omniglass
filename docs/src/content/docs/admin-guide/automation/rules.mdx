@@ -416,7 +416,8 @@ the rules bound to its transport.
 The shipped rules come bound: each to the shipped products that report its key, the platform's rules
 to the server and outpost products, and `reachability-lost` to every transport whose probe reports
 `endpoint-reachable` (udp included, which is not dialed). `not-heard` comes bound to the built-in and lab
-products whose driver only receives pushes and says how often (`expect_every`); bind it to your own by hand.
+products whose driver only receives pushes and says how often (`expect_every`); bind it to your own by hand. `record-not-listed` comes bound to every
+built-in and lab product.
 A shipped rule on a device key no shipped
 product reports (`lamp-out`, `battery-low`) comes bound nowhere, since no device product ships; bind it
 to your products that report the key (the lab binds it to its own). A shipped rule

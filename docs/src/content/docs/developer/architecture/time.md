@@ -52,6 +52,7 @@ goes to the server component's log lines, not an event row.
 | notification tick | 2 s | queue | sends due [notifications](/concepts/health-and-alarms/alarms-actions/#delivery-the-notification-row) and their retries, and ends expired [snoozes](/concepts/health-and-alarms/alarms-actions/#snooze-silencing-an-alarm-for-a-while), announcing an alarm still raised |
 | outpost check-in age | 15 s | the clock | writes each claimed outpost's `checkin-age`, which `outpost-silent` reads |
 | heard age | 15 s | the clock | writes `heard-age-ratio` on each service that only pushes, which [`not-heard`](/concepts/fleet/relationships/#when-a-service-goes-quiet) reads |
+| record presence | 15 s | the clock | marks records not reported for their `record_every` as missing, and writes `record-presence`, which [`record-not-listed`](/concepts/fleet/relationships/#when-a-service-stops-listing-a-record) reads |
 | command queue health | 15 s | the clock | writes each outpost's command queue health on its platform component |
 | sweep ages | 10 s | each server | writes each server's `rule-sweep-age`, which `rule-sweep-stalled` reads |
 | receipt prune | 1 h | the clock | deletes telemetry receipts past their horizon |

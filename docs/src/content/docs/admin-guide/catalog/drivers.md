@@ -140,6 +140,14 @@ record key and land as before. A save refuses a key that is not a registered pro
 extract the transport cannot read, and `records` on anything but a JSON body. A
 [preview](#check-preview-and-run-a-poll-now) shows each sample's record key.
 
+### A poll that lists every record
+
+When a poll returns the service's whole list, add `lists_records: true`. A read that gets every page
+without error then tells Omniglass which records the service no longer lists, and each one is marked
+[missing](/concepts/fleet/relationships/#when-a-service-stops-listing-a-record). Use it on the poll
+that lists every room or every component, and not on one that lists only some, such as a list of
+volumes.
+
 ### Paged lists
 
 A platform with thousands of rooms lists them a page at a time. A poll that reads `records` declares

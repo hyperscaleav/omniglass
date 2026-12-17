@@ -316,7 +316,8 @@ func TestQueryCostOfEndingExpiredSnoozes(t *testing.T) {
 func TestQueryCostOfLandingAServicesRecords(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
-		Name: "land a push of one record per system",
+		Name:         "land a push of one record per system",
+		LocksPerItem: "the first report of a record writes its presence (live) as a property value under its owner's own lock (ADR-1747), and each record here has an owner of its own",
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
