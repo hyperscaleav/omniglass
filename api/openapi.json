@@ -17996,6 +17996,10 @@
           },
           "reason": {
             "type": "string"
+          },
+          "record_key": {
+            "$ref": "#/components/schemas/PushRecordKey",
+            "description": "The record the value was in, as it was sent; absent for the component's own value"
           }
         },
         "required": [

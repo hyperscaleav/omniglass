@@ -116,10 +116,14 @@ type pushInput struct {
 }
 
 type pushRejection struct {
-	Namespace string `json:"namespace,omitempty"`
-	Name      string `json:"name"`
-	Reason    string `json:"reason"`
+	Namespace string         `json:"namespace,omitempty"`
+	Name      string         `json:"name"`
+	Reason    string         `json:"reason"`
+	RecordKey *pushRecordKey `json:"record_key,omitempty" doc:"The record the value was in, as it was sent; absent for the component's own value"`
 }
+
+// recordName is a record as a refusal names it, from what its sender sent.
+func recordName(key, value string) string { return fmt.Sprintf("record %s %q", key, value) }
 
 // inNamespace is rej naming the namespace the item was read in.
 func inNamespace(rej pushRejection, namespace string) pushRejection {
@@ -356,7 +360,22 @@ type pushItems struct {
 	rejected *[]pushRejection
 }
 
-func (t pushItems) reject(r pushRejection) { *t.rejected = append(*t.rejected, r) }
+// reject leaves one value out, saying which record it was in.
+func (t pushItems) reject(of *ogv1.Identity, r pushRejection) {
+	if of != nil {
+		r.RecordKey = &pushRecordKey{Key: of.GetKey(), Value: of.GetValue()}
+	}
+	*t.rejected = append(*t.rejected, r)
+}
+
+// refuseItem is the refusal of the whole request over one value, saying which
+// record it was in.
+func refuseItem(of *ogv1.Identity, reason string) error {
+	if of != nil {
+		reason = recordName(of.GetKey(), of.GetValue()) + ": " + reason
+	}
+	return huma.Error422UnprocessableEntity(reason)
+}
 
 // count is how many values the batch holds.
 func (t pushItems) count() int {
@@ -369,18 +388,18 @@ func (t pushItems) count() int {
 func (t pushItems) add(identity *ogv1.Identity, metrics []pushMetric, properties []pushProperty, events []pushEvent) error {
 	for _, m := range metrics {
 		if rej, ok := reservedRejection(m.Name); ok {
-			t.reject(inNamespace(rej, m.Namespace))
+			t.reject(identity, inNamespace(rej, m.Namespace))
 			continue
 		}
 		mt, ok := t.reg.MetricIn(m.Namespace, m.Name)
 		if !ok {
-			t.reject(pushRejection{
+			t.reject(identity, pushRejection{
 				Namespace: m.Namespace, Name: m.Name, Reason: unregisteredReason(t.reg, m.Namespace, m.Name, "metric"),
 			})
 			continue
 		}
 		if rej, ok := classRejection(m.Name, mt.WriterClass, mt.WrittenBy); ok {
-			t.reject(inNamespace(rej, m.Namespace))
+			t.reject(identity, inNamespace(rej, m.Namespace))
 			continue
 		}
 		t.batch.Metrics = append(t.batch.Metrics, &ogv1.MetricSample{
@@ -390,34 +409,34 @@ func (t pushItems) add(identity *ogv1.Identity, metrics []pushMetric, properties
 
 	for _, p := range properties {
 		if rej, ok := reservedRejection(p.Name); ok {
-			t.reject(inNamespace(rej, p.Namespace))
+			t.reject(identity, inNamespace(rej, p.Namespace))
 			continue
 		}
 		pt, ok := t.reg.PropertyIn(p.Namespace, p.Name)
 		if !ok {
-			t.reject(pushRejection{
+			t.reject(identity, pushRejection{
 				Namespace: p.Namespace, Name: p.Name, Reason: unregisteredReason(t.reg, p.Namespace, p.Name, "property"),
 			})
 			continue
 		}
 		if rej, ok := classRejection(p.Name, pt.WriterClass, pt.WrittenBy); ok {
-			t.reject(inNamespace(rej, p.Namespace))
+			t.reject(identity, inNamespace(rej, p.Namespace))
 			continue
 		}
 		if p.Value == nil {
-			t.reject(pushRejection{
+			t.reject(identity, pushRejection{
 				Namespace: p.Namespace, Name: p.Name, Reason: "no value",
 			})
 			continue
 		}
 		raw, err := json.Marshal(p.Value)
 		if err != nil {
-			return huma.Error422UnprocessableEntity("property \"" + p.Name + "\": value is not encodable")
+			return refuseItem(identity, "property \""+p.Name+"\": value is not encodable")
 		}
 		// The same validator the property catalog itself obeys (ADR-0043):
 		// data_type shapes the value, the validation schema constrains it.
 		if err := key.ValidateValue(pt.DataType, raw, pt.Validation); err != nil {
-			return huma.Error422UnprocessableEntity("property \"" + p.Name + "\": " + err.Error())
+			return refuseItem(identity, "property \""+p.Name+"\": "+err.Error())
 		}
 		t.batch.Properties = append(t.batch.Properties, &ogv1.PropertySample{
 			Namespace: p.Namespace, Name: p.Name, Instance: p.Instance, ValueJson: string(raw), Ts: itemTS(p.TS), Identity: identity,
@@ -426,22 +445,22 @@ func (t pushItems) add(identity *ogv1.Identity, metrics []pushMetric, properties
 
 	for _, e := range events {
 		if rej, ok := reservedRejection(e.Name); ok {
-			t.reject(inNamespace(rej, e.Namespace))
+			t.reject(identity, inNamespace(rej, e.Namespace))
 			continue
 		}
 		et, ok := t.reg.EventIn(e.Namespace, e.Name)
 		if !ok {
-			t.reject(pushRejection{
+			t.reject(identity, pushRejection{
 				Namespace: e.Namespace, Name: e.Name, Reason: unregisteredReason(t.reg, e.Namespace, e.Name, "event"),
 			})
 			continue
 		}
 		if rej, ok := classRejection(e.Name, et.WriterClass, nil); ok {
-			t.reject(inNamespace(rej, e.Namespace))
+			t.reject(identity, inNamespace(rej, e.Namespace))
 			continue
 		}
 		if e.Message == "" && e.Payload == nil {
-			t.reject(pushRejection{
+			t.reject(identity, pushRejection{
 				Namespace: e.Namespace, Name: e.Name, Reason: "no content: set message or payload",
 			})
 			continue
@@ -450,10 +469,10 @@ func (t pushItems) add(identity *ogv1.Identity, metrics []pushMetric, properties
 		if e.Payload != nil {
 			raw, err := json.Marshal(e.Payload)
 			if err != nil {
-				return huma.Error422UnprocessableEntity("event \"" + e.Name + "\": payload is not encodable")
+				return refuseItem(identity, "event \""+e.Name+"\": payload is not encodable")
 			}
 			if err := key.ValidateValue("json", raw, et.PayloadSchema); err != nil {
-				return huma.Error422UnprocessableEntity("event \"" + e.Name + "\": " + err.Error())
+				return refuseItem(identity, "event \""+e.Name+"\": "+err.Error())
 			}
 			payload = raw
 		}
@@ -544,24 +563,24 @@ const maxListedEndpoints = 10
 // offender and lists the owner's endpoints, bounded: the caller already
 // resolved the owner within its own scope.
 func checkObservers(ctx context.Context, gw storage.Gateway, ownerID string, b *ogv1.TelemetryBatch) error {
-	named := map[string]bool{}
-	note := func(key, inst string) {
-		if !probekeys.IsOutpostOnly(key) {
-			named[inst] = true
+	named := map[string]*ogv1.Identity{} // each instance, and the record that first names it
+	note := func(key, inst string, of *ogv1.Identity) {
+		if _, seen := named[inst]; !seen && !probekeys.IsOutpostOnly(key) {
+			named[inst] = of
 		}
 	}
 	for _, m := range b.Metrics {
-		note(m.GetName(), m.GetInstance())
+		note(m.GetName(), m.GetInstance(), m.GetIdentity())
 	}
 	for _, p := range b.Properties {
-		note(p.GetName(), p.GetInstance())
+		note(p.GetName(), p.GetInstance(), p.GetIdentity())
 	}
 	for _, e := range b.Events {
-		note(e.GetName(), e.GetInstance())
+		note(e.GetName(), e.GetInstance(), e.GetIdentity())
 	}
 	for _, inst := range slices.Sorted(maps.Keys(named)) {
 		if _, ok := transport.ByName(inst); ok {
-			return huma.Error422UnprocessableEntity(fmt.Sprintf(
+			return refuseItem(named[inst], fmt.Sprintf(
 				"instance %q names a transport, so an endpoint: an endpoint is the value's observer and goes in source (#2885); name a value of the key (a port, an outlet) as the instance, or none for the component as a whole",
 				inst))
 		}

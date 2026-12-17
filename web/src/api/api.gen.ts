@@ -10128,6 +10128,8 @@ export type PushRejection = {
   name: string;
   namespace?: string;
   reason: string;
+  /** The record the value was in, as it was sent; absent for the component's own value */
+  record_key?: PushRecordKey;
 };
 
 export type PushOutputBody = {

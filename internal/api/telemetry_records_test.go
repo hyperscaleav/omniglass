@@ -365,6 +365,15 @@ func TestARecordIsHeldToItsShape(t *testing.T) {
 	bad := record("R-1", 1)
 	bad["metrics"] = []map[string]any{{"name": "booking-count", "instance": "https", "value": 1}}
 	refuse("an endpoint as the instance", "bookings", []map[string]any{bad}, "names a transport")
+	// A refusal of a record's value says which record it is about, as the
+	// sender named it.
+	const which = `record ucc-room-id \"R-7\"`
+	bad = record("R-7", 1)
+	bad["metrics"] = []map[string]any{{"name": "booking-count", "instance": "https", "value": 1}}
+	refuse("which record names the endpoint", "bookings", []map[string]any{good, bad}, which)
+	bad = record("R-7", 1)
+	bad["properties"] = []map[string]any{{"name": "booking-state", "value": "no-such-state"}}
+	refuse("which record holds the bad property", "bookings", []map[string]any{good, bad}, which+`: property \"booking-state\"`)
 	many := make([]map[string]any, 1001)
 	for i := range many {
 		many[i] = record(fmt.Sprintf("R-%d", i), 1)
@@ -377,6 +386,20 @@ func TestARecordIsHeldToItsShape(t *testing.T) {
 	r["properties"] = []map[string]any{{"name": "health", "value": "healthy"}}
 	if got := f.push(f.owner, "bookings", r); len(got.Rejected) != 2 || got.Accepted.Metrics+got.Accepted.Properties != 0 {
 		t.Errorf("server-written keys in a record: %+v, want both rejected", got)
+	}
+	// Each value left out says which record it was in; one of the service's own
+	// names none.
+	r = record("R-7", 1)
+	r["metrics"] = []map[string]any{{"name": "no-such-metric", "value": 1}}
+	var got struct {
+		Rejected []map[string]any `json:"rejected"`
+	}
+	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/telemetry:push", map[string]any{
+		"owner":   map[string]any{"kind": "component", "ref": "bookings"},
+		"metrics": []map[string]any{{"name": "no-such-metric", "value": 1}}, "records": []map[string]any{r}}, http.StatusAccepted), &got)
+	if len(got.Rejected) != 2 || got.Rejected[0]["record_key"] != nil ||
+		!reflect.DeepEqual(got.Rejected[1]["record_key"], map[string]any{"key": "ucc-room-id", "value": "R-7"}) {
+		t.Errorf("rejected = %v, want the service's own value with no record, then the one of record R-7", got.Rejected)
 	}
 	wantLanded(t, f.landed())
 }
