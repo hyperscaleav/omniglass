@@ -108,8 +108,9 @@ func TestQueryCostOfAnOutageMovingTheAlarmsBelowIt(t *testing.T) {
 // lane per record: the ingest path every UCC platform poll and webhook takes
 // (#3633). Half the records are about components and half about systems. With
 // matched false no record has a relationship, so all of them are kept as
-// unmatched records.
-func landRecordsPath(name string, matched bool) querycost.Path {
+// unmatched records. With compared the service's driver matches records
+// (#3760), so each brings its compared fields, the same in both batches.
+func landRecordsPath(name string, matched, compared bool) querycost.Path {
 	const service, key = "ucc", "ucc-room-id"
 	return querycost.Path{
 		Name:         name,
@@ -129,6 +130,9 @@ func landRecordsPath(name string, matched bool) querycost.Path {
 					from generate_series(1, $1::int) n cross join (select id from component where name = $3) u
 					left join component c on c.name = 'codec-' || n left join system s on s.name = 'room-' || n`, items, key, service)
 			}
+			if compared {
+				matchingService(t, db, gw, service)
+			}
 			var id string
 			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = $1`, service).Scan(&id); err != nil {
 				t.Fatal(err)
@@ -146,6 +150,10 @@ func landRecordsPath(name string, matched bool) querycost.Path {
 				f := &storage.FannedRows{Writer: storage.FanoutWriter(id)}
 				now := time.Now().UTC()
 				for _, k := range keys {
+					if compared {
+						b.Records = append(b.Records, storage.ServiceRecordWrite{ServiceID: id, Key: k.Key, Value: k.Value,
+							Fields: map[string]string{"ucc-room-id": k.Value, "serial-number": "SN-" + k.Value}})
+					}
 					o, ok := res[id].Owners[k]
 					if !ok {
 						b.Unmatched = append(b.Unmatched, storage.UnmatchedRecordWrite{ObservedByID: id, Key: k.Key, Value: k.Value, Count: 2, FirstAt: now, LastAt: now, Keys: []string{"participant-count"}})
@@ -168,6 +176,7 @@ func landRecordsPath(name string, matched bool) querycost.Path {
 				t.Fatal(err)
 			}
 			db.Exec(t, `update observation_relationship_live set last_reported_at = now() - interval '1 minute'`)
+			db.Exec(t, `delete from match_due`)
 			return func() error { return land("second", 2) }
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
@@ -183,6 +192,15 @@ func landRecordsPath(name string, matched bool) querycost.Path {
 			if !matched {
 				wantLanded, wantUnmatched = 0, min(items, storage.UnmatchedBound)
 			}
+			if compared {
+				var kept, due int
+				if err := db.Conn.QueryRow(ctx, `select (select count(*) from service_record_field), (select count(*) from match_due)`).Scan(&kept, &due); err != nil {
+					t.Fatal(err)
+				}
+				if kept != 2*items || due != 0 {
+					t.Errorf("%d fields kept and %d records due a match again, want %d and none", kept, due, 2*items)
+				}
+			}
 			if landed != wantLanded || unmatched != wantUnmatched {
 				t.Errorf("%d values landed and %d records are unmatched, want %d and %d", landed, unmatched, wantLanded, wantUnmatched)
 			}
@@ -194,13 +212,79 @@ func landRecordsPath(name string, matched bool) querycost.Path {
 // components.
 func TestQueryCostOfLandingMatchedRecords(t *testing.T) {
 	t.Parallel()
-	querycost.Check(t, landRecordsPath("land a service's batch, every record with a relationship", true))
+	querycost.Check(t, landRecordsPath("land a service's batch, every record with a relationship", true, false))
 }
 
 // A service's batch of records no relationship names.
 func TestQueryCostOfLandingUnmatchedRecords(t *testing.T) {
 	t.Parallel()
-	querycost.Check(t, landRecordsPath("land a service's batch, every record unmatched", false))
+	querycost.Check(t, landRecordsPath("land a service's batch, every record unmatched", false, false))
+}
+
+// The same two batches from a service whose driver matches records: what a
+// poll pays to find that no compared field changed.
+func TestQueryCostOfLandingComparedRecords(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, landRecordsPath("land a service's batch, every record with a relationship and unchanged compared fields", true, true))
+	querycost.Check(t, landRecordsPath("land a service's batch, every record unmatched with unchanged compared fields", false, true))
+}
+
+// matchingService makes a component an instance of a product whose driver
+// matches records.
+func matchingService(t testing.TB, db *querycost.DB, gw *storage.PG, service string) {
+	t.Helper()
+	name := "platform"
+	if _, err := gw.CreateDriver(context.Background(), "", storage.Driver{Name: name, Label: name, Version: "1.0.0", Spec: []byte(matchingSpec)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateProduct(context.Background(), "", storage.Product{Name: name, Label: name, Kind: string(storage.ProductService), DriverID: &name, ComponentType: "display"}); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `update component set product_id = (select id from product where name = $1) where name = $2`, name, service)
+}
+
+// A new platform's whole list is matched at once, in a fleet of 5,000 other
+// components with serial numbers: the pass looks each value up and never walks
+// the fleet.
+func TestQueryCostOfMatchingRecords(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "match a service's records to components and link them",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into location (name, location_type) values ('north', (select id from location_type where name = 'campus'))`)
+			db.Exec(t, `insert into component (name, product_id, location_id) select n, (select id from product where name = 'generic-device'), (select id from location) from unnest(array['ucc']) n`)
+			db.Exec(t, `insert into component (name, product_id, location_id) select 'codec-' || n, (select id from product where name = 'generic-device'), (select id from location) from generate_series(1, 5000) n`)
+			matchingService(t, db, gw, "ucc")
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, source)
+				select now(), 'component', id, (select id from property_type where name = 'serial-number'), to_jsonb('SN-' || substr(name, 7)), 'observed', 'snmp'
+				from component where name like 'codec-%'`)
+			db.Exec(t, `insert into unmatched_record (observed_by_id, key_id, value, heard_count, first_heard_at, last_heard_at)
+				select (select id from component where name = 'ucc'), (select id from property_type where name = 'ucc-device-id'), 'd' || n, 1, now(), now() from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into service_record (service_id, key_id, value) select observed_by_id, key_id, value from unmatched_record`)
+			db.Exec(t, `delete from match_due`)
+			db.Exec(t, `insert into service_record_field (service_id, key_id, value, field_key_id, field_value)
+				select observed_by_id, key_id, value, (select id from property_type where name = 'serial-number'), 'SN-' || substr(value, 2) from unmatched_record`)
+			db.Exec(t, `update match_key set refilled = true`)
+			for _, table := range []string{"component", "match_value", "service_record", "service_record_field", "unmatched_record", "match_due", "observation_relationship"} {
+				db.Exec(t, `analyze `+table)
+			}
+			return func() error { _, err := gw.MatchRecords(ctx); return err }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var linked, due int
+			if err := db.Conn.QueryRow(context.Background(), `select (select count(*) from observation_relationship where by = 'match' and ended_at is null), (select count(*) from match_due)`).Scan(&linked, &due); err != nil {
+				t.Fatal(err)
+			}
+			if linked != items || due != 0 {
+				t.Errorf("linked %d records and left %d marks, want %d and none", linked, due, items)
+			}
+		},
+	})
 }
 
 // managedReboots fills db with items codecs, each managed by one platform as

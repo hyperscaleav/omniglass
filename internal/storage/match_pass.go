@@ -44,7 +44,7 @@ const (
 
 const (
 	// matchMarksAtOnce is how many marks one round reads.
-	matchMarksAtOnce = 5000
+	matchMarksAtOnce = 1000
 	// matchRoundsMost bounds the rounds of one pass: a device that links lets
 	// its system link in the next round, and no chain is near this long.
 	matchRoundsMost = 50
