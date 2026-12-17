@@ -619,7 +619,8 @@ func TestQueryCostOfReadingWhatAServiceReportedDoesNotReadHistory(t *testing.T) 
 	t.Parallel()
 	const deep = 3 // the series given a history, the first the read picks
 	r := querycost.Check(t, querycost.Path{
-		Name: "read the values a service reported on systems that keep a long history",
+		Name:         "read the values a service reported on systems that keep a long history",
+		LogEveryPlan: true,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx, all := context.Background(), scope.Set{All: true}
 			gw, id := reportedFixture(t, db, items)
@@ -656,7 +657,7 @@ func TestQueryCostOfReadingWhatAServiceReportedDoesNotReadHistory(t *testing.T) 
 		}
 	}
 	if !checked {
-		t.Log("the system properties read was too quick to log a plan, so its rows read were not checked")
+		t.Error("no plan was logged for the system properties read, so its rows read were not checked")
 	}
 }
 

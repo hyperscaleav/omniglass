@@ -87,20 +87,20 @@ func reportedOwnersOf(ctx context.Context, q querier, serviceID string, comp, sy
 
 // ReportedValue is one current value a service reported on another owner.
 type ReportedValue struct {
-	Kind      string // "metric" or "property"
-	Key       string
-	Label     string
-	Unit      string
-	Instance  string
-	Value     json.RawMessage
+	Kind     string // "metric" or "property"
+	Key      string
+	Label    string
+	Unit     string
+	Instance string
+	Value    json.RawMessage
 	// TS is when the value last changed (a property is stored only then) or, for
 	// a metric, when its newest sample was taken. ObservedAt is when the service
 	// last reported it, which is later than TS for a property that stood still.
 	TS         time.Time
 	ObservedAt time.Time
 	OwnerKind  string // "component" or "system"
-	OwnerID   string
-	Owner     string // its current name
+	OwnerID    string
+	Owner      string // its current name
 	// Endpoint is the service's endpoint the series came through: a service
 	// that reports one key through two endpoints keeps two series, and this tells
 	// them apart.

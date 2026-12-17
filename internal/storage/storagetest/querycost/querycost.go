@@ -55,6 +55,10 @@ type Path struct {
 	// their SQL, each with the reason it has to. None may read the whole list
 	// each time.
 	PerItem map[string]string
+	// LogEveryPlan logs the plan of every statement, not only those that took a
+	// millisecond, for a path whose test reads rows read from a plan and must
+	// not pass for want of one.
+	LogEveryPlan bool
 	// Verify fails t when the path did not do its work, so that a path with
 	// nothing to do does not pass as a cheap one. It is not measured.
 	Verify func(t testing.TB, db *DB, items int)
@@ -167,6 +171,9 @@ func measure(t *testing.T, p Path, items int) Run {
 	}
 	db := &DB{DSN: dsn, Conn: connect(), lock: newLockTracer(connect())}
 	db.Exec(t, `create extension if not exists pg_stat_statements`)
+	if p.LogEveryPlan {
+		db.Exec(t, `do $$ begin execute format('alter database %I set auto_explain.log_min_duration = 0', current_database()); end $$`)
+	}
 	run := p.Setup(t, db, items)
 	db.Exec(t, `analyze`)
 	db.Exec(t, `set auto_explain.log_min_duration = -1`) // reading the log must not add to it
