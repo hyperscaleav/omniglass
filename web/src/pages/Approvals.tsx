@@ -114,6 +114,7 @@ export default function Approvals(): JSX.Element {
           <div role="group" aria-label="Kind" data-testid="approvals-kind">
             <Select
               options={KIND_OPTIONS}
+              placeholder="All kinds"
               value={KIND_OPTIONS.find((o) => o.value === kind())}
               onChange={(o) => change(setKind)(o.value)}
               optionValue="value"

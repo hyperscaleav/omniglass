@@ -60,6 +60,14 @@ describe("Approvals", () => {
     expect(row.getByRole("checkbox", { name: /Tick: Switch 1 connects Camera 1/ })).toBeTruthy();
   });
 
+  it("names the unset kind filter All kinds, not a bare placeholder", async () => {
+    await mount({ "/approvals": list([item("1")]) });
+    await screen.findByTestId("approval-1");
+    const kind = within(screen.getByTestId("approvals-kind"));
+    expect(kind.getByText("All kinds")).toBeTruthy();
+    expect(kind.queryByText(/Select/)).toBeNull();
+  });
+
   it("gives a row the reader may not decide no tick box and says what it needs", async () => {
     const locked = item("3", {
       can_approve: false,
