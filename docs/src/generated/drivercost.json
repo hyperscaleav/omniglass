@@ -397,35 +397,15 @@
         "newtron-core-nvp",
         "newtron-panel-nvp",
         "newtron-slate-nvp"
-      ],
-      "drivers": [
+      ]
+    },
+    {
+      "kind": "tcp",
+      "interval": "1m0s",
+      "polled_by": [
         "newtron-panel-nvp",
         "newtron-slate-nvp"
-      ],
-      "memory_per_task_kib": {
-        "median": 129.58125,
-        "min": 91.33375,
-        "max": 167.82875,
-        "n": 2
-      },
-      "memory_per_endpoint_kib": {
-        "median": 175.24812500000002,
-        "min": 167.82875,
-        "max": 182.6675,
-        "n": 2
-      },
-      "cpu_per_run_ms": {
-        "median": 1.8338836648740395,
-        "min": 1.6617940525295853,
-        "max": 2.005973277218494,
-        "n": 2
-      },
-      "millicores_per_task": {
-        "median": 0.061129455495801316,
-        "min": 0.05539313508431951,
-        "max": 0.06686577590728313,
-        "n": 2
-      }
+      ]
     },
     {
       "kind": "telnet"
@@ -743,17 +723,11 @@
       "product": "newtron-panel-7",
       "polls": [
         "30s",
-        "30s"
+        "30s",
+        "1m0s"
       ],
-      "measured": true,
-      "step_tasks": 1600,
-      "memory_per_task_kib": 91.33375,
-      "memory_per_endpoint_kib": 182.6675,
-      "millicores_per_task": 0.05539313508431951,
-      "cpu_per_run_ms": 1.6617940525295853,
-      "thread_cpu_per_run_ms": 0.12078262858333327,
-      "thread_share": 0.07268206815367872,
-      "reason": "newtron-panel-nvp warm: the loaded line starts 20.7 MiB below the idle outpost, so the first tasks filled heap it already held and no jump shows"
+      "measured": false,
+      "reason": "its polls changed since the sweep; not yet measured at its polls"
     },
     {
       "driver": "newtron-panel-web",
@@ -766,17 +740,11 @@
       "kind": "tcp",
       "product": "newtron-slate-5",
       "polls": [
-        "30s"
+        "30s",
+        "1m0s"
       ],
-      "measured": true,
-      "step_tasks": 1600,
-      "memory_per_task_kib": 167.82875,
-      "memory_per_endpoint_kib": 167.82875,
-      "millicores_per_task": 0.06686577590728313,
-      "cpu_per_run_ms": 2.005973277218494,
-      "thread_cpu_per_run_ms": 0.11126806335069432,
-      "thread_share": 0.05546836770676224,
-      "reason": "newtron-slate-nvp warm: the loaded line starts 24.1 MiB below the idle outpost, so the first tasks filled heap it already held and no jump shows"
+      "measured": false,
+      "reason": "its polls changed since the sweep; not yet measured at its polls"
     },
     {
       "driver": "polaris-amp-snmp",

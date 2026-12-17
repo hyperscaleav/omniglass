@@ -99,7 +99,9 @@ type systemRow struct{ Key, Name, Label, Standard, SystemType, Room string }
 // componentRow is one component of a plan: a product placed in a room of Site,
 // filling Slot of System. Its Name is the plan's own (the world's, #2773):
 // the seed onboards the component under exactly that name. A webhook
-// sender's component (#1747) is placed at its site and fills no slot.
+// sender's component (#1747) is placed at its site and fills no slot; with an
+// empty Room it is at no location (#3760), and Site still says whose outpost
+// runs it.
 type componentRow struct {
 	Key, Name, Product, Site, Room, System, Slot string
 	// Control wires the device's control face too (scenario.SlotFill.Control).
@@ -322,7 +324,13 @@ func planRowsOf(p *scenario.Plan, sending bool) planRows {
 			if !ps.HasAddress() && !sending {
 				continue
 			}
-			r.Components = append(r.Components, componentRow{Key: ps.Name, Name: ps.Name, Label: ps.Label, Product: ps.Profile, Site: site.Name, Room: site.Name})
+			// A service that matches its records matches at its location and
+			// below (#3760), so one account for every site is at no location.
+			at := site.Name
+			if matchesRecords(ps.Profile) {
+				at = ""
+			}
+			r.Components = append(r.Components, componentRow{Key: ps.Name, Name: ps.Name, Label: ps.Label, Product: ps.Profile, Site: site.Name, Room: at})
 			comp := len(r.Components) - 1
 			if ps.Webhook {
 				r.Senders = append(r.Senders, senderRow{Comp: comp, Systems: ps.Systems, Service: ps.Service})
@@ -402,13 +410,16 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	if res.Services, err = seedPlanServices(ctx, gw, actorID, rows, compIDs, sysIDs); err != nil {
 		return res, err
 	}
+	if err := seedMistypedSerial(ctx, gw, actorID, rows, compIDs, created); err != nil {
+		return res, err
+	}
 	run.done("services")
 	// The scene's names are the plan's: each component by its world name.
 	byName := make(map[string]string, len(compIDs))
-	siteOf := map[string]string{}
+	rowOf := make(map[string]componentRow, len(compIDs))
 	for i, c := range rows.Components {
 		byName[c.Name] = compIDs[i]
-		siteOf[compIDs[i]] = c.Site
+		rowOf[compIDs[i]] = c
 	}
 	var scene Scene
 	if opts.Scene != "" {
@@ -452,7 +463,7 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	if opts.Scene == "" {
 		return res, nil
 	}
-	outpostOf := func(compID string) *string { return opts.pinOf(siteOf[compID]) }
+	outpostOf := func(compID string) *string { return opts.pinOf(rowOf[compID]) }
 	hq := "" // the outpost whose self-logs the scene lands: its telemetry's site's
 	if site := scene.Telemetry.OutpostLogs; site != "" {
 		if o := opts.outpostOf(site); o != nil {
@@ -618,8 +629,12 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 		} else if !errors.Is(err, storage.ErrComponentNotFound) {
 			return nil, nil, nil, nil, fmt.Errorf("devseed: look up component %q: %w", c.Key, err)
 		}
-		prod, loc := c.Product, locIDs[c.Room]
-		made, err := gw.CreateComponent(ctx, actorID, storage.ComponentSpec{Name: c.Name, Label: c.label(typeLabels), ProductName: &prod, LocationName: &loc,
+		prod := c.Product
+		var at *string
+		if loc := locIDs[c.Room]; c.Room != "" {
+			at = &loc
+		}
+		made, err := gw.CreateComponent(ctx, actorID, storage.ComponentSpec{Name: c.Name, Label: c.label(typeLabels), ProductName: &prod, LocationName: at,
 			Match: storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}}, all, all, all, all, all)
 		if err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("devseed: create component %q: %w", c.Key, err)

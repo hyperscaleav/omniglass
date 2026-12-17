@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -69,11 +70,20 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	// The platform lists the components it manages; a camera or a microphone
 	// is a room's peripheral on it (#2865).
 	var listed []world.Listing
+	signedIn := map[string]bool{}
 	for _, l := range w.Listed(observedBy) {
-		if scenario.PlatformManages(l.Type) {
+		if !scenario.PlatformManages(l.Type) {
+			continue
+		}
+		signedIn[l.System] = true
+		// A training room's scheduling panel may be the one whose serial number
+		// the seed typed on another component too (#3760), which never links.
+		if l.Type != "scheduling-panel" || !strings.Contains(l.System, "training-room") {
 			listed = append(listed, l)
 		}
 	}
+	// A sign's room has nothing signed in to the platform, so it lists none.
+	covers = slices.DeleteFunc(covers, func(sys string) bool { return !signedIn[sys] })
 	if len(listed) <= pageOfDevices {
 		t.Fatalf("the world lists %d devices, want more than the %d a page holds so the poll must walk", len(listed), pageOfDevices)
 	}
@@ -249,33 +259,35 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 		time.Sleep(15 * time.Second)
 	}
 
-	// A room id and a device id no relationship names stay unmatched records.
+	// Every link above is the driver's match, not the seed's (#3760), and what
+	// stays unmatched says why: the device nobody added, and the scheduling panel
+	// whose serial number was typed on another component too.
 	var unmatched struct {
 		Records []struct {
-			Key, Value string
+			Value string
+			Match struct{ Reason string }
 		} `json:"records"`
 	}
 	deadline = time.Now().Add(6 * time.Minute)
 	for {
+		spare, twice, others := false, 0, 0
 		if err := get("/components/"+url.PathEscape(observedBy)+"/unmatched", &unmatched); err == nil {
-			room, device := false, false
 			for _, u := range unmatched.Records {
-				room = room || (u.Key == "ucc-room-id" && strings.HasPrefix(u.Value, "zr-"))
-				device = device || (u.Key == "ucc-device-id" && strings.HasPrefix(u.Value, "zd-"))
-			}
-			if room && device {
-				// The account's rooms list holds rooms only: a device id is
-				// observed as a device, so it never waits as a room (#2757).
-				for _, u := range unmatched.Records {
-					if u.Key == "ucc-room-id" && strings.HasPrefix(u.Value, "dev-") {
-						t.Fatalf("the observing component %s holds %q unmatched as a room id, want device ids only as devices", observedBy, u.Value)
-					}
+				switch {
+				case u.Value == "zd-spare-bar" && strings.HasPrefix(u.Match.Reason, "No component has serial number"):
+					spare = true
+				case strings.HasPrefix(u.Match.Reason, "Two components have serial number"):
+					twice++
+				default:
+					others++
 				}
+			}
+			if spare && twice <= 1 && others == 0 {
 				break
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("after six minutes the observing component %s holds %v unmatched, want a room and a device no relationship names", observedBy, unmatched.Records)
+			t.Fatalf("after six minutes the observing component %s holds %+v unmatched, want the device nobody added and at most one serial number typed twice", observedBy, unmatched.Records)
 		}
 		time.Sleep(10 * time.Second)
 	}

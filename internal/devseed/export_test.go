@@ -76,3 +76,24 @@ func PlannedComponentLabels(p *scenario.Plan) []ScopedLabel {
 	}
 	return out
 }
+
+// ProductReports says whether a product's driver reads the key of it.
+func ProductReports(product, key string) bool {
+	for _, p := range fleetProducts() {
+		if p.Name != product || p.Driver == "" {
+			continue
+		}
+		sp, err := fleetDriverSpec(p.Driver)
+		if err != nil {
+			return false
+		}
+		for _, poll := range sp.Polls {
+			for _, e := range poll.Emits {
+				if e.Name == key {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
