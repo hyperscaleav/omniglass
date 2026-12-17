@@ -71,6 +71,10 @@ type actionRoute struct {
 	// and returns whatever path segment its work produced (an alarm id, a
 	// component name), or "" when the request needs nothing from it.
 	prepare func(c *apiClient, ownerTok, target string) string
+	// row is an insert run against one target after prepare, for a row no route
+	// makes: $1 is the target's name and $2 what prepare returned, and the id
+	// it returns takes that one's place.
+	row string
 	// request builds the call against target, given what prepare returned.
 	request func(target, made string) (method, path string, body map[string]any)
 	// ok is the status a permitted call answers.
@@ -106,7 +110,7 @@ var scopedEntities = []scopedEntity{
 	// product), so the matrix's generic create body works unchanged.
 	{
 		resource: "component", base: "/components", typeField: "product", typeValue: "generic-device",
-		actions: append(propertyActions("/components"), componentActions()...),
+		actions: append(append(propertyActions("/components"), componentActions()...), relationshipActions()...),
 	},
 }
 
@@ -253,6 +257,69 @@ func componentActions() []actionRoute {
 			ok: http.StatusAccepted,
 		},
 	}
+}
+
+// relationshipActions are the writes of a relationship and of a proposal of one
+// (#3634). Each names two components, and the target is tried at both ends: a
+// power relationship takes update on the downstream and on the upstream. The
+// other end is made under az-root, where both users may write, so the split is
+// the target's own.
+func relationshipActions() []actionRoute {
+	type ends func(target, other string) (upstream, downstream string)
+	atDownstream := ends(func(target, other string) (string, string) { return other, target })
+	atUpstream := ends(func(target, other string) (string, string) { return target, other })
+	body := func(up, down string) map[string]any {
+		return map[string]any{"type": "power", "upstream": up, "upstream_instance": "1", "downstream_kind": "component", "downstream": down}
+	}
+	otherEnd := func(route string) func(*apiClient, string, string) string {
+		return func(c *apiClient, ownerTok, target string) string {
+			name := route + "-" + target
+			c.do(ownerTok, http.MethodPost, "/components", map[string]any{"name": name, "product": "generic-device", "parent": "az-root"}, http.StatusCreated)
+			return name
+		}
+	}
+	made := func(route string, e ends, end bool) func(*apiClient, string, string) string {
+		return func(c *apiClient, ownerTok, target string) string {
+			up, down := e(target, otherEnd(route)(c, ownerTok, target))
+			var r struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/relationships", body(up, down), http.StatusCreated), &r); err != nil {
+				c.t.Fatalf("decode the relationship: %v", err)
+			}
+			if end {
+				c.do(ownerTok, http.MethodDelete, "/relationships/"+r.ID, nil, http.StatusNoContent)
+			}
+			return r.ID
+		}
+	}
+	on := func(method, path, verb string) func(string, string) (string, string, map[string]any) {
+		return func(_, id string) (string, string, map[string]any) { return method, path + "/" + id + verb, nil }
+	}
+	var out []actionRoute
+	for _, x := range []struct {
+		end    string
+		at     ends
+		upName string
+		dnName string
+	}{{"downstream", atDownstream, "$2::text", "$1::text"}, {"upstream", atUpstream, "$1::text", "$2::text"}} {
+		// Nothing proposes a power relationship over HTTP.
+		proposal := `insert into relationship_proposal (relationship_type, upstream_component_id, upstream_instance, downstream_component_id, source)
+			select 'power', u.id, '1', d.id, 'matrix' from component u, component d where u.name = ` + x.upName + ` and d.name = ` + x.dnName + ` returning id::text`
+		out = append(out,
+			actionRoute{
+				name: "make-relationship-" + x.end, prepare: otherEnd("rel-make-" + x.end), ok: http.StatusCreated,
+				request: func(target, other string) (string, string, map[string]any) {
+					return http.MethodPost, "/relationships", body(x.at(target, other))
+				},
+			},
+			actionRoute{name: "end-relationship-" + x.end, prepare: made("rel-end-"+x.end, x.at, false), ok: http.StatusNoContent, request: on(http.MethodDelete, "/relationships", "")},
+			actionRoute{name: "purge-relationship-" + x.end, prepare: made("rel-purge-"+x.end, x.at, true), ok: http.StatusNoContent, request: on(http.MethodPost, "/relationships", ":purge")},
+			actionRoute{name: "accept-proposal-" + x.end, prepare: otherEnd("rel-accept-" + x.end), row: proposal, ok: http.StatusOK, request: on(http.MethodPost, "/relationship-proposals", ":accept")},
+			actionRoute{name: "dismiss-proposal-" + x.end, prepare: otherEnd("rel-dismiss-" + x.end), row: proposal, ok: http.StatusOK, request: on(http.MethodPost, "/relationship-proposals", ":dismiss")},
+		)
+	}
+	return out
 }
 
 // systemActions are the membership and slot writes, the routes that hang off a
@@ -545,7 +612,7 @@ func runAuthzMatrix(t *testing.T, e scopedEntity) {
 	// row through a different door.
 	for _, r := range e.actions {
 		t.Run(r.name, func(t *testing.T) {
-			runActionRouteSplit(t, ctx, srv.URL, ownerTok, narrow, mixed, r)
+			runActionRouteSplit(t, ctx, dsn, srv.URL, ownerTok, narrow, mixed, r)
 		})
 	}
 }
@@ -558,7 +625,7 @@ func runAuthzMatrix(t *testing.T, e scopedEntity) {
 // first, which is the part that makes the 403 mean what it says: the caller is
 // being turned away from something that is really there and that it really can
 // see, not from an empty address.
-func runActionRouteSplit(t *testing.T, ctx context.Context, base, ownerTok, narrow, mixed string, r actionRoute) {
+func runActionRouteSplit(t *testing.T, ctx context.Context, dsn, base, ownerTok, narrow, mixed string, r actionRoute) {
 	// Its own client, bound to the subtest's own T: the parent's client would
 	// report a failure against the parent and unwind the wrong goroutine.
 	c := &apiClient{t: t, ctx: ctx, base: base}
@@ -567,6 +634,18 @@ func runActionRouteSplit(t *testing.T, ctx context.Context, base, ownerTok, narr
 	if r.prepare != nil {
 		otherMade = r.prepare(c, ownerTok, "az-other")
 		childMade = r.prepare(c, ownerTok, "az-child")
+	}
+	if r.row != "" {
+		conn, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			t.Fatalf("connect: %v", err)
+		}
+		defer conn.Close(ctx)
+		for target, made := range map[string]*string{"az-other": &otherMade, "az-child": &childMade} {
+			if err := conn.QueryRow(ctx, r.row, target, *made).Scan(made); err != nil {
+				t.Fatalf("write the row %s acts on at %s: %v", r.name, target, err)
+			}
+		}
 	}
 
 	// Out of the read scope entirely: the non-disclosing 404, unchanged.

@@ -2566,6 +2566,36 @@ export interface paths {
       error: og.setPropertyTypeRetentionResponseError["data"];
     };
   };
+  "/relationship-proposals": {
+    get: {
+      path: never;
+      query: NonNullable<Parameters<typeof og.listRelationshipProposals>[0]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listRelationshipProposalsResponseSuccess["data"];
+      error: og.listRelationshipProposalsResponseError["data"];
+    };
+  };
+  "/relationship-proposals/{id}:accept": {
+    post: {
+      path: { "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.acceptRelationshipProposalResponseSuccess["data"];
+      error: og.acceptRelationshipProposalResponseError["data"];
+    };
+  };
+  "/relationship-proposals/{id}:dismiss": {
+    post: {
+      path: { "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.dismissRelationshipProposalResponseSuccess["data"];
+      error: og.dismissRelationshipProposalResponseError["data"];
+    };
+  };
   "/relationship-types": {
     get: {
       path: never;

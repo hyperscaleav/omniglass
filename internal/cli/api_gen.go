@@ -3486,7 +3486,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <name>",
 						Short:   "List a component's relationships",
-						Long:    "This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.\n\nArguments:\n  <name>  Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "This component's live relationships of every type, at either end: what it powers, connects, hosts, sends a signal to, observes and manages, and what does so to it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.\n\nArguments:\n  <name>  Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component relationship list ucc-platform",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -8410,9 +8410,12 @@ func generatedCommands() []*cobra.Command {
 		}
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
+				var fCarries string
 				var fDownstream string
+				var fDownstreamInstance string
 				var fDownstreamKind string
 				var fKey string
+				var fQuorumGroup string
 				var fType string
 				var fUpstream string
 				var fUpstreamInstance string
@@ -8421,20 +8424,29 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Make a relationship",
-					Long:    "Makes one relationship. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A service does not observe itself (422): its own values already land on it. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. One record has one subject per type: a record or port that already has a live relationship of the type on this upstream is a 409. A management relationship to a system is a 422, since a system takes no command, and one that would close a loop of managers is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records.",
+					Long:    "Makes one relationship. Power, connection, host and signal join two components: a PDU powers a display on one of its outlets, a switch connects a codec on a port, a frame hosts a card in a slot, a source sends its signal to a display. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. The type's row in GET /relationship-types decides what is allowed, and each refusal says which part to change. A part the type does not take, or one it needs and did not get, is a 422. What a live relationship already holds is a 409: the same two ends on the same rows, a second host for one component, a second card in one slot, a record or port that already has its one subject. One that would close a loop of its own type is a 409; a loop across two types is allowed. Gated by component:update or system:update; it also needs update on the downstream, and on the upstream what its type says (upstream_permission): update for power, connection, observation and management, read for host and signal. An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records, and a new relationship takes its own open proposal off GET /relationship-proposals.",
 					Example: "  omniglass relationship create --downstream downstream --downstream-kind downstream_kind --type type --upstream upstream",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/relationships")
 						body := map[string]any{}
+						if cmd.Flags().Changed("carries") {
+							body["carries"] = fCarries
+						}
 						if cmd.Flags().Changed("downstream") {
 							body["downstream"] = fDownstream
+						}
+						if cmd.Flags().Changed("downstream-instance") {
+							body["downstream_instance"] = fDownstreamInstance
 						}
 						if cmd.Flags().Changed("downstream-kind") {
 							body["downstream_kind"] = fDownstreamKind
 						}
 						if cmd.Flags().Changed("key") {
 							body["key"] = fKey
+						}
+						if cmd.Flags().Changed("quorum-group") {
+							body["quorum_group"] = fQuorumGroup
 						}
 						if cmd.Flags().Changed("type") {
 							body["type"] = fType
@@ -8454,18 +8466,21 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fDownstream, "downstream", "", "Name, uuid or dotted address of the downstream: the system or component the record describes, or the component managed")
+				cmd.Flags().StringVar(&fCarries, "carries", "", "What a signal relationship carries: media, audio or control. A signal must say, and no other type does")
+				cmd.Flags().StringVar(&fDownstream, "downstream", "", "Name, uuid or dotted address of the downstream: the component that is powered, connected, hosted, sent a signal or managed, or the system or component the record describes")
 				_ = cmd.MarkFlagRequired("downstream")
-				cmd.Flags().StringVar(&fDownstreamKind, "downstream-kind", "", "What kind of thing the downstream is: a system or a component for an observation, a component for a management relationship")
+				cmd.Flags().StringVar(&fDownstreamInstance, "downstream-instance", "", "The row of the downstream it is on: the power supply an outlet feeds, or the input a signal goes to. Only power and signal have one")
+				cmd.Flags().StringVar(&fDownstreamKind, "downstream-kind", "", "What kind of thing the downstream is: a component, or for an observation a system or a component")
 				_ = cmd.MarkFlagRequired("downstream-kind")
-				cmd.Flags().StringVar(&fKey, "key", "", "The record's key: a registered property type naming what kind of id the value is")
-				cmd.Flags().StringVar(&fType, "type", "", "The relationship type: observation (a service reports on a system) or management (a component sends another its commands)")
+				cmd.Flags().StringVar(&fKey, "key", "", "The record's key, for an observation or a management relationship: a registered property type naming what kind of id the value is, such as ucc-room-id")
+				cmd.Flags().StringVar(&fQuorumGroup, "quorum-group", "", "A name for upstreams that cover for each other: the downstream needs one of the group working. Power, connection and signal only, 1 to 64 characters")
+				cmd.Flags().StringVar(&fType, "type", "", "The relationship type: power, connection, host, signal, observation or management (GET /relationship-types says what each allows)")
 				_ = cmd.MarkFlagRequired("type")
-				cmd.Flags().StringVar(&fUpstream, "upstream", "", "Name, uuid or dotted address of the upstream: the service component that reports the record, or the component that manages")
+				cmd.Flags().StringVar(&fUpstream, "upstream", "", "Name, uuid or dotted address of the upstream: the PDU, switch, frame or source, the service that reports the record, or the component that manages")
 				_ = cmd.MarkFlagRequired("upstream")
-				cmd.Flags().StringVar(&fUpstreamInstance, "upstream-instance", "", "The row of the upstream it is on: a record is its value (the default when omitted); for a management relationship on a port, the port, sent without key and value")
+				cmd.Flags().StringVar(&fUpstreamInstance, "upstream-instance", "", "The row of the upstream it is on: an outlet, port, output or card slot. A power relationship must name one. On a record it is the value (the default when omitted); for a management relationship on a port it is the port, sent without key and value")
 				cmd.Flags().StringVar(&fUpstreamKind, "upstream-kind", "", "What kind of thing the upstream is; component when omitted")
-				cmd.Flags().StringVar(&fValue, "value", "", "The record's value: the service's own id for the system or component, 1 to 256 characters")
+				cmd.Flags().StringVar(&fValue, "value", "", "The record's value, for an observation or a management relationship: the service's own id for the system or component, 1 to 256 characters")
 				return cmd
 			}()
 			return cmd
@@ -8475,7 +8490,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <id>",
 					Short:   "End a relationship",
-					Long:    "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.",
+					Long:    "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs the same on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.",
 					Example: "  omniglass relationship delete <id>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8497,7 +8512,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List relationships",
-					Long:    "The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+					Long:    "The fleet's live relationships, such as a PDU that powers a display or a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
 					Example: "  omniglass relationship list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8554,6 +8569,83 @@ func generatedCommands() []*cobra.Command {
 	}())
 	roots = append(roots, func() *cobra.Command {
 		parent := &cobra.Command{
+			Use:   "relationship-proposal",
+			Short: "Commands for the relationship-proposal resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "accept <id>",
+					Short:   "Accept a proposed relationship, making it",
+					Long:    "Makes the proposal's relationship as POST /relationships would, held to the same rules and refused for the same reasons, and marks the proposal accepted, with an audit row for each. A component found on another port of the switch it is connected to has moved, so its one connection there ends and is returned in ended; a host works the same way. When the component has two there, or its one is in a quorum group, nothing ends. A decided proposal is a 409. Gated by component:update or system:update, and it needs on the downstream and the upstream what making the relationship does. A proposal with an end outside the caller's read is a non-disclosing 404.",
+					Example: "  omniglass relationship-proposal accept 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/relationship-proposals/%s:accept", pathSegment(args[0]))
+						return runAPICommand(cmd, "POST", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "dismiss <id>",
+					Short:   "Dismiss a proposed relationship",
+					Long:    "Turns the proposal down: nothing is made, the proposal stays listed as dismissed, and that exact relationship is not proposed again. The same component found on another port is a new proposal. Audited. A decided proposal is a 409. Gated by component:update or system:update, and it needs on the downstream and the upstream what making the relationship does. A proposal with an end outside the caller's read is a non-disclosing 404.",
+					Example: "  omniglass relationship-proposal dismiss 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/relationship-proposals/%s:dismiss", pathSegment(args[0]))
+						return runAPICommand(cmd, "POST", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var qState string
+				var qType string
+				var qComponent string
+				cmd := &cobra.Command{
+					Use:     "list",
+					Short:   "List proposed relationships",
+					Long:    "The relationships a source found evidence for, waiting for an operator or already decided, such as a component plugged into a switch's port, with the table entries that say so. A proposal is never applied on its own: :accept makes its relationship, :dismiss turns it down. A proposal is listed when the caller can read both its ends; one whose downstream it can read and whose upstream it cannot is counted in hidden, never named. A component outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+					Example: "  omniglass relationship-proposal list",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/relationship-proposals")
+						q := url.Values{}
+						if cmd.Flags().Changed("state") {
+							q.Set("state", fmt.Sprintf("%v", qState))
+						}
+						if cmd.Flags().Changed("type") {
+							q.Set("type", fmt.Sprintf("%v", qType))
+						}
+						if cmd.Flags().Changed("component") {
+							q.Set("component", fmt.Sprintf("%v", qComponent))
+						}
+						if enc := q.Encode(); enc != "" {
+							path += "?" + enc
+						}
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				cmd.Flags().StringVar(&qState, "state", "", "Only proposals in this state; absent, every state (open first)")
+				cmd.Flags().StringVar(&qType, "type", "", "Only proposals of this relationship type")
+				cmd.Flags().StringVar(&qComponent, "component", "", "Only proposals with this component at either end, by name, uuid or dotted address; hidden then counts only these")
+				return cmd
+			}()
+			return cmd
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
 			Use:   "relationship-type",
 			Short: "Commands for the relationship-type resource",
 		}
@@ -8562,7 +8654,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List relationship types",
-					Long:    "Lists every relationship type: its verbs, which kinds its ends may be, its instances, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.",
+					Long:    "Lists every relationship type: its verbs, which kinds its ends may be, the rows it can be on and whether it must name one, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.",
 					Example: "  omniglass relationship-type list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {

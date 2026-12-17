@@ -17,6 +17,7 @@
 #   upstream_kinds        what the upstream end may be: component, system
 #   downstream_kinds      what the downstream end may be
 #   upstream_instances    the row nouns an upstream instance names (a driver's `instances:`)
+#   upstream_instance_required  whether every relationship of the type must name an upstream instance
 #   downstream_instances  the row nouns a downstream instance names
 #   per_upstream_instance how many live downstreams one upstream instance may have (none: no limit); a relationship that names no instance is not counted
 #   per_downstream        how many live upstreams one downstream may have (none: no limit)
@@ -79,6 +80,7 @@ relationship_types:
     downstream_kinds: [component]
     # A record a service lists, or a port a control processor drives (#3633).
     upstream_instances: [records, ports]
+    upstream_instance_required: true
     downstream_instances: []
     per_upstream_instance: 1
     extra_columns: [key, value]
@@ -99,6 +101,7 @@ relationship_types:
     upstream_kinds: [component]
     downstream_kinds: [component, system]
     upstream_instances: [records, card-slots]
+    upstream_instance_required: true
     downstream_instances: []
     per_upstream_instance: 1
     extra_columns: [key, value]
@@ -121,6 +124,7 @@ relationship_types:
     downstream_kinds: [component]
     # A PDU's outlet, a switch's PoE port, or an HDBaseT output.
     upstream_instances: [outlets, ports, outputs]
+    upstream_instance_required: true
     downstream_instances: [supplies]
     extra_columns: []
     upstream_permission: update

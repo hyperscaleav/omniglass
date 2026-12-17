@@ -345,7 +345,7 @@ func TestAnObservationRelationshipIsRefusedWithItsReason(t *testing.T) {
 		}, storage.ErrRelationshipItself},
 		"a location downstream":      {func(s *storage.RelationshipSpec) { s.DownstreamKind = "location" }, storage.ErrRelationshipEndKind},
 		"an empty value":             {func(s *storage.RelationshipSpec) { s.Value = "" }, storage.ErrRecordValue},
-		"an unknown type":            {func(s *storage.RelationshipSpec) { s.Type = "power" }, storage.ErrRelationshipTypeUnknown},
+		"an unknown type":            {func(s *storage.RelationshipSpec) { s.Type = "teleports" }, storage.ErrRelationshipTypeUnknown},
 		"a system upstream":          {func(s *storage.RelationshipSpec) { s.UpstreamKind = "system" }, storage.ErrRelationshipEndKind},
 		"an instance not the record": {func(s *storage.RelationshipSpec) { s.UpstreamInstance = "other" }, storage.ErrRelationshipInstance},
 		"an unregistered key":        {func(s *storage.RelationshipSpec) { s.Key = "no-such-key" }, storage.ErrRecordKeyUnregistered},

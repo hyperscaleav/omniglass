@@ -19,18 +19,21 @@ Make a relationship
 omniglass relationship create [flags]
 ```
 
-Makes one relationship. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A service does not observe itself (422): its own values already land on it. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. One record has one subject per type: a record or port that already has a live relationship of the type on this upstream is a 409. A management relationship to a system is a 422, since a system takes no command, and one that would close a loop of managers is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records.
+Makes one relationship. Power, connection, host and signal join two components: a PDU powers a display on one of its outlets, a switch connects a codec on a port, a frame hosts a card in a slot, a source sends its signal to a display. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. The type's row in GET /relationship-types decides what is allowed, and each refusal says which part to change. A part the type does not take, or one it needs and did not get, is a 422. What a live relationship already holds is a 409: the same two ends on the same rows, a second host for one component, a second card in one slot, a record or port that already has its one subject. One that would close a loop of its own type is a 409; a loop across two types is allowed. Gated by component:update or system:update; it also needs update on the downstream, and on the upstream what its type says (upstream_permission): update for power, connection, observation and management, read for host and signal. An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records, and a new relationship takes its own open proposal off GET /relationship-proposals.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--downstream` | string | (none) | Name, uuid or dotted address of the downstream: the system or component the record describes, or the component managed |
-| `--downstream-kind` | string | (none) | What kind of thing the downstream is: a system or a component for an observation, a component for a management relationship |
-| `--key` | string | (none) | The record's key: a registered property type naming what kind of id the value is |
-| `--type` | string | (none) | The relationship type: observation (a service reports on a system) or management (a component sends another its commands) |
-| `--upstream` | string | (none) | Name, uuid or dotted address of the upstream: the service component that reports the record, or the component that manages |
-| `--upstream-instance` | string | (none) | The row of the upstream it is on: a record is its value (the default when omitted); for a management relationship on a port, the port, sent without key and value |
+| `--carries` | string | (none) | What a signal relationship carries: media, audio or control. A signal must say, and no other type does |
+| `--downstream` | string | (none) | Name, uuid or dotted address of the downstream: the component that is powered, connected, hosted, sent a signal or managed, or the system or component the record describes |
+| `--downstream-instance` | string | (none) | The row of the downstream it is on: the power supply an outlet feeds, or the input a signal goes to. Only power and signal have one |
+| `--downstream-kind` | string | (none) | What kind of thing the downstream is: a component, or for an observation a system or a component |
+| `--key` | string | (none) | The record's key, for an observation or a management relationship: a registered property type naming what kind of id the value is, such as ucc-room-id |
+| `--quorum-group` | string | (none) | A name for upstreams that cover for each other: the downstream needs one of the group working. Power, connection and signal only, 1 to 64 characters |
+| `--type` | string | (none) | The relationship type: power, connection, host, signal, observation or management (GET /relationship-types says what each allows) |
+| `--upstream` | string | (none) | Name, uuid or dotted address of the upstream: the PDU, switch, frame or source, the service that reports the record, or the component that manages |
+| `--upstream-instance` | string | (none) | The row of the upstream it is on: an outlet, port, output or card slot. A power relationship must name one. On a record it is the value (the default when omitted); for a management relationship on a port it is the port, sent without key and value |
 | `--upstream-kind` | string | (none) | What kind of thing the upstream is; component when omitted |
-| `--value` | string | (none) | The record's value: the service's own id for the system or component, 1 to 256 characters |
+| `--value` | string | (none) | The record's value, for an observation or a management relationship: the service's own id for the system or component, 1 to 256 characters |
 
 Example:
 
@@ -46,7 +49,7 @@ End a relationship
 omniglass relationship delete <id>
 ```
 
-Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
+Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs the same on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
 
 Example:
 
@@ -62,7 +65,7 @@ List relationships
 omniglass relationship list [flags]
 ```
 
-The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+The fleet's live relationships, such as a PDU that powers a display or a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

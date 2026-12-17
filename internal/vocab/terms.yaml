@@ -126,6 +126,12 @@ terms:
     collection: relationship-types
     schema: RelationshipTypeBody
     permission: relationship_type
+  - word: relationship proposal
+    plural: relationship proposals
+    definition: A relationship Omniglass found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
+    audience: operator
+    collection: relationship-proposals
+    schema: RelationshipProposalBody
   - word: upstream
     plural: upstreams
     definition: The thing a relationship starts from, such as the UCC platform that observes a system.

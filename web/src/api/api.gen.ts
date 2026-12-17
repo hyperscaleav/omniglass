@@ -195,6 +195,229 @@ export type AcceptDependencyProposalOutputBody = {
   proposal: DependencyProposalBody;
 };
 
+/**
+ * How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed
+ */
+export type RelationshipBodyBy = typeof RelationshipBodyBy[keyof typeof RelationshipBodyBy];
+
+
+export const RelationshipBodyBy = {
+  hand: 'hand',
+  proposal: 'proposal',
+  match: 'match',
+  derived: 'derived',
+  seed: 'seed',
+} as const;
+
+/**
+ * What a signal relationship carries; absent for every other type
+ */
+export type RelationshipBodyCarries = typeof RelationshipBodyCarries[keyof typeof RelationshipBodyCarries];
+
+
+export const RelationshipBodyCarries = {
+  media: 'media',
+  audio: 'audio',
+  control: 'control',
+} as const;
+
+/**
+ * What kind of thing the downstream is
+ */
+export type RelationshipBodyDownstreamKind = typeof RelationshipBodyDownstreamKind[keyof typeof RelationshipBodyDownstreamKind];
+
+
+export const RelationshipBodyDownstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
+ * What the upstream says of the row the relationship is on: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. Absent for a live relationship on no row
+ */
+export type RelationshipBodyPresence = typeof RelationshipBodyPresence[keyof typeof RelationshipBodyPresence];
+
+
+export const RelationshipBodyPresence = {
+  live: 'live',
+  missing: 'missing',
+  ended: 'ended',
+  never_reported: 'never_reported',
+  unknown: 'unknown',
+} as const;
+
+/**
+ * What kind of thing the upstream is
+ */
+export type RelationshipBodyUpstreamKind = typeof RelationshipBodyUpstreamKind[keyof typeof RelationshipBodyUpstreamKind];
+
+
+export const RelationshipBodyUpstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
+ * How two things in the fleet are joined, such as a UCC platform that observes a system.
+ */
+export type RelationshipBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed */
+  by: RelationshipBodyBy;
+  /** What a signal relationship carries; absent for every other type */
+  carries?: RelationshipBodyCarries;
+  /** When the relationship was made */
+  created_at: string;
+  /** Name of the downstream end, the thing the relationship points to: the system or component observed, or the component that is powered, connected, hosted, sent a signal or managed */
+  downstream: string;
+  /** The downstream's uuid, the address to navigate by */
+  downstream_id: string;
+  /** The row of the downstream the relationship is on, such as the power supply an outlet feeds; absent when it names none */
+  downstream_instance?: string;
+  /** What kind of thing the downstream is */
+  downstream_kind: RelationshipBodyDownstreamKind;
+  /** What an operator reads for the downstream; absent when it has no label, and the name stands in */
+  downstream_label?: string;
+  /** What the downstream's driver calls that row, such as supply or input; absent when no driver of the downstream reads it */
+  downstream_row?: string;
+  /** How the type reads from the downstream end, such as observed by */
+  downstream_verb: string;
+  /** When the relationship was ended; absent while it is live */
+  ended_at?: string;
+  /** The relationship's uuid, its address: a relationship has no name */
+  id: string;
+  /** The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id); absent when the relationship is not on a record */
+  key?: string;
+  /** For an observation, when the service last reported the record; absent until it has */
+  last_reported_at?: string;
+  /** Since when the row has been missing; absent while it is not */
+  missing_since?: string;
+  /** What the upstream says of the row the relationship is on: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. Absent for a live relationship on no row */
+  presence?: RelationshipBodyPresence;
+  /** The group of upstreams this one is in. The downstream needs one of a group working, so two power supplies in one group cover for each other. Absent when it is in none */
+  quorum_group?: string;
+  /** The relationship type, such as observation (GET /relationship-types lists them) */
+  type: string;
+  /** Name of the upstream end, the thing the relationship starts from: the service that observes, or the component that powers, connects, hosts, sends a signal to or manages the other */
+  upstream: string;
+  /** The upstream's uuid, the address to navigate by */
+  upstream_id: string;
+  /** The row of the upstream the relationship is on: a record, named by its value, or an outlet, port, output or card slot; absent when it names none */
+  upstream_instance?: string;
+  /** What kind of thing the upstream is */
+  upstream_kind: RelationshipBodyUpstreamKind;
+  /** What an operator reads for the upstream; absent when it has no label, and the name stands in */
+  upstream_label?: string;
+  /** What the upstream's driver calls that row, such as outlet or port; absent when no driver of the upstream reads it */
+  upstream_row?: string;
+  /** How the type reads from the upstream end, such as observes */
+  upstream_verb: string;
+  /** The record's value: the service's own id for what it observes or manages; absent when the relationship is not on a record */
+  value?: string;
+};
+
+/**
+ * What a proposed signal carries; absent for every other type
+ */
+export type RelationshipProposalBodyCarries = typeof RelationshipProposalBodyCarries[keyof typeof RelationshipProposalBodyCarries];
+
+
+export const RelationshipProposalBodyCarries = {
+  media: 'media',
+  audio: 'audio',
+  control: 'control',
+} as const;
+
+/**
+ * What kind of thing the downstream is
+ */
+export type RelationshipProposalBodyDownstreamKind = typeof RelationshipProposalBodyDownstreamKind[keyof typeof RelationshipProposalBodyDownstreamKind];
+
+
+export const RelationshipProposalBodyDownstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
+ * open (waiting for an operator), accepted (its relationship was made) or dismissed (turned down: this exact relationship is not proposed again)
+ */
+export type RelationshipProposalBodyState = typeof RelationshipProposalBodyState[keyof typeof RelationshipProposalBodyState];
+
+
+export const RelationshipProposalBodyState = {
+  open: 'open',
+  accepted: 'accepted',
+  dismissed: 'dismissed',
+} as const;
+
+/**
+ * A relationship Omniglass found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
+ */
+export type RelationshipProposalBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** What a proposed signal carries; absent for every other type */
+  carries?: RelationshipProposalBodyCarries;
+  /** When an operator accepted or dismissed it; absent while open */
+  decided_at?: string;
+  /** Name of the component or system the relationship would point to */
+  downstream: string;
+  /** The downstream's uuid, the address to navigate by */
+  downstream_id: string;
+  /** The row of the downstream it would be on, such as a power supply; absent when it names none */
+  downstream_instance?: string;
+  /** What kind of thing the downstream is */
+  downstream_kind: RelationshipProposalBodyDownstreamKind;
+  /** What an operator reads for the downstream; absent when it has no label, and the name stands in */
+  downstream_label?: string;
+  /** What the downstream's driver calls that row, such as supply; absent when no driver of the downstream reads it */
+  downstream_row?: string;
+  /**
+     * The table entries behind the proposal
+     * @nullable
+     */
+  evidence: ProposalEvidenceBody[] | null;
+  /** The proposal's uuid, the address its :accept and :dismiss take */
+  id: string;
+  /** The record's key, when the relationship would be on a record; absent otherwise */
+  key?: string;
+  /** When the source last found it */
+  observed_at: string;
+  /** When the source first proposed it */
+  proposed_at: string;
+  /** What proposed it, such as switch-tables: the upstream's LLDP neighbor and forwarding tables */
+  source: string;
+  /** open (waiting for an operator), accepted (its relationship was made) or dismissed (turned down: this exact relationship is not proposed again) */
+  state: RelationshipProposalBodyState;
+  /** The type of the relationship proposed, such as connection (GET /relationship-types lists them) */
+  type: string;
+  /** Name of the component the relationship would start from, such as the switch */
+  upstream: string;
+  /** The upstream's uuid, the address to navigate by */
+  upstream_id: string;
+  /** The row of the upstream it would be on, such as the switch's port; absent when it names none */
+  upstream_instance?: string;
+  /** What an operator reads for the upstream; absent when it has no label, and the name stands in */
+  upstream_label?: string;
+  /** What the upstream's driver calls that row, such as port; absent when no driver of the upstream reads it */
+  upstream_row?: string;
+  /** The record's value, when the relationship would be on a record; absent otherwise */
+  value?: string;
+};
+
+export type AcceptRelationshipProposalOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The relationship that ended because the component moved: its one connection or host on another row of the same upstream. Absent when none did */
+  ended?: RelationshipBody;
+  /** The proposal, now accepted */
+  proposal: RelationshipProposalBody;
+  /** The relationship it made */
+  relationship: RelationshipBody;
+};
+
 export type AcceptedStruct = {
   events: number;
   logs: number;
@@ -4386,7 +4609,7 @@ export type CreatePropertyInputBody = {
 };
 
 /**
- * What kind of thing the downstream is: a system or a component for an observation, a component for a management relationship
+ * What kind of thing the downstream is: a component, or for an observation a system or a component
  */
 export type CreateRelationshipInputBodyDownstreamKind = typeof CreateRelationshipInputBodyDownstreamKind[keyof typeof CreateRelationshipInputBodyDownstreamKind];
 
@@ -4410,31 +4633,37 @@ export const CreateRelationshipInputBodyUpstreamKind = {
 export type CreateRelationshipInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** What a signal relationship carries: media, audio or control. A signal must say, and no other type does */
+  carries?: string;
   /**
-     * Name, uuid or dotted address of the downstream: the system or component the record describes, or the component managed
+     * Name, uuid or dotted address of the downstream: the component that is powered, connected, hosted, sent a signal or managed, or the system or component the record describes
      * @minLength 1
      */
   downstream: string;
-  /** What kind of thing the downstream is: a system or a component for an observation, a component for a management relationship */
+  /** The row of the downstream it is on: the power supply an outlet feeds, or the input a signal goes to. Only power and signal have one */
+  downstream_instance?: string;
+  /** What kind of thing the downstream is: a component, or for an observation a system or a component */
   downstream_kind: CreateRelationshipInputBodyDownstreamKind;
-  /** The record's key: a registered property type naming what kind of id the value is */
+  /** The record's key, for an observation or a management relationship: a registered property type naming what kind of id the value is, such as ucc-room-id */
   key?: string;
+  /** A name for upstreams that cover for each other: the downstream needs one of the group working. Power, connection and signal only, 1 to 64 characters */
+  quorum_group?: string;
   /**
-     * The relationship type: observation (a service reports on a system) or management (a component sends another its commands)
+     * The relationship type: power, connection, host, signal, observation or management (GET /relationship-types says what each allows)
      * @minLength 1
      */
   type: string;
   /**
-     * Name, uuid or dotted address of the upstream: the service component that reports the record, or the component that manages
+     * Name, uuid or dotted address of the upstream: the PDU, switch, frame or source, the service that reports the record, or the component that manages
      * @minLength 1
      */
   upstream: string;
-  /** The row of the upstream it is on: a record is its value (the default when omitted); for a management relationship on a port, the port, sent without key and value */
+  /** The row of the upstream it is on: an outlet, port, output or card slot. A power relationship must name one. On a record it is the value (the default when omitted); for a management relationship on a port it is the port, sent without key and value */
   upstream_instance?: string;
   /** What kind of thing the upstream is; component when omitted */
   upstream_kind?: CreateRelationshipInputBodyUpstreamKind;
   /**
-     * The record's value: the service's own id for the system or component, 1 to 256 characters
+     * The record's value, for an observation or a management relationship: the service's own id for the system or component, 1 to 256 characters
      * @maxLength 256
      */
   value?: string;
@@ -6731,116 +6960,14 @@ export type ListComponentMembershipsOutputBody = {
   memberships: SystemMemberBody[] | null;
 };
 
-/**
- * How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed
- */
-export type RelationshipBodyBy = typeof RelationshipBodyBy[keyof typeof RelationshipBodyBy];
-
-
-export const RelationshipBodyBy = {
-  hand: 'hand',
-  proposal: 'proposal',
-  match: 'match',
-  derived: 'derived',
-  seed: 'seed',
-} as const;
-
-/**
- * What kind of thing the downstream is
- */
-export type RelationshipBodyDownstreamKind = typeof RelationshipBodyDownstreamKind[keyof typeof RelationshipBodyDownstreamKind];
-
-
-export const RelationshipBodyDownstreamKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
-/**
- * What the service says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the service has reported it, unknown while the service is not heard
- */
-export type RelationshipBodyPresence = typeof RelationshipBodyPresence[keyof typeof RelationshipBodyPresence];
-
-
-export const RelationshipBodyPresence = {
-  live: 'live',
-  missing: 'missing',
-  ended: 'ended',
-  never_reported: 'never_reported',
-  unknown: 'unknown',
-} as const;
-
-/**
- * What kind of thing the upstream is
- */
-export type RelationshipBodyUpstreamKind = typeof RelationshipBodyUpstreamKind[keyof typeof RelationshipBodyUpstreamKind];
-
-
-export const RelationshipBodyUpstreamKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
-/**
- * How two things in the fleet are joined, such as a UCC platform that observes a system.
- */
-export type RelationshipBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed */
-  by: RelationshipBodyBy;
-  /** When the relationship was made */
-  created_at: string;
-  /** Name of the downstream end, the thing the relationship points to: the system or component observed, or the component managed */
-  downstream: string;
-  /** The downstream's uuid, the address to navigate by */
-  downstream_id: string;
-  /** The row of the downstream the relationship is on, when its type names one */
-  downstream_instance?: string;
-  /** What kind of thing the downstream is */
-  downstream_kind: RelationshipBodyDownstreamKind;
-  /** What an operator reads for the downstream; absent when it has no label, and the name stands in */
-  downstream_label?: string;
-  /** How the type reads from the downstream end, such as observed by */
-  downstream_verb: string;
-  /** When the relationship was ended; absent while it is live */
-  ended_at?: string;
-  /** The relationship's uuid, its address: a relationship has no name */
-  id: string;
-  /** The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id); absent for a management relationship on a port */
-  key?: string;
-  /** For an observation, when the service last reported the record; absent until it has */
-  last_reported_at?: string;
-  /** For an observation, since when the record has been missing; absent while it is not */
-  missing_since?: string;
-  /** What the service says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the service has reported it, unknown while the service is not heard */
-  presence: RelationshipBodyPresence;
-  /** The relationship type, such as observation (GET /relationship-types lists them) */
-  type: string;
-  /** Name of the upstream end, the thing the relationship starts from: the service that observes, or the component that manages */
-  upstream: string;
-  /** The upstream's uuid, the address to navigate by */
-  upstream_id: string;
-  /** The row of the upstream the relationship is on: a record, named by its value, or for a management relationship a port */
-  upstream_instance: string;
-  /** What kind of thing the upstream is */
-  upstream_kind: RelationshipBodyUpstreamKind;
-  /** What an operator reads for the upstream; absent when it has no label, and the name stands in */
-  upstream_label?: string;
-  /** How the type reads from the upstream end, such as observes */
-  upstream_verb: string;
-  /** The record's value: the service's own id for what it observes or manages; absent for a management relationship on a port */
-  value?: string;
-};
-
 export type ListComponentRelationshipsOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /** The component, as addressed */
   component: string;
-  /** How many more live relationships this component is the upstream of, such as the records it observes, whose downstream is outside the caller's read: counted, never named */
+  /** How many more live relationships this component is the upstream of, such as what it powers or the records it observes, whose downstream is outside the caller's read: counted, never named */
   hidden_downstreams: number;
-  /** How many more live relationships this component is the downstream of, such as a service that observes it, whose upstream is outside the caller's read: counted, never named */
+  /** How many more live relationships this component is the downstream of, such as the switch it is connected to or a service that observes it, whose upstream is outside the caller's read: counted, never named */
   hidden_upstreams: number;
   /**
      * The component's live relationships, at either end, whose other end the caller can read
@@ -7741,6 +7868,18 @@ export type ListPropertiesOutputBody = {
   properties: PropertyBody[] | null;
 };
 
+export type ListRelationshipProposalsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** How many more proposals there are whose other end is outside the caller's read: counted, never named */
+  hidden: number;
+  /**
+     * The proposals whose both ends the caller can read: open first, then by upstream, its row and downstream
+     * @nullable
+     */
+  proposals: RelationshipProposalBody[] | null;
+};
+
 export type RelationshipBehaviorBody = {
   /** For takes_down: whole or in_band */
   mode?: string;
@@ -7829,7 +7968,7 @@ export type RelationshipTypeBody = {
   /** How the downstream reads, such as observed by */
   downstream_verb: string;
   /**
-     * The type's own fields beyond every relationship's, such as key and value
+     * The type's own fields beyond every relationship's, such as carries on a signal, or key and value on a record
      * @nullable
      */
   extra_columns: string[] | null;
@@ -7849,8 +7988,10 @@ export type RelationshipTypeBody = {
   proposals: boolean;
   /** Whether a relationship of this type may join a quorum group */
   quorum_allowed: boolean;
+  /** Whether a relationship of this type must name the row of the upstream it is on */
+  upstream_instance_required: boolean;
   /**
-     * The kinds of row an upstream instance names, such as records
+     * The kinds of row an upstream instance names, such as outlets, ports or records
      * @nullable
      */
   upstream_instances: string[] | null;
@@ -13293,6 +13434,24 @@ export type ListProductsParams = {
   /** Only products whose contract declares this property (name or uuid) */
   declares_property?: string;
 };
+
+export type ListRelationshipProposalsParams = {
+  /** Only proposals in this state; absent, every state (open first) */
+  state?: ListRelationshipProposalsState;
+  /** Only proposals of this relationship type */
+  type?: string;
+  /** Only proposals with this component at either end, by name, uuid or dotted address; hidden then counts only these */
+  component?: string;
+};
+
+export type ListRelationshipProposalsState = typeof ListRelationshipProposalsState[keyof typeof ListRelationshipProposalsState];
+
+
+export const ListRelationshipProposalsState = {
+  open: 'open',
+  accepted: 'accepted',
+  dismissed: 'dismissed',
+} as const;
 
 export type ListRelationshipsParams = {
   /** Only relationships of this type, such as observation */
@@ -19235,7 +19394,7 @@ export const getListComponentRelationshipsUrl = (name: string,
 }
 
 /**
- * This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.
+ * This component's live relationships of every type, at either end: what it powers, connects, hosts, sends a signal to, observes and manages, and what does so to it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.
  * @summary List a component's relationships
  */
 export const listComponentRelationships = async (name: string,
@@ -26440,6 +26599,145 @@ export const setPropertyTypeRetention = async (namespace: string,
 
 
 
+export type listRelationshipProposalsResponse200 = {
+  data: ListRelationshipProposalsOutputBody
+  status: 200
+}
+
+export type listRelationshipProposalsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listRelationshipProposalsResponseSuccess = (listRelationshipProposalsResponse200) & {
+  headers: Headers;
+};
+export type listRelationshipProposalsResponseError = (listRelationshipProposalsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listRelationshipProposalsResponse = (listRelationshipProposalsResponseSuccess | listRelationshipProposalsResponseError)
+
+export const getListRelationshipProposalsUrl = (params?: ListRelationshipProposalsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/relationship-proposals?${stringifiedParams}` : `/relationship-proposals`
+}
+
+/**
+ * The relationships a source found evidence for, waiting for an operator or already decided, such as a component plugged into a switch's port, with the table entries that say so. A proposal is never applied on its own: :accept makes its relationship, :dismiss turns it down. A proposal is listed when the caller can read both its ends; one whose downstream it can read and whose upstream it cannot is counted in hidden, never named. A component outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+ * @summary List proposed relationships
+ */
+export const listRelationshipProposals = async (params?: ListRelationshipProposalsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listRelationshipProposalsResponse> => {
+
+  return ogFetch<listRelationshipProposalsResponse>(getListRelationshipProposalsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type acceptRelationshipProposalResponse200 = {
+  data: AcceptRelationshipProposalOutputBody
+  status: 200
+}
+
+export type acceptRelationshipProposalResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type acceptRelationshipProposalResponseSuccess = (acceptRelationshipProposalResponse200) & {
+  headers: Headers;
+};
+export type acceptRelationshipProposalResponseError = (acceptRelationshipProposalResponseDefault) & {
+  headers: Headers;
+};
+
+export type acceptRelationshipProposalResponse = (acceptRelationshipProposalResponseSuccess | acceptRelationshipProposalResponseError)
+
+export const getAcceptRelationshipProposalUrl = (id: string,) => {
+
+
+
+
+  return `/relationship-proposals/${id}:accept`
+}
+
+/**
+ * Makes the proposal's relationship as POST /relationships would, held to the same rules and refused for the same reasons, and marks the proposal accepted, with an audit row for each. A component found on another port of the switch it is connected to has moved, so its one connection there ends and is returned in ended; a host works the same way. When the component has two there, or its one is in a quorum group, nothing ends. A decided proposal is a 409. Gated by component:update or system:update, and it needs on the downstream and the upstream what making the relationship does. A proposal with an end outside the caller's read is a non-disclosing 404.
+ * @summary Accept a proposed relationship, making it
+ */
+export const acceptRelationshipProposal = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<acceptRelationshipProposalResponse> => {
+
+  return ogFetch<acceptRelationshipProposalResponse>(getAcceptRelationshipProposalUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+export type dismissRelationshipProposalResponse200 = {
+  data: RelationshipProposalBody
+  status: 200
+}
+
+export type dismissRelationshipProposalResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type dismissRelationshipProposalResponseSuccess = (dismissRelationshipProposalResponse200) & {
+  headers: Headers;
+};
+export type dismissRelationshipProposalResponseError = (dismissRelationshipProposalResponseDefault) & {
+  headers: Headers;
+};
+
+export type dismissRelationshipProposalResponse = (dismissRelationshipProposalResponseSuccess | dismissRelationshipProposalResponseError)
+
+export const getDismissRelationshipProposalUrl = (id: string,) => {
+
+
+
+
+  return `/relationship-proposals/${id}:dismiss`
+}
+
+/**
+ * Turns the proposal down: nothing is made, the proposal stays listed as dismissed, and that exact relationship is not proposed again. The same component found on another port is a new proposal. Audited. A decided proposal is a 409. Gated by component:update or system:update, and it needs on the downstream and the upstream what making the relationship does. A proposal with an end outside the caller's read is a non-disclosing 404.
+ * @summary Dismiss a proposed relationship
+ */
+export const dismissRelationshipProposal = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<dismissRelationshipProposalResponse> => {
+
+  return ogFetch<dismissRelationshipProposalResponse>(getDismissRelationshipProposalUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
 export type listRelationshipTypesResponse200 = {
   data: ListRelationshipTypesOutputBody
   status: 200
@@ -26468,7 +26766,7 @@ export const getListRelationshipTypesUrl = () => {
 }
 
 /**
- * Lists every relationship type: its verbs, which kinds its ends may be, its instances, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.
+ * Lists every relationship type: its verbs, which kinds its ends may be, the rows it can be on and whether it must name one, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.
  * @summary List relationship types
  */
 export const listRelationshipTypes = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listRelationshipTypesResponse> => {
@@ -26519,7 +26817,7 @@ export const getListRelationshipsUrl = (params?: ListRelationshipsParams,) => {
 }
 
 /**
- * The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+ * The fleet's live relationships, such as a PDU that powers a display or a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
  * @summary List relationships
  */
 export const listRelationships = async (params?: ListRelationshipsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listRelationshipsResponse> => {
@@ -26563,7 +26861,7 @@ export const getCreateRelationshipUrl = () => {
 }
 
 /**
- * Makes one relationship. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A service does not observe itself (422): its own values already land on it. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. One record has one subject per type: a record or port that already has a live relationship of the type on this upstream is a 409. A management relationship to a system is a 422, since a system takes no command, and one that would close a loop of managers is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records.
+ * Makes one relationship. Power, connection, host and signal join two components: a PDU powers a display on one of its outlets, a switch connects a codec on a port, a frame hosts a card in a slot, a source sends its signal to a display. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. The type's row in GET /relationship-types decides what is allowed, and each refusal says which part to change. A part the type does not take, or one it needs and did not get, is a 422. What a live relationship already holds is a 409: the same two ends on the same rows, a second host for one component, a second card in one slot, a record or port that already has its one subject. One that would close a loop of its own type is a 409; a loop across two types is allowed. Gated by component:update or system:update; it also needs update on the downstream, and on the upstream what its type says (upstream_permission): update for power, connection, observation and management, read for host and signal. An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records, and a new relationship takes its own open proposal off GET /relationship-proposals.
  * @summary Make a relationship
  */
 export const createRelationship = async (createRelationshipInputBody: NonReadonly<CreateRelationshipInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createRelationshipResponse> => {
@@ -26605,7 +26903,7 @@ export const getDeleteRelationshipUrl = (id: string,) => {
 }
 
 /**
- * Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs the same on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary End a relationship
  */
 export const deleteRelationship = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteRelationshipResponse> => {

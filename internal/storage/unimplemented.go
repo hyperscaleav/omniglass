@@ -1755,6 +1755,15 @@ func (UnimplementedGateway) ListSystemRelationships(context.Context, string, Rel
 func (UnimplementedGateway) ListComponentRelationships(context.Context, string, string, RelationshipScopes) (*RelationshipList, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) ListRelationshipProposals(context.Context, RelationshipProposalFilter, RelationshipScopes) (*RelationshipProposalList, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) AcceptRelationshipProposal(context.Context, string, string, RelationshipScopes) (*AcceptedProposal, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) DismissRelationshipProposal(context.Context, string, string, RelationshipScopes) (*RelationshipProposal, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) EndRelationship(context.Context, string, string, RelationshipScopes) error {
 	return nil
 }
