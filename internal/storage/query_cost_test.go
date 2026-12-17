@@ -3,6 +3,8 @@ package storage_test
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -643,17 +645,27 @@ func TestQueryCostOfReadingWhatAServiceReportedDoesNotReadHistory(t *testing.T) 
 			}
 		},
 	})
-	// What the read may touch: each stamp row of the service (all four of its
-	// series per record, at most) and one row per series it returns. A read of
-	// each series' history is many times that.
+	// The rows the read takes from the property table itself: one per series it
+	// returns when each series' newest row is an index probe, and a series'
+	// whole history when it is not. The plan also reads the small owner tables
+	// for names, which this leaves out.
+	propertyScan := regexp.MustCompile(`on public\.property pr .*\(actual rows=([0-9.]+) loops=(\d+)\)`)
 	checked := false
 	for _, c := range r.Large.Costs {
-		if !strings.Contains(c.SQL, "from property pr") || !strings.Contains(c.SQL, "pr.system_id") || c.Read < 0 {
+		if !strings.Contains(c.SQL, "from property pr") || !strings.Contains(c.SQL, "pr.system_id") || c.Plan == "" {
 			continue
 		}
 		checked = true
-		if limit := int64(4*r.Large.Items) + 10*c.Returned; c.Read > limit {
-			t.Errorf("the system properties read reads %d rows to return %d, over %d: it reads each series' history\n%s", c.Read, c.Returned, limit, c.Plan)
+		var read float64
+		for _, line := range strings.Split(c.Plan, "\n") {
+			if m := propertyScan.FindStringSubmatch(line); m != nil {
+				rows, _ := strconv.ParseFloat(m[1], 64)
+				loops, _ := strconv.ParseFloat(m[2], 64)
+				read += rows * loops
+			}
+		}
+		if limit := float64(3 * c.Returned); read > limit {
+			t.Errorf("the system properties read takes %.0f rows from the property table to return %d, over %.0f: it reads each series' history\n%s", read, c.Returned, limit, c.Plan)
 		}
 	}
 	if !checked {
