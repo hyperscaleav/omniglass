@@ -371,6 +371,16 @@ func readsAlarms(rs []evaluatedRule) bool {
 	return false
 }
 
+// stillObservesSQL is the observing service (an SQL expression, null for
+// none) while it has a live relationship to the system, else an empty string.
+// A system keeps the last value a service gave it after their relationship
+// ends, and a rule still reads it, but the service is no longer named. $3 is
+// whether the caller names observers at all: one that does not skips the look.
+func stillObservesSQL(by, system string) string {
+	return `case when $3 and exists (select 1 from observation_relationship o where o.ended_at is null
+		and o.upstream_component_id = ` + by + ` and o.downstream_system_id = ` + system + `) then ` + by + `::text else '' end`
+}
+
 // systemOwnValues reads systems' own current values of the keys given: each
 // property's newest observed or calculated value and each metric's newest
 // sample, at the empty instance, by system and key. A system calc rule's
@@ -380,6 +390,7 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 	if len(systemIDs) == 0 {
 		return out, nil
 	}
+	sink := observersFrom(ctx)
 	put := func(sys, key, v string) {
 		if out[sys] == nil {
 			out[sys] = map[string]string{}
@@ -388,10 +399,11 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 	}
 	if len(props) > 0 {
 		rows, err := q.Query(ctx, `
-			select distinct on (p.system_id, t.name) p.system_id::text, t.name, p.value #>> '{}', coalesce(p.observed_by_id::text, '')
-			from property p join property_type_in_effect() t on t.id = p.property_type_id
-			where p.system_id = any($1::uuid[]) and t.name = any($2::text[]) and p.instance = '' and p.provenance in ('observed', 'calculated')
-			order by p.system_id, t.name, p.ts desc, p.id desc`, systemIDs, props)
+			select n.system_id::text, n.name, n.value #>> '{}', `+stillObservesSQL("n.observed_by_id", "n.system_id")+`
+			from (select distinct on (p.system_id, t.name) p.system_id, t.name, p.value, p.observed_by_id
+				from property p join property_type_in_effect() t on t.id = p.property_type_id
+				where p.system_id = any($1::uuid[]) and t.name = any($2::text[]) and p.instance = '' and p.provenance in ('observed', 'calculated')
+				order by p.system_id, t.name, p.ts desc, p.id desc) n`, systemIDs, props, sink != nil)
 		if err != nil {
 			return nil, fmt.Errorf("storage: system values: %w", err)
 		}
@@ -404,7 +416,7 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 			}
 			if v != nil {
 				put(sys, key, *v)
-				observersFrom(ctx).noteOwn(sys, key, by)
+				sink.noteOwn(sys, key, by)
 			}
 		}
 		rows.Close()
@@ -418,11 +430,11 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 			return nil, err
 		}
 		rows, err := q.Query(ctx, `
-			select s.owner_id::text, t.name, n.value::text, coalesce(s.observed_by_id::text, '')
+			select s.owner_id::text, t.name, n.value::text, `+stillObservesSQL("s.observed_by_id", "s.owner_id")+`
 			from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 			where s.owner_kind = 'system' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[]) and s.instance = ''
-			order by s.owner_id, t.name, n.ts`, systemIDs, metrics)
+			order by s.owner_id, t.name, n.ts`, systemIDs, metrics, sink != nil)
 		if err != nil {
 			return nil, fmt.Errorf("storage: system metric values: %w", err)
 		}
@@ -433,7 +445,7 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 				return nil, err
 			}
 			put(sys, key, v) // newest last: a key with two series keeps the newest sample
-			observersFrom(ctx).noteOwn(sys, key, by)
+			sink.noteOwn(sys, key, by)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
