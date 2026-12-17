@@ -146,7 +146,8 @@ func TestObservedByRenameKeepsEveryRow(t *testing.T) {
 			t.Errorf("columns still named %s: %v", old, got)
 		}
 	}
-	want := []string{"event.observed_by_id", "metric_series.observed_by_id", "property.observed_by_id", "unmatched_record.observed_by_id"}
+	// log_line.observed_by_id comes later (#3739), so a log line says which service it came through.
+	want := []string{"event.observed_by_id", "log_line.observed_by_id", "metric_series.observed_by_id", "property.observed_by_id", "unmatched_record.observed_by_id"}
 	if got := columnsNamed(t, o.conn, "observed_by_id"); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("columns named observed_by_id = %v, want %v", got, want)
 	}
