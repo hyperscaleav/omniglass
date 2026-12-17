@@ -15,7 +15,7 @@ import type { Placement } from "./placement";
 // children is the trigger's content and every other attribute (class,
 // aria-label, title, disabled) lands on the trigger, a <button>. content is
 // the panel; contentClass styles it (the house menu card by default) and
-// contentLabel names it. open/onOpenChange control it, so a choice in the
+// contentLabel names it. titleClass replaces the title's tooltip card. open/onOpenChange control it, so a choice in the
 // panel can close it. initialFocus picks what takes the focus as the panel
 // opens (the choice already made, #2304), else Kobalte's first focusable.
 // Kobalte 2 moves the focus into a modal popover only, so this one does it: to
@@ -31,6 +31,7 @@ export type PopoverProps = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "co
   onOpenChange?: (open: boolean) => void;
   contentClass?: string;
   contentLabel?: string;
+  titleClass?: string;
   initialFocus?: (panel: HTMLElement) => HTMLElement | null | undefined;
   children: JSX.Element;
 };
@@ -58,7 +59,7 @@ export default function Popover(props: PopoverProps) {
   let opener: HTMLElement | null = null;
   const root = props;
   const own = props;
-  const trigger = omit(props, "placement", "gutter", "open", "onOpenChange", "content", "contentClass", "contentLabel", "initialFocus", "children");
+  const trigger = omit(props, "placement", "gutter", "open", "onOpenChange", "content", "contentClass", "contentLabel", "titleClass", "initialFocus", "children");
   return (
     <K placement={root.placement ?? "bottom-end"} gutter={root.gutter ?? 4} open={root.open} onOpenChange={root.onOpenChange}>
       <Show when={trigger.title} fallback={<K.Trigger {...trigger}>{own.children}</K.Trigger>}>
@@ -66,7 +67,7 @@ export default function Popover(props: PopoverProps) {
         <KT gutter={4} openDelay={150} closeDelay={100}>
           <KT.Trigger as={K.Trigger} {...(trigger as object)} title={undefined}>{own.children}</KT.Trigger>
           <KT.Portal>
-            <KT.Content class={TOOLTIP_CLASS}>{trigger.title}</KT.Content>
+            <KT.Content class={own.titleClass ?? TOOLTIP_CLASS}>{trigger.title}</KT.Content>
           </KT.Portal>
         </KT>
       </Show>

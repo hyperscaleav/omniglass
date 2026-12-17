@@ -22,6 +22,10 @@ import type { Component } from "solid-js";
 export const TOOLTIP_CLASS =
   "z-100 max-w-56 rounded-box border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs font-normal normal-case leading-snug tracking-normal text-base-content shadow-lg";
 
+// A tip for a button in a column of them: the pointer goes through it, so it
+// never blocks the button of the row it lies over.
+export const TOOLTIP_THROUGH_CLASS = `${TOOLTIP_CLASS} pointer-events-none`;
+
 export type TooltipProps = Omit<JSX.HTMLAttributes<HTMLElement>, "content"> & {
   content: JSX.Element;
   as?: keyof JSX.IntrinsicElements | Component<any>;

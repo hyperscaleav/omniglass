@@ -18,14 +18,14 @@ steps:
   - click: { role: button, name: Unplug }
     caption: Unplug it. No request typed, nothing to edit.
   - wait: { selector: '[data-testid="sim-row"] [data-testid="sim-fault-chip"]', timeout: 15000 }
-    caption: The row now carries a fault chip, read from the simulator, with how long it has held.
+    caption: The row shows the fault, and for how long.
     poster: true
   - goto: /components/hq-mr86-1-touch-control-1
     caption: The panel's own page shows the same chip beside its health.
   - wait: { selector: '[data-testid="alarms-box"]', timeout: 50000 }
-    caption: The down held, so the official rule opened an alarm, with the fault chip beside it.
+    caption: It stayed down, so the rule raised an alarm.
     hold: 1200
   - click: '[data-testid="leaf-header"] [data-testid="sim-fault-clear"] button'
-    caption: Clear the fault from the chip. The panel is plugged back in; the next reading clears the alarm.
+    caption: Clear the fault here. The next reading clears the alarm.
   - wait: { selector: '[data-testid="leaf-header"]:not(:has([data-testid="sim-fault-chip"]))', timeout: 15000 }
     caption: The chip is gone.

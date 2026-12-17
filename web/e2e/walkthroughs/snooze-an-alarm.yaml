@@ -24,7 +24,7 @@ steps:
     caption: Click the alarm to open it. Its timeline records who snoozed it and when, and would show each message it held back.
   - wait: { selector: 'role=list[name="Timeline of Touch controller resetting"] >> text="snoozed"' }
     caption: The snooze is an audit line, beside the raise.
-  - click: 'aside.fixed >> role=button[name="Unsnooze Touch controller resetting"]'
+  - click: '[data-testid=alarm-detail] >> role=button[name="Unsnooze Touch controller resetting"]'
     caption: End it early. If the alarm is still raised, the people its rules reach are told again.
-  - wait: { selector: 'aside.fixed >> role=button[name="Snooze Touch controller resetting"]' }
+  - wait: { selector: '[data-testid=alarm-detail] >> role=button[name="Snooze Touch controller resetting"]' }
     caption: Unsnoozed, and the timeline records that too.

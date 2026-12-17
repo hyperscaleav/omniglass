@@ -11,26 +11,26 @@ setup:
     body: { severity: high, message: Video feed lost, dedup_key: walkthrough-troubleshoot }
 steps:
   - goto: /explore
-    caption: Explore is the outline of every location in the fleet. The Hubble meeting room is on floor 11 of the headquarters tower.
+    caption: Explore lists every place in the fleet.
   - click: { role: button, name: Expand Headquarters }
     caption: Open the campus.
   - click: { role: button, name: Expand Tower }
-    caption: Then the tower. A floor holding one room reads as one row, the room's system leading it.
+    caption: Then the tower.
   - click: { role: treeitem, name: Hubble }
-    caption: The Hubble room holds one system. Its panel says why it reads as it does.
+    caption: Hubble holds one system.
   - wait: { text: Video feed lost }
     caption: The video bar has a High alarm.
   - click: { role: button, name: Video feed lost, exact: true }
-    caption: Click it to open it. Everything you can do about an alarm is here, and omnibot is offered to a person who may ask it.
+    caption: Click it to open it. Everything you can do about it is here.
   - click: '[data-testid=alarm-detail] >> role=button[name="Ask omnibot"]'
-    caption: Troubleshoot hands omnibot this alarm by its component and when it was raised, never what the screen shows.
+    caption: Ask omnibot about this alarm.
   - wait: { selector: '[data-testid=omnibot-thinking]', timeout: 30000 }
-    caption: Omnibot runs the triage skill. Its reasoning and its calls fold into one line, so the answer is what you read.
+    caption: Its thinking folds into one line.
   - click: '[data-testid=omnibot-thinking] > summary'
     caption: Open it to read the calls.
   - wait: { selector: '[data-testid=omnibot-step] >> nth=2', timeout: 30000 }
-    caption: Omnibot runs the triage skill. It reads the component, its alarms and its reachability, under your grants.
+    caption: It reads the component and its alarms, and only what you may see.
   - wait: { text: the fault is on the device, timeout: 30000 }
-    caption: It says where the fault is and what it would do next, and asks before it runs anything.
+    caption: It says where the fault is, and asks before it runs anything.
     poster: true
     hold: 2500

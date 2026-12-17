@@ -17,16 +17,16 @@ steps:
   - click: { role: button, name: Edit, exact: true }
     caption: Clearing is a write, so the page goes into edit mode first.
   - click: 'button[aria-label^="Clear alarm"]'
-    caption: Clear the alarm. The row is kept rather than deleted, under Recently cleared.
+    caption: Clear the alarm. It is kept, under Recently cleared.
   - wait: { selector: '[role=group][aria-label="Recently cleared alarms"] >> text=lasted' }
     caption: The component's own panel says how long it was raised.
   - goto: /alarms?state=cleared
-    caption: The alarm page's Cleared filter is the fleet's history. The address carries the filter, so a link to it shows the same list.
+    caption: Cleared, on the Alarms page, is the fleet's history. A link to it shows the same list.
   - wait: { selector: '[data-alarm]:has-text("History demo input lost") >> [data-testid=alarm-duration]' }
     caption: When it cleared and how long it lasted, one line each. Sort by Lasted to find the long ones.
     poster: true
     hold: 2500
   - click: { role: button, name: History demo input lost, exact: true }
-    caption: Click it to open it beside the list, with its history.
+    caption: Click it to open it, with its history.
   - wait: { selector: 'role=list[name="Timeline of History demo input lost"]' }
-    caption: Its raise and its clear, with the time between them as Lasted.
+    caption: Its raise and its clear, and how long it lasted.

@@ -2,6 +2,7 @@ import { Show, createSignal } from "solid-js";
 import Button from "./Button";
 import ActionFailure from "./ActionFailure";
 import { Eye } from "./icons";
+import { TOOLTIP_THROUGH_CLASS } from "./ui/Tooltip";
 import { ALARM_TIMELINE_PREFIX, FLEET_ALARMS_PREFIX, SYSTEM_ALARMS_PREFIX, acknowledgeAlarm, componentAlarmsKeys, type AlarmOwner } from "../lib/alarms";
 import { fleetViewQuery } from "../lib/fleet";
 import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
@@ -47,7 +48,7 @@ export default function AcknowledgeButton(props: { componentId: string; owner?: 
     <Show when={!props.alarm.acknowledged && (props.allowed ?? can(me.data, "alarm", "acknowledge"))}>
       <Button size="xs" intent="quiet" icon={Eye} loading={busy()} square={props.compact}
         label={props.compact && props.alarm.message ? `Acknowledge ${props.alarm.message}` : undefined}
-        title={props.compact ? "Acknowledge: record that you have seen this alarm" : "Record that you have seen this alarm"}
+        title={props.compact ? "Acknowledge: you have seen this" : "Record that you have seen this alarm"} tipClass={props.compact ? TOOLTIP_THROUGH_CLASS : undefined}
         onClick={() => void ack()}>Acknowledge</Button>
       <Show when={err()}>{(e) => <ActionFailure what="acknowledge" detail={e()} onRetry={() => void ack()} />}</Show>
     </Show>

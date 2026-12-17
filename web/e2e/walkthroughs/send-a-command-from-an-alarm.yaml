@@ -22,14 +22,14 @@ steps:
   - click: { role: button, name: Display left on after hours, exact: true }
     caption: Click it to open it, with everything that acts on it.
   - click: { role: button, name: Send command }
-    caption: Send command is here, offered because a driver on this display's endpoints binds a command. It opens the Timeline's command form with this display filled in.
+    caption: Send command opens the form with this display filled in.
   - select: { target: { role: combobox, name: Command }, value: set-power }
-    caption: The display has more than one command, so pick the one to send. Set power takes a value from a list.
+    caption: Pick the command to send.
   - select: { target: { role: combobox, name: Value }, value: 'off' }
-    caption: The value is a list of what set-power accepts, so nothing has to be known or typed.
+    caption: The list holds the values the display accepts.
   - click: { role: button, name: Issue, exact: true }
     caption: Issue it. The outpost carries it to the display.
   - wait: { selector: '[data-testid=command-toast]:has-text("settled")', timeout: 20000 }
-    caption: The display's reply named the state it entered, so the command settled.
+    caption: The display replied, so the command settled.
     poster: true
     hold: 1500
