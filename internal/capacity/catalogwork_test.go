@@ -244,8 +244,9 @@ func TestAMemberAlarmMarksTheSystemAndMovesThePlatformRules(t *testing.T) {
 	wantNear(t, "component transitions", w.ComponentEvent.Transitions, 4*2.0/1000)
 	wantNear(t, "system visits", w.SystemEvent.Visits, 4*2.0/1000)
 	// The platform rule fires for the member alone in its slot and for the one in no
-	// slot, not for one of the two in a slot whose quorum is one.
-	wantNear(t, "system transitions", w.SystemEvent.Transitions, 2*2.0/1000)
+	// slot, not for one of the two in a slot whose quorum is one. Each of the
+	// two is down a tenth of the time, when the other's alarm opens nothing.
+	wantNear(t, "system transitions", w.SystemEvent.Transitions, 2*2.0/1000*0.9)
 	// Before the build did this, nothing marked.
 	w = EstimateCatalogWork(st, plain)
 	wantNear(t, "no alarm marks", w.SystemEvent.Visits, 0)
@@ -255,6 +256,38 @@ func TestAMemberAlarmMarksTheSystemAndMovesThePlatformRules(t *testing.T) {
 	st.Members[2].Rules[0].Effect = ""
 	st.Members[3].Rules[0].Effect = ""
 	wantNear(t, "no effect", EstimateCatalogWork(st, o).SystemEvent.Visits, 0)
+}
+
+// A platform rule holds one alarm on a system, however many of its members
+// are down: an alarm that opens while another holds the rule opens nothing
+// more, and the rule clears when the last one does.
+func TestAPlatformRuleHoldsOneAlarmForFaultsThatOverlap(t *testing.T) {
+	t.Parallel()
+	member := func(slot string, r CatalogComponentRule) CatalogMember {
+		r.Key, r.Fires, r.Effect = "k", true, "degraded"
+		return CatalogMember{Slot: slot, Rules: []CatalogComponentRule{r},
+			Series: []CatalogSeries{{Key: "k", Lane: LaneProperty, SamplesPerS: 1.0 / 30, Fault: CatalogFault{PerS: 1.0 / 1000, DurationS: 250}}}}
+	}
+	st := CatalogStandard{Slots: []CatalogSlot{{Name: "a", Quorum: 1}, {Name: "b", Quorum: 1}, {Name: "c", Quorum: 1}},
+		SystemRules: []CatalogSystemRule{{Alarm: "degraded"}}}
+	for _, c := range []struct {
+		what  string
+		rules []CatalogComponentRule
+		want  float64
+	}{
+		{"one member", make([]CatalogComponentRule, 1), 2.0 / 1000},
+		{"two, each down a quarter of the time", make([]CatalogComponentRule, 2), 2 * 2.0 / 1000 * 0.75},
+		{"three", make([]CatalogComponentRule, 3), 3 * 2.0 / 1000 * 0.75 * 0.75},
+		// An alarm opens once its fire sustain has run and stays open through
+		// its clear sustain: 250 - 150 + 400 = 500 of each 1000 s.
+		{"sustains move how long an alarm is open", []CatalogComponentRule{{}, {FireSustainS: 150, ClearSustainS: 400}}, 2.0/1000*0.5 + 2.0/1000*0.75},
+	} {
+		st.Members = nil
+		for i, r := range c.rules {
+			st.Members = append(st.Members, member(st.Slots[i].Name, r))
+		}
+		wantNear(t, c.what, EstimateCatalogWork(st, plain).SystemEvent.Transitions, c.want)
+	}
 }
 
 // A calc rule is marked when an input moved, once for however many inputs
