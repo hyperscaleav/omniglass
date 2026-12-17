@@ -108,7 +108,8 @@ const WHOLE_WORD_MAX = 32;
 const whole = (word: string) => word.includes("-") && word.length <= WHOLE_WORD_MAX;
 
 // MatchReason is what the driver's match found, in the server's words, with a
-// link to each thing it found that the caller can read. The rest are counted.
+// link to each thing it found that the caller can read. The server stops
+// counting at two, so the rest are said to be there, never counted.
 function MatchReason(props: { match: RecordMatch }): JSX.Element {
   const found = () => props.match.candidates ?? [];
   const others = () => props.match.found - found().length;
@@ -122,7 +123,7 @@ function MatchReason(props: { match: RecordMatch }): JSX.Element {
         <For each={found()}>
           {(c, i) => <>{i() > 0 ? ", " : ""}<a href={withBase(endHref(c.kind, c.id))} class="font-medium hover:underline">{entityLabel(c)}</a></>}
         </For>
-        <Show when={others() > 0}>{" "}and {others()} more</Show>
+        <Show when={others() > 0}>{" "}and more</Show>
       </Show>
     </>
   );

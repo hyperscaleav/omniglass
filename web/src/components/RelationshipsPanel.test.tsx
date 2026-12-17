@@ -402,7 +402,8 @@ describe("RelationshipsPanel", () => {
         expect(flat(u)).toContain("Serial number SN1");
         expect(flat(u)).toContain("More than one component has serial number SN1");
         expect(within(u).getByRole("link", { name: "Codec 1" }).getAttribute("href")).toBe(`/components/${CODEC}`);
-        expect(flat(u)).toContain("and 2 more");
+        // The server stops counting at two, so the rest are never counted.
+        expect(flat(u)).toContain("Codec 1 and more");
         expect(q.getByTestId("relationships").textContent).not.toMatch(/record/i);
       });
 

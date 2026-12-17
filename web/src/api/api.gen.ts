@@ -6804,7 +6804,7 @@ export type RecordMatchBody = {
   differs_from_link: boolean;
   /** The property that line looks things up by, as an operator reads it, such as Serial number */
   field?: string;
-  /** How many components or systems the line found, those the caller cannot read too */
+  /** How many components or systems the line found, those the caller cannot read too. Counting stops at two, so 2 means two or more */
   found: number;
   /** The driver's match line that decided, or the first one tried; on a relationship a match made, the line that made it */
   line?: string;

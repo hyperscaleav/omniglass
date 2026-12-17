@@ -18570,7 +18570,7 @@
             "type": "string"
           },
           "found": {
-            "description": "How many components or systems the line found, those the caller cannot read too",
+            "description": "How many components or systems the line found, those the caller cannot read too. Counting stops at two, so 2 means two or more",
             "format": "int64",
             "type": "integer"
           },
