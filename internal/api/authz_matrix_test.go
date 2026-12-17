@@ -303,9 +303,9 @@ func relationshipActions() []actionRoute {
 		upName string
 		dnName string
 	}{{"downstream", atDownstream, "$2::text", "$1::text"}, {"upstream", atUpstream, "$1::text", "$2::text"}} {
-		// Nothing proposes a power relationship over HTTP.
-		proposal := `insert into relationship_proposal (relationship_type, upstream_component_id, upstream_instance, downstream_component_id, source)
-			select 'power', u.id, '1', d.id, 'matrix' from component u, component d where u.name = ` + x.upName + ` and d.name = ` + x.dnName + ` returning id::text`
+		// Deciding a proposal is not here: POST /approvals:approve decides many at
+		// once and answers 200 with a reason for each one it refuses, so its split
+		// is driven in TestApprovalDecisionsHoldTheCallerToTheItemsEnds.
 		out = append(out,
 			actionRoute{
 				name: "make-relationship-" + x.end, prepare: otherEnd("rel-make-" + x.end), ok: http.StatusCreated,
@@ -315,8 +315,6 @@ func relationshipActions() []actionRoute {
 			},
 			actionRoute{name: "end-relationship-" + x.end, prepare: made("rel-end-"+x.end, x.at, false), ok: http.StatusNoContent, request: on(http.MethodDelete, "/relationships", "")},
 			actionRoute{name: "purge-relationship-" + x.end, prepare: made("rel-purge-"+x.end, x.at, true), ok: http.StatusNoContent, request: on(http.MethodPost, "/relationships", ":purge")},
-			actionRoute{name: "accept-proposal-" + x.end, prepare: otherEnd("rel-accept-" + x.end), row: proposal, ok: http.StatusOK, request: on(http.MethodPost, "/relationship-proposals", ":accept")},
-			actionRoute{name: "dismiss-proposal-" + x.end, prepare: otherEnd("rel-dismiss-" + x.end), row: proposal, ok: http.StatusOK, request: on(http.MethodPost, "/relationship-proposals", ":dismiss")},
 		)
 	}
 	return out
