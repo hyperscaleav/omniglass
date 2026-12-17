@@ -87,7 +87,7 @@ func TestPlanServesKnownProductsOnLoopback(t *testing.T) {
 }
 
 // TestPlanWiresEachComponentToTheOutletsThatPowerIt (#2915): the outlets the
-// server's list names for a component (its power dependencies) reach its
+// server's list names for a component (its power relationships) reach its
 // snapshot, so the engine darkens it with them.
 func TestPlanWiresEachComponentToTheOutletsThatPowerIt(t *testing.T) {
 	profileFor := func(p string) (string, bool) { return p, true }

@@ -216,9 +216,9 @@ func TestComponentPlaces(t *testing.T) {
 }
 
 // TestOutpostSimDevicesCarryTheirPowerFeeds (#2915): the simulator is handed,
-// for each component it serves, the outlets its power dependencies name (the
+// for each component it serves, the outlets its power relationships name (the
 // upstream's component id and the outlet), so what the platform holds about
-// power is what the simulator wires. A host or path edge is no power feed.
+// power is what the simulator wires. A host or connection is no power feed.
 func TestOutpostSimDevicesCarryTheirPowerFeeds(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -264,9 +264,7 @@ func TestOutpostSimDevicesCarryTheirPowerFeeds(t *testing.T) {
 	}
 	depend := func(comp, up, kind, outlet string) {
 		t.Helper()
-		if _, err := gw.CreateComponentDependency(ctx, "", ids[comp], storage.ComponentDependencySpec{Upstream: ids[up], Kind: kind, Outlet: outlet}, all, all); err != nil {
-			t.Fatalf("depend %s on %s by %s: %v", comp, up, kind, err)
-		}
+		relate(t, gw, kind, ids[comp], ids[up], outlet)
 	}
 	depend("display", "pdu", "power", "1")
 	depend("codec", "pdu", "power", "1")
