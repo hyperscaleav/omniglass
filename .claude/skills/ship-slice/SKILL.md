@@ -184,8 +184,8 @@ that commits the agents' own config. Then work through the list for what it cann
    its table into the folded details, outside a code fence, with the plan it prints. Add the path to
    `internal/storage/query_cost_test.go` when it is not there
    ([how](../contribute/references/test-driven.md#measuring-what-a-path-asks-of-postgres)). Read the
-   table before you paste it: a statement marked per item, compile time, or many rows read for
-   few returned is a finding to fix first. Where the cost cannot matter (a path that runs once, a
+   table before you paste it: a statement marked per item or as reading more each time, compile
+   time, or many rows read for few returned is a finding to fix first. Where the cost cannot matter (a path that runs once, a
    migration on a table that stays small), write `query-cost: none (<reason>)` on a line of its own,
    outside a fence. The `query-cost` check fails a body with neither.
 

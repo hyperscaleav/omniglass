@@ -27,8 +27,8 @@ import (
 // the system its room id is bound to (through the binding route): a meeting
 // post in the reference's envelope by its host, the room's own account
 // (#2865), and a meeting no binding places on no system. A batched report lands every bound room in one post; a room nobody
-// bound lands on no system and reads in the conduit's unbound inbox, the
-// post's raw line still on the conduit; binding it over the API makes its
+// bound lands on no system and reads in the observing component's unbound inbox, the
+// post's raw line still on the observing component; binding it over the API makes its
 // next value land on its system.
 func TestFanOutEndToEnd(t *testing.T) {
 	t.Parallel()
@@ -141,7 +141,7 @@ func TestFanOutEndToEnd(t *testing.T) {
 	waitFor(t, "boardroom-a in a call", func() bool { return callState("boardroom-a") == "active" })
 
 	// A meeting whose host no binding places (no room the installer bound)
-	// lands on no system: it is counted in the conduit's unbound inbox and
+	// lands on no system: it is counted in the observing component's unbound inbox and
 	// raises no collection fault.
 	operate("/api/rooms/meetings/start", map[string]any{"room": "host-unmapped", "id": "m-8"})
 	var heard struct {
@@ -173,7 +173,7 @@ func TestFanOutEndToEnd(t *testing.T) {
 	mustJSON(t, c.do(owner, http.MethodGet, "/components/meetings-cloud/events?limit=200", nil, http.StatusOK), &faults)
 	for _, e := range faults.Events {
 		if e.Key == "collection-failed" {
-			t.Errorf("a meeting post raised a collection fault on the conduit: %+v", faults.Events)
+			t.Errorf("a meeting post raised a collection fault on the observing component: %+v", faults.Events)
 			break
 		}
 	}
@@ -212,7 +212,7 @@ func TestFanOutEndToEnd(t *testing.T) {
 		raw = raw || strings.Contains(l.Message, "rooms.state")
 	}
 	if !raw {
-		t.Error("the report's raw line is not on the conduit")
+		t.Error("the report's raw line is not on the observing component")
 	}
 
 	// Bound over the API, the annex room's next report lands on its system.

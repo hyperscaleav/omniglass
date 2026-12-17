@@ -10,11 +10,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// TestUnboundIdentityInbox: an identity a conduit's bindings do not place is
-// kept, never dropped and never filed on the conduit as a sample (#1282,
-// ADR-1282 point 7): one row per conduit, key and value, whose count grows
+// TestUnboundIdentityInbox: an identity an observing component's bindings do not place is
+// kept, never dropped and never filed on the observing component as a sample (#1282,
+// ADR-1282 point 7): one row per observing component, key and value, whose count grows
 // with a steady stream, landed under the batch's receipt (a redelivery counts
-// nothing twice), bounded per conduit with the least recently heard evicted,
+// nothing twice), bounded per observing component with the least recently heard evicted,
 // aged out after seven days, and read only inside the caller's component read.
 func TestUnboundIdentityInbox(t *testing.T) {
 	t.Parallel()
@@ -28,7 +28,7 @@ func TestUnboundIdentityInbox(t *testing.T) {
 	}
 	comp, err := f.gw.GetComponent(f.ctx, "disp-1", all)
 	if err != nil {
-		t.Fatalf("get conduit: %v", err)
+		t.Fatalf("get observing component: %v", err)
 	}
 	t0 := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
 	land := func(id string, us ...storage.UnboundIdentityWrite) {
@@ -38,7 +38,7 @@ func TestUnboundIdentityInbox(t *testing.T) {
 		}
 	}
 	heard := func(value string, n int64, at time.Time, keys ...string) storage.UnboundIdentityWrite {
-		return storage.UnboundIdentityWrite{ConduitID: comp.ID, Key: "test-room-id", Value: value, Count: n, FirstAt: at, LastAt: at, Keys: keys}
+		return storage.UnboundIdentityWrite{ObservedByID: comp.ID, Key: "test-room-id", Value: value, Count: n, FirstAt: at, LastAt: at, Keys: keys}
 	}
 
 	land("b1", heard("r-9", 2, t0, "call-state"))
@@ -65,14 +65,14 @@ func TestUnboundIdentityInbox(t *testing.T) {
 		t.Errorf("an unbound identity landed %d property rows; it lands on no owner", n)
 	}
 
-	// Bounded per conduit: the least recently heard evicted.
+	// Bounded per observing component: the least recently heard evicted.
 	var many []storage.UnboundIdentityWrite
 	for i := range storage.UnboundBound + 5 {
 		many = append(many, heard(fmt.Sprintf("v-%04d", i), 1, t0.Add(time.Duration(i+20)*time.Second)))
 	}
 	land("b3", many...)
-	if n := f.count(t, `select count(*) from unbound_identity where conduit_id = $1`, comp.ID); n != storage.UnboundBound {
-		t.Errorf("the inbox holds %d rows for one conduit, want the bound %d", n, storage.UnboundBound)
+	if n := f.count(t, `select count(*) from unbound_identity where observed_by_id = $1`, comp.ID); n != storage.UnboundBound {
+		t.Errorf("the inbox holds %d rows for one observing component, want the bound %d", n, storage.UnboundBound)
 	}
 	if n := f.count(t, `select count(*) from unbound_identity where value in ('r-9', 'v-0000')`); n != 0 {
 		t.Errorf("the least recently heard were not evicted (%d left)", n)
@@ -97,10 +97,10 @@ func TestUnboundIdentityInbox(t *testing.T) {
 		t.Error("an aged row survived the next write")
 	}
 
-	// Scope: a conduit outside the caller's read is the non-disclosing miss.
+	// Scope: an observing component outside the caller's read is the non-disclosing miss.
 	none := scope.Set{}
 	if _, err := f.gw.ListUnboundIdentities(f.ctx, "disp-1", none); !errors.Is(err, storage.ErrComponentNotFound) {
-		t.Errorf("a conduit outside read scope: err = %v, want ErrComponentNotFound", err)
+		t.Errorf("an observing component outside read scope: err = %v, want ErrComponentNotFound", err)
 	}
 }
 
@@ -125,7 +125,7 @@ func TestTheInboxNamesKeysAcrossARename(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "k1", Writer: storage.PushWriter(), Unbound: []storage.UnboundIdentityWrite{
-		{ConduitID: comp.ID, Key: "test-room-id", Value: "r-1", Count: 1, FirstAt: now, LastAt: now, Keys: []string{"room-mood", "uptime"}},
+		{ObservedByID: comp.ID, Key: "test-room-id", Value: "r-1", Count: 1, FirstAt: now, LastAt: now, Keys: []string{"room-mood", "uptime"}},
 	}}); err != nil {
 		t.Fatal(err)
 	}

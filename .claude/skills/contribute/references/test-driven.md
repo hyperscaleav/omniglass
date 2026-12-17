@@ -280,20 +280,22 @@ Three rules, and an assertion that breaks one of them is worse than none:
 a fresh Postgres that records every statement (#3707). The author names the path and never its
 queries, so the report also holds the ones nobody thought of. It shows each statement's calls at
 both sizes, its time, the part of that spent compiling, the rows it read against the rows it
-returned, and the plan of the costliest. It also shows the most locks held and how long one
+returned, the pages one call read at both sizes, and the plan of the costliest. It also shows the most locks held and how long one
 transaction held its rows.
 
 Growth fails the test and time never does. A statement whose calls follow the items is the N+1 that
 a fixture of two rows hides. A path that has to run one statement per item gives its reason in
-`Path.PerItem`, and the reason prints in the table.
+`Path.PerItem`, and the reason prints in the table. The reason covers the runs, not what each one
+reads: a statement that runs once per item and reads more pages on every run as the list grows fails
+whatever the reason, and the table says it reads more each time (#3729).
 
 A change to a query does three things:
 
 1. **Find its path** in `internal/storage/query_cost_test.go`, or add it: fill the database, return
    the function that runs the path.
 2. **Measure it large.** `make query-cost PATHS=<part of the test's name>` uses 5,000 items
-   (`ITEMS` changes that). The 200 that `make test` uses show growth, and are too few to show a slow
-   plan or a compile.
+   (`ITEMS` changes that). The 200 that `make test` uses show growth in calls, and are too few to show a
+   slow plan, a compile, or a run that reads the whole list.
 3. **Paste the table** into the PR's details, outside a code fence, with the numbers from before the
    change beside it when the change is about speed. The `query-cost` check looks for it. Where the
    cost cannot matter, such as a path that runs once, say so: `query-cost: none (<reason>)`.

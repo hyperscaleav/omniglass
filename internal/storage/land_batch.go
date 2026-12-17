@@ -43,11 +43,11 @@ type IngestBatch struct {
 	// Nil reads them there. Read only, so a caller may share one set across
 	// batches.
 	CommandTargeted map[string]bool
-	// Unbound is what the batch heard of identities its conduit has no
-	// binding for (#1282), upserted into the conduit's inbox in the batch's
+	// Unbound is what the batch heard of identities its observing component has no
+	// binding for (#1282), upserted into the observing component's inbox in the batch's
 	// transaction, so a redelivery counts nothing twice.
 	Unbound []UnboundIdentityWrite
-	// Fanned is the batch's values a conduit fans out to the owners its
+	// Fanned is the batch's values an observing component fans out to the owners its
 	// identity bindings name (#1282, ADR-1282), landed in the same
 	// transaction under the fan-out writer. Nil on a batch that names no
 	// bound identity, which then costs exactly what it did before.
@@ -86,12 +86,12 @@ type IngestBatch struct {
 }
 
 // ErrFanoutStale marks a batch whose fanned rows name an owner the
-// conduit no longer binds: transient, so the ingest redelivers it and
+// observing component no longer binds: transient, so the ingest redelivers it and
 // resolves the bindings again, never a refusal that would drop the batch.
 var ErrFanoutStale = errors.New("storage: a fanned row's owner is no longer bound; resolve again")
 
 // FannedRows are a batch's fanned values, each row on its bound owner's
-// arc, at the empty instance, naming the conduit in its source, all for
+// arc, at the empty instance, naming the observing component in its source, all for
 // Writer (a FanoutWriter).
 type FannedRows struct {
 	Writer     KeyWriter
@@ -524,7 +524,7 @@ func (p *PG) landIsolated(ctx context.Context, bt *batchTx, live []landGroup, re
 
 // landGroups lands the groups' rows lane by lane, each lane in the statements
 // one group's rows would take: the sets of each row identity (an outpost's tasks
-// share one, a conduit's fanned rows another) in one writer call, every log
+// share one, an observing component's fanned rows another) in one writer call, every log
 // line in one, every unbound identity in one. coalesced is the property rows
 // the transition guard held back as unchanged.
 func (p *PG) landGroups(ctx context.Context, tx pgx.Tx, groups []landGroup) (coalesced int, err error) {

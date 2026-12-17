@@ -17,7 +17,7 @@ import (
 // An owner-level question over an instanced key (ADR-0456, ADR-2877).
 // `instance` names which one of several values of one key on one owner a row
 // is, and `source` its observer (the endpoint whose task collected it, the
-// sender a push names, `<conduit>/<endpoint>` for a fanned value). A reader
+// sender a push names, `<component>/<endpoint>` for a fanned value). A reader
 // that asks about the owner as a whole (the empty instance) reduces across
 // every perspective (instance and source) of the key on the owner that is
 // still live; a reader that names an instance reads exactly that instance and
@@ -29,8 +29,8 @@ import (
 // perspective of one key on an owner arc ($1 owner kind, $2 arc, $3 key, $4
 // the transport names, $5 the native probe keys), newest first. A perspective
 // is an (instance, source) pair, walked source first: which value of the key a row is, and who
-// observed it (ADR-2877; a fanned row's observer is its conduit and endpoint,
-// observerKeySQL, so pairs a conduit rename split are one perspective), since two observers of one row are two series, the
+// observed it (ADR-2877; a fanned row's observer is its observing component and endpoint,
+// observerKeySQL, so pairs an observing component rename split are one perspective), since two observers of one row are two series, the
 // transition guard keeping each to its own latest (writePropertySets). The
 // pairs are walked one index probe at a time and each one's newest row is a
 // probe of its own (property_source_series_idx leads with owner, type,
@@ -47,17 +47,18 @@ import (
 // order is insertion instead (seriesOrderSQL).
 // lane is property or metric; value is the column expression read as value.
 // A property read adds a sixth column, when its series last observed its value
-// (#3091, property_observed), NULL with no stamp.
+// (#3091, property_observed), NULL with no stamp. The last column is the
+// component a fanned value came through, empty for any other.
 func latestObservedPerInstanceSQL(lane, value, col string) string {
 	walk, newest := observedPerspectivesSQL(lane, value, col)
 	stamp := ""
 	if lane == "property" {
 		stamp = ", " + observedLookupSQL("$2::uuid", "(select k.id from property_type_in_effect() k where k.name = $3)",
-			"x.instance", "x.provenance", "x.source", "x.source_conduit_id")
+			"x.instance", "x.provenance", "x.source", "x.observed_by_id")
 	}
 	return walk + `
-		select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + stamp + ` from ` + newest + ` x
-		where ` + liveInstanceSQL("x.instance", "x.source", "x.source_conduit_id", "$1", "$2", "$4", "$3", "$5") + `
+		select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + stamp + `, coalesce(x.observed_by_id::text, '') from ` + newest + ` x
+		where ` + liveInstanceSQL("x.instance", "x.source", "x.observed_by_id", "$1", "$2", "$4", "$3", "$5") + `
 		order by x.ts desc, x.id desc`
 }
 
@@ -65,7 +66,7 @@ func latestObservedPerInstanceSQL(lane, value, col string) string {
 // in two parts: the recursive CTE that walks an owner's observed
 // perspectives of one key ($1 owner kind, $2 arc, $3 key), and the subquery
 // that reads each one's newest row as (value, ts, id, provenance, instance,
-// source, source_conduit_id), one per perspective, judged live by no one:
+// source, observed_by_id), one per perspective, judged live by no one:
 // a reader that keeps only the live ones filters it (latestObservedPerInstanceSQL),
 // and one that lists a missing row beside them classifies it
 // (instancePerspectivesSQL). lane, value and col are latestObservedPerInstanceSQL's.
@@ -82,15 +83,15 @@ func observedPerspectivesSQL(lane, value, col string) (walk, newest string) {
 					  and x.provenance = 'observed' and (x.source, x.instance) > (inst.source, inst.instance)
 					order by x.source, x.instance limit 1) nx)`, lane, col)
 	newest = fmt.Sprintf(`(
-			select distinct on (i.instance, n.source_conduit_id, %[4]s) n.value, n.ts, n.id, n.provenance, i.instance, i.source, n.source_conduit_id
+			select distinct on (i.instance, n.observed_by_id, %[4]s) n.value, n.ts, n.id, n.provenance, i.instance, i.source, n.observed_by_id
 			from inst i,
-				lateral (select %[2]s as value, ts, provenance, id, source_conduit_id from %[1]s
+				lateral (select %[2]s as value, ts, provenance, id, observed_by_id from %[1]s
 					where owner_kind = $1 and %[3]s = $2 and %[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
 					  and instance = i.instance and source = i.source and provenance = 'observed'
 					order by ts desc, id desc limit 1) n
 			where n.value is not null
-			order by i.instance, n.source_conduit_id, %[4]s, n.ts desc, n.id desc)`, lane, value, col,
-		observerKeySQL("i.source", "n.source_conduit_id"))
+			order by i.instance, n.observed_by_id, %[4]s, n.ts desc, n.id desc)`, lane, value, col,
+		observerKeySQL("i.source", "n.observed_by_id"))
 	return walk, newest
 }
 
@@ -101,35 +102,35 @@ func observedPerspectivesSQL(lane, value, col string) (walk, newest string) {
 // collecting outpost, which this merges), newest first. lane is the metric
 // lane's days.
 func latestObservedMetricPerInstanceSQL(lane string) string {
-	return `select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + ` from ` +
-		observedMetricPerspectivesSQL(lane, liveInstanceSQL("s.instance", "s.source", "s.source_conduit_id", "$1", "$2::uuid", "$4", "$3", "$5")) + ` x
+	return `select x.value, x.ts, x.provenance, x.instance, ` + sourceRendered("x") + `, coalesce(x.observed_by_id::text, '') from ` +
+		observedMetricPerspectivesSQL(lane, liveInstanceSQL("s.instance", "s.source", "s.observed_by_id", "$1", "$2::uuid", "$4", "$3", "$5")) + ` x
 	order by x.ts desc, x.id desc`
 }
 
 // observedMetricPerspectivesSQL is the subquery latestObservedMetricPerInstanceSQL
 // reads: the newest sample of each observed perspective of one key on an owner
 // ($1 owner kind, $2 arc, $3 key) as (value, ts, id, provenance, instance,
-// source, source_conduit_id), kept to those where holds (an SQL predicate over
+// source, observed_by_id), kept to those where holds (an SQL predicate over
 // the series s; "true" keeps every one, for a reader that classifies them,
 // instancePerspectivesSQL). lane is the metric lane's days.
 func observedMetricPerspectivesSQL(lane, where string) string {
 	return `(
-		select distinct on (s.instance, s.source_conduit_id, ` + observerKeySQL("s.source", "s.source_conduit_id") + `) n.value, n.ts, n.id, s.provenance, s.instance, s.source, s.source_conduit_id
+		select distinct on (s.instance, s.observed_by_id, ` + observerKeySQL("s.source", "s.observed_by_id") + `) n.value, n.ts, n.id, s.provenance, s.instance, s.source, s.observed_by_id
 		from metric_series s cross join lateral (` + metricNewestSQL("s.id", lane) + `) n
 		where ` + metricSeriesWhere("s", "$1", "$2::uuid", "(select k.id from metric_type_in_effect() k where k.name = $3)") + `
 		  and s.provenance = 'observed' and ` + where + `
-		order by s.instance, s.source_conduit_id, ` + observerKeySQL("s.source", "s.source_conduit_id") + `, n.ts desc, n.id desc)`
+		order by s.instance, s.observed_by_id, ` + observerKeySQL("s.source", "s.observed_by_id") + `, n.ts desc, n.id desc)`
 }
 
 // observerKeySQL is the observer a row's source names, as two rows of one
-// perspective compare it (source and conduit SQL expressions): the source
+// perspective compare it (source and observing component SQL expressions): the source
 // itself, but for a fanned row (ADR-1282) only its endpoint, since its
-// source carries the conduit's name as it was when written and the conduit
-// is the row's source_conduit_id beside it. A renamed conduit is the same
+// source carries the observing component's name as it was when written and the observing component
+// is the row's observed_by_id beside it. A renamed observing component is the same
 // observer, so its rows before and after the rename are one perspective, as
 // sourceRendered reads them under one current name.
-func observerKeySQL(source, conduit string) string {
-	return fmt.Sprintf(`(case when %[2]s is null then %[1]s else regexp_replace(%[1]s, '^.*/', '') end)`, source, conduit)
+func observerKeySQL(source, observedBy string) string {
+	return fmt.Sprintf(`(case when %[2]s is null then %[1]s else regexp_replace(%[1]s, '^.*/', '') end)`, source, observedBy)
 }
 
 // liveInstanceSQL is the one test of whether an observed perspective (an
@@ -137,20 +138,20 @@ func observerKeySQL(source, conduit string) string {
 // predicate every owner-level read that reduces across instances applies, so
 // no reader can draw the line elsewhere. It is live when its observer is
 // (observerLiveSQL) and its instance is (instanceLiveSQL). Each argument is a
-// SQL expression: the instance, the source, the row's conduit
-// (source_conduit_id), the owner kind, the owner's arc (its uuid), the
+// SQL expression: the instance, the source, the row's observing component
+// (observed_by_id), the owner kind, the owner's arc (its uuid), the
 // transport names as a text array (transportNames), the key's name, and the
 // native probe keys as a text array (probekeys.Native).
-func liveInstanceSQL(instance, source, conduit, ownerKind, arc, transports, key, native string) string {
-	return "(" + observerLiveSQL(instance, source, conduit, ownerKind, arc, transports, key, native) +
+func liveInstanceSQL(instance, source, observedBy, ownerKind, arc, transports, key, native string) string {
+	return "(" + observerLiveSQL(instance, source, observedBy, ownerKind, arc, transports, key, native) +
 		" and " + instanceLiveSQL(instance, ownerKind, arc, transports, key, native) + ")"
 }
 
 // observerLiveSQL is whether a row's observer, named in its source
-// (ADR-2877 point 6), still reports the key at the row's instance. A conduit-fanned row
-// (ADR-1282) names `<conduit>/<endpoint>`, an endpoint the conduit holds and
+// (ADR-2877 point 6), still reports the key at the row's instance. A observer-fanned row
+// (ADR-1282) names `<component>/<endpoint>`, an endpoint the observing component holds and
 // the owner does not, so it is live while that endpoint exists, its driver
-// still emits the key, and the conduit's binding for the owner exists: an
+// still emits the key, and the observing component's binding for the owner exists: an
 // unbound identity no longer reaches the owner, so its last value is frozen.
 // A record a service pushed (#3633) names no transport after the slash, as a
 // push sender's own name does not, so no endpoint need be there: it is live
@@ -163,20 +164,20 @@ func liveInstanceSQL(instance, source, conduit, ownerKind, arc, transports, key,
 // reading is frozen, since nothing prunes a series' latest row. Age cannot
 // tell it apart, because a property is transition-only and a live, unchanged
 // value carries an old ts.
-func observerLiveSQL(instance, source, conduit, ownerKind, arc, transports, key, native string) string {
+func observerLiveSQL(instance, source, observedBy, ownerKind, arc, transports, key, native string) string {
 	return fmt.Sprintf(`(case when %[2]s is not null then
 			(not (regexp_replace(%[1]s, '^.*/', '') = any(%[5]s::text[]))
 				or exists (select 1 from endpoint e
 					where e.component = %[2]s and e.name = regexp_replace(%[1]s, '^.*/', '')
 					  and %[8]s))
 			and exists (select 1 from `+identityRoutesSQL+` b
-				where b.conduit_id = %[2]s and ((%[3]s = 'component' and b.component_id = %[4]s)
+				where b.observed_by_id = %[2]s and ((%[3]s = 'component' and b.component_id = %[4]s)
 					or (%[3]s = 'system' and b.system_id = %[4]s)))
 		else %[1]s = '' or not (%[1]s = any(%[5]s::text[]))
 			or exists (select 1 from endpoint e
 				where %[3]s = 'component' and e.component = %[4]s and e.name = %[1]s
 				  and %[8]s)
-		end)`, source, conduit, ownerKind, arc, transports, key, native, endpointEmitsSQL("e", key, instance, native))
+		end)`, source, observedBy, ownerKind, arc, transports, key, native, endpointEmitsSQL("e", key, instance, native))
 }
 
 // instanceLiveSQL is whether an observed row's instance still names a value
@@ -308,7 +309,8 @@ func (p *PG) latestObservedValues(ctx context.Context, q querier, ownerKind, own
 
 // readPropertyValues runs a per-instance property read whose rows are
 // (value, ts, provenance, instance, source), newest first, and on an observed
-// read a sixth column, the series' observed stamp (latestObservedPerInstanceSQL).
+// read two more, the series' observed stamp and the component a fanned value
+// came through (latestObservedPerInstanceSQL).
 func readPropertyValues(ctx context.Context, q querier, ownerID, key, sql string, args ...any) ([]CurrentValue, error) {
 	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
@@ -323,7 +325,7 @@ func readPropertyValues(ctx context.Context, q querier, ownerID, key, sql string
 		)
 		dest := []any{&value, &cv.TS, &cv.Provenance, &cv.Instance, &cv.Source}
 		if len(rows.FieldDescriptions()) > len(dest) {
-			dest = append(dest, &cv.ObservedAt)
+			dest = append(dest, &cv.ObservedAt, &cv.observedBy)
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return nil, fmt.Errorf("storage: latest values %s/%s: %w", ownerID, key, err)
@@ -364,7 +366,7 @@ func (p *PG) latestObservedMetricValues(ctx context.Context, q querier, ownerKin
 			cv CurrentValue
 			v  float64
 		)
-		if err := rows.Scan(&v, &cv.TS, &cv.Provenance, &cv.Instance, &cv.Source); err != nil {
+		if err := rows.Scan(&v, &cv.TS, &cv.Provenance, &cv.Instance, &cv.Source, &cv.observedBy); err != nil {
 			return nil, fmt.Errorf("storage: latest metric values %s/%s: %w", ownerID, key, err)
 		}
 		cv.Value = json.RawMessage(strconv.FormatFloat(v, 'g', -1, 64))

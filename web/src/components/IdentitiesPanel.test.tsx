@@ -14,20 +14,20 @@ import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Req, type Table } from "../testing/server";
 import { ago as agoMs, freezeClock, FROZEN_NOW } from "../testing/clock";
 
-// The Identities panel on a conduit component's page (#1389): the identities
+// The Identities panel on an observing component's page (#1389): the identities
 // it fans out (each bound value and the owner it lands on), the ones it heard
 // that nothing places, and binding one in place. A fake API server answers the
 // reads and the writes, and a write's refetch answers with the server's state
 // after it, so a test sees the row move the way an operator does.
-const CONDUIT = uuidFor("ucc-platform");
+const OBSERVER = uuidFor("ucc-platform");
 // The clock stands still (#3499), so every age below is exact.
 freezeClock();
 const now = FROZEN_NOW;
 const ago = (s: number) => agoMs(s * 1000);
 
 const binding = (value: string, owner: string, kind: "system" | "component" = "system") => ({
-  conduit: "ucc-platform",
-  conduit_id: CONDUIT,
+  observed_by: "ucc-platform",
+  observed_by_id: OBSERVER,
   key: "ucc-room-id",
   value,
   owner_kind: kind,
@@ -37,7 +37,7 @@ const binding = (value: string, owner: string, kind: "system" | "component" = "s
 });
 
 const bound: IdentityBindings = {
-  conduit: CONDUIT,
+  observed_by: OBSERVER,
   bindings: [binding("zr-boardroom-a", "boardroom-a"), binding("zr-huddle-north", "huddle-north")],
   hidden: 2,
 };
@@ -49,7 +49,7 @@ const annex = {
   last_heard_at: ago(40),
   keys_carried: ["meeting-active", "participant-count"],
 };
-const inbox: UnboundIdentities = { component: CONDUIT, identities: [annex] };
+const inbox: UnboundIdentities = { component: OBSERVER, identities: [annex] };
 
 const systems: System[] = [
   { id: uuidFor("boardroom-a"), name: "boardroom-a", label: "Boardroom A", member_count: 2, actions: ["update"] },
@@ -57,7 +57,7 @@ const systems: System[] = [
   { id: uuidFor("annex"), name: "annex", label: "Annex", member_count: 1, actions: ["update"] },
 ];
 const components: Comp[] = [
-  { id: CONDUIT, name: "ucc-platform", label: "UCC platform", system_count: 0, actions: ["update"] },
+  { id: OBSERVER, name: "ucc-platform", label: "UCC platform", system_count: 0, actions: ["update"] },
   { id: uuidFor("panel-1"), name: "panel-1", label: "Panel 1", system_count: 1, actions: ["update"] },
 ];
 const admin: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
@@ -76,7 +76,7 @@ async function mount(opts: { bindings?: IdentityBindings; unbound?: UnboundIdent
     "/auth/me": admin,
     ...opts.routes,
   });
-  const result = render(() => <IdentitiesPanel component={CONDUIT} canUpdate={opts.canUpdate ?? true} />);
+  const result = render(() => <IdentitiesPanel component={OBSERVER} canUpdate={opts.canUpdate ?? true} />);
   if (opts.settle ?? true) await server.settle();
   return { ...result, server };
 }
@@ -92,7 +92,7 @@ describe("IdentitiesPanel", () => {
   });
 
   it("renders nothing on a component that fans nothing out and heard nothing", async () => {
-    const { queryByTestId } = await mount({ bindings: { conduit: CONDUIT, bindings: [], hidden: 0 }, unbound: { component: CONDUIT, identities: [] } });
+    const { queryByTestId } = await mount({ bindings: { observed_by: OBSERVER, bindings: [], hidden: 0 }, unbound: { component: OBSERVER, identities: [] } });
     expect(queryByTestId("leaf-identities")).toBeNull();
   });
 
@@ -125,7 +125,7 @@ describe("IdentitiesPanel", () => {
   });
 
   it("links a component owner to the component's page", async () => {
-    const q = await mount({ bindings: { conduit: CONDUIT, bindings: [binding("amp-ch-1", "panel-1", "component")], hidden: 0 } });
+    const q = await mount({ bindings: { observed_by: OBSERVER, bindings: [binding("amp-ch-1", "panel-1", "component")], hidden: 0 } });
     expect(within(boundList(q)).getByRole("link", { name: "Panel 1" }).getAttribute("href")).toBe(`/components/${uuidFor("panel-1")}`);
   });
 
@@ -142,12 +142,12 @@ describe("IdentitiesPanel", () => {
   });
 
   it("says when every identity it heard has a home", async () => {
-    const q = await mount({ unbound: { component: CONDUIT, identities: [] } });
+    const q = await mount({ unbound: { component: OBSERVER, identities: [] } });
     expect(q.getByText("Every identity it reported has an owner.")).toBeTruthy();
   });
 
   it("says when nothing is bound yet but values are waiting", async () => {
-    const q = await mount({ bindings: { conduit: CONDUIT, bindings: [], hidden: 0 } });
+    const q = await mount({ bindings: { observed_by: OBSERVER, bindings: [], hidden: 0 } });
     expect(q.getByText("Nothing bound yet.")).toBeTruthy();
     expect(within(unboundList(q)).getByText("zr-annex-1")).toBeTruthy();
   });
@@ -161,22 +161,22 @@ describe("IdentitiesPanel", () => {
           return binding("zr-annex-1", "annex");
         },
         [BINDINGS]: () => (put ? { ...bound, bindings: [...bound.bindings!, binding("zr-annex-1", "annex")] } : bound),
-        [UNBOUND]: () => (put ? { component: CONDUIT, identities: [] } : inbox),
+        [UNBOUND]: () => (put ? { component: OBSERVER, identities: [] } : inbox),
       },
     });
     fireEvent.click(q.getByRole("button", { name: "Bind zr-annex-1" }));
     const picker = q.getByLabelText("Owner for zr-annex-1") as HTMLSelectElement;
-    // Only owners the caller may update, never the conduit itself.
+    // Only owners the caller may update, never the observing component itself.
     const values = Array.from(picker.options).map((o) => o.value);
     expect(values).toContain(`system:${uuidFor("annex")}`);
     expect(values).toContain(`component:${uuidFor("panel-1")}`);
-    expect(values).not.toContain(`component:${CONDUIT}`);
+    expect(values).not.toContain(`component:${OBSERVER}`);
 
     fireEvent.change(picker, { target: { value: `system:${uuidFor("annex")}` } });
     fireEvent.click(q.getByRole("button", { name: "Bind zr-annex-1 to the picked owner" }));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.path).toBe(`/components/${CONDUIT}/identity-bindings/ucc-room-id/zr-annex-1`);
+    expect(put!.path).toBe(`/components/${OBSERVER}/identity-bindings/ucc-room-id/zr-annex-1`);
     expect(put!.body).toEqual({ owner_kind: "system", owner: uuidFor("annex") });
     await waitFor(() => expect(within(boundList(q)).getByRole("link", { name: "Annex" })).toBeTruthy());
     expect(q.queryByTestId("unbound-ucc-room-id-zr-annex-1")).toBeNull();
@@ -225,13 +225,13 @@ describe("IdentitiesPanel", () => {
           return reply(null, 204);
         },
         [BINDINGS]: () => (del ? { ...bound, bindings: [bound.bindings![1]] } : bound),
-        [UNBOUND]: () => (del ? { component: CONDUIT, identities: [annex, { ...annex, value: "zr-boardroom-a", count: 1 }] } : inbox),
+        [UNBOUND]: () => (del ? { component: OBSERVER, identities: [annex, { ...annex, value: "zr-boardroom-a", count: 1 }] } : inbox),
       },
     });
     fireEvent.click(q.getByRole("button", { name: "Unbind zr-boardroom-a" }));
     expect(asked).toHaveBeenCalled();
     await waitFor(() => expect(del).toBeTruthy());
-    expect(del).toBe(`/components/${CONDUIT}/identity-bindings/ucc-room-id/zr-boardroom-a`);
+    expect(del).toBe(`/components/${OBSERVER}/identity-bindings/ucc-room-id/zr-boardroom-a`);
     await waitFor(() => expect(q.getByTestId("unbound-ucc-room-id-zr-boardroom-a")).toBeTruthy());
     expect(within(boundList(q)).queryByText("zr-boardroom-a")).toBeNull();
   });
@@ -245,7 +245,7 @@ describe("IdentitiesPanel", () => {
     expect(q.server.calls.length).toBe(reads);
   });
 
-  it("offers no bind or unbind to a caller who cannot update the conduit", async () => {
+  it("offers no bind or unbind to a caller who cannot update the observing component", async () => {
     const q = await mount({ canUpdate: false });
     expect(q.queryByRole("button", { name: "Bind zr-annex-1" })).toBeNull();
     expect(q.queryByRole("button", { name: "Unbind zr-boardroom-a" })).toBeNull();
@@ -275,14 +275,14 @@ describe("IdentitiesPanel", () => {
   };
 
   it("keeps polling the inbox when it answered empty before the bindings did", () =>
-    pollsBoth("unbound", bound, { component: CONDUIT, identities: [] }));
+    pollsBoth("unbound", bound, { component: OBSERVER, identities: [] }));
 
   it("keeps polling the bindings when they answered empty before the inbox did", () =>
-    pollsBoth("bindings", { conduit: CONDUIT, bindings: [], hidden: 0 }, inbox));
+    pollsBoth("bindings", { observed_by: OBSERVER, bindings: [], hidden: 0 }, inbox));
 
   it("offers no unbind on a binding whose owner the caller cannot update, or cannot see listed", async () => {
     const q = await mount({
-      bindings: { conduit: CONDUIT, bindings: [binding("zr-boardroom-a", "boardroom-a"), binding("zr-x", "elsewhere")], hidden: 0 },
+      bindings: { observed_by: OBSERVER, bindings: [binding("zr-boardroom-a", "boardroom-a"), binding("zr-x", "elsewhere")], hidden: 0 },
       systems: [{ ...systems[0], actions: ["read"] }, systems[1], systems[2]],
     });
     expect(q.queryByRole("button", { name: "Unbind zr-boardroom-a" })).toBeNull();
@@ -292,15 +292,15 @@ describe("IdentitiesPanel", () => {
   it("says an unbind of a binding already gone in its own words, and reads the lists again", async () => {
     answerConfirms(true);
     const q = await mount({
-      routes: { [`DELETE ${BINDING}`]: () => reply({ status: 404, title: "Not Found", detail: "no binding of this identity on this conduit" }, 404) },
+      routes: { [`DELETE ${BINDING}`]: () => reply({ status: 404, title: "Not Found", detail: "no binding of this identity on this observing component" }, 404) },
     });
     fireEvent.click(q.getByRole("button", { name: "Unbind zr-boardroom-a" }));
     expect((await q.findByRole("alert")).textContent).toContain("This binding is already gone, or its owner is outside what you can see.");
-    await waitFor(() => expect(q.server.callsTo("GET", `/components/${CONDUIT}/identity-bindings`).length).toBe(2));
+    await waitFor(() => expect(q.server.callsTo("GET", `/components/${OBSERVER}/identity-bindings`).length).toBe(2));
   });
 
   it("ties the Bind button to its picker by an id that survives a value with spaces", async () => {
-    const q = await mount({ unbound: { component: CONDUIT, identities: [{ ...annex, value: "zr room 1" }] } });
+    const q = await mount({ unbound: { component: OBSERVER, identities: [{ ...annex, value: "zr room 1" }] } });
     const trigger = q.getByRole("button", { name: "Bind zr room 1" });
     fireEvent.click(trigger);
     const controls = trigger.getAttribute("aria-controls")!;

@@ -287,7 +287,7 @@ describe("one body in two hosts", () => {
     expect(row.textContent).not.toContain("Firmware update available");
   });
 
-  // Its worst alarm can be drawn below a milder one: a consequence sits under
+  // Its worst alarm can be drawn below a milder one: a caused alarm sits under
   // the alarm that explains it, wherever that one falls in the order.
   it("says a member's worst alarm on its row when it is nested under another member's milder one", async () => {
     const a = health.slots![0].alarms![0];
@@ -298,7 +298,7 @@ describe("one body in two hosts", () => {
         slots: [{ ...health.slots![0], alarms: [
           { ...a, id: "al-own", severity: "average", message: "Filter due" },
           { ...a, id: "al-pdu", component: "pdu-1", component_id: PDU, severity: "warning", message: "Outlet off" },
-          { ...a, id: "al-worst", severity: "high", message: "Unreachable", consequential: true,
+          { ...a, id: "al-worst", severity: "high", message: "Unreachable", caused: true,
             root_alarm: { id: "al-pdu", component: "pdu-1", component_id: PDU, message: "Outlet off", severity: "warning", raised_at: a.raised_at } },
         ] }],
       },
@@ -354,7 +354,7 @@ describe("one body in two hosts", () => {
   it("counts a cause with what it caused as one row, and lifts the cap while it is open", async () => {
     const a = health.slots![0].alarms![0];
     const cause = { id: "al-0", component: "mic-1", component_id: MIC, message: "Fault 0", raised_at: a.raised_at };
-    const alarms = Array.from({ length: 7 }, (_, i) => ({ ...a, id: `al-${i}`, message: `Fault ${i}`, ...(i === 1 || i === 2 ? { consequential: true, root_alarm: cause } : {}) }));
+    const alarms = Array.from({ length: 7 }, (_, i) => ({ ...a, id: `al-${i}`, message: `Fault ${i}`, ...(i === 1 || i === 2 ? { caused: true, root_alarm: cause } : {}) }));
     await mountPage(undefined, world({ health: { ...health, slots: [{ ...health.slots![0], alarms }], members: [] } }));
     const box = await screen.findByTestId("alarms-box");
     const list = within(box).getByTestId("alarms-box-list");
@@ -776,7 +776,7 @@ describe("the Alarms box holds the system's own alarms", () => {
   // The system's own rows, among its members' (the fixture's ids say whose).
   const ownRows = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>("[data-alarm^=sa-]")];
   const root = sys({ id: "sa-root", message: "Routing mismatch", severity: "warning", raised_by_rule: "routing-mismatch" });
-  const kid = sys({ id: "sa-kid", consequential: true, root_alarm: { id: "sa-root", component: "", component_id: "", message: "Routing mismatch", raised_at: "2026-08-15T14:29:00Z" } });
+  const kid = sys({ id: "sa-kid", caused: true, root_alarm: { id: "sa-root", component: "", component_id: "", message: "Routing mismatch", raised_at: "2026-08-15T14:29:00Z" } });
   const seeded = () =>
     world({
       health: { ...health, alarms: [kid, root] },
@@ -804,8 +804,8 @@ describe("the Alarms box holds the system's own alarms", () => {
     const cause = { id: "sa-bar", component: "bar-1", component_id: uuidFor("bar-1"), message: "Reachability lost", raised_at: "2026-08-15T14:29:00Z" };
     await mountPage(undefined, world({ health: {
       ...health,
-      slots: [{ ...health.slots![0], alarms: [on("sa-bar", "bar-1"), on("sa-panel", "panel-1", { consequential: true, root_alarm: cause })] }],
-      alarms: [sys({ id: "sa-slot", severity: "warning", consequential: true, root_alarm: cause })],
+      slots: [{ ...health.slots![0], alarms: [on("sa-bar", "bar-1"), on("sa-panel", "panel-1", { caused: true, root_alarm: cause })] }],
+      alarms: [sys({ id: "sa-slot", severity: "warning", caused: true, root_alarm: cause })],
     } }));
     const box = await screen.findByTestId("alarms-box");
     expect(ownRows(box).map((r) => r.getAttribute("data-alarm"))).toEqual(["sa-bar"]);
@@ -863,7 +863,7 @@ describe("a system's At a glance", () => {
     expect(within(outer).getByText("At a glance")).toBeTruthy();
   });
 
-  // A conduit's driver stars a value it fans out to the room (a meeting
+  // An observing component's driver stars a value it fans out to the room (a meeting
   // platform's call state): the system's own card, first.
   it("leads with the system's own starred values", async () => {
     await mountPage(`/web/systems/${SID}`, glancing({ own: true, member: true }));

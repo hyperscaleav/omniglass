@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -156,8 +157,14 @@ func TestCommandPullReachesTheDeliverableIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("explain the captured statement: %v", err)
 	}
-	if ok, why := plan.MustReach("command", "command_deliverable_idx"); !ok {
-		t.Fatalf("the command pull cannot reach the index it exists for: %s", why)
+	// Two searches: the component's own commands, and the ones it sends for
+	// the components it manages (#3633).
+	for _, want := range []struct{ index, by string }{{"command_deliverable_idx", "(component_id = "}, {"command_via_component_idx", "(via_component_id = "}} {
+		if !slices.ContainsFunc(plan.Scans("command"), func(s accesspath.Scan) bool {
+			return !s.Disabled && s.Index == want.index && strings.Contains(s.Cond, want.by)
+		}) {
+			t.Errorf("the command pull cannot reach %s by %s:\n\t%s", want.index, want.by, plan)
+		}
 	}
 }
 

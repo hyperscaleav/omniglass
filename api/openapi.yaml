@@ -553,6 +553,9 @@ components:
           type: string
         active:
           type: boolean
+        caused:
+          description: "Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is caused by root_alarm, grouped under it, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root"
+          type: boolean
         cleared_at:
           description: Null while the alarm is active
           format: date-time
@@ -563,9 +566,6 @@ components:
         component_id:
           description: The component's uuid, the stable form of component; empty for a system's alarm
           type: string
-        consequential:
-          description: "Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed as a consequence of an upstream outage while it is one (its clear too, unless its raise was told). False for a root"
-          type: boolean
         dedup_key:
           description: "What the alarm is about: one open alarm per (component, dedup_key)"
           type: string
@@ -596,7 +596,7 @@ components:
             - system
           type: string
         promoted_at:
-          description: "When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"
+          description: "When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"
           format: date-time
           type: string
         raised_at:
@@ -616,7 +616,7 @@ components:
           type: string
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
-          description: "The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one)"
+          description: "The root alarm this one is (or, once promoted, was) caused by: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (caused still says it is one)"
         severity:
           description: The severity level the alarm was raised at, by name (see /severity-levels)
           type: string
@@ -788,7 +788,7 @@ components:
           description: "The alarm transition a notification is about: raised or cleared"
           type: string
         what:
-          description: The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage)
+          description: The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is caused by an upstream outage)
           type: string
       required:
         - at
@@ -2964,6 +2964,9 @@ components:
             - property
             - metric
           type: string
+        via:
+          $ref: "#/components/schemas/CommandVia"
+          description: The component that sends it and the relationship it goes through, for a command sent by a component that manages this one; absent for the component's own command
       required:
         - id
         - component
@@ -3066,6 +3069,29 @@ components:
         - hold_seconds
         - namespace
         - official
+      type: object
+    CommandVia:
+      additionalProperties: false
+      properties:
+        component:
+          description: The component that sends it, by name; absent once that component is deleted
+          type: string
+        component_id:
+          description: The sending component's uuid
+          type: string
+        hidden:
+          description: "True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out"
+          type: boolean
+        relationship_id:
+          description: The relationship's uuid
+          type: string
+        relationship_type:
+          description: The relationship type it goes through
+          enum:
+            - management
+          type: string
+      required:
+        - relationship_type
       type: object
     ComponentBody:
       additionalProperties: false
@@ -4793,36 +4819,36 @@ components:
           readOnly: true
           type: string
         downstream:
-          description: "Name, uuid or dotted address of the downstream: for an observation, the system the record describes"
+          description: "Name, uuid or dotted address of the downstream: the system the record describes, or the component managed"
           examples:
             - hq.west.level-2.boardroom-a.$sys.av
           minLength: 1
           type: string
         downstream_kind:
-          description: What kind of thing the downstream is; an observation points to a system for now
+          description: "What kind of thing the downstream is: a system for an observation, a component for a management relationship"
           enum:
             - component
             - system
           type: string
         key:
-          description: "For an observation, the record's key: a registered property type naming what kind of id the value is"
+          description: "The record's key: a registered property type naming what kind of id the value is"
           examples:
             - ucc-room-id
           type: string
         type:
-          description: The relationship type; observation is the one that can be made today
+          description: "The relationship type: observation (a service reports on a system) or management (a component sends another its commands)"
           examples:
             - observation
           minLength: 1
           type: string
         upstream:
-          description: "Name, uuid or dotted address of the upstream: for an observation, the service component that reports the record"
+          description: "Name, uuid or dotted address of the upstream: the service component that reports the record, or the component that manages"
           examples:
             - ucc-platform
           minLength: 1
           type: string
         upstream_instance:
-          description: "The row of the upstream it is on: for an observation, the record, which is its value (the default when omitted)"
+          description: "The row of the upstream it is on: a record is its value (the default when omitted); for a management relationship on a port, the port, sent without key and value"
           type: string
         upstream_kind:
           description: What kind of thing the upstream is; component when omitted
@@ -4831,7 +4857,7 @@ components:
             - system
           type: string
         value:
-          description: "For an observation, the record's value: the service's own id for the system, 1 to 256 characters"
+          description: "The record's value: the service's own id for the system or component, 1 to 256 characters"
           examples:
             - room-17c-415a
           maxLength: 256
@@ -6036,7 +6062,7 @@ components:
         sample_value:
           description: The series' latest sample; omitted when none has arrived
         source:
-          description: "Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled"
+          description: "Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <component>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled"
           type: string
         source_rule:
           description: The calc rule the latest sample was derived by, by the name it was written under; absent for any other sample
@@ -6051,7 +6077,7 @@ components:
           description: "The effective value: the latest sample, or the contract default until one arrives"
         value_origin:
           $ref: "#/components/schemas/ValueOriginBody"
-          description: "Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the conduit it was fanned out through, or the contract default standing in; absent when the metric has no value"
+          description: "Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the observing component it was fanned out through, or the contract default standing in; absent when the metric has no value"
       required:
         - metric_type_name
         - metric_type_id
@@ -6106,7 +6132,7 @@ components:
           description: The property's human label; omitted when unset
           type: string
         observed_at:
-          description: "When the observed value (reconciliation.is) was last observed: the latest batch that delivered it, from whatever observer delivered it (a poll, the reachability probe, a listener, a push). A property is stored only when it changes, so this advances while the value stands still; a poll that reads only part of what it reads advances it only for what it delivered, and a value a conduit stops reporting for its owner keeps its last time. Absent when nothing observes the property, for a value a calc rule writes, and until a batch delivers the value"
+          description: "When the observed value (reconciliation.is) was last observed: the latest batch that delivered it, from whatever observer delivered it (a poll, the reachability probe, a listener, a push). A property is stored only when it changes, so this advances while the value stands still; a poll that reads only part of what it reads advances it only for what it delivered, and a value an observing component stops reporting for its owner keeps its last time. Absent when nothing observes the property, for a value a calc rule writes, and until a batch delivers the value"
           format: date-time
           type: string
         property_type_id:
@@ -6798,7 +6824,7 @@ components:
           type: string
         value_origin:
           $ref: "#/components/schemas/ValueOriginBody"
-          description: "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it"
+          description: "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and observing component that caught it"
       required:
         - ts
         - key
@@ -7380,7 +7406,7 @@ components:
           description: "The health in force when the range opened: the last recorded transition before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it"
           type: string
         cause:
-          description: "Why the health is what it is: impacted when every alarm holding the owner at its health is a consequence of a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)"
+          description: "Why the health is what it is: impacted when every alarm holding the owner at its health is caused by a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)"
           enum:
             - own
             - impacted
@@ -7752,15 +7778,15 @@ components:
         acknowledged_by:
           description: Who acknowledged it, by name; empty while unacknowledged, or once that user has been purged (the audit log keeps the name)
           type: string
+        caused:
+          description: "Whether an upstream's outage explains this alarm: it is caused by root_alarm. False for a root"
+          type: boolean
         component:
           description: The component the alarm is on, by name; empty when it is on a child system
           type: string
         component_id:
           description: The component's uuid; empty when the alarm is on a child system
           type: string
-        consequential:
-          description: "Whether an upstream's outage explains this alarm: it is a consequence of root_alarm. False for a root"
-          type: boolean
         id:
           type: string
         instance:
@@ -7773,7 +7799,7 @@ components:
           type: string
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
-          description: The root alarm this one is a consequence of; absent for a root, and when the root's component is outside the caller's component:read
+          description: The root alarm this one is caused by; absent for a root, and when the root's component is outside the caller's component:read
         severity:
           type: string
         snoozed_by:
@@ -7966,7 +7992,7 @@ components:
       additionalProperties: false
       properties:
         cause:
-          description: "Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were"
+          description: "Why the health was what it was from this transition: impacted when every alarm pulling the owner down was caused by an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were"
           enum:
             - own
             - impacted
@@ -8011,18 +8037,18 @@ components:
           format: uri
           readOnly: true
           type: string
-        conduit:
-          description: "Name of the conduit component: the component whose endpoint reports the identity, the path rather than the owner"
-          type: string
-        conduit_id:
-          description: The conduit component's uuid
-          type: string
         created_at:
           description: When the binding was made
           format: date-time
           type: string
         key:
           description: "The match key: a registered property type naming what kind of identity the value is (e.g. ucc-room-id)"
+          type: string
+        observed_by:
+          description: "Name of the observing component: the component whose endpoint reports the identity, the path rather than the owner"
+          type: string
+        observed_by_id:
+          description: The observing component's uuid
           type: string
         owner_id:
           description: The owner's uuid, the address to navigate by
@@ -8037,11 +8063,11 @@ components:
           description: Name of the owner the identity's values land on
           type: string
         value:
-          description: The identity value the conduit reports (e.g. the id a UCC service gives one of the rooms it reports on)
+          description: The identity value the observing component reports (e.g. the id a UCC service gives one of the rooms it reports on)
           type: string
       required:
-        - conduit
-        - conduit_id
+        - observed_by
+        - observed_by_id
         - key
         - value
         - owner_kind
@@ -8291,7 +8317,7 @@ components:
             - missing
           type: string
         source:
-          description: "Who observed that value: the endpoint whose task collected it, a push sender, or <conduit>/<endpoint>"
+          description: "Who observed that value: the endpoint whose task collected it, a push sender, or <component>/<endpoint>"
           type: string
         sources:
           description: Every live observer of the instance, newest first; a missing row's last observer alone
@@ -8314,7 +8340,7 @@ components:
           description: "Its latest value: the newest live observer's, or a missing row's last"
         value_origin:
           $ref: "#/components/schemas/ValueOriginBody"
-          description: "Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the conduit it was fanned through when it was"
+          description: "Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the observing component it was fanned through when it was"
       required:
         - instance
         - value
@@ -9120,15 +9146,15 @@ components:
           type:
             - array
             - "null"
-        conduit:
-          description: The conduit component, as addressed
-          type: string
         hidden:
-          description: "How many more bindings this conduit has whose owner is outside the caller's read: counted, never named"
+          description: "How many more bindings this observing component has whose owner is outside the caller's read: counted, never named"
           format: int64
           type: integer
+        observed_by:
+          description: The observing component, as addressed
+          type: string
       required:
-        - conduit
+        - observed_by
         - bindings
         - hidden
       type: object
@@ -10532,7 +10558,7 @@ components:
             - ended
           type: string
         source:
-          description: "Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <conduit>/<endpoint>"
+          description: "Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <component>/<endpoint>"
           type: string
         ts:
           description: When that sample was taken
@@ -10829,12 +10855,12 @@ components:
           type: boolean
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
-          description: "On a row suppressed because its alarm is a consequence of an upstream's outage: the root alarm that notifies for it. Absent when the caller's component:read does not admit the root's component (last_error still says it is a consequence)"
+          description: "On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. Absent when the caller's component:read does not admit the root's component (last_error still says it is a caused alarm)"
         sent_at:
           format: date-time
           type: string
         status:
-          description: "queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is a consequence of an upstream outage (the reason in last_error, and the root in root_alarm)"
+          description: "queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is caused by an upstream outage (the reason in last_error, and the root in root_alarm)"
           enum:
             - queued
             - sent
@@ -11101,13 +11127,13 @@ components:
       additionalProperties: false
       properties:
         endpoint:
-          description: True when the source names an endpoint the owner has itself; false for a push sender and a conduit's fanned value
+          description: True when the source names an endpoint the owner has itself; false for a push sender and an observing component's fanned value
           type: boolean
         instance:
           description: "The instance observed: which value of the key it is, empty for the owner's own value"
           type: string
         source:
-          description: "The observer: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value"
+          description: "The observer: the endpoint whose task collected it, the sender a push named, or <component>/<endpoint> for a fanned value"
           type: string
         ts:
           description: When that reading was taken
@@ -13788,9 +13814,9 @@ components:
           type: string
         is_origin:
           $ref: "#/components/schemas/ValueOriginBody"
-          description: "Where the observed value (is) came from (#2864): the driver, poll or listener and the conduit that read it; absent when is is null"
+          description: "Where the observed value (is) came from (#2864): the driver, poll or listener and the observing component that read it; absent when is is null"
         is_source:
-          description: "Who observed the value: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty when is is null or its observer was not named"
+          description: "Who observed the value: the endpoint whose task collected it, the sender a push named, or <component>/<endpoint> for a fanned value; empty when is is null or its observer was not named"
           type: string
         observers:
           description: "Each live observer's latest observed value of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and is is their worst case); present only when some instance has more than one live observer"
@@ -13821,7 +13847,7 @@ components:
           description: The behavior, such as explains or routes_values
           type: string
         scopes:
-          description: "For explains: where a downstream alarm is a consequence of an upstream one"
+          description: "For explains: where a downstream alarm is caused by an upstream one"
           items:
             type: string
           type:
@@ -13872,7 +13898,7 @@ components:
           format: date-time
           type: string
         downstream:
-          description: Name of the downstream end, the thing the relationship points to (for an observation, the system observed)
+          description: "Name of the downstream end, the thing the relationship points to: the system observed, or the component managed"
           type: string
         downstream_id:
           description: The downstream's uuid, the address to navigate by
@@ -13900,7 +13926,7 @@ components:
           description: "The relationship's uuid, its address: a relationship has no name"
           type: string
         key:
-          description: "For an observation, the record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)"
+          description: "The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id); absent for a management relationship on a port"
           type: string
         last_reported_at:
           description: For an observation, when the service last reported the record; absent until it has
@@ -13910,13 +13936,13 @@ components:
           description: The relationship type, such as observation (GET /relationship-types lists them)
           type: string
         upstream:
-          description: Name of the upstream end, the thing the relationship starts from (for an observation, the service that observes)
+          description: "Name of the upstream end, the thing the relationship starts from: the service that observes, or the component that manages"
           type: string
         upstream_id:
           description: The upstream's uuid, the address to navigate by
           type: string
         upstream_instance:
-          description: "The row of the upstream the relationship is on: for an observation, the record, named by its value"
+          description: "The row of the upstream the relationship is on: a record, named by its value, or for a management relationship a port"
           type: string
         upstream_kind:
           description: What kind of thing the upstream is
@@ -13931,7 +13957,7 @@ components:
           description: How the type reads from the upstream end, such as observes
           type: string
         value:
-          description: "For an observation, the record's value: the service's own id for what it observes"
+          description: "The record's value: the service's own id for what it observes or manages; absent for a management relationship on a port"
           type: string
       required:
         - id
@@ -15023,7 +15049,7 @@ components:
       properties:
         identity:
           $ref: "#/components/schemas/RunIdentity"
-          description: The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the conduit's binding names
+          description: The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the observing component's binding names
         instance:
           description: Which value of the key the sample is (a table's row, an outlet or a port; a static name[instance] emit's instance); absent for the key's own value
           type: string
@@ -17041,7 +17067,7 @@ components:
           type: string
         value_origin:
           $ref: "#/components/schemas/ValueOriginBody"
-          description: "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it"
+          description: "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and observing component that caught it"
       required:
         - ts
         - key
@@ -17161,7 +17187,7 @@ components:
           description: "The rule's global switch: off, it evaluates nowhere, whatever its bindings say"
           type: boolean
         explains:
-          description: "The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one"
+          description: "The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is caused by it, and its notifications are suppressed while it is"
           items:
             type: string
           type:
@@ -18482,7 +18508,7 @@ components:
           readOnly: true
           type: string
         component:
-          description: The conduit component
+          description: The observing component
           type: string
         identities:
           description: The identities it reported that no binding places, most recently heard first
@@ -18503,7 +18529,7 @@ components:
           format: int64
           type: integer
         first_heard_at:
-          description: When the conduit first reported it unbound
+          description: When the observing component first reported it unbound
           format: date-time
           type: string
         key:
@@ -18517,11 +18543,11 @@ components:
             - array
             - "null"
         last_heard_at:
-          description: When the conduit last reported it
+          description: When the observing component last reported it
           format: date-time
           type: string
         value:
-          description: The identity's value as the conduit reported it
+          description: The identity's value as the observing component reported it
           type: string
       required:
         - key
@@ -19808,14 +19834,11 @@ components:
     ValueOriginBody:
       additionalProperties: false
       properties:
-        conduit:
-          description: The conduit component the value was fanned out through (ADR-1282), by its current name; absent for a value read on the owner's own endpoint
-          type: string
         driver:
           description: The driver of the endpoint that read it, by name
           type: string
         endpoint:
-          description: "The endpoint that observed it: the owner's own, or the conduit's when fanned"
+          description: "The endpoint that observed it: the owner's own, or the observing component's when fanned"
           type: string
         kind:
           description: "How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it)"
@@ -19835,7 +19858,7 @@ components:
             - seeded
           type: string
         label:
-          description: "The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, via Meeting Platform"
+          description: "The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, observed by Meeting Platform"
           type: string
         listeners:
           description: Every listener of that driver that emits the key
@@ -19844,6 +19867,9 @@ components:
           type:
             - array
             - "null"
+        observed_by:
+          description: The observing component the value was fanned out through (ADR-1282), by its current name; absent for a value read on the owner's own endpoint
+          type: string
         polls:
           description: Every poll of that driver that emits the key. A sample stamps its observer, not the function that produced it, so more than one means the driver has several functions for the key
           items:
@@ -19852,7 +19878,7 @@ components:
             - array
             - "null"
         restricted:
-          description: "True when the value came through a conduit the caller cannot read: the conduit is named and its driver, endpoint and poll are withheld"
+          description: "True when the value came through an observing component the caller cannot read: the observing component is named and its driver, endpoint and poll are withheld"
           type: boolean
         rule:
           description: For a calculated value its calc rule, for a derived event its event rule, by the name it was written under
@@ -23342,7 +23368,7 @@ paths:
       x-omniglass-permission: command:read
   /components/{name}/commands:issue:
     post:
-      description: Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.
+      description: "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component."
       operationId: issue-component-command
       parameters:
         - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -23777,15 +23803,15 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/identity-bindings:
     get:
-      description: "The identity bindings of this conduit component: each value it reports under a match key (a registered property type, such as ucc-room-id) and the one system or component that value's samples land on. A component that speaks for many owners (a cloud service, a controller fronting many components) is the conduit, the path rather than the owner. Each binding is named only when its owner is inside the caller's read on its tier (system:read for a system owner, component:read for a component owner); the rest are counted in hidden, never named. Gated by component:read; a conduit outside it is a non-disclosing 404."
+      description: "The identity bindings of this observing component: each value it reports under a match key (a registered property type, such as ucc-room-id) and the one system or component that value's samples land on. A component that speaks for many owners (a cloud service, a controller fronting many components) is the observing component, the path rather than the owner. Each binding is named only when its owner is inside the caller's read on its tier (system:read for a system owner, component:read for a component owner); the rest are counted in hidden, never named. Gated by component:read; an observing component outside it is a non-disclosing 404."
       operationId: list-identity-bindings
       parameters:
-        - description: Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+        - description: Name of the observing component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
           in: path
           name: name
           required: true
           schema:
-            description: Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            description: Name of the observing component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
             examples:
               - ucc-platform
             type: string
@@ -23802,20 +23828,20 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: List the identities a conduit component fans out
+      summary: List the identities an observing component fans out
       x-omniglass-mcp: {}
       x-omniglass-permission: component:read
   /components/{name}/identity-bindings/{key}/{value}:
     delete:
-      description: "Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed."
+      description: "Removes the binding of this value, reported by the observing component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the observing component, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed."
       operationId: delete-identity-binding
       parameters:
-        - description: Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+        - description: Name of the observing component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
           in: path
           name: name
           required: true
           schema:
-            description: Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            description: Name of the observing component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
             examples:
               - ucc-platform
             type: string
@@ -23828,12 +23854,12 @@ paths:
             examples:
               - ucc-room-id
             type: string
-        - description: The identity value the conduit reports, 1 to 256 characters
+        - description: The identity value the observing component reports, 1 to 256 characters
           in: path
           name: value
           required: true
           schema:
-            description: The identity value the conduit reports, 1 to 256 characters
+            description: The identity value the observing component reports, 1 to 256 characters
             examples:
               - room-17c-415a
             maxLength: 256
@@ -23848,21 +23874,21 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Unbind an identity a conduit reports
+      summary: Unbind an identity an observing component reports
       x-omniglass-conditional-permission: system:update
       x-omniglass-mcp: {}
       x-omniglass-permission: component:update
       x-removal: hard
     put:
-      description: "Ties this value, reported by the conduit component under this match key, to one owner, a system or a component, so the conduit's samples naming it land on that owner. One identity on one conduit has exactly one owner: a put naming the owner it is already bound to changes nothing, and one naming a different owner moves it. The match key must be a registered property type (422 otherwise), and the owner a component or a system other than the conduit itself (a location or an outpost owns no observed sample, and a value with no identity already lands on the conduit: each a 422). The value rides the path as one percent-encoded segment, so a value carrying a slash, a space or another reserved character is escaped (room%2F1) and round-trips. A binding writes onto both of its ends, so it costs a write on both: gated by component:update on the conduit, and it also needs the owner's update (component:update, or system:update for a system, refused with a 403 naming it before anything resolves). Each end resolves in its own tier's read scope and must be inside its update scope: an end outside the read scope is a non-disclosing 404, one readable but not writable a 403. A move also needs update on the owner it leaves; refused, it says the identity is bound to another owner but never which one."
+      description: "Ties this value, reported by the observing component under this match key, to one owner, a system or a component, so the observing component's samples naming it land on that owner. One identity on one observing component has exactly one owner: a put naming the owner it is already bound to changes nothing, and one naming a different owner moves it. The match key must be a registered property type (422 otherwise), and the owner a component or a system other than the observing component itself (a location or an outpost owns no observed sample, and a value with no identity already lands on the observing component: each a 422). The value rides the path as one percent-encoded segment, so a value carrying a slash, a space or another reserved character is escaped (room%2F1) and round-trips. A binding writes onto both of its ends, so it costs a write on both: gated by component:update on the observing component, and it also needs the owner's update (component:update, or system:update for a system, refused with a 403 naming it before anything resolves). Each end resolves in its own tier's read scope and must be inside its update scope: an end outside the read scope is a non-disclosing 404, one readable but not writable a 403. A move also needs update on the owner it leaves; refused, it says the identity is bound to another owner but never which one."
       operationId: put-identity-binding
       parameters:
-        - description: Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+        - description: Name of the observing component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
           in: path
           name: name
           required: true
           schema:
-            description: Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            description: Name of the observing component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
             examples:
               - ucc-platform
             type: string
@@ -23875,12 +23901,12 @@ paths:
             examples:
               - ucc-room-id
             type: string
-        - description: The identity value the conduit reports, 1 to 256 characters
+        - description: The identity value the observing component reports, 1 to 256 characters
           in: path
           name: value
           required: true
           schema:
-            description: The identity value the conduit reports, 1 to 256 characters
+            description: The identity value the observing component reports, 1 to 256 characters
             examples:
               - room-17c-415a
             maxLength: 256
@@ -23905,7 +23931,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Bind an identity a conduit reports to its owner
+      summary: Bind an identity an observing component reports to its owner
       x-omniglass-conditional-permission: system:update
       x-omniglass-mcp: {}
       x-omniglass-permission: component:update
@@ -24605,15 +24631,15 @@ paths:
       x-omniglass-permission: simulation:update
   /components/{name}/unbound-identities:
     get:
-      description: A component that speaks for many owners (a conduit) lands each value its driver identifies on the owner an identity binding names; a value naming an identity it has no binding for lands on no owner and is kept here, one row per match key and value (a count, first and last heard, the keys it carried), bounded at 1024 per conduit with the least recently heard evicted, and aged out after seven days. Binding one (PUT .../identity-bindings/{key}/{value}) makes the next value naming it land on its owner. Gated by component:read; an out-of-scope conduit is a non-disclosing 404.
+      description: A component that speaks for many owners (an observing component) lands each value its driver identifies on the owner an identity binding names; a value naming an identity it has no binding for lands on no owner and is kept here, one row per match key and value (a count, first and last heard, the keys it carried), bounded at 1024 per observing component with the least recently heard evicted, and aged out after seven days. Binding one (PUT .../identity-bindings/{key}/{value}) makes the next value naming it land on its owner. Gated by component:read; an out-of-scope observing component is a non-disclosing 404.
       operationId: list-unbound-identities
       parameters:
-        - description: The conduit component's name, or a dotted address (e.g. hq.$comp.ucc-platform)
+        - description: The observing component's name, or a dotted address (e.g. hq.$comp.ucc-platform)
           in: path
           name: name
           required: true
           schema:
-            description: The conduit component's name, or a dotted address (e.g. hq.$comp.ucc-platform)
+            description: The observing component's name, or a dotted address (e.g. hq.$comp.ucc-platform)
             examples:
               - hq.$comp.ucc-platform
             type: string
@@ -24630,7 +24656,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: List the identities a conduit reported that no binding places
+      summary: List the identities an observing component reported that no binding places
       x-omniglass-mcp: {}
       x-omniglass-permission: component:read
   /components/{name}:listTags:
@@ -28245,7 +28271,7 @@ paths:
       x-omniglass-permission: notification:read
   /notifications/{id}:retry:
     post:
-      description: Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed, or is a consequence of an upstream outage), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.
+      description: Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed, or is caused by an upstream outage), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.
       operationId: retry-notification
       parameters:
         - description: The notification's uuid
@@ -29709,7 +29735,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: component:read
     post:
-      description: "Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on the system. One record has one subject: a record that already has a live observation relationship on this service is a 409, and so is one an identity binding already routes. An observation relationship to a component is a 422 until the component's Relationships panel ships. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship lets go of its record's row in the service's unbound list."
+      description: "Makes one relationship. An observation: a service component (such as a UCC platform) observes a system on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on the system. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. One record has one subject per type: a record or port that already has a live relationship of the type on this upstream is a 409, and so is observing a record an identity binding already routes. An observation relationship to a component is a 422 until the component's Relationships panel ships. A management relationship to a system is a 422, since a system takes no command, and one that would close a loop of managers is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (in its own kind) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation lets go of its record's row in the service's unbound list."
       operationId: create-relationship
       requestBody:
         content:
@@ -29736,7 +29762,7 @@ paths:
       x-omniglass-permission: component:update
   /relationships/{id}:
     delete:
-      description: "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable."
+      description: "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable."
       operationId: delete-relationship
       parameters:
         - description: The relationship's uuid, as its create or a list answered it
@@ -29762,7 +29788,7 @@ paths:
       x-removal: soft
   /relationships/{id}:purge:
     post:
-      description: "Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted."
+      description: "Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted."
       operationId: purge-relationship
       parameters:
         - description: The relationship's uuid, as its create or a list answered it
@@ -35777,7 +35803,7 @@ paths:
       x-omniglass-permission: component:read
   /views/components/{name}/glance:
     get:
-      description: "The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a conduit's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404."
+      description: "The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and an observing component's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404."
       operationId: get-component-glance-view
       parameters:
         - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -36253,7 +36279,7 @@ paths:
       x-omniglass-permission: rule:read
   /views/systems/{name}/glance:
     get:
-      description: "The system's At a glance: its own starred values (a value a conduit's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404."
+      description: "The system's At a glance: its own starred values (a value an observing component's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404."
       operationId: get-system-glance-view
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)

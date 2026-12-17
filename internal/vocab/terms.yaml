@@ -138,6 +138,16 @@ terms:
     plural: observations
     definition: A relationship type where one component reports the actual state of a system, such as a UCC platform observing a system's call state.
     audience: operator
+    retired:
+      # The component a value came through is called observed by (the upstream of an observation).
+      - word: conduit
+        pattern: '(?i)(?:\b|_)conduit(?:s|_id|Id)?\b'
+        origin: ADR-3624
+        replacement: observed by (the component a value was observed by; observed_by and observed_by_id on the wire)
+  - word: management
+    plural: managements
+    definition: A relationship type where one component can send commands and values for another, such as a UCC platform that reboots a codec.
+    audience: operator
   - word: record
     plural: records
     definition: One row a driver reads from a list, such as a UCC platform's entry for a system, named by the service's own ID.
@@ -475,10 +485,15 @@ terms:
     plural: root alarms
     definition: An alarm on an upstream component that explains the alarms of what depends on it; it pages for them.
     audience: operator
-  - word: consequential alarm
-    plural: consequential alarms
+  - word: caused alarm
+    plural: caused alarms
     definition: An alarm a root alarm explains, kept as its own alarm and grouped under the root, whose notifications are held back by design while it is one.
     audience: operator
+    retired:
+      - word: consequential
+        pattern: '(?i)\bconsequential\b'
+        origin: ADR-3730
+        replacement: caused (a caused alarm, caused by its root alarm), the word the console, the API and the docs share
   - word: notification
     plural: notifications
     definition: One message about an alarm sent on one channel, such as a webhook, an email or the inbox.

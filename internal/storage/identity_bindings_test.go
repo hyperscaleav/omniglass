@@ -14,9 +14,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// An identity binding (#1385, ADR-1282) ties one value a conduit component
+// An identity binding (#1385, ADR-1282) ties one value an observing component
 // reports under a match key to exactly one owner, a system or a component. It
-// is a relationship with two ends, so the gateway scopes both: the conduit in
+// is a relationship with two ends, so the gateway scopes both: the observing component in
 // component read then update, the owner in its own tier's read then update.
 
 type bindingFixture struct {
@@ -96,7 +96,7 @@ func TestIdentityBindingPutListsAndAuditsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("put: %v", err)
 	}
-	if b.ConduitName != "ucc-cloud" || b.Key != "ucc-room-id" || b.Value != "R-100" || b.OwnerKind != "system" || b.OwnerName != "room-a" || b.OwnerID != f.ids["room-a"] {
+	if b.ObservedByName != "ucc-cloud" || b.Key != "ucc-room-id" || b.Value != "R-100" || b.OwnerKind != "system" || b.OwnerName != "room-a" || b.OwnerID != f.ids["room-a"] {
 		t.Fatalf("put = %+v, want ucc-cloud/ucc-room-id/R-100 owned by system room-a", b)
 	}
 	if _, err := f.gw.PutIdentityBinding(ctx, "", "ucc-cloud", "ucc-room-id", "R-100", sysOwner(f.ids["room-a"]), f.allScopes()); err != nil {
@@ -128,7 +128,7 @@ func TestIdentityBindingPutListsAndAuditsOnce(t *testing.T) {
 	}
 }
 
-// One identity on one conduit has at most one owner: a put naming another
+// One identity on one observing component has at most one owner: a put naming another
 // owner moves the binding rather than adding a second.
 func TestIdentityBindingHasOneOwnerAndMoves(t *testing.T) {
 	t.Parallel()
@@ -147,12 +147,12 @@ func TestIdentityBindingHasOneOwnerAndMoves(t *testing.T) {
 	if n := f.count(t, ctx, `select count(*) from identity_binding`); n != 1 {
 		t.Fatalf("bindings = %d, want 1", n)
 	}
-	// The same identity on another conduit is another binding.
+	// The same identity on another observing component is another binding.
 	if _, err := f.gw.PutIdentityBinding(ctx, "", "other-cloud", "ucc-room-id", "R-100", sysOwner("room-b"), f.allScopes()); err != nil {
-		t.Fatalf("put on another conduit: %v", err)
+		t.Fatalf("put on another observing component: %v", err)
 	}
 	if n := f.count(t, ctx, `select count(*) from identity_binding`); n != 2 {
-		t.Fatalf("bindings = %d, want 2: the key is per conduit", n)
+		t.Fatalf("bindings = %d, want 2: the key is per observing component", n)
 	}
 }
 
@@ -167,7 +167,7 @@ func TestIdentityBindingArcIsExclusive(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	defer conn.Close(ctx)
-	insert := `insert into identity_binding (conduit_id, property_type_id, value, owner_kind, component_id, system_id)
+	insert := `insert into identity_binding (observed_by_id, property_type_id, value, owner_kind, component_id, system_id)
 		values ($1, (select id from property_type where name = 'ucc-room-id'), $2, $3, $4, $5)`
 	// The control: a row naming exactly one owner lands, so the refusals below
 	// are the CHECK and not a missing table.
@@ -209,14 +209,14 @@ func TestIdentityBindingRefusesPlacesOutpostsAndUnknownKeys(t *testing.T) {
 	}
 }
 
-// Both ends are scoped: the conduit in component read then update, the owner
+// Both ends are scoped: the observing component in component read then update, the owner
 // in its tier's read then update. Out of read is not found, readable but not
 // writable is forbidden; an owner refusal says it is the owner's.
 func TestIdentityBindingScopesBothEnds(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	f := newBindingFixture(t, ctx)
-	conduit, roomA := f.ids["ucc-cloud"], f.ids["room-a"]
+	observedBy, roomA := f.ids["ucc-cloud"], f.ids["room-a"]
 
 	cases := []struct {
 		name      string
@@ -224,10 +224,10 @@ func TestIdentityBindingScopesBothEnds(t *testing.T) {
 		wantOwner bool
 		want      error
 	}{
-		{"conduit outside component read", storage.IdentityBindingScopes{ComponentRead: rooted(f.ids["panel-1"]), ComponentUpdate: rooted(f.ids["panel-1"]), SystemRead: f.all, SystemUpdate: f.all}, false, storage.ErrComponentNotFound},
-		{"conduit readable, not writable", storage.IdentityBindingScopes{ComponentRead: f.all, ComponentUpdate: rooted(f.ids["panel-1"]), SystemRead: f.all, SystemUpdate: f.all}, false, storage.ErrComponentForbidden},
-		{"system outside system read", storage.IdentityBindingScopes{ComponentRead: rooted(conduit), ComponentUpdate: rooted(conduit), SystemRead: rooted(f.ids["room-b"]), SystemUpdate: rooted(f.ids["room-b"])}, true, storage.ErrSystemNotFound},
-		{"system readable, not writable", storage.IdentityBindingScopes{ComponentRead: rooted(conduit), ComponentUpdate: rooted(conduit), SystemRead: f.all, SystemUpdate: rooted(f.ids["room-b"])}, true, storage.ErrSystemForbidden},
+		{"observing component outside component read", storage.IdentityBindingScopes{ComponentRead: rooted(f.ids["panel-1"]), ComponentUpdate: rooted(f.ids["panel-1"]), SystemRead: f.all, SystemUpdate: f.all}, false, storage.ErrComponentNotFound},
+		{"observing component readable, not writable", storage.IdentityBindingScopes{ComponentRead: f.all, ComponentUpdate: rooted(f.ids["panel-1"]), SystemRead: f.all, SystemUpdate: f.all}, false, storage.ErrComponentForbidden},
+		{"system outside system read", storage.IdentityBindingScopes{ComponentRead: rooted(observedBy), ComponentUpdate: rooted(observedBy), SystemRead: rooted(f.ids["room-b"]), SystemUpdate: rooted(f.ids["room-b"])}, true, storage.ErrSystemNotFound},
+		{"system readable, not writable", storage.IdentityBindingScopes{ComponentRead: rooted(observedBy), ComponentUpdate: rooted(observedBy), SystemRead: f.all, SystemUpdate: rooted(f.ids["room-b"])}, true, storage.ErrSystemForbidden},
 	}
 	for _, c := range cases {
 		_, err := f.gw.PutIdentityBinding(ctx, "", "ucc-cloud", "ucc-room-id", "R-1", sysOwner("room-a"), c.sc)
@@ -241,7 +241,7 @@ func TestIdentityBindingScopesBothEnds(t *testing.T) {
 	}
 	// A component owner resolves on the component tier.
 	_, err := f.gw.PutIdentityBinding(ctx, "", "ucc-cloud", "ucc-room-id", "R-1", storage.IdentityBindingOwner{Kind: "component", Name: "panel-1"},
-		storage.IdentityBindingScopes{ComponentRead: f.all, ComponentUpdate: rooted(conduit), SystemRead: f.all, SystemUpdate: f.all})
+		storage.IdentityBindingScopes{ComponentRead: f.all, ComponentUpdate: rooted(observedBy), SystemRead: f.all, SystemUpdate: f.all})
 	if !errors.Is(err, storage.ErrComponentForbidden) {
 		t.Errorf("component owner readable, not writable = %v, want ErrComponentForbidden", err)
 	}
@@ -250,7 +250,7 @@ func TestIdentityBindingScopesBothEnds(t *testing.T) {
 	}
 	// Inside both ends it is served.
 	if _, err := f.gw.PutIdentityBinding(ctx, "", "ucc-cloud", "ucc-room-id", "R-1", sysOwner("room-a"),
-		storage.IdentityBindingScopes{ComponentRead: rooted(conduit), ComponentUpdate: rooted(conduit), SystemRead: rooted(roomA), SystemUpdate: rooted(roomA)}); err != nil {
+		storage.IdentityBindingScopes{ComponentRead: rooted(observedBy), ComponentUpdate: rooted(observedBy), SystemRead: rooted(roomA), SystemUpdate: rooted(roomA)}); err != nil {
 		t.Fatalf("put inside both scopes: %v", err)
 	}
 }
@@ -261,11 +261,11 @@ func TestIdentityBindingMoveAndDeleteNeedTheCurrentOwner(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	f := newBindingFixture(t, ctx)
-	conduit, roomA, roomB := f.ids["ucc-cloud"], f.ids["room-a"], f.ids["room-b"]
+	observedBy, roomA, roomB := f.ids["ucc-cloud"], f.ids["room-a"], f.ids["room-b"]
 	if _, err := f.gw.PutIdentityBinding(ctx, "", "ucc-cloud", "ucc-room-id", "R-1", sysOwner("room-a"), f.allScopes()); err != nil {
 		t.Fatalf("put: %v", err)
 	}
-	onlyB := storage.IdentityBindingScopes{ComponentRead: rooted(conduit), ComponentUpdate: rooted(conduit), SystemRead: f.all, SystemUpdate: rooted(roomB)}
+	onlyB := storage.IdentityBindingScopes{ComponentRead: rooted(observedBy), ComponentUpdate: rooted(observedBy), SystemRead: f.all, SystemUpdate: rooted(roomB)}
 	if _, err := f.gw.PutIdentityBinding(ctx, "", "ucc-cloud", "ucc-room-id", "R-1", sysOwner("room-b"), onlyB); !errors.Is(err, storage.ErrIdentityBindingMoveForbidden) {
 		t.Errorf("move without update on the owner it leaves = %v, want ErrIdentityBindingMoveForbidden", err)
 	}
@@ -273,11 +273,11 @@ func TestIdentityBindingMoveAndDeleteNeedTheCurrentOwner(t *testing.T) {
 		t.Errorf("delete without update on the owner = %v, want ErrSystemForbidden", err)
 	}
 	// An owner the caller cannot read is not disclosed by a delete.
-	blind := storage.IdentityBindingScopes{ComponentRead: rooted(conduit), ComponentUpdate: rooted(conduit), SystemRead: rooted(roomB), SystemUpdate: rooted(roomB)}
+	blind := storage.IdentityBindingScopes{ComponentRead: rooted(observedBy), ComponentUpdate: rooted(observedBy), SystemRead: rooted(roomB), SystemUpdate: rooted(roomB)}
 	if err := f.gw.DeleteIdentityBinding(ctx, "", "ucc-cloud", "ucc-room-id", "R-1", blind); !errors.Is(err, storage.ErrIdentityBindingNotFound) {
 		t.Errorf("delete of a binding to an unreadable owner = %v, want ErrIdentityBindingNotFound", err)
 	}
-	both := storage.IdentityBindingScopes{ComponentRead: rooted(conduit), ComponentUpdate: rooted(conduit), SystemRead: f.all, SystemUpdate: rooted(roomA, roomB)}
+	both := storage.IdentityBindingScopes{ComponentRead: rooted(observedBy), ComponentUpdate: rooted(observedBy), SystemRead: f.all, SystemUpdate: rooted(roomA, roomB)}
 	if _, err := f.gw.PutIdentityBinding(ctx, "", "ucc-cloud", "ucc-room-id", "R-1", sysOwner("room-b"), both); err != nil {
 		t.Fatalf("move with update on both owners: %v", err)
 	}
@@ -308,14 +308,14 @@ func TestIdentityBindingGoesWithEitherEnd(t *testing.T) {
 	if err := f.gw.DeleteSystem(ctx, "", "room-a", f.all, f.all); err != nil {
 		t.Fatalf("delete owner system: %v", err)
 	}
-	if n := f.count(t, ctx, `select count(*) from identity_binding where conduit_id = $1`, f.ids["ucc-cloud"]); n != 0 {
+	if n := f.count(t, ctx, `select count(*) from identity_binding where observed_by_id = $1`, f.ids["ucc-cloud"]); n != 0 {
 		t.Errorf("bindings to a deleted system = %d, want 0", n)
 	}
 	if err := f.gw.DeleteComponent(ctx, "", "other-cloud", f.all, f.all); err != nil {
-		t.Fatalf("delete conduit: %v", err)
+		t.Fatalf("delete observing component: %v", err)
 	}
 	if n := f.count(t, ctx, `select count(*) from identity_binding`); n != 0 {
-		t.Errorf("bindings after deleting the conduit = %d, want 0", n)
+		t.Errorf("bindings after deleting the observing component = %d, want 0", n)
 	}
 }
 
@@ -338,8 +338,8 @@ func TestIdentityBindingListNamesOnlyReadableOwners(t *testing.T) {
 			t.Fatalf("put %s: %v", p.value, err)
 		}
 	}
-	conduit := f.ids["ucc-cloud"]
-	list, err := f.gw.ListIdentityBindings(ctx, "ucc-cloud", rooted(conduit), rooted(f.ids["room-a"]))
+	observedBy := f.ids["ucc-cloud"]
+	list, err := f.gw.ListIdentityBindings(ctx, "ucc-cloud", rooted(observedBy), rooted(f.ids["room-a"]))
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -347,20 +347,20 @@ func TestIdentityBindingListNamesOnlyReadableOwners(t *testing.T) {
 		t.Fatalf("list = %+v, want R-A named and two counted", list)
 	}
 	if _, err := f.gw.ListIdentityBindings(ctx, "ucc-cloud", rooted(f.ids["panel-1"]), f.all); !errors.Is(err, storage.ErrComponentNotFound) {
-		t.Fatalf("list on an unreadable conduit = %v, want ErrComponentNotFound", err)
+		t.Fatalf("list on an unreadable observing component = %v, want ErrComponentNotFound", err)
 	}
 }
 
-// A fanned value never lands on its own conduit (an unidentified sample
-// already does), so a binding whose owner is the conduit is refused.
-func TestIdentityBindingRefusesTheConduitAsOwner(t *testing.T) {
+// A fanned value never lands on its own observing component (an unidentified sample
+// already does), so a binding whose owner is the observing component is refused.
+func TestIdentityBindingRefusesTheObserverAsOwner(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	f := newBindingFixture(t, ctx)
 	for _, ref := range []string{"ucc-cloud", f.ids["ucc-cloud"]} {
 		_, err := f.gw.PutIdentityBinding(ctx, "", "ucc-cloud", "ucc-room-id", "R-1", storage.IdentityBindingOwner{Kind: "component", Name: ref}, f.allScopes())
-		if !errors.Is(err, storage.ErrIdentityBindingOwnerIsConduit) {
-			t.Errorf("owner %s (the conduit) = %v, want ErrIdentityBindingOwnerIsConduit", ref, err)
+		if !errors.Is(err, storage.ErrIdentityBindingOwnerIsObserver) {
+			t.Errorf("owner %s (the observing component) = %v, want ErrIdentityBindingOwnerIsObserver", ref, err)
 		}
 	}
 	if n := f.count(t, ctx, `select count(*) from identity_binding`); n != 0 {

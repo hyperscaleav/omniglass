@@ -507,7 +507,7 @@ func TestAQuietServiceWithAHealthCheckAlarmsOnlyWhenTheCheckStops(t *testing.T) 
 		t.Fatal(err)
 	}
 	got := open()
-	if len(got) != 1 || got[0].RaisedByRule == nil || *got[0].RaisedByRule != "reachability-lost" || got[0].ClearedAt != nil || got[0].Consequential() {
+	if len(got) != 1 || got[0].RaisedByRule == nil || *got[0].RaisedByRule != "reachability-lost" || got[0].ClearedAt != nil || got[0].Caused() {
 		t.Fatalf("the health check stopped: alarms = %+v, want one open root, reachability-lost", got)
 	}
 }

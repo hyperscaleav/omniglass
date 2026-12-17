@@ -38,11 +38,11 @@ const (
 	TaskGone Outcome = "task-gone"
 	// Unbound is an identified sample whose identity has no binding. It is
 	// not stored, but it is accounted for, not lost: the operator has not
-	// assigned the identity, and the conduit's unbound inbox surfaces it
+	// assigned the identity, and the observing component's unbound inbox surfaces it
 	// (count, keys, heard count), as configuration state rather than data
 	// the hop dropped.
 	Unbound Outcome = "unbound"
-	// Unidentified is an identified sample with no conduit, nothing
+	// Unidentified is an identified sample with no observing component, nothing
 	// resolved, or no valid identity.
 	Unidentified Outcome = "unidentified"
 	// RefusedOwner is an item in a batch the server Termed whole because it
@@ -158,7 +158,7 @@ func OutcomesOf(h Hop) []Outcome {
 }
 
 // Out reports whether the outcome counts as out: accounted for, in the store
-// or, for an unbound sample, in its conduit's unbound inbox, or, for a task
+// or, for an unbound sample, in its observing component's unbound inbox, or, for a task
 // the operator deleted, gone with it, or at the outpost
 // hop handed to the stream, or, on the sim hop, back at the outpost, or, on the
 // publish hop, through the turn.

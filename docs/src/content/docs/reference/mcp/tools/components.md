@@ -33,16 +33,16 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-component-event-rules`](#list-component-event-rules) | List the event rules bound to a component | `component:read` | read-only, idempotent |
 | [`list-component-events`](#list-component-events) | List a component's recent events | `component:read` | read-only, idempotent |
 | [`get-component-health`](#get-component-health) | Read a component's health | `component:read` | read-only, idempotent |
-| [`list-identity-bindings`](#list-identity-bindings) | List the identities a conduit component fans out | `component:read` | read-only, idempotent |
-| [`put-identity-binding`](#put-identity-binding) | Bind an identity a conduit reports to its owner | `component:update` | destructive, idempotent |
-| [`delete-identity-binding`](#delete-identity-binding) | Unbind an identity a conduit reports | `component:update` | destructive, idempotent |
+| [`list-identity-bindings`](#list-identity-bindings) | List the identities an observing component fans out | `component:read` | read-only, idempotent |
+| [`put-identity-binding`](#put-identity-binding) | Bind an identity an observing component reports to its owner | `component:update` | destructive, idempotent |
+| [`delete-identity-binding`](#delete-identity-binding) | Unbind an identity an observing component reports | `component:update` | destructive, idempotent |
 | [`list-component-logs`](#list-component-logs) | List a component's recent log lines | `component:read` | read-only, idempotent |
 | [`list-component-metrics`](#list-component-metrics) | List a component's effective metrics | `component:read` | read-only, idempotent |
 | [`list-component-metric-series`](#list-component-metric-series) | Read one metric series' samples | `component:read` | read-only, idempotent |
 | [`list-component-properties`](#list-component-properties) | List a component's properties and where each stands | `component:read` | read-only, idempotent |
 | [`list-component-property-series`](#list-component-property-series) | Read one property series' change history | `component:read` | read-only, idempotent |
 | [`get-component-reachability`](#get-component-reachability) | Read a component's per-endpoint reachability | `component:read` | read-only, idempotent |
-| [`list-unbound-identities`](#list-unbound-identities) | List the identities a conduit reported that no binding places | `component:read` | read-only, idempotent |
+| [`list-unbound-identities`](#list-unbound-identities) | List the identities an observing component reported that no binding places | `component:read` | read-only, idempotent |
 | [`list-component-tags`](#list-component-tags) | List tags on a component | `component:read` | read-only, idempotent |
 | [`remove-component-tag`](#remove-component-tag) | Remove a tag value from a component | `component:update` | destructive |
 | [`set-component-tag`](#set-component-tag) | Set a tag value on a component | `component:update` | adds |
@@ -258,7 +258,7 @@ One command, whole: what it was told and the value it set, its recorded status w
 
 Issue a command to a component
 
-Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.
+Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
 
 - Route: `POST /api/v1/components/{name}/commands:issue`
 - Gate: `command:issue`
@@ -397,9 +397,9 @@ The component's own current health (healthy, degraded or outage from its active 
 
 ## `list-identity-bindings`
 
-List the identities a conduit component fans out
+List the identities an observing component fans out
 
-The identity bindings of this conduit component: each value it reports under a match key (a registered property type, such as ucc-room-id) and the one system or component that value's samples land on. A component that speaks for many owners (a cloud service, a controller fronting many components) is the conduit, the path rather than the owner. Each binding is named only when its owner is inside the caller's read on its tier (system:read for a system owner, component:read for a component owner); the rest are counted in hidden, never named. Gated by component:read; a conduit outside it is a non-disclosing 404.
+The identity bindings of this observing component: each value it reports under a match key (a registered property type, such as ucc-room-id) and the one system or component that value's samples land on. A component that speaks for many owners (a cloud service, a controller fronting many components) is the observing component, the path rather than the owner. Each binding is named only when its owner is inside the caller's read on its tier (system:read for a system owner, component:read for a component owner); the rest are counted in hidden, never named. Gated by component:read; an observing component outside it is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/identity-bindings`
 - Gate: `component:read`
@@ -408,13 +408,13 @@ The identity bindings of this conduit component: each value it reports under a m
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `name` | string | yes | Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+| `name` | string | yes | Name of the observing component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 
 ## `put-identity-binding`
 
-Bind an identity a conduit reports to its owner
+Bind an identity an observing component reports to its owner
 
-Ties this value, reported by the conduit component under this match key, to one owner, a system or a component, so the conduit's samples naming it land on that owner. One identity on one conduit has exactly one owner: a put naming the owner it is already bound to changes nothing, and one naming a different owner moves it. The match key must be a registered property type (422 otherwise), and the owner a component or a system other than the conduit itself (a location or an outpost owns no observed sample, and a value with no identity already lands on the conduit: each a 422). The value rides the path as one percent-encoded segment, so a value carrying a slash, a space or another reserved character is escaped (room%2F1) and round-trips. A binding writes onto both of its ends, so it costs a write on both: gated by component:update on the conduit, and it also needs the owner's update (component:update, or system:update for a system, refused with a 403 naming it before anything resolves). Each end resolves in its own tier's read scope and must be inside its update scope: an end outside the read scope is a non-disclosing 404, one readable but not writable a 403. A move also needs update on the owner it leaves; refused, it says the identity is bound to another owner but never which one.
+Ties this value, reported by the observing component under this match key, to one owner, a system or a component, so the observing component's samples naming it land on that owner. One identity on one observing component has exactly one owner: a put naming the owner it is already bound to changes nothing, and one naming a different owner moves it. The match key must be a registered property type (422 otherwise), and the owner a component or a system other than the observing component itself (a location or an outpost owns no observed sample, and a value with no identity already lands on the observing component: each a 422). The value rides the path as one percent-encoded segment, so a value carrying a slash, a space or another reserved character is escaped (room%2F1) and round-trips. A binding writes onto both of its ends, so it costs a write on both: gated by component:update on the observing component, and it also needs the owner's update (component:update, or system:update for a system, refused with a 403 naming it before anything resolves). Each end resolves in its own tier's read scope and must be inside its update scope: an end outside the read scope is a non-disclosing 404, one readable but not writable a 403. A move also needs update on the owner it leaves; refused, it says the identity is bound to another owner but never which one.
 
 - Route: `PUT /api/v1/components/{name}/identity-bindings/{key}/{value}`
 - Gate: `component:update`
@@ -424,16 +424,16 @@ Ties this value, reported by the conduit component under this match key, to one 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `key` | string | yes | The match key, a registered property type |
-| `name` | string | yes | Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+| `name` | string | yes | Name of the observing component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 | `owner` | string | yes | Name or uuid of the owner the identity's values land on, or a dotted address |
 | `owner_kind` | string | yes | What kind of owner the identity names. A component or a system; a location or an outpost owns no observed sample, so neither is an owner here |
-| `value` | string | yes | The identity value the conduit reports, 1 to 256 characters |
+| `value` | string | yes | The identity value the observing component reports, 1 to 256 characters |
 
 ## `delete-identity-binding`
 
-Unbind an identity a conduit reports
+Unbind an identity an observing component reports
 
-Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.
+Removes the binding of this value, reported by the observing component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the observing component, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.
 
 - Route: `DELETE /api/v1/components/{name}/identity-bindings/{key}/{value}`
 - Gate: `component:update`
@@ -443,8 +443,8 @@ Removes the binding of this value, reported by the conduit component under this 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `key` | string | yes | The match key, a registered property type |
-| `name` | string | yes | Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
-| `value` | string | yes | The identity value the conduit reports, 1 to 256 characters |
+| `name` | string | yes | Name of the observing component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+| `value` | string | yes | The identity value the observing component reports, 1 to 256 characters |
 
 ## `list-component-logs`
 
@@ -556,9 +556,9 @@ Composes, per endpoint, the latest reachability, the probe-layer signals that co
 
 ## `list-unbound-identities`
 
-List the identities a conduit reported that no binding places
+List the identities an observing component reported that no binding places
 
-A component that speaks for many owners (a conduit) lands each value its driver identifies on the owner an identity binding names; a value naming an identity it has no binding for lands on no owner and is kept here, one row per match key and value (a count, first and last heard, the keys it carried), bounded at 1024 per conduit with the least recently heard evicted, and aged out after seven days. Binding one (PUT .../identity-bindings/{key}/{value}) makes the next value naming it land on its owner. Gated by component:read; an out-of-scope conduit is a non-disclosing 404.
+A component that speaks for many owners (an observing component) lands each value its driver identifies on the owner an identity binding names; a value naming an identity it has no binding for lands on no owner and is kept here, one row per match key and value (a count, first and last heard, the keys it carried), bounded at 1024 per observing component with the least recently heard evicted, and aged out after seven days. Binding one (PUT .../identity-bindings/{key}/{value}) makes the next value naming it land on its owner. Gated by component:read; an out-of-scope observing component is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/unbound-identities`
 - Gate: `component:read`
@@ -567,7 +567,7 @@ A component that speaks for many owners (a conduit) lands each value its driver 
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `name` | string | yes | The conduit component's name, or a dotted address (e.g. hq.$comp.ucc-platform) |
+| `name` | string | yes | The observing component's name, or a dotted address (e.g. hq.$comp.ucc-platform) |
 
 ## `list-component-tags`
 

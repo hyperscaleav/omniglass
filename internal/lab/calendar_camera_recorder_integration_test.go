@@ -132,7 +132,7 @@ func TestIntegrationCorporateCameraAndRecorderFollowTheCalendar(t *testing.T) {
 	// covers every system, and a room's recordings in progress and queue are
 	// what its list says for that room, fanned to the room's system by the
 	// binding the lab's installer put on the account's component.
-	var recProfile, conduit string
+	var recProfile, observedBy string
 	for _, d := range m.Services {
 		if d.Name.Name == "recording" {
 			recProfile = d.Profile.Name
@@ -141,11 +141,11 @@ func TestIntegrationCorporateCameraAndRecorderFollowTheCalendar(t *testing.T) {
 	var covers []world.Cover
 	for _, svc := range w.Services {
 		if recProfile != "" && svc.Profile == recProfile {
-			conduit, covers = svc.Name, svc.Covers
+			observedBy, covers = svc.Name, svc.Covers
 		}
 	}
-	if conduit == "" || len(covers) != systems {
-		t.Fatalf("the headquarters' world holds the recording service %q covering %d rooms, want it covering all %d", conduit, len(covers), systems)
+	if observedBy == "" || len(covers) != systems {
+		t.Fatalf("the headquarters' world holds the recording service %q covering %d rooms, want it covering all %d", observedBy, len(covers), systems)
 	}
 	type series struct {
 		Samples []struct {

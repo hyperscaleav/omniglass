@@ -34,7 +34,7 @@ func lookup(t *testing.T) valueorigin.Lookup {
 			"webhook": {Name: "webhook", Transport: "webhook", Driver: "ucc-webhook", Spec: spec(t, uccHook)},
 			"snmp":    {Name: "snmp", Transport: "snmp"},
 		},
-		Conduits: map[string]valueorigin.Conduit{
+		Observers: map[string]valueorigin.Observer{
 			"Meeting Platform": {ID: "c-1", Name: "Meeting Platform", Endpoints: map[string]valueorigin.Endpoint{
 				"https": {Name: "https", Transport: "https", Driver: "ucc-rooms", Spec: spec(t, uccRooms)},
 			}},
@@ -44,7 +44,7 @@ func lookup(t *testing.T) valueorigin.Lookup {
 
 func TestPolledNamesDriverPollAndEndpoint(t *testing.T) {
 	o := lookup(t).Observed("participant-count", "https", "", writerclass.Collected)
-	if o.Kind != valueorigin.KindPolled || o.Driver != "ucc-rooms" || len(o.Polls) != 1 || o.Polls[0] != "rooms" || o.Endpoint != "https" || o.Conduit != "" {
+	if o.Kind != valueorigin.KindPolled || o.Driver != "ucc-rooms" || len(o.Polls) != 1 || o.Polls[0] != "rooms" || o.Endpoint != "https" || o.ObservedBy != "" {
 		t.Fatalf("polled own value: %+v", o)
 	}
 	if got, want := o.Summary(), "Read by ucc-rooms' rooms poll over https."; got != want {
@@ -55,15 +55,15 @@ func TestPolledNamesDriverPollAndEndpoint(t *testing.T) {
 	}
 }
 
-func TestFannedNamesTheConduit(t *testing.T) {
+func TestFannedNamesTheObserver(t *testing.T) {
 	o := lookup(t).Observed("participant-count", "Meeting Platform/https", "", writerclass.Collected)
-	if o.Kind != valueorigin.KindPolled || o.Conduit != "Meeting Platform" || o.ConduitID != "c-1" || o.Driver != "ucc-rooms" || o.Polls[0] != "rooms" || o.Endpoint != "https" {
+	if o.Kind != valueorigin.KindPolled || o.ObservedBy != "Meeting Platform" || o.ObservedByID != "c-1" || o.Driver != "ucc-rooms" || o.Polls[0] != "rooms" || o.Endpoint != "https" {
 		t.Fatalf("fanned value: %+v", o)
 	}
-	if got, want := o.Label(), "ucc-rooms, poll rooms, via Meeting Platform"; got != want {
+	if got, want := o.Label(), "ucc-rooms, poll rooms, observed by Meeting Platform"; got != want {
 		t.Errorf("label = %q, want %q", got, want)
 	}
-	if s := o.Summary(); !strings.Contains(s, "via Meeting Platform") || !strings.Contains(s, "rooms poll") {
+	if s := o.Summary(); !strings.Contains(s, "observed by Meeting Platform") || !strings.Contains(s, "rooms poll") {
 		t.Errorf("summary = %q", s)
 	}
 }
@@ -134,12 +134,12 @@ func TestDeclaredDefaultCalculatedDerived(t *testing.T) {
 	}
 }
 
-func TestRestrictKeepsOnlyTheConduitName(t *testing.T) {
+func TestRestrictKeepsOnlyTheObservedByName(t *testing.T) {
 	o := lookup(t).Observed("participant-count", "Meeting Platform/https", "", writerclass.Collected).Restrict()
-	if !o.Restricted || o.Driver != "" || o.Endpoint != "" || len(o.Polls) != 0 || o.Conduit != "Meeting Platform" || o.ConduitID != "" {
+	if !o.Restricted || o.Driver != "" || o.Endpoint != "" || len(o.Polls) != 0 || o.ObservedBy != "Meeting Platform" || o.ObservedByID != "" {
 		t.Fatalf("restricted: %+v", o)
 	}
-	if got, want := o.Label(), "via Meeting Platform"; got != want {
+	if got, want := o.Label(), "observed by Meeting Platform"; got != want {
 		t.Errorf("label = %q", got)
 	}
 	if s := o.Summary(); strings.Contains(s, "ucc-rooms") || !strings.Contains(s, "Meeting Platform") {
@@ -157,9 +157,9 @@ func TestStaticInstanceEmitMatchesItsKey(t *testing.T) {
 }
 
 func TestLabelCountsFunctionsPastTwo(t *testing.T) {
-	o := valueorigin.Origin{Kind: valueorigin.KindListened, Driver: "ucc-webhook", Endpoint: "webhook", Conduit: "Meeting Platform",
+	o := valueorigin.Origin{Kind: valueorigin.KindListened, Driver: "ucc-webhook", Endpoint: "webhook", ObservedBy: "Meeting Platform",
 		Listeners: []string{"a", "b", "c", "d", "e"}}
-	if got, want := o.Label(), "ucc-webhook, 5 listeners, via Meeting Platform"; got != want {
+	if got, want := o.Label(), "ucc-webhook, 5 listeners, observed by Meeting Platform"; got != want {
 		t.Errorf("label = %q, want %q", got, want)
 	}
 	if s := o.Summary(); !strings.Contains(s, "a, b, c, d and e listeners") {
@@ -193,7 +193,7 @@ func TestGoneEndpointIsNotAPush(t *testing.T) {
 func TestAPushedRecordNamesTheServiceThatPushedIt(t *testing.T) {
 	l := lookup(t)
 	l.Transports = []string{"https"}
-	l.Conduits["bookings"] = valueorigin.Conduit{ID: "b", Name: "bookings"}
+	l.Observers["bookings"] = valueorigin.Observer{ID: "b", Name: "bookings"}
 	o := l.Observed("booking-count", "bookings/booking-sync", "", writerclass.Collected)
 	if o.Kind != valueorigin.KindPushed || o.Sender != "bookings" {
 		t.Fatalf("a pushed record: %+v, want pushed by bookings", o)
@@ -242,8 +242,8 @@ func TestEndpointNamedLikeASeedIsStillTheEndpoint(t *testing.T) {
 }
 
 // A value is starred when the driver that produced it stars its key (#3069):
-// the star is read off the origin, so a conduit's star lands on the owner the
-// conduit fanned the value out to.
+// the star is read off the origin, so an observing component's star lands on the owner the
+// observing component fanned the value out to.
 const uccRoomsStarred = `{"version":1,"transport":"https","stars":["participant-count","call-state"],"polls":[
  {"name":"rooms","schedule":{"every":"30s"},"request":{"path":"/api/rooms"},"emits":[{"name":"call-state","extract":{"jsonpath":"status"}},{"name":"participant-count","extract":{"jsonpath":"n"}}]},
  {"name":"fast","schedule":{"every":"10s"},"request":{"path":"/api/fast"},"emits":[{"name":"participant-count","extract":{"jsonpath":"n"}}]},
@@ -255,7 +255,7 @@ func starredLookup(t *testing.T) valueorigin.Lookup {
 			"https": {Name: "https", Transport: "https", Driver: "ucc-rooms", Spec: spec(t, uccRoomsStarred)},
 			"snmp":  {Name: "snmp", Transport: "snmp"},
 		},
-		Conduits: map[string]valueorigin.Conduit{
+		Observers: map[string]valueorigin.Observer{
 			"Meeting Platform": {ID: "c-1", Name: "Meeting Platform", Endpoints: map[string]valueorigin.Endpoint{
 				"https": {Name: "https", Transport: "https", Driver: "ucc-rooms", Spec: spec(t, uccRoomsStarred)},
 			}},

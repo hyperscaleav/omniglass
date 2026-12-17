@@ -235,7 +235,7 @@
       },
       {
         "writer": "fan-out",
-        "doc": "a conduit's value fanned out to the owner its identity binding names (ADR-1282)"
+        "doc": "an observing component's value fanned out to the owner its identity binding names (ADR-1282)"
       },
       {
         "writer": "command",

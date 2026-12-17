@@ -736,13 +736,13 @@ Components that read the calendar:
   - The **booking service** pushes each system's `booking-count` (booked meetings left in the day, the
     one running included) and `booking-state` for the room the world places the system in, one record a system, each
     named by its `booking-room-id`.
-  - The **scheduling service** is one account for the whole fleet, a conduit:
+  - The **scheduling service** is one account for the whole fleet, an observing component:
     the lab places it once, at the headquarters, covering every room the plan books. Its rooms list
     is token-paged, one record per room keyed by the room's system and listed by its `name` (the name a
     company gave the room, as a calendar lists it) with its `address` (the location) beside it, with that
     room's booking state, bookings today and left, the organizer holding it and the next start, all
     off the calendar. A driver polls it and fans each record out to the system the lab's installer
-    bound that room id to; a room nobody bound lands in the conduit's unbound inbox. It also counts
+    bound that room id to; a room nobody bound lands in the observing component's unbound inbox. It also counts
     today's booked meetings, those still to come and the rooms with one in progress across the rooms it covers.
   - The **scheduling panel** reads its own room: booked or free, `GET CURRENT` and `GET NEXT` for the
     booked meeting holding the room and the next (`<start> <end> <organizer>` of the slot, or
@@ -773,7 +773,7 @@ Components that read the calendar:
   a bar, a huddle room included, with no rule of its own. A huddle room's temperature stays empty: no
   component in it is the source of one.
 - **The UCC platform** (#2767, #2790, #2865), the meeting platform the rooms are registered on:
-  one account for the whole fleet, a conduit,
+  one account for the whole fleet, an observing component,
   answering the room and device shapes a real cloud UCC platform's API reference documents, under our
   own names ([ADR-2865](/developer/architecture/decisions/adr-2865/)).
   The reference's example bodies are committed beside the family as fixtures (`sim/component/uccplatform/reference/`,
@@ -823,7 +823,7 @@ Components that read the calendar:
     manufacturer and app version to the component bound to its id. `ucc-webhook` reads a meeting post's
     host as the room's id, landing call-started and call-ended (with the call state) and a participant's
     join and leave on the room's system, and a room issue post as a `room-issue` event. A meeting no
-    bound room hosts lands on no system. A room id or a component id nobody bound lands in the conduit's
+    bound room hosts lands on no system. A room id or a component id nobody bound lands in the observing component's
     unbound inbox, counted. On a corporate lab the
     seed binds every room and every managed component in the world, so the inbox starts empty; a room a
     demo adds through the simulated platform's own add-a-room route, or a meeting started in a room the
@@ -1015,7 +1015,7 @@ The account-wide meeting platform is the face the
 [fan-out](/concepts/collection/#shared-api-collection-one-component-many-owners) is proven against:
 one service speaking for every room and component on its account, polled as paged records and posting batched state on a
 behavior every 30 seconds, so an account no one drives is still heard. One of its rooms is bound to
-nothing, so its values land in the conduit's unbound inbox until an operator binds it.
+nothing, so its values land in the observing component's unbound inbox until an operator binds it.
 
 ### A service sends its own data
 

@@ -1291,7 +1291,7 @@ drivers:
       # feed names it. The account is one component for the whole fleet
       # (#2757): its recordings list names every room it covers as a record
       # (ADR-1282), so each room's recordings in progress and queue depth land
-      # on the system bound to that room id on this component (the conduit).
+      # on the system bound to that room id on this component (the observing component).
       transport: https
       stars: [service-state, active-recording-count, queue-depth]
       inputs:
@@ -1594,8 +1594,8 @@ drivers:
         # room is the meeting's host, the room's own account, so the driver
         # reads payload.object.host_id as the room's identity and the ingest
         # lands the call on the system bound to it on this component (the
-        # conduit). A host no binding places (a meeting no room hosts) lands on
-        # no system, counted in the conduit's unbound inbox.
+        # observing component). A host no binding places (a meeting no room hosts) lands on
+        # no system, counted in the observing component's unbound inbox.
         - name: room-meeting-started
           match: { header: { name: X-UCC-Event, equals: room.meeting.started } }
           identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
@@ -1669,7 +1669,7 @@ drivers:
       # GET /api/rooms reads every room the account serves, one record per
       # room, each naming its room by id, so each room's booking state and the
       # bookings left in its day land on the system or component bound to that
-      # id on this component (the conduit). The platform answers over https on
+      # id on this component (the observing component). The platform answers over https on
       # 443, its key pinned on first use, every request carrying its token.
       transport: https
       stars: [booking-state, booking-count]
@@ -1770,7 +1770,7 @@ drivers:
       # fixtures sit beside the simulated platform, sim/component/uccplatform/
       # reference). Four polls of one https endpoint, each walking a
       # token-paged list and fanning each record out by its id to the system or
-      # component bound to it on this component (the conduit):
+      # component bound to it on this component (the observing component):
       #   rooms        GET /api/rooms: each room's status and call state
       #   dashboard    GET /api/metrics/rooms: each room's health, its first
       #                issue, and the meeting it holds (topic, host, headcount)

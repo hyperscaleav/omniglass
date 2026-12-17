@@ -5,18 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Relationships (#3632, Epic #3624): how two things in the fleet are joined.
-// Each type keeps its own table (<type>_relationship); phase 0 builds the
-// observation type, a component (a service such as a UCC platform) observing a
-// system on one record it reports. A relationship is made, listed, ended (its
+// Each type keeps its own table (<type>_relationship): observation, a
+// component (a service such as a UCC platform) observing a system on one
+// record it reports, and management (#3633), a component managing another on
+// one record it lists or one of its ports. A relationship is made, listed, ended (its
 // row stays, ended_at set, and its history with it) and, once ended, purged
 // (the row and its history go, an audit row remains). Every write a person or
 // token makes writes one audit row under resource "relationship"; a seed
@@ -53,6 +54,20 @@ var (
 	// ErrRelationshipNotEnded is a purge of a relationship still live: purge
 	// removes only what is already ended.
 	ErrRelationshipNotEnded = errors.New("storage: a relationship is purged only once it has ended")
+	// ErrRelationshipManagesComponents is a management relationship to a
+	// system: it passes commands on, and only a component takes one.
+	ErrRelationshipManagesComponents = errors.New("storage: a management relationship reaches components only")
+	// ErrRelationshipManagementInstance is a management relationship that
+	// names neither a record (a key and a value, the value its instance) nor
+	// a port (an upstream instance alone).
+	ErrRelationshipManagementInstance = errors.New("storage: a management relationship is on a record, named by its key and value, or on a port, named by its upstream instance alone")
+	// ErrRelationshipManaged is a record or port that already has a live
+	// management relationship on this upstream: one subject per instance.
+	ErrRelationshipManaged = errors.New("storage: this record or port already has a live management relationship")
+	// ErrRelationshipCycle is a relationship whose upstream is already,
+	// through others of its type, the downstream's downstream, or is the
+	// downstream itself.
+	ErrRelationshipCycle = errors.New("storage: the relationship would close a cycle of its type")
 	// ErrRelationshipBy is a way of making a relationship the schema does
 	// not know.
 	ErrRelationshipBy = errors.New("storage: unknown way of making a relationship")
@@ -72,6 +87,15 @@ func (e *RelationshipEndError) Error() string {
 }
 func (e *RelationshipEndError) Unwrap() error { return e.Err }
 
+// RelationshipInUseError refuses a purge while commands sent through the
+// relationship are not settled, naming each: a purge removes the history a
+// command still in flight reads its relationship from.
+type RelationshipInUseError struct{ Commands []string }
+
+func (e *RelationshipInUseError) Error() string {
+	return "storage: not settled yet and sent through this relationship: " + strings.Join(e.Commands, ", ")
+}
+
 // Relationship is one relationship, each end by kind, uuid and name.
 type Relationship struct {
 	ID           string
@@ -88,8 +112,9 @@ type Relationship struct {
 	DownstreamName     string
 	DownstreamLabel    string
 	DownstreamInstance *string
-	// Key and Value name an observation's record: the key a registered
-	// property type, the value the service's own id for it.
+	// Key and Value name the upstream's record: the key a registered
+	// property type, the value the service's own id for it. Empty for a
+	// management relationship on a port.
 	Key, Value string
 	By         string
 	CreatedAt  time.Time
@@ -171,19 +196,42 @@ func (r *Relationship) audit() relationshipAudit {
 		DownstreamKind: r.DownstreamKind, Downstream: r.DownstreamName, Key: r.Key, Value: r.Value, By: r.By, EndedAt: r.EndedAt}
 }
 
-// observationCols reads one observation_relationship row (alias r) with both
-// ends' names and labels, its key's name and when its record was last reported.
-const observationCols = `r.id::text, 'observation', 'component', r.upstream_component_id::text, uc.name, coalesce(uc.label, ''), r.upstream_instance,
-	case when r.downstream_system_id is not null then 'system' else 'component' end,
-	coalesce(r.downstream_component_id, r.downstream_system_id)::text, coalesce(ds.name, dc.name), coalesce(ds.label, dc.label, ''), r.downstream_instance,
-	pt.name, r.value, r.by, r.created_at, r.ended_at, l.last_reported_at`
+// relationshipSQL is how one type's table reads as a Relationship: the read
+// shape scanRelationship scans, over the table (alias r) joined to both ends
+// and the record's key. The order columns carry names a union sorts by.
+type relationshipSQL struct{ cols, from string }
 
-const observationFrom = ` from observation_relationship r
+// relationshipReads is every built type's read, by type name.
+// TestEveryRelationshipTypeHasItsRead holds it to the catalog.
+var relationshipReads = map[string]relationshipSQL{
+	relationship.TypeObservation: {
+		cols: `r.id::text as rel_id, 'observation' as rel_type, 'component', r.upstream_component_id::text, uc.name as up_name, coalesce(uc.label, ''), r.upstream_instance as up_instance,
+	case when r.downstream_system_id is not null then 'system' else 'component' end,
+	coalesce(r.downstream_component_id, r.downstream_system_id)::text, coalesce(ds.name, dc.name) as down_name, coalesce(ds.label, dc.label, ''), r.downstream_instance,
+	pt.name as key_name, r.value, r.by, r.created_at, r.ended_at, l.last_reported_at`,
+		from: ` from observation_relationship r
 	join component uc on uc.id = r.upstream_component_id
 	left join component dc on dc.id = r.downstream_component_id
 	left join system ds on ds.id = r.downstream_system_id
 	join property_type pt on pt.id = r.key_id
-	left join observation_relationship_live l on l.relationship_id = r.id`
+	left join observation_relationship_live l on l.relationship_id = r.id`,
+	},
+	relationship.TypeManagement: {
+		cols: `r.id::text as rel_id, 'management' as rel_type, 'component', r.upstream_component_id::text, uc.name as up_name, coalesce(uc.label, ''), r.upstream_instance as up_instance,
+	'component', r.downstream_component_id::text, dc.name as down_name, coalesce(dc.label, ''), r.downstream_instance,
+	coalesce(pt.name, '') as key_name, coalesce(r.value, ''), r.by, r.created_at, r.ended_at, null::timestamptz`,
+		from: ` from management_relationship r
+	join component uc on uc.id = r.upstream_component_id
+	join component dc on dc.id = r.downstream_component_id
+	left join property_type pt on pt.id = r.key_id`,
+	},
+}
+
+// readRelationship reads one relationship of a type by id, live or ended.
+func readRelationship(ctx context.Context, q querier, relType, id string) (*Relationship, error) {
+	rd := relationshipReads[relType]
+	return scanRelationship(q.QueryRow(ctx, `select `+rd.cols+rd.from+` where r.id = $1`, id))
+}
 
 func scanRelationship(row pgx.Row, extra ...any) (*Relationship, error) {
 	var r Relationship
@@ -271,17 +319,12 @@ func (p *PG) ReconcileRelationshipTypes(ctx context.Context, types []relationshi
 }
 
 // CreateRelationship makes one relationship, in one transaction with its
-// audit row when a person or a token makes it. Phase 0 builds observation:
-// a component observing a system on one record, named by its key (a
-// registered property type) and value. The downstream resolves in its kind's
-// read then update; the upstream in component read, then the type's
-// upstream_permission (update for an observation). Each refusal from an end
-// is wrapped in RelationshipEndError. The record is locked as an identity
-// binding's write locks it, and a record an identity binding already routes
-// is refused (ErrRelationshipIdentityBound), as is one a live observation
-// relationship on this upstream already routes (ErrRelationshipRecordTaken).
-// A new relationship lets go of the record's row in the upstream's inbox of
-// unbound identities.
+// audit row when a person or a token makes it. The downstream resolves in its
+// kind's read then update; the upstream in component read, then the type's
+// upstream_permission (update for both types built). Each refusal from an end
+// is wrapped in RelationshipEndError. What else a type asks of its instance,
+// and what it refuses, is its own insert's (insertObservation,
+// insertManagement).
 func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error) {
 	t, ok := relationship.ByName(spec.Type)
 	if !ok {
@@ -289,6 +332,9 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	}
 	if spec.UpstreamKind == "" {
 		spec.UpstreamKind = relationship.KindComponent
+	}
+	if t.Name == relationship.TypeManagement && spec.DownstreamKind == relationship.KindSystem {
+		return nil, ErrRelationshipManagesComponents
 	}
 	if !t.AllowsEnd("upstream", spec.UpstreamKind) || !t.AllowsEnd("downstream", spec.DownstreamKind) {
 		return nil, ErrRelationshipEndKind
@@ -302,14 +348,8 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	if !validBy(spec.By) {
 		return nil, ErrRelationshipBy
 	}
-	if err := validIdentityValue(spec.Value); err != nil {
+	if err := spec.nameInstance(); err != nil {
 		return nil, err
-	}
-	if spec.UpstreamInstance == "" {
-		spec.UpstreamInstance = spec.Value
-	}
-	if spec.UpstreamInstance != spec.Value {
-		return nil, ErrRelationshipInstance
 	}
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -329,52 +369,21 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	if err != nil {
 		return nil, err
 	}
-	keyID, err := identityKeyID(ctx, tx, spec.Key)
-	if err != nil {
-		return nil, err
-	}
-	// The record's identity lock, the one an identity binding's write takes,
-	// so a binding and a relationship racing on one record serialize.
-	if err := lockAdvisory(ctx, tx, identityLockKey(upID, keyID, spec.Value)); err != nil {
-		return nil, err
-	}
-	var bound, taken bool
-	if err := tx.QueryRow(ctx, `select
-			exists (select 1 from identity_binding where conduit_id = $1 and property_type_id = $2 and value = $3),
-			exists (select 1 from observation_relationship where upstream_component_id = $1 and key_id = $2 and value = $3 and ended_at is null)`,
-		upID, keyID, spec.Value).Scan(&bound, &taken); err != nil {
-		return nil, fmt.Errorf("storage: read the record's routes: %w", err)
-	}
-	switch {
-	case bound:
-		return nil, ErrRelationshipIdentityBound
-	case taken:
-		return nil, ErrRelationshipRecordTaken
-	}
-	componentID, systemID := identityOwnerArc(spec.DownstreamKind, downID)
 	var id string
-	if err := tx.QueryRow(ctx, `insert into observation_relationship
-			(upstream_component_id, upstream_instance, downstream_component_id, downstream_system_id, key_id, value, by)
-		values ($1, $2, $3, $4, $5, $6, $7) returning id`,
-		upID, spec.UpstreamInstance, componentID, systemID, keyID, spec.Value, spec.By).Scan(&id); err != nil {
-		// The lock and the check above make this unreachable today; a
-		// unique violation still reads as the record being taken, a 409,
-		// never a raw database error.
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			return nil, ErrRelationshipRecordTaken
-		}
-		return nil, fmt.Errorf("storage: insert observation relationship: %w", err)
+	switch t.Name {
+	case relationship.TypeObservation:
+		id, err = insertObservation(ctx, tx, upID, downID, spec)
+	case relationship.TypeManagement:
+		id, err = insertManagement(ctx, tx, upID, downID, spec)
+	default:
+		return nil, ErrRelationshipTypeUnknown
 	}
-	// The record is placed now: its row in the upstream's inbox of unbound
-	// identities is let go in the same transaction, as a binding's is.
-	if _, err := tx.Exec(ctx, `delete from unbound_identity where conduit_id = $1 and property_type_id = $2 and value = $3`,
-		upID, keyID, spec.Value); err != nil {
-		return nil, fmt.Errorf("storage: let go of the unbound identity: %w", err)
-	}
-	after, err := scanRelationship(tx.QueryRow(ctx, `select `+observationCols+observationFrom+` where r.id = $1`, id))
 	if err != nil {
-		return nil, fmt.Errorf("storage: read observation relationship: %w", err)
+		return nil, err
+	}
+	after, err := readRelationship(ctx, tx, t.Name, id)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read new %s relationship: %w", t.Name, err)
 	}
 	if relationship.Audited(spec.By) {
 		if err := writeAuditRes(ctx, tx, actorID, "create", "relationship", after.ID, nil, after.audit()); err != nil {
@@ -385,6 +394,132 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 		return nil, fmt.Errorf("storage: commit create relationship: %w", err)
 	}
 	return after, nil
+}
+
+// nameInstance holds a new relationship's upstream instance to its type. An
+// observation is on a record, whose value is its instance. A management
+// relationship is on a record the same way, or on a port: an instance with
+// neither key nor value.
+func (spec *RelationshipSpec) nameInstance() error {
+	if spec.Type == relationship.TypeManagement && spec.Key == "" && spec.Value == "" {
+		if spec.UpstreamInstance == "" {
+			return ErrRelationshipManagementInstance
+		}
+		return validIdentityValue(spec.UpstreamInstance)
+	}
+	if spec.Type == relationship.TypeManagement && (spec.Key == "" || spec.Value == "") {
+		return ErrRelationshipManagementInstance
+	}
+	if err := validIdentityValue(spec.Value); err != nil {
+		return err
+	}
+	if spec.UpstreamInstance == "" {
+		spec.UpstreamInstance = spec.Value
+	}
+	if spec.UpstreamInstance != spec.Value {
+		if spec.Type == relationship.TypeManagement {
+			return ErrRelationshipManagementInstance
+		}
+		return ErrRelationshipInstance
+	}
+	return nil
+}
+
+// insertObservation writes an observation relationship, its ends resolved.
+// The record is locked as an identity binding's write locks it, and a record
+// an identity binding already routes is refused (ErrRelationshipIdentityBound),
+// as is one a live observation relationship on this upstream already routes
+// (ErrRelationshipRecordTaken). It lets go of the record's row in the
+// upstream's inbox of unbound identities.
+func insertObservation(ctx context.Context, tx pgx.Tx, upID, downID string, spec RelationshipSpec) (string, error) {
+	keyID, err := identityKeyID(ctx, tx, spec.Key)
+	if err != nil {
+		return "", err
+	}
+	// The record's identity lock, the one an identity binding's write takes,
+	// so a binding and a relationship racing on one record serialize.
+	if err := lockAdvisory(ctx, tx, identityLockKey(upID, keyID, spec.Value)); err != nil {
+		return "", err
+	}
+	var bound, taken bool
+	if err := tx.QueryRow(ctx, `select
+			exists (select 1 from identity_binding where observed_by_id = $1 and property_type_id = $2 and value = $3),
+			exists (select 1 from observation_relationship where upstream_component_id = $1 and key_id = $2 and value = $3 and ended_at is null)`,
+		upID, keyID, spec.Value).Scan(&bound, &taken); err != nil {
+		return "", fmt.Errorf("storage: read the record's routes: %w", err)
+	}
+	switch {
+	case bound:
+		return "", ErrRelationshipIdentityBound
+	case taken:
+		return "", ErrRelationshipRecordTaken
+	}
+	componentID, systemID := identityOwnerArc(spec.DownstreamKind, downID)
+	var id string
+	if err := tx.QueryRow(ctx, `insert into observation_relationship
+			(upstream_component_id, upstream_instance, downstream_component_id, downstream_system_id, key_id, value, by)
+		values ($1, $2, $3, $4, $5, $6, $7) returning id`,
+		upID, spec.UpstreamInstance, componentID, systemID, keyID, spec.Value, spec.By).Scan(&id); err != nil {
+		// The lock and the check above make this unreachable today; a
+		// unique violation still reads as the record being taken, a 409,
+		// never a raw database error.
+		if isUniqueViolation(err) {
+			return "", ErrRelationshipRecordTaken
+		}
+		return "", fmt.Errorf("storage: insert observation relationship: %w", err)
+	}
+	// The record is placed now: its row in the upstream's inbox of unbound
+	// identities is let go in the same transaction, as a binding's is.
+	if _, err := tx.Exec(ctx, `delete from unbound_identity where observed_by_id = $1 and property_type_id = $2 and value = $3`,
+		upID, keyID, spec.Value); err != nil {
+		return "", fmt.Errorf("storage: let go of the unbound identity: %w", err)
+	}
+	return id, nil
+}
+
+// insertManagement writes a management relationship, its ends resolved. One
+// lock covers every management write, so the cycle check reads a settled set:
+// a person makes these one at a time, and two made at once could otherwise
+// each pass and close a loop together. It routes no values, so the record may
+// also be observed, or bound by an identity binding.
+func insertManagement(ctx context.Context, tx pgx.Tx, upID, downID string, spec RelationshipSpec) (string, error) {
+	if upID == downID {
+		return "", ErrRelationshipCycle
+	}
+	var keyID, value *string
+	if spec.Key != "" {
+		k, err := identityKeyID(ctx, tx, spec.Key)
+		if err != nil {
+			return "", err
+		}
+		keyID, value = &k, &spec.Value
+	}
+	if err := lockAdvisory(ctx, tx, "relationship:"+relationship.TypeManagement); err != nil {
+		return "", err
+	}
+	var cycle bool
+	if err := tx.QueryRow(ctx, `with recursive up(id) as (
+			select upstream_component_id from management_relationship where downstream_component_id = $1 and ended_at is null
+			union
+			select r.upstream_component_id from management_relationship r join up on r.downstream_component_id = up.id where r.ended_at is null
+		)
+		select exists (select 1 from up where id = $2)`, upID, downID).Scan(&cycle); err != nil {
+		return "", fmt.Errorf("storage: check management cycle: %w", err)
+	}
+	if cycle {
+		return "", ErrRelationshipCycle
+	}
+	var id string
+	if err := tx.QueryRow(ctx, `insert into management_relationship
+			(upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
+		values ($1, $2, $3, $4, $5, $6) returning id`,
+		upID, spec.UpstreamInstance, downID, keyID, value, spec.By).Scan(&id); err != nil {
+		if isUniqueViolation(err) {
+			return "", ErrRelationshipManaged
+		}
+		return "", fmt.Errorf("storage: insert management relationship: %w", err)
+	}
+	return id, nil
 }
 
 // EndRelationship ends a live relationship: ended_at is set and the row
@@ -405,10 +540,10 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
 	}
-	if _, err := tx.Exec(ctx, `update observation_relationship set ended_at = greatest(now(), created_at) where id = $1`, before.ID); err != nil {
+	if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, before.ID); err != nil {
 		return fmt.Errorf("storage: end relationship: %w", err)
 	}
-	after, err := scanRelationship(tx.QueryRow(ctx, `select `+observationCols+observationFrom+` where r.id = $1`, before.ID))
+	after, err := readRelationship(ctx, tx, before.Type, before.ID)
 	if err != nil {
 		return fmt.Errorf("storage: read ended relationship: %w", err)
 	}
@@ -426,8 +561,9 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 // relationship that was never true goes with its history. It deletes the row
 // first, then the history, so the history row the delete's own trigger writes
 // goes too. A live relationship is refused (ErrRelationshipNotEnded): end it
-// first, as purge removes only what is already deleted elsewhere. The checks
-// are EndRelationship's.
+// first, as purge removes only what is already deleted elsewhere. One that a
+// command not yet settled was sent through is refused, naming each command
+// (RelationshipInUseError). The checks are EndRelationship's.
 func (p *PG) PurgeRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -441,7 +577,21 @@ func (p *PG) PurgeRelationship(ctx context.Context, actorID, id string, sc Relat
 	if before.EndedAt == nil {
 		return ErrRelationshipNotEnded
 	}
-	if _, err := tx.Exec(ctx, `delete from observation_relationship where id = $1`, before.ID); err != nil {
+	// A command is sent through a live relationship only, under a share lock on
+	// its row, so no new one can appear between this read and the delete.
+	rows, err := tx.Query(ctx, `select c.id || ' (' || ct.name || ')' from command c join command_type ct on ct.id = c.command_type_id
+		where c.relationship_id = $1 and c.status = 'issued' order by c.id`, before.ID)
+	if err != nil {
+		return fmt.Errorf("storage: commands sent through the relationship: %w", err)
+	}
+	blockers, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("storage: commands sent through the relationship: %w", err)
+	}
+	if len(blockers) > 0 {
+		return &RelationshipInUseError{Commands: blockers}
+	}
+	if _, err := tx.Exec(ctx, `delete from `+relationshipTable(before.Type)+` where id = $1`, before.ID); err != nil {
 		return fmt.Errorf("storage: purge relationship: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `delete from relationship_history where relationship_id = $1`, before.ID); err != nil {
@@ -464,15 +614,22 @@ func lockRelationshipForWrite(ctx context.Context, tx pgx.Tx, id string, sc Rela
 	if !isUUID(id) {
 		return nil, ErrRelationshipNotFound
 	}
-	if _, err := tx.Exec(ctx, `select 1 from observation_relationship where id = $1 for update`, id); err != nil {
-		return nil, fmt.Errorf("storage: lock relationship: %w", err)
+	var r *Relationship
+	for _, name := range relationship.Names() {
+		tag, err := tx.Exec(ctx, `select 1 from `+relationshipTable(name)+` where id = $1 for update`, id)
+		if err != nil {
+			return nil, fmt.Errorf("storage: lock relationship: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			continue
+		}
+		if r, err = readRelationship(ctx, tx, name, id); err != nil {
+			return nil, fmt.Errorf("storage: read relationship: %w", err)
+		}
+		break
 	}
-	r, err := scanRelationship(tx.QueryRow(ctx, `select `+observationCols+observationFrom+` where r.id = $1`, id))
-	if errors.Is(err, pgx.ErrNoRows) {
+	if r == nil {
 		return nil, ErrRelationshipNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("storage: read relationship: %w", err)
 	}
 	t, _ := relationship.ByName(r.Type)
 	for _, end := range []struct{ name, kind, id string }{{"downstream", r.DownstreamKind, r.DownstreamID}, {"upstream", r.UpstreamKind, r.UpstreamID}} {
@@ -575,15 +732,11 @@ func (p *PG) ListRelationships(ctx context.Context, f RelationshipFilter, sc Rel
 		}
 		ids[end.name] = id
 	}
-	// Observation is the one type built (phase 0): a filter on another type,
-	// or on an end kind observation never has, selects nothing.
-	obs, _ := relationship.ByName(relationship.TypeObservation)
-	if (f.Type != "" && f.Type != obs.Name) ||
-		(ids["upstream"] != "" && !obs.AllowsEnd("upstream", f.UpstreamKind)) ||
-		(ids["downstream"] != "" && !obs.AllowsEnd("downstream", f.DownstreamKind)) {
+	q, ok := fleetRelationshipsQuery(f.Type, f.UpstreamKind, ids["upstream"], f.DownstreamKind, ids["downstream"], sc)
+	if !ok {
 		return &RelationshipList{Relationships: []Relationship{}}, nil
 	}
-	return p.runRelationshipList(ctx, fleetRelationshipsQuery(f.UpstreamKind, ids["upstream"], f.DownstreamKind, ids["downstream"], sc))
+	return p.runRelationshipList(ctx, q)
 }
 
 // ListSystemRelationships is one system's relationships: the system resolves
@@ -598,8 +751,8 @@ func (p *PG) ListSystemRelationships(ctx context.Context, system string, sc Rela
 	return p.runRelationshipList(ctx, systemRelationshipsQuery(s.ID, sc))
 }
 
-// relationshipListQuery is a relationship list's two statements over one
-// type's own table: Rows names the live rows whose both ends the caller can
+// relationshipListQuery is a relationship list's two statements over the
+// types' own tables: Rows names the live rows whose both ends the caller can
 // read, and Hidden counts the rest the list selects. Both carry the caller's
 // read scope in their WHERE, so the database never returns a row or a name
 // outside it. Args binds both.
@@ -608,59 +761,109 @@ type relationshipListQuery struct {
 	Args         []any
 }
 
+// relationshipEndIs narrows a list to the rows one end of which is an id.
+type relationshipEndIs struct{ end, kind, id string }
+
 // fleetRelationshipsQuery is the fleet list's statements: every live
-// observation whose downstream the caller can read, narrowed to the ends
-// given by id (each of the kind named beside it).
-func fleetRelationshipsQuery(upstreamKind, upstreamID, downstreamKind, downstreamID string, sc RelationshipScopes) relationshipListQuery {
-	var conds []string
-	var args []any
-	for _, e := range []struct{ end, kind, id string }{{"upstream", upstreamKind, upstreamID}, {"downstream", downstreamKind, downstreamID}} {
-		if e.id == "" {
-			continue
+// relationship (of relType, when named) whose downstream the caller can read,
+// narrowed to the ends given by id (each of the kind named beside it). false
+// when no type can hold such a row.
+func fleetRelationshipsQuery(relType, upstreamKind, upstreamID, downstreamKind, downstreamID string, sc RelationshipScopes) (relationshipListQuery, bool) {
+	var ends []relationshipEndIs
+	for _, e := range []relationshipEndIs{{"upstream", upstreamKind, upstreamID}, {"downstream", downstreamKind, downstreamID}} {
+		if e.id != "" {
+			ends = append(ends, e)
 		}
-		args = append(args, e.id)
-		conds = append(conds, fmt.Sprintf("r.%s = $%d::uuid", relationship.EndColumn(e.end, e.kind), len(args)))
 	}
-	return observationListQuery(conds, args, true, sc)
+	return relationshipsQuery(relType, ends, true, sc)
 }
 
-// systemRelationshipsQuery is one system's list statements. An observation's
-// upstream is always a component, so the system is its downstream, read by
-// the table's own column so the downstream index serves it.
+// systemRelationshipsQuery is one system's list statements. No type built has
+// a system as its upstream, so the system is the downstream, read by the
+// table's own column so the downstream index serves it.
 func systemRelationshipsQuery(systemID string, sc RelationshipScopes) relationshipListQuery {
-	return observationListQuery([]string{"r.downstream_system_id = $1::uuid"}, []any{systemID}, false, sc)
+	q, _ := relationshipsQuery("", []relationshipEndIs{{"downstream", relationship.KindSystem, systemID}}, false, sc)
+	return q
 }
 
-// observationListQuery renders a list's statements over observation_relationship
-// for the conditions conds (bound from $1 by args). With anchorDownstream, a
-// row whose downstream the caller cannot read is left out of both statements;
-// a row whose other end it cannot read is counted, never named.
-func observationListQuery(conds []string, args []any, anchorDownstream bool, sc RelationshipScopes) relationshipListQuery {
+// relationshipsQuery renders a list's statements as one arm per type that can
+// hold the rows asked for: of relType when it is named, with each of ends a
+// kind the type allows there. With anchorDownstream, a row whose downstream
+// the caller cannot read is left out of both statements; a row whose other end
+// it cannot read is counted, never named. false when no type has an arm.
+func relationshipsQuery(relType string, ends []relationshipEndIs, anchorDownstream bool, sc RelationshipScopes) (relationshipListQuery, bool) {
+	var args []any
+	for _, e := range ends {
+		args = append(args, e.id)
+	}
+	var types []relationship.Type
+	systems := false
+	for _, t := range relationship.Catalog() {
+		fits := relType == "" || t.Name == relType
+		for _, e := range ends {
+			fits = fits && t.AllowsEnd(e.end, e.kind)
+		}
+		if fits {
+			types = append(types, t)
+			systems = systems || t.AllowsEnd("upstream", relationship.KindSystem) || t.AllowsEnd("downstream", relationship.KindSystem)
+		}
+	}
+	if len(types) == 0 {
+		return relationshipListQuery{}, false
+	}
 	cf := newNamedReadFilter(componentTable, sc.ComponentRead, len(args)+1, "vis_comp")
-	sf := newNamedReadFilter(systemTable, sc.SystemRead, len(args)+1+len(cf.Args), "vis_sys")
-	args = append(append(args, cf.Args...), sf.Args...)
-	up := cf.Pred("r.upstream_component_id")
-	down := `((r.downstream_component_id is not null and ` + cf.Pred("r.downstream_component_id") + `)
-		or (r.downstream_system_id is not null and ` + sf.Pred("r.downstream_system_id") + `))`
-	where := "r.ended_at is null"
-	for _, c := range conds {
-		where += " and " + c
+	args = append(args, cf.Args...)
+	// The system filter binds its arguments only when some arm reads it.
+	var sf readFilter
+	if systems {
+		sf = newNamedReadFilter(systemTable, sc.SystemRead, len(args)+1, "vis_sys")
+		args = append(args, sf.Args...)
 	}
-	if anchorDownstream {
-		where += " and " + down
+	// readable is whether the caller can read the end, whichever of its kinds
+	// the row holds.
+	readable := func(end string, kinds []string) string {
+		var arms []string
+		for _, k := range kinds {
+			col, f := "r."+relationship.EndColumn(end, k), cf
+			if k == relationship.KindSystem {
+				f = sf
+			}
+			arms = append(arms, "("+col+" is not null and "+f.Pred(col)+")")
+		}
+		return "(" + strings.Join(arms, " or ") + ")"
 	}
-	visible := "(" + up + " and " + down + ")"
+	var rows, hidden []string
+	for _, t := range types {
+		where := "r.ended_at is null"
+		for i, e := range ends {
+			where += fmt.Sprintf(" and r.%s = $%d::uuid", relationship.EndColumn(e.end, e.kind), i+1)
+		}
+		up, down := readable("upstream", t.UpstreamKinds), readable("downstream", t.DownstreamKinds)
+		if anchorDownstream {
+			where += " and " + down
+		}
+		visible := "(" + up + " and " + down + ")"
+		rd := relationshipReads[t.Name]
+		rows = append(rows, "select "+rd.cols+rd.from+" where "+where+" and "+visible)
+		hidden = append(hidden, "select count(*) as n from "+t.Table()+" r where "+where+" and not "+visible)
+	}
 	with := joinReadFilters(cf, sf)
 	return relationshipListQuery{
 		Rows: with + `
-		select ` + observationCols + observationFrom + `
-		where ` + where + ` and ` + visible + `
-		order by coalesce(ds.name, dc.name), uc.name, pt.name, r.value, r.id`,
+		` + strings.Join(rows, `
+		union all `) + `
+		order by down_name, up_name, key_name, up_instance, rel_type, rel_id`,
 		Hidden: with + `
-		select count(*) from observation_relationship r
-		where ` + where + ` and not ` + visible,
+		select coalesce(sum(h.n), 0)::bigint from (` + strings.Join(hidden, `
+		union all `) + `) h`,
 		Args: args,
-	}
+	}, true
+}
+
+// relationshipTable is a built type's own table.
+func relationshipTable(relType string) string {
+	t, _ := relationship.ByName(relType)
+	return t.Table()
 }
 
 // runRelationshipList runs a list's two statements in one round trip.

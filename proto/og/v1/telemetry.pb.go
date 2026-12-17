@@ -866,11 +866,11 @@ type MetricSample struct {
 	Labels map[string]string `protobuf:"bytes,5,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// identity is the record's identity a driver function read (#1386,
 	// ADR-1282): a match key and its value, naming the owner the sample is
-	// about rather than the conduit component that collected it. It is a
+	// about rather than the observing component that collected it. It is a
 	// claim, never an owner: the server resolves it only against the identity
-	// bindings of the conduit the batch is already confined to (the outpost lane's
+	// bindings of the observing component the batch is already confined to (the outpost lane's
 	// task, the webhook's endpoint). The push route never sets it. Unset, the
-	// sample lands on the conduit as before.
+	// sample lands on the observing component as before.
 	Identity *Identity `protobuf:"bytes,6,opt,name=identity,proto3" json:"identity,omitempty"`
 	// namespace is the catalog namespace the name is read in (#318, #1433):
 	// "builtin" for the platform's row, "local" for the operator's, or another the
@@ -1174,7 +1174,7 @@ func (x *EventSample) GetNamespace() string {
 
 // Identity is a record's identity (#1386): the match key, a registered
 // property_type name (e.g. "ucc-room-id"), and the value the record carried
-// for it. Owner-side resolution reads it against the conduit's identity
+// for it. Owner-side resolution reads it against the observing component's identity
 // bindings alone.
 type Identity struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`

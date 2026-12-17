@@ -741,7 +741,7 @@ func (p *PG) DeleteSystemEventRule(ctx context.Context, actorID, ref string, act
 	if err != nil {
 		return err
 	}
-	// Its cleared alarms may root others' consequences: the next evaluation
+	// Its cleared alarms may root others' caused alarms: the next evaluation
 	// promotes them, as it does when a root clears on its own. The marks go
 	// first, before any clear takes a health lock, the order a member going
 	// into outage takes them in (#3655 review).

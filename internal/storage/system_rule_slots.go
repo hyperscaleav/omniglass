@@ -235,7 +235,7 @@ func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[str
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 		where s.owner_kind = 'component' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[])
-		  and `+liveInstanceSQL("s.instance", "s.source", "s.source_conduit_id", "'component'", "s.owner_id", "$3::text[]", "t.name", "$4::text[]")+`
+		  and `+liveInstanceSQL("s.instance", "s.source", "s.observed_by_id", "'component'", "s.owner_id", "$3::text[]", "t.name", "$4::text[]")+`
 		order by s.owner_id, t.name, s.instance, n.ts desc`, componentIDs, metrics, transportNames(), nativeKeys())
 	if err != nil {
 		return fmt.Errorf("storage: member metric values: %w", err)
@@ -270,7 +270,7 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 		where p.component_id = any($1::uuid[]) and t.name = any($2::text[]) and p.provenance in ('observed', 'calculated')
 		  -- a live observer and instance only (ADR-2877): a retired endpoint's
 		  -- last reading is no current value
-		  and (p.provenance <> 'observed' or `+liveInstanceSQL("p.instance", "p.source", "p.source_conduit_id", "'component'", "p.component_id", "$3::text[]", "t.name", "$4::text[]")+`)
+		  and (p.provenance <> 'observed' or `+liveInstanceSQL("p.instance", "p.source", "p.observed_by_id", "'component'", "p.component_id", "$3::text[]", "t.name", "$4::text[]")+`)
 		order by p.component_id, t.name, p.instance, p.ts desc, p.id desc`, componentIDs, keys, transportNames(), nativeKeys())
 	if err != nil {
 		return nil, fmt.Errorf("storage: member values: %w", err)

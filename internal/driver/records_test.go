@@ -438,7 +438,7 @@ func TestRecordsAreCapped(t *testing.T) {
 
 // Records without an identity read a table on the poll's own component
 // (#2886, ADR-2877 point 11), each record one row; a listener's records
-// without one would land every record's samples on one conduit series, so a
+// without one would land every record's samples on one observing component series, so a
 // listener reading records with a sample emit must name an identity (#1386
 // review); one emitting only log lines need not.
 func TestRecordsWithoutIdentityRefused(t *testing.T) {

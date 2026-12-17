@@ -678,7 +678,7 @@ func TestScaleDeliveryCauseAndJSON(t *testing.T) {
 	}
 }
 
-// An unbound sample (an identity no binding places, which the conduit's
+// An unbound sample (an identity no binding places, which the observing component's
 // inbox surfaces) is accounted for, not lost: the row reads 0 and names no
 // cause, while a refusal beside it still reads as loss.
 func TestScaleDeliveryUnboundIsNotLoss(t *testing.T) {

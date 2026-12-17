@@ -65,7 +65,7 @@ type EffectiveProperty struct {
 	// ValueOrigin is where the row's standing value came from (#2864): an
 	// operator's declaration, the calc rule that derived it, the contract
 	// default, or, on a key only observed, the observer's driver poll or
-	// listener and conduit; the zero Origin when nothing gives it a value.
+	// listener and observing component; the zero Origin when nothing gives it a value.
 	ValueOrigin valueorigin.Origin
 	// ObservedAt is when the observed value (Reconciliation.Is) was last
 	// observed (#3091): the latest batch that delivered it, changed or not,

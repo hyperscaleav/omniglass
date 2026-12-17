@@ -62,7 +62,7 @@ sample count. An outpost publishes **one batch a tick**, a group per task
 transaction under its receipt
 ([ADR-0311](/developer/architecture/decisions/adr-0311/)).
 That transaction costs a fixed dozen or so statements, plus a term for each series the batch carries
-twice, each judged sample that fires a rule, each settled targeted property, and each conduit group
+twice, each judged sample that fires a rule, each settled targeted property, and each observing component group
 carrying identified samples; with none of those, a batch of one group and a batch of fifty cost the
 same ([storage](/developer/architecture/storage/#ingest-lands-a-batch-in-one-transaction)).
 

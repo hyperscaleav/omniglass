@@ -389,7 +389,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 	// sources, in the batch's order, with $14 their namespaces (empty for the
 	// search path, #1433); $8 the provenance, $9..$11 a calculated
 	// sample's rule lineage, $12 the collecting outpost (null for none), $13 a
-	// fanned sample's conduit (source_conduit_id, #1282; null for none).
+	// fanned sample's observing component (observed_by_id, #1282; null for none).
 	//
 	// A sample dated before an hour the calc folds have announced closed
 	// (#3103) dirties its owner's key at that hour (calc_fold_dirty), so a fold
@@ -435,11 +435,11 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 		from k join metric_series s on s.owner_id = k.owner and s.metric_type_id = k.type_id
 			and s.instance = k.instance and s.provenance = $8::text and s.source = k.source
 			and s.collector_outpost_id is not distinct from $12::uuid
-			and s.source_conduit_id is not distinct from $13::uuid
+			and s.observed_by_id is not distinct from $13::uuid
 	),
 	fresh as (
 		insert into metric_series (metric_type_id, owner_kind, component_id, system_id, location_id, outpost_id,
-			instance, provenance, source, collector_outpost_id, source_conduit_id)
+			instance, provenance, source, collector_outpost_id, observed_by_id)
 		select k.type_id, k.owner_kind,
 			case when k.owner_kind = 'component' then k.owner end,
 			case when k.owner_kind = 'system' then k.owner end,
@@ -505,7 +505,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 			instances[j], values[j], sources[j], namespaces[j] = evs[i].Instance, evs[i].Value, evs[i].Source, evs[i].Namespace
 		}
 		rows, err := tx.Query(ctx, metricInsertSQL,
-			ts, kinds, owners, keys, instances, values, sources, provenance, sourceRule, sourceVersion, sourceRuleID, collector, w.sourceConduit(), namespaces)
+			ts, kinds, owners, keys, instances, values, sources, provenance, sourceRule, sourceVersion, sourceRuleID, collector, w.observedBy(), namespaces)
 		if err == nil {
 			for rows.Next() {
 				var id, series int64
@@ -885,7 +885,7 @@ func (p *PG) ListMetricSeriesRange(ctx context.Context, ownerKind, ownerRef, key
 
 // metricSeriesKey names a sample's series within one batch: its owner, key,
 // instance and source, the observer metric_series_key holds apart (ADR-2877;
-// the batch's writer fixes the provenance, and its collector and conduit are
+// the batch's writer fixes the provenance, and its collector and observing component are
 // the batch's). Two endpoints observing one component's own value (the empty
 // instance, #2885) are two series, so they land in the one statement.
 func metricSeriesKey(ev MetricSampleWrite, arc string) string {

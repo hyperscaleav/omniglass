@@ -58,7 +58,7 @@ stops counting as healthy. The shipped system rules read those counts against th
 **The audit log records people, not the evaluator**
 ([ADR-3357](/developer/architecture/decisions/adr-3357/)). A raise or clear the rule evaluator makes on its
 own writes the alarm row and its fired and cleared events and no audit row, since those already record it
-(nor do the platform's own transitions, a snooze ending at its deadline or a consequence promoted; their
+(nor do the platform's own transitions, a snooze ending at its deadline or a caused alarm promoted; their
 notifications mark them on the timeline). A clear's cause rides the alarm row (`cleared_reason`). Every change a person or their token makes writes one naming them: an acknowledge, a snooze, a
 hand-raised alarm, a manual clear, and an open or clear a rule edit causes (its actor is the editor).
 
@@ -294,7 +294,9 @@ not fire: its streak waits, and the sweep leaves it for later. When the hold end
 down (the backstop passed, or the outpost no longer publishes it), the fire takes effect on the next
 reading or sweep, its sustain already served. The server bounds the hold by its own record, the
 command's last delivery plus its type's `hold_seconds`, so an outpost gone silent mid-hold never holds
-an alarm past the backstop. Nothing else is held: a refusal beside the disruption (the device answered
+an alarm past the backstop. A command [sent through another
+component](/concepts/telemetry/commands/#what-it-holds) is held from the server's own record, so it
+holds whichever outpost reads the endpoint. Nothing else is held: a refusal beside the disruption (the device answered
 and refused), every other key, every other endpoint, and a clear.
 
 Only a **material** edit (key, criteria, sustains) restarts a rule's streaks. Creating,
@@ -334,7 +336,7 @@ Criteria are [expressions](/concepts/rules/expressions/) at the **criteria** sit
 `{"expr": "..."}`, with five bindings: `value` (a metric's number, or a property's value typed by its
 data type), `key`, `instance` (which value of the key, a port or an outlet, empty for the component's
 own; a probe key's is its endpoint), `source` (the observer: the endpoint whose task collected it, a
-push sender, `<conduit>/<endpoint>`) and `component` (its `name` and `type`). A rule watching one
+push sender, `<component>/<endpoint>`) and `component` (its `name` and `type`). A rule watching one
 endpoint's plain value names it as the source (`source == "http"`); the move to the empty instance
 rewrote a criterion naming an endpoint as the instance to name it as the source (#2885). A metric's criteria may also read `window` and `age`
 ([below](#a-trend-rule-reads-a-window-not-a-sample)). A criterion must yield true or false; one that
@@ -671,7 +673,7 @@ is, whoever records it. One message per transition per rule per target: no group
 
 A notification is a stateful row with its own delivery state: `queued`, `sent`, `failed`, or
 `suppressed` (written while its alarm was [snoozed](#snooze-silencing-an-alarm-for-a-while), or
-because it is a [consequence of an upstream outage](#a-parents-outage-explains-its-dependents-alarms),
+because it is [caused by an upstream outage](#a-parents-outage-explains-its-dependents-alarms),
 never sent). It is written **in the same transaction as the alarm transition**, at the one seam every raise and
 clear passes, so no transition is lost and none is written twice, and it is rendered then, so a retry
 sends the same bytes and a preview is what a delivery carries.
@@ -747,15 +749,15 @@ When a parent fails, Omniglass shows one outage, not a storm (#2895,
 [ADR-2895](/developer/architecture/decisions/adr-2895/)).
 The [dependency graph](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)
 is what makes it automatic: an alarm on a component whose upstream is in outage, along any kind of
-edge (`power`, `host`, `path` or `signal`) and transitively, is **consequential**, linked to its
+edge (`power`, `host`, `path` or `signal`) and transitively, is a **caused alarm**, linked to its
 **root alarm**. A down network switch raises its own alarm, and the reachability alarms of the
-displays, decoders and codecs reached through it are its consequences; a down video server explains
+displays, decoders and codecs reached through it are alarms it caused; a down video server explains
 its decoders' "no signal", though their polls are not held (a `signal` edge holds nothing).
 
 - **The root is the nearest upstream in outage.** "In outage" is an open alarm whose
   [severity level](#severity-a-catalog-of-named-levels) takes its component out; a degraded upstream
   explains nothing. Among several at one distance the earliest outage wins. An upstream that is
-  itself a consequence passes its own root on, so a core switch behind an edge switch roots
+  itself a caused alarm passes its own root on, so a core switch behind an edge switch roots
   everything under both, the way a hold names its root.
   On a `path` edge that names a port, an open alarm on the switch about that port explains the
   component plugged into it, and no other. Only a rule on the port's `link-state` speaks for a port
@@ -763,10 +765,10 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   a port a path dependency names reads `down` for 15 s, raising one `average` alarm on the switch
   about that port: a dark port is the switch's problem, so the switch reads degraded, not out. An
   alarm about a port explains that port's dependents alone, whatever its level, and the queue lists
-  it above its consequences by correlation, not by severity. That the root's severity can sit below
-  its consequences' (an Average port under two High reachability alarms) is a known gap: the severity
+  it above its caused alarms by correlation, not by severity. That the root's severity can sit below
+  its caused alarms' (an Average port under two High reachability alarms) is a known gap: the severity
   of a cause against the severity of its impact is designed next: a root alarm ranks by the impact
-  of its consequential alarms and names what it took down (#3108). Its criteria read
+  of its caused alarms and names what it took down (#3108). Its criteria read
   the component's `dependent_ports` (the switch's ports a declared dependency names), so a port nothing is
   plugged into raises nothing. The rule is judged again for the port when an edge naming it is
   written or removed, since a port whose link holds sends no further reading: a dependent declared on
@@ -782,7 +784,7 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   through the dependencies (for a system alarm, its failing members' roots), then a rule that
   [explains](/admin-guide/catalog/standards/) another. A component's alarm is rooted through its
   dependencies. A system alarm is rooted through its failing members first: an alarm whose
-  failing members all sit under an outside outage is a consequence of it, and one with a member that
+  failing members all sit under an outside outage is caused by it, and one with a member that
   failed on its own, or under a root inside the system, names the earliest such root instead. It is
   rooted again whenever its failing members change. Among the alarms one step offers,
   the earliest opened is the root. Rules are evaluated in rounds, and a round roots the alarms it
@@ -793,22 +795,22 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   round, however many there are. Where the dependencies loop (a switch powered by a PDU whose
   management port is on that switch), the alarm that opened first stays the root: a new outage
   never takes in an alarm that its own root leads back to, so two alarms never name each other.
-- **It stays its own row.** A consequential alarm keeps its timeline, its acknowledgement and its
+- **It stays its own row.** A caused alarm keeps its timeline, its acknowledgement and its
   health effect; nothing is lost. What changes is who is told: its notifications are written
-  `suppressed` as a consequence of an upstream outage, the
+  `suppressed` because it is caused by an upstream outage, the
   primitive snooze built.
   Its raise is suppressed always; its clear only when its raise was, so an alarm already announced
   before its parent went down always has its clear told. The delivery tick judges a queued raise again
   before sending, so a child raised in the same instant as its root is not paged.
-- **The parent first, then whatever is still wrong.** When a root clears, its consequences are judged
+- **The parent first, then whatever is still wrong.** When a root clears, its caused alarms are checked
   again by their own rules (#3101). One whose condition cleared with it closes quietly, its timeline
   saying it closed with the upstream outage that explained it. One still failing once its rule's
   `fire_sustain` has run since the root's clear (judged on the rule sweep: its rule still firing, no
   clear pending) is **promoted**: `promoted_at` is stamped, it becomes a root of its own (it notifies,
   is told as `raised` then through the one queue seam, as a snooze's end is, and may root others), and
-  `root_alarm` keeps the outage that once explained it. A hand-raised consequence, which no rule
+  `root_alarm` keeps the outage that once explained it. A hand-raised caused alarm, which no rule
   judges again, is promoted by the first sweep after its root clears. If another upstream is still in
-  outage, the consequence moves under that root instead.
+  outage, the caused alarm moves under that root instead.
   A system alarm follows the same rule, with the `fire_sustain` in force on its system. So when a
   failed projector recovers and the system's rule is still holding its clear, nobody is paged.
   Until the alarm is promoted or closes, it keeps its cleared root, and health keeps naming that
@@ -819,18 +821,19 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   evaluated, with no wait, unless its rule is holding its clear.
   A component's alarm can lose its root the same way: the root's component is deleted, or a
   dependency between them is removed or changed so the root no longer explains it. When a dependency
-  is removed or changed, the open consequences below its component are checked again on the next rule
+  is removed or changed, the open caused alarms below its component are checked again on the next rule
   sweep. One that another open alarm still explains moves under that alarm and nobody is told. If
   nothing explains it, it is promoted and told once, with no wait for a clear, so long as its rule is
   still firing and not holding a clear. An alarm that is closing when it loses its root tells nobody,
   and an alarm that never had a root is never promoted by this.
 - **The root is named at read time, never stored on the row.** A notification row is read under its
-  own alarm's component scope, so its reason is neutral ("a consequence of an upstream outage") and
+  own alarm's component scope, so its reason is neutral ("caused by an upstream outage") and
   its `root_alarm` is resolved through the alarm when it is read, named only to a reader who may open
   the root's component.
 - **Alarm reads carry it.** Every alarm read (a component's, a system's, the fleet queue, the API, the
-  CLI) carries `consequential` and `root_alarm` (its id, component, message and times). A reader who
-  cannot open the root's component sees `consequential` and no root, never the component that caused it.
+  CLI) carries `caused` and `root_alarm` (its id, component, message and times). A reader who
+  cannot open the root's component sees `caused` and no root, never the component that caused it.
+  The API, the docs and the console all say "caused" ([ADR-3730](/developer/architecture/decisions/adr-3730/)).
   The console folds what an alarm caused under it
   ([one outage, not a storm](/user-guide/daily-work/alarms/#one-outage-not-a-storm);
   [health carries its cause](/concepts/health-and-alarms/health/#health-carries-its-cause)).
@@ -859,9 +862,9 @@ not mutually exclusive.
     severity: 'A severity level by name (FK, ON UPDATE CASCADE); the rollup and the console sort on its rank',
     raised_by_rule_id: 'The event rule that raised it; NULL for a hand-raised alarm or once the rule is deleted',
     dedup_key: 'The alarm\'s identity (ADR-0075): one open alarm per (component, dedup_key), or per (system, dedup_key) for a system\'s own, each enforced by a partial unique index while open',
-    root_alarm_id: 'The root alarm an upstream\'s outage makes this one a consequence of (ADR-2895); NULL for a root',
+    root_alarm_id: 'The root alarm that caused this one (ADR-2895); NULL for a root',
     root_gone: 'True once this alarm lost its root (the root alarm was deleted, or a removed dependency left nothing to explain it), so it is told apart from an alarm that never had a root',
-    promoted_at: 'When a consequence whose root cleared, still failing past its rule\'s fire sustain, became a root of its own (#3101)',
+    promoted_at: 'When a caused alarm whose root cleared, still failing past its rule\'s fire sustain, became a root of its own (#3101)',
     raised_at: 'When the alarm was raised',
     cleared_at: 'NULL while open; the one-open index keys on it',
     cleared_reason: 'Why the evaluator cleared it when it had a cause (expired, operator, table_gone, endpoint_gone, or a system rule\'s resolved, replaced, rule or alternate); NULL on a plain clear, a person\'s (their audit row names them) and any alarm cleared before #3357',
@@ -1039,4 +1042,4 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 ## Limits today
 
 - **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).
-- **No action-level grouping.** Each alarm dispatches its own notification: alarms that share an owner, a tag or a correlation are not coalesced into one ticket (a consequence of an upstream outage is suppressed, not merged), and notifications are not rolled up by location. Tracked in [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).
+- **No action-level grouping.** Each alarm dispatches its own notification: alarms that share an owner, a tag or a correlation are not coalesced into one ticket (an alarm caused by an upstream outage is suppressed, not merged), and notifications are not rolled up by location. Tracked in [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

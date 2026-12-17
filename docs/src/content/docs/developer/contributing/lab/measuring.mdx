@@ -313,7 +313,7 @@ push lane's follow, its publish row ahead of its ingest rows:
   published each push (the batches' ledgers, plus the items of any batch that never landed), and it
   is the push lane's only per-kind row: a push crosses no sim, schedule or outpost hop. **out** is the items
   accounted for (`stored`; for properties `coalesced`, an unchanged value skipped on purpose; and
-  `unbound`, an identity no binding places, which the conduit's unbound inbox holds for the operator
+  `unbound`, an identity no binding places, which the observing component's unbound inbox holds for the operator
   to assign).
 - The **publish** row is the push lane's front door (#1746). Every push and webhook post waits for
   the server's one publish turn, since the push lane publishes one batch at a time, and a wait past

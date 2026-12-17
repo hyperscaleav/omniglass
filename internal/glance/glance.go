@@ -1,7 +1,7 @@
 // Package glance picks an owner's values worth seeing first (#3069): the
 // values whose producing driver stars their key. The star rides each value's
 // origin (valueorigin.Origin.Star), worked out from the sample's provenance,
-// so a value fanned out by a conduit is starred by the conduit's driver on the
+// so a value fanned out by an observing component is starred by the observing component's driver on the
 // owner it landed on, and no reader needs the driver catalog or the endpoint
 // list to know which values those are.
 //
@@ -53,10 +53,10 @@ func pick(at map[string]*place, order *[]string, key, lane string, o valueorigin
 	}
 	p, ok := at[key]
 	// An origin restricted from the caller names no driver: it sorts by its
-	// conduit's name, which the caller may see.
+	// observing component's name, which the caller may see.
 	drv := o.Driver
 	if o.Restricted {
-		drv = o.Conduit
+		drv = o.ObservedBy
 	}
 	if !ok {
 		at[key] = &place{driver: drv, star: o.Star, lane: lane, every: o.Every}
@@ -72,7 +72,7 @@ func pick(at map[string]*place, order *[]string, key, lane string, o valueorigin
 }
 
 // Select is the owner's glance, read from origins already redacted for the
-// caller (a restricted one names its conduit and no driver or cadence): every key some value of which its producing
+// caller (a restricted one names its observing component and no driver or cadence): every key some value of which its producing
 // driver stars (a row's standing value, an observed reading, any observer's,
 // any instance's, any table row's), ordered by driver name then star, each
 // key once.

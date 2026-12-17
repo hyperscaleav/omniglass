@@ -58,6 +58,14 @@ form is generated from the command's own schema, so it never asks you to know a 
 A fire-and-forget command such as the `reboot` command takes no value. Then **Issue**. A **toast** follows the
 new command live, from queued to its outcome, and its **Open** brings you to its line here, opened.
 
+### Sent through another component
+
+Some components can be commanded through another one. A UCC platform can reboot a codec it lists. When
+a [management relationship](/concepts/fleet/relationships/#management-one-component-sends-anothers-commands)
+says so and the codec cannot take the command itself, the platform sends it. You issue it on the codec
+as usual, from the API or the CLI. You need `command:issue` on both. If the platform cannot pass it on,
+the answer says why and nothing is sent.
+
 ### When none can reach the component
 
 A component no driver can command says why in its empty Commands lane: which drivers its endpoints

@@ -14,5 +14,5 @@
   where every delete path must pass (`alarm.root_gone`, set by a trigger the foreign key's own
   update fires), and have the query that finds due work read that record, so a restart loses
   nothing. Test each way a cause can go: its member leaves, it is deleted, its severity changes,
-  the rule that linked them is edited (`correlateSystemAlarmsMany`, `dueSystemConsequenceSQL`,
+  the rule that linked them is edited (`correlateSystemAlarmsMany`, `dueSystemCausedSQL`,
   internal/storage/system_alarm_lost_root_test.go).

@@ -5,7 +5,7 @@
 // all of them. It is the proving sim for the fan-out (ADR-1282): a driver polling GET
 // /api/rooms reads the room list as records, each naming its room by id, and the
 // webhook posts name the room in their body, so each value lands on the system its
-// room id is bound to and an unbound room lands in the conduit's inbox.
+// room id is bound to and an unbound room lands in the observing component's inbox.
 //
 // It answers the shapes a real cloud UCC platform's reference documents (#2865,
 // reference/README.md), under our own names: a room list, the dashboard's rooms
@@ -37,7 +37,7 @@
 // world covers, and lists every component of those rooms the world says a meeting
 // platform manages. The ids are the world's (a room is its system's name, a component
 // has the stable id the world gives it); the lab seed binds each id to its system or
-// component as an installer would, and an id nobody bound lands in the conduit's
+// component as an installer would, and an id nobody bound lands in the observing component's
 // unbound inbox. The rooms the world places read off the lab calendar: a room is in a
 // call exactly when its meeting has somebody in it, a booked meeting nobody came to
 // leaves the room available but still booked, and the platform posts
@@ -93,7 +93,7 @@ func componentPath(id, field string) string { return pathComponents + "." + id +
 
 // The rooms on the account when no world places any (the dev fleet's, which has
 // none). The dev seed binds the first four ids to the lab's conference systems; zr-boardroom-b is a room the platform knows and nobody bound,
-// so its values land in the conduit's unbound inbox until an operator binds it.
+// so its values land in the observing component's unbound inbox until an operator binds it.
 func seedRooms() map[string]any {
 	room := func(name, state, meeting string, participants int) map[string]any {
 		return map[string]any{"name": name, "state": state, "meeting": meeting, "participants": participants}
@@ -122,7 +122,7 @@ func fixtureComponent(id string) bool {
 }
 
 // Components the platform lists that no room of the world places: zd-spare-bar is one
-// nobody bound, so its values land in the conduit's unbound inbox until an operator
+// nobody bound, so its values land in the observing component's unbound inbox until an operator
 // binds it.
 func seedComponents() map[string]any {
 	return map[string]any{

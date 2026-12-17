@@ -30,7 +30,7 @@ rules:
   # A switch port going dark under something that depends on it (#2895,
   # ADR-2895): the port's link reads down for the sustain on a port a path
   # dependency names, and the switch gets one alarm about that port. It is the
-  # root the dependent's own alarms are consequences of, so a port pulled out
+  # root the dependent's own alarms are caused by, so a port pulled out
   # under a codec pages once, for the port. A port nothing is declared on
   # raises nothing: an unused port going dark is no fault. Average: a dark
   # port is the switch's problem, so the switch reads degraded, not out (the

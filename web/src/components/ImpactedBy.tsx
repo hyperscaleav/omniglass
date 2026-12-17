@@ -1,11 +1,11 @@
 import { Show } from "solid-js";
 
 import Tooltip from "./ui/Tooltip";
-import { healthRoot } from "../lib/consequence";
+import { healthRoot } from "../lib/caused";
 import { withBase } from "../lib/base";
 
 // ImpactedBy is the root a health header names beside the badge. Impacted
-// (#3102, ADR-2895): every alarm pulling the owner down is a consequence of an
+// (#3102, ADR-2895): every alarm pulling the owner down is caused by an
 // upstream's outage, so it reads "impacted by <root>". A system's own outage
 // reads "caused by <root>" (#3645). The root's page is linked, a component's or
 // a child system's. The server names a root only to a reader who may open it;

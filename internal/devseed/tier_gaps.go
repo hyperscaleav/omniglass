@@ -38,7 +38,7 @@ var TierGaps = map[Tier]map[string]TierGap{
 		"lyra-gn-12":     {Issue: "#1367"}, // passive gear: lands its feeder's per-channel telemetry through the fan-out
 		"polaris-sky-c6": {Issue: "#1367"},
 		"generic-device": {Issue: "#1514"}, // the unclassified device: identity and uptime only
-		"ucc-platform":   {Issue: "#1515"}, // the conduit: its room values fan out to the systems
+		"ucc-platform":   {Issue: "#1515"}, // the observing component: its room values fan out to the systems
 	},
 	TierSystem: {
 		AllSystems: {Issue: "#1361"}, // a system rolls up its members' telemetry

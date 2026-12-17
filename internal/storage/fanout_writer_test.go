@@ -11,11 +11,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
-// fanFixture is a conduit (disp-1) with one identity bound to a system and a
+// fanFixture is an observing component (disp-1) with one identity bound to a system and a
 // second system bound to nothing.
 type fanFixture struct {
 	writerFixture
-	conduit, bound, unbound string
+	observedBy, bound, unbound string
 }
 
 func newFanFixture(t *testing.T) fanFixture {
@@ -33,7 +33,7 @@ func newFanFixture(t *testing.T) fanFixture {
 	}
 	var ff fanFixture
 	ff.writerFixture = f
-	for name, dst := range map[string]*string{"disp-1": &ff.conduit} {
+	for name, dst := range map[string]*string{"disp-1": &ff.observedBy} {
 		if err := f.conn.QueryRow(f.ctx, `select id::text from component where name = $1`, name).Scan(dst); err != nil {
 			t.Fatal(err)
 		}
@@ -46,12 +46,12 @@ func newFanFixture(t *testing.T) fanFixture {
 	return ff
 }
 
-// TestFanoutWriterIsHeldToTheConduitsBindings: the fan-out writer (ADR-1282
-// point 6) lands a collected key on an owner the conduit's bindings name, and
-// the gateway refuses, before anything lands, a row on an owner the conduit
+// TestFanoutWriterIsHeldToTheObserverBindings: the fan-out writer (ADR-1282
+// point 6) lands a collected key on an owner the observing component's bindings name, and
+// the gateway refuses, before anything lands, a row on an owner the observing component
 // has not bound, and any key outside the collected class: an outpost-probe key,
 // a platform key, a calc rule's output.
-func TestFanoutWriterIsHeldToTheConduitsBindings(t *testing.T) {
+func TestFanoutWriterIsHeldToTheObserverBindings(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -68,7 +68,7 @@ func TestFanoutWriterIsHeldToTheConduitsBindings(t *testing.T) {
 	if err := f.gw.BindCalcRuleEverywhere(f.ctx, rules.OwnerSystem, "uptime-avg"); err != nil {
 		t.Fatal(err)
 	}
-	w := storage.FanoutWriter(f.conduit)
+	w := storage.FanoutWriter(f.observedBy)
 	metric := func(owner, key string) []storage.MetricSampleWrite {
 		return []storage.MetricSampleWrite{{OwnerKind: "system", OwnerID: owner, Key: key, Value: 1, Source: "disp-1/http"}}
 	}
@@ -82,12 +82,12 @@ func TestFanoutWriterIsHeldToTheConduitsBindings(t *testing.T) {
 		name string
 		err  error
 	}{
-		{"an owner the conduit has not bound", f.gw.InsertMetricSamples(f.ctx, w, metric(f.unbound, "participant-count"))},
+		{"an owner the observing component has not bound", f.gw.InsertMetricSamples(f.ctx, w, metric(f.unbound, "participant-count"))},
 		{"an outpost-probe key", f.gw.InsertMetricSamples(f.ctx, w, metric(f.bound, "tcp-connect-time"))},
 		{"a calc rule's output", f.gw.InsertMetricSamples(f.ctx, w, metric(f.bound, "avg-uptime"))},
 		{"a platform key", f.gw.InsertPropertySamples(f.ctx, w, []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: f.bound, Key: "health", Value: "ok"}})},
-		{"another conduit's bound owner", f.gw.InsertMetricSamples(f.ctx, storage.FanoutWriter(f.unbound), metric(f.bound, "participant-count"))},
-		{"the conduit itself", f.gw.InsertMetricSamples(f.ctx, w, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.conduit, Key: "participant-count", Value: 1}})},
+		{"another observing component's bound owner", f.gw.InsertMetricSamples(f.ctx, storage.FanoutWriter(f.unbound), metric(f.bound, "participant-count"))},
+		{"the observing component itself", f.gw.InsertMetricSamples(f.ctx, w, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.observedBy, Key: "participant-count", Value: 1}})},
 	} {
 		if !errors.Is(c.err, storage.ErrKeyWriterRefused) {
 			t.Errorf("%s: err = %v, want ErrKeyWriterRefused", c.name, c.err)
@@ -100,9 +100,9 @@ func TestFanoutWriterIsHeldToTheConduitsBindings(t *testing.T) {
 
 // TestResolveIdentityBindingsInOneRead: the fan-out's read (system mode, the
 // binding is the fence) maps each identity a batch names to its bound owner
-// and leaves an unbound one out, naming the conduit. Every conduit a tick
+// and leaves an unbound one out, naming the observing component. Every observing component a tick
 // names resolves in the same read, each against its own bindings alone
-// (#1582), and a conduit that is no component resolves to nothing.
+// (#1582), and an observing component that is no component resolves to nothing.
 func TestResolveIdentityBindingsInOneRead(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -123,7 +123,7 @@ func TestResolveIdentityBindingsInOneRead(t *testing.T) {
 	}
 	zrA, zrZ := storage.IdentityKey{Key: "ucc-room-id", Value: "zr-a"}, storage.IdentityKey{Key: "ucc-room-id", Value: "zr-z"}
 	got, err := f.gw.ResolveIdentityBindings(f.ctx, map[string][]storage.IdentityKey{
-		f.conduit:                              {zrA, zrZ},
+		f.observedBy:                           {zrA, zrZ},
 		other:                                  {zrA},
 		"not-a-uuid":                           {zrA},
 		"00000000-0000-0000-0000-000000000000": {zrA},
@@ -132,10 +132,10 @@ func TestResolveIdentityBindingsInOneRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got) != 2 {
-		t.Fatalf("resolved %d conduits, want the two that exist: %+v", len(got), got)
+		t.Fatalf("resolved %d observing components, want the two that exist: %+v", len(got), got)
 	}
-	res := got[f.conduit]
-	if res == nil || res.ConduitName != "disp-1" {
+	res := got[f.observedBy]
+	if res == nil || res.ObservedByName != "disp-1" {
 		t.Fatalf("disp-1 resolves to %+v", res)
 	}
 	if o, ok := res.Owners[zrA]; !ok || o.Kind != "system" || o.ID != f.bound {
@@ -144,14 +144,14 @@ func TestResolveIdentityBindingsInOneRead(t *testing.T) {
 	if _, ok := res.Owners[zrZ]; ok {
 		t.Error("an unbound identity resolved to an owner")
 	}
-	if res := got[other]; res == nil || res.ConduitName != "disp-9" || len(res.Owners) != 1 || res.Owners[zrA].ID != f.unbound {
-		t.Errorf("zr-a on disp-9 resolves to %+v, want its own conduit's room-b", res)
+	if res := got[other]; res == nil || res.ObservedByName != "disp-9" || len(res.Owners) != 1 || res.Owners[zrA].ID != f.unbound {
+		t.Errorf("zr-a on disp-9 resolves to %+v, want its own observing component's room-b", res)
 	}
 }
 
 // TestAStaleFanOutIsRedeliveredNotDropped: a binding deleted between the
 // ingest's resolve and the batch's transaction makes its fanned rows stale.
-// The batch is not refused (which would drop the conduit's own rows and
+// The batch is not refused (which would drop the observing component's own rows and
 // every other owner's with it): it fails transiently, writes nothing, and the
 // redelivery resolves the bindings afresh.
 func TestAStaleFanOutIsRedeliveredNotDropped(t *testing.T) {
@@ -161,8 +161,8 @@ func TestAStaleFanOutIsRedeliveredNotDropped(t *testing.T) {
 	}
 	f := newFanFixture(t)
 	_, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "stale", Writer: storage.PushWriter(),
-		Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.conduit, Key: "participant-count", Value: 1}},
-		Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(f.conduit), Metrics: []storage.MetricSampleWrite{
+		Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.observedBy, Key: "participant-count", Value: 1}},
+		Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(f.observedBy), Metrics: []storage.MetricSampleWrite{
 			{OwnerKind: "system", OwnerID: f.unbound, Key: "participant-count", Value: 2, Source: "disp-1/http"}}},
 	})
 	if err == nil || storage.IsRefusedWrite(err) || !errors.Is(err, storage.ErrFanoutStale) {
@@ -187,7 +187,7 @@ func TestTheInboxNeverHoldsABoundIdentity(t *testing.T) {
 	f := newFanFixture(t)
 	now := time.Now().UTC()
 	if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "late", Writer: storage.PushWriter(), Unbound: []storage.UnboundIdentityWrite{
-		{ConduitID: f.conduit, Key: "ucc-room-id", Value: "zr-a", Count: 1, FirstAt: now, LastAt: now, Keys: []string{"call-state"}},
+		{ObservedByID: f.observedBy, Key: "ucc-room-id", Value: "zr-a", Count: 1, FirstAt: now, LastAt: now, Keys: []string{"call-state"}},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestAStaleFlagOnAFannedRowIsHeldToTheCatalog(t *testing.T) {
 		t.Helper()
 		before := f.count(t, `select count(*) from component_calc_rule_pending`)
 		if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: id, Writer: storage.PushWriter(),
-			Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(f.conduit), Metrics: []storage.MetricSampleWrite{
+			Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(f.observedBy), Metrics: []storage.MetricSampleWrite{
 				{OwnerKind: "component", OwnerID: panel, Namespace: namespace, BareInEffect: bare, Key: "fan-in", Value: 2, Source: "disp-1/http"}}},
 		}); err != nil {
 			t.Fatalf("land %s: %v", id, err)

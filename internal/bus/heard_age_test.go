@@ -28,7 +28,7 @@ func TestHeardAgeRunsOnTheClock(t *testing.T) {
 
 // serviceLane is a push by the service itself: records it names, no endpoint.
 func (f *fanIngest) serviceLane(ev *ogv1.TelemetryBatch, source string) (string, *ogv1.TelemetryBatch) {
-	ev.Owner, ev.Source = &ogv1.Owner{Kind: "component", Ref: f.conduit}, source
+	ev.Owner, ev.Source = &ogv1.Owner{Kind: "component", Ref: f.observedBy}, source
 	return collection.APITelemetrySubject, ev
 }
 
@@ -80,13 +80,13 @@ func TestAPushStampsItsServiceHeard(t *testing.T) {
 	const heard = `select count(*) from component_push_live where component_id = $1 and last_pushed_at > now() - interval '1 minute'`
 	subject, ev := f.webhookLane(rooms("zr-a"))
 	f.deliver(t, subject, ev, "")
-	if n := f.count(t, heard, f.conduit); n != 0 {
+	if n := f.count(t, heard, f.observedBy); n != 0 {
 		t.Error("a batch from an endpoint stamped its component heard")
 	}
 	// Only records, and none of them matched, is still the service speaking.
 	subject, ev = f.serviceLane(&ogv1.TelemetryBatch{Metrics: []*ogv1.MetricSample{{Name: "participant-count", Value: 2, Identity: room("zr-404")}}}, "")
 	f.deliver(t, subject, ev, "")
-	if n := f.count(t, heard, f.conduit); n != 1 {
+	if n := f.count(t, heard, f.observedBy); n != 1 {
 		t.Error("a service's push did not stamp it heard")
 	}
 }

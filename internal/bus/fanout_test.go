@@ -21,7 +21,7 @@ func fanCatalog() collection.Catalog {
 func room(id string) *ogv1.Identity { return &ogv1.Identity{Key: "ucc-room-id", Value: id} }
 
 // TestSplitIdentified: a batch's identified samples are taken out for the
-// fan-out, and what stays is exactly the conduit's own samples, untouched.
+// fan-out, and what stays is exactly the observing component's own samples, untouched.
 func TestSplitIdentified(t *testing.T) {
 	ev := &ogv1.TelemetryBatch{
 		Source:     "webhook",
@@ -45,9 +45,9 @@ func TestSplitIdentified(t *testing.T) {
 // TestPlanFanOut: each identified sample lands on the owner its identity's
 // binding names, at the instance the wire names (an identified table's row,
 // ADR-2865; empty for the owner's own value),
-// naming its conduit and endpoint in source, admitted only for a collected
+// naming its observing component and endpoint in source, admitted only for a collected
 // key; an identity no binding places lands on no owner and is aggregated for
-// the conduit's inbox, dated by the server's clock and naming only catalog
+// the observing component's inbox, dated by the server's clock and naming only catalog
 // keys; an identity that is no valid identity is dropped
 // whole, never recorded.
 func TestPlanFanOut(t *testing.T) {
@@ -66,7 +66,7 @@ func TestPlanFanOut(t *testing.T) {
 		Events: []*ogv1.EventSample{{Name: "call-started", Message: "started", Identity: room("zr-a")}},
 	}
 	owners := map[storage.IdentityKey]storage.IdentityOwner{{Key: "ucc-room-id", Value: "zr-a"}: {Kind: "system", ID: "sys-a"}}
-	p := planFanOut(fanned, "conduit-1", "meetings-cloud", "webhook", owners, fanCatalog(), t0.Add(time.Hour), nil)
+	p := planFanOut(fanned, "observer-1", "meetings-cloud", "webhook", owners, fanCatalog(), t0.Add(time.Hour), nil)
 
 	if len(p.rows.Metrics) != 1 || len(p.rows.Events) != 1 || len(p.rows.Properties) != 0 {
 		t.Fatalf("rows = %+v, want zr-a's metric and event only", p.rows)
@@ -78,14 +78,14 @@ func TestPlanFanOut(t *testing.T) {
 	if e := p.rows.Events[0]; e.OwnerID != "sys-a" || e.Instance != "" || e.Source != "meetings-cloud/webhook" {
 		t.Errorf("fanned event = %+v", e)
 	}
-	if p.rows.Writer.Component != "conduit-1" {
-		t.Errorf("writer = %+v, want the fan-out writer bound to the conduit", p.rows.Writer)
+	if p.rows.Writer.Component != "observer-1" {
+		t.Errorf("writer = %+v, want the fan-out writer bound to the observing component", p.rows.Writer)
 	}
 	if len(p.unbound) != 1 {
 		t.Fatalf("unbound = %+v, want zr-x alone (the invalid identity is not recorded)", p.unbound)
 	}
 	u := p.unbound[0]
-	if u.ConduitID != "conduit-1" || u.Key != "ucc-room-id" || u.Value != "zr-x" || u.Count != 3 ||
+	if u.ObservedByID != "observer-1" || u.Key != "ucc-room-id" || u.Value != "zr-x" || u.Count != 3 ||
 		!u.FirstAt.Equal(t0.Add(time.Hour)) || !u.LastAt.Equal(t0.Add(time.Hour)) || strings.Join(u.Keys, ",") != "call-state,participant-count" {
 		t.Errorf("unbound = %+v", u)
 	}

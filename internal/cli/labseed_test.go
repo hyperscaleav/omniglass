@@ -337,7 +337,7 @@ func TestLabScaleSeedEnrollsEverySiteOutpost(t *testing.T) {
 			}
 			// A device id is no room: the account lists its rooms, so the
 			// simulator is handed room ids alone, never the device ids bound
-			// on the same conduit (#2757).
+			// on the same observing component (#2757).
 			for _, id := range h.Identities {
 				if strings.HasPrefix(id, "dev-") {
 					t.Errorf("platform %s is handed %q to add as a room, want room ids only", comp, id)

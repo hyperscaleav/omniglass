@@ -55,7 +55,7 @@ func TestEveryWebhookFaceNamesItsRoutes(t *testing.T) {
 	}
 }
 
-// The lab shows one UCC fan-out shape (#1390): the account-wide conduit. The
+// The lab shows one UCC fan-out shape (#1390): the account-wide observing component. The
 // per-room ucc-service is retired, and exactly one ucc definition ships.
 func TestTheLabShowsOneUCCFanOutShape(t *testing.T) {
 	cat, err := Catalog()
@@ -75,6 +75,6 @@ func TestTheLabShowsOneUCCFanOutShape(t *testing.T) {
 		}
 	}
 	if ucc != 1 {
-		t.Errorf("%d ucc definitions load, want the one account-wide conduit", ucc)
+		t.Errorf("%d ucc definitions load, want the one account-wide observing component", ucc)
 	}
 }

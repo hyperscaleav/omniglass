@@ -137,7 +137,7 @@ func TestWebhookIngressEndToEnd(t *testing.T) {
 
 	// The account-wide UCC platform names each post's room by id, so the
 	// room the test starts its meetings in is bound to the component the
-	// calls land on (#1282); the raw lines stay on the conduit.
+	// calls land on (#1282); the raw lines stay on the observing component.
 	c.do(owner, http.MethodPut, "/components/ucc-1/identity-bindings/ucc-room-id/huddle",
 		map[string]string{"owner_kind": "component", "owner": "room-1"}, http.StatusOK)
 

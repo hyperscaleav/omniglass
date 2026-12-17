@@ -641,14 +641,14 @@ func unlessInForce(action rules.Action, inForce bool) rules.Action {
 type seriesSample struct {
 	component, instance, source string
 	// observer is the source as two rows of one observer compare it
-	// (observerKeySQL): a fanned row's endpoint, whatever its conduit was
+	// (observerKeySQL): a fanned row's endpoint, whatever its observing component was
 	// called when it was written.
 	observer string
 	value    any
 }
 
 // observerOf is observerKeySQL for a sample being judged: a fanned
-// sample's source is <conduit>/<endpoint>, compared by its endpoint.
+// sample's source is <component>/<endpoint>, compared by its endpoint.
 func observerOf(source string) string {
 	if i := strings.LastIndexByte(source, '/'); i >= 0 {
 		return source[i+1:]
@@ -719,8 +719,8 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 			where s.owner_id = %[1]s and s.owner_kind = 'component' and s.metric_type_id = %[2]s and s.instance = %[3]s
 			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s)
 			order by %[6]s, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
-			observerLiveSQL("s.instance", "s.source", "s.source_conduit_id", "'component'", component, transports, key, native),
-			observerKeySQL("s.source", "s.source_conduit_id"), key, native)
+			observerLiveSQL("s.instance", "s.source", "s.observed_by_id", "'component'", component, transports, key, native),
+			observerKeySQL("s.source", "s.observed_by_id"), key, native)
 	}
 	key := `(select k.name from property_type k where k.id = ` + typeID + `)`
 	return fmt.Sprintf(`with recursive src(source) as (
@@ -735,7 +735,7 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 		select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer) order by o.observer), '[]'::jsonb) as value from (
 			(select distinct on (b.observer) b.source, b.value, b.observer from (
 				select n.source, n.value, n.ts, n.id, %[7]s as observer
-				from src cross join lateral (select x.source, x.value #>> '{}' as value, x.source_conduit_id, x.ts, x.id from property x
+				from src cross join lateral (select x.source, x.value #>> '{}' as value, x.observed_by_id, x.ts, x.id from property x
 					where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
 					  and x.source = src.source
 					order by x.ts desc, x.id desc limit 1) n
@@ -746,8 +746,8 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
 				order by x.ts desc, x.id desc limit 1) t
 			where t.provenance <> 'observed') o`, component, typeID, instance,
-		observerLiveSQL(instance, "n.source", "n.source_conduit_id", "'component'", component, transports, key, native), key, native,
-		observerKeySQL("n.source", "n.source_conduit_id"))
+		observerLiveSQL(instance, "n.source", "n.observed_by_id", "'component'", component, transports, key, native), key, native,
+		observerKeySQL("n.source", "n.observed_by_id"))
 }
 
 // textArrayLiteral is a list of names as a SQL text array literal, for a
@@ -817,21 +817,21 @@ func (p *PG) laneDays(ctx context.Context, tx pgx.Tx, lane rules.Lane) (string, 
 func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, componentID, days string) ([]seriesSample, error) {
 	table, typeTable, value := laneTables(lane)
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
-	observer := observerKeySQL("s.source", "s.source_conduit_id")
+	observer := observerKeySQL("s.source", "s.observed_by_id")
 	// Only a live observer's newest counts, as seriesNewestSQL counts it
 	// (a probe key's observer is its instance's endpoint).
 	live := func(owner string) string {
 		return "(s.provenance <> 'observed' or $1 = any(" + native + ") or " +
-			observerLiveSQL("s.instance", "s.source", "s.source_conduit_id", "'component'", owner, transports, "$1", native) + ")"
+			observerLiveSQL("s.instance", "s.source", "s.observed_by_id", "'component'", owner, transports, "$1", native) + ")"
 	}
 	q := fmt.Sprintf(`select x.component_id, x.instance, x.source, x.observer, x.value from (
 			select distinct on (s.component_id, s.instance, %[5]s) s.component_id::text as component_id, s.instance, s.source,
-				%[5]s as observer, %[1]s as value, s.provenance, s.source_conduit_id
+				%[5]s as observer, %[1]s as value, s.provenance, s.observed_by_id
 			from %[2]s s join `+catalogRows(typeTable, "")+` t on t.id = s.%[4]s_id
 			where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)
 			order by s.component_id, s.instance, %[5]s, s.ts desc, s.id desc) x
 		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s)`, value, table, typeTable, typeTable, observer, native,
-		observerLiveSQL("x.instance", "x.source", "x.source_conduit_id", "'component'", "x.component_id::uuid", transports, "$1", native))
+		observerLiveSQL("x.instance", "x.source", "x.observed_by_id", "'component'", "x.component_id::uuid", transports, "$1", native))
 	if lane == rules.LaneMetric {
 		// Each component series' newest sample, one probe a series rather
 		// than a read of the key's history.
@@ -1150,13 +1150,13 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 		return err
 	}
 	streaks(ctx, dues)
-	// The consequences whose relationship to their root was removed (#3663),
+	// The caused alarms whose relationship to their root was removed (#3663),
 	// before the promotions, which tell the ones nothing explains now. A
 	// failure keeps its marks for the next sweep and holds up nothing else.
 	if err := p.recheckRoots(ctx); err != nil {
 		slog.Warn("the alarms under a removed relationship could not be checked; the next sweep tries again", "facility", "rules", "error", err.Error())
 	}
-	// The order of resolution (#3101): consequences whose root cleared and
+	// The order of resolution (#3101): caused alarms whose root cleared and
 	// which are still failing past their sustain become roots. Then the
 	// health of components a correlation marked (#3102).
 	if err := p.promoteDue(ctx, now); err != nil {

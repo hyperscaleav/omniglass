@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { groupByCause, healthRoot } from "./consequence";
+import { groupByCause, healthRoot } from "./caused";
 import { uuidFor } from "./testids";
 
 // One alarm causing others (#3102, #3671): a list folds what an alarm caused
 // under it, and an owner pulled down only by such alarms reads impacted by the
 // cause.
 
-const al = (id: string, cause?: string, clearedAt?: string) => ({ id, consequential: cause !== undefined, root: cause ? { id: cause } : null, clearedAt });
+const al = (id: string, cause?: string, clearedAt?: string) => ({ id, caused: cause !== undefined, root: cause ? { id: cause } : null, clearedAt });
 const shape = (g: ReturnType<typeof groupByCause<ReturnType<typeof al>>>) => g.map((x) => [x.alarm.id, x.caused.map((c) => c.id)]);
 
 describe("groupByCause", () => {

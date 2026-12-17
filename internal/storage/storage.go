@@ -730,6 +730,9 @@ type Gateway interface {
 	// returned. Passing a name here is a caller error: nothing on this path
 	// narrows a resolve by scope any more.
 	IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, commandType, instance string, value, params json.RawMessage) (*Command, error)
+	// IssueComponentCommand issues a command to a component its own way, or
+	// through a component that manages it (#3633), checking sc against that one.
+	IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage, sc CommandRouteScopes) (*Command, error)
 	CommandSettlement(ctx context.Context, ownerKind, ownerID, commandType, instance string) (Settlement, error)
 	// GetComponentCommand and ListComponentCommands read a component's
 	// commands back whole (#1155): the state machine with a time per
@@ -804,11 +807,11 @@ type Gateway interface {
 	RecordUnclaimedSources(ctx context.Context, us []UnclaimedSource) error
 	ListUnclaimedSources(ctx context.Context) ([]UnclaimedSource, error)
 	ClaimUnclaimedSource(ctx context.Context, host, transport, source string) (bool, error)
-	// ListUnboundIdentities reads a conduit's inbox of identities no binding
-	// places (#1282), scoped by component read on the conduit.
-	ListUnboundIdentities(ctx context.Context, conduitRef string, read scope.Set) ([]UnboundIdentity, error)
+	// ListUnboundIdentities reads an observing component's inbox of identities no binding
+	// places (#1282), scoped by component read on the observing component.
+	ListUnboundIdentities(ctx context.Context, observerRef string, read scope.Set) ([]UnboundIdentity, error)
 	// ResolveIdentityBindings resolves the identities one ingest batch names
-	// on each conduit against that conduit's bindings, every conduit in one
+	// on each observing component against that observing component's bindings, every observing component in one
 	// read (#1282, #1582), in system mode.
 	ResolveIdentityBindings(ctx context.Context, ids map[string][]IdentityKey) (map[string]*IdentityResolution, error)
 	// Relationships (#3632, Epic #3624): the relationship type catalog the
@@ -1237,15 +1240,15 @@ type Gateway interface {
 	RemoveMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error
 	SetPrimaryMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error
 
-	// Identity bindings (#1385, ADR-1282): a conduit component's reported value
+	// Identity bindings (#1385, ADR-1282): an observing component's reported value
 	// under a match key, tied to the one system or component it names. A binding
-	// has two ends and costs a write on both: the conduit resolves in
+	// has two ends and costs a write on both: the observing component resolves in
 	// componentRead then componentUpdate, the owner in its own tier's read then
 	// update, and a move also needs update on the owner it leaves. The list
 	// names an owner only inside the caller's read on its tier and counts the rest.
-	ListIdentityBindings(ctx context.Context, conduit string, componentRead, systemRead scope.Set) (*IdentityBindingList, error)
-	PutIdentityBinding(ctx context.Context, actorID, conduit, key, value string, owner IdentityBindingOwner, sc IdentityBindingScopes) (*IdentityBinding, error)
-	DeleteIdentityBinding(ctx context.Context, actorID, conduit, key, value string, sc IdentityBindingScopes) error
+	ListIdentityBindings(ctx context.Context, observedBy string, componentRead, systemRead scope.Set) (*IdentityBindingList, error)
+	PutIdentityBinding(ctx context.Context, actorID, observedBy, key, value string, owner IdentityBindingOwner, sc IdentityBindingScopes) (*IdentityBinding, error)
+	DeleteIdentityBinding(ctx context.Context, actorID, observedBy, key, value string, sc IdentityBindingScopes) error
 
 	// Component dependencies (#1648): an edge from a dependent to its upstream,
 	// of kind power (with the outlet), host, path (with an optional port) or

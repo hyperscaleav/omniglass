@@ -15,9 +15,9 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | --- | --- | --- | --- | --- |
 | **alarm** | A raised problem on a component, with a severity, from the moment it raises until it clears. | `/alarms` | `alarm` | incident, alert |
 | **alarm correlation** | Reading the dependency graph to tell which alarms an upstream alarm explains, so one root alarm stands for an alarm storm. |  |  |  |
+| **caused alarm** | An alarm a root alarm explains, kept as its own alarm and grouped under the root, whose notifications are held back by design while it is one. |  |  | consequential |
 | **command** | One instruction sent to a component, typed by a command type, and its outcome. |  | `command` |  |
 | **component** | One managed device or service, an instance of a product, placed at a location and usually a member of a system. | `/components` | `component` |  |
-| **consequential alarm** | An alarm a root alarm explains, kept as its own alarm and grouped under the root, whose notifications are held back by design while it is one. |  |  |  |
 | **declared value** | The state an operator declares a component or system should hold, which reconcile compares with what the device reports. |  |  | declared config, desired state, desired value, set the config, config drift, override on value |
 | **degraded** | The health of a system that still works but has lost something it should have. |  |  |  |
 | **dependency proposal** | A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it. | `/dependency-proposals` |  |  |
@@ -33,8 +33,9 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **instance** | One row of a value a component reports many of, such as outlet 3 of a power unit or port ge5 of a switch, read and alarmed on like any value of its own. |  |  |  |
 | **label** | The optional friendly string a person reads in place of a name. |  |  | display name, label template |
 | **location** | A place the fleet occupies, from a campus down to a room, nested under the location it sits in. | `/locations` | `location` |  |
+| **management** | A relationship type where one component can send commands and values for another, such as a UCC platform that reboots a codec. |  |  |  |
 | **notification** | One message about an alarm sent on one channel, such as a webhook, an email or the inbox. | `/notifications` | `notification` |  |
-| **observation** | A relationship type where one component reports the actual state of a system, such as a UCC platform observing a system's call state. |  |  |  |
+| **observation** | A relationship type where one component reports the actual state of a system, such as a UCC platform observing a system's call state. |  |  | conduit |
 | **outage** | The health of a system that cannot do its job. |  |  |  |
 | **presence** | Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown). |  |  |  |
 | **record** | One row a driver reads from a list, such as a UCC platform's entry for a system, named by the service's own ID. |  |  |  |

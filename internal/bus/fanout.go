@@ -16,15 +16,15 @@ import (
 
 // The fan-out (#1282, ADR-1282): one owner-resolution step the outpost lane and
 // the webhook lane both pass. A sample naming an identity (a match key and
-// its value) is the conduit's report about another owner: it lands on the
-// one owner the conduit's identity binding for it names, or on no owner at
-// all, kept in the conduit's inbox. Nothing in the payload names an owner:
-// the identity is resolved only against the bindings of the conduit the
+// its value) is the observing component's report about another owner: it lands on the
+// one owner the observing component's identity binding for it names, or on no owner at
+// all, kept in the observing component's inbox. Nothing in the payload names an owner:
+// the identity is resolved only against the bindings of the observing component the
 // batch is already confined to (the task's component on the outpost lane, the
 // webhook token's component on the push lane).
 
 // splitIdentified takes a batch's identified samples out for the fan-out:
-// own is the batch with only the conduit's own samples (its log lines kept),
+// own is the batch with only the observing component's own samples (its log lines kept),
 // and fanned holds every identified metric, property and event, nil when
 // the batch names no identity, so a batch that names none costs nothing
 // more than before.
@@ -117,7 +117,7 @@ func identityKey(id *ogv1.Identity) (storage.IdentityKey, bool) {
 const maxKeysCarried = 32
 
 // fanPlan is what the fan-out derives from one batch's identified samples:
-// the rows that land on their bound owners, what the conduit heard that no
+// the rows that land on their bound owners, what the observing component heard that no
 // binding places, and how many samples named no valid identity.
 type fanPlan struct {
 	rows    storage.FannedRows
@@ -132,18 +132,18 @@ const pushedRecordSource = "push"
 // planFanOut derives the fanned rows (pure). Each sample whose identity is
 // bound lands on its owner's arc through the lane's own derivation, with the
 // fan-out writer (collected keys only), at the instance the sample names (an
-// identified table's row, ADR-2865, else empty: the conduit's endpoint is no
+// identified table's row, ADR-2865, else empty: the observing component's endpoint is no
 // endpoint of the owner, ADR-1282 point 6) and naming its observer in source
-// as <conduit>/<endpoint>. Each unbound
+// as <component>/<endpoint>. Each unbound
 // identity is aggregated for the inbox: how many samples named it, first
 // and last, and the keys they carried. now dates a sample that carries no
 // time. t counts each sample that lands no row under its outcome (#1641):
 // unidentified, unbound, or its lane's refusal.
-func planFanOut(fanned *ogv1.TelemetryBatch, conduitID, conduitName, endpoint string,
+func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpoint string,
 	owners map[storage.IdentityKey]storage.IdentityOwner, reg collection.Catalog, now time.Time, t *delivery.Tally) fanPlan {
-	w := storage.FanoutWriter(conduitID)
+	w := storage.FanoutWriter(observedByID)
 	p := fanPlan{rows: storage.FannedRows{Writer: w}}
-	source := conduitName + "/" + cmp.Or(endpoint, pushedRecordSource)
+	source := observedByName + "/" + cmp.Or(endpoint, pushedRecordSource)
 	type heard struct {
 		count       int64
 		first, last time.Time
@@ -230,18 +230,18 @@ func planFanOut(fanned *ogv1.TelemetryBatch, conduitID, conduitName, endpoint st
 		h := unbound[k]
 		keys := slices.Clone(h.keys)
 		slices.Sort(keys)
-		p.unbound = append(p.unbound, storage.UnboundIdentityWrite{ConduitID: conduitID, Key: k.Key, Value: k.Value,
+		p.unbound = append(p.unbound, storage.UnboundIdentityWrite{ObservedByID: observedByID, Key: k.Key, Value: k.Value,
 			Count: h.count, FirstAt: h.first, LastAt: h.last, Keys: keys})
 	}
 	return p
 }
 
-// unboundWarnWindow is how often the ingest warns about one conduit's
-// unbound identities: once per conduit per window, never per sample (#1200's
+// unboundWarnWindow is how often the ingest warns about one observing component's
+// unbound identities: once per observing component per window, never per sample (#1200's
 // discipline); the inbox holds the detail.
 const unboundWarnWindow = 5 * time.Minute
 
-// unboundWarner remembers, per conduit, when it last warned and how many
+// unboundWarner remembers, per observing component, when it last warned and how many
 // unbound samples it has heard since.
 type unboundWarner struct {
 	mu    sync.Mutex
@@ -249,23 +249,23 @@ type unboundWarner struct {
 	quiet map[string]int
 }
 
-// note records n unbound samples on a conduit and warns when the conduit's
+// note records n unbound samples on an observing component and warns when the observing component's
 // window has closed, naming what the window held. Entries whose window
-// closed long ago are forgotten, so the map is bounded by the conduits heard
+// closed long ago are forgotten, so the map is bounded by the observing components heard
 // recently.
-func (u *unboundWarner) note(conduit, name string, n, identities int, now time.Time) {
+func (u *unboundWarner) note(observedBy, name string, n, identities int, now time.Time) {
 	u.mu.Lock()
 	if u.last == nil {
 		u.last, u.quiet = map[string]time.Time{}, map[string]int{}
 	}
-	at, seen := u.last[conduit]
+	at, seen := u.last[observedBy]
 	if seen && now.Sub(at) < unboundWarnWindow {
-		u.quiet[conduit] += n
+		u.quiet[observedBy] += n
 		u.mu.Unlock()
 		return
 	}
-	suppressed := u.quiet[conduit]
-	u.last[conduit], u.quiet[conduit] = now, 0
+	suppressed := u.quiet[observedBy]
+	u.last[observedBy], u.quiet[observedBy] = now, 0
 	for c, t := range u.last {
 		if now.Sub(t) > 2*unboundWarnWindow {
 			delete(u.last, c)
@@ -273,7 +273,7 @@ func (u *unboundWarner) note(conduit, name string, n, identities int, now time.T
 		}
 	}
 	u.mu.Unlock()
-	slog.Warn("conduit reported identities no binding places, kept in its unbound inbox",
-		"facility", "ingest", "conduit", name, "samples", n, "identities", identities,
+	slog.Warn("observing component reported identities no binding places, kept in its unbound inbox",
+		"facility", "ingest", "observed_by", name, "samples", n, "identities", identities,
 		"suppressed_since_last_warning", suppressed, "window", unboundWarnWindow.String())
 }

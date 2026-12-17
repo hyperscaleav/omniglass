@@ -15,12 +15,12 @@ import (
 // Identity binding sentinels (#1385, ADR-1282).
 var (
 	// ErrIdentityBindingNotFound is a delete naming no binding the caller may
-	// see: none on this conduit for the key and value, or one whose owner is
+	// see: none on this observing component for the key and value, or one whose owner is
 	// outside the caller's read on its tier (the list counts that one without
 	// naming it, so a delete does not name it either). A put on such an
 	// identity is the move refusal instead, which tells the caller the
 	// identity is bound but never to whom: accepted, since the list's hidden
-	// count already says the conduit has bindings the caller cannot see.
+	// count already says the observing component has bindings the caller cannot see.
 	ErrIdentityBindingNotFound = errors.New("storage: identity binding not found")
 	// ErrIdentityBindingKeyUnregistered is a match key that is no registered
 	// property type: the key is typed and shared by every driver reporting it.
@@ -35,10 +35,10 @@ var (
 	// now. It names neither that owner nor its kind: the caller may not be able
 	// to read it.
 	ErrIdentityBindingMoveForbidden = errors.New("storage: moving an identity binding needs update on the owner it leaves")
-	// ErrIdentityBindingOwnerIsConduit is a binding whose owner is its own
-	// conduit: a fanned value never lands on the conduit it arrived through
+	// ErrIdentityBindingOwnerIsObserver is a binding whose owner is its own
+	// observing component: a fanned value never lands on the observing component it arrived through
 	// (a sample with no identity already does).
-	ErrIdentityBindingOwnerIsConduit = errors.New("storage: an identity binding's owner is not its own conduit")
+	ErrIdentityBindingOwnerIsObserver = errors.New("storage: an identity binding's owner is not its own observing component")
 )
 
 // IdentityBindingValueMax is the longest identity value a binding holds, in
@@ -52,13 +52,13 @@ type IdentityBindingOwner struct {
 	Name string
 }
 
-// IdentityBinding is one (conduit, match key, value) tied to its one owner.
-// The conduit and the owner each come back as uuid and name: the uuid is the
+// IdentityBinding is one (observing component, match key, value) tied to its one owner.
+// The observing component and the owner each come back as uuid and name: the uuid is the
 // address a console navigates by, the name what it shows.
 type IdentityBinding struct {
-	ID          string
-	ConduitID   string
-	ConduitName string
+	ID             string
+	ObservedByID   string
+	ObservedByName string
 	// Key is the match key, a registered property type's name.
 	Key   string
 	Value string
@@ -69,7 +69,7 @@ type IdentityBinding struct {
 	CreatedAt time.Time
 }
 
-// IdentityBindingList is a conduit's bindings as the caller may see them:
+// IdentityBindingList is an observing component's bindings as the caller may see them:
 // Bindings names each owner inside the caller's read on its tier, Hidden
 // counts the bindings whose owner is outside it.
 type IdentityBindingList struct {
@@ -78,7 +78,7 @@ type IdentityBindingList struct {
 }
 
 // IdentityBindingScopes are the caller's sets for a binding write. The
-// conduit resolves in ComponentRead then ComponentUpdate; a component owner in
+// observing component resolves in ComponentRead then ComponentUpdate; a component owner in
 // the same pair, a system owner in SystemRead then SystemUpdate.
 type IdentityBindingScopes struct {
 	ComponentRead, ComponentUpdate scope.Set
@@ -87,7 +87,7 @@ type IdentityBindingScopes struct {
 
 // IdentityBindingOwnerError wraps a refusal from the OWNER end of a binding
 // write (its not-found, forbidden or ambiguity), so the API can tell it from
-// the same sentinel out of the conduit end: both ends of a component-owned
+// the same sentinel out of the observing component end: both ends of a component-owned
 // binding are components, and a refusal that blamed the wrong one would send
 // the operator to ask for the wrong grant.
 type IdentityBindingOwnerError struct {
@@ -103,42 +103,42 @@ func (e *IdentityBindingOwnerError) Unwrap() error { return e.Err }
 // identityBindingAudit is the audit image of a binding: both ends and the
 // identity, by name, so the row reads as the relationship it records.
 type identityBindingAudit struct {
-	Conduit   string `json:"conduit"`
-	Key       string `json:"key"`
-	Value     string `json:"value"`
-	OwnerKind string `json:"owner_kind"`
-	Owner     string `json:"owner"`
+	ObservedBy string `json:"observed_by"`
+	Key        string `json:"key"`
+	Value      string `json:"value"`
+	OwnerKind  string `json:"owner_kind"`
+	Owner      string `json:"owner"`
 }
 
 func (b *IdentityBinding) audit() identityBindingAudit {
-	return identityBindingAudit{Conduit: b.ConduitName, Key: b.Key, Value: b.Value, OwnerKind: b.OwnerKind, Owner: b.OwnerName}
+	return identityBindingAudit{ObservedBy: b.ObservedByName, Key: b.Key, Value: b.Value, OwnerKind: b.OwnerKind, Owner: b.OwnerName}
 }
 
-const identityBindingCols = `b.id, b.conduit_id, c.name, pt.name, b.value, b.owner_kind,
+const identityBindingCols = `b.id, b.observed_by_id, c.name, pt.name, b.value, b.owner_kind,
 	coalesce(b.component_id, b.system_id), coalesce(oc.name, os.name), b.created_at`
 
 const identityBindingFrom = ` from identity_binding b
-	join component c on c.id = b.conduit_id
+	join component c on c.id = b.observed_by_id
 	join property_type pt on pt.id = b.property_type_id
 	left join component oc on oc.id = b.component_id
 	left join system os on os.id = b.system_id`
 
 func scanIdentityBinding(row pgx.Row, extra ...any) (*IdentityBinding, error) {
 	var b IdentityBinding
-	dest := append([]any{&b.ID, &b.ConduitID, &b.ConduitName, &b.Key, &b.Value, &b.OwnerKind, &b.OwnerID, &b.OwnerName, &b.CreatedAt}, extra...)
+	dest := append([]any{&b.ID, &b.ObservedByID, &b.ObservedByName, &b.Key, &b.Value, &b.OwnerKind, &b.OwnerID, &b.OwnerName, &b.CreatedAt}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err
 	}
 	return &b, nil
 }
 
-// ListIdentityBindings reads a conduit's bindings. The conduit resolves in
+// ListIdentityBindings reads an observing component's bindings. The observing component resolves in
 // componentRead (a non-disclosing not-found outside it); each binding is named
 // only when its owner is inside the caller's read on its own tier
 // (componentRead for a component owner, systemRead for a system owner), and
 // the rest are counted. Both filters run in the one query.
-func (p *PG) ListIdentityBindings(ctx context.Context, conduit string, componentRead, systemRead scope.Set) (*IdentityBindingList, error) {
-	c, err := scopedByNameInScope(ctx, p.pool, componentConfig, conduit, "component", componentRead)
+func (p *PG) ListIdentityBindings(ctx context.Context, observedBy string, componentRead, systemRead scope.Set) (*IdentityBindingList, error) {
+	c, err := scopedByNameInScope(ctx, p.pool, componentConfig, observedBy, "component", componentRead)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +150,7 @@ func (p *PG) ListIdentityBindings(ctx context.Context, conduit string, component
 			case b.owner_kind when 'component' then `+cf.Pred("b.component_id")+`
 			                  else `+sf.Pred("b.system_id")+` end`+
 		identityBindingFrom+`
-		where b.conduit_id = $1
+		where b.observed_by_id = $1
 		order by pt.name, b.value`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list identity bindings: %w", err)
@@ -172,15 +172,15 @@ func (p *PG) ListIdentityBindings(ctx context.Context, conduit string, component
 	return out, rows.Err()
 }
 
-// PutIdentityBinding ties (conduit, key, value) to owner, in one transaction
-// with its audit row. The conduit resolves in component read then update; the
+// PutIdentityBinding ties (observing component, key, value) to owner, in one transaction
+// with its audit row. The observing component resolves in component read then update; the
 // owner in its tier's read then update (out of read a not-found, readable but
 // not writable a forbidden, each wrapped in IdentityBindingOwnerError). The
 // match key must be a registered property type. A put naming the owner the
 // identity is already bound to is a no-op and writes no audit row; one naming
 // a different owner moves the binding, which also needs update on the owner it
-// leaves. The owner is never the conduit itself (ErrIdentityBindingOwnerIsConduit).
-func (p *PG) PutIdentityBinding(ctx context.Context, actorID, conduit, key, value string, owner IdentityBindingOwner, sc IdentityBindingScopes) (*IdentityBinding, error) {
+// leaves. The owner is never the observing component itself (ErrIdentityBindingOwnerIsObserver).
+func (p *PG) PutIdentityBinding(ctx context.Context, actorID, observedBy, key, value string, owner IdentityBindingOwner, sc IdentityBindingScopes) (*IdentityBinding, error) {
 	if owner.Kind != "component" && owner.Kind != "system" {
 		return nil, ErrIdentityBindingOwnerKind
 	}
@@ -193,7 +193,7 @@ func (p *PG) PutIdentityBinding(ctx context.Context, actorID, conduit, key, valu
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	c, err := resolveScoped(ctx, tx, componentConfig, conduit, sc.ComponentRead, sc.ComponentUpdate)
+	c, err := resolveScoped(ctx, tx, componentConfig, observedBy, sc.ComponentRead, sc.ComponentUpdate)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +206,7 @@ func (p *PG) PutIdentityBinding(ctx context.Context, actorID, conduit, key, valu
 		return nil, err
 	}
 	if owner.Kind == "component" && ownerID == c.ID {
-		return nil, ErrIdentityBindingOwnerIsConduit
+		return nil, ErrIdentityBindingOwnerIsObserver
 	}
 	// Serialize writes to one identity, so two puts racing on an unbound value
 	// cannot both read "absent" and one of them fail on the unique key.
@@ -224,7 +224,7 @@ func (p *PG) PutIdentityBinding(ctx context.Context, actorID, conduit, key, valu
 		return nil, ErrIdentityBindingHeldByRelationship
 	}
 	before, err := scanIdentityBinding(tx.QueryRow(ctx, `select `+identityBindingCols+identityBindingFrom+`
-		where b.conduit_id = $1 and b.property_type_id = $2 and b.value = $3`, c.ID, keyID, value))
+		where b.observed_by_id = $1 and b.property_type_id = $2 and b.value = $3`, c.ID, keyID, value))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		before = nil
@@ -238,14 +238,14 @@ func (p *PG) PutIdentityBinding(ctx context.Context, actorID, conduit, key, valu
 	case before == nil:
 		verb = "create"
 		if err := tx.QueryRow(ctx, `
-			insert into identity_binding (conduit_id, property_type_id, value, owner_kind, component_id, system_id)
+			insert into identity_binding (observed_by_id, property_type_id, value, owner_kind, component_id, system_id)
 			values ($1, $2, $3, $4, $5, $6) returning id`,
 			c.ID, keyID, value, owner.Kind, componentID, systemID).Scan(&id); err != nil {
 			return nil, fmt.Errorf("storage: insert identity binding: %w", err)
 		}
-		// The identity is placed now: its row in the conduit's inbox of
+		// The identity is placed now: its row in the observing component's inbox of
 		// unbound identities (#1282) is let go in the same transaction.
-		if _, err := tx.Exec(ctx, `delete from unbound_identity where conduit_id = $1 and property_type_id = $2 and value = $3`,
+		if _, err := tx.Exec(ctx, `delete from unbound_identity where observed_by_id = $1 and property_type_id = $2 and value = $3`,
 			c.ID, keyID, value); err != nil {
 			return nil, fmt.Errorf("storage: let go of the unbound identity: %w", err)
 		}
@@ -290,20 +290,20 @@ func (p *PG) PutIdentityBinding(ctx context.Context, actorID, conduit, key, valu
 	return after, nil
 }
 
-// DeleteIdentityBinding removes the binding of (conduit, key, value), in one
-// transaction with its audit row. The conduit resolves in component read then
+// DeleteIdentityBinding removes the binding of (observing component, key, value), in one
+// transaction with its audit row. The observing component resolves in component read then
 // update. The binding's owner must be inside the caller's read on its tier,
 // or the binding is not found (the list does not name it either), and inside
 // the tier's update, or the delete is forbidden on the owner end: unbinding
 // stops the owner receiving the identity's values, so it is a write there too.
-func (p *PG) DeleteIdentityBinding(ctx context.Context, actorID, conduit, key, value string, sc IdentityBindingScopes) error {
+func (p *PG) DeleteIdentityBinding(ctx context.Context, actorID, observedBy, key, value string, sc IdentityBindingScopes) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin delete identity binding: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	c, err := resolveScoped(ctx, tx, componentConfig, conduit, sc.ComponentRead, sc.ComponentUpdate)
+	c, err := resolveScoped(ctx, tx, componentConfig, observedBy, sc.ComponentRead, sc.ComponentUpdate)
 	if err != nil {
 		return err
 	}
@@ -321,7 +321,7 @@ func (p *PG) DeleteIdentityBinding(ctx context.Context, actorID, conduit, key, v
 		return err
 	}
 	before, err := scanIdentityBinding(tx.QueryRow(ctx, `select `+identityBindingCols+identityBindingFrom+`
-		where b.conduit_id = $1 and b.property_type_id = $2 and b.value = $3`, c.ID, keyID, value))
+		where b.observed_by_id = $1 and b.property_type_id = $2 and b.value = $3`, c.ID, keyID, value))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrIdentityBindingNotFound
 	}
@@ -358,8 +358,8 @@ func (p *PG) DeleteIdentityBinding(ctx context.Context, actorID, conduit, key, v
 // identityLockKey is the advisory lock every write to one identity takes: an
 // identity binding's and an observation relationship's (#3632) alike, so the
 // two stores never both take one identity.
-func identityLockKey(conduitID, keyID, value string) string {
-	return "identity_binding/" + conduitID + "/" + keyID + "/" + value
+func identityLockKey(observedByID, keyID, value string) string {
+	return "identity_binding/" + observedByID + "/" + keyID + "/" + value
 }
 
 // identityKeyInUse counts the identity bindings and the observation
@@ -471,8 +471,8 @@ func identityOwnerForbidden(kind string) error {
 
 // IdentityKeyInUseError is a delete of a property type that identity
 // bindings or observation relationships still use as their match key. It
-// counts them rather than naming their conduits: the catalog delete carries
-// no component scope to judge which conduits the caller may read. An ended
+// counts them rather than naming their observing components: the catalog delete carries
+// no component scope to judge which observing components the caller may read. An ended
 // observation relationship counts too: its history names the key.
 type IdentityKeyInUseError struct {
 	Key           string

@@ -68,9 +68,9 @@ discriminates. Each provenance has exactly one stamper:
   a transport the owner has no endpoint of is a 422 that lists the owner's endpoints. Its
   `instance` names which value of the key it is, or none for the owner's own; one naming a
   transport names an endpoint, an observer, so it is a 422 that points the endpoint at `source`.
-  A value a conduit
+  A value an observing component
   fans out to another owner lands owner-level, its observer named in `source` as
-  `<conduit>/<endpoint>`.
+  `<component>/<endpoint>`.
 - **declared**: owner-level, the empty instance, on every shipped route.
 - **intended**: the command's instance, empty for an owner-level command.
 - **calculated** and **health**: always the empty instance. An entity has one health.
@@ -79,8 +79,8 @@ A question about the owner reduces across every **live** instance of the key and
 each; a question naming an instance reads that instance alone, newest across its sources. Liveness
 reads the observer from `source`: a series is not live once the endpoint its source names is
 deleted, or once that endpoint's driver no longer emits the key, so a frozen last reading never
-stands against the owner forever. A fanned value is live while the conduit's endpoint exists, its
-driver still emits the key, and the conduit's binding for the owner exists, so unbinding an identity
+stands against the owner forever. A fanned value is live while the observing component's endpoint exists, its
+driver still emits the key, and the observing component's binding for the owner exists, so unbinding an identity
 retires what it last fanned out. A source naming no transport (a push sender's own name) stays
 live, and a probe key, whose value is about its endpoint, also ends with the endpoint its instance
 names; on any other key an instance naming a transport is no value of the key and is never live.
@@ -389,7 +389,7 @@ own `ts`
   value, changed or not, from whatever observer
   delivered it: a poll, the reachability probe, a listener or a push. A poll that reads only part of
   what it reads advances it only for what it delivered, so a row gone from its table, or a room a
-  conduit stops reporting for its owner, keeps the time it was last delivered. The reachability read
+  observing component stops reporting for its owner, keeps the time it was last delivered. The reachability read
   times each probe reading the same way, except the responsive rung while a refusal holds it, which
   the probe no longer climbs.
 - **A calculated value** has none: a calc rule's output is no observation.

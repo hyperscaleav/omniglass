@@ -6,7 +6,7 @@ import (
 )
 
 // The fan-out's read (#1282, ADR-1282 point 5): every identity one batch
-// names, resolved against its conduit's bindings in one statement. It runs
+// names, resolved against its observing component's bindings in one statement. It runs
 // in the ingest's system mode, as the rest of ingest does: the binding is
 // the fence, checked when it was written (both ends' update), and the
 // gateway re-reads it as the fan-out writer lands each row.
@@ -27,17 +27,17 @@ type IdentityOwner struct {
 	RelationshipID string
 }
 
-// identityRoutesSQL is every live route an identity a conduit reports takes
+// identityRoutesSQL is every live route an identity an observing component reports takes
 // to its owner, from both stores in one relation (#3632): the identity
 // bindings, and the observation relationships not ended, whose upstream is
-// the conduit, whose key and value are the identity and whose downstream is
+// the observing component, whose key and value are the identity and whose downstream is
 // the owner. Every read that routes a value or fences a fanned row reads this
-// in its one statement, never one store alone. Columns: conduit_id,
+// in its one statement, never one store alone. Columns: observed_by_id,
 // property_type_id, value, owner_kind, component_id, system_id and
 // relationship_id (null for a binding). An identity is in one store or the
 // other, never both: each store's write refuses an identity the other holds,
 // under the same identity lock.
-const identityRoutesSQL = `(select conduit_id, property_type_id, value, owner_kind, component_id, system_id, null::uuid as relationship_id
+const identityRoutesSQL = `(select observed_by_id, property_type_id, value, owner_kind, component_id, system_id, null::uuid as relationship_id
 		from identity_binding
 	union all
 	select upstream_component_id, key_id, value,
@@ -45,32 +45,32 @@ const identityRoutesSQL = `(select conduit_id, property_type_id, value, owner_ki
 		downstream_component_id, downstream_system_id, id
 		from observation_relationship where ended_at is null)`
 
-// IdentityResolution is one batch's identities resolved on one conduit:
-// the conduit's name (a fanned sample names it in source) and the owner of
+// IdentityResolution is one batch's identities resolved on one observing component:
+// the observing component's name (a fanned sample names it in source) and the owner of
 // each identity bound; an identity absent from Owners is unbound.
 type IdentityResolution struct {
-	ConduitName string
-	Owners      map[IdentityKey]IdentityOwner
+	ObservedByName string
+	Owners         map[IdentityKey]IdentityOwner
 }
 
 // ResolveIdentityBindings resolves, in one read, the identities named on each
-// conduit (by its id) against that conduit's routes alone (its identity
+// observing component (by its id) against that observing component's routes alone (its identity
 // bindings and its live observation relationships, #3632): an outpost's tick
-// names a conduit per task group (#1582), a push names one. The result holds
-// a resolution per conduit that exists; a conduit that is no uuid, or no
+// names an observing component per task group (#1582), a push names one. The result holds
+// a resolution per observing component that exists; an observing component that is no uuid, or no
 // longer exists, is absent and binds nothing.
 func (p *PG) ResolveIdentityBindings(ctx context.Context, ids map[string][]IdentityKey) (map[string]*IdentityResolution, error) {
-	var conduits, on, keys, values []string
+	var observers, on, keys, values []string
 	for c, cids := range ids {
 		if !isUUID(c) || len(cids) == 0 {
 			continue
 		}
-		conduits = append(conduits, c)
+		observers = append(observers, c)
 		for _, id := range cids {
 			on, keys, values = append(on, c), append(keys, id.Key), append(values, id.Value)
 		}
 	}
-	if len(conduits) == 0 {
+	if len(observers) == 0 {
 		return nil, nil
 	}
 	rows, err := p.pool.Query(ctx, `
@@ -82,13 +82,13 @@ func (p *PG) ResolveIdentityBindings(ctx context.Context, ids map[string][]Ident
 			from `+identityRoutesSQL+` ib
 			join property_type t on t.id = ib.property_type_id
 			join unnest($2::uuid[], $3::text[], $4::text[]) as u(c, k, v) on u.c = c.id and u.k = t.name and u.v = ib.value
-			where ib.conduit_id = c.id) b on true
-		where c.id = any($1::uuid[])`, conduits, on, keys, values)
+			where ib.observed_by_id = c.id) b on true
+		where c.id = any($1::uuid[])`, observers, on, keys, values)
 	if err != nil {
 		return nil, fmt.Errorf("storage: resolve identity bindings: %w", err)
 	}
 	defer rows.Close()
-	out := make(map[string]*IdentityResolution, len(conduits))
+	out := make(map[string]*IdentityResolution, len(observers))
 	for rows.Next() {
 		var id, name string
 		var k, v, kind, owner, rel *string
@@ -97,7 +97,7 @@ func (p *PG) ResolveIdentityBindings(ctx context.Context, ids map[string][]Ident
 		}
 		res := out[id]
 		if res == nil {
-			res = &IdentityResolution{ConduitName: name, Owners: map[IdentityKey]IdentityOwner{}}
+			res = &IdentityResolution{ObservedByName: name, Owners: map[IdentityKey]IdentityOwner{}}
 			out[id] = res
 		}
 		if k != nil {

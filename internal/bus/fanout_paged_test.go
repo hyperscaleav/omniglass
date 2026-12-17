@@ -19,22 +19,22 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
 )
 
-// pagedConduit serves the simulated UCC platform's room list over http and
+// pagedObserver serves the simulated UCC platform's room list over http and
 // counts the requests (and, when failOn is set, answers that request 503).
-type pagedConduit struct {
+type pagedObserver struct {
 	srv    *httptest.Server
 	hits   atomic.Int64
 	failOn atomic.Int64
 }
 
-func newPagedConduit(t *testing.T) *pagedConduit {
+func newPagedObserver(t *testing.T) *pagedObserver {
 	t.Helper()
 	e := shipped.Engine(t)
 	if err := e.LoadComponents([]sim.ComponentSnapshot{{ComponentID: "p", Hostname: "p", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
 	dev := e.Components()[0]
-	c := &pagedConduit{}
+	c := &pagedObserver{}
 	c.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := c.hits.Add(1)
 		if c.failOn.Load() == n {
@@ -49,7 +49,7 @@ func newPagedConduit(t *testing.T) *pagedConduit {
 
 // poll runs the shipped ucc-rooms driver once against the platform, two rooms
 // to a page, and returns the batch an outpost would publish for it.
-func (c *pagedConduit) poll(t *testing.T) (*ogv1.TelemetryBatch, []error) {
+func (c *pagedObserver) poll(t *testing.T) (*ogv1.TelemetryBatch, []error) {
 	t.Helper()
 	sp, err := labcatalog.DriverSpec("ucc-rooms")
 	if err != nil {
@@ -83,7 +83,7 @@ func (c *pagedConduit) poll(t *testing.T) (*ogv1.TelemetryBatch, []error) {
 // the shipped ucc-rooms driver walks every page of the platform's room list
 // (five rooms, two to a page) and fans each page's records out to the system
 // its identity is bound to; the room on the third page nobody bound waits in
-// the conduit's inbox; and a poll whose middle page fails lands nothing.
+// the observing component's inbox; and a poll whose middle page fails lands nothing.
 func TestOnePollFansEveryPageOut(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -94,7 +94,7 @@ func TestOnePollFansEveryPageOut(t *testing.T) {
 	f.bind(t, "zr-boardroom-b", "room-b")   // page 2
 	f.bind(t, "zr-briefing-av", "room-c")   // page 2
 	// zr-huddle-north is the only room on page 3 and is not bound.
-	c := newPagedConduit(t)
+	c := newPagedObserver(t)
 
 	c.failOn.Store(2)
 	ev, faults := c.poll(t)

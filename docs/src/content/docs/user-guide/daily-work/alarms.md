@@ -196,8 +196,8 @@ closes quietly. One still failing once its rule's own sustain has run since the 
 the same way: pull the cable under a codec and the switch raises one **Port link down** alarm about that
 port (a shipped rule, only for ports a dependency names), and that alarm caused the codec's.
 Which alarms another one caused follows the [dependencies](/user-guide/basics/fleet/) recorded on each
-component (power, host, path and signal), never a guess from timing. The API and the concept pages call a
-caused alarm a [consequential alarm](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms).
+component (power, host, path and signal), never a guess from timing. The console, the API and the docs all
+call such an alarm a [caused alarm](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms).
 
 ### A system's own alarm
 
@@ -327,7 +327,7 @@ Once, in order, on a real system:
    That is the whole point: come back in three weeks and the answer is still exact.
 
 An alarm storm behind one dead switch already pages once: the alarms of everything that depends on the
-switch are its consequences, grouped under it and written suppressed
+switch are alarms it caused, grouped under it and written suppressed
 ([a parent's outage explains its dependents' alarms](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
 
 ## Limits today

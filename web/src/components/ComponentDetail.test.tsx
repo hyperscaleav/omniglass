@@ -302,7 +302,7 @@ describe("the Alarms box", () => {
   });
 
   it("names the alarm that caused this one, with no link when it is not on a component", async () => {
-    await mountPage(undefined, alarms([alarm({ consequential: true, root_alarm: { id: "r", component: "", component_id: "", message: "Routing mismatch", raised_at: iso(700) } })]));
+    await mountPage(undefined, alarms([alarm({ caused: true, root_alarm: { id: "r", component: "", component_id: "", message: "Routing mismatch", raised_at: iso(700) } })]));
     const root = within(await openAlarm(await screen.findByTestId("alarms-box"), "No route to host")).getByTestId("alarm-root");
     expect(root).toHaveTextContent(/^Routing mismatch$/);
     expect(within(root).queryByRole("link")).toBeNull();

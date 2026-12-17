@@ -1,6 +1,6 @@
 ---
 title: Relationships
-description: "How components and systems are tied together: a relationship has two ends and a type, and the first type is a service observing a system on one record it reports."
+description: "How components and systems are tied together: a relationship has two ends and a type, and the two types built so far, a service observing a system and a component managing another one."
 sidebar:
   order: 104
 ---
@@ -49,7 +49,7 @@ them itself.
 
 **One record has one subject.** A service can tie a record to one system only: a second live
 relationship on the same record is refused (409). A record can also reach its owner through an
-[identity binding](/concepts/collection/#identity-binding-a-conduits-identity-tied-to-its-owner), and
+[identity binding](/concepts/collection/#identity-binding-an-observing-components-identity-tied-to-its-owner), and
 one record is held by one of the two, never both: a relationship on a record a binding already
 routes is refused (409), and so is the reverse. Making the relationship takes the record off the
 service's list of records it has heard but not placed.
@@ -115,18 +115,39 @@ leaves `expect_every` out and names a `health_check` instead: a poll an outpost 
 answers, silence means nothing has changed. When it stops answering, the service's own reachability
 alarm says so.
 
+## Management: one component sends another's commands
+
+Some devices can be controlled through something else. A UCC platform can reboot a codec it lists,
+even when nothing else can reach that codec. A control processor can switch a display wired to one
+of its ports.
+
+A **management relationship** writes that down. The component that can send is the upstream (it
+**manages**), and the component it sends for is the downstream (it is **managed by**). The instance
+is where the upstream knows it: a **record**, named by a key and a value (`ucc-device-id` and
+`dev-42`), or a **port**, which has no key.
+
+- **Commands can go through it.** Ask the codec to reboot, and the platform sends it when the codec
+  cannot take the command itself. The command stays on the codec: its history, its timeline and its
+  outcome are all there ([commands](/concepts/telemetry/commands/#sent-through-another-component)).
+- **Values can go through it.** A volume set on the codec can be sent by the platform. It is
+  confirmed when a later reading of the codec's volume agrees.
+
+Both ends must be components. A system as the downstream is refused (422): a command needs one component
+to act on. A record or a port manages one component at a time, so a second live relationship on it is
+refused (409). A chain that comes back to where it started is refused too.
+
 ## Making and ending a relationship
 
 A relationship writes onto both of its ends, so making one **costs a write on both**: update on the
 downstream (`system:update` for a system) and the type's permission on the upstream (`component:update`
-on the service, for an observation). An end you cannot read is answered as if it does not exist (404);
+for both types so far). An end you cannot read is answered as if it does not exist (404);
 an end you can read but not update is refused (403), naming that end's kind.
 
 | What | Route | What it does |
 |---|---|---|
 | Make one | `POST /relationships` | Makes the relationship and writes one audit row naming you and it. |
 | End one | `DELETE /relationships/{id}` | Sets when it ended. It stops routing values, and it stays in history. |
-| Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, and writes an audit row naming who removed it. |
+| Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, and writes an audit row naming who removed it. Refused (409) while a command sent through it has no outcome yet; the refusal names that command. |
 
 A relationship the seed makes writes no audit row. Deleting either end removes the relationship, and
 its history records that it went.
@@ -162,6 +183,29 @@ when the driver loads, so a driver naming a type, a key or an instance kind that
 not load. The [driver spec](/developer/integration/driver-spec/#a-driver-that-only-receives-pushes) has
 the fields.
 
+A `management` entry also says what can be sent through it, and how:
+
+```json
+{
+  "type": "management",
+  "instances": "records",
+  "record_key": { "key": "ucc-device-id", "unique": true },
+  "operations": {
+    "reboot": { "command": "device-reboot", "device": "$instance" }
+  },
+  "declared_value_writes": {
+    "volume": { "command": "device-volume", "device": "$instance" }
+  }
+}
+```
+
+- **`operations`** lists commands by the name the managed component is asked for. Here, a `reboot` of
+  the codec is sent as the platform's own `device-reboot`.
+- **`declared_value_writes`** lists the values it can set, by the property or metric each one sets.
+- **`command`** must be a command in the same driver. Every other field is an argument sent with it.
+- **`$instance`** becomes the record or the port of the relationship. Each entry needs it, or the
+  platform would not know which device is meant.
+
 ## Alarms
 
 What a system relies on decides whether its trouble started inside it or outside. A system alarm
@@ -191,6 +235,19 @@ slot assignments and system membership, not from relationships.
 />
 
 <SchemaTable
+  table="management_relationship"
+  notes={{
+    upstream_component_id: 'The component that sends, such as a UCC platform',
+    upstream_instance: 'The record (named by its value) or the port it knows the other component by',
+    downstream_component_id: 'The component it sends for',
+    key_id: 'The record key, a registered property type; empty on a port',
+    value: "The upstream's own id for the record; empty on a port",
+    by: 'How the relationship was made: hand, proposal, match, derived or seed',
+    ended_at: 'When it was ended; empty while it is live',
+  }}
+/>
+
+<SchemaTable
   table="relationship_history"
   notes={{
     change: 'created, updated, ended or deleted',
@@ -201,7 +258,7 @@ slot assignments and system membership, not from relationships.
 
 ## Limits today
 
-- **Observation is the only type.** Power, connection, host, signal, management, containment and
+- **Observation and management are the only types.** Power, connection, host, signal, containment and
   assignment relationships, and moving identity bindings and dependencies into relationships, come in
   later phases of [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **An observation points to a system only.** One to a component is refused (422) until a component
