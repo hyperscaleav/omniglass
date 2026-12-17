@@ -175,6 +175,9 @@ func (p *PG) snoozeTx(ctx context.Context, tx pgx.Tx, actorID string, component 
 	if err != nil {
 		return nil, err
 	}
+	if err := p.noteAlarmChange(ctx, tx, component.kind, component.id); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit snooze alarm: %w", err)
 	}
@@ -275,6 +278,9 @@ func alarmSnooze(ctx context.Context, q txQuerier, alarmID string, lock bool) (s
 // the one operator act that queues notifications: a snooze notifies nothing,
 // and its end re-sends only a transition the platform already announced.
 func endSnoozeTx(ctx context.Context, p *PG, tx pgx.Tx, actorID, verb, auditAlarmID string, component snoozeOwner, key string, until time.Time) error {
+	if err := p.noteAlarmChange(ctx, tx, component.kind, component.id); err != nil {
+		return err
+	}
 	if auditAlarmID != "" {
 		if err := writeAlarmAudit(ctx, tx, actorID, verb, auditAlarmID,
 			map[string]any{"snoozed_until": until}, map[string]any{component.kind: component.name, "dedup_key": key, "snoozed_until": nil}); err != nil {
