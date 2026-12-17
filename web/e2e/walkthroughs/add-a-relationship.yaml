@@ -2,36 +2,21 @@
 # headquarters conference room's power device (hq-divisible-conference-1-power-1,
 # the world's power feeds) powers its video bar, displays, DSP, amplifier, codec
 # and control processor, so its Relationships panel lists those under
-# Components and relies on nothing. Making the video bar a power upstream of the
-# power device would close a loop (a loop is judged within one type), so the
-# server refuses it in place; the network switch is then a real upstream, added
-# and ended again. The picker lists the whole fleet, so it is filtered to the
-# room's system by name first.
+# Components and relies on nothing. The network switch is a real upstream,
+# added and ended again. The picker lists the whole fleet, so it is filtered to
+# the room's system by name first. (The server's refusal of a loop is the unit
+# and API tests' to prove: it would not fit the recording's 60 seconds.)
 title: Add and end a relationship
-description: Read what a power device feeds, try a relationship that would close a loop and read the server's refusal, then add a real upstream and end it again.
+description: Read what a power device feeds, add the network switch as a real upstream, then end it again.
 steps:
-  - goto: /systems/hq-divisible-conference-1
-    caption: The headquarters conference room's system. Its power device feeds the video bar, the displays and the rest of the rack.
-  - click: 'button:has([data-label]:text-is("Power Conditioner"))'
-    caption: Open the power device.
-  - click: 'aside[data-blade] button[aria-label=Expand]'
-    caption: Expand it to the component's view.
+  - goto: /components/hq-divisible-conference-1-power-1
+    caption: The headquarters conference room's power device. It feeds the video bar, the displays and the rest of the rack.
   - click: { role: button, name: Add upstream }
-    caption: Relationships lists what it relies on and what relies on it. Add an upstream; the picker never offers the device itself.
-  - type: { target: 'input[aria-label="Filter components"]', text: hq-divisible-conference-1 }
-    caption: The picker holds the whole fleet; filter it to the conference system by name.
-  - select: { target: 'select[aria-label="Upstream component"]', value: 'Video Bar' }
-    caption: Try the video bar, which this device already powers.
-  - select: { target: 'select[aria-label="Relationship type"]', value: power }
-    caption: Powered by the bar, as though the two fed each other.
-  - type: { target: 'input[aria-label^="Outlet"]', text: '1' }
-    caption: On an outlet of the bar's.
-  - click: { role: button, name: Add relationship }
-    caption: Add it.
-  - wait: { selector: '[data-testid=relationship-form] [role=alert]:has-text("loop")' }
-    caption: The server refuses a loop and says why, in place. Nothing was recorded.
+    caption: Relationships lists what it relies on and what relies on it. Add an upstream.
+  - type: { target: 'input[aria-label="Filter components"]', text: conference-1 }
+    caption: The picker holds the whole fleet; filter it to the conference system.
   - select: { target: 'select[aria-label="Upstream component"]', value: 'Network Switch' }
-    caption: A real upstream instead, the room's network switch.
+    caption: The room's network switch.
   - select: { target: 'select[aria-label="Relationship type"]', value: connection }
     caption: Connected through it.
   - click: { role: button, name: Add relationship }

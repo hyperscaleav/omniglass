@@ -17,7 +17,7 @@ steps:
     caption: Approvals lists what waits for a person to decide. The network switch knows what is plugged into each of its ports.
   - wait: { selector: '[data-testid=approvals-list]:has-text("ge2")' }
     caption: Discovery proposes each component it found, with its evidence. Nothing is recorded yet.
-  - click: '[data-testid^=approval-]:has-text("PTZ Camera"):has-text("ge2") input[type=checkbox]'
+  - click: '[data-testid^=approval-]:has-text("Camera"):has-text("ge2") input[type=checkbox]'
     caption: The LLDP neighbor on ge2 names itself the camera. Tick it.
   - click: { role: button, name: Approve, exact: true }
     caption: Approve it. That makes the relationship, held to the same rules as one made by hand.
