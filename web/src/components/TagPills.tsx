@@ -1,7 +1,8 @@
-import { For, Show, createSignal, onCleanup } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Tooltip from "./ui/Tooltip";
 import { tagHue } from "../lib/tagcolor";
+import { createSizeWatch } from "../lib/size_watch";
 
 // TagPills renders an entity's effective tags as colored key=value chips, one per
 // key, sorted for a stable order. Each chip's color is derived from its key
@@ -51,14 +52,10 @@ function OneLine(props: { children: JSX.Element; full: () => JSX.Element }): JSX
   const [open, setOpen] = createSignal(false);
 
   const measure = (el: HTMLElement) => setOverflowing(el.scrollWidth > el.clientWidth + 1);
-  const attach = (el: HTMLSpanElement) => {
-    // jsdom (the test env) has no ResizeObserver and zero layout, so guard it;
-    // there the row never reads as overflowing, which is the correct default.
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => measure(el));
-    ro.observe(el);
-    onCleanup(() => ro.disconnect());
-  };
+  // jsdom (the test env) has no ResizeObserver and zero layout, so the watch
+  // does nothing there; the row never reads as overflowing, which is the
+  // correct default.
+  const attach = createSizeWatch<HTMLSpanElement>((_e, el) => measure(el));
 
   return (
     <Tooltip

@@ -38,3 +38,19 @@ describe("TagPills", () => {
     expect(container.querySelector(".tag-fade")).toBeNull();
   });
 });
+
+describe("TagPills size watch (#3720)", () => {
+  it("draws a one-line row while a ResizeObserver exists", async () => {
+    const { installFakeResizeObserver, FakeResizeObserver } = await import("../testing/resize_observer");
+    const undo = installFakeResizeObserver();
+    try {
+      const { container, unmount } = render(() => <TagPills tags={{ a: "1" }} />);
+      expect(container.querySelectorAll(".tag-pill").length).toBe(1);
+      expect(FakeResizeObserver.all).toHaveLength(1);
+      unmount();
+      expect(FakeResizeObserver.all[0].disconnected).toBe(true);
+    } finally {
+      undo();
+    }
+  });
+});
