@@ -1077,8 +1077,12 @@ export type RelationshipBody = {
   upstream_kind: RelationshipBodyUpstreamKind;
   /** What an operator reads for the upstream; absent when it has no label, and the name stands in */
   upstream_label?: string;
+  /** Whether upstream_state says the row is off: a link that is down, an outlet or a PoE port that is off. Such a row explains the downstream being dark */
+  upstream_off?: boolean;
   /** What the upstream's driver calls that row, such as outlet or port; absent when no driver of the upstream reads it */
   upstream_row?: string;
+  /** The last word the upstream reported for the row the relationship is on, in its own words (up or down for a port's link, on, off or disabled for an outlet or a PoE port). Only a power or connection relationship on a row has one; absent until the upstream has reported the row (see presence) */
+  upstream_state?: string;
   /** How the type reads from the upstream end, such as observes */
   upstream_verb: string;
   /** The record's value: the service's own id for what it observes or manages; absent when the relationship is not on a record */

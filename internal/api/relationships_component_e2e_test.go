@@ -4,6 +4,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // An observation relationship costs a write on both of its ends, whichever
@@ -160,4 +163,42 @@ func TestAComponentsHiddenCountsFollowTheTypeAskedFor(t *testing.T) {
 		t.Errorf("the panel's observations = %+v, want none", l)
 	}
 	f.c.do(f.owner, http.MethodGet, "/components/panel-1/relationships?type=no-such-type", nil, http.StatusUnprocessableEntity)
+}
+
+// A relationship on a port says what the switch last reported for it, over
+// HTTP, from both ends, and only to a reader who may read the switch (#3634).
+func TestARelationshipOnAPortSaysWhatTheSwitchLastReported(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	f.relate(f.owner, "connection", "pdu-1", "ge2", "codec-1", http.StatusCreated)
+	f.relate(f.owner, "connection", "pdu-1", "ge9", "panel-1", http.StatusCreated)
+	if err := insertProperties(f.ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: f.ids["pdu-1"],
+		Key: storage.PortLinkKey, Instance: "ge2", Value: "down", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	up := f.upstreams(f.owner, "codec-1")
+	if len(up) != 1 || up[0].UpstreamState != "down" || !up[0].UpstreamOff {
+		t.Fatalf("the codec's upstream = %+v, want its port down", up)
+	}
+	if up := f.upstreams(f.owner, "panel-1"); len(up) != 1 || up[0].UpstreamState != "" || up[0].UpstreamOff || up[0].Presence != "never_reported" {
+		t.Errorf("the panel's upstream = %+v, want a port the switch never reported", up)
+	}
+	var l relationshipListWire
+	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/pdu-1/relationships", nil, http.StatusOK), &l)
+	var seen int
+	for _, r := range l.Relationships {
+		if r.UpstreamInstance == "ge2" && r.UpstreamState == "down" {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Errorf("the switch's own list shows its port down %d times, want once", seen)
+	}
+	// A reader who may not read the switch is told how many, and nothing else.
+	codecOnly := userWithGrants(t, f.ctx, f.dsn, "codec-only", []grant{{role: "viewer", scopeKind: "component", scopeID: f.ids["codec-1"]}})
+	var narrow relationshipListWire
+	mustJSON(t, f.c.do(codecOnly, http.MethodGet, "/components/codec-1/relationships", nil, http.StatusOK), &narrow)
+	if len(narrow.Relationships) != 0 || narrow.HiddenUpstreams != 1 {
+		t.Errorf("a reader without the switch sees %+v, want one hidden and nothing named", narrow)
+	}
 }

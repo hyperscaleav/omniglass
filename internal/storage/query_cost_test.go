@@ -525,7 +525,7 @@ func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
 // statements.
 func TestQueryCostOfListingRelationships(t *testing.T) {
 	t.Parallel()
-	var made, named int
+	var made, named, said int
 	querycost.Check(t, querycost.Path{
 		Name: "list the relationships and proposals of a large switch",
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
@@ -546,6 +546,14 @@ func TestQueryCostOfListingRelationships(t *testing.T) {
 				db.Exec(t, `insert into `+ty+`_relationship (upstream_component_id, upstream_instance, downstream_component_id, by) select u.id, substr(d.name, 6), d.id, 'hand'`+leaves)
 			}
 			db.Exec(t, `insert into signal_relationship (upstream_component_id, upstream_instance, downstream_component_id, carries, by) select u.id, substr(d.name, 6), d.id, 'media', 'hand'`+leaves)
+			// The switch reports the link of every port it has.
+			var links []storage.PropertySampleWrite
+			for n := 1; n <= items; n++ {
+				links = append(links, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: "core", Key: storage.PortLinkKey, Instance: fmt.Sprint(n), Value: "down", TS: time.Now().UTC()})
+			}
+			if err := insertProperties(ctx, gw, links); err != nil {
+				t.Fatal(err)
+			}
 			db.Exec(t, `analyze`)
 			return func() error {
 				fleet, err := gw.ListRelationships(ctx, storage.RelationshipFilter{}, all)
@@ -556,10 +564,13 @@ func TestQueryCostOfListingRelationships(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				made, named = len(fleet.Relationships)+len(core.Relationships), 0
+				made, named, said = len(fleet.Relationships)+len(core.Relationships), 0, 0
 				for _, r := range core.Relationships {
 					if r.UpstreamRow == "port" && r.Presence == "live" {
 						named++
+					}
+					if r.Type == "connection" && r.UpstreamState == "down" && r.UpstreamOff {
+						said++
 					}
 				}
 				return nil
@@ -570,6 +581,11 @@ func TestQueryCostOfListingRelationships(t *testing.T) {
 			// which rows its word comes from.
 			if made != 2*5*items || named < 2*items {
 				t.Errorf("listed %d relationships and %d on a live port; want %d and at least %d", made, named, 10*items, 2*items)
+			}
+			// Every connection is on a port the switch said down, however many
+			// there are, read in the same few statements.
+			if said != items {
+				t.Errorf("%d connections read their port down, want %d", said, items)
 			}
 		},
 	})

@@ -330,3 +330,90 @@ func TestAnInstanceReadsItsRowNounAndPresence(t *testing.T) {
 			got["pdu-1/1"].Presence, got["pdu-1/2"].Presence, got["pdu-1/3"].Presence)
 	}
 }
+
+// A relationship on a port or an outlet says what its upstream last reported
+// for that row: the link of a port a component is connected through, and the
+// state the upstream's driver reads for a row that powers it (an outlet, a PoE
+// port), with whether that word means off. A row it never reported has none.
+func TestAnInstanceReadsWhatItsUpstreamLastSaidOfIt(t *testing.T) {
+	t.Parallel()
+	f := managedFixture(t, "pdu-1", "switch-1", "display-1", "camera-1")
+	driverOf := func(comp, name, provides string) {
+		mustExec(t, f.conn, `insert into driver (name, label, version, spec) values ($1, $1, '1.0.0', $2::jsonb)`, name,
+			`{"version":1,"transport":"snmp","polls":[],"provides":[`+provides+`]}`)
+		mustExec(t, f.conn, `insert into endpoint (component, name, transport, driver_id) select $1::uuid, 'snmp', 'snmp', id from driver where name = $2`, f.rooms[comp], name)
+	}
+	driverOf("pdu-1", "a-pdu", `{"type":"power","instances":"outlets","values":["outlet-state"],"state":{"key":"outlet-state","off":["off"]}}`)
+	driverOf("switch-1", "a-switch", `{"type":"power","instances":"ports","values":["poe-state"],"state":{"key":"poe-state","off":["off","disabled"]}}`)
+	said := func(owner, key, instance, value string) {
+		t.Helper()
+		if err := insertProperties(f.ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: owner, Key: key, Instance: instance, Value: value, TS: time.Now().UTC()}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	said("pdu-1", "outlet-state", "1", "on")
+	said("pdu-1", "outlet-state", "3", "off")
+	said("switch-1", "link-state", "ge1", "up")
+	said("switch-1", "link-state", "ge2", "down")
+	said("switch-1", "poe-state", "ge2", "disabled")
+	f.make(t, join("power", "pdu-1", "1", "display-1"))
+	f.make(t, join("power", "pdu-1", "3", "display-1"))
+	f.make(t, join("power", "pdu-1", "4", "display-1"))
+	f.make(t, join("connection", "switch-1", "ge1", "display-1"))
+	f.make(t, join("connection", "switch-1", "ge2", "camera-1"))
+	f.make(t, join("connection", "switch-1", "ge9", "camera-1"))
+	f.make(t, join("power", "switch-1", "ge2", "camera-1"))
+	f.make(t, join("host", "pdu-1", "", "camera-1"))
+
+	read := func(comp string, sc storage.RelationshipScopes) map[string]storage.Relationship {
+		l, err := f.gw.ListComponentRelationships(f.ctx, comp, "", sc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]storage.Relationship{}
+		for _, r := range l.Relationships {
+			out[r.Type+" "+r.UpstreamName+"/"+r.UpstreamInstance] = r
+		}
+		return out
+	}
+	type state struct {
+		said string
+		off  bool
+	}
+	check := func(comp string, got map[string]storage.Relationship, want map[string]state) {
+		t.Helper()
+		for at, w := range want {
+			r, ok := got[at]
+			if !ok {
+				t.Errorf("%s: no relationship %q", comp, at)
+				continue
+			}
+			if have := (state{r.UpstreamState, r.UpstreamOff}); have != w {
+				t.Errorf("%s: %s reads %+v, want %+v", comp, at, have, w)
+			}
+		}
+	}
+	check("display-1", read("display-1", allRelScopes()), map[string]state{
+		"power pdu-1/1":           {"on", false},
+		"power pdu-1/3":           {"off", true},
+		"power pdu-1/4":           {},
+		"connection switch-1/ge1": {"up", false},
+	})
+	check("camera-1", read("camera-1", allRelScopes()), map[string]state{
+		"connection switch-1/ge2": {"down", true},
+		"connection switch-1/ge9": {},
+		"power switch-1/ge2":      {"disabled", true},
+		"host pdu-1/":             {},
+	})
+	// The PDU's own page reads the same facts from its side.
+	check("pdu-1", read("pdu-1", allRelScopes()), map[string]state{"power pdu-1/3": {"off", true}})
+
+	// A reader who may not read the PDU is not shown the relationship, so not
+	// what the PDU said either: it is counted.
+	all := scope.Set{All: true}
+	noPDU := storage.RelationshipScopes{ComponentRead: scope.Set{IDs: []string{f.rooms["display-1"], f.rooms["switch-1"]}}, ComponentUpdate: all}
+	l, err := f.gw.ListComponentRelationships(f.ctx, "display-1", "power", noPDU)
+	if err != nil || len(l.Relationships) != 0 || l.Hidden != 3 {
+		t.Errorf("display-1's power list for a reader without the PDU = %+v, %v; want nothing named and 3 counted", l, err)
+	}
+}

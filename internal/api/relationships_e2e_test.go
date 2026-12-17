@@ -43,6 +43,9 @@ type relationshipWire struct {
 	Value            string  `json:"value"`
 	By               string  `json:"by"`
 	EndedAt          *string `json:"ended_at"`
+	Presence         string  `json:"presence"`
+	UpstreamState    string  `json:"upstream_state"`
+	UpstreamOff      bool    `json:"upstream_off"`
 }
 
 type relationshipListWire struct {
