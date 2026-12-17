@@ -95,9 +95,10 @@ func volumesRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	rooms := spec.RoomsOf(d)
 	var ids []string
 	byID := map[string]volumeRecord{}
+	left := leftOut(d)
 	for _, l := range rooms.Listed() {
 		m, ok := rooms.Manage(l.ID)
-		if !ok {
+		if !ok || left[l.ID] {
 			continue
 		}
 		if v, has := m.Volume(); has {

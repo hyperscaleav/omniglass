@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -505,6 +506,25 @@ type listed struct {
 // (as it holds them, seen now when it holds no time).
 func components(d spec.Component) []listed {
 	now := d.Now().Unix()
+	out := componentsHeld(d, now)
+	left := leftOut(d)
+	if len(left) == 0 {
+		return out
+	}
+	return slices.DeleteFunc(out, func(l listed) bool { return left[l.id] })
+}
+
+// leftOut is the ids the left_out fault names: components the platform still
+// has and no longer lists, in any list it serves.
+func leftOut(d spec.Component) map[string]bool {
+	out := map[string]bool{}
+	for _, id := range strings.FieldsFunc(spec.String(d, pathLeftOut), func(r rune) bool { return r == ',' || r == ' ' }) {
+		out[id] = true
+	}
+	return out
+}
+
+func componentsHeld(d spec.Component, now int64) []listed {
 	var out []listed
 	known := map[string]bool{}
 	for _, l := range spec.RoomsOf(d).Listed() {
@@ -553,8 +573,7 @@ type managedRecord struct {
 
 // componentsRoute is the management list: every managed component on the
 // account, token-paged like the rooms, in id order. A camera or a microphone is
-// not managed and is not listed, and neither is a component the left_out fault
-// names: the platform still has it and does not list it.
+// not managed and is not listed.
 func componentsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	names := map[string]string{}
 	held, _ := d.Read(pathRooms).(map[string]any)
@@ -564,13 +583,9 @@ func componentsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	}
 	var ids []string
 	byID := map[string]managedRecord{}
-	leftOut := map[string]bool{}
-	for _, id := range strings.FieldsFunc(spec.String(d, pathLeftOut), func(r rune) bool { return r == ',' || r == ' ' }) {
-		leftOut[id] = true
-	}
 	for _, l := range components(d) {
 		kind, ok := managedKind(l.kind)
-		if !ok || leftOut[l.id] {
+		if !ok {
 			continue
 		}
 		status := 1

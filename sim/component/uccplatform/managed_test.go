@@ -211,3 +211,23 @@ func TestTheLeftOutFaultIsLiftedByAnEmptyList(t *testing.T) {
 		t.Errorf("the fault holds %q after an empty list, want it lifted", got)
 	}
 }
+
+// A component left out is left out of every list, the volumes too: a record
+// the platform still reports in another list would never read as missing.
+func TestTheLeftOutFaultLeavesTheComponentOutOfTheVolumesToo(t *testing.T) {
+	f, a, _ := managedFake()
+	a.volume = 0.5
+	if res := route(t, "POST /api/devices/left-out").Handle(f, spec.HTTPRequest{Body: map[string]any{"devices": "dev-a"}}); res.Status != 0 {
+		t.Fatalf("the fault route answered %d", res.Status)
+	}
+	res := route(t, "GET /api/devices/volumes").Handle(f, spec.HTTPRequest{Query: map[string]string{}})
+	var doc struct {
+		Volumes []struct{} `json:"volumes"`
+	}
+	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Volumes) != 0 {
+		t.Errorf("the volumes still list %d components, want none", len(doc.Volumes))
+	}
+}
