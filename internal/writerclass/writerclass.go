@@ -62,10 +62,10 @@ const (
 	Outpost Writer = "outpost"
 	// Push is the telemetry push lane, observed.
 	Push Writer = "push"
-	// Fanout is an observing component's value fanned out to the owner an identity
-	// binding names (#1282, ADR-1282), on the outpost lane or the webhook lane,
-	// observed. It speaks only for a collected key, held to an owner the
-	// observing component's bindings name.
+	// Fanout is a service's value landed on the system or component an
+	// observation relationship names (#1282, #3633), on the outpost lane or the
+	// webhook lane, observed. It speaks only for a collected key, held to what
+	// the service observes.
 	Fanout Writer = "fan-out"
 	// CalcRule is a calc rule's tick writing its own output, calculated.
 	CalcRule Writer = "calc-rule"
@@ -643,7 +643,7 @@ func Pinnable(key string) bool { return pinnable[key] != "" }
 //   - calc: the rule that outputs it, and an operator's declared value, which
 //     resolves ahead of the calculated one by design (properties page).
 //   - collected: every observer (the outpost lane carrying a driver's emits, a
-//     push, an observing component's value fanned out to its bound owner, a command's
+//     push, a service's value about another system or component, a command's
 //     reply), a command's intended value, an operator's
 //     declared value, an event rule's event. A calc rule never: its output is a
 //     key it owns, so a collected key is never one.

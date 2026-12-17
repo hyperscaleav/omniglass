@@ -5,7 +5,7 @@
 # a sender by its address, which is its outpost's, so the service joins a branch's outpost: the
 # world's own webhook sender posts from headquarters' and its signed posts would let that row go.
 # Claiming it is creating its webhook endpoint through the shipped ucc-webhook driver, which mints
-# the URL, and binding each room it names to the system it is; given the URL and its signing key,
+# the URL, and relating each room it names to the system it is; given the URL and its signing key,
 # the service's signed post lands as call-started on that system's timeline, its call-state property
 # and a log line, and the inbox lets the sender go. A post signed with the wrong key answers 401,
 # is counted on the endpoint, and lands nothing (#1024).
