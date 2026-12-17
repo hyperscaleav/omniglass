@@ -57,7 +57,7 @@ command_types:
       after its delay. A power command when it cuts the outlet: state off or
       reboot closes the gates of what that
       outlet feeds on the outpost (every endpoint of a component with a power
-      dependency on the outlet, its out-of-band ones included, and the in-band
+      relationship on the outlet, its out-of-band ones included, and the in-band
       endpoints of what those host), never the PDU's own, each reopening on its
       own first up reading after the quiet period with the hold as the
       backstop; state on holds nothing.

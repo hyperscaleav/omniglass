@@ -16,9 +16,25 @@ import (
 type Component struct {
 	Name string `expr:"name" doc:"The component's name"`
 	Type string `expr:"type" doc:"The component's type, by name; empty when its product names none"`
-	// DependentPorts is what a switch's port rule reads (#2895): the ports
-	// a dependent is declared on, so a port nothing uses raises nothing.
-	DependentPorts []string `expr:"dependent_ports" doc:"The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"`
+	// RelationshipInstances is what a rule on one of the component's own
+	// instances reads (#2895, #3634): a switch port nothing is plugged into
+	// raises nothing.
+	RelationshipInstances RelationshipInstances `expr:"relationship_instances"`
+}
+
+// RelationshipInstancesField is the name criteria read those instances by:
+// component.relationship_instances.
+const RelationshipInstancesField = "relationship_instances"
+
+// RelationshipInstances are the instances of a component (its ports, outlets
+// and outputs) that a live relationship has something else on, by the type of
+// the relationship, each list sorted. They are kept apart because port 3 is
+// not outlet 3.
+type RelationshipInstances struct {
+	Connection []string `expr:"connection" doc:"The component's ports that another component is connected through (the switch port a codec is plugged into), sorted; empty when none. instance in component.relationship_instances.connection evaluates only the ports something is connected through"`
+	Host       []string `expr:"host" doc:"The component's card slots that another component sits in, sorted; empty when none"`
+	Power      []string `expr:"power" doc:"The component's outlets, ports or outputs that power another component, sorted; empty when none"`
+	Signal     []string `expr:"signal" doc:"The component's outputs that send another component signal, sorted; empty when none"`
 }
 
 // MetricInput is the criteria site's prepared input on the metric lane.
@@ -249,6 +265,13 @@ func (j *Judge) ReadsWindow() bool { return j.reads(windowBinding) }
 // ReadsAge reports whether either criterion reads the series' age, so a
 // store reads one only for a rule that asks for it.
 func (j *Judge) ReadsAge() bool { return j.reads(ageBinding) }
+
+// ReadsRelationshipInstances reports whether either criterion reads the
+// instances of the component that relationships are on, so a store reads
+// relationships only for a rule that asks for them.
+func (j *Judge) ReadsRelationshipInstances() bool {
+	return j.fireProg.ReadsField("component", RelationshipInstancesField) || (j.clearProg != nil && j.clearProg.ReadsField("component", RelationshipInstancesField))
+}
 
 func (j *Judge) reads(binding string) bool {
 	return j.fireProg.Reads(binding) || (j.clearProg != nil && j.clearProg.Reads(binding))

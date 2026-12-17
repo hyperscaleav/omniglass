@@ -64,17 +64,17 @@ func heldByPlannedDisruption(ctx context.Context, q querier, r EventRule, compon
 	return false, nil
 }
 
-// portLagBudget bounds how long a dependent reading up explains its port
+// portLagBudget bounds how long a connected component reading up explains its port
 // still reading down (#2895): the switch's walk lags the device's own probe
 // by a walk interval or two, never longer.
 const portLagBudget = 2 * time.Minute
 
 // portHeld reports whether a fire on a switch's port is held back (#2895): a
 // planned disruption that darkens a device darkens the port it is plugged
-// into, so the port is held while every dependent declared on it either has
+// into, so the port is held while everything connected on it either has
 // an endpoint inside a planned disruption's hold, or reads up on every
 // endpoint since the port last read down (back from it, the switch's next walk
-// not yet read), within portLagBudget. A port with no dependent, a dependent
+// not yet read), within portLagBudget. A port with nothing connected, a component
 // with no endpoint, one down unplanned, or one that read up before the port
 // went down (a cable pulled under a device reached another way) is not held.
 func portHeld(ctx context.Context, q querier, r EventRule, switchID, port string, now time.Time) (bool, error) {
@@ -82,17 +82,17 @@ func portHeld(ctx context.Context, q querier, r EventRule, switchID, port string
 		with port as (select max(p.ts) as down_at from property p
 			where p.component_id = $1::uuid and p.instance = $2
 			  and p.property_type_id = (select id from property_type_in_effect() property_type where name = $3))
-		select d.component_id::text, coalesce(e.name, ''),
+		select r.downstream_component_id::text, coalesce(e.name, ''),
 			coalesce((select pr.value #>> '{}' = 'up' and pr.ts > (select down_at from port) and pr.ts > $5::timestamptz
 				from property pr
-				where pr.component_id = d.component_id and pr.instance = e.name
+				where pr.component_id = r.downstream_component_id and pr.instance = e.name
 				  and pr.property_type_id = (select id from property_type_in_effect() property_type where name = $4)
 				order by pr.id desc limit 1), false)
-		from component_dependency d left join endpoint e on e.component = d.component_id
-		where d.upstream_id = $1::uuid and d.kind = 'path' and d.port = $2
-		order by d.component_id, e.name`, switchID, port, PortLinkKey, probekeys.EndpointReachable, now.Add(-portLagBudget))
+		from connection_relationship r left join endpoint e on e.component = r.downstream_component_id
+		where r.upstream_component_id = $1::uuid and r.upstream_instance = $2 and r.ended_at is null
+		order by r.downstream_component_id, e.name`, switchID, port, PortLinkKey, probekeys.EndpointReachable, now.Add(-portLagBudget))
 	if err != nil {
-		return false, fmt.Errorf("storage: rule %s: the dependents on port %s: %w", r.Name, port, err)
+		return false, fmt.Errorf("storage: rule %s: what is connected on port %s: %w", r.Name, port, err)
 	}
 	type dep struct {
 		ref endpointRef
@@ -103,7 +103,7 @@ func portHeld(ctx context.Context, q querier, r EventRule, switchID, port string
 		return d, row.Scan(&d.ref.componentID, &d.ref.instance, &d.up)
 	})
 	if err != nil {
-		return false, fmt.Errorf("storage: rule %s: the dependents on port %s: %w", r.Name, port, err)
+		return false, fmt.Errorf("storage: rule %s: what is connected on port %s: %w", r.Name, port, err)
 	}
 	if len(deps) == 0 {
 		return false, nil

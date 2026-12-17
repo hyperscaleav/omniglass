@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -123,7 +124,6 @@ type RulePreviewOwner struct {
 // previewCandidate is a component the candidate selects, in scope.
 type previewCandidate struct {
 	id, name, typeName string
-	ports              []string
 	// transportEndpoints names the component's endpoints on a transport
 	// point: the instances a binding there reaches.
 	transportEndpoints []string
@@ -351,6 +351,16 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 		all = append(all, k)
 	}
 	out.SeriesTotal = len(all)
+	reading := map[string]bool{}
+	for _, k := range all {
+		if judgeOf[k].ReadsRelationshipInstances() {
+			reading[k.component] = true
+		}
+	}
+	instances, err := relationshipInstances(ctx, tx, slices.Sorted(maps.Keys(reading)))
+	if err != nil {
+		return nil, err
+	}
 	// Components in id order, each with its series: the owner cap takes the
 	// first OwnerCap whole, so a component is judged with all its series or
 	// not at all.
@@ -381,7 +391,7 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 		}
 		c := byID[k.component]
 		sample := func(v any) rules.Sample {
-			return rules.Sample{Value: v, Key: r.SampleKey, Instance: k.instance, Component: rules.Component{Name: c.name, Type: c.typeName, DependentPorts: c.ports},
+			return rules.Sample{Value: v, Key: r.SampleKey, Instance: k.instance, Component: rules.Component{Name: c.name, Type: c.typeName, RelationshipInstances: instances[c.id]},
 				Variables: vars[c.id]}
 		}
 		j := judgeOf[k]
@@ -564,7 +574,7 @@ func previewEventReach(ctx context.Context, q querier, spec RulePreviewSpec, vis
 // visible scope, in one statement.
 func previewCandidates(ctx context.Context, q querier, reach eventReach, visible scope.Set) ([]previewCandidate, error) {
 	f := newReadFilter(componentTable, visible, 3)
-	rows, err := q.Query(ctx, f.With+` select c.id::text, c.name, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+`,
+	rows, err := q.Query(ctx, f.With+` select c.id::text, c.name, coalesce(ct.name, ''),
 			coalesce((select array_agg(ep.name order by ep.name) from endpoint ep where ep.component = c.id and ep.transport = $2), '{}')
 		from component c left join product pr on pr.id = c.product_id left join component_type ct on ct.id = pr.component_type_id
 		where `+f.Pred("c.id")+` and `+reach.pred+`
@@ -576,7 +586,7 @@ func previewCandidates(ctx context.Context, q querier, reach eventReach, visible
 	var out []previewCandidate
 	for rows.Next() {
 		var c previewCandidate
-		if err := rows.Scan(&c.id, &c.name, &c.typeName, &c.ports, &c.transportEndpoints); err != nil {
+		if err := rows.Scan(&c.id, &c.name, &c.typeName, &c.transportEndpoints); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

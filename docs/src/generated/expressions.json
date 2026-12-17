@@ -360,9 +360,24 @@
        "doc": "The component's type, by name; empty when its product names none"
       },
       {
-       "name": "component.dependent_ports",
+       "name": "component.relationship_instances.connection",
        "type": "[]string",
-       "doc": "The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"
+       "doc": "The component's ports that another component is connected through (the switch port a codec is plugged into), sorted; empty when none. instance in component.relationship_instances.connection evaluates only the ports something is connected through"
+      },
+      {
+       "name": "component.relationship_instances.host",
+       "type": "[]string",
+       "doc": "The component's card slots that another component sits in, sorted; empty when none"
+      },
+      {
+       "name": "component.relationship_instances.power",
+       "type": "[]string",
+       "doc": "The component's outlets, ports or outputs that power another component, sorted; empty when none"
+      },
+      {
+       "name": "component.relationship_instances.signal",
+       "type": "[]string",
+       "doc": "The component's outputs that send another component signal, sorted; empty when none"
       },
       {
        "name": "var",
@@ -426,9 +441,24 @@
        "doc": "The component's type, by name; empty when its product names none"
       },
       {
-       "name": "component.dependent_ports",
+       "name": "component.relationship_instances.connection",
        "type": "[]string",
-       "doc": "The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"
+       "doc": "The component's ports that another component is connected through (the switch port a codec is plugged into), sorted; empty when none. instance in component.relationship_instances.connection evaluates only the ports something is connected through"
+      },
+      {
+       "name": "component.relationship_instances.host",
+       "type": "[]string",
+       "doc": "The component's card slots that another component sits in, sorted; empty when none"
+      },
+      {
+       "name": "component.relationship_instances.power",
+       "type": "[]string",
+       "doc": "The component's outlets, ports or outputs that power another component, sorted; empty when none"
+      },
+      {
+       "name": "component.relationship_instances.signal",
+       "type": "[]string",
+       "doc": "The component's outputs that send another component signal, sorted; empty when none"
       },
       {
        "name": "var",
@@ -472,9 +502,24 @@
        "doc": "The component's type, by name; empty when its product names none"
       },
       {
-       "name": "component.dependent_ports",
+       "name": "component.relationship_instances.connection",
        "type": "[]string",
-       "doc": "The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"
+       "doc": "The component's ports that another component is connected through (the switch port a codec is plugged into), sorted; empty when none. instance in component.relationship_instances.connection evaluates only the ports something is connected through"
+      },
+      {
+       "name": "component.relationship_instances.host",
+       "type": "[]string",
+       "doc": "The component's card slots that another component sits in, sorted; empty when none"
+      },
+      {
+       "name": "component.relationship_instances.power",
+       "type": "[]string",
+       "doc": "The component's outlets, ports or outputs that power another component, sorted; empty when none"
+      },
+      {
+       "name": "component.relationship_instances.signal",
+       "type": "[]string",
+       "doc": "The component's outputs that send another component signal, sorted; empty when none"
       },
       {
        "name": "var",
