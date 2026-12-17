@@ -191,8 +191,12 @@ const moveBound = 10 * time.Second
 // reading to evaluate it by. An evaluation that fails is logged: the
 // relationship stands, and the next reading evaluates the rule. A nil
 // relationship is skipped. A purge changes no live relationship, and does not
-// call this.
+// call this. The rules on the downstream end, which read a value through the
+// relationship, were marked in the write itself (relationshipsMoving).
 func (p *PG) relationshipsMoved(ctx context.Context, rels ...*Relationship) {
+	if slices.ContainsFunc(rels, readsThrough) {
+		p.readersMarked(ctx)
+	}
 	var on []*Relationship
 	var comps []string
 	for _, r := range rels {

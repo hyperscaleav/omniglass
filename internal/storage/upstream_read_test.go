@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
 )
 
 // A component event rule reads a value of another component through a
@@ -213,4 +215,192 @@ func TestABindingsOwnCriteriaReadThroughARelationship(t *testing.T) {
 	if r.holds(t, "never", "display-1") {
 		t.Error("the binding's new criteria do not hold, and the alarm stays")
 	}
+}
+
+// A new value on the PDU evaluates the rule on what that outlet powers, though
+// nothing new came from the display.
+func TestANewValueOnTheOutletEvaluatesWhatItPowers(t *testing.T) {
+	t.Parallel()
+	r := newDrawRig(t)
+	relate(t, r.gw, "power", "display-1", "server-1", "3")
+	relate(t, r.gw, "power", "display-2", "server-1", "4")
+	r.is(t, "display-1", "on")
+	r.is(t, "display-2", "on")
+	r.draws(t, "server-1", "3", 1.2)
+	r.draws(t, "server-1", "4", 1.2)
+	r.want(t, "display-1", false, "outlet 3 draws 1.2 A")
+	r.draws(t, "server-1", "3", 0.01)
+	r.want(t, "display-1", true, "outlet 3 fell to 0.01 A")
+	r.want(t, "display-2", false, "outlet 4 still draws 1.2 A")
+	r.draws(t, "server-1", "3", 1.1)
+	r.want(t, "display-1", false, "outlet 3 draws again")
+}
+
+// Only what the changed outlet powers is marked, only for rules that read it,
+// and a reading with the value it had marks nothing.
+func TestALandingMarksOnlyWhatReadsTheChangedOutlet(t *testing.T) {
+	t.Parallel()
+	r := newDrawRig(t)
+	relate(t, r.gw, "power", "display-1", "server-1", "3")
+	relate(t, r.gw, "power", "display-2", "server-1", "4")
+	relate(t, r.gw, "power", "decoder-1", "amp-1", "3")
+	r.draws(t, "server-1", "3", 1.2)
+	r.draws(t, "server-1", "4", 1.2)
+	for _, c := range []string{"display-1", "display-2", "decoder-1"} {
+		r.is(t, c, "on")
+	}
+	r.gw.EventKicks() // the test runs the passes from here
+	marked := func() string {
+		t.Helper()
+		var got string
+		if err := r.conn.QueryRow(r.ctx, `select coalesce(string_agg(c.name || ' ' || d.key, ', ' order by c.name), '')
+			from component_event_due d join component c on c.id = d.component_id where d.upstream_moved`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	r.draws(t, "server-1", "3", 1.2)
+	if got := marked(); got != "" {
+		t.Errorf("a reading with the value before it marked %q, want nothing", got)
+	}
+	r.draws(t, "server-1", "3", 0.1)
+	if got := marked(); got != "display-1 power-state" {
+		t.Errorf("a new value on outlet 3 marked %q, want display-1's power-state alone", got)
+	}
+	r.want(t, "display-1", false, "no pass has run")
+	if err := r.gw.EventTick(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.want(t, "display-1", true, "the pass read outlet 3 at 0.1 A")
+	if got := marked(); got != "" {
+		t.Errorf("the pass left %q marked", got)
+	}
+}
+
+// A landing pays for readers only when a rule reads what it lands: a batch none
+// reads runs the statements it ran before, and one that is read runs a single
+// read for all its outlets, and one write of the marks.
+func TestALandingNoRuleReadsThroughRunsNoMoreStatements(t *testing.T) {
+	t.Parallel()
+	r := newPortRig(t)
+	relate(t, r.gw, "power", "display-1", "server-1", "3")
+	relate(t, r.gw, "power", "display-2", "server-1", "4")
+	d := &drawRig{r}
+	d.is(t, "display-1", "on")
+	d.is(t, "display-2", "on")
+	counter := querycount.New()
+	lander, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(counter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(lander.Close)
+	lander.EventKicks() // the landing alone, no pass after it
+	at := time.Now().UTC().Add(-time.Minute)
+	var pdu string
+	if err := r.conn.QueryRow(r.ctx, `select id::text from component where name = 'server-1'`).Scan(&pdu); err != nil {
+		t.Fatal(err)
+	}
+	land := func(amps float64) (all, readers int) {
+		t.Helper()
+		at = at.Add(time.Second)
+		w := storage.PushWriter()
+		var ms []storage.MetricSampleWrite
+		for _, outlet := range []string{"1", "2", "3", "4"} {
+			ms = append(ms, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: pdu, Key: "outlet-current", Instance: outlet, Value: amps, Source: "poll", TS: at})
+		}
+		counter.Reset()
+		res, err := lander.LandBatch(r.ctx, storage.IngestBatch{BatchID: fmt.Sprintf("draws-%v", amps), Writer: w,
+			Groups: []storage.IngestGroup{{Writer: w, Metrics: ms}}})
+		if err != nil || !res.Landed || len(res.Refused) != 0 {
+			t.Fatalf("land: %+v, %v", res, err)
+		}
+		for _, s := range counter.Statements() {
+			if strings.Contains(s, "with landed as") {
+				readers++
+			}
+		}
+		return len(counter.Statements()), readers
+	}
+	land(1.2) // makes the series and warms what the server caches
+	before, n := land(1.1)
+	if n != 0 {
+		t.Errorf("with no rule reading through a relationship, a landing looked for readers %d times", n)
+	}
+	d.rule(t, drawsNothing, drawFire)
+	after, n := land(1.0)
+	if n != 1 {
+		t.Errorf("a landing of four outlets that are read looked for readers %d times, want once", n)
+	}
+	// The read, two settings it runs with, and the write of the marks.
+	if after != before+4 {
+		t.Errorf("a landing that is read ran %d statements and one that is not ran %d, want four more", after, before)
+	}
+}
+
+// The mark is in the database, so a pass on another server, which evaluated the
+// display's last reading itself, evaluates it again.
+func TestAnotherServerEvaluatesTheMark(t *testing.T) {
+	t.Parallel()
+	r := newDrawRig(t)
+	relate(t, r.gw, "power", "display-1", "server-1", "3")
+	r.draws(t, "server-1", "3", 1.2)
+	r.is(t, "display-1", "on")
+	lander, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(lander.Close)
+	lander.EventKicks() // it never runs a pass
+	if err := insertMetrics(r.ctx, lander, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: "server-1",
+		Key: "outlet-current", Instance: "3", Value: 0.1, TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	r.want(t, "display-1", false, "no pass has run")
+	if err := r.gw.EventTick(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.want(t, "display-1", true, "the server that evaluates display-1 read the mark")
+}
+
+// A relationship made, moved or ended evaluates the rule on its downstream.
+func TestMovingADisplayToAnotherOutletReadsTheNewOne(t *testing.T) {
+	t.Parallel()
+	r := newDrawRig(t)
+	r.draws(t, "server-1", "3", 0.01)
+	r.draws(t, "server-1", "4", 1.5)
+	r.is(t, "display-1", "on")
+	relate(t, r.gw, "power", "display-1", "server-1", "3")
+	r.want(t, "display-1", true, "it was put on outlet 3, which draws nothing")
+	unrelate(t, r.gw, "power", "display-1", "server-1")
+	r.want(t, "display-1", false, "it is on no outlet")
+	relate(t, r.gw, "power", "display-1", "server-1", "4")
+	r.want(t, "display-1", false, "it is on outlet 4, which draws 1.5 A")
+
+	r.draws(t, "server-1", "3", 0.02)
+	r.want(t, "display-1", false, "it left outlet 3, whose value is read no more")
+	r.draws(t, "server-1", "4", 0.02)
+	r.want(t, "display-1", true, "outlet 4 fell to 0.02 A")
+
+	// A second supply: no one of them is picked, and the alarm ends.
+	second := relate(t, r.gw, "power", "display-1", "amp-1", "1")
+	r.want(t, "display-1", false, "it has two supplies")
+	if err := r.gw.EndRelationship(r.ctx, "", second.ID, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	r.want(t, "display-1", true, "it is on outlet 4 alone again")
+}
+
+// Deleting the PDU ends what the rule read, so what it held on the display
+// clears.
+func TestDeletingTheUpstreamEndsTheRead(t *testing.T) {
+	t.Parallel()
+	r := newDrawRig(t)
+	relate(t, r.gw, "power", "display-1", "amp-1", "1")
+	r.draws(t, "amp-1", "1", 0.01)
+	r.is(t, "display-1", "on")
+	r.want(t, "display-1", true, "outlet 1 draws nothing")
+	if err := r.gw.DeleteComponent(r.ctx, "", "amp-1", r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.want(t, "display-1", false, "its PDU is gone")
 }

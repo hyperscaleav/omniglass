@@ -265,14 +265,15 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 	return out, nil
 }
 
-// due is the marks whose newest sample is newer than the last one evaluated.
-func (e *batchEvaluator) due(marks []seriesMark, newest map[seriesMark]newestSample) []seriesMark {
+// due is the marks whose newest sample is newer than the last one evaluated, or
+// is to be evaluated whatever it is, since a value read beside it moved (moved).
+func (e *batchEvaluator) due(marks []seriesMark, newest map[seriesMark]newestSample, moved map[seriesMark]bool) []seriesMark {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var out []seriesMark
 	for _, m := range marks {
 		n, ok := newest[m]
-		if ok && n.ts.After(e.evaluated[m]) {
+		if ok && (moved[m] || n.ts.After(e.evaluated[m])) {
 			out = append(out, m)
 		}
 	}
@@ -307,6 +308,23 @@ type evaluateOpts struct {
 	// suffix is what a series' print holds beyond its value: the variables a
 	// rule on it reads, resolved (variableSuffixes).
 	suffix map[seriesMark]string
+	// moved are the series whose mark says a value their rules read through a
+	// relationship moved (#3634).
+	moved map[seriesMark]bool
+}
+
+// settles is which marks an evaluation of todo leaves nothing to do for: those
+// it evaluates, those of a series with no sample, and all of them when no rule
+// reads their keys.
+func settles(todo []seriesMark, newest map[seriesMark]newestSample, ruled bool) func(seriesMark) bool {
+	evaluated := make(map[seriesMark]bool, len(todo))
+	for _, m := range todo {
+		evaluated[m] = true
+	}
+	return func(m seriesMark) bool {
+		_, sampled := newest[m]
+		return evaluated[m] || !sampled || !ruled
+	}
 }
 
 // evaluateBatch evaluates a batch of marked series in one transaction.
@@ -340,7 +358,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 		}
 		maps.Copy(newest, got)
 	}
-	todo := e.due(marks, newest)
+	todo := e.due(marks, newest, o.moved)
 	// A carried sample is checked against its series' newest in the database,
 	// the batch's one statement a lane in place of one per sample: one a later
 	// landing has passed is history and decides nothing, and the series is
@@ -380,16 +398,23 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 		}
 	}
 	settled := map[seriesMark]bool{}
+	if len(todo) == 0 && len(o.moved) > 0 {
+		if err := lockDue(ctx, tx, spend, settles(nil, newest, true)); err != nil {
+			return err
+		}
+	}
 	if len(todo) > 0 {
 		ev, err := e.p.newRuleEvaluator(ctx, tx, markKeys(todo))
 		if err != nil {
 			return err
 		}
-		if ev != nil {
+		if ev != nil || len(o.moved) > 0 {
 			// The marks after the rule rows, before any health lock (lockDue).
-			if err := lockDue(ctx, tx, spend); err != nil {
+			if err := lockDue(ctx, tx, spend, settles(todo, newest, ev != nil)); err != nil {
 				return err
 			}
+		}
+		if ev != nil {
 			ev.newestKnown = true
 			// Every transition's recompute waits for the one below, so the
 			// batch takes its health locks once, in their order (#3489).
@@ -483,7 +508,18 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 		}
 		return nil
 	}
-	if len(e.due([]seriesMark{m}, newest)) == 0 {
+	// The mark after the rule rows, before any health lock (lockDue).
+	lock := func(todo []seriesMark, ruled bool) error {
+		if ts, ok := o.spend[m]; ok {
+			return lockDue(ctx, tx, map[seriesMark]time.Time{m: ts}, settles(todo, newest, ruled))
+		}
+		return nil
+	}
+	todo := e.due([]seriesMark{m}, newest, o.moved)
+	if len(todo) == 0 {
+		if err := lock(nil, true); err != nil {
+			return err
+		}
 		if err := spend(); err != nil {
 			return err
 		}
@@ -493,17 +529,14 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	if err != nil {
 		return err
 	}
+	if err := lock(todo, ev != nil); err != nil {
+		return err
+	}
 	if ev == nil {
 		if err := spend(); err != nil {
 			return err
 		}
 		return tx.Commit(ctx)
-	}
-	// The mark after the rule rows, before any health lock (lockDue).
-	if ts, ok := o.spend[m]; ok {
-		if err := lockDue(ctx, tx, map[seriesMark]time.Time{m: ts}); err != nil {
-			return err
-		}
 	}
 	n := newest[m]
 	// The series is decided on the newest sample read above, as a batch decides

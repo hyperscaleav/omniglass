@@ -241,6 +241,9 @@ var componentConfig = scopedConfig[Component]{
 		if err := refuseOwnedEndpoints(ctx, tx, before.ID); err != nil {
 			return err
 		}
+		if err := p.upstreamGoing(ctx, tx, before.ID); err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `select system_id::text from system_member where component_id = $1::uuid order by 1`, before.ID)
 		if err != nil {
 			return fmt.Errorf("storage: systems of component %s: %w", before.ID, err)
@@ -348,6 +351,9 @@ func (p *PG) DeleteComponent(ctx context.Context, actorID, name string, read, ac
 	_, err := retryDeadlock(ctx, func() (struct{}, error) {
 		return struct{}{}, scopedDelete(ctx, p, componentConfig, actorID, name, read, action)
 	})
+	if err == nil {
+		p.readersMarked(ctx)
+	}
 	return err
 }
 

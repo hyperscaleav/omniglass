@@ -158,7 +158,10 @@ var parkReleasedSQL = `insert into component_event_due (component_id, lane, key,
 			set ts = '-infinity', marked_at = 'infinity', eval_key = excluded.eval_key`
 
 // spendDue deletes the marks of the series given whose newest sample is no
-// newer than the one evaluated (a mark a later landing moved stays).
+// newer than the one evaluated (a mark a later landing moved stays). One that
+// still says a value read through a relationship moved stays too: only an
+// evaluation that reads the value answers that, and it says so when it takes
+// the mark (lockDue).
 func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) error {
 	if len(spend) == 0 {
 		return nil
@@ -175,6 +178,7 @@ func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) 
 		using (select p.component_id, p.lane, p.key, p.instance, p.source from component_event_due p
 			join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) as k(c, l, k, i, s, t)
 				on p.component_id = k.c and p.lane = k.l and p.key = k.k and p.instance = k.i and p.source = k.s and p.ts <= k.t and p.marked_at < 'infinity'
+					and not p.upstream_moved
 			order by `+dueMarkOrderSQL("p")+` for update of p) x
 		where d.component_id = x.component_id and d.lane = x.lane and d.key = x.key and d.instance = x.instance and d.source = x.source`,
 		comps, lanes, keys, insts, srcs, tss); err != nil {
@@ -189,7 +193,12 @@ func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) 
 // move takes them in (the rule rows, then the marks, then health: ownersMoved
 // and recomputeOrDefer), so the two never wait on each other in a cycle. The
 // marks are spent at the evaluation's end, still under these locks.
-func lockDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) error {
+//
+// answered is the series this evaluation settles: their marks no longer say
+// that a value read through a relationship moved (#3634), since what is read
+// from here on is read after it. A value that moves while the mark is held waits
+// for the evaluation to commit and marks the series again.
+func lockDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time, answered func(seriesMark) bool) error {
 	if len(spend) == 0 {
 		return nil
 	}
@@ -199,12 +208,39 @@ func lockDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) e
 	}
 	slices.SortFunc(marks, compareMarks)
 	comps, lanes, keys, insts, srcs, tss := markColumns(marks, func(m seriesMark) time.Time { return spend[m] })
-	if _, err := q.Exec(ctx, `select 1 from component_event_due p
-		join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) as k(c, l, k, i, s, t)
+	rows, err := q.Query(ctx, `select p.upstream_moved, k.n from component_event_due p
+		join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) with ordinality as k(c, l, k, i, s, t, n)
 			on p.component_id = k.c and p.lane = k.l and p.key = k.k and p.instance = k.i and p.source = k.s and p.ts <= k.t and p.marked_at < 'infinity'
 		order by `+dueMarkOrderSQL("p")+` for update of p`,
-		comps, lanes, keys, insts, srcs, tss); err != nil {
+		comps, lanes, keys, insts, srcs, tss)
+	if err != nil {
 		return fmt.Errorf("storage: lock due marks: %w", err)
+	}
+	var moved []seriesMark
+	for rows.Next() {
+		var up bool
+		var n int
+		if err := rows.Scan(&up, &n); err != nil {
+			rows.Close()
+			return fmt.Errorf("storage: lock due marks: %w", err)
+		}
+		if m := marks[n-1]; up && answered(m) {
+			moved = append(moved, m)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("storage: lock due marks: %w", err)
+	}
+	if len(moved) == 0 {
+		return nil
+	}
+	comps, lanes, keys, insts, srcs, _ = markColumns(moved, func(seriesMark) time.Time { return time.Time{} })
+	if _, err := q.Exec(ctx, `update component_event_due d set upstream_moved = false
+		from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[]) as k(c, l, k, i, s)
+		where d.component_id = k.c and d.lane = k.l and d.key = k.k and d.instance = k.i and d.source = k.s`,
+		comps, lanes, keys, insts, srcs); err != nil {
+		return fmt.Errorf("storage: answer due marks: %w", err)
 	}
 	return nil
 }
@@ -389,7 +425,8 @@ func (e *batchEvaluator) evaluateEvents(ctx context.Context) error {
 const backstopBatch = 2000
 
 // evaluateFallback evaluates the due marks this replica holds that no wake evaluated:
-// older than a tick, their samples read from Postgres. The marks of the keys this
+// older than a tick, their samples read from Postgres. A mark that says a value
+// read through a relationship moved (#3634) never had a wake, and is read here. The marks of the keys this
 // replica holds are an index search on the mark's evaluation key; a mark whose key
 // a move left behind is re-keyed to the owner that now holds it, and left.
 func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
@@ -397,7 +434,7 @@ func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
 	mine, args := holding.inSQL().where("d.eval_key", 2)
 	// The read is the drain's, on the component event rules' account.
 	rctx, done := beginEval(ctx, EvalComponentEvent)
-	rows, err := e.p.pool.Query(rctx, `select d.component_id::text, d.lane, d.key, d.instance, d.source, d.ts from component_event_due d
+	rows, err := e.p.pool.Query(rctx, `select d.component_id::text, d.lane, d.key, d.instance, d.source, greatest(d.ts, 'epoch'), d.upstream_moved from component_event_due d
 		where d.marked_at <= now() - $1::interval`+mine+` order by d.marked_at limit `+fmt.Sprint(backstopBatch),
 		append([]any{fallbackAge}, args...)...)
 	if err != nil {
@@ -405,18 +442,23 @@ func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
 		return fmt.Errorf("storage: read due marks: %w", err)
 	}
 	spend := map[seriesMark]time.Time{}
+	moved := map[seriesMark]bool{}
 	var marks []seriesMark
 	for rows.Next() {
 		var m seriesMark
 		var lane string
 		var ts time.Time
-		if err := rows.Scan(&m.component, &lane, &m.key, &m.instance, &m.source, &ts); err != nil {
+		var up bool
+		if err := rows.Scan(&m.component, &lane, &m.key, &m.instance, &m.source, &ts, &up); err != nil {
 			rows.Close()
 			done()
 			return err
 		}
 		m.lane = rules.Lane(lane)
 		marks, spend[m] = append(marks, m), ts
+		if up {
+			moved[m] = true
+		}
 	}
 	rows.Close()
 	done()
@@ -424,16 +466,16 @@ func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
 		return err
 	}
 	var mine2 []seriesMark
-	var moved []string
+	var elsewhere []string
 	for _, m := range marks {
 		if holding.kept(rules.OwnerComponent, m.component) {
 			mine2 = append(mine2, m)
 		} else {
-			moved = append(moved, m.component)
+			elsewhere = append(elsewhere, m.component)
 		}
 	}
-	if len(moved) > 0 {
-		if err := rekeyDueMarks(ctx, e.p.pool, moved); err != nil {
+	if len(elsewhere) > 0 {
+		if err := rekeyDueMarks(ctx, e.p.pool, elsewhere); err != nil {
 			return err
 		}
 	}
@@ -441,8 +483,12 @@ func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
 		return nil
 	}
 	slices.SortFunc(mine2, compareMarks)
-	e.fallbacks.Add(int64(len(mine2)))
-	return e.evaluateAll(ctx, mine2, evaluateOpts{spend: spend, prints: true})
+	for _, m := range mine2 {
+		if !moved[m] {
+			e.fallbacks.Add(1) // a moved mark never had a wake to lose
+		}
+	}
+	return e.evaluateAll(ctx, mine2, evaluateOpts{spend: spend, prints: true, moved: moved})
 }
 
 // dueMarkOrderSQL is compareMarks' order over the due table aliased t: its
@@ -624,7 +670,8 @@ func (e *batchEvaluator) loadRuleView(ctx context.Context) (ruleView, error) {
 }
 
 // skippable is whether the owner skip may pass over a rule's unchanged
-// sample: its criteria compile, read no variable, no age and no window, and
+// sample: its criteria compile, read no variable, no age, no window and no value
+// through a relationship, and
 // no binding gives it criteria of its own.
 func (e *batchEvaluator) skippable(r EventRule, overridden bool) bool {
 	if overridden {
@@ -634,7 +681,7 @@ func (e *batchEvaluator) skippable(r EventRule, overridden bool) bool {
 	if err != nil {
 		return false
 	}
-	return !j.ReadsAge() && !(r.SampleWindow > 0 && j.ReadsWindow())
+	return !j.ReadsAge() && !j.ReadsUpstream() && !(r.SampleWindow > 0 && j.ReadsWindow())
 }
 
 // counters for Stats.

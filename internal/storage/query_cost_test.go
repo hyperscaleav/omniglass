@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -727,6 +728,80 @@ func TestQueryCostOfSettlingBulkPowerCycles(t *testing.T) {
 			}
 			if open != items {
 				t.Errorf("%d power cycles are still issued, want all %d: each is inside its settle window", open, items)
+			}
+		},
+	})
+}
+
+// outletFleet fills db with one PDU and items displays, each on an outlet of its
+// own that draws 1.2 A, on and saying so, and a rule on every display that reads
+// its outlet's current. It returns the landing of a reading in which every outlet
+// fell to 0.01 A.
+func outletFleet(t testing.TB, db *querycost.DB, items int) func() error {
+	ctx := context.Background()
+	gw := db.Gateway(t)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	gw.EventKicks()
+	db.Exec(t, `insert into component (name, product_id) select n, (select id from product where name = 'generic-device') from unnest(array['pdu']) n`)
+	db.Exec(t, `insert into component (name, product_id) select 'display-' || n, (select id from product where name = 'generic-device') from generate_series(1, $1::int) n`, items)
+	db.Exec(t, `insert into power_relationship (upstream_component_id, upstream_instance, downstream_component_id, by)
+		select (select id from component where name = 'pdu'), substr(name, 9), id, 'seed' from component where name like 'display-%'`)
+	if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{Name: drawsNothing, SampleKey: "power-state",
+		Fire: rules.Criteria{Expr: drawFire}, Severity: "average", FireEventType: "rule-fired"}, scope.Set{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into component_event_rule_binding (rule_id, product_id, official)
+		select r.id, p.id, false from component_event_rule r, product p where r.name = $1 and p.name = 'generic-device'`, drawsNothing)
+	db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+		select now() - interval '1 minute', 'component', c.id, (select id from property_type where name = 'power-state'), '', '"on"', 'observed', 'poll'
+		from component c where c.name like 'display-%'`)
+	var pdu string
+	if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'pdu'`).Scan(&pdu); err != nil {
+		t.Fatal(err)
+	}
+	land := func(amps float64, at time.Time) error {
+		g := storage.IngestGroup{Writer: storage.PushWriter()}
+		for n := 1; n <= items; n++ {
+			g.Metrics = append(g.Metrics, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: pdu, Key: "outlet-current",
+				Instance: strconv.Itoa(n), Value: amps, Source: "poll", TS: at})
+		}
+		res, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: fmt.Sprintf("pdu-%v", amps), Writer: storage.PushWriter(), Groups: []storage.IngestGroup{g}})
+		if err == nil && (!res.Landed || len(res.Refused) != 0) {
+			err = fmt.Errorf("the PDU's batch was refused: %+v", res)
+		}
+		return err
+	}
+	now := time.Now().UTC()
+	if err := land(1.2, now.Add(-30*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.EventTick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Everything the first reading marked is evaluated, so what is left is the second's.
+	db.Exec(t, `delete from component_event_due`)
+	db.Exec(t, `analyze`)
+	return func() error { return land(0.01, now) }
+}
+
+// A PDU's poll brings a new current for every outlet (#3634): the landing finds
+// the displays whose rules read them, and marks them, in one read and one write.
+func TestQueryCostOfLandingAPDUThatDisplaysRead(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "land a PDU's poll that wakes a display per outlet",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			return outletFleet(t, db, items)
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var marked int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from component_event_due where upstream_moved`).Scan(&marked); err != nil {
+				t.Fatal(err)
+			}
+			if marked != items {
+				t.Errorf("the landing marked %d displays, want %d", marked, items)
 			}
 		},
 	})

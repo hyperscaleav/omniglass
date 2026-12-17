@@ -216,7 +216,9 @@ func (p *PG) collectDue(ctx context.Context, tx pgx.Tx) (context.Context, func()
 // flushDue writes the due marks of the collected series a component event rule
 // reads, in tx, and, once tx commits, wakes their evaluator. A series whose
 // value did not change is marked only when a rule on it needs the sample
-// (writeDueMarksOnChange, #3358). The rules are
+// (writeDueMarksOnChange, #3358). A value some rule reads through a relationship
+// marks the series of the components that read it, in the same write
+// (readersOfLanding, #3634). The rules are
 // read without a lock: a landing evaluates nothing, so a rule written beside it
 // owes it no order, and a rule created after this read evaluates the series' newest
 // sample on its own reconcile.
@@ -228,12 +230,21 @@ func (p *PG) flushDue(ctx context.Context, tx pgx.Tx, c *dueCollector) error {
 	for m := range c.series {
 		keys[m.key] = true
 	}
-	safe, err := p.eventKeysRead(ctx, tx, sortedKeys(keys))
+	safe, through, err := p.eventKeysRead(ctx, tx, sortedKeys(keys))
 	if err != nil {
 		return err
 	}
-	if len(safe) == 0 {
+	if len(safe) == 0 && len(through) == 0 {
 		return nil
+	}
+	var readers []seriesMark
+	if len(through) > 0 {
+		if _, ok := tx.(*batchTx); !ok {
+			tx = newBatchTx(tx) // both statements below ask for the metric lane's days
+		}
+		if readers, err = p.readersOfLanding(ctx, tx, c.series, through); err != nil {
+			return err
+		}
 	}
 	var wakes []wake
 	for m, s := range c.series {
@@ -242,11 +253,11 @@ func (p *PG) flushDue(ctx context.Context, tx pgx.Tx, c *dueCollector) error {
 		}
 	}
 	slices.SortFunc(wakes, func(a, b wake) int { return compareMarks(a.mark, b.mark) })
-	wakes, err = p.writeDueMarksOnChange(ctx, tx, wakes, safe)
+	wakes, err = p.writeDueMarksOnChange(ctx, tx, wakes, safe, readers)
 	if err != nil {
 		return err
 	}
-	n := int64(len(wakes))
+	n := int64(len(wakes) + len(readers))
 	out := make([]Wake, len(wakes))
 	for i, w := range wakes {
 		out[i] = Wake{Lane: w.mark.lane, Component: w.mark.component, Key: w.mark.key, Instance: w.mark.instance, Source: w.mark.source,
@@ -255,13 +266,18 @@ func (p *PG) flushDue(ctx context.Context, tx pgx.Tx, c *dueCollector) error {
 			out[i].Prior = append(out[i].Prior, WakeSample{TS: p.ts, Value: p.value})
 		}
 	}
-	if len(out) == 0 {
+	if n == 0 {
 		return nil
 	}
 	p.afterCommit(ctx, tx, func() {
 		p.dueRows.Add(n)
-		p.resolveEvalKeys(ctx, out)
-		p.wakeHolder().Wake(ctx, out)
+		if len(readers) > 0 {
+			p.kickEvents()
+		}
+		if len(out) > 0 {
+			p.resolveEvalKeys(ctx, out)
+			p.wakeHolder().Wake(ctx, out)
+		}
 	}, true)
 	return nil
 }
@@ -321,33 +337,44 @@ const evalKeyLookupBound = time.Second
 
 // eventKeysRead is the enabled component event rules' sample keys among keys,
 // each with whether a sample of it that did not change moves nothing: no rule
-// on the key reads a window, an age or a variable, or is bound with criteria
-// of its own (the owner skip's test, skippable).
-func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (map[string]bool, error) {
+// on the key reads a window, an age, a variable or a value through a
+// relationship, or is bound with criteria of its own (the owner skip's test,
+// skippable). through is the keys among keys that some enabled rule reads
+// through a relationship (#3634), found by the same statement.
+func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (safe, through map[string]bool, err error) {
 	rows, err := tx.Query(ctx, `select exists (select 1 from component_event_rule_binding b where b.rule_id = r.id and (b.fire_criteria is not null or b.clear_criteria is not null)),
+			r.sample_key = any($1), array(select u.key from component_event_rule_upstream_read u where u.rule_id = r.id and u.key = any($1)),
 			`+ruleCols("r.")+`
-		from component_event_rule r where r.enabled and r.sample_key = any($1)`, keys)
+		from component_event_rule r where r.enabled and (r.sample_key = any($1)
+			or r.id = any(array(select u.rule_id from component_event_rule_upstream_read u where u.key = any($1))))`, keys)
 	if err != nil {
-		return nil, fmt.Errorf("storage: due marks: rule keys: %w", err)
+		return nil, nil, fmt.Errorf("storage: due marks: rule keys: %w", err)
 	}
 	defer rows.Close()
-	safe := map[string]bool{}
+	safe, through = map[string]bool{}, map[string]bool{}
 	for rows.Next() {
-		var overridden bool
-		r, err := scanEventRuleAfter(rows, &overridden)
+		var overridden, own bool
+		var read []string
+		r, err := scanEventRuleAfter(rows, &overridden, &own, &read)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		for _, k := range read {
+			through[k] = true
+		}
+		if !own {
+			continue
 		}
 		ok := !overridden
 		if ok {
 			j, jerr := p.judges.judge(r)
-			ok = jerr == nil && !j.ReadsVariables() && !j.ReadsAge() && !(r.SampleWindow > 0 && j.ReadsWindow())
+			ok = jerr == nil && !j.ReadsVariables() && !j.ReadsAge() && !j.ReadsUpstream() && !(r.SampleWindow > 0 && j.ReadsWindow())
 		}
 		if have, seen := safe[r.SampleKey]; !seen || have {
 			safe[r.SampleKey] = ok
 		}
 	}
-	return safe, rows.Err()
+	return safe, through, rows.Err()
 }
 
 // dueMarkOnChangeSQL is dueMarkInsertSQL for a landing's marks, writing one
@@ -362,13 +389,20 @@ func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (map[s
 // held on it ended outside an evaluation) is marked; the rest is unchanged, and evaluating it again would find
 // what the last evaluation did. A mark already there keeps its marked_at unless
 // it was parked (dueMarkInsertSQL).
+//
+// $10 is whether the mark is for a series whose own samples did not land: a
+// value its rules read through a relationship moved (#3634). Such a mark says
+// so (upstream_moved) and names no sample time, and since no wake carries it, it
+// is marked a tick ago, so the next pass reads it. It leaves a parked mark
+// parked: what is parked has no live value to evaluate.
 func dueMarkOnChangeSQL(days string) string {
-	return `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
-		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + evalKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
-		from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::bool[], $8::float8[], $9::timestamptz[])
-			as k(c, l, k, i, s, t, force, v, t0)
+	return `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key, upstream_moved)
+		select k.c, k.l, k.k, k.i, k.s, case when k.up then '-infinity' else k.t end, case when k.up then ` + readerMarkedAtSQL + ` else now() end,
+			` + evalKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `, k.up
+		from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::bool[], $8::float8[], $9::timestamptz[], $10::bool[])
+			as k(c, l, k, i, s, t, force, v, t0, up)
 		left join lateral (select x.ts, x.value from metric_series ms cross join lateral (` + metricAsOfSQL("ms.id", "k.t0", days) + `) x
-			where k.l = 'metric' and ms.owner_id = k.c and ms.instance = k.i and ms.source = k.s
+			where not k.force and k.l = 'metric' and ms.owner_id = k.c and ms.instance = k.i and ms.source = k.s
 				and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = k.k)
 			order by x.ts desc limit 1) p on true
 		where exists (select 1 from component cx where cx.id = k.c)
@@ -382,8 +416,15 @@ func dueMarkOnChangeSQL(days string) string {
 					and pk.instance = k.i and pk.source = k.s and pk.marked_at = 'infinity'))
 		on conflict (component_id, lane, key, instance, source) do update
 			set ts = greatest(component_event_due.ts, excluded.ts), eval_key = excluded.eval_key,
-				marked_at = ` + unparkedAtSQL
+				upstream_moved = component_event_due.upstream_moved or (excluded.upstream_moved and component_event_due.marked_at < 'infinity'),
+				marked_at = case when not excluded.upstream_moved then ` + unparkedAtSQL + `
+					when component_event_due.marked_at = 'infinity' then component_event_due.marked_at
+					else least(component_event_due.marked_at, excluded.marked_at) end`
 }
+
+// readerMarkedAtSQL is when a mark no wake carries is marked: far enough back
+// that the next pass reads it (fallbackAge).
+var readerMarkedAtSQL = fmt.Sprintf("now() - interval '%d milliseconds'", fallbackAge.Milliseconds())
 
 // unparkedReturning is a due mark upsert that returns each mark it wrote, with
 // whether the mark was parked before it (parkReleasedSQL). The park state is
@@ -403,9 +444,19 @@ func unparkedReturning(upsert string) string {
 // evaluating again (dueMarkOnChangeSQL), and returns those wakes. safe is the
 // keys a rule reads, with whether an unchanged sample of the key moves
 // nothing (eventKeysRead). A wake whose mark was parked comes back unparked.
-func (p *PG) writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake, safe map[string]bool) ([]wake, error) {
-	if len(wakes) == 0 {
+//
+// readers are the series to mark though none of their samples landed, because a
+// value their rules read through a relationship moved (#3634). They go in the
+// same statement, in one order with the rest, so two landings that mark each
+// other's series never wait on one another in a circle. A series that is in both
+// is the landing's: its rules read the new value when they evaluate its sample.
+func (p *PG) writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake, safe map[string]bool, readers []seriesMark) ([]wake, error) {
+	if len(wakes)+len(readers) == 0 {
 		return nil, nil
+	}
+	up := make([]bool, len(wakes))
+	if len(readers) > 0 {
+		wakes, up = withReaders(wakes, readers)
 	}
 	marks := make([]seriesMark, len(wakes))
 	at := map[seriesMark]time.Time{}
@@ -418,7 +469,7 @@ func (p *PG) writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake,
 	first := make([]time.Time, len(wakes))
 	for i, w := range wakes {
 		force[i], vals[i], first[i] = true, 0, w.s.ts
-		if w.mark.lane != rules.LaneMetric || !safe[w.mark.key] {
+		if up[i] || w.mark.lane != rules.LaneMetric || !safe[w.mark.key] {
 			continue
 		}
 		all := w.s.all()
@@ -436,12 +487,12 @@ func (p *PG) writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake,
 	// samples: every series is marked.
 	var rows pgx.Rows
 	var err error
-	if slices.Contains(force, false) {
+	if len(readers) > 0 || slices.Contains(force, false) {
 		var days string
 		if days, err = p.metricLaneOf(ctx, tx); err != nil {
 			return nil, err
 		}
-		rows, err = tx.Query(ctx, unparkedReturning(dueMarkOnChangeSQL(days)), comps, lanes, keys, insts, srcs, tss, force, vals, first)
+		rows, err = tx.Query(ctx, unparkedReturning(dueMarkOnChangeSQL(days)), comps, lanes, keys, insts, srcs, tss, force, vals, first, up)
 	} else {
 		rows, err = tx.Query(ctx, unparkedReturning(dueMarkInsertSQL), comps, lanes, keys, insts, srcs, tss)
 	}
@@ -465,11 +516,35 @@ func (p *PG) writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake,
 		return nil, err
 	}
 	var out []wake
-	for _, w := range wakes {
+	for i, w := range wakes {
+		if up[i] {
+			continue
+		}
 		if unparked, ok := written[w.mark]; ok {
 			w.s.unparked = unparked
 			out = append(out, w)
 		}
 	}
 	return out, nil
+}
+
+// withReaders is wakes with each of readers that is not among them already, in
+// compareMarks' order, and which of the result are the readers.
+func withReaders(wakes []wake, readers []seriesMark) ([]wake, []bool) {
+	landed := make(map[seriesMark]bool, len(wakes))
+	for _, w := range wakes {
+		landed[w.mark] = true
+	}
+	all := slices.Clone(wakes)
+	for _, m := range readers {
+		if !landed[m] {
+			all = append(all, wake{mark: m})
+		}
+	}
+	slices.SortFunc(all, func(a, b wake) int { return compareMarks(a.mark, b.mark) })
+	up := make([]bool, len(all))
+	for i, w := range all {
+		up[i] = !landed[w.mark]
+	}
+	return all, up
 }
