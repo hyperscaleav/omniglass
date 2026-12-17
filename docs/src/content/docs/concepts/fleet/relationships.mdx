@@ -260,7 +260,7 @@ the worst state among its relationships:
 Click anywhere on a row, or move to it with the keyboard and press Enter or Space, to open a side panel
 with everything the service reports on that thing. The panel is the same from both ends: open the
 codec's row on the platform's page, or the platform's row on the codec's page, and it shows what the
-platform reports on that codec. The open panel is in the address (`?related=`), so Back closes it.
+platform reports on that codec. The open panel is in the address (`?related=`), so Back closes it. A link to a thing that is no longer related opens nothing and is dropped from the address.
 
 The panel has, in this order:
 
@@ -274,7 +274,7 @@ The panel has, in this order:
    the row. A thing known by two kinds of ID shows both.
 
 A part with nothing in it takes no space. When the service has reported nothing yet, the panel says so in
-one line. A reader who may not view what the service reports sees that said in plain words. An unmatched
+one line. A reader who may not view what the service reports sees that said in plain words. A read that fails for any other reason shows an error with **Retry**, never "Nothing reported yet". An unmatched
 row opens the same panel with its ID, how many times it was heard, when it was first and last heard and
 the names of the values it sent, and **Relate** in place of the others.
 
@@ -465,7 +465,8 @@ in the CLI are generated from them.
 - **A property reported before its stamp was kept is not on the service's list.** The list finds a
   property through the stamp each landing writes ([#3091](https://github.com/hyperscaleav/omniglass/issues/3091)).
   An older one is on its owner and not on the service's list.
-- **A log line about a system stays on the service.** A system has no log of its own yet.
+- **A log line about a system stays on the service.** A system has no log of its own yet
+  ([#3772](https://github.com/hyperscaleav/omniglass/issues/3772)).
 - **A system's own values show one service for each key.** When two services report the same key on a
   system, the newest value is the one a system rule reads, so only that service is listed.
 - **A service leaves a list at the next evaluation unless its relationship ended.** If its endpoint is

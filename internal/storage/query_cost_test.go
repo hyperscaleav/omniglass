@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -619,9 +621,19 @@ func TestQueryCostOfReadingWhatAServiceReported(t *testing.T) {
 // do not grow with them.
 func TestQueryCostOfReadingWhatAServiceReportedOnOneThing(t *testing.T) {
 	t.Parallel()
-	querycost.Check(t, querycost.Path{
-		Name: "read what a service reported on one component and on one system",
+	r := querycost.Check(t, querycost.Path{
+		Name:         "read what a service reported on one component and on one system",
+		LogEveryPlan: true,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			// At a few hundred rows a scan is cheaper than any index, so the planner
+			// takes it whatever indexes there are. With scans off, the read is cheap
+			// only when an index can serve it, which is what this proves; the
+			// setting is for connections opened after it, which are the gateway's.
+			var database string
+			if err := db.Conn.QueryRow(context.Background(), `select current_database()`).Scan(&database); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `alter database `+pgx.Identifier{database}.Sanitize()+` set enable_seqscan = off`)
 			ctx, all := context.Background(), scope.Set{All: true}
 			gw, id := reportedFixture(t, db, items)
 			var codec, room string
@@ -659,6 +671,33 @@ func TestQueryCostOfReadingWhatAServiceReportedOnOneThing(t *testing.T) {
 			}
 		},
 	})
+	// The filter is in the SQL, but a filter is only as cheap as the index that
+	// answers it: without one, the read walks every row the service sent in the
+	// range to return one thing's. So each statement's rows read, and its pages
+	// per call, must stay put as the service's records grow ten times over. Every
+	// plan is logged so a statement that was never planned cannot pass.
+	checked := 0
+	for sql, large := range r.Large.Costs {
+		small := r.Small.Costs[sql]
+		if large.Plan == "" || large.Read < 0 {
+			continue
+		}
+		checked++
+		short := strings.Join(strings.Fields(sql), " ")
+		if len(short) > 120 {
+			short = short[:120]
+		}
+		t.Logf("%s\n  rows read %d -> %d, pages per call %d -> %d\n%s", short, small.Read, large.Read, small.Pages/max(small.Calls, 1), large.Pages/max(large.Calls, 1), large.Plan)
+		if grew := large.Read > 2*small.Read && large.Read-small.Read >= 10; grew {
+			t.Errorf("a statement reads %d rows at %d items and %d at %d: it reads what the service reported on others to return one thing's\n%s\n%s", small.Read, r.Small.Items, large.Read, r.Large.Items, short, large.Plan)
+		}
+		if perSmall, perLarge := small.Pages/max(small.Calls, 1), large.Pages/max(large.Calls, 1); perLarge > 2*perSmall && perLarge-perSmall >= 10 {
+			t.Errorf("a statement reads %d pages a call at %d items and %d at %d\n%s\n%s", perSmall, r.Small.Items, perLarge, r.Large.Items, short, large.Plan)
+		}
+	}
+	if checked == 0 {
+		t.Error("no statement had a plan logged, so nothing was checked")
+	}
 }
 
 // A system's property keeps its past values, and a long-lived series has many.
@@ -765,6 +804,62 @@ func TestQueryCostOfLandingLogLinesOnTheirRecords(t *testing.T) {
 			}
 		},
 	})
+}
+
+// A service reports a value on a system through a relationship, and the landing
+// writes it only when it changes the series' newest row, so each landing reads
+// that one row first (#3739). The read must be a probe of the series' index and
+// cost the same whatever history the series holds: a series on a system with
+// months of samples must land as fast as a new one. The history here is older
+// than the value in force, and the landed value alternates so a row is written.
+func TestQueryCostOfLandingASystemPropertyReadsOneRowOfItsSeries(t *testing.T) {
+	t.Parallel()
+	var landed int
+	r := querycost.Check(t, querycost.Path{
+		Name:         "land a service's value on a system whose series keeps a long history",
+		LogEveryPlan: true,
+		LocksPerItem: "a property value is written under its owner's own lock (ADR-1747)",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw, id := reportedFixture(t, db, items)
+			db.Exec(t, `insert into property (ts, owner_kind, system_id, property_type_id, instance, value, provenance, source, observed_by_id)
+				select now() - interval '1 hour' - n * interval '1 second', 'system', y.id, (select id from property_type where name = 'call-state'), '',
+					to_jsonb(case when n % 2 = 0 then 'idle' else 'ringing' end), 'observed', 'ucc/http', $2::uuid
+				from (select id from system where name = 'room-2') y cross join generate_series(1, $1::int) n`, items*10, id)
+			db.Exec(t, `analyze property`)
+			key := storage.IdentityKey{Key: "ucc-room-id", Value: "R-2"}
+			return func() error {
+				res, err := gw.ResolveRecordOwners(ctx, map[string][]storage.IdentityKey{id: {key}})
+				if err != nil {
+					return err
+				}
+				o := res[id].Owners[key]
+				landed++
+				f := &storage.FannedRows{Writer: storage.FanoutWriter(id), Relationships: []string{o.RelationshipID}}
+				f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-state", Value: fmt.Sprintf("state-%d", landed), TS: time.Now().UTC(), Source: "ucc/http"})
+				_, err = gw.LandBatch(ctx, storage.IngestBatch{BatchID: fmt.Sprintf("system-guard-%d", landed), Writer: storage.PushWriter(), Fanned: f})
+				return err
+			}
+		},
+	})
+	checked := false
+	for _, c := range r.Large.Costs {
+		if !strings.Contains(c.SQL, "insert into property") || !strings.Contains(c.SQL, "not exists") || c.Plan == "" {
+			continue
+		}
+		checked = true
+		small := r.Small.Costs[c.SQL]
+		t.Logf("the landing's rows read: %d at %d items, %d at %d\n%s", small.Read, r.Small.Items, c.Read, r.Large.Items, c.Plan)
+		if !strings.Contains(c.Plan, "property_system_series_idx") {
+			t.Errorf("the landing guard does not read the system series index\n%s", c.Plan)
+		}
+		if c.Read > 2*small.Read+10 {
+			t.Errorf("the landing reads %d rows at %d items and %d at %d: it reads the series' history\n%s", small.Read, r.Small.Items, c.Read, r.Large.Items, c.Plan)
+		}
+	}
+	if !checked {
+		t.Error("no landing statement had a plan logged, so nothing was checked")
+	}
 }
 
 // The components list says of each component whether it is, or was, the
