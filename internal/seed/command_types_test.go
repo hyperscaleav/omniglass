@@ -45,9 +45,9 @@ func TestSeedCommandTypesShipSetOutlet(t *testing.T) {
 	byName := map[string]storage.CommandType{}
 	for _, ct := range types {
 		byName[ct.Name] = ct
-		outlet := ct.Name == "set-outlet"
+		outlet := ct.Name == "set-outlet" || ct.Name == "set-poe"
 		if !outlet && (ct.PowerOutletParam != "" || ct.InstanceParam != "") {
-			t.Errorf("seeded command type %q names power_outlet_param %q, instance_param %q, want only set-outlet to name an outlet",
+			t.Errorf("seeded command type %q names power_outlet_param %q, instance_param %q, want only set-outlet and set-poe to name an outlet or a port",
 				ct.Name, ct.PowerOutletParam, ct.InstanceParam)
 		}
 	}
@@ -106,5 +106,51 @@ func TestSeedCommandTypesShipSetOutlet(t *testing.T) {
 	// An outlet past 4 (a larger PDU's): the schema no longer refuses it.
 	if _, err := gw.IssueCommand(ctx, actor, "component", "pdu-1", "set-outlet", "", nil, json.RawMessage(`{"outlet":5,"state":"off"}`)); err != nil {
 		t.Errorf("set-outlet off on outlet 5: %v", err)
+	}
+}
+
+// TestSeedShipsTheCyclesThatGoThroughWhatFeedsAComponent pins the commands a
+// person asks of a powered component (#3634): power-cycle settles on the
+// outlet that feeds it and poe-cycle on the PoE port, each disruptive so what
+// loses power is held. The PoE port is switched by set-poe, as the PDU's
+// outlet is by set-outlet: a cycle intends the port on, having seen it off.
+func TestSeedShipsTheCyclesThatGoThroughWhatFeedsAComponent(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	for name, target := range map[string]string{"power-cycle": "outlet-state", "poe-cycle": "poe-state"} {
+		ct, err := gw.GetCommandType(ctx, name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if ct.TargetPropertyType != target || !ct.Disruptive || ct.QuietSeconds <= 0 || ct.HoldSeconds <= ct.QuietSeconds || ct.SettleWindowSeconds <= 30 {
+			t.Errorf("%s = %+v, want a disruptive command settling on %s within a window past a 30 s walk", name, ct, target)
+		}
+		if len(ct.ParamsSchema) != 0 && string(ct.ParamsSchema) != "null" {
+			t.Errorf("%s takes params %s; the relationship says which outlet or port", name, ct.ParamsSchema)
+		}
+	}
+	sp, err := gw.GetCommandType(ctx, "set-poe")
+	if err != nil {
+		t.Fatalf("set-poe: %v", err)
+	}
+	if sp.InstanceParam != "port" || sp.PowerOutletParam != "port" || sp.ValueParam != "state" || sp.TargetPropertyType != "poe-state" || !sp.Disruptive {
+		t.Errorf("set-poe = %+v, want port its instance, state its value, settling on poe-state", sp)
+	}
+	var vm map[string]struct {
+		Intended string `json:"intended"`
+		Through  string `json:"through"`
+	}
+	if err := json.Unmarshal(sp.ValueMap, &vm); err != nil || vm["cycle"].Intended != "on" || vm["cycle"].Through != "off" {
+		t.Errorf("set-poe value map = %s (%v), want cycle to intend on through off", sp.ValueMap, err)
 	}
 }

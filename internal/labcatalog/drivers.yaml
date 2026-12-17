@@ -447,6 +447,7 @@ drivers:
                 - "1.3.6.1.2.1.31.1.1.1.15"
                 - "1.3.6.1.4.1.55570.2.1.1"
                 - "1.3.6.1.4.1.55570.2.1.2"
+                - "1.3.6.1.4.1.55570.2.1.3"
                 - "1.3.6.1.2.1.2.2.1.1"
           instance: { oid: "1.3.6.1.2.1.31.1.1.1.1" }
           # One row is one port (#2889).
@@ -455,6 +456,7 @@ drivers:
             - { name: link-state, extract: { oid: "1.3.6.1.2.1.2.2.1.8" }, transform: { map: { "1": up, "2": down } } }
             - { name: link-speed, extract: { oid: "1.3.6.1.2.1.31.1.1.1.15" } }
             - { name: port-poe-power, extract: { oid: "1.3.6.1.4.1.55570.2.1.1" }, transform: { scale: 0.001 } }
+            - { name: poe-state, extract: { oid: "1.3.6.1.4.1.55570.2.1.3" } }
             - { name: port-error-count, extract: { oid: "1.3.6.1.4.1.55570.2.1.2" } }
             - { name: port-index, extract: { oid: "1.3.6.1.2.1.2.2.1.1" } }
         - name: neighbors
@@ -481,6 +483,48 @@ drivers:
           row: address
           emits:
             - { name: fdb-port, extract: { oid: "1.3.6.1.2.1.17.7.1.2.2.1.2" } }
+  - id: gantry-poe-api
+    label: Gantry PoE API
+    version: "1.0.0"
+    spec:
+      version: 1
+      # The Gantry PoE switch's control face (#3634): its http-api on 80,
+      # every request behind basic auth, switching one port's PoE power on or
+      # off or cycling it, as managed switches do from their web API. It
+      # carries the switch's commands, and reads only the identity the JSON
+      # document's agent block names (the poll that carries its login to the
+      # outpost); gantry-poe-snmp reads the ports, so its next walk shows the
+      # port at poe-state[ge2], which is what set-poe settles on.
+      transport: http
+      stars: [firmware-version]
+      inputs:
+        - { name: host, kind: string, required: true }
+        - { name: port, kind: number, default: "80" }
+        - { name: login, kind: secret, secret_type: basic-auth, required: true }
+      session:
+        credential: login
+        scheme: basic
+      polls:
+        - name: identity
+          schedule: { every: 5m }
+          request: { path: /switch.json }
+          emits:
+            - { name: model-number, extract: { jsonpath: Agent.Model } }
+            - { name: serial-number, extract: { jsonpath: Agent.SerialNumber } }
+            - { name: firmware-version, extract: { jsonpath: Agent.Version } }
+      commands:
+        - command_type: set-poe
+          request: { method: POST, path: /api/ports/poe, body: { port: "${arg.port}", state: "${arg.state}" } }
+      # A component a port feeds is power cycled through it, and a reboot of
+      # the switch itself drops the power of every port it feeds.
+      provides:
+        - type: power
+          instances: ports
+          values: [poe-state]
+          state: { key: poe-state, off: ["off", "disabled"] }
+          reboot_drops_power: true
+          operations:
+            poe-cycle: { command: set-poe, port: "$instance", state: cycle }
   - id: ferrite-pdu-api
     label: Ferrite PDU API
     version: "1.0.0"
@@ -516,6 +560,17 @@ drivers:
         # state as the text the PDU takes.
         - command_type: set-outlet
           request: { method: POST, path: /api/outlets/state, body: { outlet: "${arg.outlet}", state: "${arg.state}" } }
+      # A component an outlet feeds is power cycled through it (#3634): the
+      # PDU reboots that outlet, and the command settles on the outlet's state
+      # that ferrite-pdu-snmp's walk reads. This driver carries the command and
+      # ferrite-pdu-snmp reads the outlets, so the state key is that one's.
+      provides:
+        - type: power
+          instances: outlets
+          values: [outlet-state]
+          state: { key: outlet-state, off: ["off"] }
+          operations:
+            power-cycle: { command: set-outlet, outlet: "$instance", state: reboot }
   - id: kestrel-api
     label: Kestrel Device API
     version: "1.0.0"
