@@ -417,3 +417,30 @@ func TestACycleOfACameraHoldsWhatItFeeds(t *testing.T) {
 		t.Error("the switch itself is held")
 	}
 }
+
+// A cycle the PDU refuses took nothing down, so its hold ends with the refusal
+// rather than lasting its whole hold time. The end of a hold on an execution
+// error is phase 1's fix in command_hold.go (#3633); this waits for it.
+func TestACycleThePDURefusesEndsItsHold(t *testing.T) {
+	t.Parallel()
+	t.Skip("waits for phase 1's fix that an execution error ends a command hold (command_hold.go)")
+	r := newPowerRig(t, pduPower, "hosted-1")
+	r.listed(t, "3", r.now(t))
+	r.exec(t, `insert into host_relationship (upstream_component_id, upstream_instance, downstream_component_id, by) values ($1, 'slot', $2, 'hand')`, r.down, r.rooms["hosted-1"])
+	cmd := r.cycle(t)
+	if d := r.pull(t, "outpost-a"); len(d) != 1 {
+		t.Fatalf("pulled %+v", d)
+	}
+	if n := r.count(t, `select count(*) from command_hold where command_id = $1 and ended_at is null`, cmd.ID); n != 2 {
+		t.Fatalf("%d holds before the refusal, want the display and what it hosts", n)
+	}
+	if err := r.gw.RecordCommandExecution(r.ctx, "outpost-a", cmd.ID, "the PDU answered 403", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.ExportEndCommandHolds(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.count(t, `select count(*) from command_hold where command_id = $1 and ended_at is null`, cmd.ID); n != 0 {
+		t.Errorf("%d holds still open after the PDU refused the cycle, want none", n)
+	}
+}
