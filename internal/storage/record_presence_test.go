@@ -768,3 +768,36 @@ func TestARelationshipEndedWhileAPassWritesStillEndsItsPresence(t *testing.T) {
 		t.Fatalf("%d alarms left open for a relationship that ended", open)
 	}
 }
+
+// A large service that goes quiet is written in several transactions. Each
+// owner written takes a lock to the end of its transaction, and every
+// transaction on the server shares one lock table, so one that took them all
+// could leave no room for a landing.
+func TestALargeServicesPresenceIsWrittenInSeveralTransactions(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	const systems = 1500
+	for _, q := range []string{
+		`insert into system (name) select 'many-' || n from generate_series(1, 1500) n`,
+		`insert into observation_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+			select c.id, s.name, s.id, k.id, s.name, 'seed' from component c, system s, property_type k
+			where c.name = 'ucc' and s.name like 'many-%' and k.name = 'ucc-room-id'`,
+		`insert into observation_relationship_live (relationship_id, last_reported_at, missing_since)
+			select id, now() - interval '1 hour', now() from observation_relationship where upstream_instance like 'many-%'`,
+	} {
+		if _, err := r.conn.Exec(r.ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.gw.RecordPresencePass(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var written, most int
+	if err := r.conn.QueryRow(r.ctx, `select coalesce(sum(n), 0), coalesce(max(n), 0) from
+		(select count(*) n from record_presence_state where presence = 'missing' group by xmin::text) t`).Scan(&written, &most); err != nil {
+		t.Fatal(err)
+	}
+	if written != systems || most > 1000 {
+		t.Fatalf("wrote %d of %d, %d in one transaction; want all, at most 1000 in each", written, systems, most)
+	}
+}

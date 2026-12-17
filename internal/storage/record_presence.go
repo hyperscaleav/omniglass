@@ -120,8 +120,14 @@ var recordPresenceAfterRead sync.Map
 // it has worked out each presence.
 var recordPresenceBeforeWrite sync.Map
 
-// recordPresenceBatch bounds the properties one write of presence carries.
+// recordPresenceBatch bounds the pairs one read of changed presence finds.
 const recordPresenceBatch = 5000
+
+// recordPresenceWrite bounds the pairs one transaction writes. Each pair's
+// owner takes a lock of its own, held to the end of the transaction, and all
+// the server's transactions share one lock table. So a large service that goes
+// quiet is written in several short transactions, not in one that fills it.
+const recordPresenceWrite = 1000
 
 // relationshipPresenceSQL is the presence of one relationship r with its live
 // row l: ended once it has ended, missing while missing_since is set, else
@@ -217,101 +223,109 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 			return nil
 		}
 		runPresenceHooks(&recordPresenceAfterRead, pairService)
-		err = p.sampleWrite(ctx, "record presence", func(ctx context.Context, tx pgx.Tx) error {
-			// The pairs above are only a hint. Lock the live rows of the pairs
-			// in a fixed order, then work out each presence, so that no
-			// landing changes a row between the read and the write. A pass
-			// that waits here reads what the one before it committed. The
-			// subject is one column or the other, read as one value so the
-			// pairs join by hash: an "or" compares every pair with every row.
-			if _, err := tx.Exec(ctx, `select l.relationship_id from observation_relationship_live l
-				join observation_relationship r on r.id = l.relationship_id
-				join unnest($1::uuid[], $2::uuid[]) c(service, owner)
-					on r.upstream_component_id = c.service and coalesce(r.downstream_component_id, r.downstream_system_id) = c.owner
-				order by l.relationship_id for update of l`, pairService, pairOwner); err != nil {
-				return err
+		for at := 0; at < len(pairService); at += recordPresenceWrite {
+			to := min(at+recordPresenceWrite, len(pairService))
+			if err := p.writeRecordPresence(ctx, pairService[at:to], pairOwner[at:to], pairKind[at:to]); err != nil {
+				return fmt.Errorf("storage: write record presence: %w", err)
 			}
-			var rowService, kind, owner, svcName, presence, oldInstance, oldPresence []string
-			rows, err := tx.Query(ctx, presencePairsSQL, pairService, pairOwner, pairKind)
-			if err != nil {
-				return err
-			}
-			var sv, k, o, n string
-			var now, oi, op *string
-			var rel, relPresence, relIDs, relPresences []string
-			if _, err := pgx.ForEachRow(rows, []any{&sv, &k, &o, &n, &now, &oi, &op, &relIDs, &relPresences}, func() error {
-				rel, relPresence = append(rel, relIDs...), append(relPresence, relPresences...)
-				rowService, kind, owner, svcName = append(rowService, sv), append(kind, k), append(owner, o), append(svcName, n)
-				presence = append(presence, textOf(now))
-				oldInstance, oldPresence = append(oldInstance, textOf(oi)), append(oldPresence, textOf(op))
-				return nil
-			}); err != nil {
-				return err
-			}
-			runPresenceHooks(&recordPresenceBeforeWrite, pairService)
-			dbTime, err := dbNow(ctx, tx)
-			if err != nil {
-				return err
-			}
-			var writes []PropertySampleWrite
-			var stService, stOwner, stKind, stInstance, stPresence []string
-			for i := range rowService {
-				want := presence[i]
-				if want == "" {
-					want = "ended" // every relationship of the pair is gone
-				}
-				renamed := oldInstance[i] != "" && oldInstance[i] != svcName[i]
-				if renamed && oldPresence[i] != "ended" {
-					writes = append(writes, PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.ListedByService, Instance: oldInstance[i], Value: "ended", TS: dbTime})
-				}
-				written := oldPresence[i]
-				if renamed || oldInstance[i] == "" {
-					written = ""
-				}
-				if want != written && !(want == "ended" && written == "") {
-					writes = append(writes, PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.ListedByService, Instance: svcName[i], Value: want, TS: dbTime})
-				}
-				if want == "ended" && written == "" && oldInstance[i] == "" {
-					continue // nothing was ever written, so there is nothing to end
-				}
-				stService, stOwner, stKind = append(stService, rowService[i]), append(stOwner, owner[i]), append(stKind, kind[i])
-				stInstance, stPresence = append(stInstance, svcName[i]), append(stPresence, want)
-			}
-			// Each owner is named by its id, which is its primary key, so the
-			// batch is told so and does not look each one up again.
-			bt := newBatchTx(tx)
-			for i := range writes {
-				bt.arcs[writes[i].OwnerKind+"\x00"+writes[i].OwnerID] = writes[i].OwnerID
-			}
-			if len(writes) > 0 {
-				if err := p.writePropertySamples(ctx, bt, gatewayWriter(writerclass.Process), writes, true); err != nil {
-					return err
-				}
-			}
-			if len(stService) > 0 {
-				if _, err := tx.Exec(ctx, `insert into record_presence_state as s (service_id, owner_id, owner_kind, instance, presence)
-					select * from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[])
-					on conflict (service_id, owner_id) do update set instance = excluded.instance, presence = excluded.presence
-					where (s.instance, s.presence) is distinct from (excluded.instance, excluded.presence)`,
-					stService, stOwner, stKind, stInstance, stPresence); err != nil {
-					return err
-				}
-			}
-			// Note each relationship's presence as it was read above, not as it
-			// is now: one that ended or was made since then still differs from
-			// what is noted, so the next pass looks at its pair again.
-			_, err = tx.Exec(ctx, `update observation_relationship_live l set presence_written = x.presence
-				from unnest($1::uuid[], $2::text[]) x(id, presence)
-				where l.relationship_id = x.id and l.presence_written is distinct from x.presence`, rel, relPresence)
-			return err
-		})
-		if err != nil {
-			return fmt.Errorf("storage: write record presence: %w", err)
 		}
 		if len(pairService) < recordPresenceBatch {
 			return nil
 		}
 	}
+}
+
+// writeRecordPresence writes the presence of these (service, owner) pairs in
+// one transaction: at most recordPresenceWrite of them, as each takes a lock.
+func (p *PG) writeRecordPresence(ctx context.Context, pairService, pairOwner, pairKind []string) error {
+	return p.sampleWrite(ctx, "record presence", func(ctx context.Context, tx pgx.Tx) error {
+		// The pairs above are only a hint. Lock the live rows of the pairs
+		// in a fixed order, then work out each presence, so that no
+		// landing changes a row between the read and the write. A pass
+		// that waits here reads what the one before it committed. The
+		// subject is one column or the other, read as one value so the
+		// pairs join by hash: an "or" compares every pair with every row.
+		if _, err := tx.Exec(ctx, `select l.relationship_id from observation_relationship_live l
+			join observation_relationship r on r.id = l.relationship_id
+			join unnest($1::uuid[], $2::uuid[]) c(service, owner)
+				on r.upstream_component_id = c.service and coalesce(r.downstream_component_id, r.downstream_system_id) = c.owner
+			order by l.relationship_id for update of l`, pairService, pairOwner); err != nil {
+			return err
+		}
+		var rowService, kind, owner, svcName, presence, oldInstance, oldPresence []string
+		rows, err := tx.Query(ctx, presencePairsSQL, pairService, pairOwner, pairKind)
+		if err != nil {
+			return err
+		}
+		var sv, k, o, n string
+		var now, oi, op *string
+		var rel, relPresence, relIDs, relPresences []string
+		if _, err := pgx.ForEachRow(rows, []any{&sv, &k, &o, &n, &now, &oi, &op, &relIDs, &relPresences}, func() error {
+			rel, relPresence = append(rel, relIDs...), append(relPresence, relPresences...)
+			rowService, kind, owner, svcName = append(rowService, sv), append(kind, k), append(owner, o), append(svcName, n)
+			presence = append(presence, textOf(now))
+			oldInstance, oldPresence = append(oldInstance, textOf(oi)), append(oldPresence, textOf(op))
+			return nil
+		}); err != nil {
+			return err
+		}
+		runPresenceHooks(&recordPresenceBeforeWrite, pairService)
+		dbTime, err := dbNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		var writes []PropertySampleWrite
+		var stService, stOwner, stKind, stInstance, stPresence []string
+		for i := range rowService {
+			want := presence[i]
+			if want == "" {
+				want = "ended" // every relationship of the pair is gone
+			}
+			renamed := oldInstance[i] != "" && oldInstance[i] != svcName[i]
+			if renamed && oldPresence[i] != "ended" {
+				writes = append(writes, PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.ListedByService, Instance: oldInstance[i], Value: "ended", TS: dbTime})
+			}
+			written := oldPresence[i]
+			if renamed || oldInstance[i] == "" {
+				written = ""
+			}
+			if want != written && !(want == "ended" && written == "") {
+				writes = append(writes, PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.ListedByService, Instance: svcName[i], Value: want, TS: dbTime})
+			}
+			if want == "ended" && written == "" && oldInstance[i] == "" {
+				continue // nothing was ever written, so there is nothing to end
+			}
+			stService, stOwner, stKind = append(stService, rowService[i]), append(stOwner, owner[i]), append(stKind, kind[i])
+			stInstance, stPresence = append(stInstance, svcName[i]), append(stPresence, want)
+		}
+		// Each owner is named by its id, which is its primary key, so the
+		// batch is told so and does not look each one up again.
+		bt := newBatchTx(tx)
+		for i := range writes {
+			bt.arcs[writes[i].OwnerKind+"\x00"+writes[i].OwnerID] = writes[i].OwnerID
+		}
+		if len(writes) > 0 {
+			if err := p.writePropertySamples(ctx, bt, gatewayWriter(writerclass.Process), writes, true); err != nil {
+				return err
+			}
+		}
+		if len(stService) > 0 {
+			if _, err := tx.Exec(ctx, `insert into record_presence_state as s (service_id, owner_id, owner_kind, instance, presence)
+				select * from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[])
+				on conflict (service_id, owner_id) do update set instance = excluded.instance, presence = excluded.presence
+				where (s.instance, s.presence) is distinct from (excluded.instance, excluded.presence)`,
+				stService, stOwner, stKind, stInstance, stPresence); err != nil {
+				return err
+			}
+		}
+		// Note each relationship's presence as it was read above, not as it
+		// is now: one that ended or was made since then still differs from
+		// what is noted, so the next pass looks at its pair again.
+		_, err = tx.Exec(ctx, `update observation_relationship_live l set presence_written = x.presence
+			from unnest($1::uuid[], $2::text[]) x(id, presence)
+			where l.relationship_id = x.id and l.presence_written is distinct from x.presence`, rel, relPresence)
+		return err
+	})
 }
 
 // runPresenceHooks runs, once, the hook a test set for any of the services.
