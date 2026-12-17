@@ -2,12 +2,14 @@ package storage_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/accesspath"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycost"
 )
 
@@ -32,6 +34,45 @@ func fleet(t testing.TB, db *querycost.DB, prefix string, n int) {
 func bindPortRule(t testing.TB, db *querycost.DB) {
 	t.Helper()
 	db.Exec(t, `insert into component_event_rule_binding (rule_id, product_id) select r.id, (select id from product limit 1) from component_event_rule r where r.name = $1`, storage.PortLinkRule)
+}
+
+// The busy reads of relationships find each one by the index on the end they
+// start from. With a search of the index priced as the only fair choice, none
+// falls back to reading a whole table: a read that can only scan costs every
+// alarm and every reboot the whole fleet.
+func TestTheBusyReadsOfRelationshipsSearchAnIndex(t *testing.T) {
+	t.Parallel()
+	r := newPortRig(t)
+	mustExec(t, r.conn, `insert into component (name, product_id) select 'many-' || n, (select id from product limit 1) from generate_series(1, 600) n`)
+	for _, relType := range []string{"power", "connection", "host", "signal"} {
+		carries, value := "", ""
+		if relType == "signal" {
+			carries, value = ", carries", ", 'media'"
+		}
+		mustExec(t, r.conn, `insert into `+relType+`_relationship (downstream_component_id, upstream_component_id, upstream_instance, by`+carries+`)
+			select d.id, u.id, 'p' || n, 'seed'`+value+` from generate_series(61, 600) n join component d on d.name = 'many-' || n
+			join component u on u.name = 'many-' || (n % 60 + 1)`)
+		mustExec(t, r.conn, `analyze `+relType+`_relationship`)
+	}
+	for name, read := range storage.ExportRelationshipReads(r.comps["switch-1"]) {
+		plan, err := accesspath.Explain(r.ctx, r.conn, read[0].(string), read[1:]...)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		seen := 0
+		for _, s := range plan {
+			if !strings.HasSuffix(s.Relation, "_relationship") {
+				continue
+			}
+			seen++
+			if !strings.Contains(s.Cond, "stream_component_id = ") || s.Disabled {
+				t.Errorf("%s reads all of a table: %s", name, s)
+			}
+		}
+		if seen == 0 {
+			t.Errorf("%s reads no relationship table:\n\t%s", name, plan)
+		}
+	}
 }
 
 // One component stops answering in a fleet where every component has power and

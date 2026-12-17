@@ -17,6 +17,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/metrictime"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	"github.com/jackc/pgx/v5"
 )
@@ -1036,14 +1037,28 @@ type holdAsk struct {
 	HoldInput
 }
 
-// takenDownSQL is what one component r.id of a hold-set walk takes down: what
-// runs on it and, at the target of a power command, what its outlets feed.
-const takenDownSQL = `
-				select 'host' as type, '' as upstream_instance, downstream_component_id as downstream
-				from host_relationship where upstream_component_id = r.id and ended_at is null
-				union all
-				select 'power', upstream_instance, downstream_component_id
-				from power_relationship where upstream_component_id = r.id and ended_at is null and r.power and r.id = r.target`
+// takenDownTypes are the types a hold-set walk follows, and takenDownSQL the
+// relationships it follows from a component it has reached (w): what runs on
+// it and, at the target of a power command, what its outlets feed.
+var (
+	takenDownTypes = []string{relationship.TypeHost, relationship.TypePower}
+	takenDownSQL   = joinLiveSQL(takenDownTypes, `r.upstream = w.id and (r.type = '`+relationship.TypeHost+`' or (w.power and w.id = w.target))`)
+)
+
+// holdWalkSQL is what each ask takes down: the targets are $1, and $2 says
+// which of them a power command is for.
+var holdWalkSQL = `
+	with recursive ask as (
+		select ord, target::uuid as target, power from unnest($1::text[], $2::bool[]) with ordinality as a(target, power, ord)
+	),
+	reach(ord, power, target, id) as (
+		select ord, power, target, target from ask
+		union
+		select w.ord, w.power, w.target, r.downstream from reach w ` + takenDownSQL + `
+	)
+	select w.ord - 1, r.type, w.id::text, r.upstream_instance, r.downstream::text
+	from reach w ` + takenDownSQL + `
+	order by w.ord, w.id, r.downstream, r.type, r.upstream_instance`
 
 // holdSets loads what ResolveHoldSet reads for a pull's disruptive
 // deliveries: the live host relationships below each target (and, for a power
@@ -1068,18 +1083,7 @@ func (p *PG) holdSets(ctx context.Context, asks []holdAsk) error {
 		targets[i], outposts[i], power[i] = a.Target, a.Outpost, a.Power
 		reached(a.Target, i)
 	}
-	rows, err := p.pool.Query(ctx, `
-		with recursive ask as (
-			select ord, target::uuid as target, power from unnest($1::text[], $2::bool[]) with ordinality as a(target, power, ord)
-		),
-		reach(ord, power, target, id) as (
-			select ord, power, target, target from ask
-			union
-			select r.ord, r.power, r.target, d.downstream from reach r join lateral (`+takenDownSQL+`) d on true
-		)
-		select r.ord - 1, d.type, r.id::text, d.upstream_instance, d.downstream::text
-		from reach r join lateral (`+takenDownSQL+`) d on true
-		order by r.ord, r.id, d.downstream, d.type, d.upstream_instance`, targets, power)
+	rows, err := p.pool.Query(ctx, holdWalkSQL, targets, power)
 	if err != nil {
 		return fmt.Errorf("storage: hold-set relationships: %w", err)
 	}

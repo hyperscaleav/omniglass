@@ -36,18 +36,24 @@ var reliedOnTypes = func() []string {
 	return out
 }()
 
-// reliedOnSQL is every live relationship of those types as one list: type,
-// upstream, upstream_instance (” for none) and downstream. A join on
-// upstream or downstream goes into each table, so it is read by that end's
-// index.
-var reliedOnSQL = func() string {
-	parts := make([]string, len(reliedOnTypes))
-	for i, name := range reliedOnTypes {
+// joinLiveSQL joins the live relationships of the types as r (type, upstream,
+// upstream_instance, empty for none, and downstream) on the condition given.
+//
+// Live is asked in the join and never inside an arm of the union: Postgres
+// reads a union of plain tables by each table's own index on the end joined
+// on, and one whose arms filter by scanning every table in full.
+func joinLiveSQL(types []string, on string) string {
+	parts := make([]string, len(types))
+	for i, name := range types {
 		parts[i] = `select '` + name + `'::text as type, upstream_component_id as upstream, coalesce(upstream_instance, '') as upstream_instance,
-				downstream_component_id as downstream from ` + relationshipTable(name) + ` where ended_at is null`
+				downstream_component_id as downstream, ended_at from ` + relationshipTable(name)
 	}
-	return "(" + strings.Join(parts, "\n\t\t\tunion all ") + ")"
-}()
+	return "join (" + strings.Join(parts, "\n\t\t\tunion all ") + ") r on r.ended_at is null and (" + on + ")"
+}
+
+// joinReliedOnSQL is joinLiveSQL over every type one component relies on
+// another by.
+func joinReliedOnSQL(on string) string { return joinLiveSQL(reliedOnTypes, on) }
 
 // PortLinkKey is the property a switch reports each port's link on, one
 // instance per port named as its port table names it (link-state[ge3]).

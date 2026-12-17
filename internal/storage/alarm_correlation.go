@@ -92,13 +92,13 @@ var roundInputsSQL = `
 		union
 		select down.src, down.src_key, down.port, r.downstream, c.causes, down.depth + 1
 		from down join cause c on c.key = down.key
-		join ` + reliedOnSQL + ` r on r.upstream = down.id and r.type = any(c.along) and (not c.on_port or r.upstream_instance = down.port)
+		` + joinReliedOnSQL(`r.upstream = down.id and r.type = any(c.along) and (not c.on_port or r.upstream_instance = down.port)`) + `
 		where down.depth < 64
 	), above(id, key) as (
 		select src, key from expl
 		union
 		select r.upstream, c.key from above join cause c on c.causes = above.key
-		join ` + reliedOnSQL + ` r on r.downstream = above.id and r.type = any(c.along)
+		` + joinReliedOnSQL(`r.downstream = above.id and r.type = any(c.along)`) + `
 	), earliest(at) as (
 		select min(least(a.raised_at, r.raised_at)) - make_interval(secs => ` + fmt.Sprint(correlate.NoticeGap.Seconds()) + `)
 		from alarm a join named_rule k on k.id = a.raised_by_rule_id left join alarm r on r.id = a.root_alarm_id
@@ -115,10 +115,10 @@ var roundInputsSQL = `
 		select component_id, key from (select component_id, key from mine union select component_id, key from adopt) s
 		union
 		select r.upstream, c.key from up join cause c on c.causes = up.key
-		join ` + reliedOnSQL + ` r on r.downstream = up.id and r.type = any(c.along)
+		` + joinReliedOnSQL(`r.downstream = up.id and r.type = any(c.along)`) + `
 	)
 	select distinct false, r.downstream::text, r.upstream::text, r.type, r.upstream_instance, null::timestamptz, false, '', false, '', '', null::timestamptz, ''
-	from up join cause c on c.causes = up.key join ` + reliedOnSQL + ` r on r.downstream = up.id and r.type = any(c.along)
+	from up join cause c on c.causes = up.key ` + joinReliedOnSQL(`r.downstream = up.id and r.type = any(c.along)`) + `
 	union all
 	select true, a.id::text, a.component_id::text, ` + linkInstanceSQL + `, '', a.raised_at, l.health_effect = 'outage',
 		case when r.cleared_at is null and a.promoted_at is null then coalesce(r.id::text, '') else '' end,
@@ -421,6 +421,17 @@ const takeRootRechecksSQL = `with due as (
 	)
 	select distinct component_id::text from due`
 
+// quietBelowSQL is the open alarms held quiet on or below the components
+// marked, $1.
+var quietBelowSQL = `with recursive down(id, depth) as (
+		select unnest($1::uuid[]), 0
+		union
+		select r.downstream, down.depth + 1 from down ` + joinReliedOnSQL(`r.upstream = down.id`) + ` where down.depth < 64
+	)
+	select a.id::text from alarm a join alarm r on r.id = a.root_alarm_id and r.cleared_at is null
+	where a.component_id in (select id from down) and a.cleared_at is null and a.promoted_at is null
+	order by a.id`
+
 // recheckRoots checks again the open caused alarms below every marked
 // component (alarm_root_recheck_due): one a relationship of was made, ended
 // or changed, which the trigger on each type's table marks (#3663), or one
@@ -453,14 +464,7 @@ func (p *PG) recheckRoots(ctx context.Context) error {
 	if len(marked) == 0 {
 		return nil
 	}
-	ids, err := collectStrings(ctx, tx, `with recursive down(id, depth) as (
-			select unnest($1::uuid[]), 0
-			union
-			select r.downstream, down.depth + 1 from down join `+reliedOnSQL+` r on r.upstream = down.id where down.depth < 64
-		)
-		select a.id::text from alarm a join alarm r on r.id = a.root_alarm_id and r.cleared_at is null
-		where a.component_id in (select id from down) and a.cleared_at is null and a.promoted_at is null
-		order by a.id`, marked)
+	ids, err := collectStrings(ctx, tx, quietBelowSQL, marked)
 	if err != nil {
 		return fmt.Errorf("storage: alarms to check for a root: %w", err)
 	}
