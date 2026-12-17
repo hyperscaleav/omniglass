@@ -131,6 +131,22 @@ func TestARuleWaitsForTheUpstreamsFirstValue(t *testing.T) {
 	r.draws(t, "server-1", "4", 0)
 	r.is(t, "display-1", "on")
 	r.want(t, "display-1", false, "outlet 3 has no value, though outlet 4 does")
+	// Waiting is not clearing: an alarm the rule raised stays while the outlet
+	// it now reads has no value.
+	r.draws(t, "server-1", "3", 0)
+	r.want(t, "display-1", true, "outlet 3 draws nothing")
+	r.gw.EventKicks() // one pass sees the move whole
+	unrelate(t, r.gw, "power", "display-1", "server-1")
+	relate(t, r.gw, "power", "display-1", "server-1", "5")
+	r.is(t, "display-1", "on")
+	if err := r.gw.EventTick(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from component_event_due`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("marks left after the pass: %d (%v)", left, err)
+	}
+	r.want(t, "display-1", true, "outlet 5 has no value yet: the rule waits and the alarm stays")
 }
 
 // A connection reads as a power relationship does, at the port it is on, and a
