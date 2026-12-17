@@ -1,0 +1,39 @@
+# The headquarters conference system: the projector is reached through the
+# network switch. Off camera the projector's lamp wears out, then the switch
+# goes down and takes the projector with it.
+title: An alarm names a cause only when we know the cause
+description: A switch goes down and takes a projector with it. The projector's worn lamp is a different problem, so it keeps its own line and people are told.
+setup:
+  - post: /components/hq-divisible-conference-1-projection-1/dependencies
+    body: { upstream: hq-divisible-conference-1-network-switch-1, kind: path }
+  - put: /components/hq-divisible-conference-1-projection-1/impairment
+    body: { faults: [{ name: lamp-near-end }] }
+  - until: { get: /components/hq-divisible-conference-1-projection-1/alarms, contains: 'Light source worn', timeout: 120000 }
+  - put: /components/hq-divisible-conference-1-network-switch-1/impairment
+    body: { unplugged: true }
+  - pause: 3
+  - put: /components/hq-divisible-conference-1-projection-1/impairment
+    body: { unplugged: true, faults: [{ name: lamp-near-end }] }
+  - until: { get: /components/hq-divisible-conference-1-projection-1/alarms, contains: 'root_alarm', timeout: 120000 }
+steps:
+  - goto: /alarms
+    caption: A network switch is down. A projector is reached through it.
+  - click: '[data-alarm]:has-text("network-switch") button:has-text("caused")'
+    caption: Open what the switch caused.
+  - click: '[data-caused]:has-text("projection") [data-testid=alarm-message]'
+    caption: The projector stopped answering because of the switch. Open its alarm.
+  - wait: { selector: '[role=dialog] :text("held back") >> nth=0' }
+    caption: The switch is named as the cause, so this message was held back.
+  - click: '[role=dialog] button[aria-label=Close]'
+    caption: Back to the list.
+  - click: '[data-alarm]:has-text("projection"):has-text("Light source worn") [data-testid=alarm-message]'
+    caption: The same projector has a worn lamp. The switch did not cause that.
+  - wait: { selector: '[role=dialog] :text("sent") >> nth=0' }
+    caption: No cause is named, and people were told about the lamp.
+  - goto: /alarms
+    caption: Back to the list.
+  - click: '[data-alarm]:has-text("network-switch") button:has-text("caused")'
+    caption: The switch's group holds only what the switch caused.
+  - wait: { selector: '[data-alarm]:not([data-caused]):has-text("projection"):has-text("Light source worn")' }
+    caption: The lamp alarm stands on its own line, outside the switch's group.
+    poster: true
