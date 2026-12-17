@@ -797,6 +797,8 @@ const (
 // each with its reason. A key leaves this list by joining a panel.
 var platformKeysOffPage = map[string]string{
 	writerclass.Health: offVerdict,
+	// The age of a service that pushes (#3633).
+	writerclass.HeardAgeRatio: "on the service's own component page: it says the service is quiet, nothing of the platform",
 	// The Outposts page already shows each outpost's release and its mark.
 	writerclass.ReleaseSkew: offOutpostDetail,
 

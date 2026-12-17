@@ -21,6 +21,9 @@ var Subsystems = []Cluster{
 		"system", "system_member",
 		"component", "component_dependency", "dependency_proposal",
 		"endpoint", "endpoint_live",
+		// A component that only pushes its values (#3633): when it last
+		// pushed, and since when the server has waited to hear from it.
+		"component_push_live", "pushed_component_watch",
 	}},
 	{Name: "catalog", Tables: []string{
 		"vendor", "product", "product_property", "product_metric",

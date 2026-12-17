@@ -120,6 +120,38 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read scope.Set)
 	return out, nil
 }
 
+// PusherSimImpairments is what an operator has broken on the simulated
+// services named, by name: those that only push their data (#3633), which hold
+// no endpoint and so are on no outpost's list. A component that holds an
+// endpoint is never answered, since its own outpost's list says it; nor is a
+// healthy one.
+func (p *PG) PusherSimImpairments(ctx context.Context, names []string) (map[string]impair.Impairment, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	rows, err := p.pool.Query(ctx, `
+		select c.name, si.unplugged, si.latency_ms, si.jitter_ms, si.loss_pct::float8, si.rate_kbit, si.faults
+		from component c join sim_impairment si on si.component_id = c.id
+		where c.name = any($1) and not exists (select 1 from endpoint e where e.component = c.id)`, names)
+	if err != nil {
+		return nil, fmt.Errorf("storage: pusher sim impairments: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]impair.Impairment{}
+	for rows.Next() {
+		var name string
+		var imp impair.Impairment
+		if err := rows.Scan(&name, &imp.Unplugged, &imp.LatencyMs, &imp.JitterMs, &imp.LossPct, &imp.RateKbit, &imp.Faults); err != nil {
+			return nil, fmt.Errorf("storage: scan pusher sim impairment: %w", err)
+		}
+		out[name] = imp.Normalized()
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: pusher sim impairments: %w", err)
+	}
+	return out, nil
+}
+
 // simPowerFeeds fills each device's PoweredBy from its power dependencies
 // (#2915), in one read.
 func (p *PG) simPowerFeeds(ctx context.Context, devs []SimDevice) error {

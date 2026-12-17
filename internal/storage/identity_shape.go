@@ -251,6 +251,8 @@ var IdentityShapes = map[string]TableIdentity{
 	"system_calc_rule_variable_read":    {Shape: ShapeIDOnly, Reason: "a variable a system calc rule or an overriding binding reads (#3256), derived from the reduce at save; what a variable write marks again, never named"},
 	"calc_fold_dirty":                   {Shape: ShapeIDOnly, Reason: "a closed hour of an owner's key that changed after a fold kept it (#3103), keyed by owner, type and hour; the folds' invalidation, never named"},
 	"endpoint_live":                     {Shape: ShapeIDOnly, Reason: "when an endpoint last delivered a batch, keyed by the endpoint's uuid; nothing addresses it by name"},
+	"component_push_live":               {Shape: ShapeIDOnly, Reason: "when a component last pushed a batch that landed (#3633), keyed by the component's uuid; nothing addresses it by name"},
+	"pushed_component_watch":            {Shape: ShapeIDOnly, Reason: "since when the server has waited to hear from a component that only pushes (#3633), keyed by the component's uuid; nothing addresses it by name"},
 	"action_rule_target":                {Shape: ShapeIDOnly, Reason: "a target an action rule sends to, keyed by rule and target; nothing addresses it by name"},
 	"action_rule_opt_out":               {Shape: ShapeIDOnly, Reason: "a person opted out of a rule, keyed by rule and user; nothing addresses it by name"},
 	"notification":                      {Shape: ShapeIDOnly, Reason: "one message on its way, keyed by its uuid (the Idempotency-Key a receiver sees); nothing addresses it by name"},

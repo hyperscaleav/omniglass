@@ -148,6 +148,10 @@ fleet: {
     component_id: uuid {constraint: foreign_key}
     upstream_id: uuid {constraint: foreign_key}
   }
+  component_push_live: {
+    shape: sql_table
+    component_id: uuid {constraint: primary_key}
+  }
   dependency_proposal: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -186,6 +190,10 @@ fleet: {
     id: uuid {constraint: primary_key}
     location_type_id: uuid {constraint: foreign_key}
     property_type_id: uuid {constraint: foreign_key}
+  }
+  pushed_component_watch: {
+    shape: sql_table
+    component_id: uuid {constraint: primary_key}
   }
   system: {
     shape: sql_table
@@ -978,6 +986,7 @@ fleet.component.parent_id -> fleet.component.id
 fleet.component.product_id -> catalog.product.id
 fleet.component_dependency.component_id -> fleet.component.id
 fleet.component_dependency.upstream_id -> fleet.component.id
+fleet.component_push_live.component_id -> fleet.component.id
 fleet.dependency_proposal.component_id -> fleet.component.id
 fleet.dependency_proposal.upstream_id -> fleet.component.id
 fleet.endpoint.component -> fleet.component.id
@@ -990,6 +999,7 @@ fleet.location_type_metric.location_type_id -> fleet.location_type.id
 fleet.location_type_metric.metric_type_id -> telemetry.metric_type.id
 fleet.location_type_property.location_type_id -> fleet.location_type.id
 fleet.location_type_property.property_type_id -> telemetry.property_type.id
+fleet.pushed_component_watch.component_id -> fleet.component.id
 fleet.system.location_id -> fleet.location.id
 fleet.system.parent_id -> fleet.system.id
 fleet.system.standard_id -> catalog.standard.id

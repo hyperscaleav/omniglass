@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	"github.com/hyperscaleav/omniglass/sim"
 	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
@@ -74,6 +75,9 @@ func loadShippedCatalog(t *testing.T) shippedCatalog {
 		if pat, ok := p.Validation["pattern"].(string); ok {
 			c.patterns[p.Name] = pat
 		}
+	}
+	for _, p := range labcatalog.PropertyTypes() { // the lab's own (#3633), which its drivers name
+		c.lanes[p.Name] = driver.LaneProperty
 	}
 	for _, m := range metrics.MetricTypes {
 		c.lanes[m.Name] = driver.LaneMetric

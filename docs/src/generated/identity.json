@@ -191,6 +191,12 @@
       "labelled": false
     },
     {
+      "table": "component_push_live",
+      "shape": "id only",
+      "reason": "when a component last pushed a batch that landed (#3633), keyed by the component's uuid; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "component_type",
       "shape": "key-bearing",
       "labelled": true
@@ -513,6 +519,12 @@
       "shape": "keyspace",
       "reason": "serial-number, a signal name referenced from drivers and templates",
       "labelled": true
+    },
+    {
+      "table": "pushed_component_watch",
+      "shape": "id only",
+      "reason": "since when the server has waited to hear from a component that only pushes (#3633), keyed by the component's uuid; nothing addresses it by name",
+      "labelled": false
     },
     {
       "table": "relationship_history",

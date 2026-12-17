@@ -167,6 +167,20 @@ rules:
     severity: high
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
+  # A service that only pushes its data has gone quiet (#3633): the server's
+  # heard-age timer writes how long since it was heard, as a multiple of how
+  # often its driver says something must arrive. Above 1, that time has passed
+  # with nothing. It has no endpoint, so no reachability alarm can say it is
+  # down: this is its one outage alarm. It clears when it is heard again.
+  - name: not-heard
+    label: Not heard
+    description: A service that pushes its data has sent nothing for longer than its driver says it should, so it may be down or cut off.
+    sample_key: heard-age-ratio
+    fire_criteria: { expr: 'value > 1' }
+    clear_criteria: { expr: 'value <= 1' }
+    severity: high
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
   # An outpost on the wrong release (#3421, ADR-3403): the server's check-in
   # timer writes each outpost's release-skew beside its checkin-age. 2 means the
   # outpost does not work with this server and its collection is paused; 1 means

@@ -863,6 +863,14 @@
    "description": "How far an outpost's release is from the server's, written by the server every platform tick. 0 is the same version, 1 is a patch apart (it still works), 2 means it needs an upgrade and its collection is paused. Not written for an outpost that has not checked in or names no version."
   },
   {
+   "name": "heard-age-ratio",
+   "data_type": "float",
+   "unit": "ratio",
+   "precision": 2,
+   "label": "Heard Age",
+   "description": "How long since a service that only pushes its data was last heard, as a multiple of how often its driver says something must arrive (expect_every). 0 is just heard, 1 is due now, above 1 is late. Written by the server every 15 seconds."
+  },
+  {
    "name": "rule-sweep-age",
    "data_type": "float",
    "unit": "s",
@@ -4987,6 +4995,21 @@
    ]
   },
   {
+   "id": "booking-service-push",
+   "label": "Booking Service Push",
+   "version": "1.0.0"
+  },
+  {
+   "id": "support-desk-api",
+   "label": "Support Desk",
+   "version": "1.0.0",
+   "transport": "https",
+   "polls": 1,
+   "stars": [
+    "service-state"
+   ]
+  },
+  {
    "id": "ucc-rooms",
    "label": "UCC Rooms and Devices",
    "version": "1.0.0",
@@ -5315,6 +5338,22 @@
    "label": "Shinra Scheduling Platform",
    "vendor_id": "shinra-cloud",
    "driver_id": "scheduling-service-api",
+   "component_type": "generic-service",
+   "kind": "service"
+  },
+  {
+   "id": "booking-service",
+   "label": "Shinra Booking Service",
+   "vendor_id": "shinra-cloud",
+   "driver_id": "booking-service-push",
+   "component_type": "generic-service",
+   "kind": "service"
+  },
+  {
+   "id": "support-desk",
+   "label": "Shinra Support Desk",
+   "vendor_id": "shinra-cloud",
+   "driver_id": "support-desk-api",
    "component_type": "generic-service",
    "kind": "service"
   },
@@ -6180,6 +6219,17 @@
    "sample_key": "checkin-age",
    "fire": "value \u003e 90",
    "clear": "value \u003c= 90",
+   "severity": "high",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "not-heard",
+   "label": "Not heard",
+   "description": "A service that pushes its data has sent nothing for longer than its driver says it should, so it may be down or cut off.",
+   "sample_key": "heard-age-ratio",
+   "fire": "value \u003e 1",
+   "clear": "value \u003c= 1",
    "severity": "high",
    "fire_event_type": "rule-fired",
    "clear_event_type": "rule-cleared"

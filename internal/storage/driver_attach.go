@@ -233,6 +233,9 @@ func (p *PG) resolveAttach(ctx context.Context, q querier, es EndpointSpec) (*at
 		// A stored spec is validated at write, so this is corruption, not input.
 		return nil, fmt.Errorf("storage: stored spec for driver %q does not parse: %w", d.Name, err)
 	}
+	if sp.PushedOnly() {
+		return nil, fmt.Errorf("%w: driver %q only receives what its service pushes, so it takes no endpoint; send the values to POST /telemetry:push", ErrAttachInvalid, d.Name)
+	}
 
 	effective, err := p.resolveInputs(ctx, q, d, sp, es.Inputs, SecretUse{Read: es.SecretRead, Bind: es.SecretBind, CanAdmin: es.CanAdmin})
 	if err != nil {

@@ -3405,6 +3405,23 @@
      }
     ]
    },
+   "component_push_live": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "last_pushed_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ]
+   },
    "dependency_proposal": {
     "columns": [
      {
@@ -3902,6 +3919,23 @@
      {
       "name": "location_type_property_location_type_id_property_type_id_key",
       "definition": "CREATE UNIQUE INDEX location_type_property_location_type_id_property_type_id_key ON public.location_type_property USING btree (location_type_id, property_type_id)"
+     }
+    ]
+   },
+   "pushed_component_watch": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "waiting_since",
+      "type": "timestamp with time zone",
+      "nullable": false
      }
     ]
    },

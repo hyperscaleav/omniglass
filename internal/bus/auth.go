@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/settings"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/nats-io/nats-server/v2/server"
 )
 
@@ -25,6 +26,9 @@ type Store interface {
 	// OutpostSimWebhooks reads the webhook subscriptions of the components the
 	// simulator serves (ADR-1370), for its device list alone.
 	OutpostSimWebhooks(ctx context.Context, name string) (map[string]storage.SimWebhook, error)
+	// PusherSimImpairments reads what is broken on the simulated services that
+	// only push (#3633), by name.
+	PusherSimImpairments(ctx context.Context, names []string) (map[string]impair.Impairment, error)
 	RecordHeartbeat(ctx context.Context, name, release string) error
 	// GetOutpost reads the release an outpost last named, before a run is
 	// pushed to it (#3403).
@@ -37,6 +41,9 @@ type Store interface {
 	// read and write (#1625): every claimed outpost's last word, and the age
 	// written on its platform component.
 	OutpostCheckins(ctx context.Context) ([]storage.OutpostCheckin, error)
+	// RecordHeardAges writes how long each service that only pushes has been
+	// quiet (#3633), over the whole set at once.
+	RecordHeardAges(ctx context.Context, now, previous time.Time) (int, error)
 	RecordPlatformMetrics(ctx context.Context, rows []storage.PlatformMetric) error
 	// StampRuleSweep, MarkServerSeen, ReleaseRuleSweep and ServerSweepAges are
 	// the rule sweep age's shared-database half (#1986): this server's

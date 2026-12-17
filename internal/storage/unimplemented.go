@@ -616,6 +616,9 @@ func (UnimplementedGateway) ComponentPlaces(context.Context, []string, scope.Set
 func (UnimplementedGateway) WorklistChanges(context.Context) (<-chan string, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) PusherSimImpairments(context.Context, []string) (map[string]impair.Impairment, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) OutpostSimWebhooks(context.Context, string) (map[string]SimWebhook, error) {
 	return nil, nil
 }
@@ -953,6 +956,12 @@ func (UnimplementedGateway) SeedPlatformVariable(context.Context, string, string
 	return nil
 }
 
+func (UnimplementedGateway) ComponentIsService(context.Context, string) (bool, error) {
+	return false, nil
+}
+func (UnimplementedGateway) RecordHeardAges(context.Context, time.Time, time.Time) (int, error) {
+	return 0, nil
+}
 func (UnimplementedGateway) OutpostCheckins(context.Context) ([]OutpostCheckin, error) {
 	return nil, nil
 }

@@ -152,6 +152,9 @@ func liveInstanceSQL(instance, source, conduit, ownerKind, arc, transports, key,
 // the owner does not, so it is live while that endpoint exists, its driver
 // still emits the key, and the conduit's binding for the owner exists: an
 // unbound identity no longer reaches the owner, so its last value is frozen.
+// A record a service pushed (#3633) names no transport after the slash, as a
+// push sender's own name does not, so no endpoint need be there: it is live
+// while the service's route to the owner is.
 // Any other row is live when its source is empty, names no transport (a push
 // sender's own name, which nothing retires), or names an endpoint the owner
 // has now whose driver still emits the key. A source naming a transport the
@@ -162,9 +165,10 @@ func liveInstanceSQL(instance, source, conduit, ownerKind, arc, transports, key,
 // value carries an old ts.
 func observerLiveSQL(instance, source, conduit, ownerKind, arc, transports, key, native string) string {
 	return fmt.Sprintf(`(case when %[2]s is not null then
-			exists (select 1 from endpoint e
-				where e.component = %[2]s and e.name = regexp_replace(%[1]s, '^.*/', '')
-				  and %[8]s)
+			(not (regexp_replace(%[1]s, '^.*/', '') = any(%[5]s::text[]))
+				or exists (select 1 from endpoint e
+					where e.component = %[2]s and e.name = regexp_replace(%[1]s, '^.*/', '')
+					  and %[8]s))
 			and exists (select 1 from `+identityRoutesSQL+` b
 				where b.conduit_id = %[2]s and ((%[3]s = 'component' and b.component_id = %[4]s)
 					or (%[3]s = 'system' and b.system_id = %[4]s)))
