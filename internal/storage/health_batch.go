@@ -323,6 +323,20 @@ func (p *PG) learnHealthSwitch(ctx context.Context) {
 	}
 }
 
+// A location is rolled up from the RECORDED health of its direct children, the
+// systems placed in it and the locations under it. That is the same answer as
+// folding every system in its subtree, because the rollup is worst-wins
+// (health.RollUp) and a child location's recorded verdict is already the fold
+// of its own subtree. So a recompute costs what it touches: one latest row a
+// child, by the owner indexes, however large the subtree. It depends on the
+// children being current, which the recompute guarantees: every write that
+// moves a system's recorded verdict recomputes every location above it in the
+// same transaction (locationsOver), children before parents (bottomUp), and a
+// concurrent recompute that touched one of those children held this
+// location's lock until it committed. A child with no recorded row has never
+// been unhealthy and is skipped, which is health.RollUp's own reading of
+// nothing.
+
 // locationKid is one direct child of a location as last recorded: a system
 // placed in it or a location under it, with the verdict and cause its health
 // row holds (#3366). A child with no recorded row has never been unhealthy

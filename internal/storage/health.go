@@ -1026,59 +1026,6 @@ func (p *PG) locationsOver(ctx context.Context, q txQuerier, systems, named []ow
 	return out, parents, nil
 }
 
-// locationHealth rolls up a location from the RECORDED health of its direct
-// children: the systems placed in it and the locations under it. That is the
-// same answer as folding every system in its subtree, because the rollup is
-// worst-wins (health.RollUp) and a child location's recorded verdict is
-// already the fold of its own subtree. It is what makes a recompute cost what
-// it touches: the read is one latest row per child, by the owner indexes,
-// however large the subtree and however long each child's history.
-//
-// It depends on the children being current, which the recompute guarantees:
-// every write that moves a system's recorded verdict recomputes every
-// location above it in the same transaction (locationsOver), children before
-// parents (bottomUp), and a concurrent recompute that touched one of those
-// children held this location's lock until it committed. A child with no
-// recorded row has never been unhealthy and is skipped, which is
-// health.RollUp's own reading of nothing. Takes the location's id directly
-// (see activeAlarmEffects).
-func (p *PG) locationHealth(ctx context.Context, q txQuerier, locationID string) (health.Value, error) {
-	rows, err := q.Query(ctx, `
-		with health as (
-			select id from property_type_in_effect() property_type where name = $2
-		)
-		select (select sd.value #>> '{}' from property sd
-		         where sd.property_type_id = (select id from health) and sd.system_id = s.id
-		           and sd.instance = '' and sd.provenance = 'calculated'
-		         order by sd.id desc limit 1)
-		from system s where s.location_id = $1::uuid
-		union all
-		select (select ld.value #>> '{}' from property ld
-		         where ld.property_type_id = (select id from health) and ld.location_id = c.id
-		           and ld.instance = '' and ld.provenance = 'calculated'
-		         order by ld.id desc limit 1)
-		from location c where c.parent_id = $1::uuid`, locationID, healthKey)
-	if err != nil {
-		return health.Healthy, fmt.Errorf("storage: location verdict %q: %w", locationID, err)
-	}
-	defer rows.Close()
-
-	var children []health.Value
-	for rows.Next() {
-		var value *string
-		if err := rows.Scan(&value); err != nil {
-			return health.Healthy, fmt.Errorf("storage: scan location verdict %q: %w", locationID, err)
-		}
-		if value != nil {
-			children = append(children, health.ParseValue(*value))
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return health.Healthy, fmt.Errorf("storage: iterate location verdict %q: %w", locationID, err)
-	}
-	return health.RollUp(children), nil
-}
-
 // SystemHealthEntry is one system's recorded health verdict, the single fact a list
 // row's badge renders. Deliberately not a HealthReport: the report resolves every
 // slot, its occupants, their alarms and thirty days of transitions, which is the
