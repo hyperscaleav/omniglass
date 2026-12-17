@@ -208,6 +208,12 @@
       "labelled": true
     },
     {
+      "table": "connection_relationship",
+      "shape": "id only",
+      "reason": "a component another is reached through, on a port or none (#3634); a relationship has no name, so it is addressed by its uuid",
+      "labelled": false
+    },
+    {
       "table": "credential",
       "shape": "id only",
       "labelled": false
@@ -269,6 +275,12 @@
       "table": "health_recompute_due",
       "shape": "id only",
       "reason": "a component whose health cause moved under a write that must not wait on its health locks (#3102); the sweep's work list, never named",
+      "labelled": false
+    },
+    {
+      "table": "host_relationship",
+      "shape": "id only",
+      "reason": "a component another runs on, in a card slot or none (#3634); a relationship has no name, so it is addressed by its uuid",
       "labelled": false
     },
     {
@@ -471,6 +483,12 @@
       "no_label": "no operator surface of its own: the server is shown through its platform component, which carries the label"
     },
     {
+      "table": "power_relationship",
+      "shape": "id only",
+      "reason": "a component feeding another from an outlet or a port (#3634); a relationship has no name, so it is addressed by its uuid",
+      "labelled": false
+    },
+    {
       "table": "product",
       "shape": "key-bearing",
       "labelled": true
@@ -557,6 +575,12 @@
       "labelled": false
     },
     {
+      "table": "relationship_proposal",
+      "shape": "id only",
+      "reason": "a relationship discovery found evidence for (#3634), one row for each; waiting on a person to accept or dismiss it by its uuid, never named",
+      "labelled": false
+    },
+    {
       "table": "relationship_type",
       "shape": "fixed key, declared by the platform",
       "reason": "keyed by a relationship type's name, a closed set the code declares and the boot seed reconciles the table to",
@@ -606,6 +630,12 @@
       "shape": "key-bearing",
       "reason": "high, a named level rules and alarms reference",
       "labelled": true
+    },
+    {
+      "table": "signal_relationship",
+      "shape": "id only",
+      "reason": "a component sending another media, audio or control (#3634); a relationship has no name, so it is addressed by its uuid",
+      "labelled": false
     },
     {
       "table": "sim_impairment",

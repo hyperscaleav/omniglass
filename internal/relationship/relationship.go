@@ -32,7 +32,25 @@ const (
 const (
 	TypeObservation = "observation"
 	TypeManagement  = "management"
+	TypePower       = "power"
+	TypeConnection  = "connection"
+	TypeHost        = "host"
+	TypeSignal      = "signal"
 )
+
+// Open reports whether the API reads and writes relationships of a type. The
+// tables of power, connection, host and signal hold a copy of the component
+// dependencies (#3634), which the server still writes and reads in their old
+// table, so showing the copy would show each one twice and out of date. They
+// open, and this function goes, when the dependency routes do.
+func Open(name string) bool {
+	switch name {
+	case TypePower, TypeConnection, TypeHost, TypeSignal:
+		return false
+	}
+	_, ok := ByName(name)
+	return ok
+}
 
 // The ways a relationship is made, its by column.
 const (
@@ -126,6 +144,8 @@ type Column struct {
 var ExtraColumns = map[string]Column{
 	"key":   {Name: "key_id", Type: "uuid"},
 	"value": {Name: "value", Type: "text"},
+	// What a signal carries: media, audio or control.
+	"carries": {Name: "carries", Type: "text"},
 }
 
 var (

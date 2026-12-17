@@ -5,8 +5,8 @@
 # (behaviors.go); a type that only recombines them is a row here plus its own
 # <type>_relationship table, and a type that needs a new behavior needs code.
 #
-# Each phase of #3624 adds the types it builds. Phase 0 built observation, and
-# phase 1 management.
+# Each phase of #3624 adds the types it builds. Phase 0 built observation,
+# phase 1 management, and phase 2 power, connection, host and signal.
 #
 # The rows are in name order.
 #
@@ -18,7 +18,7 @@
 #   downstream_kinds      what the downstream end may be
 #   upstream_instances    the row nouns an upstream instance names (a driver's `instances:`)
 #   downstream_instances  the row nouns a downstream instance names
-#   per_upstream_instance how many live downstreams one upstream instance may have (none: no limit)
+#   per_upstream_instance how many live downstreams one upstream instance may have (none: no limit); a relationship that names no instance is not counted
 #   per_downstream        how many live upstreams one downstream may have (none: no limit)
 #   extra_columns         the type's own columns beyond every table's
 #   upstream_permission   what the writer needs on the upstream, beyond update on the downstream: read or update
@@ -29,6 +29,49 @@
 #   freshness             when a downstream counts as fresh again after its upstream recovers
 #   behaviors             what the type passes on, each a behavior and its parameters
 relationship_types:
+  - name: connection
+    upstream_verb: connects
+    downstream_verb: connected through
+    upstream_kinds: [component]
+    downstream_kinds: [component]
+    # A switch's port. A gateway names none.
+    upstream_instances: [ports]
+    downstream_instances: []
+    extra_columns: []
+    upstream_permission: update
+    on_delete: { upstream: removed, downstream: removed }
+    quorum_allowed: true
+    fills_slots: false
+    proposals: true
+    freshness: next_poll
+    behaviors:
+      - name: explains
+        scopes: [instance_state]
+      - name: gates
+      - name: reads_through
+  - name: host
+    upstream_verb: hosts
+    downstream_verb: runs on
+    upstream_kinds: [component]
+    downstream_kinds: [component]
+    # A card in a frame's card slot. Other hosts name none.
+    upstream_instances: [card-slots]
+    downstream_instances: []
+    per_upstream_instance: 1
+    per_downstream: 1
+    extra_columns: []
+    upstream_permission: read
+    on_delete: { upstream: removed, downstream: removed }
+    quorum_allowed: false
+    fills_slots: false
+    proposals: true
+    freshness: next_poll
+    behaviors:
+      - name: explains
+        scopes: [instance_state]
+      - name: takes_down
+        mode: in_band
+        triggers: [upstream_reboot, upstream_dark]
   - name: management
     upstream_verb: manages
     downstream_verb: managed by
@@ -71,3 +114,43 @@ relationship_types:
       - name: explains
         scopes: [routed_values]
       - name: routes_values
+  - name: power
+    upstream_verb: powers
+    downstream_verb: powered by
+    upstream_kinds: [component]
+    downstream_kinds: [component]
+    # A PDU's outlet, a switch's PoE port, or an HDBaseT output.
+    upstream_instances: [outlets, ports, outputs]
+    downstream_instances: [supplies]
+    extra_columns: []
+    upstream_permission: update
+    on_delete: { upstream: removed, downstream: removed }
+    quorum_allowed: true
+    fills_slots: false
+    proposals: true
+    freshness: next_poll
+    behaviors:
+      - name: explains
+        scopes: [instance_state]
+      - name: takes_down
+        mode: whole
+        triggers: [command_on_instance, upstream_reboot, upstream_absent]
+      - name: reads_through
+      - name: routes_commands
+  - name: signal
+    upstream_verb: sends signal to
+    downstream_verb: gets signal from
+    upstream_kinds: [component]
+    downstream_kinds: [component]
+    upstream_instances: [outputs]
+    downstream_instances: [inputs]
+    extra_columns: [carries]
+    upstream_permission: read
+    on_delete: { upstream: removed, downstream: removed }
+    quorum_allowed: true
+    fills_slots: false
+    proposals: true
+    freshness: signal_key
+    behaviors:
+      - name: explains
+        scopes: [instance_state]

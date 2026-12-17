@@ -938,6 +938,94 @@
    }
   },
   "collection": {
+   "connection_relationship": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "upstream_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "upstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "downstream_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "downstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "quorum_group",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "by",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "connection_relationship_by_check",
+      "expr": "CHECK ((by = ANY (ARRAY['hand'::text, 'proposal'::text, 'match'::text, 'derived'::text, 'seed'::text])))"
+     },
+     {
+      "name": "connection_relationship_downstream_instance_check",
+      "expr": "CHECK ((downstream_instance IS NULL))"
+     },
+     {
+      "name": "connection_relationship_ended_check",
+      "expr": "CHECK (((ended_at IS NULL) OR (ended_at \u003e= created_at)))"
+     },
+     {
+      "name": "connection_relationship_not_itself_check",
+      "expr": "CHECK ((downstream_component_id \u003c\u003e upstream_component_id))"
+     },
+     {
+      "name": "connection_relationship_quorum_group_check",
+      "expr": "CHECK (((char_length(quorum_group) \u003e= 1) AND (char_length(quorum_group) \u003c= 64)))"
+     },
+     {
+      "name": "connection_relationship_upstream_instance_check",
+      "expr": "CHECK (((char_length(upstream_instance) \u003e= 1) AND (char_length(upstream_instance) \u003c= 256)))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "connection_relationship_live_key",
+      "definition": "CREATE UNIQUE INDEX connection_relationship_live_key ON public.connection_relationship USING btree (downstream_component_id, upstream_component_id, upstream_instance) NULLS NOT DISTINCT WHERE (ended_at IS NULL)"
+     }
+    ]
+   },
    "deleted_endpoint_instance": {
     "columns": [
      {
@@ -964,6 +1052,89 @@
       "name": "ended_at",
       "type": "timestamp with time zone",
       "nullable": false
+     }
+    ]
+   },
+   "host_relationship": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "upstream_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "upstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "downstream_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "downstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "by",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "host_relationship_by_check",
+      "expr": "CHECK ((by = ANY (ARRAY['hand'::text, 'proposal'::text, 'match'::text, 'derived'::text, 'seed'::text])))"
+     },
+     {
+      "name": "host_relationship_downstream_instance_check",
+      "expr": "CHECK ((downstream_instance IS NULL))"
+     },
+     {
+      "name": "host_relationship_ended_check",
+      "expr": "CHECK (((ended_at IS NULL) OR (ended_at \u003e= created_at)))"
+     },
+     {
+      "name": "host_relationship_not_itself_check",
+      "expr": "CHECK ((downstream_component_id \u003c\u003e upstream_component_id))"
+     },
+     {
+      "name": "host_relationship_upstream_instance_check",
+      "expr": "CHECK (((char_length(upstream_instance) \u003e= 1) AND (char_length(upstream_instance) \u003c= 256)))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "host_relationship_live_card_slot_key",
+      "definition": "CREATE UNIQUE INDEX host_relationship_live_card_slot_key ON public.host_relationship USING btree (upstream_component_id, upstream_instance) WHERE ((ended_at IS NULL) AND (upstream_instance IS NOT NULL))"
+     },
+     {
+      "name": "host_relationship_live_downstream_key",
+      "definition": "CREATE UNIQUE INDEX host_relationship_live_downstream_key ON public.host_relationship USING btree (downstream_component_id) WHERE (ended_at IS NULL)"
      }
     ]
    },
@@ -1503,6 +1674,94 @@
      }
     ]
    },
+   "power_relationship": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "upstream_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "upstream_instance",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "downstream_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "downstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "quorum_group",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "by",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "power_relationship_by_check",
+      "expr": "CHECK ((by = ANY (ARRAY['hand'::text, 'proposal'::text, 'match'::text, 'derived'::text, 'seed'::text])))"
+     },
+     {
+      "name": "power_relationship_downstream_instance_check",
+      "expr": "CHECK (((char_length(downstream_instance) \u003e= 1) AND (char_length(downstream_instance) \u003c= 256)))"
+     },
+     {
+      "name": "power_relationship_ended_check",
+      "expr": "CHECK (((ended_at IS NULL) OR (ended_at \u003e= created_at)))"
+     },
+     {
+      "name": "power_relationship_not_itself_check",
+      "expr": "CHECK ((downstream_component_id \u003c\u003e upstream_component_id))"
+     },
+     {
+      "name": "power_relationship_quorum_group_check",
+      "expr": "CHECK (((char_length(quorum_group) \u003e= 1) AND (char_length(quorum_group) \u003c= 64)))"
+     },
+     {
+      "name": "power_relationship_upstream_instance_check",
+      "expr": "CHECK (((char_length(upstream_instance) \u003e= 1) AND (char_length(upstream_instance) \u003c= 256)))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "power_relationship_live_key",
+      "definition": "CREATE UNIQUE INDEX power_relationship_live_key ON public.power_relationship USING btree (downstream_component_id, upstream_component_id, upstream_instance, downstream_instance) NULLS NOT DISTINCT WHERE (ended_at IS NULL)"
+     }
+    ]
+   },
    "property_observed": {
     "columns": [
      {
@@ -1671,6 +1930,153 @@
      }
     ]
    },
+   "relationship_proposal": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "relationship_type",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "upstream_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "upstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "downstream_component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "downstream_system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "downstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "key_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "value",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "carries",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "source",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "evidence",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'[]'::jsonb"
+     },
+     {
+      "name": "state",
+      "type": "text",
+      "nullable": false,
+      "default": "'open'::text"
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "observed_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "decided_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "decided_by",
+      "type": "uuid",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "relationship_proposal_carries_check",
+      "expr": "CHECK ((((relationship_type = 'signal'::text) = (carries IS NOT NULL)) AND ((carries IS NULL) OR (carries = ANY (ARRAY['media'::text, 'audio'::text, 'control'::text])))))"
+     },
+     {
+      "name": "relationship_proposal_decided_check",
+      "expr": "CHECK (((state = 'open'::text) = (decided_at IS NULL)))"
+     },
+     {
+      "name": "relationship_proposal_downstream_check",
+      "expr": "CHECK ((((downstream_component_id IS NULL) \u003c\u003e (downstream_system_id IS NULL)) AND ((downstream_system_id IS NULL) OR (relationship_type = 'observation'::text))))"
+     },
+     {
+      "name": "relationship_proposal_instance_check",
+      "expr": "CHECK ((((upstream_instance IS NULL) OR ((char_length(upstream_instance) \u003e= 1) AND (char_length(upstream_instance) \u003c= 256))) AND ((downstream_instance IS NULL) OR ((char_length(downstream_instance) \u003e= 1) AND (char_length(downstream_instance) \u003c= 256)))))"
+     },
+     {
+      "name": "relationship_proposal_not_itself_check",
+      "expr": "CHECK (((downstream_component_id IS NULL) OR (downstream_component_id \u003c\u003e upstream_component_id)))"
+     },
+     {
+      "name": "relationship_proposal_record_check",
+      "expr": "CHECK ((((key_id IS NULL) AND (value IS NULL) AND (relationship_type \u003c\u003e 'observation'::text)) OR ((key_id IS NOT NULL) AND (value IS NOT NULL) AND (NOT (upstream_instance IS DISTINCT FROM value)) AND (relationship_type = ANY (ARRAY['observation'::text, 'management'::text])))))"
+     },
+     {
+      "name": "relationship_proposal_source_check",
+      "expr": "CHECK (((char_length(source) \u003e= 1) AND (char_length(source) \u003c= 64)))"
+     },
+     {
+      "name": "relationship_proposal_state_check",
+      "expr": "CHECK ((state = ANY (ARRAY['open'::text, 'accepted'::text, 'dismissed'::text])))"
+     },
+     {
+      "name": "relationship_proposal_type_check",
+      "expr": "CHECK ((relationship_type = ANY (ARRAY['power'::text, 'connection'::text, 'host'::text, 'signal'::text, 'observation'::text, 'management'::text])))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "relationship_proposal_key",
+      "definition": "CREATE UNIQUE INDEX relationship_proposal_key ON public.relationship_proposal USING btree (downstream_component_id, downstream_system_id, upstream_component_id, relationship_type, upstream_instance, downstream_instance, key_id) NULLS NOT DISTINCT"
+     }
+    ]
+   },
    "relationship_type": {
     "columns": [
      {
@@ -1784,6 +2190,103 @@
      {
       "name": "relationship_type_upstream_permission_check",
       "expr": "CHECK ((upstream_permission = ANY (ARRAY['read'::text, 'update'::text])))"
+     }
+    ]
+   },
+   "signal_relationship": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "upstream_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "upstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "downstream_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "downstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "carries",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "quorum_group",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "by",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "signal_relationship_by_check",
+      "expr": "CHECK ((by = ANY (ARRAY['hand'::text, 'proposal'::text, 'match'::text, 'derived'::text, 'seed'::text])))"
+     },
+     {
+      "name": "signal_relationship_carries_check",
+      "expr": "CHECK ((carries = ANY (ARRAY['media'::text, 'audio'::text, 'control'::text])))"
+     },
+     {
+      "name": "signal_relationship_downstream_instance_check",
+      "expr": "CHECK (((char_length(downstream_instance) \u003e= 1) AND (char_length(downstream_instance) \u003c= 256)))"
+     },
+     {
+      "name": "signal_relationship_ended_check",
+      "expr": "CHECK (((ended_at IS NULL) OR (ended_at \u003e= created_at)))"
+     },
+     {
+      "name": "signal_relationship_not_itself_check",
+      "expr": "CHECK ((downstream_component_id \u003c\u003e upstream_component_id))"
+     },
+     {
+      "name": "signal_relationship_quorum_group_check",
+      "expr": "CHECK (((char_length(quorum_group) \u003e= 1) AND (char_length(quorum_group) \u003c= 64)))"
+     },
+     {
+      "name": "signal_relationship_upstream_instance_check",
+      "expr": "CHECK (((char_length(upstream_instance) \u003e= 1) AND (char_length(upstream_instance) \u003c= 256)))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "signal_relationship_live_key",
+      "definition": "CREATE UNIQUE INDEX signal_relationship_live_key ON public.signal_relationship USING btree (downstream_component_id, upstream_component_id, upstream_instance, downstream_instance) NULLS NOT DISTINCT WHERE (ended_at IS NULL)"
      }
     ]
    },

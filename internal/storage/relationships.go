@@ -29,7 +29,8 @@ var (
 	// see: none, or one with an end outside the caller's read (a
 	// non-disclosing not-found, as the list counts it without naming it).
 	ErrRelationshipNotFound = errors.New("storage: relationship not found")
-	// ErrRelationshipTypeUnknown names a type the catalog does not hold.
+	// ErrRelationshipTypeUnknown names a type the catalog does not hold, or
+	// one that is not open yet (relationship.Open).
 	ErrRelationshipTypeUnknown = errors.New("storage: unknown relationship type")
 	// ErrRelationshipEndKind is an end whose kind the type does not allow.
 	ErrRelationshipEndKind = errors.New("storage: the relationship type does not allow this kind at this end")
@@ -206,7 +207,7 @@ func (r *Relationship) audit() relationshipAudit {
 // and the record's key. The order columns carry names a union sorts by.
 type relationshipSQL struct{ cols, from string }
 
-// relationshipReads is every built type's read, by type name.
+// relationshipReads is every open type's read, by type name.
 // TestEveryRelationshipTypeHasItsRead holds it to the catalog.
 var relationshipReads = map[string]relationshipSQL{
 	relationship.TypeObservation: {
@@ -440,10 +441,10 @@ func (p *PG) ReconcileRelationshipTypes(ctx context.Context, types []relationshi
 // and what it refuses, is its own insert's (insertObservation,
 // insertManagement).
 func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error) {
-	t, ok := relationship.ByName(spec.Type)
-	if !ok {
+	if !relationship.Open(spec.Type) {
 		return nil, ErrRelationshipTypeUnknown
 	}
+	t, _ := relationship.ByName(spec.Type)
 	if spec.UpstreamKind == "" {
 		spec.UpstreamKind = relationship.KindComponent
 	}
@@ -725,6 +726,9 @@ func lockRelationshipForWrite(ctx context.Context, tx pgx.Tx, id string, sc Rela
 	}
 	var r *Relationship
 	for _, name := range relationship.Names() {
+		if !relationship.Open(name) {
+			continue
+		}
 		tag, err := tx.Exec(ctx, `select 1 from `+relationshipTable(name)+` where id = $1 for update`, id)
 		if err != nil {
 			return nil, fmt.Errorf("storage: lock relationship: %w", err)
@@ -825,10 +829,8 @@ func resolveRelationshipFilterEnd(ctx context.Context, q querier, end, kind, ref
 // downstream the caller can read, narrowed by the filter. A row whose
 // upstream the caller cannot read is counted in Hidden, not named.
 func (p *PG) ListRelationships(ctx context.Context, f RelationshipFilter, sc RelationshipScopes) (*RelationshipList, error) {
-	if f.Type != "" {
-		if _, ok := relationship.ByName(f.Type); !ok {
-			return nil, ErrRelationshipTypeUnknown
-		}
+	if f.Type != "" && !relationship.Open(f.Type) {
+		return nil, ErrRelationshipTypeUnknown
 	}
 	ids := map[string]string{}
 	for _, end := range []struct{ name, kind, ref string }{{"upstream", f.UpstreamKind, f.Upstream}, {"downstream", f.DownstreamKind, f.Downstream}} {
@@ -865,10 +867,8 @@ func (p *PG) ListSystemRelationships(ctx context.Context, system string, sc Rela
 // non-disclosing not-found outside it), and each live relationship is named
 // when the caller can read its other end, else counted in Hidden.
 func (p *PG) ListComponentRelationships(ctx context.Context, component, relType string, sc RelationshipScopes) (*RelationshipList, error) {
-	if relType != "" {
-		if _, ok := relationship.ByName(relType); !ok {
-			return nil, ErrRelationshipTypeUnknown
-		}
+	if relType != "" && !relationship.Open(relType) {
+		return nil, ErrRelationshipTypeUnknown
 	}
 	c, err := scopedByNameInScope(ctx, p.pool, componentConfig, component, "component", sc.ComponentRead)
 	if err != nil {
@@ -953,7 +953,7 @@ func relationshipsQuery(relType string, either [][]relationshipEndIs, anchorDown
 	systems := false
 	for _, t := range relationship.Catalog() {
 		for _, ends := range either {
-			fits := relType == "" || t.Name == relType
+			fits := relationship.Open(t.Name) && (relType == "" || t.Name == relType)
 			for _, e := range ends {
 				fits = fits && t.AllowsEnd(e.end, e.kind)
 			}

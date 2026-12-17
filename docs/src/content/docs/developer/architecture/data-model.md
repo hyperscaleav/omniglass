@@ -696,11 +696,23 @@ telemetry: {
 }
 
 collection: {
+  connection_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_component_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
+  }
   deleted_endpoint_instance: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
     instance: text {constraint: primary_key}
     source: text {constraint: primary_key}
+  }
+  host_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_component_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
   }
   lease: {
     shape: sql_table
@@ -748,6 +760,12 @@ collection: {
     name: text {constraint: primary_key}
     platform_component_id: uuid {constraint: foreign_key}
   }
+  power_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_component_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
+  }
   property_observed: {
     shape: sql_table
     instance: text {constraint: primary_key}
@@ -764,9 +782,23 @@ collection: {
     shape: sql_table
     id: bigint {constraint: primary_key}
   }
+  relationship_proposal: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_component_id: uuid {constraint: foreign_key}
+    downstream_system_id: uuid {constraint: foreign_key}
+    key_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
+  }
   relationship_type: {
     shape: sql_table
     name: text {constraint: primary_key}
+  }
+  signal_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_component_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
   }
   sim_impairment: {
     shape: sql_table
@@ -948,7 +980,11 @@ catalog.standard_metric.standard_id -> catalog.standard.id
 catalog.standard_property.property_type_id -> telemetry.property_type.id
 catalog.standard_property.standard_id -> catalog.standard.id
 catalog.system_type.parent_id -> catalog.system_type.id
+collection.connection_relationship.downstream_component_id -> fleet.component.id
+collection.connection_relationship.upstream_component_id -> fleet.component.id
 collection.deleted_endpoint_instance.component_id -> fleet.component.id
+collection.host_relationship.downstream_component_id -> fleet.component.id
+collection.host_relationship.upstream_component_id -> fleet.component.id
 collection.management_relationship.downstream_component_id -> fleet.component.id
 collection.management_relationship.key_id -> telemetry.property_type.id
 collection.management_relationship.upstream_component_id -> fleet.component.id
@@ -965,11 +1001,19 @@ collection.outpost_binding.location_id -> fleet.location.id
 collection.outpost_binding.outpost_id -> collection.outpost.user_id
 collection.outpost_log.outpost_id -> collection.outpost.user_id
 collection.platform_server.platform_component_id -> fleet.component.id
+collection.power_relationship.downstream_component_id -> fleet.component.id
+collection.power_relationship.upstream_component_id -> fleet.component.id
 collection.property_observed.component_id -> fleet.component.id
 collection.property_observed.location_id -> fleet.location.id
 collection.property_observed.outpost_id -> collection.outpost.user_id
 collection.property_observed.property_type_id -> telemetry.property_type.id
 collection.property_observed.system_id -> fleet.system.id
+collection.relationship_proposal.downstream_component_id -> fleet.component.id
+collection.relationship_proposal.downstream_system_id -> fleet.system.id
+collection.relationship_proposal.key_id -> telemetry.property_type.id
+collection.relationship_proposal.upstream_component_id -> fleet.component.id
+collection.signal_relationship.downstream_component_id -> fleet.component.id
+collection.signal_relationship.upstream_component_id -> fleet.component.id
 collection.sim_impairment.component_id -> fleet.component.id
 collection.table_instance.endpoint_id -> collection.table_read.endpoint_id
 collection.table_instance.function_name -> collection.table_read.function_name

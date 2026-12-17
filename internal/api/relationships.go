@@ -197,6 +197,9 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		out := &listRelationshipTypesOutput{}
 		out.Body.RelationshipTypes = make([]relationshipTypeBody, 0, len(ts))
 		for _, t := range ts {
+			if !relationship.Open(t.Name) {
+				continue
+			}
 			out.Body.RelationshipTypes = append(out.Body.RelationshipTypes, toRelationshipTypeBody(t))
 		}
 		return out, nil

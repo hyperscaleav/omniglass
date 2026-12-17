@@ -223,7 +223,13 @@ func TestACommandsValuesOutliveIt(t *testing.T) {
 func TestTheRoutedCommandMigrationsRunTwiceChangeNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	conn := connectMigrated(t)
+	// Below the power types, whose migration gives the relationship view more
+	// columns than these files do (#3634).
+	dsn := storagetest.NewDSN(t)
+	if err := migrate.RollbackBelow(dsn, powerTypesVersion); err != nil {
+		t.Fatalf("roll back below the power types: %v", err)
+	}
+	conn := connectDSN(t, dsn)
 	f := newCommandFixture(t, conn)
 	var manager string
 	if err := conn.QueryRow(ctx, `insert into component (name, product_id) select 'manager', product_id from component where id = $1 returning id`, f.compID).Scan(&manager); err != nil {

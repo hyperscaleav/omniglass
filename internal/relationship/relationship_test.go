@@ -1,6 +1,7 @@
 package relationship_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -14,8 +15,8 @@ import (
 func TestTheShippedCatalogHoldsObservation(t *testing.T) {
 	t.Parallel()
 	got := relationship.Names()
-	if strings.Join(got, ",") != "management,observation" {
-		t.Fatalf("catalog types = %v, want [management observation]", got)
+	if strings.Join(got, ",") != "connection,host,management,observation,power,signal" {
+		t.Fatalf("catalog types = %v, want [connection host management observation power signal]", got)
 	}
 	o, ok := relationship.ByName(relationship.TypeObservation)
 	if !ok {
@@ -101,6 +102,60 @@ func TestTheShippedCatalogHoldsManagement(t *testing.T) {
 	}
 }
 
+// Power, connection, host and signal as the design's rows say (#3634): each
+// one component to another, removed with either end and open to proposals.
+func TestTheShippedCatalogHoldsWhatComponentsRelyOn(t *testing.T) {
+	t.Parallel()
+	one := 1
+	for _, want := range []relationship.Type{
+		{Name: "power", UpstreamVerb: "powers", DownstreamVerb: "powered by",
+			UpstreamInstances: []string{"outlets", "ports", "outputs"}, DownstreamInstances: []string{"supplies"}, ExtraColumns: []string{},
+			UpstreamPermission: "update", QuorumAllowed: true, Freshness: "next_poll", Behaviors: []relationship.Behavior{
+				{Name: "explains", Scopes: []string{"instance_state"}},
+				{Name: "takes_down", Mode: "whole", Triggers: []string{"command_on_instance", "upstream_reboot", "upstream_absent"}},
+				{Name: "reads_through"}, {Name: "routes_commands"}}},
+		{Name: "connection", UpstreamVerb: "connects", DownstreamVerb: "connected through",
+			UpstreamInstances: []string{"ports"}, DownstreamInstances: []string{}, ExtraColumns: []string{},
+			UpstreamPermission: "update", QuorumAllowed: true, Freshness: "next_poll", Behaviors: []relationship.Behavior{
+				{Name: "explains", Scopes: []string{"instance_state"}}, {Name: "gates"}, {Name: "reads_through"}}},
+		{Name: "host", UpstreamVerb: "hosts", DownstreamVerb: "runs on",
+			UpstreamInstances: []string{"card-slots"}, DownstreamInstances: []string{}, ExtraColumns: []string{},
+			PerUpstreamInstance: &one, PerDownstream: &one,
+			UpstreamPermission: "read", Freshness: "next_poll", Behaviors: []relationship.Behavior{
+				{Name: "explains", Scopes: []string{"instance_state"}},
+				{Name: "takes_down", Mode: "in_band", Triggers: []string{"upstream_reboot", "upstream_dark"}}}},
+		{Name: "signal", UpstreamVerb: "sends signal to", DownstreamVerb: "gets signal from",
+			UpstreamInstances: []string{"outputs"}, DownstreamInstances: []string{"inputs"}, ExtraColumns: []string{"carries"},
+			UpstreamPermission: "read", QuorumAllowed: true, Freshness: "signal_key", Behaviors: []relationship.Behavior{
+				{Name: "explains", Scopes: []string{"instance_state"}}}},
+	} {
+		want.UpstreamKinds, want.DownstreamKinds = []string{"component"}, []string{"component"}
+		want.OnDelete = relationship.OnDelete{Upstream: "removed", Downstream: "removed"}
+		want.Proposals = true
+		if got, _ := relationship.ByName(want.Name); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s\n got %+v\nwant %+v", want.Name, got, want)
+		}
+	}
+}
+
+// The types whose relationships the routes read and write: the four copied
+// from the dependencies wait until the dependencies go (#3634).
+func TestTheDependencyTypesAreNotOpenYet(t *testing.T) {
+	t.Parallel()
+	var open []string
+	for _, name := range relationship.Names() {
+		if relationship.Open(name) {
+			open = append(open, name)
+		}
+	}
+	if strings.Join(open, ",") != "management,observation" {
+		t.Errorf("open types = %v, want management and observation", open)
+	}
+	if relationship.Open("teleports") {
+		t.Error("a type the catalog does not hold reads as open")
+	}
+}
+
 // A row the code cannot honor is refused at parse, naming the fault.
 func TestACatalogRowTheCodeCannotHonorIsRefused(t *testing.T) {
 	t.Parallel()
@@ -151,6 +206,10 @@ func TestTheViewReadsEachTypesLiveRows(t *testing.T) {
 		"FROM public.observation_relationship r\n  WHERE r.ended_at IS NULL",
 		"'management'::text AS relationship_type",
 		"FROM public.management_relationship r\n  WHERE r.ended_at IS NULL",
+		"'signal'::text AS relationship_type",
+		"r.carries",
+		"NULL::text AS carries",
+		"NULL::uuid AS key_id",
 	} {
 		if !strings.Contains(sql, want) {
 			t.Errorf("view select lacks %q:\n%s", want, sql)
