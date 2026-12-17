@@ -192,6 +192,13 @@ func TestACompleteReadMarksTheRecordsItLeftOut(t *testing.T) {
 		t.Fatalf("a record never reported has presence written: %q", got)
 	}
 
+	// Being on the list is enough, even when no value came with the record.
+	r.read("left-out-again", "D-1")
+	r.read("listed-with-no-value", "D-1", "D-2")
+	if got := r.written("codec-2"); r.missing() != "" || !strings.HasSuffix(got, "missing@ucc,live@ucc") {
+		t.Fatalf("a record back on the list: missing %q, written %q, want none missing and live again", r.missing(), got)
+	}
+
 	// An empty list that read well is a complete read of nothing.
 	r.read("read-3")
 	if got := r.missing(); got != "D-1,D-2" {
@@ -333,6 +340,50 @@ func TestAServerAwayDoesNotMakeARecordMissing(t *testing.T) {
 	r.run(back.Add(10*time.Minute + 15*time.Second))
 	if got := r.missing(); got != "D-1" {
 		t.Fatalf("missing %q, want D-1 once record_every has passed after the gap", got)
+	}
+}
+
+// A record a complete read lists is reported, whether or not a value came with
+// it, so it does not go missing for want of a value.
+func TestARecordStillListedDoesNotGoMissingWithTime(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	start := time.Now().UTC().Add(-3 * time.Hour)
+	r.sweep(start)
+	r.subject("codec-1", "D-1")
+	storagetest.StopClock(t, r.dsn, start)
+	r.report("D-1")
+	r.run(start.Add(8 * time.Minute))
+	storagetest.StopClock(t, r.dsn, r.last)
+	r.read("still-listed", "D-1")
+	r.run(start.Add(17 * time.Minute))
+	if got := r.missing(); got != "" {
+		t.Fatalf("missing %q nine minutes after a read listed it", got)
+	}
+	r.run(start.Add(18*time.Minute + 30*time.Second))
+	if got := r.missing(); got != "D-1" {
+		t.Fatalf("missing %q, want D-1 a whole record_every after the last read that listed it", got)
+	}
+}
+
+// The first pass after an upgrade finds records whose last report was filled
+// in by the migration, from when a value last changed. It gives each a whole
+// record_every before it can go missing, as it does after any time away.
+func TestTheFirstPassMarksNoRecordMissing(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	start := time.Now().UTC().Add(-3 * time.Hour)
+	r.subject("codec-1", "D-1")
+	storagetest.StopClock(t, r.dsn, start)
+	r.report("D-1")
+	first := start.Add(time.Hour)
+	r.sweep(first)
+	if got := r.missing(); got != "" {
+		t.Fatalf("the first pass marked %q missing", got)
+	}
+	r.run(first.Add(10*time.Minute + 15*time.Second))
+	if got := r.missing(); got != "D-1" {
+		t.Fatalf("missing %q, want D-1 once a whole record_every has passed", got)
 	}
 }
 

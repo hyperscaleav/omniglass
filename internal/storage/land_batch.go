@@ -334,7 +334,7 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 		if err := recordTableReads(ctx, bt, tableReads(groups, res.Refused)); err != nil {
 			return err
 		}
-		if err := markRecordsLeftOut(ctx, bt, recordReads(groups, res.Refused)); err != nil {
+		if err := noteRecordsRead(ctx, bt, recordReads(groups, res.Refused)); err != nil {
 			return err
 		}
 		if hook, ok := ctx.Value(landHookKey{}).(func(context.Context, pgx.Tx) error); ok {
