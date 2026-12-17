@@ -653,3 +653,54 @@ func TestQueryCostOfLandingLogLinesOnTheirRecords(t *testing.T) {
 		},
 	})
 }
+
+// The components list says of each component whether it is, or was, the
+// service on an observation relationship (#3739). It must be one index search
+// per listed component, never a scan of the relationships per component, with
+// a few services among the components and thousands of relationships.
+func TestQueryCostOfListingComponentsThatMayBeServices(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "list every component with whether it reports on others",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'comp-' || n, id from generate_series(1, $1::int) n, product where name = 'generic-service'`, items)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
+			// Every tenth component is a service holding a share of the relationships.
+			db.Exec(t, `insert into observation_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+				select c.id, s.name, s.id, k.id, s.name, 'seed'
+				from (select id, row_number() over (order by name) rn from component where name like 'comp-%') c
+				join (select id, name, row_number() over (order by name) rn from system where name like 'sys-%') s
+				  on c.rn % 10 = 0 and s.rn % (greatest($1::int, 10) / 10) = c.rn / 10 % (greatest($1::int, 10) / 10)
+				cross join (select id from property_type where name = 'ucc-room-id') k`, items)
+			db.Exec(t, `analyze`)
+			var services int
+			if err := db.Conn.QueryRow(ctx, `select count(distinct upstream_component_id) from observation_relationship`).Scan(&services); err != nil {
+				t.Fatal(err)
+			}
+			if services == 0 {
+				t.Fatal("no services among the components")
+			}
+			return func() error {
+				got, err := gw.ListComponents(ctx, all)
+				if err != nil {
+					return err
+				}
+				n := 0
+				for _, c := range got {
+					if c.ReportsOnOthers {
+						n++
+					}
+				}
+				if len(got) < items || n != services {
+					return fmt.Errorf("%d components listed, %d say they report on others, want at least %d and %d", len(got), n, items, services)
+				}
+				return nil
+			}
+		},
+	})
+}
