@@ -54,6 +54,7 @@ import {
 } from "../lib/telemetry";
 import { displayUnit, formatValue, valueWords } from "../lib/value_format";
 import { addressOf, parseValueAddress, resolveAddress, valueAddress, type DrawerTarget, type ValueAddress } from "../lib/value_drawer";
+import { createSizeWatch } from "../lib/size_watch";
 
 // TelemetryTab (#3093, the #3061 design): every value a component holds in
 // one quiet list on FlatTable, grouped by key (the default), instance, kind or
@@ -608,14 +609,12 @@ function ChipStrip(p: { row: KeyRow; now: number; active?: TelemetryItem; onActi
     closeTimer = window.setTimeout(() => setOpen(false), 180);
   };
   onCleanup(hold);
+  const check = (el: HTMLElement) => setOverflow(el.scrollWidth > el.clientWidth + 1);
+  const watch = createSizeWatch((_e, el) => check(el));
+  // Measure once on mount even with no ResizeObserver, then follow resizes.
   const measure = (el: HTMLElement) => {
-    const check = () => setOverflow(el.scrollWidth > el.clientWidth + 1);
-    if (typeof ResizeObserver !== "undefined") {
-      const ro = new ResizeObserver(check);
-      ro.observe(el);
-      onCleanup(() => ro.disconnect());
-    }
-    queueMicrotask(check);
+    watch(el);
+    queueMicrotask(() => check(el));
   };
   const words = () => nounWords(p.row.group?.noun ?? "");
   const move = (e: KeyboardEvent) => {
