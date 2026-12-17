@@ -89,6 +89,11 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a meeti
 - **One fits: it is linked.** Two or more fit: nothing is linked, since a guess could put one codec's
   values on another. None fits: it waits in Unmatched. It is tried again when something changes: what
   the service says, what a component says, who is in a system, or where the service is.
+- **Two of the service's records cannot share one thing.** If two records say the serial number of one
+  codec, neither is linked, and both wait in Unmatched saying why. Linking both would make the codec's
+  values flip between the two on every report.
+- **A value many things share costs no more.** When hundreds of records and components all say `N/A`, the
+  match looks the value up once, stops counting at two, and moves on.
 - **Either side can be typed.** A component's own value counts whether the component reported it or a person
   typed it. When the two differ, the component is not linked until they agree. A name is never compared:
   two things can share one, and anyone can change it.
@@ -99,7 +104,8 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a meeti
 
 **A person's choice wins.** A link made by hand is never moved or ended by a match. A link made by a match
 stays too, even if the values later stop agreeing. The link then says what the match would do now, and a
-person decides. When you end a link a match made, the match does not make that same link again.
+person decides. When a person ends a link, whoever made it, the match never makes that same link again,
+even after the ended link is removed. This holds for what the service manages too.
 
 ### A service only matches where it is
 
@@ -120,10 +126,26 @@ takes update on every component and every system at the new location and below (
 giving a component a product whose driver has match lines. Moving it to a smaller location asks for nothing
 more. Links already made stay.
 
+Other changes can widen a match too, so they ask for the same update over what the service would newly reach:
+
+- **Moving a location** under a service's location brings in everything at that location.
+- **Moving a system** brings in the system, the systems inside it, and its members that have no location of
+  their own.
+- **Adding or changing a driver's match lines**, or giving a product a driver that has them, changes what every
+  service of that driver matches. This takes update wherever those services are.
+
+Admin and Owner hold update over the whole fleet, so for them these checks ask nothing more.
+
 ### What is compared
 
 Omniglass keeps the compared values of each record beside it, with its make and model so a person can tell
-what the thing is. A poll that says the same values again writes none of them again.
+what the thing is. It keeps them for every record the service reports, however many. A poll that says the
+same values again writes none of them again.
+
+Until a record is linked, Omniglass also keeps the latest value of each metric and property it sent, so a
+person who can see the service can tell what the thing is doing. Only the latest is kept: no history, and no
+events or logs. `GET /components/{name}/unmatched` returns them as `values`. Once the record links, they go,
+and its values land on the component from then on.
 
 ## A service that sends its own records
 
@@ -322,8 +344,10 @@ it does not show. What the page itself relies on, such as **Observed by UCC Plat
 heading, since that is always a component. Under them comes **Unmatched**: everything it reports on that is
 not linked yet, with the ID the service uses, how many times it was heard and when it was last heard. When
 its driver has match lines, each row also says **what it is** (its make and model, serial number and so on, as
-the service says them) and why it is **not linked**, such as "No component has serial number SN1" or "Two
-components have serial number SN2", with a link to each one you can see. Without match lines, the row lists
+the service says them) and why it is **not linked**, such as "No component has serial number SN1" or
+"More than one component has serial number SN2", with a link to each one you can see. When two of the
+service's records say one component's serial number, each says "Something else this service reports has
+serial number SN2 too, so neither links by itself". Without match lines, the row lists
 which values the service sent instead. A service can report on hundreds of things, so Systems and Components each start with 10 lines and Unmatched with 25, and each has
 its own **Show more** button. Once there are more than a dozen rows, one filter for all of them appears. It
 looks in each ID, name and label, and in the location or system beside the name.
@@ -495,9 +519,6 @@ ids. A reader who may not read a service (`component:read`) sees its name and no
 - **Only someone with update over the whole fleet can widen where a service matches.** A grant at one location
   does not yet cover updating what is placed there
   ([#10](https://github.com/hyperscaleav/omniglass/issues/10)).
-- **Two other changes can widen it with no such check.** Moving a location under the service's own location
-  brings in what is there. Changing the match lines of a driver, or the driver of a product, changes what its
-  services match. The second takes `driver:update` or `product:update`, which of the shipped roles only Admin and Owner hold.
 - **Only the driver says how to match.** A site cannot change a driver's match lines for itself. To change
   them, make your own copy of the driver.
 - **A match line cannot read a variable.** So it cannot use an IP address that means something in one
@@ -506,8 +527,10 @@ ids. A reader who may not read a service (`component:read`) sees its name and no
   that name.
 - **Both sides must write a value the same way.** The match does not turn `01-23-45` into `01:23:45`. The MAC
   address property only takes lowercase pairs with colons.
-- **A service keeps 1,024 unmatched records.** When more than that match nothing, the ones it let go are not
-  tried until they are heard again.
+- **Unmatched shows a service's 1,024 most recently heard records.** Every record is still matched, but
+  only those keep their latest values to read.
+- **The console does not show an unmatched record's values yet.** The API returns them
+  ([#3739](https://github.com/hyperscaleav/omniglass/issues/3739)).
 - **The list of observing services is not shown in the console yet.** Alarms carry `observed_by` in the
   API ([#3739](https://github.com/hyperscaleav/omniglass/issues/3739)).
 - **A system's own values show one service for each key.** When two services report the same key on a

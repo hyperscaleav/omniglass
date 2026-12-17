@@ -2,7 +2,7 @@
 title: "A driver's match links a service's records, inside the service's location"
 date: 2026-12-17
 status: "Accepted"
-summary: "The driver says how a record is told from another, by comparing values and never names. Exactly one component or system that fits is linked; two or more never are. It looks only at the service's location and below, which the query enforces, and widening that takes update on all it adds. A person's link is never touched."
+summary: "The driver says how a record is told from another, by comparing values and never names. Exactly one component or system that fits is linked; two or more never are, and neither are two records that fit one thing. It looks only at the service's location and below, which the query enforces, and every change that widens that takes update on all it adds. A person's link is never touched, and a link a person ended is never made again."
 refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294]
 ---
 
@@ -17,23 +17,34 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294]
      turn on. They are tried in order, and the first line that finds anything settles it.
   2. **Values, never names.** Each line holds one plain equals between a value of the record and one of the
      candidate. The server keeps both sides by value, for the compared keys only, and looks them up. It never
-     compares every record with every component.
+     compares every record with every component. Asks are made distinct by value first and counting stops at
+     two, so a value hundreds share, such as `N/A`, costs one lookup. It keeps the compared values of every
+     record, with no bound, so every record is matched.
   3. **One links, two never do.** None and several both stay unmatched and say why. A component whose reported and
-     typed values differ is not one clear answer, so it is not linked either.
+     typed values differ is not one clear answer, so it is not linked either. Two records of one service that fit
+     one component are several too: neither links, since that component's values would flip between them.
   4. **The service's location is the fence.** A match looks at the service's own location and below, or that of the
      nearest component above it. Only a service at the top of the fleet with no location matches everywhere.
      One inside a component with no location anywhere above matches nothing. The fence is in the query that finds
      and again in the one that writes.
   5. **Widening the fence takes update on what is added.** Making, moving or re-typing a service so that it can
-     match more takes `component:update` and `system:update` over all it newly reaches.
+     match more takes `component:update` and `system:update` over all it newly reaches. So does every other change
+     that widens it: moving a location or a system under a service's location, and adding or changing a driver's
+     match lines or giving a product such a driver. Each is checked under the placement lock, over what is added.
   6. **A person's link wins.** A match never moves or ends a link, whoever made it. It says when it would no longer
-     make it. A link a match made and a person ended is not made again.
+     make it. A link a person ended, whoever made it, is not made again, even once it is removed: a small row
+     (service, record, target) is kept for observation and management both.
   7. **A value cannot prove its own link.** A value that came through a link counts only if the links behind it
      lead back to something the component said itself or a person typed, and not through the link in question.
   8. **Management comes with it** when the driver manages by the same record key. A command still takes
      `command:issue` on both components.
   9. **It runs after the landing**, every 5 seconds, over what changed. So a landing never waits on it.
-     It writes no audit row, since no person did it; the relationship's history has it.
+     It writes no audit row, since no person did it; the relationship's history has it. A round that fails is
+     split in half until the failing record is found, and that record is set aside and tried again later, so
+     one bad record never holds up the rest.
+  10. **An unmatched record keeps its latest values to read.** The latest value of each metric and property it
+     sent, with no history, events or logs, beside its compared values, for people who can view the service.
+     They go when it links or leaves the unmatched list.
 - **Rejected:**
   - Matching by name, even as a last line. Names are shared and changed, and the link would look as sure as one
     made by serial number. Offering it as a suggestion is for later.
