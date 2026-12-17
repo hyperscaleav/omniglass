@@ -34,3 +34,6 @@ func (p *PG) ExportRoundTakes(ctx context.Context, alarmID string) ([]string, er
 	round, _, err := readRound(ctx, tx, []string{alarmID}, true)
 	return round.Adopt, err
 }
+
+// ExportCollectStrings reads a query's one text column.
+var ExportCollectStrings = collectStrings

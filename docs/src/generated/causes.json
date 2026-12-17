@@ -3,7 +3,7 @@
     {
       "key": "endpoint-reachable",
       "along": [
-        "path",
+        "connection",
         "power",
         "host"
       ],
@@ -15,7 +15,7 @@
     {
       "key": "link-state",
       "along": [
-        "path"
+        "connection"
       ],
       "on_port": true,
       "causes": "endpoint-reachable",
