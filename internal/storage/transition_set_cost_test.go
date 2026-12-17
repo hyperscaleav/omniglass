@@ -52,7 +52,7 @@ var evaluationReads = []string{
 	"select namespace, doc, locks from setting_binding",
 	"select t.id::text from property_type_in_effect()",
 	"with recursive src(source) as (",
-	"select k.ord - 1, coalesce((select value #>> '{}' from property where owner_kind = 'component'",
+	"select coalesce((select value #>> '{}' from property where owner_kind = 'component'",
 }
 
 // withoutEvaluationReads is stmts less the evaluator's own reads of a series,

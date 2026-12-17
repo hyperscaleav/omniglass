@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -64,7 +65,12 @@ func TestNoValueIsLostOrDoubledWhileItsRelationshipChanges(t *testing.T) {
 	} {
 		mustExec(t, f.conn, sql)
 	}
+	// Each sender sends at least this many, and goes on until the batches have
+	// met the changes both ways, or a minute has passed: on a busy host the
+	// first ones can all miss the few milliseconds a relationship lives.
 	const senders, each = 4, 40
+	var sent, onSystem, kept atomic.Int64
+	giveUp := time.Now().Add(time.Minute)
 	stop := make(chan struct{})
 	var changes sync.WaitGroup
 	changes.Add(1)
@@ -98,10 +104,17 @@ func TestNoValueIsLostOrDoubledWhileItsRelationshipChanges(t *testing.T) {
 		senderWG.Add(1)
 		go func() {
 			defer senderWG.Done()
-			for i := range each {
-				if _, err := f.deliver(fmt.Sprintf("race-%d-%d", s, i), float64(1000*s+i)); err != nil {
+			for i := 0; i < each || (onSystem.Load() == 0 || kept.Load() == 0) && time.Now().Before(giveUp); i++ {
+				on, err := f.deliver(fmt.Sprintf("race-%d-%d", s, i), float64(1_000_000*s+i))
+				if err != nil {
 					errs <- err
 					return
+				}
+				sent.Add(1)
+				if on == "" {
+					kept.Add(1)
+				} else {
+					onSystem.Add(1)
 				}
 			}
 		}()
@@ -124,8 +137,8 @@ func TestNoValueIsLostOrDoubledWhileItsRelationshipChanges(t *testing.T) {
 	if landed != distinct {
 		t.Errorf("%d rows hold %d values: one landed twice", landed, distinct)
 	}
-	if landed+unmatched != senders*each {
-		t.Errorf("%d values landed and %d are unmatched, want the %d sent", landed, unmatched, senders*each)
+	if landed+unmatched != int(sent.Load()) {
+		t.Errorf("%d values landed and %d are unmatched, want the %d sent", landed, unmatched, sent.Load())
 	}
 	if landed == 0 || unmatched == 0 {
 		t.Errorf("%d landed and %d unmatched: the changes never met the batches, so this proves nothing", landed, unmatched)
