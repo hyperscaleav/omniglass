@@ -3,7 +3,8 @@
 -- Component dependencies become relationships, and dependency proposals
 -- become relationship proposals (#3634, Epic #3624). Each old row becomes one
 -- new row with the same id, ends, instance (a power row's outlet, a path row's
--- port) and time made. A path dependency becomes a connection, and a signal
+-- port) and time made. A proposal's state takes the inbox's words: open is
+-- waiting, accepted is approved and dismissed is rejected (#3754). A path dependency becomes a connection, and a signal
 -- dependency's role becomes what it carries. The ids are kept because both
 -- are uuidv7, and the audit rows that name a dependency then still name the
 -- relationship it became.
@@ -109,16 +110,18 @@ BEGIN
         -- what a signal carries. On a later run a proposal already here, by its
         -- id or by its shape, stays as it is.
         INSERT INTO public.relationship_proposal (id, relationship_type, upstream_component_id, upstream_instance, downstream_component_id,
-            source, evidence, state, created_at, observed_at, decided_at, decided_by)
+            source, evidence, state, proposed_at, observed_at, decided_at, decided_by)
         SELECT id, CASE kind WHEN 'path' THEN 'connection' ELSE kind END, upstream_id, coalesce(nullif(outlet, ''), nullif(port, '')), component_id,
-            source, evidence, state, proposed_at, observed_at, decided_at, decided_by
+            source, evidence, CASE state WHEN 'open' THEN 'waiting' WHEN 'accepted' THEN 'approved' ELSE 'rejected' END,
+            proposed_at, observed_at, decided_at, decided_by
         FROM public.dependency_proposal
         ON CONFLICT DO NOTHING;
         SELECT count(*) INTO planned FROM public.dependency_proposal;
         SELECT count(*) INTO moved FROM public.dependency_proposal p
         JOIN public.relationship_proposal r ON r.relationship_type = CASE p.kind WHEN 'path' THEN 'connection' ELSE p.kind END
             AND r.upstream_component_id = p.upstream_id AND r.downstream_component_id = p.component_id AND r.downstream_instance IS NULL
-            AND r.upstream_instance IS NOT DISTINCT FROM coalesce(nullif(p.outlet, ''), nullif(p.port, ''));
+            AND r.upstream_instance IS NOT DISTINCT FROM coalesce(nullif(p.outlet, ''), nullif(p.port, ''))
+            AND r.proposed_at = p.proposed_at;
         IF moved <> planned THEN
             RAISE EXCEPTION 'moved % of % dependency proposals into relationship proposals; nothing was changed', moved, planned;
         END IF;

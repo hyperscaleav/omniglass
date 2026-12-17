@@ -131,7 +131,7 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     "/outposts": { outposts: [] },
     "/components/{name}/reachability": { component: "mic-1", endpoints: [] },
     "/components/{name}/simulation": { component: "mic-1", surfaces: [] },
-    "/dependency-proposals": { proposals: [] },
+    "/approvals": { items: [], hidden: 0, waiting: 0, more: false },
     "POST /views:run": { results: [], cursor: "" },
     "/views:watch": idleWatch,
     "DELETE /systems/{name}": () => reply(null, 204),

@@ -10,15 +10,18 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/discovery"
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/jackc/pgx/v5"
 )
 
 // Switch port discovery (#2875, ADR-2875): the server's pass over every
 // switch whose driver reads its LLDP neighbor table or its forwarding table.
 // It reads each switch's live rows of those tables and of its port table,
 // pairs them with the components they name (discovery.MatchSwitchPorts) and
-// reconciles the switch's open proposals with what it found. It writes
-// proposals only, never an edge.
+// reconciles the switch's waiting proposals with what it found. It writes
+// relationship proposals only (#3754), never a relationship: a person decides
+// each in the approvals inbox.
 
 // The keys a switch's tables are read into (internal/seed/drivers.yaml,
 // gantry-poe-snmp): the port table's ifIndex, the LLDP neighbor's system
@@ -58,7 +61,7 @@ func (p *PG) DiscoverSwitchPorts(ctx context.Context, now time.Time) (Dependency
 		return out, fmt.Errorf("storage: begin switch discovery: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := lockAdvisory(ctx, tx, "dependency_proposal:"+SourceSwitchTables); err != nil {
+	if err := lockAdvisory(ctx, tx, proposalSourceLock(SourceSwitchTables)); err != nil {
 		return out, err
 	}
 	for _, sw := range switches {
@@ -70,15 +73,15 @@ func (p *PG) DiscoverSwitchPorts(ctx context.Context, now time.Time) (Dependency
 		if err != nil {
 			return out, err
 		}
-		var found []ProposedEdge
+		var found []ProposedRelationship
 		for _, m := range discovery.MatchSwitchPorts(tables, known) {
-			e := ProposedEdge{ComponentID: m.Component, UpstreamID: sw, Kind: DependencyPath, Port: m.Port}
+			e := ProposedRelationship{Type: relationship.TypeConnection, UpstreamID: sw, UpstreamInstance: m.Port, DownstreamID: m.Component}
 			for _, ev := range m.Evidence {
 				e.Evidence = append(e.Evidence, ProposalEvidence(ev))
 			}
 			found = append(found, e)
 		}
-		opened, withdrawn, err := reconcileProposals(ctx, tx, SourceSwitchTables, sw, found, now)
+		opened, withdrawn, err := reconcileRelationshipProposals(ctx, tx, SourceSwitchTables, sw, found, now)
 		if err != nil {
 			return out, err
 		}
@@ -87,9 +90,9 @@ func (p *PG) DiscoverSwitchPorts(ctx context.Context, now time.Time) (Dependency
 		out.Withdrawn += withdrawn
 	}
 	// A switch no longer read (its driver detached, its tables gone) keeps
-	// no open proposal.
-	tag, err := tx.Exec(ctx, `delete from dependency_proposal
-		where source = $1 and state = 'open' and not (upstream_id = any($2::uuid[]))`, SourceSwitchTables, switches)
+	// no waiting proposal.
+	tag, err := tx.Exec(ctx, `delete from relationship_proposal
+		where source = $1 and state = 'waiting' and not (upstream_component_id = any($2::uuid[]))`, SourceSwitchTables, switches)
 	if err != nil {
 		return out, fmt.Errorf("storage: withdraw proposals of switches no longer read: %w", err)
 	}
@@ -291,4 +294,70 @@ func (p *PG) knownNeighbors(ctx context.Context, t discovery.SwitchTables) ([]di
 		out = append(out, *known[id])
 	}
 	return out, nil
+}
+
+// ProposedRelationship is what a source found: a relationship in its own
+// shape (a type, both component ends and the upstream's row) and the evidence
+// for it.
+type ProposedRelationship struct {
+	Type             string
+	UpstreamID       string
+	UpstreamInstance string
+	DownstreamID     string
+	Evidence         []ProposalEvidence
+}
+
+// reconcileRelationshipProposals brings source's waiting proposals on one
+// upstream to what it found, in tx, and returns how many it opened and
+// withdrew. A finding already made exactly (a live relationship of the same
+// type, ends and row) is skipped. Any other opens a proposal, or refreshes
+// the one it already is: an approved one whose relationship has since ended
+// or moved waits again, and a rejected one stays rejected. Every waiting
+// proposal of the source on the upstream it did not find is withdrawn
+// (deleted: a waiting proposal is the source's state, never an operator's).
+func reconcileRelationshipProposals(ctx context.Context, tx pgx.Tx, source, upstreamID string, found []ProposedRelationship, now time.Time) (opened, withdrawn int, err error) {
+	// Never nil: pgx sends a nil slice as NULL, and "not (id = any(NULL))"
+	// is NULL, which would withdraw nothing when nothing is found.
+	kept := []string{}
+	for _, e := range found {
+		t, _ := relationship.ByName(e.Type)
+		var made bool
+		if err := tx.QueryRow(ctx, `select exists(select 1 from `+t.Table()+` where upstream_component_id = $1 and downstream_component_id = $2
+				and upstream_instance is not distinct from nullif($3, '') and downstream_instance is null and ended_at is null)`,
+			e.UpstreamID, e.DownstreamID, e.UpstreamInstance).Scan(&made); err != nil {
+			return 0, 0, fmt.Errorf("storage: read the relationship made: %w", err)
+		}
+		if made {
+			continue
+		}
+		ev, err := json.Marshal(e.Evidence)
+		if err != nil {
+			return 0, 0, fmt.Errorf("storage: proposal evidence: %w", err)
+		}
+		var id string
+		var inserted bool
+		if err := tx.QueryRow(ctx, `
+			insert into relationship_proposal (relationship_type, upstream_component_id, upstream_instance, downstream_component_id, source, evidence, proposed_at, observed_at)
+			values ($1, $2, nullif($3, ''), $4, $5, $6, $7, $7)
+			on conflict on constraint relationship_proposal_key do update set
+				evidence = excluded.evidence, observed_at = excluded.observed_at, source = excluded.source,
+				state = case when relationship_proposal.state = 'rejected' then 'rejected' else 'waiting' end,
+				proposed_at = case when relationship_proposal.state = 'approved' then excluded.proposed_at else relationship_proposal.proposed_at end,
+				decided_at = case when relationship_proposal.state = 'rejected' then relationship_proposal.decided_at end,
+				decided_by = case when relationship_proposal.state = 'rejected' then relationship_proposal.decided_by end
+			returning id::text, (xmax = 0) or (proposed_at = $7 and state = 'waiting')`,
+			e.Type, e.UpstreamID, e.UpstreamInstance, e.DownstreamID, source, ev, now).Scan(&id, &inserted); err != nil {
+			return 0, 0, fmt.Errorf("storage: write relationship proposal: %w", err)
+		}
+		if inserted {
+			opened++
+		}
+		kept = append(kept, id)
+	}
+	tag, err := tx.Exec(ctx, `delete from relationship_proposal
+		where upstream_component_id = $1 and source = $2 and state = 'waiting' and not (id = any($3::uuid[]))`, upstreamID, source, kept)
+	if err != nil {
+		return 0, 0, fmt.Errorf("storage: withdraw relationship proposals: %w", err)
+	}
+	return opened, int(tag.RowsAffected()), nil
 }

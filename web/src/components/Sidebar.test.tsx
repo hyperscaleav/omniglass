@@ -9,7 +9,7 @@ import { serve } from "../testing/server";
 // data URL) or their initials when they do not. The user and the self avatar
 // endpoint are answered by the fake server, so no real server is needed.
 const jpegB64 = "/9j/4AAQSkZJRg==";
-const shell = { "/auth/status": { lab: false }, "/simulation": { connected: false } };
+const shell = { "/auth/status": { lab: false }, "/simulation": { connected: false }, "/approvals": { items: [], hidden: 0, waiting: 0, more: false } };
 
 function meWith(hasAvatar: boolean, roles: string[] = []): Me {
   return {
@@ -92,5 +92,29 @@ describe("Sidebar identity role", () => {
   it("falls back to the user kind with no grants", async () => {
     mount(false);
     await waitFor(() => expect(screen.getByTestId("identity-role").textContent).toBe("person"));
+  });
+});
+
+// The Approvals door shows how many items wait on this reader, and nothing at zero (#3754).
+describe("Sidebar approvals entry", () => {
+  async function mountWaiting(waiting: number) {
+    const server = serve({ ...shell, "/approvals": { items: [], hidden: 0, waiting, more: false }, "/auth/me": meWith(false) });
+    render(() => <Sidebar collapsed={false} onToggle={() => {}} />);
+    await server.settle();
+    return server;
+  }
+
+  it("counts what waits beside the door", async () => {
+    const server = await mountWaiting(3);
+    expect(document.querySelector('a[href="/approvals"]')?.textContent).toContain("Approvals");
+    await waitFor(() => expect(screen.getByTestId("approvals-badge").textContent).toBe("3"));
+    // The count asks for one item: the answer carries the whole count.
+    expect(new URLSearchParams(server.callsTo("GET", "/approvals")[0].query).get("limit")).toBe("1");
+  });
+
+  it("draws no badge at zero", async () => {
+    await mountWaiting(0);
+    expect(document.querySelector('a[href="/approvals"]')).toBeTruthy();
+    expect(screen.queryByTestId("approvals-badge")).toBeNull();
   });
 });

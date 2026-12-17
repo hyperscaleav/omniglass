@@ -28,6 +28,7 @@ Every command accepts these. An omitted flag falls back to its environment varia
 |---|---|
 | [`omniglass action-rule`](/reference/cli/action-rule/) | Commands for the action-rule resource |
 | [`omniglass alarm`](/reference/cli/alarm/) | Commands for the alarm resource |
+| [`omniglass approval`](/reference/cli/approval/) | Commands for the approval resource |
 | [`omniglass assistant`](/reference/cli/assistant/) | Commands for the assistant resource |
 | [`omniglass audit-log`](/reference/cli/audit-log/) | Commands for the audit-log resource |
 | [`omniglass auth`](/reference/cli/auth/) | Commands for the auth resource |
@@ -36,7 +37,6 @@ Every command accepts these. An omitted flag falls back to its environment varia
 | [`omniglass command-type`](/reference/cli/command-type/) | Commands for the command-type resource |
 | [`omniglass component`](/reference/cli/component/) | Commands for the component resource |
 | [`omniglass component-type`](/reference/cli/component-type/) | Commands for the component-type resource |
-| [`omniglass dependency-proposal`](/reference/cli/dependency-proposal/) | Commands for the dependency-proposal resource |
 | [`omniglass driver`](/reference/cli/driver/) | Commands for the driver resource |
 | [`omniglass endpoint`](/reference/cli/endpoint/) | Commands for the endpoint resource |
 | [`omniglass event-rule`](/reference/cli/event-rule/) | Commands for the event-rule resource |
@@ -60,7 +60,6 @@ Every command accepts these. An omitted flag falls back to its environment varia
 | [`omniglass product`](/reference/cli/product/) | Commands for the product resource |
 | [`omniglass property-type`](/reference/cli/property-type/) | Commands for the property-type resource |
 | [`omniglass relationship`](/reference/cli/relationship/) | Commands for the relationship resource |
-| [`omniglass relationship-proposal`](/reference/cli/relationship-proposal/) | Commands for the relationship-proposal resource |
 | [`omniglass relationship-type`](/reference/cli/relationship-type/) | Commands for the relationship-type resource |
 | [`omniglass role`](/reference/cli/role/) | Commands for the role resource |
 | [`omniglass search`](/reference/cli/search/) | Commands for the search resource |
@@ -95,7 +94,7 @@ Every command accepts these. An omitted flag falls back to its environment varia
 
 <script is:inline>
 (function () {
-  var groups = ["action-rule", "alarm", "assistant", "audit-log", "auth", "bootstrap", "calc-rule", "command-type", "component", "component-type", "dependency-proposal", "driver", "endpoint", "event-rule", "event-type", "expression", "file", "healthz", "lab", "location", "location-type", "mcp", "metric-type", "migrate", "notification", "notification-target", "notification-type", "omnibot", "outpost", "outpost-binding", "platform", "product", "property-type", "relationship", "relationship-proposal", "relationship-type", "role", "search", "secret", "secret-type", "seed-dev", "server", "session", "set-password", "setting", "severity-level", "sim", "simulation", "standard", "system", "system-calc-rule", "system-event-rule", "system-type", "tag", "task", "telemetry", "template", "token", "transport", "unclaimed-source", "user", "user-group", "variable", "vendor", "view", "webhook"];
+  var groups = ["action-rule", "alarm", "approval", "assistant", "audit-log", "auth", "bootstrap", "calc-rule", "command-type", "component", "component-type", "driver", "endpoint", "event-rule", "event-type", "expression", "file", "healthz", "lab", "location", "location-type", "mcp", "metric-type", "migrate", "notification", "notification-target", "notification-type", "omnibot", "outpost", "outpost-binding", "platform", "product", "property-type", "relationship", "relationship-type", "role", "search", "secret", "secret-type", "seed-dev", "server", "session", "set-password", "setting", "severity-level", "sim", "simulation", "standard", "system", "system-calc-rule", "system-event-rule", "system-type", "tag", "task", "telemetry", "template", "token", "transport", "unclaimed-source", "user", "user-group", "variable", "vendor", "view", "webhook"];
   var hash, best = '';
   try { hash = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }
   groups.forEach(function (g) {

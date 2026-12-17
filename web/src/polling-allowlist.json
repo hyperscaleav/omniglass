@@ -15,6 +15,7 @@
   "components/SimulationSection.tsx",
   "components/TimelineOverlay.tsx",
   "components/endpointBlades.tsx",
+  "lib/approvals.ts",
   "lib/inbox.ts",
   "pages/ActionRules.tsx",
   "pages/Alarms.tsx",

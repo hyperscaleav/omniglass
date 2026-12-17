@@ -337,6 +337,112 @@ func generatedCommands() []*cobra.Command {
 	}())
 	roots = append(roots, func() *cobra.Command {
 		parent := &cobra.Command{
+			Use:   "approval",
+			Short: "Commands for the approval resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fIds string
+				cmd := &cobra.Command{
+					Use:     "approve",
+					Short:   "Approve items, making what they propose",
+					Long:    "Approves each item in ids (1 to 100), making what it proposes as a person's own create would, held to the same rules and refused for the same reasons, with an audit row for each. For a proposed relationship that is the relationship; a component found on another port of the switch it is connected to has moved, so its one connection there ends and is returned in ended. Each item is decided in its own transaction, so one that is refused does not stop the rest: the answer lists every id as approved or refused, with a plain reason for each refusal. An item the caller may read but lacks the approving permission for is refused with what it needs and where, and one outside the caller's read reads exactly as one that does not exist. A decided item is refused. Gated by component:update or system:update; each item then asks what making its relationship would ask.",
+					Example: "  omniglass approval approve --ids <json>",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/approvals:approve")
+						body := map[string]any{}
+						if cmd.Flags().Changed("ids") {
+							body["ids"] = jsonOrString(fIds)
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fIds, "ids", "", "The items to decide, each by its uuid (1 to 100). Each is decided on its own: one that is refused does not stop the rest")
+				_ = cmd.MarkFlagRequired("ids")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var qState string
+				var qKind string
+				var qLocation string
+				var qComponent string
+				var qLimit int
+				var qOffset int
+				cmd := &cobra.Command{
+					Use:     "list",
+					Short:   "List what waits for approval",
+					Long:    "Every change that waits for a person to decide, of every kind: today a relationship that discovery found evidence for, such as a component plugged into a switch's port, with the table entries that say so. Nothing is applied on its own: :approve makes what an item proposes, :reject turns it down. Each item says what approving it would do (summary), what it is about (subjects), the permission that approves it, and whether this caller may (can_approve). Filter by state, kind, component and location (a location and everything below it); page with limit and offset. An item is listed when the caller can read everything it is about; one whose subject the caller can read and whose other end it cannot is counted in hidden, never named. A component or location outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+					Example: "  omniglass approval list",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/approvals")
+						q := url.Values{}
+						if cmd.Flags().Changed("state") {
+							q.Set("state", fmt.Sprintf("%v", qState))
+						}
+						if cmd.Flags().Changed("kind") {
+							q.Set("kind", fmt.Sprintf("%v", qKind))
+						}
+						if cmd.Flags().Changed("location") {
+							q.Set("location", fmt.Sprintf("%v", qLocation))
+						}
+						if cmd.Flags().Changed("component") {
+							q.Set("component", fmt.Sprintf("%v", qComponent))
+						}
+						if cmd.Flags().Changed("limit") {
+							q.Set("limit", fmt.Sprintf("%v", qLimit))
+						}
+						if cmd.Flags().Changed("offset") {
+							q.Set("offset", fmt.Sprintf("%v", qOffset))
+						}
+						if enc := q.Encode(); enc != "" {
+							path += "?" + enc
+						}
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				cmd.Flags().StringVar(&qState, "state", "", "Only items in this state; absent, every state (waiting first)")
+				cmd.Flags().StringVar(&qKind, "kind", "", "Only items of this kind")
+				cmd.Flags().StringVar(&qLocation, "location", "", "Only items in this location or anywhere below it, by name, uuid or dotted address")
+				cmd.Flags().StringVar(&qComponent, "component", "", "Only items about this component, as either end of them, by name, uuid or dotted address; hidden then counts only these")
+				cmd.Flags().IntVar(&qLimit, "limit", 0, "How many items to return")
+				cmd.Flags().IntVar(&qOffset, "offset", 0, "How many items to skip, in the order the list gives them")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fIds string
+				cmd := &cobra.Command{
+					Use:     "reject",
+					Short:   "Reject items",
+					Long:    "Rejects each item in ids (1 to 100): nothing is made, each stays listed as rejected, and that exact relationship is not proposed again. The same component found on another port is a new proposal. Audited. Each item is decided in its own transaction, so one that is refused does not stop the rest; the answer lists every id as rejected or refused, with a plain reason for each refusal. The same holds as for :approve: deciding an item takes what approving it takes, and an item outside the caller's read reads as not found. Gated by component:update or system:update.",
+					Example: "  omniglass approval reject --ids <json>",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/approvals:reject")
+						body := map[string]any{}
+						if cmd.Flags().Changed("ids") {
+							body["ids"] = jsonOrString(fIds)
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fIds, "ids", "", "The items to decide, each by its uuid (1 to 100). Each is decided on its own: one that is refused does not stop the rest")
+				_ = cmd.MarkFlagRequired("ids")
+				return cmd
+			}()
+			return cmd
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
 			Use:   "assistant",
 			Short: "Commands for the assistant resource",
 		}
@@ -3977,78 +4083,6 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new operator-facing label")
 				cmd.Flags().StringVar(&fLabelRule, "label-rule", "", "A new label rule; an empty string clears it, so instances fall back to the nearest ancestor's rule and then the global component rule. Refused with 422 if it does not parse.")
 				cmd.Flags().StringVar(&fStem, "stem", "", "A new name prefix (lowercase letters, digits, and hyphens); an empty string CLEARS it, so this type inherits the nearest ancestor's again. A root type has no ancestor to inherit from and is refused (422).")
-				return cmd
-			}()
-			return cmd
-		}())
-		return parent
-	}())
-	roots = append(roots, func() *cobra.Command {
-		parent := &cobra.Command{
-			Use:   "dependency-proposal",
-			Short: "Commands for the dependency-proposal resource",
-		}
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
-				cmd := &cobra.Command{
-					Use:     "accept <id>",
-					Short:   "Accept a proposed dependency, making it the declared edge",
-					Long:    "Records the proposal's edge as a create of the dependency would (the same cycle check), or, when the two components already have an edge of the kind, moves that edge to the proposed port or outlet; the proposal is marked accepted. Both are audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.",
-					Example: "  omniglass dependency-proposal accept 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17",
-					Args:    pathArgs(1),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/dependency-proposals/%s:accept", pathSegment(args[0]))
-						return runAPICommand(cmd, "POST", path, nil)
-					},
-				}
-				return cmd
-			}()
-			return cmd
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
-				cmd := &cobra.Command{
-					Use:     "dismiss <id>",
-					Short:   "Dismiss a proposed dependency",
-					Long:    "Turns the proposal down: no edge is written, the proposal stays listed as dismissed, and its source does not propose the same edge again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.",
-					Example: "  omniglass dependency-proposal dismiss 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17",
-					Args:    pathArgs(1),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/dependency-proposals/%s:dismiss", pathSegment(args[0]))
-						return runAPICommand(cmd, "POST", path, nil)
-					},
-				}
-				return cmd
-			}()
-			return cmd
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
-				var qState string
-				var qComponent string
-				cmd := &cobra.Command{
-					Use:     "list",
-					Short:   "List the dependency edges discovery proposes",
-					Long:    "The edges a discovery source found evidence for, waiting for an operator or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream.",
-					Example: "  omniglass dependency-proposal list",
-					Args:    pathArgs(0),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/dependency-proposals")
-						q := url.Values{}
-						if cmd.Flags().Changed("state") {
-							q.Set("state", fmt.Sprintf("%v", qState))
-						}
-						if cmd.Flags().Changed("component") {
-							q.Set("component", fmt.Sprintf("%v", qComponent))
-						}
-						if enc := q.Encode(); enc != "" {
-							path += "?" + enc
-						}
-						return runAPICommand(cmd, "GET", path, nil)
-					},
-				}
-				cmd.Flags().StringVar(&qState, "state", "", "Only proposals in this state; absent, every state (open first)")
-				cmd.Flags().StringVar(&qComponent, "component", "", "Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address")
 				return cmd
 			}()
 			return cmd
@@ -8424,7 +8458,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Make a relationship",
-					Long:    "Makes one relationship. Power, connection, host and signal join two components: a PDU powers a display on one of its outlets, a switch connects a codec on a port, a frame hosts a card in a slot, a source sends its signal to a display. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. The type's row in GET /relationship-types decides what is allowed, and each refusal says which part to change. A part the type does not take, or one it needs and did not get, is a 422. What a live relationship already holds is a 409: the same two ends on the same rows, a second host for one component, a second card in one slot, a record or port that already has its one subject. One that would close a loop of its own type is a 409; a loop across two types is allowed. Gated by component:update or system:update; it also needs update on the downstream, and on the upstream what its type says (upstream_permission): update for power, connection, observation and management, read for host and signal. An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records, and a new relationship takes its own open proposal off GET /relationship-proposals.",
+					Long:    "Makes one relationship. Power, connection, host and signal join two components: a PDU powers a display on one of its outlets, a switch connects a codec on a port, a frame hosts a card in a slot, a source sends its signal to a display. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. The type's row in GET /relationship-types decides what is allowed, and each refusal says which part to change. A part the type does not take, or one it needs and did not get, is a 422. What a live relationship already holds is a 409: the same two ends on the same rows, a second host for one component, a second card in one slot, a record or port that already has its one subject. One that would close a loop of its own type is a 409; a loop across two types is allowed. Gated by component:update or system:update; it also needs update on the downstream, and on the upstream what its type says (upstream_permission): update for power, connection, observation and management, read for host and signal. An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records, and a new relationship takes its own waiting proposal off GET /approvals.",
 					Example: "  omniglass relationship create --downstream downstream --downstream-kind downstream_kind --type type --upstream upstream",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8561,83 +8595,6 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, nil)
 					},
 				}
-				return cmd
-			}()
-			return cmd
-		}())
-		return parent
-	}())
-	roots = append(roots, func() *cobra.Command {
-		parent := &cobra.Command{
-			Use:   "relationship-proposal",
-			Short: "Commands for the relationship-proposal resource",
-		}
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
-				cmd := &cobra.Command{
-					Use:     "accept <id>",
-					Short:   "Accept a proposed relationship, making it",
-					Long:    "Makes the proposal's relationship as POST /relationships would, held to the same rules and refused for the same reasons, and marks the proposal accepted, with an audit row for each. A component found on another port of the switch it is connected to has moved, so its one connection there ends and is returned in ended; a host works the same way. When the component has two there, or its one is in a quorum group, nothing ends. A decided proposal is a 409. Gated by component:update or system:update, and it needs on the downstream and the upstream what making the relationship does. A proposal with an end outside the caller's read is a non-disclosing 404.",
-					Example: "  omniglass relationship-proposal accept 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17",
-					Args:    pathArgs(1),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/relationship-proposals/%s:accept", pathSegment(args[0]))
-						return runAPICommand(cmd, "POST", path, nil)
-					},
-				}
-				return cmd
-			}()
-			return cmd
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
-				cmd := &cobra.Command{
-					Use:     "dismiss <id>",
-					Short:   "Dismiss a proposed relationship",
-					Long:    "Turns the proposal down: nothing is made, the proposal stays listed as dismissed, and that exact relationship is not proposed again. The same component found on another port is a new proposal. Audited. A decided proposal is a 409. Gated by component:update or system:update, and it needs on the downstream and the upstream what making the relationship does. A proposal with an end outside the caller's read is a non-disclosing 404.",
-					Example: "  omniglass relationship-proposal dismiss 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17",
-					Args:    pathArgs(1),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/relationship-proposals/%s:dismiss", pathSegment(args[0]))
-						return runAPICommand(cmd, "POST", path, nil)
-					},
-				}
-				return cmd
-			}()
-			return cmd
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
-				var qState string
-				var qType string
-				var qComponent string
-				cmd := &cobra.Command{
-					Use:     "list",
-					Short:   "List proposed relationships",
-					Long:    "The relationships a source found evidence for, waiting for an operator or already decided, such as a component plugged into a switch's port, with the table entries that say so. A proposal is never applied on its own: :accept makes its relationship, :dismiss turns it down. A proposal is listed when the caller can read both its ends; one whose downstream it can read and whose upstream it cannot is counted in hidden, never named. A component outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
-					Example: "  omniglass relationship-proposal list",
-					Args:    pathArgs(0),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/relationship-proposals")
-						q := url.Values{}
-						if cmd.Flags().Changed("state") {
-							q.Set("state", fmt.Sprintf("%v", qState))
-						}
-						if cmd.Flags().Changed("type") {
-							q.Set("type", fmt.Sprintf("%v", qType))
-						}
-						if cmd.Flags().Changed("component") {
-							q.Set("component", fmt.Sprintf("%v", qComponent))
-						}
-						if enc := q.Encode(); enc != "" {
-							path += "?" + enc
-						}
-						return runAPICommand(cmd, "GET", path, nil)
-					},
-				}
-				cmd.Flags().StringVar(&qState, "state", "", "Only proposals in this state; absent, every state (open first)")
-				cmd.Flags().StringVar(&qType, "type", "", "Only proposals of this relationship type")
-				cmd.Flags().StringVar(&qComponent, "component", "", "Only proposals with this component at either end, by name, uuid or dotted address; hidden then counts only these")
 				return cmd
 			}()
 			return cmd

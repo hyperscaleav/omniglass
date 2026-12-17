@@ -76,6 +76,36 @@ export interface paths {
       error: og.listAlarmsResponseError["data"];
     };
   };
+  "/approvals": {
+    get: {
+      path: never;
+      query: NonNullable<Parameters<typeof og.listApprovals>[0]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listApprovalsResponseSuccess["data"];
+      error: og.listApprovalsResponseError["data"];
+    };
+  };
+  "/approvals:approve": {
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.approveApprovals>[0]>;
+      bodyRequired: true;
+      data: og.approveApprovalsResponseSuccess["data"];
+      error: og.approveApprovalsResponseError["data"];
+    };
+  };
+  "/approvals:reject": {
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.rejectApprovals>[0]>;
+      bodyRequired: true;
+      data: og.rejectApprovalsResponseSuccess["data"];
+      error: og.rejectApprovalsResponseError["data"];
+    };
+  };
   "/assistant/conversations": {
     get: {
       path: never;
@@ -1196,36 +1226,6 @@ export interface paths {
       bodyRequired: true;
       data: og.renderComponentLabelResponseSuccess["data"];
       error: og.renderComponentLabelResponseError["data"];
-    };
-  };
-  "/dependency-proposals": {
-    get: {
-      path: never;
-      query: NonNullable<Parameters<typeof og.listDependencyProposals>[0]>;
-      body: never;
-      bodyRequired: false;
-      data: og.listDependencyProposalsResponseSuccess["data"];
-      error: og.listDependencyProposalsResponseError["data"];
-    };
-  };
-  "/dependency-proposals/{id}:accept": {
-    post: {
-      path: { "id": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.acceptDependencyProposalResponseSuccess["data"];
-      error: og.acceptDependencyProposalResponseError["data"];
-    };
-  };
-  "/dependency-proposals/{id}:dismiss": {
-    post: {
-      path: { "id": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.dismissDependencyProposalResponseSuccess["data"];
-      error: og.dismissDependencyProposalResponseError["data"];
     };
   };
   "/drivers": {
@@ -2564,36 +2564,6 @@ export interface paths {
       bodyRequired: true;
       data: og.setPropertyTypeRetentionResponseSuccess["data"];
       error: og.setPropertyTypeRetentionResponseError["data"];
-    };
-  };
-  "/relationship-proposals": {
-    get: {
-      path: never;
-      query: NonNullable<Parameters<typeof og.listRelationshipProposals>[0]>;
-      body: never;
-      bodyRequired: false;
-      data: og.listRelationshipProposalsResponseSuccess["data"];
-      error: og.listRelationshipProposalsResponseError["data"];
-    };
-  };
-  "/relationship-proposals/{id}:accept": {
-    post: {
-      path: { "id": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.acceptRelationshipProposalResponseSuccess["data"];
-      error: og.acceptRelationshipProposalResponseError["data"];
-    };
-  };
-  "/relationship-proposals/{id}:dismiss": {
-    post: {
-      path: { "id": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.dismissRelationshipProposalResponseSuccess["data"];
-      error: og.dismissRelationshipProposalResponseError["data"];
     };
   };
   "/relationship-types": {

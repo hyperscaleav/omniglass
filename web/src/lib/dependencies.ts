@@ -1,5 +1,7 @@
 import { api } from "../api/client";
-import type { AcceptDependencyProposalOutputBody, ComponentDependencyBody, DependencyProposalBody, ListComponentDependenciesOutputBody, ProposalEvidenceBody, ReachGateReasonBody } from "../api/api.gen";
+import type { ApprovalBody, ComponentDependencyBody, ListComponentDependenciesOutputBody, ProposalEvidenceBody, ReachGateReasonBody } from "../api/api.gen";
+
+type Approval = ApprovalBody;
 import { entityLabel } from "./entities";
 import type { Component } from "./components";
 import type { Reachability } from "./reachability";
@@ -161,31 +163,68 @@ export function portDown(d: { port?: string; port_state?: string }): boolean {
   return !!d.port && d.port_state === "down";
 }
 
-// Dependency proposals (#2875): an edge a discovery source found evidence for
-// (today, a switch's LLDP neighbor and forwarding tables naming the component
-// plugged into a port), waiting for an operator to accept or dismiss it.
-export type Proposal = DependencyProposalBody;
+// Proposed connections (#2875, #3754): an edge a discovery source found
+// evidence for (today, a switch's LLDP neighbor and forwarding tables naming the
+// component plugged into a port), waiting for a person to approve or reject it.
+// They are the approvals list's items of the relationship kind, read here as
+// the component's own and shaped as the panel draws them.
 export type Evidence = ProposalEvidenceBody;
+export type Proposal = {
+  id: string;
+  component: string;
+  component_id: string;
+  upstream: string;
+  upstream_id: string;
+  kind: DependencyKind;
+  port?: string;
+  outlet?: string;
+  evidence: Evidence[];
+  can_approve: boolean;
+};
+
+const PROPOSED_KINDS: string[] = ["power", "host", "connection"];
+
+// proposalOf reads one approval as a proposal the panel can draw; an item that
+// is not a power, host or connection of a component is not one.
+export function proposalOf(a: Approval): Proposal | null {
+  const r = a.details.relationship;
+  if (!r || r.downstream_kind !== "component" || !PROPOSED_KINDS.includes(r.type)) return null;
+  // The panel's old word for a connection is path.
+  const kind: DependencyKind = r.type === "connection" ? "path" : (r.type as DependencyKind);
+  return {
+    id: a.id,
+    component: r.downstream,
+    component_id: r.downstream_id,
+    upstream: r.upstream,
+    upstream_id: r.upstream_id,
+    kind,
+    port: kind === "path" ? r.upstream_instance : undefined,
+    outlet: kind === "power" ? r.upstream_instance : undefined,
+    evidence: a.evidence ?? [],
+    can_approve: a.can_approve,
+  };
+}
 
 export async function listProposals(component: string): Promise<Proposal[]> {
-  const { data, error } = await api.GET("/dependency-proposals", { params: { query: { component, state: "open" } } });
+  const { data, error } = await api.GET("/approvals", { params: { query: { component, state: "waiting", kind: "relationship_proposal", limit: 200 } } });
   if (error) throw error;
-  return (data?.proposals ?? []) as Proposal[];
+  return ((data?.items ?? []) as Approval[]).map(proposalOf).filter((p): p is Proposal => p !== null);
 }
 
-export const proposalsQuery = query(listProposals, "dependency-proposals");
+export const proposalsQuery = query(listProposals, "approvals/component");
 
-export async function acceptProposal(id: string): Promise<AcceptDependencyProposalOutputBody> {
-  const { data, error } = await api.POST("/dependency-proposals/{id}:accept", { params: { path: { id } } });
+// acceptProposal and dismissProposal decide one item, through the approvals
+// routes the Approvals page uses; a refusal comes back as one error.
+async function decideOne(verb: "approve" | "reject", id: string): Promise<void> {
+  const body = { ids: [id] };
+  const { data, error } = verb === "approve" ? await api.POST("/approvals:approve", { body }) : await api.POST("/approvals:reject", { body });
   if (error) throw error;
-  return data as AcceptDependencyProposalOutputBody;
+  const refused = data?.results?.find((r) => r.result === "refused");
+  if (refused) throw { status: refused.reason === "Not found" ? 404 : 409, detail: refused.reason };
 }
 
-export async function dismissProposal(id: string): Promise<Proposal> {
-  const { data, error } = await api.POST("/dependency-proposals/{id}:dismiss", { params: { path: { id } } });
-  if (error) throw error;
-  return data as Proposal;
-}
+export const acceptProposal = (id: string) => decideOne("approve", id);
+export const dismissProposal = (id: string) => decideOne("reject", id);
 
 // evidenceWords says what one table entry behind a proposal shows, in an
 // operator's words, with the table it came from: an LLDP neighbor naming

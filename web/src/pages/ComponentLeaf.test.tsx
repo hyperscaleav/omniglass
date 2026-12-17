@@ -136,7 +136,7 @@ async function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, membership
     "/command-types": { command_types: [] },
     "/event-rules": { event_rules: [] },
     "/calc-rules": { calc_rules: [] },
-    "/dependency-proposals": { proposals: [] },
+    "/approvals": { items: [], hidden: 0, waiting: 0, more: false },
     "/components/{name}:listTags": { tags: [] },
     "/components/{name}/effective-tags": { tags: [] },
     "/components/{name}/effective-variables": { variables: [] },

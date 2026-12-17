@@ -11,7 +11,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// Listing, accepting and dismissing relationship proposals (#3634).
+// Listing, approving and rejecting relationship proposals through the
+// approvals inbox (#3634, #3754).
 
 // propose writes an open proposal from a join, as a source will.
 func (f relFixture) propose(t *testing.T, spec storage.RelationshipSpec) string {
@@ -28,20 +29,33 @@ func (f relFixture) propose(t *testing.T, spec storage.RelationshipSpec) string 
 	return id
 }
 
-func (f relFixture) proposals(t *testing.T, fl storage.RelationshipProposalFilter, sc storage.RelationshipScopes) ([]string, int) {
+// inbox is a caller's sets for the approvals inbox: the relationship sets, and
+// every location readable.
+func inbox(sc storage.RelationshipScopes) storage.ApprovalScopes {
+	return storage.ApprovalScopes{RelationshipScopes: sc, LocationRead: scope.Set{All: true}}
+}
+
+// proposals lists the inbox as one line for each item, and how many are hidden.
+func (f relFixture) proposals(t *testing.T, fl storage.ApprovalFilter, sc storage.RelationshipScopes) ([]string, int) {
 	t.Helper()
-	l, err := f.gw.ListRelationshipProposals(f.ctx, fl, sc)
+	l, err := f.gw.ListApprovals(f.ctx, fl, inbox(sc))
 	if err != nil {
 		t.Fatalf("list %+v: %v", fl, err)
 	}
 	var out []string
-	for _, p := range l.Proposals {
-		out = append(out, fmt.Sprintf("%s %s/%s %s %s", p.Type, p.UpstreamName, p.UpstreamInstance, p.DownstreamName, p.State))
+	for _, it := range l.Items {
+		p := it.Relationship
+		out = append(out, fmt.Sprintf("%s %s/%s %s %s", p.Type, p.UpstreamName, p.UpstreamInstance, p.DownstreamName, it.State))
 	}
 	return out, l.Hidden
 }
 
-func TestAcceptingAProposalMakesItsRelationship(t *testing.T) {
+// decide approves or rejects one id and returns its result.
+func (f relFixture) decide(verb, id string, sc storage.RelationshipScopes) storage.ApprovalResult {
+	return f.gw.DecideApprovals(f.ctx, f.actor, verb, []string{id}, inbox(sc))[0]
+}
+
+func TestApprovingAProposalMakesItsRelationship(t *testing.T) {
 	t.Parallel()
 	f := managedFixture(t, "up-1", "down-1")
 	power := join("power", "up-1", "3", "down-1")
@@ -55,120 +69,112 @@ func TestAcceptingAProposalMakesItsRelationship(t *testing.T) {
 	for _, spec := range []storage.RelationshipSpec{power, join("connection", "up-1", "ge1", "down-1"), join("host", "up-1", "2", "down-1"),
 		signal, join("management", "up-1", "p1", "down-1"), record, observed} {
 		id := f.propose(t, spec)
-		got, err := f.gw.AcceptRelationshipProposal(f.ctx, f.actor, id, allRelScopes())
-		if err != nil {
-			t.Errorf("accept the %s: %v", spec.Type, err)
+		r := f.decide(storage.ApprovalApprove, id, allRelScopes())
+		if r.Err != nil {
+			t.Errorf("approve the %s: %v", spec.Type, r.Err)
 			continue
 		}
-		r := got.Relationship
-		if r.Type != spec.Type || r.By != "proposal" || r.UpstreamName != spec.Upstream || r.UpstreamInstance != spec.UpstreamInstance || r.DownstreamName != spec.Downstream ||
-			textOr(r.DownstreamInstance) != spec.DownstreamInstance || r.Carries != spec.Carries || r.Key != spec.Key || r.Value != spec.Value || got.Ended != nil {
-			t.Errorf("accepting made %+v\n from %+v", r, spec)
+		made := r.Done.Relationship
+		if made.Type != spec.Type || made.By != "proposal" || made.UpstreamName != spec.Upstream || made.UpstreamInstance != spec.UpstreamInstance || made.DownstreamName != spec.Downstream ||
+			textOr(made.DownstreamInstance) != spec.DownstreamInstance || made.Carries != spec.Carries || made.Key != spec.Key || made.Value != spec.Value || r.Done.Ended != nil {
+			t.Errorf("approving made %+v\n from %+v", made, spec)
 		}
-		if got.Proposal.State != "accepted" || got.Proposal.DecidedAt == nil {
-			t.Errorf("the accepted proposal = %+v", got.Proposal)
+		if r.Kind != storage.ApprovalKindRelationshipProposal || r.Done.Proposal.State != "approved" || r.Done.Proposal.DecidedAt == nil {
+			t.Errorf("the approved proposal = %+v (kind %q)", r.Done.Proposal, r.Kind)
 		}
-		if a := f.relAudits(t, r.ID); !slices.Equal(a, []string{"relationship:create"}) {
+		if a := f.relAudits(t, made.ID); !slices.Equal(a, []string{"relationship:create"}) {
 			t.Errorf("the %s's audit rows = %v", spec.Type, a)
 		}
-		if a := f.relAudits(t, id); !slices.Equal(a, []string{"relationship_proposal:accept"}) {
+		if a := f.relAudits(t, id); !slices.Equal(a, []string{"relationship_proposal:approve"}) {
 			t.Errorf("the proposal's audit rows = %v", a)
 		}
-		if h := f.relHistory(t, r.ID); len(h) != 1 {
+		if h := f.relHistory(t, made.ID); len(h) != 1 {
 			t.Errorf("the %s's history = %v", spec.Type, h)
 		}
-		for _, again := range []func() error{
-			func() error {
-				_, err := f.gw.AcceptRelationshipProposal(f.ctx, f.actor, id, allRelScopes())
-				return err
-			},
-			func() error {
-				_, err := f.gw.DismissRelationshipProposal(f.ctx, f.actor, id, allRelScopes())
-				return err
-			},
-		} {
-			if err := again(); !errors.Is(err, storage.ErrRelationshipProposalDecided) {
-				t.Errorf("decide it again = %v, want ErrRelationshipProposalDecided", err)
+		for _, verb := range []string{storage.ApprovalApprove, storage.ApprovalReject} {
+			var decided *storage.ApprovalDecidedError
+			if err := f.decide(verb, id, allRelScopes()).Err; !errors.Is(err, storage.ErrApprovalDecided) || !errors.As(err, &decided) || decided.State != "approved" {
+				t.Errorf("%s it again = %v, want already approved", verb, err)
 			}
 		}
 	}
 }
 
-// What a person's create refuses, an accept refuses, and the proposal stays
-// open with nothing written.
-func TestAnAcceptIsHeldToTheTypesRules(t *testing.T) {
+// What a person's create refuses, an approval refuses, and the proposal stays
+// waiting with nothing written.
+func TestAnApprovalIsHeldToTheTypesRules(t *testing.T) {
 	t.Parallel()
 	f := managedFixture(t, "up-1", "up-2", "down-1")
 	f.make(t, join("host", "up-1", "1", "down-1"))
 	f.make(t, join("power", "up-1", "1", "down-1"))
 	before := f.count(t, `select count(*) from audit_log`)
 	hosted := f.propose(t, join("host", "up-2", "1", "down-1"))
-	if _, err := f.gw.AcceptRelationshipProposal(f.ctx, f.actor, hosted, allRelScopes()); err == nil {
-		t.Error("a second host was accepted")
-	} else if why, conflict := refusedWith(err); !conflict || !strings.Contains(why, "already has a live host") {
-		t.Errorf("a second host = %v", err)
+	if r := f.decide(storage.ApprovalApprove, hosted, allRelScopes()); r.Err == nil {
+		t.Error("a second host was approved")
+	} else if why, conflict := refusedWith(r.Err); !conflict || !strings.Contains(why, "already has a live host") {
+		t.Errorf("a second host = %v", r.Err)
 	}
 	loop := f.propose(t, join("power", "down-1", "1", "up-1"))
-	if _, err := f.gw.AcceptRelationshipProposal(f.ctx, f.actor, loop, allRelScopes()); !errors.Is(err, storage.ErrRelationshipCycle) {
-		t.Errorf("a loop = %v, want ErrRelationshipCycle", err)
+	if r := f.decide(storage.ApprovalApprove, loop, allRelScopes()); !errors.Is(r.Err, storage.ErrRelationshipCycle) {
+		t.Errorf("a loop = %v, want ErrRelationshipCycle", r.Err)
 	}
-	if open, _ := f.proposals(t, storage.RelationshipProposalFilter{State: "open"}, allRelScopes()); len(open) != 2 {
-		t.Errorf("open proposals = %v, want both", open)
+	if waiting, _ := f.proposals(t, storage.ApprovalFilter{State: "waiting"}, allRelScopes()); len(waiting) != 2 {
+		t.Errorf("waiting proposals = %v, want both", waiting)
 	}
 	if n := f.count(t, `select count(*) from audit_log`); n != before {
 		t.Errorf("the refusals left %d audit rows", n-before)
 	}
 	for _, id := range []string{"nope", "00000000-0000-0000-0000-000000000001"} {
-		if _, err := f.gw.AcceptRelationshipProposal(f.ctx, f.actor, id, allRelScopes()); !errors.Is(err, storage.ErrRelationshipProposalNotFound) {
-			t.Errorf("accept %q = %v, want not found", id, err)
+		if r := f.decide(storage.ApprovalApprove, id, allRelScopes()); !errors.Is(r.Err, storage.ErrApprovalNotFound) {
+			t.Errorf("approve %q = %v, want not found", id, r.Err)
 		}
 	}
 }
 
-// A dismissed relationship stays dismissed, for that very relationship: the
+// A rejected relationship stays rejected, for that very relationship: the
 // same component on another port is a new proposal.
-func TestADismissedProposalStaysDismissed(t *testing.T) {
+func TestARejectedProposalStaysRejected(t *testing.T) {
 	t.Parallel()
 	f := managedFixture(t, "up-1", "down-1")
 	id := f.propose(t, join("connection", "up-1", "ge1", "down-1"))
-	d, err := f.gw.DismissRelationshipProposal(f.ctx, f.actor, id, allRelScopes())
-	if err != nil || d.State != "dismissed" || d.DecidedAt == nil {
-		t.Fatalf("dismiss = %+v, %v", d, err)
+	r := f.decide(storage.ApprovalReject, id, allRelScopes())
+	if r.Err != nil || r.Done.Proposal.State != "rejected" || r.Done.Proposal.DecidedAt == nil || r.Done.Relationship != nil {
+		t.Fatalf("reject = %+v, %v", r.Done, r.Err)
 	}
-	if a := f.relAudits(t, id); !slices.Equal(a, []string{"relationship_proposal:dismiss"}) {
+	if a := f.relAudits(t, id); !slices.Equal(a, []string{"relationship_proposal:reject"}) {
 		t.Errorf("audit rows = %v", a)
 	}
 	if n := f.count(t, `select count(*) from connection_relationship`); n != 0 {
-		t.Errorf("a dismiss made %d relationships", n)
+		t.Errorf("a reject made %d relationships", n)
 	}
 	const again = `insert into relationship_proposal (relationship_type, upstream_component_id, upstream_instance, downstream_component_id, source) values ('connection', $1, $2, $3, 's')`
 	if c := f.relate(t, again, f.rooms["up-1"], "ge1", f.rooms["down-1"]); c != "relationship_proposal_key" {
 		t.Errorf("proposing it again was held by %q, want the one row for each relationship", c)
 	}
 	f.propose(t, join("connection", "up-1", "ge2", "down-1"))
-	got, _ := f.proposals(t, storage.RelationshipProposalFilter{}, allRelScopes())
-	if want := []string{"connection up-1/ge2 down-1 open", "connection up-1/ge1 down-1 dismissed"}; !slices.Equal(got, want) {
+	got, _ := f.proposals(t, storage.ApprovalFilter{}, allRelScopes())
+	if want := []string{"connection up-1/ge2 down-1 waiting", "connection up-1/ge1 down-1 rejected"}; !slices.Equal(got, want) {
 		t.Errorf("proposals = %v, want %v", got, want)
 	}
 }
 
 // A component found on another port of the switch it is plugged into has
-// moved: the accept ends the old connection. Two links, or a quorum group, are
-// there on purpose and stay, and so does power.
-func TestAcceptingAMoveEndsWhereTheComponentWas(t *testing.T) {
+// moved: the approval ends the old connection. Two links, or a quorum group,
+// are there on purpose and stay, and so does power.
+func TestApprovingAMoveEndsWhereTheComponentWas(t *testing.T) {
 	t.Parallel()
 	f := managedFixture(t, "up-1", "moved", "twice", "grouped", "fed")
-	accept := func(spec storage.RelationshipSpec) *storage.AcceptedProposal {
+	approve := func(spec storage.RelationshipSpec) *storage.ApprovalDone {
 		t.Helper()
-		got, err := f.gw.AcceptRelationshipProposal(f.ctx, f.actor, f.propose(t, spec), allRelScopes())
-		if err != nil {
-			t.Fatalf("accept %+v: %v", spec, err)
+		r := f.decide(storage.ApprovalApprove, f.propose(t, spec), allRelScopes())
+		if r.Err != nil {
+			t.Fatalf("approve %+v: %v", spec, r.Err)
 		}
-		return got
+		return r.Done
 	}
 	for _, ty := range []string{"connection", "host"} {
 		was := f.make(t, join(ty, "up-1", "1", "moved"))
-		got := accept(join(ty, "up-1", "2", "moved"))
+		got := approve(join(ty, "up-1", "2", "moved"))
 		if got.Ended == nil || got.Ended.ID != was.ID || got.Ended.EndedAt == nil {
 			t.Errorf("the %s move ended %+v, want %s", ty, got.Ended, was.ID)
 		}
@@ -183,14 +189,14 @@ func TestAcceptingAMoveEndsWhereTheComponentWas(t *testing.T) {
 	f.make(t, group)
 	f.make(t, join("power", "up-1", "1", "fed"))
 	for _, spec := range []storage.RelationshipSpec{join("connection", "up-1", "13", "twice"), join("connection", "up-1", "22", "grouped"), join("power", "up-1", "2", "fed")} {
-		if got := accept(spec); got.Ended != nil {
-			t.Errorf("accepting %+v ended %+v, want nothing", spec, got.Ended)
+		if got := approve(spec); got.Ended != nil {
+			t.Errorf("approving %+v ended %+v, want nothing", spec, got.Ended)
 		}
 	}
 }
 
-// Making a relationship by hand takes its own open proposal off the list, and
-// leaves the others.
+// Making a relationship by hand takes its own waiting proposal off the list,
+// and leaves the others.
 func TestMakingARelationshipWithdrawsItsProposal(t *testing.T) {
 	t.Parallel()
 	f := managedFixture(t, "up-1", "down-1")
@@ -200,17 +206,20 @@ func TestMakingARelationshipWithdrawsItsProposal(t *testing.T) {
 	}
 	f.make(t, join("power", "up-1", "1", "down-1"))
 	f.make(t, join("management", "up-1", "2", "down-1"))
-	got, _ := f.proposals(t, storage.RelationshipProposalFilter{}, allRelScopes())
-	if want := []string{"management up-1/1 down-1 open", "power up-1/2 down-1 open"}; !slices.Equal(got, want) {
+	got, _ := f.proposals(t, storage.ApprovalFilter{}, allRelScopes())
+	if want := []string{"management up-1/1 down-1 waiting", "power up-1/2 down-1 waiting"}; !slices.Equal(got, want) {
 		t.Errorf("proposals left = %v, want %v", got, want)
 	}
 }
 
-// A proposal is listed, and may be decided, only inside the caller's scope of
-// both ends. One with an end outside its read is counted and not named.
-func TestProposalsKeepToTheCallersScope(t *testing.T) {
+// An item is listed, and may be decided, only inside the caller's scope of
+// both ends. One with an end outside its read is counted and not named, and
+// one the caller reads but may not write says so (can_approve, requires),
+// also inside a bulk decision.
+func TestApprovalsKeepToTheCallersScope(t *testing.T) {
 	t.Parallel()
 	f := managedFixture(t, "up-1", "up-2", "down-1", "down-2")
+	mustExec(t, f.conn, `update component set label = name`) // the sentence reads labels
 	power := f.propose(t, join("power", "up-1", "10", "down-1"))
 	host := f.propose(t, join("host", "up-1", "2", "down-1"))
 	f.propose(t, join("power", "up-2", "1", "down-1"))
@@ -220,25 +229,25 @@ func TestProposalsKeepToTheCallersScope(t *testing.T) {
 	seen := f.propose(t, observed)
 
 	for name, c := range map[string]struct {
-		f    storage.RelationshipProposalFilter
+		f    storage.ApprovalFilter
 		want []string
 	}{
-		"all": {storage.RelationshipProposalFilter{}, []string{"observation ucc-cloud/R-1 room-a open", "host up-1/2 down-1 open", "power up-1/10 down-1 open",
-			"power up-2/1 down-1 open", "power up-2/2 down-2 open"}},
-		"one type":      {storage.RelationshipProposalFilter{Type: "host"}, []string{"host up-1/2 down-1 open"}},
-		"one component": {storage.RelationshipProposalFilter{Component: "down-2"}, []string{"power up-2/2 down-2 open"}},
-		"one state":     {storage.RelationshipProposalFilter{State: "dismissed"}, nil},
+		"all": {storage.ApprovalFilter{}, []string{"power up-1/10 down-1 waiting", "host up-1/2 down-1 waiting", "power up-2/1 down-1 waiting",
+			"power up-2/2 down-2 waiting", "observation ucc-cloud/R-1 room-a waiting"}},
+		"one kind":      {storage.ApprovalFilter{Kind: "relationship_proposal", Component: "down-2"}, []string{"power up-2/2 down-2 waiting"}},
+		"one component": {storage.ApprovalFilter{Component: "up-2"}, []string{"power up-2/1 down-1 waiting", "power up-2/2 down-2 waiting"}},
+		"one state":     {storage.ApprovalFilter{State: "rejected"}, nil},
 	} {
 		if got, hidden := f.proposals(t, c.f, allRelScopes()); !slices.Equal(got, c.want) || hidden != 0 {
 			t.Errorf("%s = %v and %d hidden, want %v", name, got, hidden, c.want)
 		}
 	}
-	for want, fl := range map[error]storage.RelationshipProposalFilter{
-		storage.ErrRelationshipProposalState: {State: "maybe"},
-		storage.ErrRelationshipTypeUnknown:   {Type: "teleports"},
-		storage.ErrComponentNotFound:         {Component: "nobody"},
+	for want, fl := range map[error]storage.ApprovalFilter{
+		storage.ErrApprovalState:     {State: "maybe"},
+		storage.ErrApprovalKind:      {Kind: "teleports"},
+		storage.ErrComponentNotFound: {Component: "nobody"},
 	} {
-		if _, err := f.gw.ListRelationshipProposals(f.ctx, fl, allRelScopes()); !errors.Is(err, want) {
+		if _, err := f.gw.ListApprovals(f.ctx, fl, inbox(allRelScopes())); !errors.Is(err, want) {
 			t.Errorf("list %+v = %v, want %v", fl, err, want)
 		}
 	}
@@ -246,59 +255,193 @@ func TestProposalsKeepToTheCallersScope(t *testing.T) {
 	// Reads up-1 and down-1, updates down-1 alone.
 	down := scope.Set{IDs: []string{f.rooms["down-1"]}}
 	some := storage.RelationshipScopes{ComponentRead: scope.Set{IDs: []string{f.rooms["up-1"], f.rooms["down-1"]}}, ComponentUpdate: down}
-	got, hidden := f.proposals(t, storage.RelationshipProposalFilter{}, some)
-	if want := []string{"host up-1/2 down-1 open", "power up-1/10 down-1 open"}; !slices.Equal(got, want) || hidden != 1 {
+	got, hidden := f.proposals(t, storage.ApprovalFilter{}, some)
+	if want := []string{"power up-1/10 down-1 waiting", "host up-1/2 down-1 waiting"}; !slices.Equal(got, want) || hidden != 1 {
 		t.Errorf("in scope = %v and %d hidden, want %v and the one from up-2 to down-1", got, hidden, want)
+	}
+	l, err := f.gw.ListApprovals(f.ctx, storage.ApprovalFilter{}, inbox(some))
+	if err != nil || l.Waiting != 2 {
+		t.Fatalf("list in scope = %+v, %v; want 2 waiting", l, err)
+	}
+	// The power proposal needs update on up-1, which the caller only reads. The
+	// host proposal needs only read on its upstream, so it may be approved.
+	byID := map[string]storage.ApprovalItem{}
+	for _, it := range l.Items {
+		byID[it.ID] = it
+	}
+	if p := byID[power]; p.CanApprove || p.Permission != "component:update" || len(p.Requires) != 2 || !p.Requires[0].Held || p.Requires[1].Held ||
+		p.Requires[1].Subject.Name != "up-1" || p.Requires[1].Permission != "component:update" || p.Summary != "up-1 powers down-1 on outlet 10" {
+		t.Errorf("the power item = %+v", p)
+	}
+	if h := byID[host]; !h.CanApprove || h.Requires[1].Permission != "component:read" {
+		t.Errorf("the host item = %+v, want it approvable", h)
 	}
 	// Reads up-2 and neither downstream: nothing is said unasked, and its own
 	// list counts both.
 	upOnly := storage.RelationshipScopes{ComponentRead: scope.Set{IDs: []string{f.rooms["up-2"]}}}
-	if got, hidden := f.proposals(t, storage.RelationshipProposalFilter{}, upOnly); len(got) != 0 || hidden != 0 {
+	if got, hidden := f.proposals(t, storage.ApprovalFilter{}, upOnly); len(got) != 0 || hidden != 0 {
 		t.Errorf("with no downstream in read = %v and %d hidden", got, hidden)
 	}
-	if got, hidden := f.proposals(t, storage.RelationshipProposalFilter{Component: "up-2"}, upOnly); len(got) != 0 || hidden != 2 {
+	if got, hidden := f.proposals(t, storage.ApprovalFilter{Component: "up-2"}, upOnly); len(got) != 0 || hidden != 2 {
 		t.Errorf("up-2's own = %v and %d hidden, want 2 hidden", got, hidden)
 	}
-	if _, err := f.gw.ListRelationshipProposals(f.ctx, storage.RelationshipProposalFilter{Component: "up-1"}, upOnly); !errors.Is(err, storage.ErrComponentNotFound) {
+	if _, err := f.gw.ListApprovals(f.ctx, storage.ApprovalFilter{Component: "up-1"}, inbox(upOnly)); !errors.Is(err, storage.ErrComponentNotFound) {
 		t.Errorf("by a component outside read = %v, want not found", err)
 	}
 
-	for name, decide := range map[string]func(string, storage.RelationshipScopes) error{
-		"accept": func(id string, sc storage.RelationshipScopes) error {
-			_, err := f.gw.AcceptRelationshipProposal(f.ctx, f.actor, id, sc)
-			return err
-		},
-		"dismiss": func(id string, sc storage.RelationshipScopes) error {
-			_, err := f.gw.DismissRelationshipProposal(f.ctx, f.actor, id, sc)
-			return err
-		},
-	} {
-		var end *storage.RelationshipEndError
-		if err := decide(power, some); !errors.As(err, &end) || end.End != "upstream" || !errors.Is(err, storage.ErrComponentForbidden) {
-			t.Errorf("%s power with read on the upstream = %v, want the upstream forbidden", name, err)
+	for _, verb := range []string{storage.ApprovalApprove, storage.ApprovalReject} {
+		var refusal *storage.ApprovalRefusal
+		if err := f.decide(verb, power, some).Err; !errors.As(err, &refusal) || refusal.Reason != "Needs update on up-1" {
+			t.Errorf("%s power with read on the upstream = %v, want it to need update on up-1", verb, err)
 		}
-		if err := decide(power, upOnly); !errors.Is(err, storage.ErrRelationshipProposalNotFound) {
-			t.Errorf("%s outside read = %v, want not found", name, err)
+		if err := f.decide(verb, power, upOnly).Err; !errors.Is(err, storage.ErrApprovalNotFound) {
+			t.Errorf("%s outside read = %v, want not found", verb, err)
 		}
-		if err := decide(seen, some); !errors.Is(err, storage.ErrRelationshipProposalNotFound) {
-			t.Errorf("%s one on a system outside read = %v, want not found", name, err)
+		if err := f.decide(verb, seen, some).Err; !errors.Is(err, storage.ErrApprovalNotFound) {
+			t.Errorf("%s one on a system outside read = %v, want not found", verb, err)
 		}
 	}
-	if _, err := f.gw.AcceptRelationshipProposal(f.ctx, f.actor, host, some); err != nil {
-		t.Errorf("accept a host with read on the upstream: %v", err)
+	if r := f.decide(storage.ApprovalApprove, host, some); r.Err != nil {
+		t.Errorf("approve a host with read on the upstream: %v", r.Err)
 	}
 }
 
-// A proposal reads with the words its components' drivers count rows by.
+// A bulk decision decides each id in its own transaction: a refusal, a missing
+// id and a decided one leave the others done, in the order given, and the
+// audit holds a row for each decision made and none for the rest.
+func TestABulkDecisionDecidesEachIdOnItsOwn(t *testing.T) {
+	t.Parallel()
+	f := managedFixture(t, "up-1", "up-2", "down-1", "down-2", "down-3")
+	ok1 := f.propose(t, join("connection", "up-1", "ge1", "down-1"))
+	ok2 := f.propose(t, join("connection", "up-1", "ge2", "down-2"))
+	secret := f.propose(t, join("connection", "up-2", "ge1", "down-3"))
+	decided := f.propose(t, join("connection", "up-1", "ge3", "down-3"))
+	if r := f.decide(storage.ApprovalReject, decided, allRelScopes()); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+	f.make(t, join("host", "up-2", "1", "down-1"))
+	// A rule refusal: a second host.
+	hosted := f.propose(t, join("host", "up-1", "1", "down-1"))
+	// The caller updates everything but up-2.
+	sc := storage.RelationshipScopes{ComponentRead: scope.Set{All: true},
+		ComponentUpdate: scope.Set{IDs: []string{f.rooms["up-1"], f.rooms["down-1"], f.rooms["down-2"], f.rooms["down-3"]}}}
+	missing := "00000000-0000-0000-0000-0000000000aa"
+	ids := []string{ok1, secret, missing, decided, hosted, ok2, ok1}
+	before := f.count(t, `select count(*) from audit_log where resource = 'relationship_proposal'`)
+	got := f.gw.DecideApprovals(f.ctx, f.actor, storage.ApprovalApprove, ids, inbox(sc))
+	if len(got) != len(ids) {
+		t.Fatalf("%d results for %d ids", len(got), len(ids))
+	}
+	var refusal *storage.ApprovalRefusal
+	var done *storage.ApprovalDecidedError
+	for i, want := range []string{"approved", "needs update on up-2", "not found", "already rejected", "already has a live host", "approved", "already approved"} {
+		r := got[i]
+		if r.ID != ids[i] {
+			t.Errorf("result %d is for %s, want %s", i, r.ID, ids[i])
+		}
+		switch want {
+		case "approved":
+			if r.Err != nil || r.Done.Relationship == nil {
+				t.Errorf("result %d = %+v, want approved", i, r)
+			}
+		case "needs update on up-2":
+			if !errors.As(r.Err, &refusal) || !strings.EqualFold(refusal.Reason, "Needs update on up-2") {
+				t.Errorf("result %d = %v, want %q", i, r.Err, want)
+			}
+		case "not found":
+			if !errors.Is(r.Err, storage.ErrApprovalNotFound) {
+				t.Errorf("result %d = %v, want not found", i, r.Err)
+			}
+		case "already rejected", "already approved":
+			if !errors.As(r.Err, &done) || "already "+done.State != want {
+				t.Errorf("result %d = %v, want %q", i, r.Err, want)
+			}
+		default:
+			if why, _ := refusedWith(r.Err); !strings.Contains(why, want) {
+				t.Errorf("result %d = %v, want %q", i, r.Err, want)
+			}
+		}
+	}
+	if n := f.count(t, `select count(*) from audit_log where resource = 'relationship_proposal'`) - before; n != 2 {
+		t.Errorf("%d proposal audit rows, want 2: one for each decision made", n)
+	}
+	if n := f.count(t, `select count(*) from connection_relationship where by = 'proposal'`); n != 2 {
+		t.Errorf("%d relationships made, want 2", n)
+	}
+	if waiting, _ := f.proposals(t, storage.ApprovalFilter{State: "waiting"}, allRelScopes()); len(waiting) != 2 {
+		t.Errorf("waiting = %v, want the two that were refused", waiting)
+	}
+}
+
+// The list pages in the order proposed, and filters to a location and
+// everything below it, by where its subject is: its own location, or its
+// primary system's.
+func TestApprovalsFilterByLocationAndPage(t *testing.T) {
+	t.Parallel()
+	f := managedFixture(t, "sw", "cam-a", "cam-b", "cam-c")
+	place := func(name string, parent any) string {
+		t.Helper()
+		var id string
+		if err := f.conn.QueryRow(f.ctx, `insert into location (name, location_type, parent_id)
+			values ($1, (select id from location_type limit 1), $2) returning id::text`, name, parent).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	site := place("site", nil)
+	wing, other := place("wing", site), place("other", nil)
+	mustExec(t, f.conn, `update component set location_id = $1 where name = 'cam-a'`, wing)
+	mustExec(t, f.conn, `update component set location_id = $1 where name = 'cam-b'`, site)
+	mustExec(t, f.conn, `update component set location_id = $1 where name = 'cam-c'`, other)
+	for i, cam := range []string{"cam-a", "cam-b", "cam-c"} {
+		f.propose(t, join("connection", "sw", fmt.Sprintf("ge%d", i+1), cam))
+	}
+	got, _ := f.proposals(t, storage.ApprovalFilter{Location: "site"}, allRelScopes())
+	if want := []string{"connection sw/ge1 cam-a waiting", "connection sw/ge2 cam-b waiting"}; !slices.Equal(got, want) {
+		t.Errorf("under site = %v, want %v", got, want)
+	}
+	if got, _ := f.proposals(t, storage.ApprovalFilter{Location: "wing"}, allRelScopes()); len(got) != 1 {
+		t.Errorf("under wing = %v, want cam-a's", got)
+	}
+	l, err := f.gw.ListApprovals(f.ctx, storage.ApprovalFilter{Limit: 2}, inbox(allRelScopes()))
+	if err != nil || len(l.Items) != 2 || !l.More || l.Waiting != 3 {
+		t.Fatalf("first page = %d items, more %v, waiting %d, %v", len(l.Items), l.More, l.Waiting, err)
+	}
+	if l.Items[0].Location == nil || l.Items[0].Location.Name != "wing" {
+		t.Errorf("the first item's location = %+v, want wing", l.Items[0].Location)
+	}
+	l2, err := f.gw.ListApprovals(f.ctx, storage.ApprovalFilter{Limit: 2, Offset: 2}, inbox(allRelScopes()))
+	if err != nil || len(l2.Items) != 1 || l2.More || l2.Items[0].ID == l.Items[0].ID {
+		t.Errorf("second page = %+v, %v", l2, err)
+	}
+	// A caller who cannot read locations sees the items without their place.
+	none := inbox(allRelScopes())
+	none.LocationRead = scope.Set{}
+	l3, err := f.gw.ListApprovals(f.ctx, storage.ApprovalFilter{}, none)
+	if err != nil || len(l3.Items) != 3 || l3.Items[0].Location != nil {
+		t.Errorf("without location read = %+v, %v; want items with no location", l3, err)
+	}
+	if _, err := f.gw.ListApprovals(f.ctx, storage.ApprovalFilter{Location: "site"}, none); err == nil {
+		t.Error("filtering by a location outside read was allowed")
+	}
+}
+
+// A proposal reads with the words its components' drivers count rows by, and
+// the sentence says what approving would do.
 func TestAProposalReadsItsRowNouns(t *testing.T) {
 	t.Parallel()
 	f := managedFixture(t, "pdu-1", "down-1")
+	mustExec(t, f.conn, `update component set label = name`) // the sentence reads labels
 	mustExec(t, f.conn, `insert into driver (name, label, version, spec) values ('a-pdu', 'a-pdu', '1.0.0',
 		'{"version":1,"transport":"snmp","polls":[{"name":"outlets","row":"outlet","schedule":{"every":"30s"},"request":{"walk":{"columns":["1.2"]}},"emits":[{"name":"outlet-state","extract":{"oid":"1.2"}}]}]}')`)
 	mustExec(t, f.conn, `insert into endpoint (component, name, transport, driver_id) select $1::uuid, 'snmp', 'snmp', id from driver where name = 'a-pdu'`, f.rooms["pdu-1"])
 	f.propose(t, join("power", "pdu-1", "1", "down-1"))
-	l, err := f.gw.ListRelationshipProposals(f.ctx, storage.RelationshipProposalFilter{}, allRelScopes())
-	if err != nil || len(l.Proposals) != 1 || l.Proposals[0].UpstreamRow != "outlet" || l.Proposals[0].DownstreamRow != "" || string(l.Proposals[0].Evidence) != `[{"property": "mac-address"}]` {
-		t.Errorf("list = %+v, %v; want outlet 1 with its evidence", l, err)
+	l, err := f.gw.ListApprovals(f.ctx, storage.ApprovalFilter{}, inbox(allRelScopes()))
+	if err != nil || len(l.Items) != 1 {
+		t.Fatalf("list = %+v, %v", l, err)
+	}
+	p := l.Items[0]
+	if p.Relationship.UpstreamRow != "outlet" || p.Relationship.DownstreamRow != "" || string(p.Evidence) != `[{"property": "mac-address"}]` || p.Summary != "pdu-1 powers down-1 on outlet 1" {
+		t.Errorf("item = %+v; want outlet 1 with its evidence and its sentence", p)
 	}
 }

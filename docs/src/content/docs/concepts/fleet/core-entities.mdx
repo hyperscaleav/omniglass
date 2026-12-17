@@ -371,23 +371,22 @@ neighbor, if it names a known component, is that component. Where LLDP and the f
 the port and the other entry stays in the evidence with its own port, for the operator to see. A
 component found on two ports, or a neighbor that names two components, is not proposed.
 
-A proposal is never applied on its own. Accepting one records its edge, or moves the declared edge of
-that kind between the same two components onto the proposed port; dismissing one turns it down, and
-that exact edge is not proposed again. When the tables change (the camera moved to another port), the
-change is a new proposal, never a silent rewrite of the declared edge, and an open proposal the
-tables no longer support is withdrawn. Declaring an edge by hand withdraws the open proposal of
-exactly that edge at once, in the same transaction. A proposal is listed only to a caller who reads both its ends
-(`component:read`), and deciding it costs `component:update` on the dependent, as recording its edge
-does. The shape is the edge's own, so another source (routing data proposing a signal edge, #2895)
-proposes through the same table.
+A proposal is never applied on its own. Approving one makes its relationship, or moves the connection
+between the same two components onto the proposed port; rejecting one turns it down, and that exact
+connection is not proposed again. When the tables change (the camera moved to another port), the change is a
+new proposal, never a silent rewrite of the connection, and a waiting proposal the tables no longer support is
+withdrawn. Making a connection by hand withdraws the waiting proposal of exactly that connection at once, in
+the same transaction. A proposal is listed only to a caller who reads both its ends (`component:read`), and
+deciding it costs what making the relationship costs. It is one kind of [approval](/user-guide/daily-work/approvals/),
+so another source (routing data proposing a signal relationship, #2895) proposes through the same list.
 
 ```bash
-omniglass dependency-proposal list --state open
-omniglass dependency-proposal accept <id>
-omniglass dependency-proposal dismiss <id>
+omniglass approval list --state waiting
+omniglass approval approve --ids '["<id>"]'
+omniglass approval reject --ids '["<id>"]'
 ```
 
-<SchemaTable table="dependency_proposal" notes={{ component_id: 'The dependent it would record', upstream_id: 'The upstream it would depend on (the switch)', source: 'What proposed it: switch-tables', evidence: 'The table entries behind it, each with the port it names', state: 'open, accepted or dismissed' }} />
+<SchemaTable table="relationship_proposal" notes={{ source: 'What proposed it: switch-tables', evidence: 'The table entries behind it, each with the port it names', state: 'waiting, approved or rejected' }} />
 
 ## Ownership: the exclusive-arc
 

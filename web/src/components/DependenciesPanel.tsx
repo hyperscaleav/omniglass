@@ -61,8 +61,8 @@ import { withBase } from "../lib/base";
 // reports down is marked on the row, which is what explains the component
 // being dark. Below the lists, PROPOSED are the edges discovery found evidence
 // for (the switch's LLDP neighbor and forwarding tables), each with the table
-// entries behind it, for an operator to accept (the edge is recorded) or
-// dismiss (it is not proposed again). A decision is a fact about the
+// entries behind it, for an operator to approve (the edge is recorded) or
+// reject (it is not proposed again). A decision is a fact about the
 // dependent, so it needs update on it (canDecide; the server is the authority
 // on each one).
 export default function DependenciesPanel(props: { component: string; canUpdate: boolean; canDecide?: boolean }): JSX.Element {
@@ -358,7 +358,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
           <div class="mt-4 flex flex-col gap-1.5">
             <Eyebrow
               label="Proposed"
-              hint="Edges discovery found evidence for and nobody has decided yet: a component plugged into a network switch's port, read from the switch's LLDP neighbor table (the neighbor's own name and MAC address) and its forwarding table (the MAC addresses it learned on each port). Nothing is recorded until an operator accepts one; a dismissed one is not proposed again."
+              hint="Edges discovery found evidence for and nobody has decided yet: a component plugged into a network switch's port, read from the switch's LLDP neighbor table (the neighbor's own name and MAC address) and its forwarding table (the MAC addresses it learned on each port). Nothing is recorded until an operator approves one; a rejected one is not proposed again. Every waiting item, of every kind, is also on the Approvals page."
               right={<span class="text-xs tabular-nums text-muted">{proposals().length} to review</span>}
             />
             <ul data-testid="dep-proposals" class="divide-y divide-base-300 rounded-field border border-dashed border-base-300">
@@ -377,8 +377,8 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
                         </span>
                         <KindBadge kind={p().kind} outlet={p().outlet} port={p().port} />
                         <Show when={canDecide()}>
-                          <Button size="xs" intent="action" icon={Check} label={`Accept ${where()}`} loading={deciding() === p().id} disabled={!!deciding()} onClick={() => void decide(p(), true)}>Accept</Button>
-                          <Button size="xs" icon={X} label={`Dismiss ${where()}`} disabled={!!deciding()} onClick={() => void decide(p(), false)}>Dismiss</Button>
+                          <Button size="xs" intent="action" icon={Check} label={`Approve ${where()}`} loading={deciding() === p().id} disabled={!!deciding()} onClick={() => void decide(p(), true)}>Approve</Button>
+                          <Button size="xs" icon={X} label={`Reject ${where()}`} disabled={!!deciding()} onClick={() => void decide(p(), false)}>Reject</Button>
                         </Show>
                       </div>
                       <ul class="flex flex-col gap-0.5 pl-1 text-xs text-base-content/70">
