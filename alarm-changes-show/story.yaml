@@ -1,0 +1,18 @@
+title: See a snooze the moment someone sets it
+description: A system's page is open. Someone else snoozes one of its alarms, and the page shows it without a reload.
+setup:
+  - post: '/components/hq-mr86-1-video-bar-1/alarms'
+    body: { severity: high, message: Video feed lost, dedup_key: story-video-feed }
+steps:
+  - goto: /systems/hq-mr86-1
+    caption: A system's page. Its video bar has an alarm.
+  - wait: { text: Video feed lost }
+    caption: Nobody has snoozed it yet.
+  - cli:
+      run: "ID=$(omniglass component alarm list hq-mr86-1-video-bar-1 | grep '\"id\"' | cut -d'\"' -f4); omniglass component alarm snooze hq-mr86-1-video-bar-1 $ID --duration 1h | grep -E 'message|snoozed'"
+      shows: snoozed_until
+    caption: A colleague snoozes it for an hour, from somewhere else.
+  - wait: { selector: '[data-testid=alarms-box] .badge-snoozed', timeout: 15000 }
+    caption: The open page shows the snooze. No reload.
+    poster: true
+    hold: 2500
