@@ -1,0 +1,18 @@
+title: One word for an alarm that another alarm caused
+description: The console says an alarm was caused by another one, and now the CLI and the API say the same word.
+setup:
+  - post: '/components/hq-mr86-1-video-bar-1/alarms'
+    body: { severity: high, message: Video feed lost, dedup_key: story-caused }
+steps:
+  - goto: /systems/hq-mr86-1
+    caption: A video bar's alarm. It caused one more alarm.
+  - click: '[data-testid=alarms-box] button:has-text("caused 1 alarm")'
+    caption: Open it to see the alarm it caused.
+  - wait: { selector: '[data-testid=alarms-box] [data-caused=true] > div:has([data-testid=alarm-message])' }
+    caption: The caused alarm sits under its cause.
+  - cli:
+      run: "omniglass system alarm list hq-mr86-1 | grep -E '\"(message|caused)\"'"
+      shows: '"caused": true'
+    caption: The CLI and the API now say "caused" too.
+    poster: true
+    hold: 2500
