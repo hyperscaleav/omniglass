@@ -96,3 +96,89 @@ func TestProvidesAndUsesAreHeldToTheCatalog(t *testing.T) {
 		}
 	}
 }
+
+// matchSpec is a platform that lists devices and rooms, each read by a poll
+// with its own record key, and says how to match both (#3760).
+func matchSpec() *driver.Spec {
+	js := func(p string) driver.Extract { return driver.Extract{JSONPath: p} }
+	poll := func(name, key string, emits ...string) driver.Poll {
+		p := driver.Poll{Name: name, Schedule: driver.Schedule{Every: "30s"}, Records: "items",
+			Request: driver.Request{Path: "/" + name}, RecordKey: &driver.RecordKeySpec{Key: key, Extract: js("id")}}
+		for _, e := range emits {
+			p.Emits = append(p.Emits, driver.Emit{Name: e, Extract: js(e)})
+		}
+		return p
+	}
+	return &driver.Spec{Version: 1, Transport: "http",
+		Polls: []driver.Poll{poll("devices", "ucc-device-id", "serial-number", "ucc-room-id"), poll("rooms", "ucc-room-id", "call-state")},
+		Provides: []driver.Provide{
+			{Type: "observation", Instances: "records", For: "component", RecordKey: &driver.RecordKey{Key: "ucc-device-id"},
+				Match: []string{`record["serial-number"] == component["serial-number"]`}},
+			{Type: "observation", Instances: "records", For: "system", RecordKey: &driver.RecordKey{Key: "ucc-room-id"},
+				Match: []string{`record["ucc-room-id"] == system["ucc-room-id"]`, `any(members, #["ucc-room-id"] == record["ucc-room-id"])`}},
+		}}
+}
+
+func matchCatalog() fakeCatalog {
+	c := relCatalog()
+	for _, k := range []string{"ucc-device-id", "serial-number", "mac-address"} {
+		c.lanes[k] = "property"
+	}
+	return c
+}
+
+// A driver says how each record is matched, and each line is held to what
+// the driver reads and to the catalog when the driver is saved.
+func TestMatchLinesAreCheckedAtSave(t *testing.T) {
+	t.Parallel()
+	if err := matchSpec().Validate(matchCatalog()); err != nil {
+		t.Fatalf("the baseline: %v", err)
+	}
+	for name, c := range map[string]struct {
+		mut  func(*driver.Spec)
+		want string
+	}{
+		"no equals":     {func(s *driver.Spec) { s.Provides[0].Match[0] = `record["serial-number"] != component["serial-number"]` }, `needs one "equals"`},
+		"compares name": {func(s *driver.Spec) { s.Provides[0].Match[0] = `record["display-name"] == component["display-name"]` }, "never matched by name"},
+		"a record field no poll reads for it": {func(s *driver.Spec) { s.Provides[0].Match[0] = `record["mac-address"] == component["mac-address"]` },
+			`reads record["mac-address"], which no poll or listener on ucc-device-id emits`},
+		"a field another record's poll reads": {func(s *driver.Spec) { s.Provides[1].Match[0] = `record["serial-number"] == system["serial-number"]` },
+			`reads record["serial-number"], which no poll or listener on ucc-room-id emits`},
+		"a candidate field in no catalog": {func(s *driver.Spec) { s.Provides[0].Match[0] = `record["serial-number"] == component["serail"]` }, `"serail", which is not a property type`},
+		"a metric":                        {func(s *driver.Spec) { s.Provides[0].Match[0] = `record["serial-number"] == component["uptime"]` }, `"uptime", which is not a property type`},
+		"the wrong kind":                  {func(s *driver.Spec) { s.Provides[0].Match[0] = `record["serial-number"] == system["serial-number"]` }, "unknown name system"},
+		"a line twice":                    {func(s *driver.Spec) { s.Provides[0].Match = append(s.Provides[0].Match, s.Provides[0].Match[0]) }, "twice"},
+		"on a management entry": {func(s *driver.Spec) {
+			s.Provides = append(s.Provides, driver.Provide{Type: "management", Instances: "records", For: "component",
+				RecordKey: &driver.RecordKey{Key: "ucc-device-id"}, Match: s.Provides[0].Match})
+		}, "follows the observation"},
+	} {
+		s := matchSpec()
+		c.mut(s)
+		err := s.Validate(matchCatalog())
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v, want one naming %q", name, err, c.want)
+		}
+	}
+}
+
+// The matching pass asks the driver for the lines of one record key, in the
+// order they are tried, and for every field any line compares.
+func TestADriverSaysItsMatchLinesByRecordKey(t *testing.T) {
+	t.Parallel()
+	s := matchSpec()
+	lines, err := s.MatchLines("ucc-room-id")
+	if err != nil || len(lines) != 2 || lines[0].Members || !lines[1].Members || lines[1].Kind != "system" {
+		t.Fatalf("lines %+v, %v", lines, err)
+	}
+	if lines, _ = s.MatchLines("serial-number"); len(lines) != 0 {
+		t.Fatalf("a key with no lines has %d", len(lines))
+	}
+	keys, err := s.MatchKeys()
+	if err != nil || strings.Join(keys, ",") != "serial-number,ucc-room-id" {
+		t.Fatalf("keys %v, %v", keys, err)
+	}
+	if s.Manages("ucc-device-id") {
+		t.Fatal("a driver with no management entry manages")
+	}
+}

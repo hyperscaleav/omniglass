@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/match"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
 )
 
@@ -40,6 +41,12 @@ type Provide struct {
 	// RecordKey names the property a record is matched by, and whether the
 	// driver vouches it is unique. Required on records.
 	RecordKey *RecordKey `json:"record_key,omitempty"`
+	// Match says which component or system a record is (#3760): expressions
+	// tried in order, the first that finds anything decides. Each compares a
+	// field of the record with one of the candidate by an equals
+	// (internal/match). On an observation on records only; a management entry
+	// on the same record key follows the observation's match.
+	Match []string `json:"match,omitempty"`
 	// ExpectEvery is how often anything (a record or a keepalive) must arrive
 	// from a pushed service; RecordEvery how often each record must.
 	ExpectEvery string `json:"expect_every,omitempty"`
@@ -253,6 +260,9 @@ func (s *Spec) validateRelationships(cat Catalog) error {
 				return fmt.Errorf("driver: %s expect_every %q is under 30s, the shortest quiet the server can time: it checks every 15 seconds, so say 30s or more", where, every)
 			}
 		}
+		if err := s.validateMatch(where, p, cat); err != nil {
+			return err
+		}
 		if err := s.validateManaged(where, t, p, cat); err != nil {
 			return err
 		}
@@ -302,6 +312,125 @@ func (s *Spec) validateRelationships(cat Catalog) error {
 		}
 	}
 	return nil
+}
+
+// validateMatch holds a provides entry's match lines to what the driver reads
+// and to the catalog: each is a lookup (match.Compile), each field of the
+// record is its record key or one an emit on that record key reads, and each
+// field of the candidate is a property type.
+func (s *Spec) validateMatch(where string, p Provide, cat Catalog) error {
+	if len(p.Match) == 0 {
+		return nil
+	}
+	if p.Type != relationship.TypeObservation {
+		return fmt.Errorf("driver: %s names match lines: a %s relationship follows the observation on the same record_key, so write them there", where, p.Type)
+	}
+	if p.Instances != "records" {
+		return fmt.Errorf("driver: %s names match lines, but it is on %q: only a record is matched", where, p.Instances)
+	}
+	read := s.recordFields(p.RecordKey.Key)
+	seen := map[string]bool{}
+	for _, source := range p.Match {
+		if seen[source] {
+			return fmt.Errorf("driver: %s names match line %s twice", where, source)
+		}
+		seen[source] = true
+		l, err := match.Compile(source, p.For)
+		if err != nil {
+			return fmt.Errorf("driver: %s match line %s: %w", where, source, err)
+		}
+		for _, k := range l.RecordKeys {
+			if !read[k] {
+				return fmt.Errorf("driver: %s match line %s reads record[%q], which no poll or listener on %s emits", where, source, k, p.RecordKey.Key)
+			}
+		}
+		if cat == nil {
+			continue
+		}
+		for _, k := range slices.Concat(l.RecordKeys, l.CandidateKeys) {
+			if lane, ok := cat.LaneOf(k); !ok || lane != LaneProperty {
+				return fmt.Errorf("driver: %s match line %s reads %q, which is not a property type", where, source, k)
+			}
+		}
+	}
+	return nil
+}
+
+// recordFields is every field the driver reads of a record: the record key
+// itself, and each name a poll or listener on that key emits.
+func (s *Spec) recordFields(recordKey string) map[string]bool {
+	out := map[string]bool{recordKey: true}
+	add := func(id *RecordKeySpec, emits []Emit) {
+		if id == nil || id.Key != recordKey {
+			return
+		}
+		for _, e := range emits {
+			out[e.Name] = true
+		}
+	}
+	for _, p := range s.Polls {
+		add(p.RecordKey, p.Emits)
+	}
+	for _, l := range s.Listeners {
+		add(l.RecordKey, l.Emits)
+	}
+	return out
+}
+
+// MatchLines is the driver's match lines for one record key, in the order
+// they are tried.
+func (s *Spec) MatchLines(recordKey string) ([]*match.Line, error) {
+	var out []*match.Line
+	for _, p := range s.Provides {
+		if p.RecordKey == nil || p.RecordKey.Key != recordKey {
+			continue
+		}
+		for _, source := range p.Match {
+			l, err := match.Compile(source, p.For)
+			if err != nil {
+				return nil, fmt.Errorf("driver: match line %s: %w", source, err)
+			}
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
+// MatchRecordKeys is each record key the driver has match lines for, sorted.
+func (s *Spec) MatchRecordKeys() []string {
+	var out []string
+	for _, p := range s.Provides {
+		if p.RecordKey != nil && len(p.Match) > 0 {
+			out = append(out, p.RecordKey.Key)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// MatchKeys is every field the driver's match lines compare, on either side,
+// sorted.
+func (s *Spec) MatchKeys() ([]string, error) {
+	var out []string
+	for _, key := range s.MatchRecordKeys() {
+		lines, err := s.MatchLines(key)
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range lines {
+			out = slices.Concat(out, l.RecordKeys, l.CandidateKeys)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+// Manages reports whether the driver can send commands to the component a
+// record of this key is.
+func (s *Spec) Manages(recordKey string) bool {
+	return slices.ContainsFunc(s.Provides, func(p Provide) bool {
+		return p.Type == relationship.TypeManagement && p.RecordKey != nil && p.RecordKey.Key == recordKey
+	})
 }
 
 // validateManaged holds a provides entry's operations and declared value
