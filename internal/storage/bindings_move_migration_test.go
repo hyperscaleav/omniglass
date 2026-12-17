@@ -386,9 +386,10 @@ const pushedServicesVersion = "20261217150000"
 const pushedServicesFile = "migrations/20261217150000_pushed_services.sql"
 
 // schemaSQL is the whole public schema as text, one line per thing: columns in
-// order, constraints, indexes, views, functions and triggers.
+// order (numbered by their place among the live columns, since a column a
+// rollback dropped leaves its attnum behind), constraints, indexes, views, functions and triggers.
 const schemaSQL = `select line from (
-	select format('column %s.%s %s %s null=%s default=%s', c.relname, a.attnum, a.attname, format_type(a.atttypid, a.atttypmod), not a.attnotnull, pg_get_expr(d.adbin, d.adrelid)) as line
+	select format('column %s.%s %s %s null=%s default=%s', c.relname, row_number() over (partition by c.oid order by a.attnum), a.attname, format_type(a.atttypid, a.atttypmod), not a.attnotnull, pg_get_expr(d.adbin, d.adrelid)) as line
 		from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
 		left join pg_attrdef d on d.adrelid = c.oid and d.adnum = a.attnum
 		where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')
