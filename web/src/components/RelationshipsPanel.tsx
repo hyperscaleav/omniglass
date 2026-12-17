@@ -46,9 +46,9 @@ import {
 // relationship is one row that reads as a sentence from this page's side, in
 // the type's own words, naming the other end and the row it is on:
 //
-//   on a codec:    Observed by UCC Platform on record dev-42
-//                  Managed by UCC Platform on record dev-42
-//   on a platform: Observes Codec on record dev-42
+//   on a codec:    Observed by UCC Platform as dev-42
+//                  Managed by UCC Platform as dev-42
+//   on a platform: Observes Codec as dev-42
 //
 // Two facts about one record (observed and managed) are two rows, side by side,
 // each with its own time and its own End. A sentence that joins them ("Observed
@@ -277,7 +277,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
       <section data-testid="relationships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
         <Eyebrow
           label="Relationships"
-          hint="What this is joined to. A service, such as a meeting platform, observes things: it reports on each under its own id, a record, and the values land on that component or system. A service can also manage a component: its commands go through the service. Each row says who, which record, and when it was last reported. Making or ending one needs update on both ends."
+          hint="What this is joined to. A service, such as a meeting platform, observes things: it reports on each under an ID of its own, and the values land on that component or system. A service can also manage a component: its commands go through the service. Each row says who, the ID it goes by there, and when it was last reported. Making or ending one needs update on both ends."
           right={
             <Show when={isService()}>
               <span class="text-xs tabular-nums text-muted">{counts()}</span>
@@ -297,8 +297,8 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
           <input
             type="search"
             class="input input-bordered input-sm mt-3 w-full max-w-xs"
-            aria-label="Filter relationships and records"
-            placeholder="filter by name or record"
+            aria-label="Filter relationships"
+            placeholder="filter by name or ID"
             value={filter()}
             onInput={(e) => typing(e.currentTarget.value)}
           />
@@ -318,8 +318,8 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                             <SystemName label={otherLabel(row())} address={addressOf(row())} />
                           </Show>
                         </a>
-                        {" on "}
-                        {row().noun}{" "}
+                        {" "}
+                        {row().joint}{" "}
                         <span class="font-data text-xs break-all">{row().instance}</span>
                         <Show when={status(row())}>
                           {(s) => <span class={`ml-2 text-xs ${s().warn ? "text-warning" : "text-faint"}`}>{s().text}</span>}
@@ -327,7 +327,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                       </span>
                       <span class="flex shrink-0 items-center gap-1">
                         <Show when={canManage(row())}>
-                          <Button size="xs" icon={Plus} label={`Manage ${otherLabel(row())} on record ${row().instance}`} disabled={busy()} onClick={() => void makeManaged(row())}>
+                          <Button size="xs" icon={Plus} label={`Manage ${otherLabel(row())} as ${row().instance}`} disabled={busy()} onClick={() => void makeManaged(row())}>
                             Manage
                           </Button>
                         </Show>

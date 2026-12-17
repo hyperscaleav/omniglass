@@ -511,8 +511,8 @@ about, and the record's values land there, not on the service
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). A
 component nothing observes or manages shows no panel.
 
-Each line is a sentence from this page's side: **Observed by UCC Platform on record dev-42** on a codec,
-**Observes Codec on record dev-42** on the platform, with when the service **last reported** the record.
+Each line is a sentence from this page's side: **Observed by UCC Platform as dev-42** on a codec,
+**Observes Codec as dev-42** on the platform, with when the service **last reported** the record.
 A relationship whose other end you cannot read is counted (**and 2 more you cannot see**), never named.
 **Unmatched**, on a service, lists every record with no relationship, with how many times it was heard,
 when it was last heard and the keys its values carried. Those values land nowhere until you relate the

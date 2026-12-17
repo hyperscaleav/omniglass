@@ -1808,6 +1808,26 @@ drivers:
         scheme: api-key
         api_key: { in: header, name: X-UCC-Token }
       provides:
+        - type: observation
+          instances: records
+          for: system
+          record_key: { key: ucc-room-id, unique: true }
+          values:
+            - room-status
+            - call-state
+            - platform-health
+            - platform-issue
+            - participant-count
+            - meeting-topic
+            - meeting-host
+            - peripheral-name
+            - peripheral-kind
+            - peripheral-connection
+        - type: observation
+          instances: records
+          for: component
+          record_key: { key: ucc-device-id, unique: true }
+          values: [platform-state, model-number, manufacturer, software-version, volume]
         - type: management
           instances: records
           record_key: { key: ucc-device-id, unique: true }

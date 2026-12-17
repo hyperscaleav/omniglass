@@ -30,17 +30,17 @@ describe("panelRow", () => {
     const row = panelRow(rel(), "component", CODEC);
     expect(row.side).toBe("downstream");
     expect(row.other.name).toBe("ucc-platform");
-    expect(sentence(row)).toBe("Observed by ucc-platform on record dev-42");
+    expect(sentence(row)).toBe("Observed by ucc-platform as dev-42");
   });
 
   it("reads from the upstream's side: the verb is observes, the other end is what is observed", () => {
     const row = panelRow(rel(), "component", PLATFORM);
     expect(row.side).toBe("upstream");
-    expect(sentence(row)).toBe("Observes codec on record dev-42");
+    expect(sentence(row)).toBe("Observes codec as dev-42");
   });
 
   it("names the other end by its label when it has one", () => {
-    expect(sentence(panelRow(rel({ upstream_label: "UCC Platform" }), "component", CODEC))).toBe("Observed by UCC Platform on record dev-42");
+    expect(sentence(panelRow(rel({ upstream_label: "UCC Platform" }), "component", CODEC))).toBe("Observed by UCC Platform as dev-42");
   });
 
   it("uses port for a management relationship on a port, which has no key", () => {

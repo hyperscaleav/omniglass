@@ -9,9 +9,8 @@ import { entityLabel } from "./entities";
 //
 // A relationship joins an upstream (a service, or a component that manages) to
 // a downstream (what is observed or managed). The panel reads each one from
-// this page's side, in the type's own words: "Observed by UCC Platform on
-// record dev-42" on the codec, "Observes Codec on record dev-42" on the
-// platform.
+// this page's side, in the type's own words: "Observed by UCC Platform as
+// dev-42" on the codec, "Observes Codec as dev-42" on the platform.
 
 export type Relationship = RelationshipBody;
 export type SubjectKind = "component" | "system";
@@ -57,15 +56,17 @@ export type PanelRow = {
   side: "downstream" | "upstream";
   verb: string;
   other: { kind: string; id: string; name: string; label?: string };
-  // The row's own noun, then its value: "record" dev-42, "port" 3.
-  noun: string;
+  // What joins the other end to the instance: "as" dev-42 (the id the service
+  // knows it by), "on port" 3.
+  joint: string;
   instance: string;
 };
 
-// noun is what the type calls the row a relationship is on. An observation is
-// always on a record; a management relationship is on a record the service
-// lists, or on a port (it then carries no key).
-const noun = (r: Relationship) => (r.key ? "record" : "port");
+// joint reads the row a relationship is on. An observation is always on a
+// record, which is the service's own id for the thing: "as dev-42". A
+// management relationship is on a record too, or on a port (it then carries no
+// key): "on port 3".
+const joint = (r: Relationship) => (r.key ? "as" : "on port");
 
 export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string): PanelRow {
   // A system is only ever observed, so it is always the downstream.
@@ -76,7 +77,7 @@ export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string):
         side: "downstream",
         verb: r.downstream_verb,
         other: { kind: r.upstream_kind, id: r.upstream_id, name: r.upstream, label: r.upstream_label },
-        noun: noun(r),
+        joint: joint(r),
         instance: r.value ?? r.upstream_instance,
       }
     : {
@@ -84,7 +85,7 @@ export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string):
         side: "upstream",
         verb: r.upstream_verb,
         other: { kind: r.downstream_kind, id: r.downstream_id, name: r.downstream, label: r.downstream_label },
-        noun: noun(r),
+        joint: joint(r),
         instance: r.value ?? r.upstream_instance,
       };
 }
@@ -113,8 +114,8 @@ export function panelRows(rels: Relationship[] | undefined, kind: SubjectKind, s
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
 // sentence is a row in words, for a button's name and a confirm: "Observes
-// Codec on record dev-42".
-export const sentence = (row: PanelRow) => `${capital(row.verb)} ${otherLabel(row)} on ${row.noun} ${row.instance}`;
+// Codec as dev-42".
+export const sentence = (row: PanelRow) => `${capital(row.verb)} ${otherLabel(row)} ${row.joint} ${row.instance}`;
 
 // matches is the filter: the text is looked for in the other end's name, label
 // and address (the location or system beside its name), and in the record.

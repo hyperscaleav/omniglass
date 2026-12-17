@@ -28,10 +28,13 @@ pages name the same thing.
 
 ## Observation: a service observes a system or a component
 
-A service such as a UCC platform reports on many systems and devices at once. It is
-[one component](/concepts/collection/#shared-api-collection-one-component-many-owners) whose driver
-names each record it reports by a **key** (a registered property type, such as `ucc-room-id`) and a
-**value** (the service's own id for the room, such as `R-415A`).
+A service such as a UCC platform reports on many systems and components at once. It is
+[one component](/concepts/collection/#shared-api-collection-one-component-many-owners) with its own list
+of what it reports on. One entry in that list is a **record**: what the service keeps about, say, one
+codec. The record is not the codec. The service can drop the record while the codec runs fine.
+
+A record is named by a **key** (a registered property type, such as `ucc-room-id`) and a
+**value** (the service's own ID for it, such as `R-415A`).
 
 An **observation relationship** ties one such record to the system or component it describes. The
 service is the upstream, the system or component is the downstream, and the record is the upstream's
@@ -227,15 +230,15 @@ A component's or a system's page lists its live observation and management relat
 **Relationships** panel. Each is a line that reads from that page's side, in the type's own words, and
 names the other end and the row it is on:
 
-- On a codec: **Observed by UCC Platform on record dev-42** and **Managed by UCC Platform on record dev-42**.
-- On the platform: **Observes Codec on record dev-42** and **Manages Codec on record dev-42**.
-- On a system: **Observed by Meeting Platform on record R-415A**.
+- On a codec: **Observed by UCC Platform as dev-42** and **Managed by UCC Platform as dev-42**.
+- On the platform: **Observes Codec as dev-42** and **Manages Codec as dev-42**.
+- On a system: **Observed by Meeting Platform as R-415A**.
 
 The other end reads by its label (its name when it has none) and links to its page. On a service's page a
 system also reads with its location and a component with the system it is in, so five components called
-Conferencing Bar can be told apart. The word before the
-value is the row's own noun: **record** for a record a service lists, **port** for a port a control
-processor drives. When a service both observes and manages one record, there are two lines, one for each
+Conferencing Bar can be told apart. The value after
+**as** is the service's own ID for it. A component driven through a control processor's port reads
+**on port 3** instead. When a service both observes and manages one record, there are two lines, one for each
 fact, so each has its own time and its own **End**. An observed line ends with its state in the API's
 words: **last reported 7s ago** while the record is live, **missing since 5m ago** (in the warning tone)
 once the service stops listing it, **not reported yet** when it never has, and **last reported 2m ago,

@@ -38,7 +38,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **observation** | A relationship type where one component reports the actual state of a system, such as a UCC platform observing a system's call state. |  |  | conduit |
 | **outage** | The health of a system that cannot do its job. |  |  |  |
 | **presence** | Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown). |  |  |  |
-| **record** | One row a driver reads from a list, such as a UCC platform's entry for a system, named by the service's own ID. |  |  |  |
+| **record** | One entry a service keeps about something, under the service's own ID, such as a UCC platform's entry for a codec. |  |  |  |
 | **relationship** | How two things in the fleet are joined, such as a UCC platform that observes a system. | `/relationships` |  |  |
 | **root alarm** | An alarm that caused others on the components that depend on its own; it pages for them. |  |  |  |
 | **secret** | An encrypted credential set at one level of the fleet and inherited below it. | `/secrets` | `secret` |  |

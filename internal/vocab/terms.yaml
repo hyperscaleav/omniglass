@@ -150,7 +150,7 @@ terms:
     audience: operator
   - word: record
     plural: records
-    definition: One row a driver reads from a list, such as a UCC platform's entry for a system, named by the service's own ID.
+    definition: One entry a service keeps about something, under the service's own ID, such as a UCC platform's entry for a codec.
     audience: operator
   - word: unmatched record
     plural: unmatched records
