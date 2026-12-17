@@ -91,6 +91,18 @@ export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string):
 
 export const otherLabel = (row: PanelRow) => entityLabel({ label: row.other.label, name: row.other.name });
 
+// The lists the panel draws its rows in, in order: what this page relies on
+// (always a component, so it needs no heading), then the systems and the
+// components it is the upstream of, which a name alone does not tell apart.
+export type RowGroup = "upstream" | "systems" | "components";
+export const ROW_GROUPS: { key: RowGroup; label?: string }[] = [
+  { key: "upstream" },
+  { key: "systems", label: "Systems" },
+  { key: "components", label: "Components" },
+];
+export const rowGroup = (row: PanelRow): RowGroup =>
+  row.side === "downstream" ? "upstream" : row.other.kind === "system" ? "systems" : "components";
+
 const TYPE_ORDER: Record<string, number> = { observation: 0, management: 1 };
 const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 

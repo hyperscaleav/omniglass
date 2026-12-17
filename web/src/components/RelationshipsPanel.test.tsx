@@ -282,6 +282,26 @@ describe("RelationshipsPanel", () => {
       expect(q.container.textContent).toContain("and 2 more you cannot see");
     });
 
+    it("lists systems and components under a heading each, with how many, one not mixed into the other", async () => {
+      const codec = rel("dev-42", { downstream_label: "Codec 1" });
+      const q = await mount({ rels: { relationships: [codec, onSystem("zr-huddle-north", "huddle-north", "Huddle North"), managed("dev-42", { downstream_label: "Codec 1" }), boardroom] } });
+      const lines = (name: string) => [...q.getByRole("list", { name }).querySelectorAll("li")].map(flat);
+      expect(lines("Systems")).toEqual([expect.stringMatching(/^Observes Boardroom A/), expect.stringMatching(/^Observes Huddle North/)]);
+      // Observed and managed are two lines about one component, so one is counted.
+      expect(lines("Components")).toEqual([expect.stringMatching(/^Observes Codec 1/), expect.stringMatching(/^Manages Codec 1/)]);
+      expect(q.getByText("Systems (2)")).toBeTruthy();
+      expect(q.getByText("Components (1)")).toBeTruthy();
+    });
+
+    it("draws no heading with nothing under it, and none over what this page relies on", async () => {
+      const q = await mount({ rels: { relationships: [boardroom] } });
+      expect(q.getByText("Systems (1)")).toBeTruthy();
+      expect(q.queryByText(/^Components/)).toBeNull();
+      cleanup();
+      const codec = await mount({ id: CODEC, rels: { relationships: [rel("dev-42")] } });
+      expect(codec.queryByText(/^(Systems|Components)/)).toBeNull();
+    });
+
     it("names a system with the address of the place it sits at", async () => {
       const room = { id: uuidFor("room-12-01"), name: "hq-tower-12-01", label: "Hq Tower 12 01" } as unknown as Location;
       const placed = systems.map((s) => (s.name === "boardroom-a" ? { ...s, label: "Curie", location_id: room.id, location: room.name } : s));
@@ -295,7 +315,7 @@ describe("RelationshipsPanel", () => {
         id: uuidFor(`bar-${system}`), name: `bar-${system}`, label: "Conferencing Bar", system, system_id: uuidFor(system), system_count: 1, actions: ["update"],
       }));
       const rels = bars.map((b, i) => rel(`dev-${i}`, { downstream: b.name, downstream_id: b.id, downstream_label: b.label }));
-      const many = Array.from({ length: 12 }, (_, i) => rel(`other-${i}`));
+      const many = Array.from({ length: 12 }, (_, i) => rel(`other-${i}`, { downstream_label: "Wall Plate" }));
       const q = await mount({ rels: { relationships: [...rels, ...many] }, unmatched: inbox(annex), components: [...components, ...bars] });
       expect(flat(row(q, rels[0]!))).toMatch(/^Observes Conferencing Bar ?· ?Boardroom A/);
       expect(flat(row(q, rels[1]!))).toMatch(/^Observes Conferencing Bar ?· ?Annex/);
@@ -517,21 +537,34 @@ describe("RelationshipsPanel", () => {
       const lost = Array.from({ length: 40 }, (_, i) => ({ ...annex, value: `zr-lost-${String(i + 1).padStart(3, "0")}` }));
       const manySystems: System[] = many.map((r) => ({ id: r.downstream_id, name: r.downstream, label: r.downstream_label, member_count: 1, actions: ["update"] }));
 
-      it("shows the first 25 of each list, then more on request, and counts them all", async () => {
+      it("shows the first 10 under each heading and 25 unmatched, then more on request, and counts them all", async () => {
         const q = await mount({ rels: { relationships: many }, unmatched: inbox(...lost), systems: manySystems });
         const panel = q.getByTestId("relationships");
-        expect(panel.querySelectorAll("li[data-testid^=relationship-]").length).toBe(25);
+        expect(panel.querySelectorAll("li[data-testid^=relationship-]").length).toBe(10);
         expect(q.container.textContent).toContain("60 observed · 40 unmatched");
         expect(within(q.getByTestId("unmatched-records")).getAllByText(/^zr-lost-/).length).toBe(25);
-        fireEvent.click(q.getByRole("button", { name: "Show 25 more of 35" }));
-        expect(panel.querySelectorAll("li[data-testid^=relationship-]").length).toBe(50);
-        fireEvent.click(q.getByRole("button", { name: "Show 10 more of 10" }));
+        fireEvent.click(q.getByRole("button", { name: "Show 25 more of 50" }));
+        expect(panel.querySelectorAll("li[data-testid^=relationship-]").length).toBe(35);
+        fireEvent.click(q.getByRole("button", { name: "Show 25 more of 25" }));
         expect(panel.querySelectorAll("li[data-testid^=relationship-]").length).toBe(60);
         // The rows are all there; the unmatched list still has its own button.
         expect(q.getAllByRole("button", { name: /^Show \d+ more of/ }).length).toBe(1);
         fireEvent.click(q.getByRole("button", { name: "Show 15 more of 15" }));
         expect(within(q.getByTestId("unmatched-records")).getAllByText(/^zr-lost-/).length).toBe(40);
         expect(q.queryByRole("button", { name: /^Show \d+ more of/ })).toBeNull();
+      });
+
+      it("keeps the components in sight below many systems, and opens one list without the other", async () => {
+        const codecs = Array.from({ length: 12 }, (_, i) => rel(`dev-${i + 10}`, { downstream: `codec-${i + 10}`, downstream_id: uuidFor(`codec-${i + 10}`), downstream_label: `Codec ${i + 10}` }));
+        const q = await mount({ rels: { relationships: [...many, ...codecs] }, systems: manySystems });
+        const count = (name: string) => q.getByRole("list", { name }).querySelectorAll("li[data-testid^=relationship-]").length;
+        expect([count("Systems"), count("Components")]).toEqual([10, 10]);
+        fireEvent.click(q.getByRole("button", { name: "Show 2 more of 2" }));
+        expect([count("Systems"), count("Components")]).toEqual([10, 12]);
+        // The filter covers both, and a heading with no match goes.
+        fireEvent.input(q.getByLabelText("Filter relationships"), { target: { value: "codec 1" } });
+        expect(q.queryByRole("list", { name: "Systems" })).toBeNull();
+        expect(q.getByText("Components (10)")).toBeTruthy();
       });
 
       it("filters both lists by the record or the name, and says when nothing matches", async () => {

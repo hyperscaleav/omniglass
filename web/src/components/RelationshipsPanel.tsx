@@ -26,6 +26,8 @@ import {
   panelRows,
   instanceTip,
   rowDetails,
+  rowGroup,
+  ROW_GROUPS,
   sentence,
   subjectRelationshipsQuery,
   type PanelRow,
@@ -58,10 +60,15 @@ import {
 // and managed by") would have to give up either the exact words a reader looks
 // for or the one control that ends one fact and not the other.
 //
+// What this page relies on comes first, with no heading: that end is always a
+// component. What it observes or manages is a system or a component, and a
+// name alone does not say which, so each has its own heading and count.
+//
 // A service also lists here its records with no relationship, under
 // Unmatched, and can relate one in place. A service can hold hundreds of
-// records, so each list shows the first rows and a button for more, and a
-// filter appears once there are enough rows to need one.
+// records, so each list shows the first rows and a button of its own for more
+// (many systems never push the components out of sight), and one filter for
+// them all appears once there are enough rows to need it.
 //
 // A relationship whose other end the caller cannot read is counted, never
 // named (the server already leaves it out). Making or ending one writes onto
@@ -73,6 +80,8 @@ import {
 // an open picker and its focus survive the next poll.
 
 const PAGE = 25;
+// How many lines each heading starts with.
+const GROUP_PAGE = 10;
 const FILTER_FROM = 12;
 // A record can carry a dozen keys; the row names the first few and the tip the rest.
 const KEYS_SHOWN = 4;
@@ -125,20 +134,32 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
 
   // The filter and how many rows of each list show.
   const [filter, setFilter] = createSignal("");
-  const [rowLimit, setRowLimit] = createSignal(PAGE);
   const [unmatchedLimit, setUnmatchedLimit] = createSignal(PAGE);
   const filterShown = () => rows().length + unmatched().length > FILTER_FROM;
   const text = () => filter().trim().toLowerCase();
   const details = createMemo(() => rowDetails(rows(), addressOf));
   const keptRows = createMemo(() => rows().filter((r) => matches(r, filter(), addressOf(r))));
   const keptUnmatched = createMemo(() => unmatched().filter((u) => !text() || u.value.toLowerCase().includes(text()) || u.key.toLowerCase().includes(text())));
-  const shownRows = createMemo(() => keptRows().slice(0, rowLimit()).map((r) => r.rel.id), stableKeys);
+  const groups = ROW_GROUPS.map((g) => {
+    const [limit, setLimit] = createSignal(GROUP_PAGE);
+    const kept = createMemo(() => keptRows().filter((r) => rowGroup(r) === g.key));
+    return {
+      label: g.label,
+      kept,
+      // A component both observed and managed is two lines and one component.
+      ends: () => new Set(kept().map((r) => r.other.id)).size,
+      shown: createMemo(() => kept().slice(0, limit()).map((r) => r.rel.id), stableKeys),
+      left: () => kept().length - limit(),
+      more: () => setLimit(limit() + PAGE),
+      reset: () => setLimit(GROUP_PAGE),
+    };
+  });
   const rowById = createMemo(() => new Map(rows().map((r) => [r.rel.id, r])));
   const shownUnmatched = createMemo(() => keptUnmatched().slice(0, unmatchedLimit()).map((u) => recordRowKey(u.key, u.value)), stableKeys);
   const unmatchedByKey = createMemo(() => new Map(unmatched().map((u) => [recordRowKey(u.key, u.value), u])));
   const typing = (v: string) => {
     setFilter(v);
-    setRowLimit(PAGE);
+    groups.forEach((g) => g.reset());
     setUnmatchedLimit(PAGE);
   };
 
@@ -308,54 +329,63 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
         </Show>
 
         <Show when={rows().length + hidden() > 0}>
-          <ul class="mt-3 flex flex-col gap-1.5">
-            <For each={shownRows()}>
-              {(id) => (
-                <Show when={rowById().get(id)}>
-                  {(row) => (
-                    <li data-testid={`relationship-${id}`} class="flex min-h-6 items-start gap-x-2">
-                      <span class="min-w-0 flex-1">
-                        {capital(row().verb)}{" "}
-                        <Tooltip as="a" content={instanceTip(row())} href={withBase(endHref(row().other.kind, row().other.id))} class="font-medium hover:underline">
-                          <Show when={row().other.kind === "system" || addressOf(row())} fallback={otherLabel(row())}>
-                            <SystemName label={otherLabel(row())} address={addressOf(row())} />
-                          </Show>
-                        </Tooltip>
-                        <Show when={row().port}>{(p) => <> on port <span class="font-data text-xs">{p()}</span></>}</Show>
-                        <Show when={details().get(id)}>{(d) => <span class="ml-1.5 font-data text-xs text-muted break-all">{d()}</span>}</Show>
-                        <Show when={status(row())}>
-                          {(s) => <span class={`ml-2 text-xs ${s().warn ? "text-warning" : "text-faint"}`}>{s().text}</span>}
-                        </Show>
-                      </span>
-                      <span class="flex shrink-0 items-center gap-1">
-                        <Show when={canManage(row())}>
-                          <Button size="xs" icon={Plus} label={`Manage ${otherLabel(row())}${details().get(id) ? ` (${details().get(id)})` : ""}`} disabled={busy()} onClick={() => void makeManaged(row())}>
-                            Manage
-                          </Button>
-                        </Show>
-                        <Show when={mayWrite(row())}>
-                          <Button square size="xs" icon={X} label={`End: ${sentence(row(), details().get(id))}`} title="End relationship" disabled={busy()} onClick={() => void end(row())} />
-                        </Show>
-                      </span>
-                    </li>
-                  )}
-                </Show>
-              )}
-            </For>
-            <Show when={keptRows().length > rowLimit()}>
-              <li>
-                <Button size="xs" onClick={() => setRowLimit(rowLimit() + PAGE)}>
-                  Show {Math.min(PAGE, keptRows().length - rowLimit())} more of {keptRows().length - rowLimit()}
-                </Button>
-              </li>
-            </Show>
+          <div class="mt-3 flex flex-col gap-4">
+            {groups.map((g) => (
+              <Show when={g.kept().length > 0}>
+                <div class="flex flex-col gap-1.5">
+                  <Show when={g.label}>{(label) => <Eyebrow label={`${label()} (${g.ends()})`} />}</Show>
+                  <ul class="flex flex-col gap-1.5" aria-label={g.label}>
+                  <For each={g.shown()}>
+                    {(id) => (
+                      <Show when={rowById().get(id)}>
+                        {(row) => (
+                          <li data-testid={`relationship-${id}`} class="flex min-h-6 items-start gap-x-2">
+                            <span class="min-w-0 flex-1">
+                              {capital(row().verb)}{" "}
+                              <Tooltip as="a" content={instanceTip(row())} href={withBase(endHref(row().other.kind, row().other.id))} class="font-medium hover:underline">
+                                <Show when={row().other.kind === "system" || addressOf(row())} fallback={otherLabel(row())}>
+                                  <SystemName label={otherLabel(row())} address={addressOf(row())} />
+                                </Show>
+                              </Tooltip>
+                              <Show when={row().port}>{(p) => <> on port <span class="font-data text-xs">{p()}</span></>}</Show>
+                              <Show when={details().get(id)}>{(d) => <span class="ml-1.5 font-data text-xs text-muted break-all">{d()}</span>}</Show>
+                              <Show when={status(row())}>
+                                {(s) => <span class={`ml-2 text-xs ${s().warn ? "text-warning" : "text-faint"}`}>{s().text}</span>}
+                              </Show>
+                            </span>
+                            <span class="flex shrink-0 items-center gap-1">
+                              <Show when={canManage(row())}>
+                                <Button size="xs" icon={Plus} label={`Manage ${otherLabel(row())}${details().get(id) ? ` (${details().get(id)})` : ""}`} disabled={busy()} onClick={() => void makeManaged(row())}>
+                                  Manage
+                                </Button>
+                              </Show>
+                              <Show when={mayWrite(row())}>
+                                <Button square size="xs" icon={X} label={`End: ${sentence(row(), details().get(id))}`} title="End relationship" disabled={busy()} onClick={() => void end(row())} />
+                              </Show>
+                            </span>
+                          </li>
+                        )}
+                      </Show>
+                    )}
+                  </For>
+                  </ul>
+                  <Show when={g.left() > 0}>
+                    <div>
+                      <Button size="xs" onClick={g.more}>
+                        Show {Math.min(PAGE, g.left())} more of {g.left()}
+                      </Button>
+                    </div>
+                  </Show>
+                </div>
+              </Show>
+            ))}
             <Show when={filter().trim() && keptRows().length === 0 && rows().length > 0}>
-              <li class="text-xs text-muted">No relationship matches.</li>
+              <p class="text-xs text-muted">No relationship matches.</p>
             </Show>
             <Show when={hidden() > 0}>
-              <li class="text-xs text-muted">and {hidden()} more you cannot see</li>
+              <p class="text-xs text-muted">and {hidden()} more you cannot see</p>
             </Show>
-          </ul>
+          </div>
         </Show>
         <Show when={actionRefusal()}>
           {(r) => <div role="alert" class="mt-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}
