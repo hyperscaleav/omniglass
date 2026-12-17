@@ -36,6 +36,12 @@ const fullSpec: DriverSpec = {
 };
 
 describe("DriverSpecMenu", () => {
+  it("says a driver with no transport only receives pushes", () => {
+    render(() => <DriverSpecMenu spec={{ version: 1 }} />);
+    expect(screen.getByText("Its service pushes its data, so there is nothing to poll.")).toBeInTheDocument();
+    expect(screen.queryByText("Rides")).toBeNull();
+  });
+
   it("renders the transport, inputs, and all three families", () => {
     render(() => <DriverSpecMenu spec={fullSpec} />);
     expect(screen.getByText("tcp")).toBeTruthy();

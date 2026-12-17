@@ -80,7 +80,8 @@ export function listenerClaim(transport: string, m: DriverMatch): string {
 
 export type DriverSpec = {
   version: number;
-  transport: string;
+  // Left out by a driver that only receives what its service pushes (#3633).
+  transport?: string;
   inputs?: DriverSpecInput[];
   polls?: { name: string; schedule: { every: string }; request: Record<string, unknown>; emits: DriverEmit[] }[];
   listeners?: { name: string; arm?: string[]; match: DriverMatch; emits: DriverEmit[] }[];

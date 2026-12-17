@@ -522,7 +522,7 @@ export default function AddComponentFlow(): JSX.Element {
                   options={choices().map((c) => ({
                     value: c.driver.name,
                     label: entityLabel(c.driver),
-                    detail: c.why === "product" ? "this product's driver" : c.why === "kin" ? `used by other ${typesByName().get(product()?.component_type ?? "")?.label ?? ""} products`.replace("  ", " ") : `${c.driver.spec?.transport ?? ""} driver`,
+                    detail: c.why === "product" ? "this product's driver" : c.why === "kin" ? `used by other ${typesByName().get(product()?.component_type ?? "")?.label ?? ""} products`.replace("  ", " ") : c.driver.spec?.transport ? `${c.driver.spec.transport} driver` : "only receives pushes",
                   }))}
                   value={d.driver || null}
                   onChange={(v) => { const inputs = usingSim() ? d.inputs : {}; setD((s) => { s.driver = v ?? ""; s.inputs = inputs; }); }}
