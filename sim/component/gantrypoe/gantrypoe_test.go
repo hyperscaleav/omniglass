@@ -1,10 +1,12 @@
 package gantrypoe
 
 import (
+	"encoding/json"
 	"maps"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/spec"
@@ -319,4 +321,155 @@ func TestIdentityAndUptimeReadBack(t *testing.T) {
 	if v := read(t, got, "1.3.6.1.2.1.1.1.0"); v != "PoE 8" {
 		t.Errorf("sysDescr = %v", v)
 	}
+}
+
+// poeRoute is the switch's PoE command, as the outpost sends it.
+func poeCall(t *testing.T, f *spectest.Fake, body string) spec.HTTPResponse {
+	t.Helper()
+	var parsed map[string]any
+	_ = json.Unmarshal([]byte(body), &parsed)
+	for _, r := range Spec().HTTP {
+		if r.Match == "POST /api/ports/poe" {
+			return r.Handle(f, spec.HTTPRequest{Method: "POST", Path: "/api/ports/poe", Body: parsed, Raw: []byte(body)})
+		}
+	}
+	t.Fatal("the switch has no POST /api/ports/poe")
+	return spec.HTTPResponse{}
+}
+
+func runTick(t *testing.T, f *spectest.Fake, name string, after time.Duration) {
+	t.Helper()
+	for _, k := range Spec().Ticks {
+		if k.Name == name {
+			for _, ch := range k.Run(f, spec.TickContext{Now: f.Clock.Add(after)}) {
+				_ = f.Write(ch.Path, ch.Value)
+			}
+			return
+		}
+	}
+	t.Fatalf("the switch has no %s tick", name)
+}
+
+// The port table reports each port's PoE state, as the switch's own column
+// (#3634): on for a port that delivers power, off for one that delivers none.
+func TestThePortTableReportsThePoEState(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	plug(f, 2, "hq-camera", "02:00:00:00:00:02")
+	plug(f, 3, "hq-codec", "02:00:00:00:00:03") // powers itself: no draw
+	got := oids(f)
+	for port, want := range map[int]string{2: "on", 3: "off", 5: "off", 8: "off"} {
+		if v := read(t, got, arcColumn(3)+"."+strconv.Itoa(port)); v != want {
+			t.Errorf("port %d poe state = %v, want %s", port, v, want)
+		}
+	}
+}
+
+// A cycle cuts a port at once and gives it back after the switch's delay, as
+// a real switch's PoE restart does: the port reads off, its link drops with
+// the powered peer, and the next tick past the delay brings it back.
+func TestACycleCutsAPortAndRestoresItAfterTheDelay(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	plug(f, 2, "hq-camera", "02:00:00:00:00:02")
+	if res := poeCall(t, f, `{"port": "ge2", "state": "cycle"}`); res.Status != 0 {
+		t.Fatalf("cycle: status %d %s", res.Status, res.Body)
+	}
+	got := oids(f)
+	if v := read(t, got, arcColumn(3)+".2"); v != "off" {
+		t.Fatalf("a port in its cycle reads %v, want off", v)
+	}
+	if v := read(t, got, ifOID(8, 2)); v != 2 {
+		t.Errorf("a port in its cycle has operStatus %v, want down (2): its powered peer lost power", v)
+	}
+	if v := read(t, got, arcColumn(3)+".1"); v != "off" {
+		t.Errorf("port 1 (nothing plugged in) = %v, want it untouched", v)
+	}
+	runTick(t, f, "poe_cycle", 4*time.Second)
+	if v := read(t, oids(f), arcColumn(3)+".2"); v != "off" {
+		t.Fatalf("4 s into the cycle port 2 = %v, want still off", v)
+	}
+	runTick(t, f, "poe_cycle", 6*time.Second)
+	got = oids(f)
+	if v := read(t, got, arcColumn(3)+".2"); v != "on" {
+		t.Fatalf("6 s into the cycle port 2 = %v, want on again", v)
+	}
+	if v := read(t, got, ifOID(8, 2)); v != 1 {
+		t.Errorf("after the cycle operStatus = %v, want up (1)", v)
+	}
+}
+
+// Off keeps a port cut until it is switched on, and says so: disabled. A
+// cycle never undoes it.
+func TestAPortSwitchedOffStaysDisabledUntilSwitchedOn(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	plug(f, 2, "hq-camera", "02:00:00:00:00:02")
+	poeCall(t, f, `{"port": 2, "state": "off"}`)
+	runTick(t, f, "poe_cycle", time.Hour)
+	if v := read(t, oids(f), arcColumn(3)+".2"); v != "disabled" {
+		t.Fatalf("a port switched off reads %v, want disabled", v)
+	}
+	poeCall(t, f, `{"port": "ge2", "state": "on"}`)
+	if v := read(t, oids(f), arcColumn(3)+".2"); v != "on" {
+		t.Errorf("a port switched on reads %v, want on", v)
+	}
+}
+
+// A request that names no port the switch has, or a state it does not take,
+// changes nothing.
+func TestAPoERequestForNoPortOrStateIsRefused(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	plug(f, 2, "hq-camera", "02:00:00:00:00:02")
+	for _, body := range []string{`{"port": "ge99", "state": "cycle"}`, `{"state": "cycle"}`, `{"port": "ge2", "state": "reboot"}`, `{"port": "ge2"}`} {
+		if res := poeCall(t, f, body); res.Status == 0 || res.Status < 400 {
+			t.Errorf("%s: status %d, want a refusal", body, res.Status)
+		}
+	}
+	if v := read(t, oids(f), arcColumn(3)+".2"); v != "on" {
+		t.Errorf("port 2 = %v after refused requests, want it untouched", v)
+	}
+}
+
+// The switch is a power source: its power face reads each port by its name
+// with when its power last switched on and off.
+func TestThePowerFaceReadsEachPort(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	face := Spec().Outlets
+	if face == nil {
+		t.Fatal("the switch declares no power face")
+	}
+	byID := func() map[string]spec.Outlet {
+		out := map[string]spec.Outlet{}
+		for _, o := range face(f) {
+			out[o.ID] = o
+		}
+		return out
+	}
+	if start := byID(); len(start) != 8 || !start["ge2"].On || !start["ge2"].OnAt.IsZero() {
+		t.Fatalf("as the switch starts the face reads %+v, want eight ports on, none switched", start)
+	}
+	poeCall(t, f, `{"port": "ge2", "state": "cycle"}`)
+	if o := byID()["ge2"]; o.On || o.OffAt.Unix() != f.Clock.Unix() {
+		t.Errorf("ge2 in its cycle = %+v, want off since %v", o, f.Clock)
+	}
+	back := f.Clock.Add(6 * time.Second)
+	runTick(t, f, "poe_cycle", 6*time.Second)
+	if o := byID()["ge2"]; !o.On || o.OnAt.Unix() != back.Unix() {
+		t.Errorf("ge2 after its cycle = %+v, want on since %v", o, back)
+	}
+}
+
+// The identity document is what the control face reads to carry its login.
+func TestTheIdentityDocumentNamesTheSwitch(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	for _, r := range Spec().HTTP {
+		if r.Match == "GET /switch.json" {
+			body := string(r.Handle(f, spec.HTTPRequest{}).Body.([]byte))
+			for _, want := range []string{`"Model": "PoE 8"`, `"Version": "2.4.1"`} {
+				if !strings.Contains(body, want) {
+					t.Errorf("the document lacks %q:\n%s", want, body)
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("the switch has no GET /switch.json")
 }

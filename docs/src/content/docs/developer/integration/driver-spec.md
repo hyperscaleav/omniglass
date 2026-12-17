@@ -576,6 +576,37 @@ polls:
 
 What the services push is on [relationships](/concepts/fleet/relationships/#a-service-that-sends-its-own-records).
 
+## A driver that cycles what it feeds
+
+A PDU or a switch that can cut the power of a component it feeds says so under `provides`, with
+`type: power`. Its entry names the commands that do the job:
+
+```yaml
+provides:
+  - type: power
+    instances: outlets
+    values: [outlet-state]
+    state: { key: outlet-state, off: ["off"] }
+    operations:
+      power-cycle: { command: set-outlet, outlet: "$instance", state: reboot }
+```
+
+| Field | What it says |
+|---|---|
+| `instances` | What the feed is called on the PDU or switch: `outlets`, `ports` or `outputs` |
+| `values` | The keys it reports for each outlet or port |
+| `state.key` | The key that says if an outlet or port is on. It is the key its own table poll emits |
+| `state.off` | The values of that key that mean it is off |
+| `operations` | Each command a component fed by it may be asked for (`power-cycle` or `poe-cycle`), and its own command that does it |
+| `reboot_drops_power` | Set on a PoE switch. A reboot of the switch takes the power of every port it feeds, so a reboot holds them too |
+
+As for [management](/concepts/fleet/relationships/#relationships-in-a-driver), the command must be in
+the same driver, every other field is an argument sent with it, and `$instance` becomes the outlet or
+port of the relationship. An outlet takes its number as a whole number, as `set-outlet` asks for it, and
+the server sends it as one. The driver that carries the command need not be the driver that reads the
+table: the lab's `ferrite-pdu-api` carries `set-outlet`, and `ferrite-pdu-snmp` reads `outlet-state`.
+What the cycle does is [on the commands page](/concepts/telemetry/commands/#power-cycled-through-what-feeds-it).
+
 ## A poll that lists every record
 
 A poll that reads `records` and a `record_key` can say it returns the service's whole list, with

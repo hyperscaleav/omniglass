@@ -13,6 +13,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/redact"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -131,6 +132,9 @@ type CommandRecord struct {
 	RelationshipID   string
 	ViaID            string
 	Via              string
+	// SeriesID and SeriesInstance are whose series it settles on when that is
+	// not the component's own: the outlet or port a power cycle goes through.
+	SeriesID, SeriesInstance string
 	// ViaHidden is a command whose sending component the reader may not read:
 	// what names or quotes that component is left out (HideVia).
 	ViaHidden bool
@@ -242,7 +246,7 @@ var commandReadCols = `c.id, c.ts, c.component_id::text, comp.name, ct.name, c.i
 	coalesce(` + collectorNameSQL("ride.outpost_id", "ride.transport") + `, ''),
 	coalesce(drv.name, ''), drv.spec,
 	coalesce(c.relationship_type, ''), coalesce(c.relationship_id::text, ''), coalesce(via.id::text, ''), coalesce(via.name, ''),
-	coalesce(route_key.name, '')`
+	coalesce(route_key.name, ''), coalesce(c.target_instance, '')`
 
 // commandReadFrom joins what the read shape needs.
 var commandReadFrom = `from command c
@@ -253,7 +257,7 @@ var commandReadFrom = `from command c
 	` + commandRideSQL + `
 	left join driver drv on drv.id = ride.driver_id
 	left join component via on via.id = c.via_component_id
-	left join management_relationship route on route.id = c.relationship_id
+	left join ` + routeRelationshipsSQL + ` route on route.id = c.relationship_id and route.type = c.relationship_type
 	left join property_type route_key on route_key.id = route.key_id`
 
 // specCache parses each driver spec once per read.
@@ -282,7 +286,7 @@ func scanCommandRecord(row pgx.Row, specs specCache) (*CommandRecord, error) {
 		intendedMetric                 *float64
 		propTarget, metricTarget       string
 		spec                           []byte
-		routeKey                       string
+		routeKey, targetInstance       string
 	)
 	if err := row.Scan(&r.ID, &r.IssuedAt, &r.ComponentID, &r.Component, &r.CommandType, &r.Instance, &r.Params, &r.Status,
 		&r.DeliveredAt, &r.FirstDeliveredAt, &r.DeliveryCount, &r.ExecutedAt, &r.SettledAt, &r.ExecError, &r.Reply, &r.Reason,
@@ -290,10 +294,16 @@ func scanCommandRecord(row pgx.Row, specs specCache) (*CommandRecord, error) {
 		&r.IssuerID, &username, &service, &outpostName,
 		&r.SettleWindowSeconds, &propTarget, &metricTarget, &intendedProp, &intendedMetric,
 		&r.EndpointID, &r.Endpoint, &r.Outpost, &r.Driver, &spec,
-		&r.RelationshipType, &r.RelationshipID, &r.ViaID, &r.Via, &routeKey); err != nil {
+		&r.RelationshipType, &r.RelationshipID, &r.ViaID, &r.Via, &routeKey, &targetInstance); err != nil {
 		return nil, err
 	}
 	r.Issuer = userIdent(username, service, outpostName)
+	if r.RelationshipType == relationship.TypePower {
+		r.SeriesID, r.SeriesInstance = r.ViaID, targetInstance
+		if r.SeriesID == "" {
+			r.SeriesID = r.ComponentID
+		}
+	}
 	// A row stored before replies were masked carries its execution error as
 	// the outpost reported it; the labeled-pair pass runs on every read, a
 	// no-op on text already masked.
@@ -317,7 +327,7 @@ func scanCommandRecord(row pgx.Row, specs specCache) (*CommandRecord, error) {
 	var binding *driver.CommandBinding
 	if sp := specs.spec(r.Driver, spec); sp != nil {
 		if binding = ownBinding(sp, r.CommandType); r.RelationshipID != "" {
-			_, binding = sp.Managed(routeKey, r.CommandType, r.Target)
+			_, binding = sp.Routed(r.RelationshipType, routeKey, r.CommandType, r.Target)
 		}
 	}
 	r.SettleMode = SettleModeOf(binding, r.TargetKind != "" && r.Intended != nil)

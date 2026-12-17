@@ -88,6 +88,77 @@ command_types:
     value_map:
       reboot: { intended: "on", through: "off", settle_after_seconds: 10 }
   # The http drivers' actuations (#902).
+  # Cutting the power of a component through what feeds it (#3634, Epic
+  # #3624). A person asks these of the component that loses power (a display,
+  # a camera), not of the PDU or the switch: its power relationship names the
+  # outlet or port, and the PDU's or switch's driver says how to cycle it
+  # (set-outlet reboot, set-poe cycle). They carry no params of their own, and
+  # their intended value and settle gate come from the command they become.
+  # The command stays the component's (its row, event and hold) and settles on
+  # the outlet or port, which the upstream reports.
+  - name: power-cycle
+    label: Power Cycle
+    description: >-
+      Cut the power of a component and give it back, through the PDU outlet
+      that feeds it. A settleable command: it intends the outlet on, and
+      settles once the PDU has been seen to read the outlet off and then on
+      again. A disruptive one: what loses power holds its reachability
+      alarms while it cycles.
+    target_property_type: outlet-state
+    settle_window_seconds: 90
+    disruptive: true
+    quiet_seconds: 15
+    hold_seconds: 300
+  - name: poe-cycle
+    label: PoE Cycle
+    description: >-
+      Cut the power of a component and give it back, through the PoE port of
+      the switch that feeds it. A settleable command: it intends the port on,
+      and settles once the switch has been seen to read the port off and then
+      on again. A disruptive one: what loses power holds its reachability
+      alarms while it cycles.
+    target_property_type: poe-state
+    settle_window_seconds: 90
+    disruptive: true
+    quiet_seconds: 15
+    hold_seconds: 300
+  # A switch's PoE port switching as one command, as set-outlet is a PDU's:
+  # port is the instance it acts on and state the value it intends there. A
+  # cycle intends on through off, and settles only once a complete read has
+  # seen the port off and then confirmed it on after 10 s.
+  - name: set-poe
+    label: Set PoE
+    description: >-
+      Switch the power of one PoE port of a switch on or off, or cycle it
+      (off, then on again). A settleable command: it intends the state at the
+      port's instance of poe-state (on, for a cycle) and settles when the
+      switch reports that port in that state within the settle window; a
+      cycle settles only once the port was seen off and then confirmed on
+      after 10 s. A power command when it cuts the port: state off or cycle
+      closes the gates of what the port feeds, on the outpost.
+    params_schema:
+      type: object
+      required: [port, state]
+      properties:
+        port:
+          type: string
+          minLength: 1
+          description: The port to switch, named as the switch names it (ge3).
+        state:
+          type: string
+          enum: ["on", "off", cycle]
+          description: The state to switch the port to, or cycle to cut its power and give it back.
+    target_property_type: poe-state
+    settle_window_seconds: 90
+    disruptive: true
+    quiet_seconds: 15
+    hold_seconds: 300
+    power_outlet_param: port
+    disruptive_when: { param: state, in: ["off", cycle] }
+    instance_param: port
+    value_param: state
+    value_map:
+      cycle: { intended: "on", through: "off", settle_after_seconds: 10 }
   - name: set-volume
     label: Set Volume
     description: >-

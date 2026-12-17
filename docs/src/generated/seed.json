@@ -447,6 +447,12 @@
    "description": "Whether one outlet of a power conditioner is switched on or off, as the component reports it. One instance per outlet, named by its number as the component numbers it (outlet 3 is instance 3)."
   },
   {
+   "name": "poe-state",
+   "data_type": "string",
+   "label": "PoE State",
+   "description": "Whether one port of a PoE switch delivers power (on), delivers none (off) or has its power turned off in the switch's settings (disabled), as the switch reports it. One instance per port, named as the switch names it."
+  },
+  {
    "name": "mute",
    "data_type": "string",
    "label": "Mute",
@@ -2043,6 +2049,21 @@
    "name": "set-outlet",
    "label": "Set Outlet",
    "description": "Switch one outlet of a PDU on or off, or reboot it (off, then on again after the PDU's reboot delay). A settleable command: it intends the state at the outlet's instance of outlet-state (on, for a reboot) and settles when the PDU reports that outlet in that state within the settle window; a reboot settles only once the outlet was seen off and then confirmed on after its delay. A power command when it cuts the outlet: state off or reboot closes the gates of what that outlet feeds on the outpost (every endpoint of a component with a power dependency on the outlet, its out-of-band ones included, and the in-band endpoints of what those host), never the PDU's own, each reopening on its own first up reading after the quiet period with the hold as the backstop; state on holds nothing."
+  },
+  {
+   "name": "power-cycle",
+   "label": "Power Cycle",
+   "description": "Cut the power of a component and give it back, through the PDU outlet that feeds it. A settleable command: it intends the outlet on, and settles once the PDU has been seen to read the outlet off and then on again. A disruptive one: what loses power holds its reachability alarms while it cycles."
+  },
+  {
+   "name": "poe-cycle",
+   "label": "PoE Cycle",
+   "description": "Cut the power of a component and give it back, through the PoE port of the switch that feeds it. A settleable command: it intends the port on, and settles once the switch has been seen to read the port off and then on again. A disruptive one: what loses power holds its reachability alarms while it cycles."
+  },
+  {
+   "name": "set-poe",
+   "label": "Set PoE",
+   "description": "Switch the power of one PoE port of a switch on or off, or cycle it (off, then on again). A settleable command: it intends the state at the port's instance of poe-state (on, for a cycle) and settles when the switch reports that port in that state within the settle window; a cycle settles only once the port was seen off and then confirmed on after 10 s. A power command when it cuts the port: state off or cycle closes the gates of what the port feeds, on the outpost."
   },
   {
    "name": "set-volume",
@@ -4722,6 +4743,17 @@
     "link-state",
     "poe-power-budget-ratio",
     "cpu-utilization"
+   ]
+  },
+  {
+   "id": "gantry-poe-api",
+   "label": "Gantry PoE API",
+   "version": "1.0.0",
+   "transport": "http",
+   "polls": 1,
+   "commands": 1,
+   "stars": [
+    "firmware-version"
    ]
   },
   {

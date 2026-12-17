@@ -46,6 +46,9 @@ const (
 	// FerriteLoginSecret is the simulated Ferrite PDU's control login
 	// (ferrite / ferrite), the basic auth its switching face demands (#2915).
 	FerriteLoginSecret = "sim-ferrite-login"
+	// GantryLoginSecret is the simulated Gantry PoE switch's control login
+	// (gantry / gantry), the basic auth its PoE face demands (#3634).
+	GantryLoginSecret = "sim-gantry-login"
 	// CaptureKeySecret is the simulated Shinra Capture appliance's key
 	// (#3176), sent in the header its API demands.
 	CaptureKeySecret = "sim-capture-key"
@@ -88,6 +91,7 @@ var AttachSecret = map[string]string{
 	"meridian-xl-snmp":       CommunitySecret,
 	"boreal-edge-web":        BorealLoginSecret,
 	"ferrite-pdu-api":        FerriteLoginSecret,
+	"gantry-poe-api":         GantryLoginSecret,
 	// The teaching-space products (#3176): the document camera answers
 	// behind the login Kestrel's cameras share.
 	"kestrel-folio-api":  KestrelLoginSecret,
@@ -116,6 +120,9 @@ var Control = map[string]string{
 	// The Ferrite PDU's SNMP agent reads its outlets; its http API switches
 	// them (#2915), so a console can reboot what an outlet feeds.
 	"ferrite-pdu-snmp": "ferrite-pdu-api",
+	// The Gantry switch's SNMP agent reads its ports; its http API cycles
+	// their PoE power (#3634), so a console can power cycle what a port feeds.
+	"gantry-poe-snmp": "gantry-poe-api",
 }
 
 // AddressCap is how many addresses the simulated block holds: 256 third
@@ -309,6 +316,11 @@ var Attach = map[string]func(addr string, shift func(int) int) map[string]string
 	// control face (Control, #2915), never a product's own driver.
 	"ferrite-pdu-api": func(addr string, shift func(int) int) map[string]string {
 		return map[string]string{"host": addr, "port": strconv.Itoa(shift(80)), "login": FerriteLoginSecret}
+	},
+	// The Gantry switch's PoE API on 80, behind its basic login: its control
+	// face (Control, #3634), never a product's own driver.
+	"gantry-poe-api": func(addr string, shift func(int) int) map[string]string {
+		return map[string]string{"host": addr, "port": strconv.Itoa(shift(80)), "login": GantryLoginSecret}
 	},
 	// The Boreal display's web admin on 80, behind its digest login: its
 	// control face (Control), never a product's own driver.

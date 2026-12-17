@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
@@ -59,6 +61,30 @@ func (r *commandRoute) columns() [6]any {
 	return [6]any{r.relationshipType, r.relationshipID, r.targetKind, r.targetID, instance, r.viaID}
 }
 
+// routeRelationshipsSQL is the live and ended relationships a command can go
+// through, of both types, as one table: management (by record or port) and
+// power (by outlet or port, no record key).
+const routeRelationshipsSQL = `(select 'management' as type, id, upstream_component_id, upstream_instance, downstream_component_id, key_id, created_at, ended_at
+		from management_relationship
+	union all
+	select 'power', id, upstream_component_id, upstream_instance, downstream_component_id, null::uuid, created_at, ended_at
+		from power_relationship)`
+
+// A power cycle's value is the upstream's: its intended row and its settle are
+// on the outlet or port, not on the component that was asked. These are the
+// series of a command (aliased c) as SQL: whose it is, and at what instance.
+const (
+	seriesKindSQL     = `(case when c.relationship_type = 'power' then 'component' else c.owner_kind end)`
+	seriesInstanceSQL = `(case when c.relationship_type = 'power' then c.target_instance else c.instance end)`
+)
+
+// seriesOwnerSQL is the id of whose series command c is judged on, the owner's
+// own column col or, for a power cycle, the upstream (the owner's own again
+// once the upstream is deleted, so the cycle still times out).
+func seriesOwnerSQL(col string) string {
+	return `(case when c.relationship_type = 'power' then coalesce(c.via_component_id, c.` + col + `) else c.` + col + ` end)`
+}
+
 // IssueComponentCommand issues a command to a component the way it can be
 // sent: the component's own command while its own polls are up, else the one a
 // component that manages it can send for it, else the component's own again (it
@@ -89,11 +115,20 @@ func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, co
 		return nil, err
 	}
 	if m != nil {
-		if err := checkManagedParams(ctx, tx, m, ct, in); err != nil {
+		sent, merged, err := checkManagedParams(ctx, tx, m, ct, in)
+		if err != nil {
 			return nil, err
 		}
-		in.route = &commandRoute{relationshipType: relationship.TypeManagement, relationshipID: m.relationshipID,
+		in.route = &commandRoute{relationshipType: m.relType, relationshipID: m.relationshipID,
 			targetKind: "component", targetID: componentID, targetInstance: in.instance, viaID: m.id}
+		if m.relType == relationship.TypePower {
+			// The cycle's want is what the command that sends it wants: an
+			// outlet or port on again after it was off. It is the upstream's
+			// own series, at the outlet or port.
+			if err := in.powerIntent(sent, merged, m); err != nil {
+				return nil, err
+			}
+		}
 	}
 	cmd, err := p.recordIssue(ctx, tx, actorID, "component", componentID, in)
 	if err != nil {
@@ -109,6 +144,9 @@ func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, co
 // the managing component, the instance the managed one is on, and how its
 // driver sends the command.
 type commandManager struct {
+	// relType is management or power; noun is what a power relationship's
+	// instance is called ("outlet", "port").
+	relType, noun            string
 	relationshipID, id, name string
 	instance, key, keyID     string
 	endpoint, reach          string
@@ -130,6 +168,17 @@ func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, comp
 	managers, err := managersFor(ctx, tx, ct, componentID)
 	if err != nil || len(managers) == 0 {
 		return nil, err
+	}
+	if slices.ContainsFunc(managers, func(m commandManager) bool { return m.relType == relationship.TypePower }) {
+		// Which supply to cut is not ours to guess, and this says nothing of
+		// the ones it did not choose.
+		var live int
+		if err := tx.QueryRow(ctx, `select count(*) from power_relationship where downstream_component_id = $1::uuid and ended_at is null`, componentID).Scan(&live); err != nil {
+			return nil, fmt.Errorf("storage: how many supplies feed %s: %w", componentID, err)
+		}
+		if live > 1 {
+			return nil, &CommandRouteRefusal{Reason: "this component has more than one power supply, so it cannot be power cycled from here yet"}
+		}
 	}
 	ids := make([]string, len(managers))
 	for i, m := range managers {
@@ -154,7 +203,7 @@ func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, comp
 			}
 			continue
 		}
-		why, err := managerBlocked(ctx, tx, m)
+		why, err := managerBlocked(ctx, tx, ct, m)
 		if err != nil {
 			return nil, err
 		}
@@ -208,10 +257,10 @@ func ownBindingSQL(spec, commandType string) string {
 // component it manages (driver.Spec.Managed in SQL): a management entry on
 // the relationship's key (empty on a port) with an operation for the type, or
 // a declared value write of the key it sets. Every argument is a SQL
-// expression; target may be null.
-func managesBindingSQL(spec, key, commandType, target string) string {
+// expression (relType the relationship's type); target may be null.
+func managesBindingSQL(spec, relType, key, commandType, target string) string {
 	return `exists (select 1 from jsonb_array_elements(case when jsonb_typeof(` + spec + `->'provides') = 'array' then ` + spec + `->'provides' else '[]'::jsonb end) pv
-		where pv->>'type' = '` + relationship.TypeManagement + `' and coalesce(pv->'record_key'->>'key', '') = coalesce(` + key + `, '')
+		where pv->>'type' = ` + relType + ` and coalesce(pv->'record_key'->>'key', '') = coalesce(` + key + `, '')
 		  and (pv->'operations' ? ` + commandType + ` or pv->'declared_value_writes' ? ` + target + `))`
 }
 
@@ -227,17 +276,16 @@ const commandTargetJoins = `left join property_type tp on tp.id = ct.target_prop
 // relationship, so none ends between this read and the command's insert.
 func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID string) ([]commandManager, error) {
 	rows, err := tx.Query(ctx, `
-		select r.id::text, up.id::text, up.name, r.upstream_instance, coalesce(k.name, ''), coalesce(r.key_id::text, ''),
+		select r.type, r.id::text, up.id::text, up.name, r.upstream_instance, coalesce(k.name, ''), coalesce(r.key_id::text, ''),
 			e.name, e.spec, coalesce(`+latestReachSQL("up.id", "e.name")+`, '')
-		from management_relationship r
+		from `+routeRelationshipsSQL+` r
 		join component up on up.id = r.upstream_component_id
 		left join property_type k on k.id = r.key_id
 		join lateral (select ep.name, dr.spec from endpoint ep join driver dr on dr.id = ep.driver_id
-			where ep.component = up.id and `+managesBindingSQL("dr.spec", "k.name", "$2::text", "$3::text")+`
+			where ep.component = up.id and `+managesBindingSQL("dr.spec", "r.type", "k.name", "$2::text", "$3::text")+`
 			order by ep.name limit 1) e on true
 		where r.downstream_component_id = $1::uuid and r.ended_at is null
-		order by r.created_at, r.id
-		for share of r`, componentID, ct.Name, targetKey(ct))
+		order by r.created_at, r.id`, componentID, ct.Name, targetKey(ct))
 	if err != nil {
 		return nil, fmt.Errorf("storage: what manages %s: %w", componentID, err)
 	}
@@ -246,30 +294,68 @@ func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID st
 	for rows.Next() {
 		var m commandManager
 		var spec []byte
-		if err := rows.Scan(&m.relationshipID, &m.id, &m.name, &m.instance, &m.key, &m.keyID, &m.endpoint, &spec, &m.reach); err != nil {
+		if err := rows.Scan(&m.relType, &m.relationshipID, &m.id, &m.name, &m.instance, &m.key, &m.keyID, &m.endpoint, &spec, &m.reach); err != nil {
 			return nil, fmt.Errorf("storage: scan what manages %s: %w", componentID, err)
 		}
 		sp, err := driver.Parse(spec)
 		if err != nil {
 			continue // a stored spec is validated at write; skip corruption
 		}
-		how, sends := sp.Managed(m.key, ct.Name, targetKey(ct))
+		how, sends := sp.Routed(m.relType, m.key, ct.Name, targetKey(ct))
 		if sends == nil {
 			continue
 		}
 		m.how, m.sends = *how, *sends
+		if pv := sp.RoutedProvide(m.relType, m.key); pv != nil {
+			m.noun = strings.TrimSuffix(pv.Instances, "s")
+		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	// Each relationship is share-locked, so none ends between this read and
+	// the command's insert.
+	for _, m := range out {
+		table := "management_relationship"
+		if m.relType == relationship.TypePower {
+			table = "power_relationship"
+		}
+		if _, err := tx.Exec(ctx, `select 1 from `+table+` where id = $1::uuid for share`, m.relationshipID); err != nil {
+			return nil, fmt.Errorf("storage: hold the relationship of %s: %w", m.name, err)
+		}
+	}
+	return out, nil
 }
 
 // managerBlocked is why a managing component cannot pass a command on now, as
 // the caller reads it; empty when it can.
-func managerBlocked(ctx context.Context, q querier, m *commandManager) (string, error) {
+func managerBlocked(ctx context.Context, q querier, ct *CommandType, m *commandManager) (string, error) {
+	power := m.relType == relationship.TypePower
 	var out bool
 	if err := q.QueryRow(ctx, `select exists (select 1 from alarm a join severity_level l on l.name = a.severity
 		where a.component_id = $1::uuid and a.cleared_at is null and l.health_effect = 'outage')`, m.id).Scan(&out); err != nil {
 		return "", fmt.Errorf("storage: is %s down: %w", m.name, err)
+	}
+	if power {
+		if out {
+			return fmt.Sprintf("%s feeds this component and has an open outage alarm, so it cannot cycle its power", m.name), nil
+		}
+		if m.reach == "down" {
+			return fmt.Sprintf("%s feeds this component and is not answering on %s, so it cannot cycle its power", m.name, m.endpoint), nil
+		}
+		presence, err := listedInstancePresence(ctx, q, m.id, targetKey(ct), m.instance)
+		if err != nil {
+			return "", err
+		}
+		switch presence {
+		case presenceLive, presenceMissing:
+			return "", nil
+		case presenceEnded:
+			return fmt.Sprintf("%s feeds this component through %s %s, which has ended there, so it cannot cycle its power", m.name, m.noun, m.instance), nil
+		}
+		return fmt.Sprintf("%s feeds this component through %s %s, which it has never reported, so it cannot cycle its power", m.name, m.noun, m.instance), nil
 	}
 	if out {
 		return fmt.Sprintf("%s manages this component and has an open outage alarm, so it cannot pass the command on", m.name), nil
@@ -288,6 +374,26 @@ func managerBlocked(ctx context.Context, q querier, m *commandManager) (string, 
 		return fmt.Sprintf("%s manages this component as %s, which has ended there, so it cannot pass the command on", m.name, m.instance), nil
 	}
 	return "", nil
+}
+
+// listedInstancePresence is what the upstream's table of key says of one row:
+// live while its latest complete read saw it, missing once one left it out,
+// ended when it ended, and unknown for a row it never listed. A power cycle
+// goes to a row the upstream has reported, even one it now leaves out; and
+// the first complete read is no reason to send one it has not.
+func listedInstancePresence(ctx context.Context, q querier, upstreamID, key, instance string) (string, error) {
+	var presence string
+	err := q.QueryRow(ctx, `select case
+			when count(*) = 0 then '`+presenceUnknown+`'
+			when bool_or(ti.ended_at is null and ti.missing_since is null) then '`+presenceLive+`'
+			when bool_or(ti.ended_at is null) then '`+presenceMissing+`'
+			else '`+presenceEnded+`' end
+		from endpoint e join table_instance ti on ti.endpoint_id = e.id and ti.instance = $3
+		where e.component = $1::uuid and `+tableEmitsKeySQL("e", "ti", "$2"), upstreamID, key, instance).Scan(&presence)
+	if err != nil {
+		return "", fmt.Errorf("storage: is %s listed: %w", instance, err)
+	}
+	return presence, nil
 }
 
 // What an upstream says about an instance it lists.
@@ -338,31 +444,33 @@ func managedPresenceSQL(upstream, key, instance string) string {
 
 // checkManagedParams holds the params the managing component's own command
 // would carry to that command's schema, so one it cannot send is refused at
-// the door.
-func checkManagedParams(ctx context.Context, q querier, m *commandManager, ct *CommandType, in *commandIssue) error {
+// the door. It returns that command's type and the params it would carry.
+func checkManagedParams(ctx context.Context, q querier, m *commandManager, ct *CommandType, in *commandIssue) (*CommandType, json.RawMessage, error) {
 	sent, err := scanCommandType(q.QueryRow(ctx, `select `+commandTypeCols+` from `+refRows("command_type", m.sends.CommandType)+` command_type where `+catalogRefCol(m.sends.CommandType)+` = $1`, m.sends.CommandType))
 	if err != nil {
-		return fmt.Errorf("storage: command type %s: %w", m.sends.CommandType, err)
+		return nil, nil, fmt.Errorf("storage: command type %s: %w", m.sends.CommandType, err)
 	}
 	for name, v := range m.how.ArgsFor(m.instance) {
 		if given, ok := paramsMap(in.params)[name]; ok {
 			raw, _ := json.Marshal(given)
 			if !bytes.Equal(raw, v) {
-				return fmt.Errorf("%w: %q is set by the component that manages this one; leave it out", ErrCommandParamsInvalid, name)
+				return nil, nil, fmt.Errorf("%w: %q is set by the component that manages this one; leave it out", ErrCommandParamsInvalid, name)
 			}
 		}
 	}
-	params, err := managedParams(m.how, m.instance, in.params, ct.ValueParam, sent.ValueParam, in.value)
+	params, err := managedParams(m.how, m.instance, in.params, ct.ValueParam, sent.ValueParam, in.value, sent.ParamsSchema)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	return checkCommandParams(sent, params)
+	return sent, params, checkCommandParams(sent, params)
 }
 
 // managedParams is what the managing component's own command carries: the
 // params the caller sent, with the intended value under the name that command
-// reads it by, and the driver's own arguments for the instance over them. Pure.
-func managedParams(how driver.ManagedCommand, instance string, params json.RawMessage, askedValueParam, sentValueParam string, value json.RawMessage) (json.RawMessage, error) {
+// reads it by, and the driver's own arguments for the instance over them. The
+// driver names the instance as text, so one the command takes as a whole
+// number (an outlet) is sent as a number. Pure.
+func managedParams(how driver.ManagedCommand, instance string, params json.RawMessage, askedValueParam, sentValueParam string, value json.RawMessage, schema json.RawMessage) (json.RawMessage, error) {
 	out := paramsMap(params)
 	if out == nil {
 		out = map[string]any{}
@@ -374,7 +482,7 @@ func managedParams(how driver.ManagedCommand, instance string, params json.RawMe
 		out[sentValueParam] = value
 	}
 	for name, v := range how.ArgsFor(instance) {
-		out[name] = v
+		out[name] = wholeNumberIfAsked(schema, name, v)
 	}
 	raw, err := json.Marshal(out)
 	if err != nil {
@@ -383,11 +491,32 @@ func managedParams(how driver.ManagedCommand, instance string, params json.RawMe
 	return raw, nil
 }
 
+// wholeNumberIfAsked is a text argument as a number when the command's schema
+// says its param is an integer and the text is one. Pure.
+func wholeNumberIfAsked(schema json.RawMessage, name string, v json.RawMessage) json.RawMessage {
+	var text string
+	if json.Unmarshal(v, &text) != nil {
+		return v
+	}
+	var s struct {
+		Properties map[string]struct {
+			Type string `json:"type"`
+		} `json:"properties"`
+	}
+	if json.Unmarshal(schema, &s) != nil || s.Properties[name].Type != "integer" {
+		return v
+	}
+	if n, err := strconv.ParseInt(text, 10, 64); err == nil {
+		return json.RawMessage(strconv.FormatInt(n, 10))
+	}
+	return v
+}
+
 // A routed command's value is confirmed by the component's own collection, or
 // by what the sending component reports about it, and by no other observer.
 // Its series (commandSeriesSQL) says so: ~<via component>/<instance>, the via
 // component empty once it is deleted.
-const routedSeriesSQL = `'~' || coalesce(c.via_component_id::text, '') || '/' || c.instance`
+const routedSeriesSQL = `'~' || coalesce(c.via_component_id::text, '') || '/' || ` + seriesInstanceSQL
 
 // routedSeries reads a series routedSeriesSQL names; false for any other.
 func routedSeries(series string) (via, instance string, ok bool) {

@@ -169,7 +169,7 @@ func commandCandidates(lower, components string, issuedOnly bool) string {
 			i.id as endpoint_id, i.transport, i.params as endpoint_params, d.spec,
 			ct.disruptive, ct.quiet_seconds, ct.hold_seconds, ct.disruptive_when,
 			c.component_id::text as target_id, coalesce(ct.power_outlet_param, '') as power_outlet_param,
-			coalesce(ct.value_param, '') as value_param, r.id is not null as managed, r.upstream_instance as managed_instance,
+			coalesce(ct.value_param, '') as value_param, r.id is not null as managed, r.upstream_instance as managed_instance, coalesce(r.type, '') as managed_type,
 			coalesce(rk.name, '') as managed_key, coalesce(` + commandTargetSQL + `, '') as target
 		from ` + from + `
 		join command_type ct on ct.id = c.command_type_id
@@ -190,7 +190,7 @@ func commandCandidates(lower, components string, issuedOnly bool) string {
 // through, as r, and its record key's name, as rk; both null for the
 // component's own command and for one whose relationship has ended. It joins
 // the key its type ct sets too (commandTargetSQL).
-const commandRouteJoins = `left join management_relationship r on r.id = c.relationship_id and r.ended_at is null
+const commandRouteJoins = `left join ` + routeRelationshipsSQL + ` r on r.id = c.relationship_id and r.type = c.relationship_type and r.ended_at is null
 		left join property_type rk on rk.id = r.key_id
 		` + commandTargetJoins
 
@@ -203,7 +203,7 @@ const carrierSQL = `(case when c.relationship_id is null then c.component_id els
 // sent through a managing component, that driver's way to send it.
 func carriesSQL(spec string) string {
 	return `(case when c.relationship_id is null then ` + ownBindingSQL(spec, "ct.name") + `
-			else r.id is not null and ` + managesBindingSQL(spec, "rk.name", "ct.name", commandTargetSQL) + ` end)`
+			else r.id is not null and ` + managesBindingSQL(spec, "r.type", "rk.name", "ct.name", commandTargetSQL) + ` end)`
 }
 
 // PendingOutpostCommands resolves and marks dispatched the commands an outpost
@@ -259,7 +259,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 			(select pr.value from property pr where pr.command_id = k.id and pr.provenance = 'intended' order by pr.id desc limit 1),
 			(select m.value from metric_declared m where m.command_id = k.id order by m.id desc limit 1),
 			k.disruptive, k.quiet_seconds, k.hold_seconds, k.target_id, coalesce(k.outpost_id::text, ''), k.power_outlet_param, k.disruptive_when,
-			k.managed, coalesce(k.managed_instance, ''), k.managed_key, k.target, k.value_param
+			k.managed, coalesce(k.managed_instance, ''), k.managed_key, k.target, k.value_param, k.managed_type
 		from candidate k
 		where `+collectedBySQL("k.outpost_id", "k.transport", "$1")+`
 		  and (k.dispatched_at is null or k.dispatched_at < now() - interval '`+redeliverAfter+`')`, outpost)
@@ -286,15 +286,15 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		when           []byte
 		// managed is a command sent for another component, on the record or
 		// port managedInstance.
-		managed                                         bool
-		managedInstance, managedKey, target, valueParam string
+		managed                                                      bool
+		managedInstance, managedKey, target, valueParam, managedType string
 	}
 	var pending []pendingRow
 	for rows.Next() {
 		var r pendingRow
 		if err := rows.Scan(&r.id, &r.commandType, &r.params, &r.endpointID, &r.transport, &r.endpointParams, &r.spec, &r.intendedProp, &r.intendedMetric,
 			&r.disruptive, &r.quiet, &r.hold, &r.targetID, &r.outpostID, &r.outletParam, &r.when,
-			&r.managed, &r.managedInstance, &r.managedKey, &r.target, &r.valueParam); err != nil {
+			&r.managed, &r.managedInstance, &r.managedKey, &r.target, &r.valueParam, &r.managedType); err != nil {
 			return nil, fmt.Errorf("storage: scan pending command: %w", err)
 		}
 		pending = append(pending, r)
@@ -324,7 +324,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 			continue // a stored spec is validated at write; skip corruption
 		}
 		specs[i] = sp
-		if how, _ := sp.Managed(r.managedKey, r.commandType, r.target); r.managed && how != nil {
+		if how, _ := sp.Routed(r.managedType, r.managedKey, r.commandType, r.target); r.managed && how != nil {
 			sent = append(sent, how.Command)
 		}
 	}
@@ -341,8 +341,8 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		binding := ownBinding(sp, r.commandType)
 		if r.managed {
 			var how *driver.ManagedCommand
-			if how, binding = sp.Managed(r.managedKey, r.commandType, r.target); binding != nil {
-				if params, err = managedParams(*how, r.managedInstance, params, r.valueParam, sentValueParams[how.Command], intendedJSON(r.intendedProp, r.intendedMetric)); err != nil {
+			if how, binding = sp.Routed(r.managedType, r.managedKey, r.commandType, r.target); binding != nil {
+				if params, err = managedParams(*how, r.managedInstance, params, r.valueParam, sentValueParams[how.Command].valueParam, intendedJSON(r.intendedProp, r.intendedMetric), sentValueParams[how.Command].schema); err != nil {
 					return nil, err
 				}
 			}
@@ -426,24 +426,32 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 
 // commandValueParams is the param each of these command types takes its
 // intended value in, by name; a type with none is absent.
-func (p *PG) commandValueParams(ctx context.Context, names []string) (map[string]string, error) {
-	out := map[string]string{}
+func (p *PG) commandValueParams(ctx context.Context, names []string) (map[string]sentType, error) {
+	out := map[string]sentType{}
 	if len(names) == 0 {
 		return out, nil
 	}
-	rows, err := p.pool.Query(ctx, `select name, value_param from command_type_in_effect() command_type where name = any($1::text[]) and value_param is not null`, names)
+	rows, err := p.pool.Query(ctx, `select name, coalesce(value_param, ''), params_schema from command_type_in_effect() command_type where name = any($1::text[])`, names)
 	if err != nil {
 		return nil, fmt.Errorf("storage: value params of %v: %w", names, err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var name, param string
-		if err := rows.Scan(&name, &param); err != nil {
+		var name string
+		var t sentType
+		if err := rows.Scan(&name, &t.valueParam, &t.schema); err != nil {
 			return nil, err
 		}
-		out[name] = param
+		out[name] = t
 	}
 	return out, rows.Err()
+}
+
+// sentType is what a delivery needs of the command a driver sends for another:
+// the param it reads its value in, and its params' schema.
+type sentType struct {
+	valueParam string
+	schema     json.RawMessage
 }
 
 // ownBinding is the spec's own binding for a command type, or nil.
@@ -627,8 +635,8 @@ func (p *PG) RecordCommandExecution(ctx context.Context, outpost string, command
 			join endpoint_placement_for(array[c.dispatched_endpoint_id]) pl on pl.endpoint_id = i.id
 			where i.id = c.dispatched_endpoint_id
 			  and `+collectedBySQL("pl.outpost_id", "i.transport", "$2")+`)
-		returning c.owner_kind, coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text,
-			c.instance, (select name from command_type where id = c.command_type_id), c.dispatched_endpoint_id::text,
+		returning `+seriesKindSQL+`, coalesce(`+seriesOwnerSQL("component_id")+`, c.system_id, c.location_id, c.outpost_id)::text,
+			`+seriesInstanceSQL+`, (select name from command_type where id = c.command_type_id), c.dispatched_endpoint_id::text,
 			extract(epoch from c.executed_at - c.first_dispatched_at) * 1000, c.executed_at,
 			coalesce((select platform_component_id::text from outpost where name = $2), nullif($3, ''))`,
 		commandID, outpost, p.serverComponentIDFor(outpost)).Scan(&ownerKind, &arc, &instance, &commandType, &endpointID, &latencyMS, &executedAt, &platform)
@@ -762,22 +770,22 @@ func (p *PG) recordRenderFault(ctx context.Context, id int64, endpointID string,
 // execErr is the stored (masked) execution error, which a failure's reason
 // carries.
 func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64, ownerKind, arc, instance, commandType, endpointID, execErr, reply string) (*settlementOutcome, error) {
-	var epName, transport, via, viaName, managedKey, target string
+	var epName, transport, via, viaName, managedKey, target, relType string
 	var managed bool
 	var spec []byte
 	// A command sent through a managing component reads its reply by that
 	// component's own binding, and the value it carries is that component's
 	// report about this one (#3633).
 	err := tx.QueryRow(ctx, `select e.name, e.transport, d.spec, c.relationship_id is not null, coalesce(c.via_component_id::text, ''), coalesce(v.name, ''),
-			coalesce(rk.name, ''), coalesce(`+commandTargetSQL+`, '')
+			coalesce(rk.name, ''), coalesce(`+commandTargetSQL+`, ''), coalesce(c.relationship_type, '')
 		from command c join command_type ct on ct.id = c.command_type_id
 		join endpoint e on e.id = $1 join driver d on d.id = e.driver_id
 		left join component v on v.id = c.via_component_id
-		left join management_relationship r on r.id = c.relationship_id
+		left join `+routeRelationshipsSQL+` r on r.id = c.relationship_id and r.type = c.relationship_type
 		left join property_type rk on rk.id = r.key_id
 		`+commandTargetJoins+`
 		where c.id = $2`,
-		endpointID, commandID).Scan(&epName, &transport, &spec, &managed, &via, &viaName, &managedKey, &target)
+		endpointID, commandID).Scan(&epName, &transport, &spec, &managed, &via, &viaName, &managedKey, &target, &relType)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -790,7 +798,7 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 	}
 	binding := ownBinding(sp, commandType)
 	if managed {
-		_, binding = sp.Managed(managedKey, commandType, target)
+		_, binding = sp.Routed(relType, managedKey, commandType, target)
 	}
 	if binding == nil || binding.Settle == nil || binding.Settle.From != driver.SettleFromResponse {
 		return nil, nil

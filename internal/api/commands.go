@@ -204,7 +204,7 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		Method:      http.MethodPost,
 		Path:        "/components/{name}/commands:issue",
 		Summary:     "Issue a command to a component",
-		Description: "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.",
+		Description: "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component. A power cycle (power-cycle, poe-cycle) goes through the PDU outlet or switch port that feeds the component, and needs command:issue on that PDU or switch too (else a 403); a 409 says it is fed by more than one supply, or that its outlet or port is not one the PDU or switch has reported, or that it is down.",
 	}, "command", "issue"), func(ctx context.Context, in *issueCommandInput) (*commandOutput, error) {
 		// The ACTION scope comes from command:issue, so only the grants whose
 		// role actually carries the actuation contribute their scope. The READ
@@ -242,7 +242,13 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		}
 		// The settlement of the series it was issued on: an instance its
 		// type's param named (ADR-2877 point 9) is on the command, not the body.
-		verdict, err := gw.CommandSettlement(ctx, "component", compID, in.Body.CommandType, cmd.Instance)
+		// A power cycle settles on the outlet or port of what feeds the
+		// component, so that is the series it reads.
+		seriesID, seriesInstance := compID, cmd.Instance
+		if cmd.SeriesID != "" {
+			seriesID, seriesInstance = cmd.SeriesID, cmd.SeriesInstance
+		}
+		verdict, err := gw.CommandSettlement(ctx, "component", seriesID, in.Body.CommandType, seriesInstance)
 		if err != nil {
 			return nil, mapCommandErr(err)
 		}
@@ -405,7 +411,11 @@ func waitForOutcome(ctx context.Context, gw storage.Gateway, compID string, rec 
 		}
 		poll = min(poll*3/2, commandWaitMaxPoll)
 		if !time.Now().Before(rec.Deadline) {
-			v, err := gw.CommandSettlement(ctx, "component", compID, rec.CommandType, rec.Instance)
+			seriesID, seriesInstance := compID, rec.Instance
+			if rec.SeriesID != "" {
+				seriesID, seriesInstance = rec.SeriesID, rec.SeriesInstance
+			}
+			v, err := gw.CommandSettlement(ctx, "component", seriesID, rec.CommandType, seriesInstance)
 			if err != nil {
 				return nil, "", err
 			}
