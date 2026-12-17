@@ -776,6 +776,9 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 		}
 	}
 	must(r.gw.EndRelationship(r.ctx, r.actor, r.rel, allRelScopes()))
+	// A link a person ended is never made again by a match; this test wants
+	// the match to make it, so it forgets that one was ended.
+	r.exec(t, `delete from match_ended`)
 	name := "ucc-matching"
 	spec := strings.Replace(uccSpec, `"provides": [`, `"provides": [{"type": "observation", "instances": "records", "for": "component",
 		"record_key": {"key": "ucc-room-id"}, "match": ["record[\"ucc-room-id\"] == component[\"ucc-room-id\"]"]}, `, 1)

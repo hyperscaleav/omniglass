@@ -53,6 +53,21 @@ type UnmatchedRecord struct {
 	// Match is why the driver's match did not link it. Nil when the driver has
 	// no match lines for the key, or the pass has not looked yet.
 	Match *MatchFinding
+	// Values is the latest value of each metric and property it sent, with no
+	// history: what a person reads to tell what it is and how it is doing
+	// before it links.
+	Values []RecordReading
+}
+
+// RecordReading is the latest value of one metric or property a record sent,
+// as text, with its type's label and, for a metric, its unit.
+type RecordReading struct {
+	Key   string
+	Label string
+	// Kind is metric or property.
+	Kind  string
+	Value string
+	Unit  string
 }
 
 // writeUnmatchedRecords adds a batch's unmatched records (one statement for
@@ -164,7 +179,14 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, observerRef string, read,
 				left join property_type pt on pt.id = k.id
 				left join event_type et on et.id = k.id
 				where coalesce(mt.name, pt.name, et.name) is not null
-				order by 1)
+				order by 1),
+			array(select array[coalesce(mt.name, pt.name), coalesce(mt.label, pt.label), case when mt.id is null then 'property' else 'metric' end,
+					f.said_value, coalesce(mt.unit, '')]
+				from service_record_field f
+				left join metric_type mt on mt.id = f.metric_type_id
+				left join property_type pt on pt.id = f.property_type_id
+				where f.service_id = u.observed_by_id and f.key_id = u.key_id and f.value = u.value and not f.compared
+				order by coalesce(mt.name, pt.name), mt.id is null)
 		from unmatched_record u join property_type t on t.id = u.key_id
 		where u.observed_by_id = $1 and u.last_heard_at >= now() - $2::interval
 			and not exists (select 1 from observation_relationship r
@@ -175,7 +197,11 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, observerRef string, read,
 	}
 	us, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (UnmatchedRecord, error) {
 		var u UnmatchedRecord
-		err := r.Scan(&u.Key, &u.Value, &u.Count, &u.FirstHeardAt, &u.LastHeardAt, &u.Keys)
+		var values [][]string
+		err := r.Scan(&u.Key, &u.Value, &u.Count, &u.FirstHeardAt, &u.LastHeardAt, &u.Keys, &values)
+		for _, v := range values {
+			u.Values = append(u.Values, RecordReading{Key: v[0], Label: v[1], Kind: v[2], Value: v[3], Unit: v[4]})
+		}
 		return u, err
 	})
 	if err != nil {

@@ -1,6 +1,7 @@
 package bus
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
@@ -60,5 +61,55 @@ func TestTwoRecordsWithOneSerialNumberNeverLandOnItsComponent(t *testing.T) {
 	}
 	if got := f.count(t, `select count(*) from observation_relationship where ended_at is null and by = 'match'`); got != 0 {
 		t.Errorf("%d links, want none", got)
+	}
+}
+
+// A record no component matches keeps the latest value of each metric and
+// property it sent (#3760), read beside it on the service's unmatched list:
+// no history, nothing on an instance, nothing the catalog does not know.
+func TestAnUnmatchedRecordKeepsWhatItLastSaid(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanIngest(t)
+	all, name := scope.Set{All: true}, "device-cloud"
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := f.gw.CreateDriver(f.ctx, "", storage.Driver{Name: name, Label: name, Version: "1.0.0", Spec: []byte(pushedDevices)})
+	must(err)
+	_, err = f.gw.CreateProduct(f.ctx, "", storage.Product{Name: name, Label: name, Kind: string(storage.ProductService), DriverID: &name, ComponentType: "display"})
+	must(err)
+	made, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: name, ProductName: &name, Match: storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}}, all, all, all, all, all)
+	must(err)
+	for _, s := range []struct {
+		rtt     float64
+		version string
+	}{{12.5, "1.0"}, {13, "1.1"}} {
+		id := &ogv1.Identity{Key: "ucc-device-id", Value: "d9"}
+		ev := &ogv1.TelemetryBatch{Owner: &ogv1.Owner{Kind: "component", Ref: made.ID},
+			Metrics: []*ogv1.MetricSample{{Name: "icmp-rtt-avg", Value: s.rtt, Identity: id},
+				{Name: "icmp-rtt-avg", Instance: "port-1", Value: 99, Identity: id},
+				{Name: "no-such-metric", Value: 1, Identity: id}},
+			Properties: []*ogv1.PropertySample{{Name: "software-version", ValueJson: `"` + s.version + `"`, Identity: id},
+				{Name: "serial-number", ValueJson: `"SN-9"`, Identity: id}}}
+		f.deliver(t, collection.APITelemetrySubject, ev, "")
+	}
+	us, err := f.gw.ListUnmatchedRecords(f.ctx, made.ID, all, all)
+	must(err)
+	if len(us) != 1 {
+		t.Fatalf("%d unmatched records, want 1", len(us))
+	}
+	var got []string
+	for _, v := range us[0].Values {
+		got = append(got, v.Kind+" "+v.Key+"="+v.Value+" "+v.Unit)
+	}
+	want := []string{"metric icmp-rtt-avg=13 ms", "property software-version=1.1 "}
+	if !slices.Equal(got, want) {
+		t.Errorf("values = %q, want %q", got, want)
 	}
 }

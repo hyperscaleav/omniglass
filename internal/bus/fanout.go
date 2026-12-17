@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"encoding/json"
 	"log/slog"
+	"math"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -215,6 +217,8 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 		if o, ok := route(delivery.Metric, m.GetIdentity(), m.GetName(), known); ok {
 			b := sub(o)
 			b.Metrics = append(b.Metrics, &ogv1.MetricSample{Namespace: m.GetNamespace(), Name: m.GetName(), Instance: m.GetInstance(), Value: m.GetValue(), Ts: m.GetTs()})
+		} else if k, ok := identityKey(m.GetIdentity()); ok {
+			keep.metric(k, m)
 		}
 	}
 	for _, s := range fanned.GetProperties() {
@@ -225,6 +229,8 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 		if o, ok := route(delivery.Property, s.GetIdentity(), s.GetName(), known); ok {
 			b := sub(o)
 			b.Properties = append(b.Properties, &ogv1.PropertySample{Namespace: s.GetNamespace(), Name: s.GetName(), Instance: s.GetInstance(), ValueJson: s.GetValueJson(), Ts: s.GetTs()})
+		} else if k, ok := identityKey(s.GetIdentity()); ok {
+			keep.property(k, s)
 		}
 	}
 	for _, e := range fanned.GetEvents() {
@@ -275,20 +281,72 @@ func (f *recordFields) named(k storage.IdentityKey) {
 	}
 }
 
-// add keeps one property of a record when it is one compared. A value its
-// type refuses is no value, and neither is one on an instance, which is about
-// a part of the thing.
+// add keeps one property of a record when it is one compared.
 func (f *recordFields) add(k storage.IdentityKey, s *ogv1.PropertySample) {
-	if !f.reg.Compared(s.GetName()) || s.GetInstance() != "" {
+	if !f.reg.Compared(s.GetName()) {
 		return
+	}
+	if v, ok := f.propertyValue(s); ok {
+		f.of(k)[s.GetName()] = v
+	}
+}
+
+// propertyValue is a property sample's value as text. A value its type
+// refuses is no value, and neither is one on an instance, which is about a
+// part of the thing, nor one whose type is not the one its bare name names:
+// the record's fields are kept by name.
+func (f *recordFields) propertyValue(s *ogv1.PropertySample) (string, bool) {
+	if s.GetInstance() != "" {
+		return "", false
 	}
 	pt, ok := f.reg.PropertyIn(s.GetNamespace(), s.GetName())
 	if bare, _ := f.reg.Property(s.GetName()); !ok || bare.Namespace != pt.Namespace {
+		return "", false
+	}
+	raw := json.RawMessage(s.GetValueJson())
+	if key.ValidateValue(pt.DataType, raw, pt.Validation) != nil {
+		return "", false
+	}
+	return propertyText(raw), true
+}
+
+// property keeps the latest value of a property a record no relationship
+// names sent, for a person to read on the unmatched list. A compared one is
+// kept as a field already.
+func (f *recordFields) property(k storage.IdentityKey, s *ogv1.PropertySample) {
+	if f.reg.Compared(s.GetName()) {
 		return
 	}
-	if raw := json.RawMessage(s.GetValueJson()); key.ValidateValue(pt.DataType, raw, pt.Validation) == nil {
-		f.of(k)[s.GetName()] = propertyText(raw)
+	if v, ok := f.propertyValue(s); ok {
+		f.value(k, storage.RecordValue{Name: s.GetName(), Value: v})
 	}
+}
+
+// metric keeps the latest value of a metric a record no relationship names
+// sent, as property does.
+func (f *recordFields) metric(k storage.IdentityKey, m *ogv1.MetricSample) {
+	v := m.GetValue()
+	if m.GetInstance() != "" || math.IsNaN(v) || math.IsInf(v, 0) {
+		return
+	}
+	mt, ok := f.reg.MetricIn(m.GetNamespace(), m.GetName())
+	if bare, _ := f.reg.Metric(m.GetName()); !ok || bare.Namespace != mt.Namespace {
+		return
+	}
+	f.value(k, storage.RecordValue{Name: m.GetName(), Metric: true, Value: strconv.FormatFloat(v, 'g', -1, 64)})
+}
+
+// value keeps one value of a record, the later of two of one name winning.
+func (f *recordFields) value(k storage.IdentityKey, v storage.RecordValue) {
+	f.of(k)
+	w := &f.writes[f.at[k]]
+	for i, had := range w.Values {
+		if had.Name == v.Name && had.Metric == v.Metric {
+			w.Values[i] = v
+			return
+		}
+	}
+	w.Values = append(w.Values, v)
 }
 
 // of is a record's fields, made the first time it has one.

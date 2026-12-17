@@ -80,26 +80,36 @@ func writeServiceRecords(ctx context.Context, tx pgx.Tx, recs []ServiceRecordWri
 		return nil
 	}
 	if _, err := tx.Exec(ctx, `
-		with input as (
-			select u.service, k.id as key_id, u.value, case when u.kind <> 'm' then pf.id end as property_type_id,
-				case when u.kind = 'm' then mf.id end as metric_type_id, u.kind = 'c' as compared, u.says
-			from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) as u(service, key, value, field, kind, says)
-			join property_type_in_effect() k on k.name = u.key
-			left join property_type_in_effect() pf on pf.name = u.field and u.kind <> 'm'
-			left join metric_type_in_effect() mf on mf.name = u.field and u.kind = 'm'
-			where (u.kind = 'm' and mf.id is not null) or (u.kind <> 'm' and pf.id is not null)
+		with u as materialized (
+			select * from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) as u(service, key, value, field, kind, says)
+		), keyt as materialized (
+			select k.id, k.name from property_type_in_effect() k where k.name in (select distinct key from u)
+		), ft as materialized (
+			-- Each name is looked up once, however many records sent it.
+			select f.field, f.kind, case when f.kind = 'm' then (select mf.id from metric_type_in_effect() mf where mf.name = f.field)
+				else (select pf.id from property_type_in_effect() pf where pf.name = f.field) end as id
+			from (select distinct field, kind from u) f
+		), readable as materialized (
+			-- A value kept to read is kept only for a record on the unmatched
+			-- list with no live link, looked at once per record.
+			select r.service, r.key_id, r.value from (select distinct u.service, k.id as key_id, u.value from u join keyt k on k.name = u.key where u.kind <> 'c') r
+			where exists (select 1 from unmatched_record m where m.observed_by_id = r.service and m.key_id = r.key_id and m.value = r.value)
+			  and not exists (select 1 from observation_relationship o where o.upstream_component_id = r.service and o.key_id = r.key_id
+				and o.value = r.value and o.ended_at is null)
+		), input as (
+			select u.service, k.id as key_id, u.value, ft.id as field_key_id, case when u.kind <> 'm' then ft.id end as property_type_id,
+				case when u.kind = 'm' then ft.id end as metric_type_id, u.kind = 'c' as compared, u.says
+			from u join keyt k on k.name = u.key join ft on ft.field = u.field and ft.kind = u.kind
+			where ft.id is not null
+			  and (u.kind = 'c' or exists (select 1 from readable x where x.service = u.service and x.key_id = k.id and x.value = u.value))
 		), changed as (
-			select i.* from input i
+			select i.*, have.service_id is null as fresh from input i
 			left join service_record_field have on have.service_id = i.service and have.key_id = i.key_id and have.value = i.value
-				and have.field_key_id = coalesce(i.property_type_id, i.metric_type_id)
-			where (have.said_value is distinct from i.says or (i.compared and not coalesce(have.compared, false)))
-			  and (i.compared or (
-				exists (select 1 from unmatched_record m where m.observed_by_id = i.service and m.key_id = i.key_id and m.value = i.value)
-				and not exists (select 1 from observation_relationship r where r.upstream_component_id = i.service and r.key_id = i.key_id
-					and r.value = i.value and r.ended_at is null)))
+				and have.field_key_id = i.field_key_id
+			where have.said_value is distinct from i.says or (i.compared and not coalesce(have.compared, false))
 		), rec as (
 			insert into service_record (service_id, key_id, value)
-			select distinct service, key_id, value from changed order by 1, 2, 3
+			select distinct service, key_id, value from changed where fresh order by 1, 2, 3
 			on conflict do nothing
 		)
 		insert into service_record_field (service_id, key_id, value, property_type_id, metric_type_id, compared, said_value)

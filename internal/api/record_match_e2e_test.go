@@ -47,7 +47,8 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	}
 	now := time.Now()
 	_, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "m1", Writer: storage.PushWriter(),
-		Records:   []storage.ServiceRecordWrite{{ServiceID: f.ids["cloud"], Key: "ucc-device-id", Value: "d1", Fields: map[string]string{"serial-number": "SN1", "manufacturer": "Acme"}}},
+		Records: []storage.ServiceRecordWrite{{ServiceID: f.ids["cloud"], Key: "ucc-device-id", Value: "d1", Fields: map[string]string{"serial-number": "SN1", "manufacturer": "Acme"},
+			Values: []storage.RecordValue{{Name: "icmp-rtt-avg", Metric: true, Value: "12.5"}, {Name: "software-version", Value: "1.0"}}}},
 		Unmatched: []storage.UnmatchedRecordWrite{{ObservedByID: f.ids["cloud"], Key: "ucc-device-id", Value: "d1", Count: 1, FirstAt: now, LastAt: now}}})
 	must(err)
 	_, err = f.gw.MatchRecords(f.ctx)
@@ -63,8 +64,9 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	}
 	var r struct {
 		Records []struct {
-			Says  []struct{ Key, Label, Value string } `json:"says"`
-			Match *matchView                           `json:"match"`
+			Says   []struct{ Key, Label, Value string }             `json:"says"`
+			Values []struct{ Key, Label, Kind, Value, Unit string } `json:"values"`
+			Match  *matchView                                       `json:"match"`
 		} `json:"records"`
 	}
 	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK), &r)
@@ -76,6 +78,10 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	}
 	if s := r.Records[0].Says; len(s) != 2 || s[0].Value != "Acme" || s[1].Label != "Serial number" {
 		t.Errorf("it says %+v", s)
+	}
+	if v := r.Records[0].Values; len(v) != 2 || v[0].Key != "icmp-rtt-avg" || v[0].Kind != "metric" || v[0].Value != "12.5" || v[0].Unit != "ms" ||
+		v[0].Label == "" || v[1].Key != "software-version" || v[1].Kind != "property" || v[1].Value != "1.0" {
+		t.Errorf("its values read %+v", v)
 	}
 	viewer := f.user("cloud-viewer", grant{role: "viewer", scopeKind: "component", scopeID: f.ids["cloud"]}, grant{role: "viewer", scopeKind: "component", scopeID: f.ids["panel-1"]})
 	body := f.c.do(viewer, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK)
