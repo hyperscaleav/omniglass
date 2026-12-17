@@ -497,6 +497,8 @@ func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
 				where c.name = 'bookings' and s.name like 'sys-%' and k.name = 'ucc-room-id'`)
 			db.Exec(t, `insert into observation_relationship_live (relationship_id, last_reported_at)
 				select id, now() - interval '1 hour' from observation_relationship`)
+			// Not the first pass, which marks nothing: it gives each record a whole record_every.
+			db.Exec(t, `insert into record_presence_pass (checked_at) values (now())`)
 			db.Exec(t, `analyze`)
 			return func() error {
 				_, err := gw.RecordPresencePass(ctx)
