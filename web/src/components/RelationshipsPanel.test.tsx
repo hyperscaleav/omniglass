@@ -432,7 +432,7 @@ describe("RelationshipsPanel", () => {
       });
       fireEvent.click(q.getByRole("button", { name: "End: Observes Boardroom A" }));
       expect(asked).toHaveBeenCalled();
-      expect(asked.mock.calls[0]![0]).toContain("it waits under Unmatched");
+      expect(asked.mock.calls[0]![0]).toContain("from Unmatched on ucc-platform's page");
       await waitFor(() => expect(del).toBe(`/relationships/${boardroom.id}`));
       await waitFor(() => expect(q.getByTestId("unmatched-ucc-room-id-zr-boardroom-a")).toBeTruthy());
       expect(q.queryByTestId(`relationship-${boardroom.id}`)).toBeNull();

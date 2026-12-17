@@ -7,6 +7,7 @@ import Eyebrow from "./Eyebrow";
 import SystemName from "./SystemName";
 import Truncate from "./ui/Truncate";
 import Tooltip from "./ui/Tooltip";
+import { entityLabel } from "../lib/entities";
 import { Check, Plus, RefreshCw, X } from "./icons";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { describeError, rel } from "../lib/format";
@@ -226,7 +227,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   async function end(row: PanelRow) {
     const observation = row.rel.type === "observation";
     const body = observation
-      ? "Values already there stay. New ones land nowhere, and it waits under Unmatched until you relate it again."
+      ? `Values already there stay. New ones land nowhere until you relate it again, from Unmatched on ${entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream })}'s page.`
       : "Commands can no longer be sent through it. What was already sent stays in the history.";
     if (!(await confirmAction({ title: `End "${sentence(row, details().get(row.rel.id))}"?`, body, confirmLabel: "End", tone: "danger" }))) return;
     setBusy(true);
