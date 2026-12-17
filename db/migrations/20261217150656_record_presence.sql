@@ -7,7 +7,7 @@
 -- same row as the last-reported time, which ingest already stamps.
 ALTER TABLE public.observation_relationship_live ADD COLUMN IF NOT EXISTS missing_since timestamp with time zone;
 
--- The record-presence the server last wrote for this record (live, missing or
+-- The listed-by-service the server last wrote for this record (live, missing or
 -- ended), so a pass writes the property only when the presence changes.
 ALTER TABLE public.observation_relationship_live ADD COLUMN IF NOT EXISTS presence_written text;
 
@@ -16,7 +16,7 @@ ALTER TABLE public.observation_relationship_live ADD COLUMN IF NOT EXISTS presen
 CREATE INDEX IF NOT EXISTS observation_relationship_live_missing_idx
     ON public.observation_relationship_live (relationship_id) WHERE missing_since IS NOT NULL;
 
--- What the server last wrote as record-presence for one owner and one service
+-- What the server last wrote as listed-by-service for one owner and one service
 -- (#3633). The property has one value for each owner and service, however many
 -- records the service has about that owner, so this holds the instance it was
 -- written under (the service's name then) and the value. A renamed service

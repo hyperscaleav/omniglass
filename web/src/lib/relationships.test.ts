@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matches, panelRow, panelRows, sentence, type Relationship } from "./relationships";
+import { matches, panelRow, rowDetails, panelRows, sentence, type Relationship } from "./relationships";
 import { uuidFor } from "./testids";
 
 const PLATFORM = uuidFor("ucc-platform");
@@ -30,17 +30,17 @@ describe("panelRow", () => {
     const row = panelRow(rel(), "component", CODEC);
     expect(row.side).toBe("downstream");
     expect(row.other.name).toBe("ucc-platform");
-    expect(sentence(row)).toBe("Observed by ucc-platform as dev-42");
+    expect(sentence(row)).toBe("Observed by ucc-platform");
   });
 
   it("reads from the upstream's side: the verb is observes, the other end is what is observed", () => {
     const row = panelRow(rel(), "component", PLATFORM);
     expect(row.side).toBe("upstream");
-    expect(sentence(row)).toBe("Observes codec as dev-42");
+    expect(sentence(row)).toBe("Observes codec");
   });
 
   it("names the other end by its label when it has one", () => {
-    expect(sentence(panelRow(rel({ upstream_label: "UCC Platform" }), "component", CODEC))).toBe("Observed by UCC Platform as dev-42");
+    expect(sentence(panelRow(rel({ upstream_label: "UCC Platform" }), "component", CODEC))).toBe("Observed by UCC Platform");
   });
 
   it("uses port for a management relationship on a port, which has no key", () => {
@@ -88,5 +88,33 @@ describe("matches", () => {
     expect(matches(row, "codec")).toBe(true);
     expect(matches(row, "dev-4")).toBe(true);
     expect(matches(row, "nope")).toBe(false);
+  });
+});
+
+// A line names the other end and never the ID a service knows it by, so two
+// lines that would read the same need something more (#3633).
+describe("lines that would read the same", () => {
+  const on = (id: string, downstream: string, value: string) =>
+    panelRow(rel({ id, downstream, downstream_id: downstream, downstream_label: "Huddle 1", value, upstream_instance: value }), "component", "platform");
+  const details = (...rows: ReturnType<typeof on>[]) => {
+    const m = rowDetails(rows, () => undefined);
+    return rows.map((r) => m.get(r.rel.id));
+  };
+
+  it("says nothing more on a line that is the only one of its kind", () => {
+    expect(details(on("1", "hq-huddle-1", "a"))).toEqual([undefined]);
+  });
+
+  it("adds the name where two things share a label", () => {
+    expect(details(on("1", "hq-huddle-1", "a"), on("2", "regional-huddle-1", "b"))).toEqual(["hq-huddle-1", "regional-huddle-1"]);
+  });
+
+  it("adds the ID where one thing is linked twice", () => {
+    expect(details(on("1", "hq-huddle-1", "a"), on("2", "hq-huddle-1", "b"))).toEqual(["a", "b"]);
+  });
+
+  it("leaves the address to tell two apart where it can", () => {
+    const rows = [on("1", "hq-huddle-1", "a"), on("2", "regional-huddle-1", "b")];
+    expect(rowDetails(rows, (r) => `Floor ${r.other.name}`).size).toBe(0);
   });
 });

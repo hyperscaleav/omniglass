@@ -182,16 +182,16 @@ rules:
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
   # A service that lists a component's record has stopped listing it (#3633):
-  # the server writes record-presence on the component, with the service as the
+  # the server writes listed-by-service on the component, with the service as the
   # instance, when a complete read of the service's list leaves the record out
   # or it was not reported for as long as its driver allows. The alarm is the
   # component's own and sits below outage, so the component keeps its place in
   # any system it fills. It raises nothing on the service and roots nothing.
   # It clears when the record is listed again, or when the relationship ends.
-  - name: record-not-listed
+  - name: not-listed-by-service
     label: Not listed by its service
-    description: A service that keeps a record about this component has stopped listing it. The alarm's instance names the service. The record may have been removed there, or its id may have changed.
-    sample_key: record-presence
+    description: A service that reports on this component has stopped listing it. The alarm's instance names the service. The component may have been removed there, or its ID there may have changed.
+    sample_key: listed-by-service
     fire_criteria: { expr: 'value == "missing"' }
     clear_criteria: { expr: 'value == "live" || value == "ended"' }
     severity: warning

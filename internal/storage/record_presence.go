@@ -17,7 +17,7 @@ import (
 // service reported is missing in two cases: a complete read of the service's
 // list left it out, or it was not reported for as long as its driver's
 // record_every. Either sets missing_since on the record's live row, and any
-// report of the record clears it. The server then writes record-presence on
+// report of the record clears it. The server then writes listed-by-service on
 // the component or system the record is about, with the service as the
 // instance, only when the presence changes to live, missing or ended. A record
 // the service never reported has no live row, so no read marks it.
@@ -150,7 +150,7 @@ const presencePairsSQL = `
 		having count(*) > 0) d on true
 	order by c.service, c.owner`
 
-// syncRecordPresence writes record-presence where it changed, then notes what
+// syncRecordPresence writes listed-by-service where it changed, then notes what
 // it wrote, so a presence is written once however often this runs.
 //
 // The property has one value for each owner and service, however many records
@@ -262,14 +262,14 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 				}
 				renamed := oldInstance[i] != "" && oldInstance[i] != svcName[i]
 				if renamed && oldPresence[i] != "ended" {
-					writes = append(writes, PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.RecordPresence, Instance: oldInstance[i], Value: "ended", TS: dbTime})
+					writes = append(writes, PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.ListedByService, Instance: oldInstance[i], Value: "ended", TS: dbTime})
 				}
 				written := oldPresence[i]
 				if renamed || oldInstance[i] == "" {
 					written = ""
 				}
 				if want != written && !(want == "ended" && written == "") {
-					writes = append(writes, PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.RecordPresence, Instance: svcName[i], Value: want, TS: dbTime})
+					writes = append(writes, PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.ListedByService, Instance: svcName[i], Value: want, TS: dbTime})
 				}
 				if want == "ended" && written == "" && oldInstance[i] == "" {
 					continue // nothing was ever written, so there is nothing to end

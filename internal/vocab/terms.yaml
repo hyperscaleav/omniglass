@@ -150,12 +150,12 @@ terms:
     audience: operator
   - word: record
     plural: records
-    definition: One entry a service keeps about something, under the service's own ID, such as a UCC platform's entry for a codec.
-    audience: operator
+    definition: One entry in what a service sends, about one thing and under the service's own ID for it, such as a UCC platform's entry for a codec. A driver and the API use the word; the console does not.
+    audience: admin
   - word: unmatched record
     plural: unmatched records
-    definition: A record a service reported that has no relationship yet, so its values land nowhere until an operator says which system or component it is about.
-    audience: operator
+    definition: A record a service reported that has no relationship yet, so its values land nowhere until an operator says which system or component it is about. The console lists it under Unmatched.
+    audience: admin
     schema: UnmatchedRecordBody
     retired:
       - word: identity binding

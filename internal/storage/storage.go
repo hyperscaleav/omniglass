@@ -1200,7 +1200,7 @@ type Gateway interface {
 	// only receives pushes and says how often (#3633), and returns how many.
 	RecordHeardAges(ctx context.Context) (int, error)
 	// RecordPresencePass marks each record not reported for its record_every as
-	// missing, and writes record-presence for every record whose presence
+	// missing, and writes listed-by-service for every record whose presence
 	// changed (#3633). It returns how many it marked.
 	RecordPresencePass(ctx context.Context) (int, error)
 	PlatformMetricInstancesAt(ctx context.Context, componentID, key string, value float64) ([]string, error)

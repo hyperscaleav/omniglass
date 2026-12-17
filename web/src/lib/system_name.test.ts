@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { componentAddress, componentWithAddress, distinctTexts, systemAddress, systemWithAddress } from "./system_name";
+import { uuidFor } from "./testids";
 
 // A system is known by two things (#2757): the name a company gave its room
 // ("Curie") and where the room is (its location, "Hq Tower 12 01"). The
@@ -61,9 +62,9 @@ describe("choices that would read the same", () => {
   it("adds the name to each one that repeats, and leaves the others alone", () => {
     expect(
       distinctTexts([
-        { id: "1", name: "hq-bar-1", text: "Conferencing Bar · Huddle 1" },
-        { id: "2", name: "regional-bar-1", text: "Conferencing Bar · Huddle 1" },
-        { id: "3", name: "hq-codec-1", text: "Codec · Auditorium" },
+        { id: uuidFor("hq-bar-1"), name: "hq-bar-1", text: "Conferencing Bar · Huddle 1" },
+        { id: uuidFor("regional-bar-1"), name: "regional-bar-1", text: "Conferencing Bar · Huddle 1" },
+        { id: uuidFor("hq-codec-1"), name: "hq-codec-1", text: "Codec · Auditorium" },
       ]).map((c) => c.text),
     ).toEqual(["Conferencing Bar · Huddle 1 (hq-bar-1)", "Conferencing Bar · Huddle 1 (regional-bar-1)", "Codec · Auditorium"]);
   });

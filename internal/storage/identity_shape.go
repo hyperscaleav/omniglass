@@ -253,7 +253,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"endpoint_live":                     {Shape: ShapeIDOnly, Reason: "when an endpoint last delivered a batch, keyed by the endpoint's uuid; nothing addresses it by name"},
 	"component_push_live":               {Shape: ShapeIDOnly, Reason: "when a component last pushed a batch that landed (#3633), keyed by the component's uuid; nothing addresses it by name"},
 	"record_presence_pass":              {Shape: ShapeIDOnly, Reason: "when the record presence pass last ran (#3633): one row, keyed by a constant true; nothing addresses it by name"},
-	"record_presence_state":             {Shape: ShapeIDOnly, Reason: "the record-presence the server last wrote for one owner and one service, and the instance it wrote it under (#3633), keyed by both; nothing addresses it by name"},
+	"record_presence_state":             {Shape: ShapeIDOnly, Reason: "the listed-by-service the server last wrote for one owner and one service, and the instance it wrote it under (#3633), keyed by both; nothing addresses it by name"},
 	"record_presence_watch":             {Shape: ShapeIDOnly, Reason: "since when a service that lists records has been unheard, and when it was last heard again (#3633), keyed by the component's uuid; nothing addresses it by name"},
 	"pushed_component_watch":            {Shape: ShapeIDOnly, Reason: "since when the server has waited to hear from a component that only pushes (#3633), keyed by the component's uuid; nothing addresses it by name"},
 	"action_rule_target":                {Shape: ShapeIDOnly, Reason: "a target an action rule sends to, keyed by rule and target; nothing addresses it by name"},
