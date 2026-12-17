@@ -30,7 +30,10 @@ import {
   matches,
   otherLabel,
   panelRows,
-  rowDetails,
+  endDetails,
+  endKey,
+  endCarriesData,
+  dataEnd,
   rowGroup,
   ROW_GROUPS,
   sentence,
@@ -149,12 +152,13 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const [unmatchedLimit, setUnmatchedLimit] = createSignal(PAGE);
   const filterShown = () => rows().length + unmatched().length > FILTER_FROM;
   const text = () => filter().trim().toLowerCase();
-  const details = createMemo(() => rowDetails(rows(), addressOf));
   // The rows again, in the order of the addresses the lists above gave.
   const ordered = createMemo(() => panelRows(relsQ.data?.relationships, props.kind, props.id, addressOf));
   // One row of the list is one thing, holding every relationship with it; the
   // filter keeps a thing when any of them matches.
   const allEnds = createMemo(() => groupByEnd(ordered()));
+  // What tells two rows that read the same apart, for each thing; never an ID.
+  const details = createMemo(() => endDetails(allEnds(), addressOf));
   const endByKey = createMemo(() => new Map(allEnds().map((e) => [e.key, e])));
   const keptEnds = createMemo(() => allEnds().filter((e) => e.rows.some((r) => matches(r, filter(), addressOf(r)))));
   const keptUnmatched = createMemo(() => unmatched().filter((u) => !text() || u.value.toLowerCase().includes(text()) || u.key.toLowerCase().includes(text())));
@@ -267,7 +271,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     const body = observation
       ? `Values already there stay. New ones land nowhere until you relate it again, from Unmatched on ${entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream })}'s page.`
       : "Commands can no longer be sent through it. What was already sent stays in the history.";
-    if (!(await confirmAction({ title: `End "${sentence(row, details().get(row.rel.id))}"?`, body, confirmLabel: "End", tone: "danger" }))) return;
+    if (!(await confirmAction({ title: `End "${sentence(row, details().get(endKey(row)))}"?`, body, confirmLabel: "End", tone: "danger" }))) return;
     setBusy(true);
     setActionRefusal(null);
     try {
@@ -319,16 +323,59 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   };
   const openEnd = createMemo(() => {
     const v = relatedParam();
-    return v ? endByKey().get(v) : undefined;
+    const end = v ? endByKey().get(v) : undefined;
+    return end && dataEnd(end);
   });
   const openUnmatched = createMemo(() => {
     const v = relatedParam();
     return v?.startsWith("unmatched:") ? unmatchedByKey().get(v.slice("unmatched:".length)) : undefined;
   });
   const showPanel = (key: string) => setSearch({ related: key });
-  const closePanel = () => setSearch({ related: undefined }, { replace: true });
+  // Closing follows the value drawer's way (TelemetryTab.closeDrawer): the
+  // drawer plays its exit, then the address drops the key as a step of its own,
+  // so Back opens the panel again, and the row it came from takes the focus.
+  const [closing, setClosing] = createSignal(false);
+  const closePanel = () => {
+    const key = relatedParam();
+    setClosing(true);
+    setTimeout(() => {
+      setSearch({ related: undefined });
+      setClosing(false);
+      if (key) document.querySelector<HTMLElement>(`[data-end="${CSS.escape(key)}"] button, [data-unmatched="${CSS.escape(key)}"] button`)?.focus();
+    }, 0);
+  };
+  // A key that names nothing is dropped from the address (replacing, so Back
+  // does not return to it) once both reads have answered: a stale link, or the
+  // last relationship ended from inside its own panel. It is never dropped on a
+  // failed read, which could not tell.
+  createEffect(
+    () => ({
+      key: relatedParam(),
+      known: !!openEnd() || !!openUnmatched(),
+      ready: !relsQ.isPending && !relsQ.error && (props.kind === "system" || (!unmatchedQ.isPending && !unmatchedQ.error)),
+    }),
+    (v) => {
+      if (v.key && v.ready && !v.known) setSearch({ related: undefined }, { replace: true });
+    },
+  );
   // What a row says about its own panel to a screen reader.
   const endName = (end: PanelEnd) => `${endSentence(end)}: what it reports`;
+  // The line of a row: the verbs, the other end by name and address, the port
+  // when it is on one, and the name that tells two alike apart. Never an ID.
+  const endLine = (end: PanelEnd): JSX.Element => (
+    <>
+      {capital(joinVerbs(end.rows.map((r) => r.verb)))}{" "}
+      <span class="font-medium">
+        <Show when={end.other.kind === "system" || addressOf(end.rows[0]!)} fallback={otherLabel(end.rows[0]!)}>
+          <SystemName label={otherLabel(end.rows[0]!)} address={addressOf(end.rows[0]!)} />
+        </Show>
+      </span>
+      <Show when={endPorts(end).length > 0}>
+        <> on port{endPorts(end).length > 1 ? "s" : ""} <span class="font-data text-xs">{endPorts(end).join(", ")}</span></>
+      </Show>
+      <Show when={details().get(end.key)}>{(d) => <span class="ml-1.5 font-data text-xs text-muted break-all">{d()}</span>}</Show>
+    </>
+  );
 
   // The picker that relates a record to what it is about: in its row, and in
   // its side panel.
@@ -430,28 +477,24 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                           <li
                             data-testid={`relationship-${end().rows[0]!.rel.id}`}
                             data-end={end().key}
-                            class="group flex min-h-6 cursor-pointer items-start gap-x-2 rounded-field px-1 hover:bg-base-200/60"
-                            onClick={() => showPanel(end().key)}
+                            class={["group flex min-h-6 items-start gap-x-2 rounded-field px-1", { "cursor-pointer hover:bg-base-200/60": endCarriesData(end()) }]}
+                            onClick={() => endCarriesData(end()) && showPanel(end().key)}
                           >
                             <span class="min-w-0 flex-1">
-                              <button
-                                type="button"
-                                class="text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 rounded-field"
-                                aria-label={endName(end())}
-                                aria-haspopup="dialog"
-                                onClick={(e) => { e.stopPropagation(); showPanel(end().key); }}
+                              <Show
+                                when={endCarriesData(end())}
+                                fallback={<span>{endLine(end())}</span>}
                               >
-                                {capital(joinVerbs(end().rows.map((r) => r.verb)))}{" "}
-                                <span class="font-medium">
-                                  <Show when={end().other.kind === "system" || addressOf(end().rows[0]!)} fallback={otherLabel(end().rows[0]!)}>
-                                    <SystemName label={otherLabel(end().rows[0]!)} address={addressOf(end().rows[0]!)} />
-                                  </Show>
-                                </span>
-                                <Show when={endPorts(end()).length > 0}>
-                                  <> on port{endPorts(end()).length > 1 ? "s" : ""} <span class="font-data text-xs">{endPorts(end()).join(", ")}</span></>
-                                </Show>
-                                <Show when={details().get(end().rows[0]!.rel.id)}>{(d) => <span class="ml-1.5 font-data text-xs text-muted break-all">{d()}</span>}</Show>
-                              </button>
+                                <button
+                                  type="button"
+                                  class="text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 rounded-field"
+                                  aria-label={endName(end())}
+                                  aria-haspopup="dialog"
+                                  onClick={(e) => { e.stopPropagation(); showPanel(end().key); }}
+                                >
+                                  {endLine(end())}
+                                </button>
+                              </Show>
                               <Freshness
                                 class="ml-2"
                                 state={endFreshness(end())}
@@ -510,7 +553,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                           const pickerId = createUniqueId();
                           return (
                             <>
-                              <tr data-testid={`unmatched-${u().key}-${u().value}`} class="cursor-pointer hover:bg-base-200/60" onClick={() => showPanel(`unmatched:${key}`)}>
+                              <tr data-testid={`unmatched-${u().key}-${u().value}`} data-unmatched={`unmatched:${key}`} class="cursor-pointer hover:bg-base-200/60" onClick={() => showPanel(`unmatched:${key}`)}>
                                 <td class="font-data text-xs">
                                   <button
                                     type="button"
@@ -587,12 +630,13 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
               address={addressOf(end().rows[0]!)}
               range={props.range ?? DEFAULT_RANGE}
               now={now()}
+              closing={closing()}
               onClose={closePanel}
               actions={{
                 busy: busy(),
                 mayWrite,
                 canManage,
-                detail: (r) => details().get(r.rel.id),
+                detail: (r) => details().get(endKey(r)),
                 freshness,
                 onEnd: (r) => void endRow(r),
                 onManage: (r) => void makeManaged(r),
@@ -606,6 +650,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
             <UnmatchedPanel
               record={u()}
               now={now()}
+              closing={closing()}
               onClose={closePanel}
               relate={
                 <Show when={props.canUpdate}>

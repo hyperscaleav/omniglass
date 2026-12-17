@@ -7,11 +7,12 @@ import Freshness, { type FreshnessState } from "./Freshness";
 import SystemName from "./SystemName";
 import ReportedValues from "./ReportedValues";
 import ReportedEvents from "./ReportedEvents";
-import { ArrowUpRight, Plus, X } from "./icons";
+import { ArrowUpRight, Plus, RefreshCw, X } from "./icons";
 import { withBase } from "../lib/base";
 import { entityLabel } from "../lib/entities";
 import { rel } from "../lib/format";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
+import { describeError } from "../lib/format";
 import { reportedEventsQuery, reportedLogsQuery, reportedValuesQuery } from "../lib/reported";
 import { endHref, instanceTip, joinVerbs, otherLabel, sentence, type PanelEnd, type PanelRow, type SubjectKind } from "../lib/relationships";
 import type { TimeRange } from "../lib/time_range";
@@ -68,6 +69,8 @@ export function EndPanel(props: {
   range: TimeRange;
   actions: RelatedActions;
   now: number;
+  // True while the panel is on its way out, so the drawer plays its exit.
+  closing?: boolean;
   onClose: () => void;
 }): JSX.Element {
   const who = () => relatedParties(props.end, props.subject);
@@ -78,11 +81,22 @@ export function EndPanel(props: {
   const events = useRead(reportedEventsQuery, () => [who().service.id, props.range, owner()] as const, { retry: false });
   const logs = useRead(reportedLogsQuery, () => [who().service.id, props.range, owner()] as const, { retry: false });
   const settled = () => !values.isPending && !events.isPending && !logs.isPending;
-  const nothing = () => settled() && (values.data?.rows.length ?? 0) + (events.data?.rows.length ?? 0) + (logs.data?.rows.length ?? 0) === 0;
-  const unreadable = () => !!values.error && !!events.error && !!logs.error;
+  const have = () => (values.data?.rows.length ?? 0) + (events.data?.rows.length ?? 0) + (logs.data?.rows.length ?? 0);
+  const errors = () => [values.error, events.error, logs.error].filter((e) => e !== undefined && e !== null);
+  // Only a refusal (403, or 404 for a thing the reader may not view) is a
+  // permission matter. Any other error is a failed read, which the panel shows
+  // as the console's usual alert with Retry, never as "nothing yet".
+  const refused = (e: unknown) => [403, 404].includes((e as { status?: number } | null)?.status ?? 0);
+  const failure = () => errors().find((e) => !refused(e));
+  const nothing = () => settled() && errors().length === 0 && have() === 0;
+  const unreadable = () => settled() && errors().length > 0 && !failure() && have() === 0;
+  const retry = () => {
+    const service = who().service.id;
+    void revalidated([reportedValuesQuery.keyFor(service, owner()), reportedEventsQuery.keyFor(service, props.range, owner()), reportedLogsQuery.keyFor(service, props.range, owner())]);
+  };
   return (
     <Drawer
-      open
+      open={!props.closing}
       wide
       onClose={props.onClose}
       title={<SystemName label={who().thing.label} address={props.address} />}
@@ -103,6 +117,14 @@ export function EndPanel(props: {
           {relatedVerbs(props.end)}{" "}
           <a data-testid="related-service" class="font-medium underline decoration-base-content/40 underline-offset-2 hover:decoration-current" href={withBase(endHref("component", who().service.id))}>{who().service.label}</a>
         </p>
+        <Show when={failure()}>
+          {(err) => (
+            <div role="alert" data-testid="related-failed" class="flex items-center gap-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">
+              <span class="flex-1">Could not read what this service reports: {describeError(err())}</span>
+              <Button size="xs" icon={RefreshCw} onClick={retry}>Retry</Button>
+            </div>
+          )}
+        </Show>
         <Show when={unreadable()}>
           <p class="text-xs text-muted">You may not view what this service reports.</p>
         </Show>
@@ -160,10 +182,10 @@ export function EndPanel(props: {
 // ID, how often and when it was heard, the value names it carried, and Relate.
 // The seam for what it carried is the section below the facts: a later change
 // (#3760) puts the values there.
-export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; relate: JSX.Element; onClose: () => void; values?: JSX.Element }): JSX.Element {
+export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; relate: JSX.Element; closing?: boolean; onClose: () => void; values?: JSX.Element }): JSX.Element {
   const u = () => props.record;
   return (
-    <Drawer open onClose={props.onClose} title={<span class="font-data text-sm">{u().value}</span>}>
+    <Drawer open={!props.closing} onClose={props.onClose} title={<span class="font-data text-sm">{u().value}</span>}>
       <div data-testid="related-panel" class="flex flex-col gap-4 text-sm">
         <p class="text-base-content/80">Not joined to a system or component yet. Its values land nowhere until you relate it.</p>
         <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">

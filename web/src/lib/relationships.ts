@@ -21,6 +21,13 @@ export type SubjectKind = "component" | "system";
 // the two, so a row of another type is left out here.
 const PANEL_TYPES = new Set(["observation", "management"]);
 
+// The types whose relationship carries data: a service reports values, events
+// and log lines through it, under an ID it knows the thing by. A type outside
+// this set (power, connection, host, signal) only joins two things, so its row
+// has no "what it reports" to open and no ID to show.
+const DATA_TYPES = new Set(["observation", "management"]);
+export const carriesData = (r: Relationship) => DATA_TYPES.has(r.type);
+
 export type SubjectRelationships = {
   relationships: Relationship[];
   // Live relationships at either end whose other end the caller cannot read:
@@ -59,14 +66,17 @@ export type PanelRow = {
   other: { kind: string; id: string; name: string; label?: string };
   // The port a management relationship is on, which a person knows it by.
   port?: string;
-  // The ID the service knows the thing by, or the port. An ID is the service's
-  // own bookkeeping, so a line never shows it: it is on the name's tip.
+  // The ID the service knows the thing by, or the port. Empty for a type that
+  // carries no data. An ID is the service's own bookkeeping, so a line never
+  // shows it: it is in the side panel.
   instance: string;
 };
 
 // An observation is always under the service's own ID for the thing. A
-// management relationship is too, or it is on a port, and then has no key.
-const port = (r: Relationship) => (r.key ? undefined : r.upstream_instance);
+// management relationship is too, or it is on a port, and then has no key. A
+// type that carries no data has neither an ID nor a port.
+const port = (r: Relationship) => (r.type === "management" && !r.key && r.upstream_instance ? r.upstream_instance : undefined);
+const instanceOf = (r: Relationship) => (carriesData(r) ? (r.value ?? r.upstream_instance ?? "") : "");
 
 export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string): PanelRow {
   // A system is only ever observed, so it is always the downstream.
@@ -78,7 +88,7 @@ export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string):
         verb: r.downstream_verb,
         other: { kind: r.upstream_kind, id: r.upstream_id, name: r.upstream, label: r.upstream_label },
         port: port(r),
-        instance: r.value ?? r.upstream_instance,
+        instance: instanceOf(r),
       }
     : {
         rel: r,
@@ -86,7 +96,7 @@ export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string):
         verb: r.upstream_verb,
         other: { kind: r.downstream_kind, id: r.downstream_id, name: r.downstream, label: r.downstream_label },
         port: port(r),
-        instance: r.value ?? r.upstream_instance,
+        instance: instanceOf(r),
       };
 }
 
@@ -138,27 +148,25 @@ export const sentence = (row: PanelRow, detail?: string) =>
 // instanceTip says the ID the service knows the thing by, for a person who has
 // to find it in the service's own console.
 export function instanceTip(row: PanelRow): { label: string; id: string } | undefined {
-  if (row.port !== undefined) return undefined;
+  if (row.port !== undefined || !carriesData(row.rel) || !row.instance) return undefined;
   const service = entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream });
   return { label: `ID in ${service}:`, id: row.instance };
 }
 
-// rowDetails tells apart the lines that would read the same, by relationship
-// id: by the other end's name where two things share a label, and by the
-// service's ID where one thing is linked twice. Every other line needs nothing.
-export function rowDetails(rows: PanelRow[], address: (row: PanelRow) => string | undefined): Map<string, string> {
-  const alike = new Map<string, PanelRow[]>();
-  for (const r of rows) {
-    const text = [r.side, sentence(r), address(r) ?? ""].join("\u0000");
-    alike.set(text, [...(alike.get(text) ?? []), r]);
+// endDetails tells apart the rows that would read the same, by the row's key:
+// the other end's name, where two things share a label and an address. It is
+// worked out for each thing, never for each relationship, and it is never an ID:
+// a service's ID for a thing is in the side panel. Every other row needs nothing.
+export function endDetails(ends: PanelEnd[], address: (row: PanelRow) => string | undefined): Map<string, string> {
+  const alike = new Map<string, PanelEnd[]>();
+  for (const e of ends) {
+    const text = [e.side, endSentence(e), address(e.rows[0]!) ?? ""].join("\u0000");
+    alike.set(text, [...(alike.get(text) ?? []), e]);
   }
   const out = new Map<string, string>();
   for (const group of alike.values()) {
     if (group.length < 2) continue;
-    for (const r of group) {
-      const twice = group.some((o) => o !== r && o.other.id === r.other.id);
-      out.set(r.rel.id, twice ? r.instance : r.other.name);
-    }
+    for (const e of group) out.set(e.key, e.other.name);
   }
   return out;
 }
@@ -181,6 +189,18 @@ export type PanelEnd = {
   other: PanelRow["other"];
   rows: PanelRow[];
 };
+
+// endCarriesData: whether any relationship of the row carries data, so there is
+// something a service reports on the thing to open. A row of types that do not
+// (power, connection, host, signal) opens nothing.
+export const endCarriesData = (end: PanelEnd) => end.rows.some((r) => carriesData(r.rel));
+
+// dataEnd is the end as the side panel frames it, "what this service reports on
+// this thing": only the relationships that carry data. Undefined when none do.
+export function dataEnd(end: PanelEnd): PanelEnd | undefined {
+  const rows = end.rows.filter((r) => carriesData(r.rel));
+  return rows.length === 0 ? undefined : rows.length === end.rows.length ? end : { ...end, rows };
+}
 
 export const endKey = (row: PanelRow) => `${row.side}:${row.other.kind}:${row.other.id}`;
 

@@ -119,6 +119,7 @@ describe("RelationshipsPanel", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    window.history.replaceState(null, "", "/");
   });
 
   describe("on a codec", () => {
@@ -737,6 +738,113 @@ describe("RelationshipsPanel", () => {
       expect(within(panel).queryByText("Events and logs")).toBeNull();
     });
 
+    describe("a read that failed", () => {
+      const boom = () => reply({ status: 500, title: "Internal Server Error", detail: "the read broke" }, 500);
+      const VALUES = "/components/{name}/reported/values";
+      const EVENTS = "/components/{name}/reported/events";
+      const LOGS = "/components/{name}/reported/logs";
+
+      it("shows the console's alert with the error, not 'nothing reported yet', when one read fails", async () => {
+        const q = await mount({ id: CODEC, rels: { relationships: [observed] }, routes: { [VALUES]: boom } });
+        const panel = await openPanel(q, observed);
+        const alert = await within(panel).findByRole("alert");
+        expect(alert.textContent).toContain("the read broke");
+        expect(within(alert).getByRole("button", { name: "Retry" })).toBeTruthy();
+        expect(within(panel).queryByTestId("related-nothing")).toBeNull();
+        expect(within(panel).queryByText("You may not view what this service reports.")).toBeNull();
+      });
+
+      it("does not call a server error on every read a permission refusal, and Retry reads again and recovers", async () => {
+        let fail = true;
+        const read = (ok: unknown) => () => (fail ? boom() : ok);
+        const q = await mount({
+          id: CODEC,
+          rels: { relationships: [observed] },
+          routes: {
+            [VALUES]: read(reportedBody[VALUES]),
+            [EVENTS]: read(reportedBody[EVENTS]),
+            [LOGS]: read(reportedBody[LOGS]),
+          },
+        });
+        const panel = await openPanel(q, observed);
+        const alert = await within(panel).findByRole("alert");
+        expect(within(panel).queryByText("You may not view what this service reports.")).toBeNull();
+        fail = false;
+        fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+        expect(await within(panel).findByText("Participants")).toBeTruthy();
+        expect(within(panel).queryByRole("alert")).toBeNull();
+      });
+
+      it("says the permission sentence for a 403 on every read", async () => {
+        const refuse = () => reply({ status: 403, title: "Forbidden", detail: "no" }, 403);
+        const q = await mount({ id: CODEC, rels: { relationships: [observed] }, routes: { [VALUES]: refuse, [EVENTS]: refuse, [LOGS]: refuse } });
+        const panel = await openPanel(q, observed);
+        expect(await within(panel).findByText("You may not view what this service reports.")).toBeTruthy();
+        expect(within(panel).queryByRole("alert")).toBeNull();
+      });
+    });
+
+    describe("the address", () => {
+      const relatedKey = (r: Relationship) => `downstream:component:${r.upstream_id}`;
+      const stale = (key: string) => window.history.replaceState(null, "", `/?related=${encodeURIComponent(key)}`);
+
+      it("drops a ?related= that names nothing, by replacing, once the relationships have been read", async () => {
+        stale(`downstream:component:${uuidFor("gone")}`);
+        const before = window.history.length;
+        const q = await mount({ id: CODEC, rels: { relationships: [observed] } });
+        await waitFor(() => expect(window.location.search).not.toContain("related="));
+        expect(screen.queryByTestId("related-panel")).toBeNull();
+        expect(window.history.length).toBe(before);
+        expect(q.getByTestId("relationships")).toBeTruthy();
+      });
+
+      it("keeps a ?related= that names a row, and opens its panel", async () => {
+        stale(relatedKey(observed));
+        await mount({ id: CODEC, rels: { relationships: [observed] } });
+        expect(await screen.findByTestId("related-panel")).toBeTruthy();
+        expect(window.location.search).toContain("related=");
+      });
+
+      it("keeps the address when the relationships could not be read, since it cannot tell", async () => {
+        stale(`downstream:component:${uuidFor("gone")}`);
+        const q = await mount({ id: CODEC, routes: { [COMPONENT_RELS]: () => reply({ status: 500, title: "Internal Server Error", detail: "boom" }, 500) } });
+        await q.findByRole("alert");
+        expect(window.location.search).toContain("related=");
+      });
+
+      it("drops the address when the only relationship is ended from inside its panel", async () => {
+        answerConfirms(true);
+        let gone = false;
+        const q = await mount({
+          id: CODEC,
+          rels: { relationships: [observed] },
+          routes: {
+            [END]: () => {
+              gone = true;
+              return reply(null, 204);
+            },
+            [COMPONENT_RELS]: () => ({ component: "x", hidden_downstreams: 0, hidden_upstreams: 0, relationships: gone ? [] : [observed] }),
+          },
+        });
+        await openPanel(q, observed);
+        expect(window.location.search).toContain("related=");
+        fireEvent.click(screen.getByRole("button", { name: "End: Observed by UCC Platform" }));
+        await waitFor(() => expect(window.location.search).not.toContain("related="));
+        await waitFor(() => expect(screen.queryByTestId("related-panel")).toBeNull());
+      });
+
+      it("closes as its own step, so Back opens the panel again, and gives the focus back to its row", async () => {
+        const q = await mount({ id: CODEC, rels: { relationships: [observed] } });
+        const start = window.history.length;
+        await openPanel(q, observed);
+        expect(window.history.length).toBe(start + 1);
+        fireEvent.click(screen.getByRole("button", { name: "Close" }));
+        await waitFor(() => expect(window.location.search).not.toContain("related="));
+        expect(window.history.length).toBe(start + 2);
+        await waitFor(() => expect(document.activeElement).toBe(within(row(q, observed)).getByRole("button", { name: /: what it reports$/ })));
+      });
+    });
+
     it("says a reader may not view what the service reports, when every read refuses", async () => {
       const refuse = () => reply({ status: 404, title: "Not Found", detail: "component not found" }, 404);
       const q = await mount({
@@ -749,14 +857,31 @@ describe("RelationshipsPanel", () => {
       expect(within(panel).queryByTestId("related-nothing")).toBeNull();
     });
 
-    it("holds a thing known by two kinds of ID as one row, with each ID and each End in the panel", async () => {
-      const byRoom = rel("zr-9", { key: "ucc-room-id", upstream_instance: "zr-9" });
+    it("holds a thing known by two kinds of ID as one row, with each ID and each End in the panel and no ID on the line", async () => {
+      const byRoom = rel("zr-9", { key: "ucc-room-id", upstream_instance: "zr-9", last_reported_at: ago(90) });
       const q = await mount({ id: CODEC, rels: { relationships: [observed, byRoom] } });
       expect([...q.getByTestId("relationships").querySelectorAll("li")]).toHaveLength(1);
+      expect(flat(row(q, observed))).toBe("Observed by UCC Platform");
       const panel = await openPanel(q, observed);
       expect(within(panel).getByTestId(`related-rel-${observed.id}`).textContent).toContain("dev-42");
       expect(within(panel).getByTestId(`related-rel-${byRoom.id}`).textContent).toContain("zr-9");
       expect(within(panel).getAllByRole("button", { name: /^End:/ })).toHaveLength(2);
+    });
+
+    it("tells two things with one label apart by name, and never by one of the IDs a thing has", async () => {
+      const label = { downstream_label: "Codec 1", last_reported_at: ago(60) };
+      const first = rel("dev-42", label);
+      const byRoom = rel("zr-9", { key: "ucc-room-id", upstream_instance: "zr-9", ...label });
+      const other = rel("dev-77", { downstream: "codec-2", downstream_id: uuidFor("codec-2"), ...label });
+      const q = await mount({
+        rels: { relationships: [first, byRoom, other] },
+        components: [...components, { id: uuidFor("codec-2"), name: "codec-2", label: "Codec 1", system_count: 1, actions: ["update"] }],
+      });
+      const lines = [...q.getByTestId("relationships").querySelectorAll("li")].map(flat);
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toContain("codec-1");
+      expect(lines[1]).toContain("codec-2");
+      for (const l of lines) expect(l).not.toMatch(/dev-42|dev-77|zr-9/);
     });
 
     it("keeps the filter finding any ID of a thing, and counts things", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { endKey, endSentence, groupByEnd, joinVerbs, matches, panelRow, rowDetails, panelRows, sentence, worstFreshness, type Relationship } from "./relationships";
+import { dataEnd, endCarriesData, endDetails, endKey, endSentence, groupByEnd, instanceTip, joinVerbs, matches, panelRow, panelRows, sentence, worstFreshness, type PanelRow, type Relationship } from "./relationships";
 import { uuidFor } from "./testids";
 
 const PLATFORM = uuidFor("ucc-platform");
@@ -92,13 +92,15 @@ describe("matches", () => {
 });
 
 // A line names the other end and never the ID a service knows it by, so two
-// lines that would read the same need something more (#3633).
+// lines that would read the same need something more (#3633). It is worked out
+// for each thing, never for each relationship, and it is never an ID (#3739).
 describe("lines that would read the same", () => {
   const on = (id: string, downstream: string, value: string) =>
     panelRow(rel({ id, downstream, downstream_id: downstream, downstream_label: "Huddle 1", value, upstream_instance: value }), "component", "platform");
-  const details = (...rows: ReturnType<typeof on>[]) => {
-    const m = rowDetails(rows, () => undefined);
-    return rows.map((r) => m.get(r.rel.id));
+  const details = (...rows: PanelRow[]) => {
+    const ends = groupByEnd(rows);
+    const m = endDetails(ends, () => undefined);
+    return ends.map((e) => m.get(e.key));
   };
 
   it("says nothing more on a line that is the only one of its kind", () => {
@@ -109,13 +111,53 @@ describe("lines that would read the same", () => {
     expect(details(on("1", "hq-huddle-1", "a"), on("2", "regional-huddle-1", "b"))).toEqual(["hq-huddle-1", "regional-huddle-1"]);
   });
 
-  it("adds the ID where one thing is linked twice", () => {
-    expect(details(on("1", "hq-huddle-1", "a"), on("2", "hq-huddle-1", "b"))).toEqual(["a", "b"]);
+  it("puts no ID on the line of a thing known by two IDs, and needs nothing of it", () => {
+    expect(details(on("1", "hq-huddle-1", "a"), on("2", "hq-huddle-1", "b"))).toEqual([undefined]);
+  });
+
+  it("names the thing, never an ID, when a thing known by two IDs shares its label with another", () => {
+    expect(details(on("1", "hq-huddle-1", "a"), on("2", "hq-huddle-1", "b"), on("3", "regional-huddle-1", "c"))).toEqual(["hq-huddle-1", "regional-huddle-1"]);
   });
 
   it("leaves the address to tell two apart where it can", () => {
-    const rows = [on("1", "hq-huddle-1", "a"), on("2", "regional-huddle-1", "b")];
-    expect(rowDetails(rows, (r) => `Floor ${r.other.name}`).size).toBe(0);
+    const ends = groupByEnd([on("1", "hq-huddle-1", "a"), on("2", "regional-huddle-1", "b")]);
+    expect(endDetails(ends, (r) => `Floor ${r.other.name}`).size).toBe(0);
+  });
+});
+
+// A later phase adds power, connection, host and signal relationships, which join
+// two things and carry no data. Rows of those types must not read as "on port N",
+// show an undefined ID, or open a panel framed as what a service reports.
+describe("a type that carries no data", () => {
+  const joined = (type: string, over: Partial<Relationship> = {}) =>
+    rel({ id: uuidFor(`x-${type}`), type, key: undefined, value: undefined, upstream_instance: undefined, upstream_verb: "powers", downstream_verb: "powered by", ...over } as Partial<Relationship>);
+
+  it.each(["power", "connection", "host", "signal"])("says no port, no ID and opens nothing for a %s row", (type) => {
+    const row = panelRow(joined(type), "component", CODEC);
+    expect(row.port).toBeUndefined();
+    expect(row.instance).toBe("");
+    expect(sentence(row)).toBe("Powered by ucc-platform");
+    expect(instanceTip(row)).toBeUndefined();
+    const end = groupByEnd([row])[0];
+    expect(endCarriesData(end)).toBe(false);
+    expect(dataEnd(end)).toBeUndefined();
+    expect(endSentence(end)).toBe("Powered by ucc-platform");
+  });
+
+  it("does not call a keyless row of such a type a port, even with an instance set", () => {
+    expect(panelRow(joined("connection", { upstream_instance: "3" }), "component", CODEC).port).toBeUndefined();
+  });
+
+  it("frames a thing joined both ways as what the service reports: only the relationships that carry data", () => {
+    const end = groupByEnd([panelRow(rel(), "component", CODEC), panelRow(joined("power"), "component", CODEC)])[0];
+    expect(endCarriesData(end)).toBe(true);
+    expect(dataEnd(end)!.rows.map((r) => r.rel.type)).toEqual(["observation"]);
+  });
+
+  it("tells the ID of a row that carries data, and never prints undefined", () => {
+    expect(instanceTip(panelRow(rel({ upstream_label: "UCC Platform" }), "component", CODEC))).toEqual({ label: "ID in UCC Platform:", id: "dev-42" });
+    const m = panelRow(rel({ type: "management", key: undefined, value: undefined, upstream_instance: undefined } as Partial<Relationship>), "component", CODEC);
+    expect(instanceTip(m)).toBeUndefined();
   });
 });
 
