@@ -12632,12 +12632,13 @@ func generatedCommands() []*cobra.Command {
 				var fMetrics string
 				var fOwner string
 				var fProperties string
+				var fRecords string
 				var fSource string
 				var fTs string
 				cmd := &cobra.Command{
 					Use:     "push",
-					Short:   "Push telemetry for an owner",
-					Long:    "Accepts per-lane observations (metrics, properties, events) and raw log lines for one owner and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is a component or a system; a system batch carries no log lines (a log line is component-owned), refused with a 422. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints (a system has none), while a sender's own name or no source lands. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the declared owner on its own tier (one check per batch): the push scope alone is enough to see the owner (no component:read or system:read is needed), an owner outside both the push scope and the caller's read of that kind is a non-disclosing 404, and one the caller can read but may not push to is a 403.",
+					Short:   "Push telemetry for a component",
+					Long:    "Accepts per-lane observations (metrics, properties, events) and raw log lines for one component and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a 422: what a service knows about a system goes in its records. Each record names itself with a record_key, and the service's observation relationship for that key and value says where its values land. A record no relationship matches lands nowhere and waits in the service's unmatched list, and the sender never chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, while a sender's own name or no source lands. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the component (one check per batch): the push scope alone is enough to see it (no component:read is needed), a component outside both the push scope and the caller's component:read is a non-disclosing 404, and one the caller can read but may not push to is a 403.",
 					Example: "  omniglass telemetry push --owner <json>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12658,6 +12659,9 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("properties") {
 							body["properties"] = jsonOrString(fProperties)
 						}
+						if cmd.Flags().Changed("records") {
+							body["records"] = jsonOrString(fRecords)
+						}
 						if cmd.Flags().Changed("source") {
 							body["source"] = fSource
 						}
@@ -12668,11 +12672,12 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fEvents, "events", "", "Natively caught occurrences, validated against event_type")
-				cmd.Flags().StringVar(&fLogs, "logs", "", "Raw untyped log lines. No catalog gate. Component owners only: a system batch carrying one is refused with a 422")
+				cmd.Flags().StringVar(&fLogs, "logs", "", "Raw untyped log lines. No catalog gate")
 				cmd.Flags().StringVar(&fMetrics, "metrics", "", "Numeric observations, validated against metric_type")
-				cmd.Flags().StringVar(&fOwner, "owner", "", "The entity every row in the batch lands under")
+				cmd.Flags().StringVar(&fOwner, "owner", "", "The component that sent the batch. Its own values and log lines land on it, and its records on what it observes")
 				_ = cmd.MarkFlagRequired("owner")
 				cmd.Flags().StringVar(&fProperties, "properties", "", "Categorical observations, validated against property_type and each type's validation schema")
+				cmd.Flags().StringVar(&fRecords, "records", "", "What a service says about the systems and components it observes, one record each. Only a component whose product is a service may send them. A record that matches no observation relationship lands nowhere and waits in the service's unmatched list")
 				cmd.Flags().StringVar(&fSource, "source", "", "Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422")
 				cmd.Flags().StringVar(&fTs, "ts", "", "Batch timestamp; a per-item timestamp overrides it")
 				return cmd

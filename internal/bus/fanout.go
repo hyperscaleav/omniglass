@@ -1,6 +1,7 @@
 package bus
 
 import (
+	"cmp"
 	"log/slog"
 	"slices"
 	"sync"
@@ -124,6 +125,10 @@ type fanPlan struct {
 	invalid int
 }
 
+// pushedRecordSource names the observer of a record pushed with no source of
+// its own (#3633), so its rows still read <service>/<observer>.
+const pushedRecordSource = "push"
+
 // planFanOut derives the fanned rows (pure). Each sample whose identity is
 // bound lands on its owner's arc through the lane's own derivation, with the
 // fan-out writer (collected keys only), at the instance the sample names (an
@@ -138,7 +143,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, conduitID, conduitName, endpoint st
 	owners map[storage.IdentityKey]storage.IdentityOwner, reg collection.Catalog, now time.Time, t *delivery.Tally) fanPlan {
 	w := storage.FanoutWriter(conduitID)
 	p := fanPlan{rows: storage.FannedRows{Writer: w}}
-	source := conduitName + "/" + endpoint
+	source := conduitName + "/" + cmp.Or(endpoint, pushedRecordSource)
 	type heard struct {
 		count       int64
 		first, last time.Time

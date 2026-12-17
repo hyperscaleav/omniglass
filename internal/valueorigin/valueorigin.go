@@ -223,6 +223,11 @@ func (l Lookup) Observed(key, source, instance string, class writerclass.Class) 
 		if !found {
 			return Origin{Kind: KindCollected, Conduit: name, Endpoint: epName}
 		}
+		if _, isEndpoint := c.Endpoints[epName]; !isEndpoint && !slices.Contains(l.Transports, epName) {
+			// No endpoint read it: the component pushed it, as a record about
+			// this owner (#3633).
+			return Origin{Kind: KindPushed, Sender: name}
+		}
 		return c.endpointOrigin(key, epName)
 	}
 	if ep, ok := l.Endpoints[source]; ok {

@@ -46,13 +46,19 @@
           "properties": {
             "format": "int64",
             "type": "integer"
+          },
+          "records": {
+            "description": "Records with at least one accepted value. The values are in the counts above. Accepted means taken in, not matched to a relationship",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
           "metrics",
           "properties",
           "events",
-          "logs"
+          "logs",
+          "records"
         ],
         "type": "object"
       },
@@ -15230,15 +15236,12 @@
         "additionalProperties": false,
         "properties": {
           "kind": {
-            "description": "The owner arc: a component, or a system (telemetry about the system as a whole, such as a cloud service's account of the room it serves). A system batch carries no log lines, since a log line is component-owned",
-            "enum": [
-              "component",
-              "system"
-            ],
+            "description": "What owns the batch: component, the only kind there is. A system is refused: send what a service knows about a system as one of the service's records",
+            "minLength": 1,
             "type": "string"
           },
           "ref": {
-            "description": "The owning entity, by name or id",
+            "description": "The owning component, by name or id",
             "minLength": 1,
             "type": "string"
           }
@@ -17727,7 +17730,7 @@
             ]
           },
           "logs": {
-            "description": "Raw untyped log lines. No catalog gate. Component owners only: a system batch carrying one is refused with a 422",
+            "description": "Raw untyped log lines. No catalog gate",
             "items": {
               "$ref": "#/components/schemas/PushLog"
             },
@@ -17748,12 +17751,22 @@
           },
           "owner": {
             "$ref": "#/components/schemas/OwnerStruct",
-            "description": "The entity every row in the batch lands under"
+            "description": "The component that sent the batch. Its own values and log lines land on it, and its records on what it observes"
           },
           "properties": {
             "description": "Categorical observations, validated against property_type and each type's validation schema",
             "items": {
               "$ref": "#/components/schemas/PushProperty"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "records": {
+            "description": "What a service says about the systems and components it observes, one record each. Only a component whose product is a service may send them. A record that matches no observation relationship lands nowhere and waits in the service's unmatched list",
+            "items": {
+              "$ref": "#/components/schemas/PushRecord"
             },
             "type": [
               "array",
@@ -17903,6 +17916,71 @@
         },
         "required": [
           "name",
+          "value"
+        ],
+        "type": "object"
+      },
+      "PushRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "description": "Occurrences the record carries",
+            "items": {
+              "$ref": "#/components/schemas/PushEvent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "metrics": {
+            "description": "Numeric observations the record carries",
+            "items": {
+              "$ref": "#/components/schemas/PushMetric"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "properties": {
+            "description": "Categorical observations the record carries",
+            "items": {
+              "$ref": "#/components/schemas/PushProperty"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "record_key": {
+            "$ref": "#/components/schemas/PushRecordKey",
+            "description": "Which record this is. The service's observation relationship for this key and value says which system or component the values land on. The sender cannot choose one"
+          }
+        },
+        "required": [
+          "record_key"
+        ],
+        "type": "object"
+      },
+      "PushRecordKey": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The property type that names the record, such as a booking service's ID for the place it books",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "value": {
+            "description": "The record's own ID at the service",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
           "value"
         ],
         "type": "object"
@@ -48015,7 +48093,7 @@
     },
     "/telemetry:push": {
       "post": {
-        "description": "Accepts per-lane observations (metrics, properties, events) and raw log lines for one owner and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is a component or a system; a system batch carries no log lines (a log line is component-owned), refused with a 422. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints (a system has none), while a sender's own name or no source lands. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the declared owner on its own tier (one check per batch): the push scope alone is enough to see the owner (no component:read or system:read is needed), an owner outside both the push scope and the caller's read of that kind is a non-disclosing 404, and one the caller can read but may not push to is a 403.",
+        "description": "Accepts per-lane observations (metrics, properties, events) and raw log lines for one component and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a 422: what a service knows about a system goes in its records. Each record names itself with a record_key, and the service's observation relationship for that key and value says where its values land. A record no relationship matches lands nowhere and waits in the service's unmatched list, and the sender never chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, while a sender's own name or no source lands. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the component (one check per batch): the push scope alone is enough to see it (no component:read is needed), a component outside both the push scope and the caller's component:read is a non-disclosing 404, and one the caller can read but may not push to is a 403.",
         "operationId": "push-telemetry",
         "requestBody": {
           "content": {
@@ -48049,7 +48127,7 @@
             "description": "Error"
           }
         },
-        "summary": "Push telemetry for an owner",
+        "summary": "Push telemetry for a component",
         "x-omniglass-permission": "telemetry:push"
       }
     },

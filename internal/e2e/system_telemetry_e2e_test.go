@@ -19,8 +19,8 @@ import (
 // an operator and an integrator would (#422, ADR-0422), against the real
 // server and its bus, through the generated CLI alone. Two producers write a
 // system-owned sample: a calc rule over the system's members (the primary
-// path), and a push naming the system as its owner (telemetry about the room
-// as a whole, from a cloud service). Both read back on the system's own
+// path), and a cloud service's push, whose record lands on the system its
+// observation relationship names (#3633). Both read back on the system's own
 // surfaces: its effective metrics, its properties read (the pushed property a
 // row with its reconciliation, #1297), and a property's change history.
 func TestASystemOwnsItsMetricsAndProperties(t *testing.T) {
@@ -88,11 +88,19 @@ func TestASystemOwnsItsMetricsAndProperties(t *testing.T) {
 	run("telemetry", "push", "--owner", `{"kind":"component","ref":"panel-l"}`, "--metrics", `[{"name":"room-temperature","value":21}]`)
 	run("telemetry", "push", "--owner", `{"kind":"component","ref":"panel-r"}`, "--metrics", `[{"name":"room-temperature","value":24}]`)
 
-	// The push path: a cloud service reports for the room as a whole.
-	pushed := run("telemetry", "push", "--owner", `{"kind":"system","ref":"huddle-1"}`, "--source", "room-booking-cloud",
-		"--metrics", `[{"name":"occupancy-count","value":4}]`, "--properties", `[{"name":"video-input","value":"hdmi2"}]`)
+	// The push path: a cloud service reports what it knows about the system in
+	// a record, under its own id for it. The relationship says which system
+	// that is.
+	service := "generic-service"
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "booking-cloud", ProductName: &service}, all, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	run("relationship", "create", "--type", "observation", "--upstream", "booking-cloud",
+		"--downstream-kind", "system", "--downstream", "huddle-1", "--key", "ucc-room-id", "--value", "rm-77")
+	pushed := run("telemetry", "push", "--owner", `{"kind":"component","ref":"booking-cloud"}`, "--source", "sync",
+		"--records", `[{"record_key":{"key":"ucc-room-id","value":"rm-77"},"metrics":[{"name":"occupancy-count","value":4}],"properties":[{"name":"video-input","value":"hdmi2"}]}]`)
 	if !strings.Contains(pushed, `"metrics": 1`) || !strings.Contains(pushed, `"properties": 1`) {
-		t.Fatalf("the system push did not accept its metric and property:\n%s", pushed)
+		t.Fatalf("the service's push did not accept its record's metric and property:\n%s", pushed)
 	}
 
 	type effective struct {
@@ -163,14 +171,15 @@ func TestASystemOwnsItsMetricsAndProperties(t *testing.T) {
 
 	history := run("system", "property", "sample", "list", "huddle-1", "video-input")
 	if !strings.Contains(history, `"value": "hdmi2"`) || !strings.Contains(history, `"provenance": "observed"`) ||
-		!strings.Contains(history, `"source": "room-booking-cloud"`) {
+		!strings.Contains(history, `"source": "booking-cloud/sync"`) {
 		t.Fatalf("the pushed property's history:\n%s", history)
 	}
 
-	// A system owns no log lines: the CLI exits non-zero with the reason.
-	out, code := cli("telemetry", "push", "--owner", `{"kind":"system","ref":"huddle-1"}`, "--logs", `[{"message":"sync ok"}]`,
+	// Nobody pushes as a system: the CLI exits non-zero, and the reason says
+	// what to send instead.
+	out, code := cli("telemetry", "push", "--owner", `{"kind":"system","ref":"huddle-1"}`, "--metrics", `[{"name":"occupancy-count","value":9}]`,
 		"--server", server, "--token", ownerTok)
-	if code == 0 || !strings.Contains(out, "log line is component-owned") {
-		t.Fatalf("a system push with a log line exit %d:\n%s", code, out)
+	if code == 0 || !strings.Contains(out, "records") {
+		t.Fatalf("a push as a system exit %d:\n%s", code, out)
 	}
 }
