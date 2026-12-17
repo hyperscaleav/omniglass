@@ -18,7 +18,8 @@ type roomListing struct {
 // replaced (#2833): every surface (protocol, port, auth, route with its
 // summary, example and quick sets, OID with the state path it reads) and every
 // behavior (name, interval, the paths it writes). The golden is the listing the
-// profiles gave, recorded before they were deleted.
+// profiles gave, recorded before they were deleted, and GET SERIAL, which the
+// Newtron families answer since (#3760).
 func TestRoomControlAndSwitchingFamiliesAreListedAsTheirProfilesWere(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("testdata/room_listing.golden.json")

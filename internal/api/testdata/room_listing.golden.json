@@ -249,6 +249,9 @@
       "action": "subscribe"
      },
      {
+      "match": "GET SERIAL"
+     },
+     {
       "match": "GET PROGRAM"
      },
      {
@@ -458,6 +461,9 @@
      {
       "match": "SUBSCRIBE SCENE",
       "action": "subscribe"
+     },
+     {
+      "match": "GET SERIAL"
      }
     ]
    },
@@ -556,6 +562,9 @@
      {
       "match": "UNSUBSCRIBE BOOKING",
       "action": "unsubscribe"
+     },
+     {
+      "match": "GET SERIAL"
      }
     ]
    },
