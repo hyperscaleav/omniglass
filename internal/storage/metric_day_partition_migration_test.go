@@ -120,6 +120,23 @@ func spellSettings(t *testing.T, conn *pgx.Conn, fromTable, fromCol, toTable, to
 	mustExec(t, conn, `alter table `+fromTable+` rename to `+toTable)
 }
 
+// stubRelationshipTable gives the old schema an empty observation_relationship
+// when it has none, because a component read asks whether the component is a
+// service (#3739). It reports whether it made one, so the caller drops it
+// before the migrations that create the real table run.
+func stubRelationshipTable(t *testing.T, conn *pgx.Conn) bool {
+	t.Helper()
+	var has bool
+	if err := conn.QueryRow(context.Background(), `select to_regclass('public.observation_relationship') is not null`).Scan(&has); err != nil {
+		t.Fatalf("look for observation_relationship: %v", err)
+	}
+	if has {
+		return false
+	}
+	mustExec(t, conn, `create table observation_relationship (upstream_component_id uuid)`)
+	return true
+}
+
 // metricReads is every metric reader's answer over the planted series, as
 // JSON, so before and after compare whole.
 func metricReads(t *testing.T, gw *storage.PG) map[string]string {
@@ -164,7 +181,11 @@ func TestMetricDayPartitionsKeepEveryRow(t *testing.T) {
 		value float8[], source_rule text, source_rule_version bigint, source_rule_id uuid)`)
 	spellSeries(t, conn, "node", "outpost")
 	spellSettings(t, conn, "setting_override", "principal_id", "setting_binding", "user_id")
+	stub := stubRelationshipTable(t, conn)
 	reads := metricReads(t, gw)
+	if stub {
+		mustExec(t, conn, `drop table observation_relationship`)
+	}
 	spellSettings(t, conn, "setting_binding", "user_id", "setting_override", "principal_id")
 	spellSeries(t, conn, "outpost", "node")
 	mustExec(t, conn, `drop table metric_block`)
