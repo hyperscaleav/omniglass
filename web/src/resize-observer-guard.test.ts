@@ -22,6 +22,33 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+// balanced is the text from the first brace at or after start to the one that
+// closes it.
+function balanced(src: string, start: number): string {
+  const open = src.indexOf("{", start);
+  if (open < 0) return "";
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === "{") depth++;
+    else if (src[i] === "}" && --depth === 0) return src.slice(open, i + 1);
+  }
+  return src.slice(open);
+}
+
+// cleanupsInRefs is every ref whose callback calls onCleanup, written in place
+// or as a function of the same file the ref names.
+function cleanupsInRefs(src: string): string[] {
+  const found: string[] = [];
+  for (const m of src.matchAll(/\bref=\{/g)) {
+    const ref = balanced(src, m.index);
+    const name = ref.match(/^\{\s*([A-Za-z_$][\w$]*)\s*\}$/)?.[1];
+    const at = name ? src.search(new RegExp(`\\bfunction\\s+${name}\\s*\\(|\\b${name}\\s*=\\s*(?:\\([^)]*\\)|\\w+)\\s*(?::[^=]+)?=>\\s*\\{`)) : -1;
+    const body = at < 0 ? ref : balanced(src, at);
+    if (/\bonCleanup\s*\(/.test(body)) found.push(ref.slice(0, 60));
+  }
+  return found;
+}
+
 const stripComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 describe("only the size helper builds a ResizeObserver", () => {
@@ -46,5 +73,19 @@ describe("only the size helper builds a ResizeObserver", () => {
       expect(src, rel).toMatch(/onSettled\(/);
       expect(src, rel).toMatch(/return\s*\(\)\s*=>\s*ro\.disconnect\(\)/);
     }
+  });
+});
+
+describe("no ref callback registers a cleanup", () => {
+  it("sees one written in place and one the ref names, and passes a plain ref", () => {
+    expect(cleanupsInRefs("<div ref={(el) => { on(el); onCleanup(() => off(el)); }} />")).toHaveLength(1);
+    expect(cleanupsInRefs("const watch = (el: HTMLElement) => { onCleanup(() => off(el)); }; <div ref={watch} />")).toHaveLength(1);
+    expect(cleanupsInRefs("function watch(el: HTMLElement) { onCleanup(() => off(el)); } <div ref={watch} />")).toHaveLength(1);
+    expect(cleanupsInRefs("let el!: HTMLElement; onCleanup(() => off(el)); <div ref={el} /><p ref={(e) => (el = e)} />")).toEqual([]);
+  });
+
+  it("no file does", () => {
+    const found = walk(__dirname).flatMap((f) => cleanupsInRefs(stripComments(readFileSync(f, "utf8"))).map((r) => `${f.replace(__dirname + "/", "")}: ${r}`));
+    expect(found, "register the cleanup in the component body").toEqual([]);
   });
 });
