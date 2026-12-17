@@ -950,8 +950,8 @@ describe("a system's Relationships panel (#3632)", () => {
 
   it("reads the system's relationships as sentences on its page", async () => {
     await mountPage(`/web/systems/${SID}`, world({ relationships: observed }));
-    const panel = await screen.findByTestId("system-relationships");
-    expect(panel.textContent).toContain("Observed by ucc-platform as R-415A");
+    const panel = await screen.findByTestId("relationships");
+    expect(panel.textContent).toContain("Observed by ucc-platform on record R-415A");
     expect(panel.textContent).toContain("not reported yet");
     expect(panel.textContent).toContain("and 1 more you cannot see");
   });
@@ -959,7 +959,7 @@ describe("a system's Relationships panel (#3632)", () => {
   it("takes no space on a system with none", async () => {
     await mountPage();
     await screen.findByTestId("at-a-glance").catch(() => undefined);
-    expect(screen.queryByTestId("system-relationships")).toBeNull();
+    expect(screen.queryByTestId("relationships")).toBeNull();
   });
 });
 

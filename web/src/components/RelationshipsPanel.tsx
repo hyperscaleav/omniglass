@@ -1,65 +1,439 @@
-import { For, Show } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
-import { useRead } from "../lib/read";
+import { useRead, revalidated } from "../lib/read";
+import Button from "./Button";
 import Eyebrow from "./Eyebrow";
+import SystemName from "./SystemName";
+import Truncate from "./ui/Truncate";
+import { Check, Plus, RefreshCw, X } from "./icons";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
-import { rel } from "../lib/format";
-import { systemRelationshipsQuery, upstreamHref, type Relationship } from "../lib/relationships";
+import { describeError, rel } from "../lib/format";
+import { LEAF_POLL_MS } from "../lib/component_leaf";
+import { useMe } from "../lib/auth";
 import { withBase } from "../lib/base";
 import { entityLabel } from "../lib/entities";
-import { LEAF_POLL_MS } from "../lib/component_leaf";
+import { componentsQuery } from "../lib/components";
+import { systemsQuery, type System } from "../lib/systems";
+import { locationsQuery } from "../lib/locations";
+import { systemAddress, systemWithAddress } from "../lib/system_name";
+import { confirmAction } from "../lib/confirm";
+import {
+  endHref,
+  matches,
+  otherLabel,
+  panelRows,
+  sentence,
+  subjectRelationshipsQuery,
+  type PanelRow,
+  type SubjectKind,
+} from "../lib/relationships";
+import {
+  downstreamChoices,
+  endRelationship,
+  manage,
+  mayUpdateEnd,
+  observe,
+  recordRowKey,
+  refusalWords,
+  unmatchedRecordsQuery,
+  type DownstreamKind,
+  type UnmatchedRecord,
+} from "../lib/service_records";
 
-// RelationshipsPanel is what else a system is joined to (#3632, Epic #3624).
-// Each live relationship is one row that reads as a sentence from the
-// system's side, using the type's own words: "Observed by ucc-platform as
-// R-415A", with when the service last reported it. A relationship whose other
-// end the caller cannot read is counted, never named (the server already
-// leaves it out of the list). Read only: making and ending one is the API's
-// and the CLI's job. A system with none renders nothing.
+// RelationshipsPanel is the one place a component or a system says what it is
+// joined to by observation and management (#3633, Epic #3624). Each live
+// relationship is one row that reads as a sentence from this page's side, in
+// the type's own words, naming the other end and the row it is on:
+//
+//   on a codec:    Observed by UCC Platform on record dev-42
+//                  Managed by UCC Platform on record dev-42
+//   on a platform: Observes Codec on record dev-42
+//
+// Two facts about one record (observed and managed) are two rows, side by side,
+// each with its own time and its own End. A sentence that joins them ("Observed
+// and managed by") would have to give up either the exact words a reader looks
+// for or the one control that ends one fact and not the other.
+//
+// A service also lists here its records with no relationship, under
+// Unmatched, and can relate one in place. A service can hold hundreds of
+// records, so each list shows the first rows and a button for more, and a
+// filter appears once there are enough rows to need one.
+//
+// A relationship whose other end the caller cannot read is counted, never
+// named (the server already leaves it out). Making or ending one writes onto
+// both ends, so its controls show only when the caller may update this page and
+// the other end. The server has the last word, and its refusal is shown in
+// plain words on the panel.
+//
+// A quiet component renders nothing. Rows iterate their relationship's id, so
+// an open picker and its focus survive the next poll.
+
+const PAGE = 25;
+const FILTER_FROM = 12;
+
+const stableKeys = { equals: (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]) };
 
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
-export default function RelationshipsPanel(props: { system: string }): JSX.Element {
+export default function RelationshipsPanel(props: { kind: SubjectKind; id: string; canUpdate: boolean }): JSX.Element {
+  const me = useMe();
   const now = createClock(CLOCK_TICK_MS);
-  // Polls while the page shows, so "last reported" keeps moving and a
-  // relationship made or ended elsewhere (the CLI) appears without a reload.
-  const rels = useRead(systemRelationshipsQuery, () => [props.system] as const, { refetchInterval: LEAF_POLL_MS });
+  // Whether to poll is one reactive fact over both reads, read by both
+  // queries' options, so the read that answered first re-applies its interval
+  // when the other lands. A page with nothing to show does not poll.
+  const [live, setLive] = createSignal(false);
+  const poll = { refetchInterval: () => (live() ? LEAF_POLL_MS : false) as number | false };
+  const relsQ = useRead(subjectRelationshipsQuery, () => [props.kind, props.id] as const, poll);
+  // Only a component can be a service with records of its own.
+  const unmatchedQ = useRead(unmatchedRecordsQuery, () => props.kind === "component" && ([props.id] as const), poll);
 
-  const rows = () => rels.data?.relationships ?? [];
-  const hidden = () => rels.data?.hidden ?? 0;
-  const shown = () => rows().length + hidden() > 0;
+  const rows = createMemo(() => panelRows(relsQ.data?.relationships, props.kind, props.id));
+  const unmatched = createMemo(() => unmatchedQ.data?.records ?? []);
+  const hidden = () => relsQ.data?.hidden ?? 0;
+  const content = () => rows().length + hidden() + unmatched().length > 0;
+  createEffect(content, (v) => { setLive(v); });
 
-  const reported = (r: Relationship) => (r.last_reported_at ? `last reported ${rel(r.last_reported_at, now())}` : "not reported yet");
+  // The lists that name the other ends and fill the picker are read once there
+  // is something to show.
+  const need = () => content() && ([] as const);
+  const systems = useRead(systemsQuery, need);
+  const components = useRead(componentsQuery, need);
+  const locations = useRead(locationsQuery, need);
+  const placeOf = (s: System) => (s.location_id ? (locations.data ?? []).find((l) => l.id === s.location_id) : undefined);
+  const addressOf = (row: PanelRow) => {
+    if (row.other.kind !== "system") return undefined;
+    const hit = (systems.data ?? []).find((s) => s.id === row.other.id);
+    return hit ? systemAddress(hit, placeOf(hit)) : undefined;
+  };
+
+  // The filter and how many rows of each list show.
+  const [filter, setFilter] = createSignal("");
+  const [rowLimit, setRowLimit] = createSignal(PAGE);
+  const [unmatchedLimit, setUnmatchedLimit] = createSignal(PAGE);
+  const filterShown = () => rows().length + unmatched().length > FILTER_FROM;
+  const text = () => filter().trim().toLowerCase();
+  const keptRows = createMemo(() => rows().filter((r) => matches(r, filter())));
+  const keptUnmatched = createMemo(() => unmatched().filter((u) => !text() || u.value.toLowerCase().includes(text()) || u.key.toLowerCase().includes(text())));
+  const shownRows = createMemo(() => keptRows().slice(0, rowLimit()).map((r) => r.rel.id), stableKeys);
+  const rowById = createMemo(() => new Map(rows().map((r) => [r.rel.id, r])));
+  const shownUnmatched = createMemo(() => keptUnmatched().slice(0, unmatchedLimit()).map((u) => recordRowKey(u.key, u.value)), stableKeys);
+  const unmatchedByKey = createMemo(() => new Map(unmatched().map((u) => [recordRowKey(u.key, u.value), u])));
+  const typing = (v: string) => {
+    setFilter(v);
+    setRowLimit(PAGE);
+    setUnmatchedLimit(PAGE);
+  };
+
+  // The counts beside the heading: only a service has records to count.
+  const observed = () => rows().filter((r) => r.side === "upstream" && r.rel.type === "observation").length;
+  const managed = () => rows().filter((r) => r.side === "upstream" && r.rel.type === "management").length;
+  const isService = () => observed() + managed() + unmatched().length > 0;
+  const counts = () =>
+    [`${observed()} observed`, managed() > 0 ? `${managed()} managed` : "", `${unmatched().length} unmatched`].filter(Boolean).join(" · ");
+
+  // What the caller may write: this page, and the row's other end.
+  const mayWrite = (row: PanelRow) => {
+    if (!props.canUpdate) return false;
+    const list: { id: string; actions?: string[] }[] = (row.other.kind === "system" ? systems.data : components.data) ?? [];
+    const hit = list.find((x) => x.id === row.other.id);
+    return !!hit && mayUpdateEnd(me.data, row.other.kind as DownstreamKind, hit.actions);
+  };
+  // A component this service observes on a record can also be managed through
+  // it, once, so the button shows where no management row exists yet.
+  const managedKeys = createMemo(
+    () => new Set(rows().filter((r) => r.side === "upstream" && r.rel.type === "management").map((r) => `${r.other.id}\u0000${r.instance}`)),
+  );
+  const canManage = (row: PanelRow) =>
+    row.side === "upstream" && row.rel.type === "observation" && row.other.kind === "component" && !!row.rel.key && !managedKeys().has(`${row.other.id}\u0000${row.instance}`) && mayWrite(row);
+
+  const choices = createMemo(() => downstreamChoices(systems.data ?? [], components.data ?? [], props.id, me.data));
+
+  // One picker open at a time: the row it belongs to, what was picked, and
+  // the server's refusal when it said no.
+  const [open, setOpen] = createSignal<string | null>(null);
+  const [picked, setPicked] = createSignal("");
+  const [refusal, setRefusal] = createSignal<string | null>(null);
+  const [actionRefusal, setActionRefusal] = createSignal<string | null>(null);
+  const [busy, setBusy] = createSignal(false);
+
+  const refresh = () => revalidated([subjectRelationshipsQuery.keyFor(props.kind, props.id), unmatchedRecordsQuery.keyFor(props.id)]);
+
+  const openPicker = (row: string) => {
+    setOpen(open() === row ? null : row);
+    setPicked("");
+    setRefusal(null);
+  };
+
+  async function relate(u: UnmatchedRecord) {
+    const [kind, downstream] = picked().split(":") as [DownstreamKind, string];
+    if (!downstream) return;
+    setBusy(true);
+    setRefusal(null);
+    try {
+      await observe(props.id, u.key, u.value, kind, downstream);
+      setOpen(null);
+      setPicked("");
+      await refresh();
+    } catch (e) {
+      setRefusal(refusalWords(e));
+      // It went away since the picker filled: read the lists again, so the
+      // picker stops offering it.
+      if ((e as { status?: number } | null)?.status === 404) {
+        setPicked("");
+        void revalidated([systemsQuery.key, componentsQuery.key]);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function makeManaged(row: PanelRow) {
+    setBusy(true);
+    setActionRefusal(null);
+    try {
+      await manage(props.id, row.rel.key!, row.instance, row.other.id);
+      await refresh();
+    } catch (e) {
+      setActionRefusal(`${row.instance}: ${refusalWords(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function end(row: PanelRow) {
+    const observation = row.rel.type === "observation";
+    const body = observation
+      ? "Values already there stay. New ones land nowhere, and the record waits under Unmatched until you relate it again."
+      : "Commands can no longer be sent through it. What was already sent stays in the history.";
+    if (!(await confirmAction({ title: `End "${sentence(row)}"?`, body, confirmLabel: "End", tone: "danger" }))) return;
+    setBusy(true);
+    setActionRefusal(null);
+    try {
+      await endRelationship(row.rel.id);
+      await refresh();
+    } catch (e) {
+      if ((e as { status?: number } | null)?.status === 404) {
+        setActionRefusal(`${row.instance}: This relationship is already gone, or its other end is outside what you can see.`);
+        void refresh();
+      } else {
+        setActionRefusal(`${row.instance}: ${refusalWords(e)}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // The words after a row's sentence. Presence (live, missing, never
+  // reported) goes here when the API carries it; until then an observed row
+  // says when the service last reported it.
+  const status = (row: PanelRow) => {
+    if (row.rel.type !== "observation") return undefined;
+    return row.rel.last_reported_at ? `last reported ${rel(row.rel.last_reported_at, now())}` : "not reported yet";
+  };
+
+  const failure = () => relsQ.error ?? unmatchedQ.error;
+  const shown = () => !!failure() || content();
 
   return (
     <Show when={shown()}>
-      <section data-testid="system-relationships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-        <Eyebrow label="Relationships" hint="What this system is joined to. An observation means a service, such as a meeting platform, reports on this system under its own id for it. Each row says who, which id, and when the service last reported." />
-        <ul class="mt-3 flex flex-col gap-1.5">
-          <For each={rows().map((r) => r.id)}>
-            {(id) => (
-              <Show when={rows().find((r) => r.id === id)}>
-                {(r) => (
-                  <li data-testid={`relationship-${r().id}`} class="flex flex-wrap items-baseline gap-x-2">
-                    <span>
-                      {capital(r().downstream_verb)}{" "}
-                      <a href={withBase(upstreamHref(r()))} class="font-medium hover:underline">{entityLabel({ label: r().upstream_label, name: r().upstream })}</a>
-                      <Show when={r().value}>
-                        {" as "}
-                        <span class="font-data text-xs break-all">{r().value}</span>
+      <section data-testid="relationships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
+        <Eyebrow
+          label="Relationships"
+          hint="What this is joined to. A service, such as a meeting platform, observes things: it reports on each under its own id, a record, and the values land on that component or system. A service can also manage a component: its commands go through the service. Each row says who, which record, and when it was last reported. Making or ending one needs update on both ends."
+          right={
+            <Show when={isService()}>
+              <span class="text-xs tabular-nums text-muted">{counts()}</span>
+            </Show>
+          }
+        />
+        <Show when={failure()}>
+          {(err) => (
+            <div role="alert" class="mt-2 flex items-center gap-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">
+              <span class="flex-1">Could not read its relationships: {describeError(err())}</span>
+              <Button size="xs" icon={RefreshCw} onClick={() => void refresh()}>Retry</Button>
+            </div>
+          )}
+        </Show>
+
+        <Show when={filterShown()}>
+          <input
+            type="search"
+            class="input input-bordered input-sm mt-3 w-full max-w-xs"
+            aria-label="Filter relationships and records"
+            placeholder="filter by name or record"
+            value={filter()}
+            onInput={(e) => typing(e.currentTarget.value)}
+          />
+        </Show>
+
+        <Show when={rows().length + hidden() > 0}>
+          <ul class="mt-3 flex flex-col gap-1.5">
+            <For each={shownRows()}>
+              {(id) => (
+                <Show when={rowById().get(id)}>
+                  {(row) => (
+                    <li data-testid={`relationship-${id}`} class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span class="min-w-0">
+                        {capital(row().verb)}{" "}
+                        <a href={withBase(endHref(row().other.kind, row().other.id))} class="font-medium hover:underline">
+                          <Show when={row().other.kind === "system"} fallback={otherLabel(row())}>
+                            <SystemName label={otherLabel(row())} address={addressOf(row())} />
+                          </Show>
+                        </a>
+                        {" on "}
+                        {row().noun}{" "}
+                        <span class="font-data text-xs break-all">{row().instance}</span>
+                      </span>
+                      <Show when={status(row())}>{(s) => <span class="text-xs text-faint">{s()}</span>}</Show>
+                      <span class="ml-auto flex items-center gap-1">
+                        <Show when={canManage(row())}>
+                          <Button size="xs" icon={Plus} label={`Manage ${otherLabel(row())} on record ${row().instance}`} disabled={busy()} onClick={() => void makeManaged(row())}>
+                            Manage
+                          </Button>
+                        </Show>
+                        <Show when={mayWrite(row())}>
+                          <Button square size="xs" icon={X} label={`End: ${sentence(row())}`} title="End relationship" disabled={busy()} onClick={() => void end(row())} />
+                        </Show>
+                      </span>
+                    </li>
+                  )}
+                </Show>
+              )}
+            </For>
+            <Show when={keptRows().length > rowLimit()}>
+              <li>
+                <Button size="xs" onClick={() => setRowLimit(rowLimit() + PAGE)}>
+                  Show {Math.min(PAGE, keptRows().length - rowLimit())} more of {keptRows().length - rowLimit()}
+                </Button>
+              </li>
+            </Show>
+            <Show when={filter().trim() && keptRows().length === 0 && rows().length > 0}>
+              <li class="text-xs text-muted">No relationship matches.</li>
+            </Show>
+            <Show when={hidden() > 0}>
+              <li class="text-xs text-muted">and {hidden()} more you cannot see</li>
+            </Show>
+          </ul>
+        </Show>
+        <Show when={actionRefusal()}>
+          {(r) => <div role="alert" class="mt-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}
+        </Show>
+
+        <Show when={unmatched().length > 0}>
+          <div class="mt-4 flex flex-col gap-1.5">
+            <Eyebrow label="Unmatched" hint="Records this component reported that no relationship names. Their values land nowhere until you relate them (the raw log line is still kept here), and the next value after that lands. Kept for seven days after last heard." />
+            <div class="overflow-x-auto rounded-field border border-base-300">
+              <table data-testid="unmatched-records" class="table table-sm table-fixed">
+                <thead>
+                  <tr class="text-[11px] text-faint">
+                    <th class="w-36">Key</th>
+                    <th class="w-52">Record</th>
+                    <th class="w-56">Heard</th>
+                    <th>Keys it carried</th>
+                    <Show when={props.canUpdate}><th class="w-24"><span class="sr-only">Actions</span></th></Show>
+                  </tr>
+                </thead>
+                <tbody>
+                  <For each={shownUnmatched()}>
+                    {(key) => (
+                      <Show when={unmatchedByKey().get(key)}>
+                        {(u) => {
+                          const pickerId = createUniqueId();
+                          return (
+                            <>
+                              <tr data-testid={`unmatched-${u().key}-${u().value}`}>
+                                <td class="font-data text-xs text-muted">{u().key}</td>
+                                <td class="font-data text-xs"><Truncate text={u().value} /></td>
+                                <td class="text-xs text-base-content/70">
+                                  <span class="tabular-nums">heard {u().count} {u().count === 1 ? "time" : "times"}</span>
+                                  <span class="text-faint"> · last {rel(u().last_heard_at, now())}</span>
+                                </td>
+                                <td>
+                                  <span class="flex flex-wrap gap-1">
+                                    <For each={u().keys_carried ?? []}>
+                                      {(k) => <span class="badge badge-ghost badge-sm font-data">{k}</span>}
+                                    </For>
+                                  </span>
+                                </td>
+                                <Show when={props.canUpdate}>
+                                  <td class="text-right">
+                                    <Button
+                                      size="xs"
+                                      icon={Plus}
+                                      label={`Relate ${u().value}`}
+                                      expanded={open() === key}
+                                      controls={`relate-picker-${pickerId}`}
+                                      onClick={() => openPicker(key)}
+                                    >
+                                      Relate
+                                    </Button>
+                                  </td>
+                                </Show>
+                              </tr>
+                              <Show when={props.canUpdate && open() === key}>
+                                <tr id={`relate-picker-${pickerId}`} data-testid={`relate-row-${u().value}`} class="bg-base-200/60">
+                                  <td colspan={5}>
+                                    <div class="flex flex-col gap-1.5">
+                                      <div class="flex flex-wrap items-center gap-1.5">
+                                        <span class="text-xs text-muted">Its values land on</span>
+                                        <select
+                                          class="select select-bordered select-sm min-w-0 max-w-xs flex-1"
+                                          aria-label={`What ${u().value} is about`}
+                                          onChange={(e) => setPicked(e.currentTarget.value)}
+                                        >
+                                          <option value="">Pick a system or component…</option>
+                                          <Show when={choices().systems.length > 0}>
+                                            <optgroup label="Systems">
+                                              <For each={choices().systems}>{(s) => <option value={`system:${s.id}`}>{systemWithAddress(s, placeOf(s))}</option>}</For>
+                                            </optgroup>
+                                          </Show>
+                                          <Show when={choices().components.length > 0}>
+                                            <optgroup label="Components">
+                                              <For each={choices().components}>{(c) => <option value={`component:${c.id}`}>{entityLabel(c)}</option>}</For>
+                                            </optgroup>
+                                          </Show>
+                                        </select>
+                                        <Button
+                                          size="sm"
+                                          intent="action"
+                                          icon={Check}
+                                          label={`Relate ${u().value} to the one picked`}
+                                          loading={busy()}
+                                          disabled={!picked()}
+                                          onClick={() => void relate(u())}
+                                        >
+                                          Relate
+                                        </Button>
+                                        <Button square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => setOpen(null)} />
+                                      </div>
+                                      <Show when={refusal()}>
+                                        {(r) => (
+                                          <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>
+                                        )}
+                                      </Show>
+                                    </div>
+                                  </td>
+                                </tr>
+                              </Show>
+                            </>
+                          );
+                        }}
                       </Show>
-                    </span>
-                    <span class="text-xs text-faint">{reported(r())}</span>
-                  </li>
-                )}
-              </Show>
-            )}
-          </For>
-          <Show when={hidden() > 0}>
-            <li class="text-xs text-muted">and {hidden()} more you cannot see</li>
-          </Show>
-        </ul>
+                    )}
+                  </For>
+                </tbody>
+              </table>
+            </div>
+            <Show when={keptUnmatched().length > unmatchedLimit()}>
+              <div>
+                <Button size="xs" onClick={() => setUnmatchedLimit(unmatchedLimit() + PAGE)}>
+                  Show {Math.min(PAGE, keptUnmatched().length - unmatchedLimit())} more of {keptUnmatched().length - unmatchedLimit()}
+                </Button>
+              </div>
+            </Show>
+          </div>
+        </Show>
       </section>
     </Show>
   );
