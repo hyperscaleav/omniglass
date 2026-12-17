@@ -15,11 +15,16 @@ Then ask, for each changed statement and each changed loop:
    or a function called in such a loop that runs one. Follow the call: the statement is often a
    file away. One statement for the whole list is the pattern (`unnest($1::uuid[])`).
 2. **What does each of those runs read?** Ask this of every statement that runs once per item, the
-   ones with a good reason included. A run that looks through the whole list to take one makes the
-   work grow with the square of the list: 10 times the items, 100 times the rows. The sign is a loop
-   around a read of the same table that filters, sorts and takes one (`order by ... limit 1`), or
-   that finds its row by a column no index leads with. Reading the list once and taking each item by
-   its key is the pattern.
+   ones with a good reason included. A run that goes through the whole list to take one makes the
+   work grow with the square of the list: 10 times the items, 100 times the rows.
+   - **Start with the query that picks the next item** (`where due ... order by ... limit 1` in a
+     loop). An index on its filter does not save it: while 5,000 wait, 5,000 match. Only an index
+     in the order it sorts by lets it stop at the first row, so compare the two column by column; an
+     expression such as `coalesce(...)` in the order, or a column the index lacks, means it reads
+     and sorts them all. Picture the whole list waiting, not a quiet tick.
+   - Then each read inside the loop that finds its row by a column no index leads with. A partial
+     index serves only a query that carries its condition.
+   - The pattern is to read the list once, up to a limit, and take each item by its key.
 3. **What does it lock, and for how long?** One advisory lock per item fills a table of about 13,000
    that every connection shares. A row locked at the start of slow work stays locked to the end of
    it. Read first, decide, then lock and write in one statement.
