@@ -91,22 +91,16 @@ func TestIntegrationAPlatformThatStopsListingAComponentRaisesOneAlarm(t *testing
 	// component's record to be reported before leaving it out: a record never
 	// reported stays never reported and raises nothing.
 	waitUntil(t, 8*time.Minute, "the platform to report the component's record as live", func() bool {
-		var props struct {
-			Properties []struct {
-				Key      string `json:"key"`
-				Instance string `json:"instance"`
-				Value    any    `json:"value"`
-			} `json:"properties"`
+		var series struct {
+			Samples []struct {
+				Value any `json:"value"`
+			} `json:"samples"`
 		}
-		if err := getJSON(ctx, client, base+"/api/v1/components/"+url.PathEscape(target.Name)+"/properties", &props); err != nil {
+		path := "/api/v1/components/" + url.PathEscape(target.Name) + "/properties/record-presence/samples?hours=1"
+		if err := getJSON(ctx, client, base+path, &series); err != nil || len(series.Samples) == 0 {
 			return false
 		}
-		for _, p := range props.Properties {
-			if p.Key == "record-presence" && fmt.Sprint(p.Value) == "live" {
-				return true
-			}
-		}
-		return false
+		return fmt.Sprint(series.Samples[len(series.Samples)-1].Value) == "live"
 	})
 	if n := notListed(); n != 0 {
 		t.Fatalf("%s has %d record-not-listed alarms while the platform lists it, want none", target.Name, n)
