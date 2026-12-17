@@ -108,7 +108,7 @@ func TestCommandTypeAPI(t *testing.T) {
 		HoldSeconds  int  `json:"hold_seconds"`
 	}
 	json.Unmarshal(c.do(ownerTok, http.MethodPost, "/command-types", map[string]any{
-		"name": "power-cycle", "disruptive": true, "quiet_seconds": 20, "hold_seconds": 120,
+		"name": "hard-restart", "disruptive": true, "quiet_seconds": 20, "hold_seconds": 120,
 	}, http.StatusCreated), &disrupt)
 	if !disrupt.Disruptive || disrupt.QuietSeconds != 20 || disrupt.HoldSeconds != 120 {
 		t.Fatalf("disruptive create = %+v, want true 20 120", disrupt)
@@ -128,8 +128,8 @@ func TestCommandTypeAPI(t *testing.T) {
 		t.Fatalf("hold not over quiet = %s, want a 422 naming hold_seconds", body)
 	}
 	c.do(ownerTok, http.MethodPost, "/command-types", map[string]any{"name": "quiet-only", "quiet_seconds": 5}, http.StatusUnprocessableEntity)
-	c.do(ownerTok, http.MethodPatch, "/command-types/local/power-cycle", map[string]any{"hold_seconds": 10}, http.StatusUnprocessableEntity)
-	c.do(ownerTok, http.MethodPatch, "/command-types/local/power-cycle", map[string]any{"quiet_seconds": -1}, http.StatusUnprocessableEntity)
+	c.do(ownerTok, http.MethodPatch, "/command-types/local/hard-restart", map[string]any{"hold_seconds": 10}, http.StatusUnprocessableEntity)
+	c.do(ownerTok, http.MethodPatch, "/command-types/local/hard-restart", map[string]any{"quiet_seconds": -1}, http.StatusUnprocessableEntity)
 
 	// A duplicate name is a 409.
 	c.do(ownerTok, http.MethodPost, "/command-types", map[string]any{"name": "set-dimmer"}, http.StatusConflict)
