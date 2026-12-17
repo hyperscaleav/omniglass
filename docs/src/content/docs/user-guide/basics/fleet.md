@@ -547,8 +547,18 @@ When the holder is further up a chain (a core switch behind the switch this one 
 is named under the list as **Held through**, or, when it is a component you cannot open, the hold is stated
 without naming it. A mark says what the upstream last reported for the row when that explains a dark
 component: **port ge2 down**, **outlet 3 off**. A row its upstream has never listed reads **not reported
-yet**, and one it stopped listing reads **missing 5m** in amber. "The switch is down, which holds these six
+yet**, and one it stopped listing reads **missing 5m** in amber. A line shows the other end's health only
+when it is not healthy, so a page of healthy lines stays quiet. "The switch is down, which holds these six
 devices" reads off the switch's page, under Components.
+
+**To power cycle a component**, open its **Timeline**, choose **Issue a command** and pick **Power cycle
+through Power Conditioner, outlet 3** (or **PoE cycle through Core Switch, port ge2** for a camera). The
+choice is there when the component has a power relationship and the PDU or switch can send the cycle, even if the
+component's own driver binds no command. You need permission to send commands to the PDU or switch as well as to the
+component: without it the choice is greyed out and says so. **Issue** asks for nothing else. If the cycle cannot go, the
+form says why in one sentence and sends nothing: the component has more than one power supply, the outlet also feeds
+another component, the PDU has never reported that outlet, or the PDU is down. The cycle shows on the
+component's Timeline as its own command, and settles when the PDU or switch reads the outlet or port off and then on again.
 
 ::screenshot{#fleet-component-relationships}
 

@@ -337,11 +337,17 @@ something is off:
 The same panel lists what a component relies on, and what relies on it, for power, connection, host and
 signal. A line reads in the type's own words and names the row: **Powered by Power Conditioner on outlet
 3**, **Connected through Core Switch on port ge2**, **Hosts Touch Panel**. A line for something the page
-relies on carries the other end's health, and **holding this** when that upstream's gate is closed on this
+relies on carries the other end's health when it is not healthy (a healthy end shows nothing), and **holding this** when that upstream's gate is closed on this
 component's endpoints right now, so they stay held until it opens. When the holder is further up a chain,
 it is named under the list as **Held through**. A mark says what the upstream last reported for the row
 when that explains a dark component: **port ge2 down**, **outlet 3 off**. A row the upstream has never
 listed reads **not reported yet**, and one it stopped listing reads **missing 5m** in amber.
+
+A component with a power relationship can be power cycled from its **Timeline**: **Issue a command** offers
+**Power cycle through Power Conditioner, outlet 3**, or **PoE cycle through Core Switch, port ge2** for a port, worded from the
+relationship. It is the same [power cycle](/concepts/telemetry/commands/#power-cycled-through-what-feeds-it) the API
+issues, so it needs `command:issue` on the PDU or switch as well, and a refusal reads in the form as one sentence.
+The picker is read from `GET /components/{name}/commands:derived`.
 
 A person who may update a component sees **Add upstream** on its page. It opens a form in place: choose the
 type, filter the fleet, pick the component, and name the row the type asks for (an outlet for power, a port
