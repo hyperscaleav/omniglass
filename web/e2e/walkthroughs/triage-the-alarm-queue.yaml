@@ -33,7 +33,7 @@ steps:
     caption: The row wears its snooze. The alarm is still raised.
     poster: true
   - click: { role: button, name: Queue demo input lost, exact: true }
-    caption: Click the third to open it, with its history and every action.
+    caption: Click an alarm to see its history and every action.
   - click: '[data-testid=alarm-detail] >> role=button[name="Ask omnibot"]'
     caption: Ask omnibot about it.
   - wait: { selector: '[data-testid=omnibot-thinking]', timeout: 30000 }
