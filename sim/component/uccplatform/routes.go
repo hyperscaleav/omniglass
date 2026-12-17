@@ -47,6 +47,11 @@ func routes() []spec.HTTPRoute {
 		{Match: "GET /", Summary: "UCC platform dashboard: every room on the account", Handle: dashboardRoute},
 		{Match: "GET /api/rooms", Summary: "Every room on the account with its status, a page at a time", Handle: roomsRoute},
 		{Match: "GET /api/devices", Summary: "Every managed device on the account with its model, app version and status, a page at a time", Handle: componentsRoute},
+		// What the platform sends for a component it manages, and the volume it
+		// reads back (#3633).
+		{Match: "GET /api/devices/volumes", Summary: "Every managed device whose volume the platform can read, a page at a time", Handle: volumesRoute},
+		{Match: "POST /api/devices/{id}/reboot", Summary: "Reboot one managed device", Handle: rebootRoute, Example: "{}\n"},
+		{Match: "POST /api/devices/{id}/volume", Summary: "Set one managed device's volume, 0 to 100 percent", Handle: volumeRoute, Example: "{\"volume\": 40}\n"},
 		// The reference's per-room reads and the dashboard (#2865).
 		{Match: "GET /api/rooms/{id}/devices", Summary: "One room's managed devices with their model, address and status", Handle: roomComponentsRoute},
 		{Match: "GET /api/metrics/rooms", Summary: "Every room's status, health, issues and selected peripherals, a page at a time", Handle: dashboardRoomsRoute},

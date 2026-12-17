@@ -238,10 +238,10 @@ pushers:
 services:
   - name: scheduling
     profile: scheduling-service
-    label: Scheduling Platform
+    label: Booking Calendar
   - name: meeting
     profile: ucc-platform
-    label: Meeting Platform
+    label: UCC Platform
   - name: recording
     profile: recording-service
     label: Recording Service

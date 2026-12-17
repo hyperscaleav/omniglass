@@ -802,6 +802,13 @@
       ],
       "behaviors": [
         {
+          "name": "hang_latch",
+          "interval": "5s",
+          "writes": [
+            "status.sim.recovered"
+          ]
+        },
+        {
           "name": "call_cycle",
           "interval": "60s",
           "writes": [
@@ -819,7 +826,16 @@
           ]
         }
       ],
-      "bootDelay": "40s"
+      "bootDelay": "40s",
+      "faults": [
+        {
+          "name": "hangs",
+          "summary": "The codec has locked up: its own API stops answering until it is rebooted, and the platform that manages it can still send the reboot",
+          "holds": [
+            "status.sim.hang = stuck"
+          ]
+        }
+      ]
     },
     {
       "package": "kestrelvroom",

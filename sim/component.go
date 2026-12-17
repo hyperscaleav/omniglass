@@ -286,6 +286,15 @@ type Component struct {
 	// manages. Both nil on a component standing alone.
 	productSrc func(product string) (manufacturer, model string)
 	addrSrc    func() map[string]string
+	// peerSrc reaches another component the engine serves by hostname, nil on
+	// a component standing alone: how a platform acts on a component it
+	// manages (#3633).
+	peerSrc func(hostname string) *Component
+	// managed is what a platform that manages the component can ask of it, and
+	// hung says it has locked up and is dark until rebooted (#3633). Both nil
+	// for a family that declares neither.
+	managed *spec.ManagedFace
+	hung    func(spec.Component) bool
 	// outlets is the family's power face (#2915), nil for a component that
 	// powers nothing; bootDelay is its product's boot delay.
 	outlets   spec.OutletsFunc

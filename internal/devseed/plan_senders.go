@@ -262,6 +262,15 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 					if _, err := gw.PutIdentityBinding(ctx, actorID, compIDs[sr.Comp], key, scenario.DeviceID(row.Name), storage.IdentityBindingOwner{Kind: "component", Name: compIDs[i]}, sc); err != nil {
 						return 0, fmt.Errorf("devseed: bind %s %s=%s to its component: %w", c.Key, key, row.Name, err)
 					}
+					// A platform whose driver says it manages the components it lists
+					// manages each codec it lists, by the same id (#3633): it can
+					// reboot one and set its volume when the codec's own polls
+					// cannot.
+					if row.Platform == "codec" && managesKey(sp, key) {
+						if err := seedManagement(ctx, gw, actorID, compIDs[sr.Comp], key, scenario.DeviceID(row.Name), compIDs[i], rsc); err != nil {
+							return 0, fmt.Errorf("devseed: %s manages %s=%s: %w", c.Key, key, row.Name, err)
+						}
+					}
 				}
 				continue
 			}
@@ -283,6 +292,32 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 		}
 	}
 	return len(rows.Services), nil
+}
+
+// managesKey says whether the driver declares a management relationship on
+// records keyed by this key.
+func managesKey(sp *driver.Spec, key string) bool {
+	for _, p := range sp.Provides {
+		if p.Type == relationship.TypeManagement && p.RecordKey != nil && p.RecordKey.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+// seedManagement makes the management relationship by which a platform
+// reboots a component it lists and sets its volume, on the record that names
+// the component (key=value), made by the seed so it writes no audit row. A
+// re-seed finds the record already managed and keeps it.
+func seedManagement(ctx context.Context, gw storage.Gateway, actorID, upstream, key, value, componentID string, sc storage.RelationshipScopes) error {
+	_, err := gw.CreateRelationship(ctx, actorID, storage.RelationshipSpec{
+		Type: relationship.TypeManagement, UpstreamKind: relationship.KindComponent, Upstream: upstream,
+		DownstreamKind: relationship.KindComponent, Downstream: componentID, Key: key, Value: value, By: relationship.BySeed,
+	}, sc)
+	if errors.Is(err, storage.ErrRelationshipManaged) {
+		return nil
+	}
+	return err
 }
 
 // seedObservation makes the observation relationship by which a service's

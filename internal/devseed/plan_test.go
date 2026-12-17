@@ -682,6 +682,92 @@ func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) 
 	}
 }
 
+// SeedPlan makes the meeting platform the manager of every codec it lists
+// (#3633): one management relationship from the platform to the codec on the
+// codec's device id, made by the seed (so no audit row), and none for a bar, a
+// controller or a panel. A second seed run changes nothing.
+func TestSeedPlanMakesTheMeetingPlatformManageItsCodecs(t *testing.T) {
+	t.Parallel()
+	ctx, gw, conn := openSeededGateway(t)
+	p := corporatePlan(t, 20)
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var platform string
+	if err := conn.QueryRow(ctx, `select c.id::text from endpoint e join driver d on d.id = e.driver_id join component c on c.id = e.component
+		where d.name = 'ucc-webhook'`).Scan(&platform); err != nil {
+		t.Fatalf("the meeting platform: %v", err)
+	}
+	read := func() map[string]string {
+		rows, err := conn.Query(ctx, `
+			select r.value, c.name, r.by from management_relationship r
+			join component c on c.id = r.downstream_component_id
+			join property_type pt on pt.id = r.key_id
+			where r.upstream_component_id = $1::uuid and pt.name = 'ucc-device-id' and r.ended_at is null`, platform)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		out := map[string]string{}
+		for rows.Next() {
+			var value, name, by string
+			if err := rows.Scan(&value, &name, &by); err != nil {
+				t.Fatal(err)
+			}
+			if by != "seed" {
+				t.Errorf("%s is managed by %q, want the seed", name, by)
+			}
+			out[value] = name
+		}
+		return out
+	}
+	managed := read()
+	m, err := scenario.Shipped("corporate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	worlds, err := scenario.SiteWorlds(m, cat, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{}
+	for _, l := range worlds[scenario.SiteOutpost(p.Sites[0].Name)].Listed(p.Sites[0].Name + "-meeting-1") {
+		if l.Type == "codec" {
+			want[l.ID] = l.Name
+		}
+	}
+	if len(want) == 0 {
+		t.Fatal("the corporate world lists no codec for the platform to manage")
+	}
+	if len(managed) != len(want) {
+		t.Errorf("the platform manages %d components, want the %d codecs it lists", len(managed), len(want))
+	}
+	for id, name := range want {
+		if managed[id] != name {
+			t.Errorf("codec %s (%s) is managed as %q", name, id, managed[id])
+		}
+	}
+	var audited int
+	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource = 'relationship'`).Scan(&audited); err != nil || audited != 0 {
+		t.Errorf("the seed wrote %d relationship audit rows (%v), want none", audited, err)
+	}
+	// A second run changes nothing.
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+		t.Fatalf("a second seed: %v", err)
+	}
+	var total int
+	if err := conn.QueryRow(ctx, `select count(*) from management_relationship`).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	if again := read(); len(again) != len(managed) || total != len(managed) {
+		t.Errorf("a second seed left %d managed (was %d) in %d rows", len(again), len(managed), total)
+	}
+}
+
 // SeedPlan binds the fleet's one recording service (#2757) as an installer
 // does: a component at the headquarters, every system of every site by its name
 // on recording-room-id, and no slot of any standard names a recorder, so a

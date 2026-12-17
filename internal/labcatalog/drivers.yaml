@@ -726,6 +726,12 @@ drivers:
           request: { path: /api/peripherals }
           emits:
             - { name: peripheral-count, extract: { jsonpath: connected } }
+      commands:
+        # The codec restarts on its own admin route. While its own polls are
+        # up the reboot goes here; when they are not, the UCC platform that
+        # manages it can send the reboot instead (#3633).
+        - command_type: reboot
+          request: { method: POST, path: /api/admin/reboot }
   - id: kestrel-gaze-api
     label: Kestrel Gaze API
     version: "1.0.0"
@@ -1768,7 +1774,7 @@ drivers:
       # The account-wide UCC platform's room admin plane (#1282, #2790), in
       # the shapes a real platform's reference documents (#2865; the reference
       # fixtures sit beside the simulated platform, sim/component/uccplatform/
-      # reference). Four polls of one https endpoint, each walking a
+      # reference). Five polls of one https endpoint, each walking a
       # token-paged list and fanning each record out by its id to the system or
       # component bound to it on this component (the observing component):
       #   rooms        GET /api/rooms: each room's status and call state
@@ -1780,6 +1786,12 @@ drivers:
       #   devices      GET /api/devices: each managed component's status,
       #                model, manufacturer and app version; a camera or a
       #                microphone is a room's peripheral, not a managed device
+      #   volumes      GET /api/devices/volumes: the output volume of each
+      #                managed component the platform can set it on
+      # It also sends two commands for the components it manages (#3633): it
+      # reboots one and sets its volume, each named by the id the platform
+      # knows the component by. The management entry below says which
+      # commands a managed component can be asked for through it.
       # The platform answers over https on 443, its key pinned on first use,
       # every request carrying its token.
       transport: https
@@ -1793,6 +1805,25 @@ drivers:
         credential: token
         scheme: api-key
         api_key: { in: header, name: X-UCC-Token }
+      provides:
+        - type: management
+          instances: records
+          record_key: { key: ucc-device-id, unique: true }
+          operations:
+            reboot: { command: device-reboot, record: $instance }
+          declared_value_writes:
+            volume: { command: set-device-volume, record: $instance }
+      commands:
+        # A reboot asks for nothing back: the platform's reply is its execution report.
+        - command_type: device-reboot
+          request: { method: POST, path: "/api/devices/${arg.record}/reboot" }
+        # The platform takes a volume in percent and answers with the one it
+        # now holds, which settles the command; a later read of the devices
+        # list confirms it again.
+        - command_type: set-device-volume
+          transform: { scale: 100 }
+          request: { method: POST, path: "/api/devices/${arg.record}/volume", body: { volume: "${value}" } }
+          settle: { from: response, extract: { jsonpath: volume } }
       polls:
         - name: rooms
           schedule: { every: 30s }
@@ -1882,3 +1913,22 @@ drivers:
             - { name: model-number, extract: { jsonpath: model } }
             - { name: manufacturer, extract: { jsonpath: vendor } }
             - { name: software-version, extract: { jsonpath: app_version } }
+        # The volume of each component the platform can set one on (#3633),
+        # read in percent as the platform holds it and landed as a ratio. Only
+        # those components are listed, so a bar or a panel is no fault here.
+        - name: volumes
+          schedule: { every: 30s }
+          request:
+            path: /api/devices/volumes
+            paginate:
+              style: cursor
+              size_param: page_size
+              size: 20
+              cursor_from: next_page_token
+              cursor_param: next_page_token
+              max_pages: 600
+              max_records: 50000
+          records: volumes
+          identity: { key: ucc-device-id, extract: { jsonpath: device_id } }
+          emits:
+            - { name: volume, extract: { jsonpath: volume }, transform: { scale: 0.01 } }
