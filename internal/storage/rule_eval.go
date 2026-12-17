@@ -82,7 +82,9 @@ type ruleOwner struct {
 // Lock order, the same on every path that acts on a rule's alarms: the
 // rule's row first (FOR SHARE here and in the sweep, FOR UPDATE in a rule
 // write), then the series lock (ruleSeriesLockKey), then the health locks a
-// raise or clear takes. The row lock is the first lock an ingest takes
+// raise or clear takes. A rule write takes no series lock while its row is
+// held: the row alone keeps out every other evaluation of the rule
+// (settlingRules, #3701). The row lock is the first lock an ingest takes
 // after its receipt and its instance-cap locks (lockInstanceCaps, which only
 // a landing takes), so it never waits on a rule while holding a series or
 // health lock. A severity
@@ -534,7 +536,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, action rules.Action, now time.Time, s transitionSample, others func() (rules.Action, error)) error {
 	lock := ruleSeriesLockKey(r.ID, comp.ID, instance)
 	if w := streakWritesFrom(ctx); w == nil || !w.locked[lock] {
-		if err := lockAdvisory(ctx, tx, lock); err != nil {
+		if err := lockRuleSeries(ctx, tx, r.ID, comp.ID, instance); err != nil {
 			return err
 		}
 	}
@@ -1148,6 +1150,12 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 		return err
 	}
 	streaks(ctx, dues)
+	// The consequences whose relationship to their root was removed (#3663),
+	// before the promotions, which tell the ones nothing explains now. A
+	// failure keeps its marks for the next sweep and holds up nothing else.
+	if err := p.recheckRoots(ctx); err != nil {
+		slog.Warn("the alarms under a removed relationship could not be checked; the next sweep tries again", "facility", "rules", "error", err.Error())
+	}
 	// The order of resolution (#3101): consequences whose root cleared and
 	// which are still failing past their sustain become roots. Then the
 	// health of components a correlation marked (#3102).
@@ -1496,7 +1504,7 @@ func (p *PG) endFiringsWith(ctx context.Context, tx pgx.Tx, actorID string, r Ev
 				continue
 			}
 		}
-		if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, c.component, c.instance)); err != nil {
+		if err := lockRuleSeries(ctx, tx, r.ID, c.component, c.instance); err != nil {
 			return err
 		}
 		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, c.instance, transitionSample{}, cause); err != nil {
@@ -1577,7 +1585,7 @@ func (p *PG) settleFiringSeverity(ctx context.Context, tx pgx.Tx, actorID string
 	if (was.Severity == "") == (is.Severity == "") {
 		return nil
 	}
-	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(is.ID, o.comp.ID, instance)); err != nil {
+	if err := lockRuleSeries(ctx, tx, is.ID, o.comp.ID, instance); err != nil {
 		return err
 	}
 	if is.Severity != "" {
@@ -1970,14 +1978,14 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 		}
 		since = max(0, since-RuleReconcileLookback)
 	}
-	var to RuleMark
-	var snap snapshotBounds
-	if err := p.pool.QueryRow(ctx, ruleMarksSQL, since).Scan(&to.Property, &to.Metric, &snap.xminText, &snap.xmaxText); err != nil {
-		return fmt.Errorf("storage: rule reconcile marks: %w", err)
-	}
-	xmin, xmax, err := snap.parse()
+	own, err := p.passTransaction(ctx)
 	if err != nil {
 		return err
+	}
+	var to RuleMark
+	var xmin uint64
+	if err := p.pool.QueryRow(ctx, ruleMarksSQL, since).Scan(&to.Property, &to.Metric, &xmin); err != nil {
+		return fmt.Errorf("storage: rule reconcile marks: %w", err)
 	}
 	if !st.started {
 		start := lookback(to)
@@ -2004,8 +2012,8 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 	// before it, so a sample that committed since the last pass, below this
 	// floor, is read now.
 	floor := RuleMark{
-		Property: max(from.Property, st.horizon[0].pass(to.Property, xmin, xmax)),
-		Metric:   max(from.Metric, st.horizon[1].pass(to.Metric, xmin, xmax)),
+		Property: max(from.Property, st.horizon[0].pass(to.Property, xmin, own)),
+		Metric:   max(from.Metric, st.horizon[1].pass(to.Metric, xmin, own)),
 	}
 	st.horizon[0].forget(floor.Property)
 	st.horizon[1].forget(floor.Metric)
@@ -2106,10 +2114,10 @@ func (p *PG) saveRuleMarks(ctx context.Context, st *RuleReconcileState) error {
 }
 
 // ruleMarksSQL reads a pass's upper marks ($1 the metric lane's lower one):
-// the newest committed sample id on each lane, and the bounds of the snapshot
-// it saw them in, for the reconcile horizon.
+// the newest committed sample id on each lane, and the oldest transaction still
+// running then, for the reconcile horizon.
 const ruleMarksSQL = `select coalesce((select max(id) from property), 0),
-			coalesce((select max(id) from metric where id > $1), $1), ` + snapshotBoundsSQL
+			coalesce((select max(id) from metric where id > $1), $1), ` + oldestRunningSQL
 
 // ruleCandidates reads, in one statement, every enabled rule's series on a
 // lane that took a sample with an id in (from, to]: the newest sample of the

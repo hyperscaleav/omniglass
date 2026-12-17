@@ -2,9 +2,12 @@ import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen } from "../testing/render";
 import MemberRows from "./MemberRows";
 import type { MemberRow } from "../lib/detail";
+import { uuidFor } from "../lib/testids";
+
+const C1 = uuidFor("service-1");
 
 const row = (over: Partial<MemberRow>): MemberRow => ({
-  id: "c1", name: "service-1", label: "Fleet Recording Service", slot: "", product: "Shinra Recording Service",
+  kind: "component", id: C1, name: "service-1", label: "Fleet Recording Service", slot: "", product: "Shinra Recording Service",
   icon: "server", health: null, also: [], noSlot: true, ...over,
 });
 
@@ -16,10 +19,10 @@ describe("MemberRows", () => {
   it("keeps a shared component's name readable beside a long also-in chip", async () => {
     const also = ["Auditorium", "Boardroom B", "Briefing Room"];
     render(() => <MemberRows rows={[row({ also })]} groups={[]} onOpen={() => {}} />);
-    const name = screen.getByTestId("member-c1").querySelector("[data-label]") as HTMLElement;
+    const name = screen.getByTestId(`member-${C1}`).querySelector("[data-label]") as HTMLElement;
     expect(name.textContent).toBe("Fleet Recording Service");
     expect(name.className).toContain("min-w-[4rem]");
-    const chip = screen.getByTestId("member-c1").querySelector("[data-also-in]") as HTMLElement;
+    const chip = screen.getByTestId(`member-${C1}`).querySelector("[data-also-in]") as HTMLElement;
     expect(chip.className).toContain("shrink-[999]");
     expect(chip.className).toContain("truncate");
     expect(chip.className).not.toContain("flex-none");
@@ -33,6 +36,22 @@ describe("MemberRows", () => {
 
   it("draws no chip for a component in one system", () => {
     render(() => <MemberRows rows={[row({})]} groups={[]} onOpen={() => {}} />);
-    expect(screen.getByTestId("member-c1").querySelector("[data-also-in]")).toBeNull();
+    expect(screen.getByTestId(`member-${C1}`).querySelector("[data-also-in]")).toBeNull();
+  });
+
+  it("draws every cell of a row at one text size", () => {
+    render(() => <MemberRows rows={[row({ slot: "Recorder", noSlot: false, alarm: "Disk full" })]} groups={[]} onOpen={() => {}} />);
+    const size = (el: Element | null): string | undefined => (el ? [...el.classList].find((c) => /^text-(\[\d+px\]|xs|sm|base)$/.test(c)) ?? size(el.parentElement) : undefined);
+    const sizes = ["Fleet Recording Service", "Recorder", "Shinra Recording Service", "Disk full"].map((t) => size(screen.getByText(t)));
+    expect(sizes).toEqual(["text-[13px]", "text-[13px]", "text-[13px]", "text-[13px]"]);
+  });
+
+  it("opens each row as what it is, a component or a child system (#3645)", () => {
+    const opened: string[][] = [];
+    render(() => <MemberRows rows={[row({}), row({ kind: "system", id: "s1", label: "Half A", noSlot: false })]} groups={[]} onOpen={(id, kind) => opened.push([kind, id])} />);
+    fireEvent.click(screen.getByTestId(`member-${C1}`));
+    fireEvent.click(screen.getByTestId("member-s1"));
+    expect(opened).toEqual([["component", C1], ["system", "s1"]]);
+    expect(screen.getByText("Name")).toBeTruthy();
   });
 });

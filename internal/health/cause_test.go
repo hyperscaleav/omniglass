@@ -46,43 +46,6 @@ func TestComponentCause(t *testing.T) {
 	}
 }
 
-func comp(name string, v health.Value, cause health.Cause) health.Component {
-	return health.Component{Name: name, Value: v, Cause: cause}
-}
-
-// A system is impacted when every slot pulling it down is short only of
-// components that are impacted; a slot never installed, or one short of a
-// component down for its own reason, makes it own.
-func TestSystemCause(t *testing.T) {
-	t.Parallel()
-	display := health.Slot{Name: "display", Quorum: 1, Impact: "outage", Assigned: []health.Component{comp("d1", health.Outage, rootAt("sw", 0))}}
-	if got := health.SystemCause([]health.Slot{display}, nil); got != rootAt("sw", 0) {
-		t.Errorf("a slot short of an impacted display = %+v, want impacted by sw", got)
-	}
-	mic := health.Slot{Name: "mic", Quorum: 1, Impact: "degraded", Assigned: []health.Component{comp("m1", health.Outage, health.Cause{})}}
-	if got := health.SystemCause([]health.Slot{display, mic}, nil); got != rootAt("sw", 0) {
-		t.Errorf("a degraded own slot under an impacted outage = %+v, want impacted", got)
-	}
-	empty := health.Slot{Name: "camera", Quorum: 1, Impact: "degraded"}
-	if got := health.SystemCause([]health.Slot{display, empty}, nil); got != rootAt("sw", 0) {
-		t.Errorf("beside a never-installed slot (incomplete, under the outage) = %+v, want impacted", got)
-	}
-	if got := health.SystemCause([]health.Slot{empty}, nil); got.Impacted {
-		t.Errorf("a system only incomplete = %+v, want own", got)
-	}
-	ownOut := health.Slot{Name: "codec", Quorum: 1, Impact: "outage", Assigned: []health.Component{comp("c1", health.Outage, health.Cause{})}}
-	if got := health.SystemCause([]health.Slot{display, ownOut}, nil); got != (health.Cause{Root: "sw", RootSince: c0}) {
-		t.Errorf("an own outage beside an impacted one = %+v, want own naming sw", got)
-	}
-	healthy := health.Slot{Name: "panel", Quorum: 1, Impact: "outage", Assigned: []health.Component{comp("p1", health.Degraded, health.Cause{})}}
-	if got := health.SystemCause([]health.Slot{display, healthy}, nil); got != rootAt("sw", 0) {
-		t.Errorf("a degraded member that still fills its slot pulls nothing: got %+v", got)
-	}
-	if got := health.SystemCause([]health.Slot{healthy}, nil); got != (health.Cause{}) {
-		t.Errorf("a healthy system = %+v, want no cause", got)
-	}
-}
-
 // A location is impacted when every child pulling it down is.
 func TestRollUpCause(t *testing.T) {
 	t.Parallel()

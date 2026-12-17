@@ -49,9 +49,13 @@ const NOT_SUMMARY = /^[ \t]*(?:#|story:|\*\*|needs you:|risk:|closes\b|fixes\b|r
 export function foldedLines(body) {
   const text = String(body ?? '').replace(/\r\n?/g, '\n');
   const blank = (/** @type {string} */ s) => s.replace(/[^\n]/g, '');
-  const out = text
-    .replace(/<!--[\s\S]*?-->/g, (c) => blank(c))
-    .replace(/<details[\s>][\s\S]*?<\/details>/gi, (c) => blank(c));
+  let out = text.replace(/<!--[\s\S]*?-->/g, (c) => blank(c));
+  // A fold can hold folds (the details hold a `make query-cost` table, which
+  // folds its plan), so the innermost go first, until none is left.
+  for (let before = ''; before !== out; ) {
+    before = out;
+    out = out.replace(/<details[\s>](?:(?!<details[\s>])[\s\S])*?<\/details>/gi, (c) => blank(c));
+  }
   return out.split('\n');
 }
 

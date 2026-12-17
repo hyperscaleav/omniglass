@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, createTrackedEffect, onCleanup } from "solid-js";
+import { For, Show, createMemo, createSignal, createTrackedEffect } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import Popover from "./ui/Popover";
@@ -66,6 +66,7 @@ import {
 } from "../lib/timeline_lanes";
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
+import { createSizeWatch } from "../lib/size_watch";
 
 // TimelineOverlay (#2425): one component's or one system's history on one time
 // axis. Lanes stack top down: health (a system adds a row per member), every
@@ -163,12 +164,7 @@ export default function TimelineOverlay(props: {
   // The plot's width, measured, so a drawer and a page draw at 1:1.
   const [width, setWidth] = createSignal(FRAME.width);
   const frame = createMemo<LaneFrame>(() => ({ ...FRAME, width: width() }));
-  const measure = (el: HTMLElement) => {
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.max(Math.round(e.contentRect.width), 120)));
-    ro.observe(el);
-    onCleanup(() => ro.disconnect());
-  };
+  const measure = createSizeWatch((e) => setWidth(Math.max(Math.round(e.contentRect.width), 120)));
   const x = (t: number) => xOf(t, win(), frame());
 
   // ---- reads ---------------------------------------------------------------

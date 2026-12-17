@@ -1,9 +1,9 @@
 package storage
 
 import (
+	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"sync"
 )
 
@@ -22,23 +22,23 @@ import (
 // also starts a fresh process this far back from the newest row.
 const reconcileSpan = 100_000
 
-// snapshotBoundsSQL reads the xmin and xmax of the statement's snapshot as
-// text, for snapshotBounds. A reconcile reads them in the same statement as
-// its newest ids, so they describe the snapshot those ids were seen in.
-const snapshotBoundsSQL = `pg_snapshot_xmin(pg_current_snapshot())::text, pg_snapshot_xmax(pg_current_snapshot())::text`
+// oldestRunningSQL is the oldest transaction still running in the statement's
+// snapshot (its xmin). A reconcile reads it in the same statement as its newest
+// ids, so it describes the snapshot those ids were seen in.
+const oldestRunningSQL = `pg_snapshot_xmin(pg_current_snapshot())::text::bigint`
 
-// snapshotBounds is a snapshot's xmin and xmax as snapshotBoundsSQL reads them.
-type snapshotBounds struct{ xminText, xmaxText string }
-
-// parse reads the bounds as numbers.
-func (s snapshotBounds) parse() (xmin, xmax uint64, err error) {
-	if xmin, err = strconv.ParseUint(s.xminText, 10, 64); err != nil {
-		return 0, 0, fmt.Errorf("storage: reconcile snapshot: %w", err)
+// passTransaction takes a transaction id for a reconcile pass, before the pass
+// reads its newest ids: it is above the id of every transaction that had one by
+// then. A snapshot's xmax would not do (#3710): it is one past the newest
+// transaction that has finished, and a newer one may still be running. It is a
+// statement of its own because Postgres runs one that takes an id without
+// parallel workers, and the read of the newest ids can need them after a long
+// outage.
+func (p *PG) passTransaction(ctx context.Context) (own uint64, err error) {
+	if err := p.pool.QueryRow(ctx, `select pg_current_xact_id()::text::bigint`).Scan(&own); err != nil {
+		return 0, fmt.Errorf("storage: reconcile transaction: %w", err)
 	}
-	if xmax, err = strconv.ParseUint(s.xmaxText, 10, 64); err != nil {
-		return 0, 0, fmt.Errorf("storage: reconcile snapshot: %w", err)
-	}
-	return xmin, xmax, nil
+	return own, nil
 }
 
 // reconcileHorizon is a reconcile's record, on one id lane, of the passes
@@ -48,9 +48,9 @@ func (s snapshotBounds) parse() (xmin, xmax uint64, err error) {
 // A row at or below a pass's newest id took its id before that pass's
 // snapshot, since the row with the newest id had committed by then. Its
 // transaction gets its transaction id in the same insert, right after it takes
-// the row id, so by the next pass's snapshot it has one below that snapshot's
-// xmax. Once a later snapshot's xmin (the oldest transaction still running)
-// is at or past that xmax, every such transaction has ended: each of those
+// the row id, so by the next pass it has one, below that pass's own. Once a
+// snapshot's xmin (the oldest transaction still running) is at or past that
+// pass's own id, every such transaction has ended: each of those
 // rows is committed and seen, or rolled back and gone, and the watermark can
 // move to the pass's newest id. Only a transaction that has written something
 // holds xmin back; a read-only one does not. It assumes no insert stalls
@@ -60,21 +60,22 @@ type reconcileHorizon struct {
 	pending []horizonPass
 }
 
-// horizonPass is one pass's newest id, and the xmax of the snapshot of the
-// pass after it (0 until that pass).
+// horizonPass is one pass's newest id, and the transaction id of the pass after
+// it (0 until that pass).
 type horizonPass struct {
 	hi    int64
 	after uint64
 }
 
-// pass records a pass that saw newest id hi in a snapshot with xmin and xmax,
-// and returns the highest id the watermark can now move to (0 for none).
-func (h *reconcileHorizon) pass(hi int64, xmin, xmax uint64) int64 {
+// pass records a pass that took the transaction id own and then saw newest id hi
+// in a snapshot with xmin, and returns the highest id the watermark can now move
+// to (0 for none).
+func (h *reconcileHorizon) pass(hi int64, xmin, own uint64) int64 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for i := range h.pending {
 		if h.pending[i].after == 0 {
-			h.pending[i].after = xmax
+			h.pending[i].after = own
 		}
 	}
 	h.pending = append(h.pending, horizonPass{hi: hi})

@@ -27,23 +27,23 @@ const health = (health: string, owner: string): FleetHealth => ({
 
 describe("HealthBadge", () => {
   it("names each health in words, not colour alone", async () => {
-    for (const v of ["healthy", "incomplete", "degraded", "outage"]) {
+    for (const v of ["healthy", "degraded", "outage"]) {
       const { getByText, unmount } = await mount(() => <HealthBadge health={v} />);
       expect(getByText(v)).toBeTruthy();
       unmount();
     }
   });
 
-  it("gives each trouble health its own semantic hue, so the three read as distinct states", async () => {
+  it("gives each trouble health its own semantic hue, so the two read as distinct states", async () => {
     const seen = new Set<string>();
-    for (const v of ["incomplete", "degraded", "outage"]) {
+    for (const v of ["degraded", "outage"]) {
       const { getByText, unmount } = await mount(() => <HealthBadge health={v} />);
       const cls = getByText(v).className;
-      expect(cls).toMatch(/badge-(incomplete|warning|error)/);
-      seen.add(cls.match(/badge-(incomplete|warning|error)/)![0]);
+      expect(cls).toMatch(/badge-(warning|error)/);
+      seen.add(cls.match(/badge-(warning|error)/)![0]);
       unmount();
     }
-    expect(seen.size).toBe(3); // never one accent for "not fine"
+    expect(seen.size).toBe(2); // never one accent for "not fine"
   });
 
   // Healthy reads green (#1067, reversing #872's grey): a grey healthy chip
@@ -57,21 +57,12 @@ describe("HealthBadge", () => {
     expect(getByText("healthy").querySelector("svg")).toBeTruthy();
   });
 
-  // incomplete is a commissioning gap, not a fault, and its glyph has to say so
-  // as loudly as its hue does: a reader in greyscale must not mistake a room
-  // nobody has finished building for a room that is broken.
-  it("gives incomplete its own glyph, distinct from the two failure health results", async () => {
-    const glyph = async (v: string) => {
-      const { getByText, unmount } = await mount(() => <HealthBadge health={v} />);
-      const svg = getByText(v).parentElement?.querySelector("svg")?.innerHTML ?? "";
-      unmount();
-      return svg;
-    };
-    const incomplete = await glyph("incomplete");
-    expect(incomplete).not.toBe("");
-    expect(incomplete).not.toBe(await glyph("degraded"));
-    expect(incomplete).not.toBe(await glyph("outage"));
-    expect(incomplete).not.toBe(await glyph("healthy"));
+  // incomplete is no longer a health: a system short of parts reads healthy,
+  // with a Warning open, so the chip offers no such state (it is history only).
+  it("does not offer incomplete as a health", async () => {
+    const { queryByText, getByText } = await mount(() => <HealthBadge health="incomplete" />);
+    expect(queryByText("incomplete")).toBeNull();
+    expect(getByText("unknown")).toBeTruthy();
   });
 
   it("reads a system's health from the cache the panel shares", async () => {

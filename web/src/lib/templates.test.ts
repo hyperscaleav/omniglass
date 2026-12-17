@@ -48,6 +48,11 @@ describe("what a template creates", () => {
     expect(quorumText({ name: "a", label: "", quorum: 1, capacity: 3 })).toBe("1 to 3");
     expect(quorumText({ name: "a", label: "", quorum: 2 })).toBe("2 or more");
   });
+
+  it("reads a quorum of 0 as an optional slot", () => {
+    expect(quorumText({ name: "a", label: "", quorum: 0 })).toBe("Optional");
+    expect(quorumText({ name: "a", label: "", quorum: 0, capacity: 2 })).toBe("Optional, up to 2");
+  });
 });
 
 describe("what a start needs, mirroring the route", () => {

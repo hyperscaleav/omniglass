@@ -1096,6 +1096,12 @@ func (UnimplementedGateway) AssignSlot(context.Context, string, string, string, 
 func (UnimplementedGateway) UnassignSlot(context.Context, string, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
 	return nil
 }
+func (UnimplementedGateway) AssignChildSystem(context.Context, string, string, string, string, scope.Set, scope.Set) error {
+	return nil
+}
+func (UnimplementedGateway) UnassignChildSystem(context.Context, string, string, string, string, scope.Set, scope.Set) error {
+	return nil
+}
 func (UnimplementedGateway) SwapPositions(context.Context, string, string, string, int, int, scope.Set, scope.Set, scope.Set) error {
 	return nil
 }
@@ -1192,7 +1198,7 @@ func (UnimplementedGateway) ListSystemEvents(context.Context, string, HistoryRan
 	return nil, nil
 }
 
-func (UnimplementedGateway) ListSystemAlarms(context.Context, string, AlarmRange, int, scope.Set) ([]Alarm, error) {
+func (UnimplementedGateway) ListSystemAlarms(context.Context, string, AlarmRange, int, scope.Set, scope.Set) ([]Alarm, error) {
 	return nil, nil
 }
 
@@ -1377,6 +1383,9 @@ func (UnimplementedGateway) ComponentInstances(context.Context, string, string, 
 	return nil, nil
 }
 func (UnimplementedGateway) UpsertEventRule(context.Context, EventRuleSpec) error { return nil }
+func (UnimplementedGateway) UpsertOfficialSystemEventRules(context.Context, []SystemEventRuleSpec) error {
+	return nil
+}
 func (UnimplementedGateway) ResolveSampleKey(context.Context, string) (SampleKeyRef, error) {
 	return SampleKeyRef{}, ErrSampleKeyNotFound
 }
@@ -1634,7 +1643,7 @@ func (UnimplementedGateway) AssignSlotWith(context.Context, string, string, stri
 	return nil
 }
 
-func (UnimplementedGateway) SetSlotOverride(context.Context, string, string, string, *string, scope.Set, scope.Set) error {
+func (UnimplementedGateway) SetSlotOverride(context.Context, string, string, string, SlotOverrideSpec, scope.Set, scope.Set) error {
 	return nil
 }
 

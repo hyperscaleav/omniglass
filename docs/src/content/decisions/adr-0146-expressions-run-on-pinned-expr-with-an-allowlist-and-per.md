@@ -1,7 +1,7 @@
 ---
 title: "Expressions run on pinned Expr with an allowlist and per-site budgets, and rule criteria are expressions"
 date: 2026-10-20
-status: "Accepted"
+status: "Accepted, amended (#3697)"
 summary: "Expressions run on pinned Expr behind a per-site allowlist of vetted builtins and a per-site budget (after three adversarial passes); event rule criteria are stored as `{expr}`, the short form lowered on input and by a one-time backfill, with one approved bool divergence; compile errors show on the rule; validate and preview answer from the same declarations"
 ---
 
@@ -44,3 +44,6 @@ summary: "Expressions run on pinned Expr behind a per-site allowlist of vetted b
   both shapes keeps one evaluator on every decide path; the backfill's lowering is proven against the
   old evaluator over every short form and sample class, and the divergence is the definition's
   decision (#524, decision 3), recorded here rather than claimed away.
+- **Amended (2026-12-16, #3697):** the standard site reads the system as lists (`members`, `unslotted`, `slots`,
+  `slot.<name>` and `system["key"]`). The per-slot form, `each`, and a slot's `impact` are gone, and a
+  rule in force at the platform may not name a slot ([ADR-3331](/developer/architecture/decisions/adr-3331/)).

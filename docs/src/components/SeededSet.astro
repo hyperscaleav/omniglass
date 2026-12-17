@@ -105,6 +105,21 @@ if (nested && tree.length !== rows.length) {
         ))}
       </tbody>
     </table>
+  ) : kind === 'system_event_rules' ? (
+    <table class="seeded-set">
+      <thead><tr><th>Rule</th><th>Fires</th><th>Clears</th><th>Writes</th><th>Severity</th></tr></thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr>
+            <td><code>{r.name}</code> ({r.label})</td>
+            <td><code>{r.fire}</code></td>
+            <td>{r.clear ? <code>{r.clear}</code> : 'the opposite'}</td>
+            <td><code>{r.fire_event_type}</code>{r.clear_event_type ? <>, <code>{r.clear_event_type}</code></> : ''}</td>
+            <td>{r.severity ? <code>{r.severity}</code> : 'none (informational)'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   ) : kind === 'notification_types' ? (
     <table class="seeded-set">
       <thead><tr><th>Type</th><th>Subject</th><th>Text</th></tr></thead>
@@ -141,7 +156,7 @@ if (nested && tree.length !== rows.length) {
             <td>{t.standard.parent ? <code>{t.standard.parent}</code> : ''}</td>
             <td>
               {t.standard.slots.map((r) => (
-                <span><code>{r.name}</code> (quorum {r.quorum || 1}{r.accepted_types?.length ? `, accepts ${r.accepted_types.join(' + ')}` : ''}{r.pinned_products?.length ? `, pins ${r.pinned_products.join(' + ')}` : ''}) </span>
+                <span><code>{r.name}</code> ({r.quorum === 0 ? 'optional' : `quorum ${r.quorum ?? 1}`}{r.accepted_types?.length ? `, accepts ${r.accepted_types.join(' + ')}` : ''}{r.pinned_products?.length ? `, pins ${r.pinned_products.join(' + ')}` : ''}) </span>
               ))}
             </td>
           </tr>

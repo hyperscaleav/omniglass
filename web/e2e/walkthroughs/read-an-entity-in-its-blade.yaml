@@ -3,7 +3,7 @@
 # a question about a system or a component without leaving Explore. The video
 # bar in the Hubble meeting room (system hq-mr86-1, room hq-tower-11-01) has an
 # alarm raised off camera (its own message, so the troubleshoot walkthrough on
-# the same bar names one row), so the system's Why strip has a component to open.
+# the same bar names one row), so the system's Alarms box has a component to open.
 title: Read an entity in its blade
 description: Open a system from Explore, open one of its components over it, and read the component's whole detail without leaving the outline.
 setup:
@@ -18,15 +18,15 @@ steps:
     caption: Then the tower. A floor holding one room reads as one row, the room's system leading it.
   - click: { role: treeitem, name: Hubble }
     caption: The Hubble room holds one system. Its blade is the system's detail page, reflowed into the side panel.
-  - wait: { selector: 'aside[data-blade] [data-testid=alarm-strip] >> text=Video feed frozen' }
-    caption: The same card the page shows, with its Why strip, components, map and data, and the same tabs.
+  - wait: { selector: 'aside[data-blade] [data-testid=alarms-box] >> text=Video feed frozen' }
+    caption: The same card the page shows, with its alarms, components, map and data, and the same tabs.
   - click: { role: tab, name: Timeline }
     caption: Timeline is here too, the health, alarms, events and logs on one axis. The outline behind keeps its own address.
   - wait: { selector: 'aside[data-blade] [data-testid=timeline-tab]' }
     caption: Switching a tab changes only the blade.
   - click: { role: tab, name: Overview }
     caption: Back to Overview, where the alarm names its component.
-  - click: "aside[data-blade] [data-testid=alarm-strip] button:has-text('hq-mr86-1-video-bar-1')"
+  - click: "aside[data-blade] [data-testid=alarms-box] button:has-text('hq-mr86-1-video-bar-1')"
     caption: Opening the video bar stacks its blade over the system's, rather than leaving the page.
   - wait: { selector: 'aside[data-blade] [data-testid=leaf-collection]' }
     caption: The component's whole detail, what it is, the systems it serves and how it is collected; its values on Telemetry.

@@ -6,8 +6,8 @@ description: "The CI gates on every PR and the release cut from main by merging 
 `make test` is the local gate (the [test-driven](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/test-driven.md) doctrine says
 validate locally, do not lean on CI). CI is the backstop, and release-please cuts each
 release from `main`.
-Fourteen workflows carry it: `test`, `pr-title`, `image`, `docs-shots`, `gen-drift`,
-`docs-build`, `migrations`, `preview-comment`, `pr-body`, `regression-test`, `demo-prune`, `release-please`, `release`, and `goreleaser`.
+Fifteen workflows carry it: `test`, `pr-title`, `image`, `docs-shots`, `gen-drift`,
+`docs-build`, `migrations`, `preview-comment`, `pr-body`, `regression-test`, `query-cost`, `demo-prune`, `release-please`, `release`, and `goreleaser`.
 The three agent workflows (`agent-build`, `agent-review`, `agent-fix`) run Claude Code agents
 on GitHub-hosted runners and have a page of their own, [Agents in CI](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/agents-in-ci.md).
 
@@ -52,7 +52,8 @@ on GitHub-hosted runners and have a page of their own, [Agents in CI](https://gi
   page fails the PR that introduces it instead of the next deploy.
 - **`migrations.yml`** (path-filtered to `db/**`) fails a PR that adds a migration whose
   version is not newer than the newest on the base branch's tip, fetched fresh, or is stamped
-  later than the clock (`make migration-check` is the same check, locally). It also runs on
+  later than the clock, and one that edits, renames or deletes a migration the base already has
+  (`make migration-check` is the same check, locally). It also runs on
   each push to `main` against the commit before the push, the backstop for two PRs that both
   went green before either merged; there the remedy is an issue, never a rename, since a merged migration may already be applied. Uniqueness needs no base, so `make test` holds it.
 - **`docs-shots.yml`** (path-filtered to `docs/**` and `web/**`) gates the generated docs
@@ -66,7 +67,9 @@ pushes (see [Container image](https://docs.omniglass.hyperscaleav.com/deployment
 `run:preview` label (see [PR previews](https://docs.omniglass.hyperscaleav.com/developer/contributing/pr-previews/)). **`pr-body.yml`** lints the PR body on every PR: a short plain summary, the story clip or
 `story: none (<reason>)`, Needs you and Risk lines, the rest folded (#3360); no CI job records a
 demo or a story: a person records a story locally, an agent in its own run (#3369) ([demos](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md#a-prs-story)). **`regression-test.yml`** fails a PR that closes a bug or flaky-test
-issue (label or Bug type) without changing a test or carrying a reasoned `regression-test: none (<reason>)` line.
+issue (label or Bug type) without changing a test or carrying a reasoned `regression-test: none (<reason>)` line. **`query-cost.yml`** fails a PR that changes a query, an index or a
+migration and shows neither the table `make query-cost` prints, measured with 1,000 items or more, nor a
+reasoned `query-cost: none (<reason>)` line (#3707).
 **`demo-prune.yml`** deletes an evidence ref 30 days after its
 PR closes.
 
@@ -85,7 +88,8 @@ with `gen-drift.yml`); the script is the whole policy and is tested in `scripts/
 | workflows, the Dockerfile, the Makefile, `scripts/**`, or any path no area claims | everything |
 
 A draft runs the unit jobs its files call for and no image, `e2e` or `smoke-lab`; marking it ready
-for review (`ready_for_review`) runs everything. `main` pushes and merge queue entries
+for review (`ready_for_review`) runs everything. The change lookup asks GitHub whether the PR is still a
+draft, since a push just before it was marked ready can be the run that is left (#3711). `main` pushes and merge queue entries
 run everything. The image is built once, by the `build` job, with the BuildKit GitHub Actions cache, and
 handed to `e2e` and `smoke-lab` as one artifact (the image under both its tags, and the host binary); they
 load it and run with `SKIP_BUILD=1` (see the Makefile's `all`), so nothing on a PR push builds the image twice. `docs-shots.yml`
@@ -125,8 +129,8 @@ up-to-date rule met on the commit that actually lands, without a rebase loop or 
 The queue waits for each required check (`test`, `e2e`, `gen-drift`, `smoke-lab`, `lint` and
 `agent-review`) to report on the queue entry, so every workflow that reports one also runs on `merge_group`. A
 queue entry has its own ref, so the workflows' `github.ref` concurrency groups give each entry a
-run of its own. Three lints have nothing to read there: `pr-title.yml`, `pr-body.yml` and `regression-test.yml` checked
-the PR's title and body before it could be queued, so on `merge_group` their `lint` job passes
+run of its own. Four lints have nothing to read there: `pr-title.yml`, `pr-body.yml`, `regression-test.yml` and `query-cost.yml`
+checked the PR's title and body before it could be queued, so on `merge_group` their `lint` job passes
 without reading a PR. `image.yml` runs only the arm64 smoke in the queue and publishes no image, since
 a queue entry's commit may never land; the publish runs on `main` pushes. `agent-review.yml` reads
 the ruling already given on the PR's head there, and reviews nothing. A queue entry runs
@@ -136,6 +140,17 @@ A guard test, `internal/build/merge_group_guard_test.go`, reads `.github/workflo
 a workflow that reports a required check lacks `merge_group`, or when no workflow reports one. The
 required names are a list in the test, kept in step with the rulesets on `main` by hand: a check
 made required there is added to the list in the same change, or the queue would wait on it forever.
+
+## Images come through a mirror
+
+The checks pull Postgres, the image builder and the base images from Docker Hub. Docker Hub limits
+downloads by address, and GitHub's machines share theirs, so a bad hour there once failed every pull
+request (#3715). A job that pulls an image runs `.github/actions/docker-mirror` right after its
+checkout. Docker then asks Google's public copy (`mirror.gcr.io`) first, and Docker Hub only when the
+copy says no. `setup-buildx-action` takes the same mirror in `buildkitd-config-inline`, for the base
+images. `TestEveryJobThatPullsImagesUsesTheMirror` fails when a new job forgets.
+
+The jobs that publish an image (`build-push`, `preview` and the release) still use Docker Hub itself.
 
 ## Every job has a time limit
 

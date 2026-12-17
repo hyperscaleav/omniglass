@@ -445,20 +445,22 @@ func (p *PG) settleBindingWrite(ctx context.Context, tx pgx.Tx, actorID string, 
 		return err
 	}
 	m := newRuleMatcher(p, nil)
-	for _, c := range comps {
-		after, err := readBindings(ctx, tx, c, r.ID)
-		if err != nil {
-			return err
+	return p.settlingRules(ctx, tx, []string{r.ID}, func(ctx context.Context) error {
+		for _, c := range comps {
+			after, err := readBindings(ctx, tx, c, r.ID)
+			if err != nil {
+				return err
+			}
+			o, err := m.ownerFacts(ctx, tx, c)
+			if err != nil {
+				return err
+			}
+			if err := p.rebind(ctx, tx, actorID, r, o, before[c], after, now); err != nil {
+				return err
+			}
 		}
-		o, err := m.ownerFacts(ctx, tx, c)
-		if err != nil {
-			return err
-		}
-		if err := p.rebind(ctx, tx, actorID, r, o, before[c], after, now); err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
 func mapBindingWriteErr(err error) error {

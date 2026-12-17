@@ -42,7 +42,7 @@ func (p *phaseLog) Evaluated(c storage.EvalCost) {
 func TestACalcTickTellsItsObserverEachPhaseAndCountsVisits(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
-	spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "hot-lamp",
+	spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "hot-lamp",
 		FireCriteria: sp(`slot.projection["light-source-hours"] > 100`), Severity: sp("high")}
 	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", spec); err != nil {
 		t.Fatal(err)

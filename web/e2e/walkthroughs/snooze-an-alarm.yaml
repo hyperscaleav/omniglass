@@ -17,7 +17,7 @@ steps:
     caption: Snooze silences the alarm for a while. Unlike acknowledging, it says nothing about who has looked.
   - click: { role: button, name: 1 hour }
     caption: An hour. Every notification about this alarm, on any channel, is held back until then.
-  - wait: { selector: '[data-testid="leaf-alarms"] >> text=snoozed until' }
+  - wait: { selector: '[data-testid="alarms-box"] >> text=snoozed until' }
     caption: The alarm wears its snooze. It is still raised and still unacknowledged; only its notifications are quiet.
     poster: true
   - click: { role: button, name: Timeline of Touch controller resetting }

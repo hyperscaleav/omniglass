@@ -1,8 +1,9 @@
-import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
 import { bucketLayout, chartLayout, nearestByTime, tickLabels, timeAtX, xAtTime, type ChartBucket, type ChartPoint, type ChartSample } from "../lib/chart";
 import { useCursor } from "../lib/cursor";
 import { fmtClock, fmtTime } from "../lib/format";
 import { ratioTickLabels, valueWords } from "../lib/value_format";
+import { createSizeWatch } from "../lib/size_watch";
 
 // The timeseries chart (#794): one series, drawn from chartLayout's pure
 // geometry. Single series, so no legend (the row or title names it); a 2px
@@ -49,11 +50,9 @@ export default function TimeseriesChart(props: {
 }) {
   const [measured, setMeasured] = createSignal<number | undefined>(undefined);
   const W = () => (props.spark && !props.sync ? 160 : (props.fluid && measured()) || (props.spark ? 160 : 640));
+  const watch = createSizeWatch<SVGSVGElement>((e) => setMeasured(Math.round(e.contentRect.width) || undefined));
   const observe = (el: SVGSVGElement) => {
-    if (!props.fluid || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([e]) => setMeasured(Math.round(e.contentRect.width) || undefined));
-    ro.observe(el);
-    onCleanup(() => ro.disconnect());
+    if (props.fluid) watch(el);
   };
   const H = () => (props.sync ? 16 : props.spark ? 36 : 170);
   const frame = createMemo(() => ({

@@ -140,9 +140,10 @@ func statementsPerSystem(t *testing.T, readsVariable bool) {
 	r.tick(t)
 	stmts := r.counter.Summary()
 	after, _ := r.acct.counts()
-	// Each system's rule is evaluated once per projector in its slot.
-	if fills := after - before; fills != systems*2 {
-		t.Fatalf("the tick evaluated %d fills, want %d", fills, systems*2)
+	// Each system's rule is evaluated once per projector in its slot, and
+	// the three shipped rules once each on the system (#3697).
+	if fills := after - before; fills != systems*2+systems*3 {
+		t.Fatalf("the tick evaluated %d fills, want %d", fills, systems*2+systems*3)
 	}
 	per := float64(len(stmts)) / float64(systems)
 	t.Logf("%d statements for %d systems (%.2f each)", len(stmts), systems, per)
@@ -216,7 +217,7 @@ func varRule(t *testing.T, hold time.Duration) *sysAlarmFixture {
 		Value: json.RawMessage("100"), OwnerRead: f.all}, f.all); err != nil {
 		t.Fatal(err)
 	}
-	spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "slow-projector",
+	spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "slow-projector",
 		FireCriteria: sp(`slot.projection["light-source-hours"] > var["max-rtt"]`), Severity: sp("high"), VariableRead: f.all}
 	if hold > 0 {
 		spec.FireSustain = &hold
@@ -441,8 +442,10 @@ func TestTheSystemEventPassRunsOnATickWhoseCalcDrainSpendsItsBudget(t *testing.T
 	if d.Served != 1 || d.Depth != 5 {
 		t.Fatalf("the first tick served %d calc marks and left %d, want 1 and 5: the budget did not end the drain", d.Served, d.Depth)
 	}
-	if got, _ := sys.counts(); got != 6 {
-		t.Fatalf("the tick evaluated %d system fills, want 6: the calc drain held the system event pass back", got)
+	// Three systems, two projectors each, and the three shipped rules once
+	// each on every system (#3697).
+	if got, _ := sys.counts(); got != 15 {
+		t.Fatalf("the tick evaluated %d system fills, want 15: the calc drain held the system event pass back", got)
 	}
 	if got := r.openAlarms(t); got != 6 {
 		t.Fatalf("%d alarms open after the tick, want 6", got)
@@ -493,7 +496,7 @@ func statementsRaising(t *testing.T, systems int, explains bool) int {
 	t.Helper()
 	r := newSysTickRig(t, systems, 0)
 	if explains {
-		if _, err := createBoundRule(r.ctx, r.gw, "bench-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "input-nine",
+		if _, err := createBoundRule(r.ctx, r.gw, "bench-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "input-nine",
 			FireCriteria: sp(`slot.projection["video-input"] == "hdmi9"`), ClearCriteria: sp(`slot.projection["video-input"] != "hdmi9"`),
 			Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
 			t.Fatal(err)

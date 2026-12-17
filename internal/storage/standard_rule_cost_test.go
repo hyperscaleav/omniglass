@@ -40,7 +40,7 @@ func TestABatchCarryingARuleReadKeyCostsOneRead(t *testing.T) {
 	// No rule reads signal-state yet: the baseline, after a first landing.
 	land("signal-state", "present")
 	without := land("signal-state", "absent")
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "no-picture",
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "no-picture",
 		FireCriteria: sp(noPictureFire), ClearCriteria: sp(noPictureClear), Severity: sp("high")}); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func newRuleBenchFull(tb testing.TB, systems int, hold time.Duration, readsVaria
 		tb.Fatal(err)
 	}
 	two := 2
-	if _, err := gw.SetSystemSlot(ctx, "", "standard", "bench-std", storage.SystemSlotSpec{Name: "projection", Quorum: 2, Capacity: &two,
+	if _, err := gw.SetSystemSlot(ctx, "", "standard", "bench-std", storage.SystemSlotSpec{Name: "projection", Quorum: new(2), Capacity: &two,
 		AcceptedTypes: []string{"projector"}, ExpectedInput: "hdmi1"}); err != nil {
 		tb.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func newRuleBenchFull(tb testing.TB, systems int, hold time.Duration, readsVaria
 		tb.Fatal(err)
 	}
 	fire, clear, sev := noPictureFire, noPictureClear, "high"
-	spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "no-picture", FireCriteria: &fire, ClearCriteria: &clear, Severity: &sev, FireSustain: &hold}
+	spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "no-picture", FireCriteria: &fire, ClearCriteria: &clear, Severity: &sev, FireSustain: &hold}
 	if readsVariable {
 		if _, err := gw.CreateVariable(ctx, "", storage.VariableSpec{Name: "floor", ValueType: "float", OwnerKind: "platform", Value: []byte("0"), OwnerRead: all}, all); err != nil {
 			tb.Fatal(err)

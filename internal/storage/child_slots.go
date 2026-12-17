@@ -1,0 +1,487 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/health"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+)
+
+// A child system in a slot on its parent (#3657). A slot holds components or
+// systems; one that holds systems is filled by the system's own children,
+// each counting toward it by its alarms, the way a component does: it
+// satisfies the slot unless it has an open outage-level alarm. So a child's
+// health never moves its parent's; its alarms do, through the rules that
+// check the slot.
+
+// Slot holds values.
+const (
+	SlotHoldsComponents = "components"
+	SlotHoldsSystems    = "systems"
+)
+
+// Slot holds sentinels. ErrSlotHolds is a holds value that is neither;
+// ErrSlotHoldsChange is a change of what a slot holds while it has members;
+// ErrSlotHoldsMismatch is a requirement in the other kind's words (accepted
+// types on a slot for systems, accepted standards on one for components).
+var (
+	ErrSlotHolds         = errors.New("storage: a slot holds components or systems")
+	ErrSlotHoldsChange   = errors.New("storage: a slot with members keeps what it holds")
+	ErrSlotHoldsMismatch = errors.New("storage: a slot's requirement does not match what it holds")
+	// ErrChildAssignmentMissing is an unassign of a child system that was
+	// not filling the slot; it is an ErrAssignmentMissing.
+	ErrChildAssignmentMissing = fmt.Errorf("%w: child system", ErrAssignmentMissing)
+)
+
+// slotStandardsSQL is the standards a slot (its id expression) accepts, by
+// name, ordered; empty when it names none.
+func slotStandardsSQL(slotID string) string {
+	return `coalesce((select array_agg(st.name order by st.name) from system_slot_standard ss join standard st on st.id = ss.standard_id
+		where ss.slot_id = ` + slotID + `), '{}')`
+}
+
+// SlotHoldsShortfall is a member offered to a slot that holds the other
+// kind: a component to a slot for systems, or a system to a slot for
+// components.
+type SlotHoldsShortfall struct {
+	Slot   string
+	Holds  string
+	Member string
+	Kind   string // the member's kind: component or system
+}
+
+func (e *SlotHoldsShortfall) Error() string {
+	return fmt.Sprintf("storage: slot %q holds %s; %q is a %s", e.Slot, e.Holds, e.Member, e.Kind)
+}
+
+// ChildSystemShortfall is a system offered to a slot of a system it is not
+// a child of: only a system's own child fills its slot.
+type ChildSystemShortfall struct {
+	Child  string
+	Parent string
+}
+
+func (e *ChildSystemShortfall) Error() string {
+	return fmt.Sprintf("storage: system %q is not a child of %q; only a system's own child can fill its slot", e.Child, e.Parent)
+}
+
+// StandardShortfall is a child offered to a slot whose accepted standards
+// do not include the one it is built to (or it is built to none).
+type StandardShortfall struct {
+	Child         string
+	Standard      string // "" when built to none
+	Slot          string
+	WantStandards []string
+}
+
+func (e *StandardShortfall) Error() string {
+	built := "built to no standard"
+	if e.Standard != "" {
+		built = fmt.Sprintf("built to %q", e.Standard)
+	}
+	return fmt.Sprintf("storage: system %q is %s; slot %q wants a system built to %s", e.Child, built, e.Slot, strings.Join(e.WantStandards, " or "))
+}
+
+// ChildSystemAssigned is a move or delete of a child that fills a slot on
+// its parent: unassign it first.
+type ChildSystemAssigned struct {
+	Child  string
+	Parent string
+	Slot   string
+}
+
+func (e *ChildSystemAssigned) Error() string {
+	return fmt.Sprintf("storage: system %q fills slot %q in %q; unassign it from the slot first", e.Child, e.Slot, e.Parent)
+}
+
+// slotHolds is what a slot holds and the standards it accepts, by id and
+// name.
+func slotHolds(ctx context.Context, q querier, slotID string) (holds string, standards []slotRef, err error) {
+	var ids, names []string
+	if err := q.QueryRow(ctx, `select r.holds,
+			coalesce(array_agg(st.id::text order by st.name) filter (where st.id is not null), '{}'),
+			coalesce(array_agg(st.name order by st.name) filter (where st.id is not null), '{}')
+		from system_slot r left join system_slot_standard ss on ss.slot_id = r.id left join standard st on st.id = ss.standard_id
+		where r.id = $1 group by r.id`, slotID).Scan(&holds, &ids, &names); err != nil {
+		return "", nil, fmt.Errorf("storage: what slot %s holds: %w", slotID, err)
+	}
+	for i := range ids {
+		standards = append(standards, slotRef{ID: uuid.MustParse(ids[i]), Name: names[i]})
+	}
+	return holds, standards, nil
+}
+
+// lockSlotHolds is slotHolds with the slot's row locked FOR SHARE until
+// commit, so a declaration switching what the slot holds waits for the
+// assignment and then sees its member (SetSystemSlot's empty check), and an
+// assignment behind such a switch reads what it committed.
+func lockSlotHolds(ctx context.Context, tx pgx.Tx, slotID string) (string, []slotRef, error) {
+	if _, err := tx.Exec(ctx, `select 1 from system_slot where id = $1 for share`, slotID); err != nil {
+		return "", nil, fmt.Errorf("storage: lock slot %s for staffing: %w", slotID, err)
+	}
+	return slotHolds(ctx, tx, slotID)
+}
+
+// resolveChild resolves the system a child assignment names: first by name
+// among the parent's own children, else as any system reference. Either way
+// it is resolved in the caller's system:read, then must be inside its
+// system:update: an assignment writes onto the child as well as the parent,
+// since the child can then not be moved or deleted.
+func resolveChild(ctx context.Context, q querier, parentID, childRef string, read, action scope.Set) (*System, error) {
+	ref := childRef
+	var id string
+	err := q.QueryRow(ctx, `select id::text from system where parent_id = $1::uuid and name = $2`, parentID, childRef).Scan(&id)
+	switch {
+	case err == nil:
+		ref = id
+	case !errors.Is(err, pgx.ErrNoRows):
+		return nil, fmt.Errorf("storage: resolve child %s of %s: %w", childRef, parentID, err)
+	}
+	return resolveScoped(ctx, q, systemConfig, ref, read, action)
+}
+
+// childAssignmentImage is the audit image of one child's place in one slot
+// of its parent (ADR-1442), as assignmentImage is a component's.
+func childAssignmentImage(ctx context.Context, q txQuerier, systemID, slotID, childID, systemName, slotName, childName string) (map[string]any, error) {
+	img := map[string]any{"system": systemName, "slot": slotName, "child_system": childName, "assigned": false}
+	var position int
+	err := q.QueryRow(ctx, `select position from system_slot_assignment
+		where system_id = $1::uuid and slot_id = $2 and child_system_id = $3::uuid`, systemID, slotID, childID).Scan(&position)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return img, nil
+	case err != nil:
+		return nil, fmt.Errorf("storage: read child assignment image %s/%s/%s: %w", systemName, slotName, childName, err)
+	}
+	img["assigned"], img["position"] = true, position
+	return img, nil
+}
+
+// AssignChildSystem puts a child system in a slot of its parent (#3657).
+// Refused when the system is not the parent's own child
+// (ChildSystemShortfall), when the slot holds components
+// (SlotHoldsShortfall), when the slot names standards and the child is
+// built to none of them (StandardShortfall), when the child already fills
+// another slot on the parent (ChildSystemAssigned), or when the slot is
+// full. Both systems resolve in read and must be inside action, the
+// caller's system:read and system:update. Idempotent. Audited in the same
+// transaction.
+//
+// Lock order: the parent's staffing lock, its slot's position lock, then
+// the child's row FOR SHARE, so a move or delete of the child waits for the
+// assignment, and one that committed first is seen; then the slot's row FOR
+// SHARE, so what it holds stays put (lockSlotHolds); then the parent's due
+// mark, then its health lock (recomputeChain). The child's own health is
+// not touched: the parent counts it by its alarms.
+func (p *PG) AssignChildSystem(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error {
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.assignChildOnce(ctx, actorID, systemName, slotName, childName, read, action)
+	})
+	return err
+}
+
+func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("storage: begin assign child system: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	sys, err := resolveScoped(ctx, tx, systemConfig, systemName, read, action)
+	if err != nil {
+		return err
+	}
+	child, err := resolveChild(ctx, tx, sys.ID, childName, read, action)
+	if err != nil {
+		return err
+	}
+	if err := lockSystemForStaffing(ctx, tx, sys.ID); err != nil {
+		return err
+	}
+	slotID, slotDisplay, _, _, err := p.resolveSlot(ctx, tx, sys.ID, slotName)
+	if err != nil {
+		return err
+	}
+	if err := lockAdvisory(ctx, tx, slotPositionLockKey(sys.ID, slotID)); err != nil {
+		return err
+	}
+	var parentID, standardID, standardName *string
+	if err := tx.QueryRow(ctx, `select s.parent_id::text, s.standard_id::text, st.name from system s
+		left join standard st on st.id = s.standard_id where s.id = $1::uuid for share of s`, child.ID).Scan(&parentID, &standardID, &standardName); err != nil {
+		return fmt.Errorf("storage: lock child system %s: %w", child.ID, err)
+	}
+	if parentID == nil || *parentID != sys.ID {
+		return &ChildSystemShortfall{Child: child.Name, Parent: sys.Name}
+	}
+	holds, standards, err := lockSlotHolds(ctx, tx, slotID)
+	if err != nil {
+		return err
+	}
+	if holds != SlotHoldsSystems {
+		return &SlotHoldsShortfall{Slot: slotName, Holds: holds, Member: child.Name, Kind: "system"}
+	}
+	if len(standards) > 0 {
+		ok := false
+		for _, st := range standards {
+			ok = ok || (standardID != nil && *standardID == st.ID.String())
+		}
+		if !ok {
+			e := &StandardShortfall{Child: child.Name, Slot: slotName, WantStandards: slotRefNames(standards)}
+			if standardName != nil {
+				e.Standard = *standardName
+			}
+			return e
+		}
+	}
+	var held string
+	err = tx.QueryRow(ctx, `select r.name from system_slot_assignment ra join system_slot r on r.id = ra.slot_id
+		where ra.system_id = $1::uuid and ra.child_system_id = $2::uuid and ra.slot_id <> $3`, sys.ID, child.ID, slotID).Scan(&held)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return fmt.Errorf("storage: check where child %s is assigned: %w", child.Name, err)
+	default:
+		return &ChildSystemAssigned{Child: child.Name, Parent: sys.Name, Slot: held}
+	}
+	var here bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from system_slot_assignment
+		where system_id = $1::uuid and slot_id = $2 and child_system_id = $3::uuid)`, sys.ID, slotID, child.ID).Scan(&here); err != nil {
+		return fmt.Errorf("storage: check child assignment %s/%s: %w", systemName, slotName, err)
+	}
+	if here {
+		return tx.Commit(ctx)
+	}
+	var capacity *int
+	var have int
+	if err := tx.QueryRow(ctx, `select r.capacity, (select count(*) from system_slot_assignment ra where ra.system_id = $1::uuid and ra.slot_id = $2)
+		from system_slot r where r.id = $2`, sys.ID, slotID).Scan(&capacity, &have); err != nil {
+		return fmt.Errorf("storage: slot capacity check %s/%s: %w", systemName, slotID, err)
+	}
+	if capacity != nil && have >= *capacity {
+		return &CapacityFullShortfall{Slot: slotDisplay, System: systemName, Have: have, Capacity: *capacity}
+	}
+	before, err := childAssignmentImage(ctx, tx, sys.ID, slotID, child.ID, sys.Name, slotName, child.Name)
+	if err != nil {
+		return err
+	}
+	// The lowest free position, as a component's assignment takes it.
+	if _, err := tx.Exec(ctx, `insert into system_slot_assignment (system_id, slot_id, child_system_id, position)
+		select $1::uuid, $2, $3::uuid, coalesce(min(g.n), 1)
+		from generate_series(1, (select count(*) + 1 from system_slot_assignment where system_id = $1::uuid and slot_id = $2)) g(n)
+		where not exists (select 1 from system_slot_assignment ra where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.position = g.n)`,
+		sys.ID, slotID, child.ID); err != nil {
+		return mapSlotWriteErr(err)
+	}
+	after, err := childAssignmentImage(ctx, tx, sys.ID, slotID, child.ID, sys.Name, slotName, child.Name)
+	if err != nil {
+		return err
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "update", "system_slot_assignment", slotID, before, after); err != nil {
+		return err
+	}
+	// The parent's slot gained a member its rules read: it is due.
+	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
+		return err
+	}
+	if err := p.recomputeChain(ctx, tx, nil, []ownerRef{{ID: sys.ID, Name: sys.Name}}, nil); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("storage: commit assign child system: %w", err)
+	}
+	return nil
+}
+
+// UnassignChildSystem takes a child system out of a slot of its parent
+// (#3657): ErrAssignmentMissing when it was not filling it. Both systems
+// resolve in read and must be inside action. What the parent's rules held on
+// the child as a member ends as replaced, as for a component leaving.
+// Audited in the same transaction.
+func (p *PG) UnassignChildSystem(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error {
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.unassignChildOnce(ctx, actorID, systemName, slotName, childName, read, action)
+	})
+	return err
+}
+
+func (p *PG) unassignChildOnce(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("storage: begin unassign child system: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	sys, err := resolveScoped(ctx, tx, systemConfig, systemName, read, action)
+	if err != nil {
+		return err
+	}
+	child, err := resolveChild(ctx, tx, sys.ID, childName, read, action)
+	if err != nil {
+		return err
+	}
+	if err := lockSystemForStaffing(ctx, tx, sys.ID); err != nil {
+		return err
+	}
+	slotID, _, _, _, err := p.resolveSlot(ctx, tx, sys.ID, slotName)
+	if err != nil {
+		return err
+	}
+	if err := lockAdvisory(ctx, tx, slotPositionLockKey(sys.ID, slotID)); err != nil {
+		return err
+	}
+	before, err := childAssignmentImage(ctx, tx, sys.ID, slotID, child.ID, sys.Name, slotName, child.Name)
+	if err != nil {
+		return err
+	}
+	var assignmentID string
+	if err := tx.QueryRow(ctx, `delete from system_slot_assignment
+		where system_id = $1::uuid and slot_id = $2 and child_system_id = $3::uuid returning id`, sys.ID, slotID, child.ID).Scan(&assignmentID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrChildAssignmentMissing
+		}
+		return fmt.Errorf("storage: unassign child system: %w", err)
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "delete", "system_slot_assignment", assignmentID, before, nil); err != nil {
+		return err
+	}
+	hctx, deferred := deferHealth(ctx)
+	if err := p.clearReplacedTx(hctx, tx, actorID, sys.ID, child.ID); err != nil {
+		return err
+	}
+	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
+		return err
+	}
+	deferred.systems.add(ownerRef{ID: sys.ID, Name: sys.Name})
+	if err := deferred.flush(ctx, p, tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("storage: commit unassign child system: %w", err)
+	}
+	return nil
+}
+
+// refuseAssignedChild refuses a move or delete of a system that fills a
+// slot on its parent, naming the slot (#3657). The caller holds the
+// system's row lock, so an assignment racing it is seen or waits.
+func refuseAssignedChild(ctx context.Context, q querier, systemID string) error {
+	var child, parent, slot string
+	err := q.QueryRow(ctx, `select c.name, s.name, r.name from system_slot_assignment ra
+		join system c on c.id = ra.child_system_id join system s on s.id = ra.system_id join system_slot r on r.id = ra.slot_id
+		where ra.child_system_id = $1::uuid order by s.name, r.name limit 1`, systemID).Scan(&child, &parent, &slot)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("storage: check system %s fills no slot: %w", systemID, err)
+	}
+	return &ChildSystemAssigned{Child: child, Parent: parent, Slot: slot}
+}
+
+// markParentsOfFaults marks due each parent whose slot holds one of systems
+// whose health, by its alarms now or as last recorded, is not healthy
+// (#3657, #3696): the parent's rules read the child's open alarms, and the
+// skip's fingerprint reads none, so the mark is durable, as
+// staffedMarkingFaults writes a member component's. It costs one statement
+// when no system given fills a slot.
+func (p *PG) markParentsOfFaults(ctx context.Context, q txQuerier, systems []string) error {
+	rows, err := q.Query(ctx, `select distinct child_system_id::text from system_slot_assignment where child_system_id = any($1::uuid[]) order by 1`, systems)
+	if err != nil {
+		return fmt.Errorf("storage: children in slots among %d systems: %w", len(systems), err)
+	}
+	children, err := scanNames(rows, "children in slots")
+	if err != nil || len(children) == 0 {
+		return err
+	}
+	own, err := systemAlarmInputsMany(ctx, q, children)
+	if err != nil {
+		return err
+	}
+	faulty := make([]bool, len(children))
+	for i, id := range children {
+		faulty[i] = health.SystemValue(own[id]) != health.Healthy
+	}
+	tag, err := q.Exec(ctx, `
+		with x as (
+			select c.id, c.faulty or coalesce(l.v, $4::text) <> $4::text as faulty
+			from unnest($1::uuid[], $2::bool[]) as c(id, faulty)
+			left join lateral (select p.value #>> '{}' as v from property p
+				where p.system_id = c.id and p.property_type_id = (select id from property_type_in_effect() property_type where name = $3::text)
+				  and p.instance = '' and p.provenance = 'calculated'
+				order by p.id desc limit 1) l on true),
+		parent as (
+			select distinct ra.system_id from system_slot_assignment ra join x on x.id = ra.child_system_id and x.faulty)
+		insert into system_event_rule_due (system_id, by_change)
+		select s.id, $5 from system s join parent f on f.system_id = s.id
+		where exists (select 1 from system_event_rule_binding b where b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
+		   or exists (select 1 from system_event_rule_firing rf where rf.system_id = s.id)
+		   or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null)`, children, faulty, healthKey, health.Healthy.String(), byChange(ctx))
+	if err != nil {
+		return fmt.Errorf("storage: mark the parents of %d children: %w", len(children), err)
+	}
+	standardRuleMarks.Add(tag.RowsAffected())
+	return nil
+}
+
+// childStandardAccepted reports whether a child is built to one of a slot's
+// accepted standards; a slot naming none accepts any child.
+func childStandardAccepted(ctx context.Context, q querier, childID string, standards []slotRef) (bool, error) {
+	if len(standards) == 0 {
+		return true, nil
+	}
+	var std *string
+	if err := q.QueryRow(ctx, `select standard_id::text from system where id = $1::uuid`, childID).Scan(&std); err != nil {
+		return false, fmt.Errorf("storage: standard of child %s: %w", childID, err)
+	}
+	for _, st := range standards {
+		if std != nil && *std == st.ID.String() {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// healthChildMembers is the children filling a system's slots that sysRead
+// admits, for its health report (#3657): each with its health by its open
+// alarms (what its slot counts), the slot it fills and those alarms.
+func (p *PG) healthChildMembers(ctx context.Context, q txQuerier, systemID string, sysRead scope.Set) ([]HealthMember, error) {
+	f := newReadFilter(systemTable, sysRead, 2)
+	rows, err := q.Query(ctx, f.With+`
+		select cs.id::text, cs.name, r.name from system_slot_assignment ra
+		join system cs on cs.id = ra.child_system_id join system_slot r on r.id = ra.slot_id
+		where ra.system_id = $1::uuid and `+f.Pred("cs.id")+`
+		order by cs.name, cs.id`, append([]any{systemID}, f.Args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: child members of %s: %w", systemID, err)
+	}
+	var out []HealthMember
+	var ids []string
+	for rows.Next() {
+		m := HealthMember{Kind: "system"}
+		if err := rows.Scan(&m.ID, &m.Name, &m.Slot); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("storage: scan child member: %w", err)
+		}
+		out = append(out, m)
+		ids = append(ids, m.ID)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(out) == 0 {
+		return out, err
+	}
+	own, err := systemAlarmInputsMany(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Health = health.SystemValue(own[out[i].ID]).String()
+		if out[i].Alarms, err = p.openSystemAlarms(ctx, q, out[i].ID, scope.Set{}, sysRead); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}

@@ -164,8 +164,8 @@ func buildBenchFleet(b *testing.B, size benchSize) *benchFleet {
 		b.Fatalf("upsert standard: %v", err)
 	}
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", "bench-standard", storage.SystemSlotSpec{
-		Name: "bench-slot", Label: "Bench Slot", Quorum: 1,
-		AcceptedTypes: []string{"generic-device"}, Impact: "degraded",
+		Name: "bench-slot", Label: "Bench Slot", Quorum: new(1),
+		AcceptedTypes: []string{"generic-device"},
 	}); err != nil {
 		b.Fatalf("declare slot: %v", err)
 	}

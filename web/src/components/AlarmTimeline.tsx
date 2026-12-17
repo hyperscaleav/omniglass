@@ -171,7 +171,7 @@ function RetryButton(props: { id: string; component: string; alarmId: string; on
 
 // createTimelineToggles is the open state of a list's alarm timelines, by
 // alarm id, and the disclosure each row carries: every alarm row that opens
-// its history (the Why strips, the alarms panel, a rule's open alarms, an
+// its history (the Alarms box, the alarms panel, a rule's open alarms, an
 // Activity event that carries an alarm) opens it the same way, in place under
 // the row, and any number can be open at once. A drawer is for forms; a row's
 // history is read where the row is. The toggle is named by what the alarm

@@ -131,7 +131,7 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 		// A slot's key arrives as a bare {slot} path param on PUT
 		// /systems/{name}/slots/{slot}, so an operator types it directly.
 		"system_slot": func(s string) error {
-			_, err := gw.SetSystemSlot(ctx, "", "system", "sysslot-host", storage.SystemSlotSpec{Name: s, Quorum: 1})
+			_, err := gw.SetSystemSlot(ctx, "", "system", "sysslot-host", storage.SystemSlotSpec{Name: s, Quorum: new(1)})
 			return err
 		},
 		// A standard rule's name arrives in a create body and as the {rule}
@@ -144,7 +144,7 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 				return err
 			}
 			fire, sev := `slot.display["power-state"] == "off"`, "warning"
-			_, err := createBoundRule(ctx, gw, "rule-name-proof", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: s, FireCriteria: &fire, Severity: &sev})
+			_, err := createBoundRule(ctx, gw, "rule-name-proof", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: s, FireCriteria: &fire, Severity: &sev})
 			return err
 		},
 		// A group name was validated only by the Huma pattern, on a looser rule that

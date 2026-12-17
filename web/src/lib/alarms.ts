@@ -9,12 +9,12 @@ import { keyPrefix } from "./read";
 // The alarms data layer: thin typed wrappers over the generated client, plus the
 // pure ordering and splitting the panel renders.
 //
-// An ALARM is raised on a COMPONENT by a firing with a severity, and it impairs that component's
-// own health wholesale (#626): any active alarm degrades it, one at an outage
-// severity level (high and above, see lib/severity) is an outage. A system slot the component fills no longer counts it toward quorum
-// while it is down, so the slot can drop below quorum and its impact becomes the
-// system's health. That is the whole chain: alarm on a component, component down,
-// slot below quorum, health.
+// An ALARM is raised on a COMPONENT by a firing with a severity, and its level's
+// health effect moves that component's own health: an outage level (high and
+// above, see lib/severity) is an outage, a degraded level is degraded, and a
+// level with no effect (a Warning) moves nothing. A system's health is the worst
+// of its own open alarms, and the shipped rules raise one on the system when a
+// slot has too few working or healthy components.
 //
 // Clearing keeps the row: what was wrong and when it was wrong outlives the fix,
 // which is the point of the recorded history.
@@ -101,9 +101,21 @@ export function alarmOwnerName(a: Owned): string {
 
 // slotWords names the slots a system's alarm is about, each with the member
 // the rule evaluated there; a member outside the reader's component:read arrives
-// unnamed, and its slot is still named.
-export function slotWords(slots: { slot: string; component?: string }[] | null | undefined): string {
-  return (slots ?? []).map((s) => (s.component ? `${s.slot} (${s.component})` : s.slot)).join(", ");
+// unnamed, and its slot is still named. A component in no slot has no slot name,
+// so it reads "(not in a slot)" beside its own name.
+export function slotWords(slots: { slot: string; component?: string; system?: string; system_id?: string }[] | null | undefined): string {
+  return (slots ?? []).map((s) => {
+    const member = s.component || s.system;
+    if (!s.slot) return member ? `${member} (not in a slot)` : "not in a slot";
+    return member ? `${s.slot} (${member})` : s.slot;
+  }).join(", ");
+}
+
+// slotNameWords is the slots by name alone, once each. A member in no slot reads
+// "not in a slot", never a blank.
+export function slotNameWords(slots: { slot: string }[] | null | undefined): string {
+  const names = (slots ?? []).map((s) => s.slot || "not in a slot");
+  return [...new Set(names)].join(", ");
 }
 
 // ownerOf takes the older form (a component's uuid) or an AlarmOwner.

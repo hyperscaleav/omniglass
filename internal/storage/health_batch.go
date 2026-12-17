@@ -16,20 +16,93 @@ import (
 // their transitions are recorded in one statement. One owner is a batch of
 // one: there is no second path to drift from this one.
 
+// healthFleetLock is the one lock over every owner's health (#3697). A
+// recompute shares it, in the same statement as its owners' own locks and
+// before them, and a write over more owners than maxHealthLocks holds it alone
+// and takes no owner's: Postgres keeps every lock in one table of a fixed
+// size, about 6,400 at the settings it ships with, so a lock for each owner of
+// a large fleet fails each time it is tried.
+const healthFleetLock = healthKey + "/fleet"
+
+// maxHealthLocks is the most owners a recompute locks one by one. An
+// evaluation batch (defaultBatchSize) stays well under it.
+const maxHealthLocks = 1000
+
+// healthFleetHeldKey carries on a ctx that its transaction holds
+// healthFleetLock alone, so no owner's lock is taken.
+type healthFleetHeldKey struct{}
+
+func healthFleetHeld(ctx context.Context) bool { return ctx.Value(healthFleetHeldKey{}) != nil }
+
+// lockHealthFleet takes every owner's health lock at once, for the rest of the
+// transaction, and returns the ctx its recompute runs on. It waits for every
+// recompute in progress, and every later one waits for it.
+func lockHealthFleet(ctx context.Context, q txQuerier) (context.Context, error) {
+	if healthFleetHeld(ctx) {
+		return ctx, nil
+	}
+	if err := lockAdvisory(ctx, q, healthFleetLock); err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, healthFleetHeldKey{}, true), nil
+}
+
 // lockHealthOwners takes the health locks of ids, of one kind, in the order
 // given (the caller's id order), in one statement.
 func lockHealthOwners(ctx context.Context, q txQuerier, ownerKind string, ids []string) error {
-	if len(ids) == 0 {
+	if len(ids) == 0 || healthFleetHeld(ctx) {
 		return nil
 	}
 	keys := make([]string, len(ids))
 	for i, id := range ids {
 		keys[i] = healthLockKey(ownerKind, id)
 	}
-	if _, err := q.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(k, 0)) from unnest($1::text[]) as k`, keys); err != nil {
+	if _, err := q.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended($2, 0)), pg_advisory_xact_lock(hashtextextended(k, 0))
+		from unnest($1::text[]) as k`, keys, healthFleetLock); err != nil {
 		return fmt.Errorf("storage: lock health of %d %ss: %w", len(ids), ownerKind, err)
 	}
 	return nil
+}
+
+// lockHealthComponents takes the health locks of the components ids, as
+// lockHealthOwners does, unless the recompute would move more than
+// maxHealthLocks owners: the systems the components are members of, and the
+// others it names. Then it takes healthFleetLock alone and no owner's, and the
+// ctx it returns says so. The systems are counted before any lock is taken,
+// because a write that shares the fleet's lock and then asks for it alone
+// deadlocks with one that shares it and waits for a lock the first holds. It is
+// one statement, so the count costs no round trip.
+func lockHealthComponents(ctx context.Context, q txQuerier, ids []string, others int) (context.Context, error) {
+	if len(ids) == 0 || healthFleetHeld(ctx) {
+		return ctx, nil
+	}
+	keys := make([]string, len(ids))
+	for i, id := range ids {
+		keys[i] = healthLockKey("component", id)
+	}
+	var alone bool
+	var locked int
+	if err := q.QueryRow(ctx, `
+		with n as materialized (
+			select count(*) + $4::int + cardinality($1::uuid[]) > $5::int as alone
+			from (select distinct system_id from system_member where component_id = any($1::uuid[]) limit $5::int + 1) m),
+		fleet as materialized (
+			select n.alone, case when n.alone then pg_advisory_xact_lock(hashtextextended($3, 0))::text
+				else pg_advisory_xact_lock_shared(hashtextextended($3, 0))::text end as taken from n),
+		owners as materialized (
+			select fleet.alone, case when not fleet.alone then pg_advisory_xact_lock(hashtextextended(k, 0))::text end as own
+			from fleet cross join unnest($2::text[]) as k)
+		select bool_or(alone), count(own) from owners`,
+		ids, keys, healthFleetLock, others, maxHealthLocks).Scan(&alone, &locked); err != nil {
+		return ctx, fmt.Errorf("storage: lock health of %d components: %w", len(ids), err)
+	}
+	if !alone && locked != len(ids) {
+		return ctx, fmt.Errorf("storage: lock health of %d components: took %d", len(ids), locked)
+	}
+	if alone {
+		ctx = context.WithValue(ctx, healthFleetHeldKey{}, true)
+	}
+	return ctx, nil
 }
 
 // healthRecord is one owner's computed verdict, to record.
@@ -152,14 +225,24 @@ func componentHealthCauses(ctx context.Context, q txQuerier, ids []string) (map[
 }
 
 // systemAlarmInputsMany is systemAlarmInputs for many systems, in one
-// statement: each one's open alarms as its health reads them, oldest first.
+// statement: each one's open alarms as its health reads them, oldest first,
+// each saying whether its root is outside the system (#3656).
 func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string) (map[string][]health.SystemAlarm, error) {
 	out := make(map[string][]health.SystemAlarm, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `
-		select a.system_id::text, l.health_effect, a.message, coalesce(case when a.promoted_at is null then a.root_alarm_id::text end, ''), r.raised_at
+		with recursive inside(top, id) as (
+			select s, s from unnest($1::uuid[]) as s
+			union
+			select i.top, c.id from inside i join system c on c.parent_id = i.id
+		)
+		select a.system_id::text, a.id::text, a.raised_at, l.health_effect, a.message,
+			coalesce(case when a.promoted_at is null then a.root_alarm_id::text end, ''), r.raised_at,
+			r.id is not null and not exists (select 1 from inside i where i.top = a.system_id
+				and (r.system_id = i.id or r.component_id in (select m.component_id from system_member m where m.system_id = i.id))),
+			coalesce((select array_agg(distinct x.slot_name order by x.slot_name) from alarm_slot x where x.alarm_id = a.id and x.slot_name <> ''), '{}')
 		from alarm a join severity_level l on l.name = a.severity
 		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null
 		where a.system_id = any($1::uuid[]) and a.cleared_at is null
@@ -172,7 +255,7 @@ func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string) (map[
 		var id string
 		var a health.SystemAlarm
 		var since *time.Time
-		if err := rows.Scan(&id, &a.Effect, &a.Message, &a.Root, &since); err != nil {
+		if err := rows.Scan(&id, &a.ID, &a.Since, &a.Effect, &a.Message, &a.Root, &since, &a.RootOutside, &a.Slots); err != nil {
 			return nil, fmt.Errorf("storage: scan system alarms: %w", err)
 		}
 		if since != nil {
@@ -185,18 +268,57 @@ func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string) (map[
 	return out, rows.Err()
 }
 
-// systemsStaffedByMany is systemsStaffedBy for many components: the systems
-// any of them staffs, in one statement.
-func systemsStaffedByMany(ctx context.Context, q txQuerier, ids []string) ([]ownerRef, error) {
-	if len(ids) == 0 {
-		return nil, nil
+// systemsToRecord is which of the systems this recompute writes health for
+// (#3697). On a fresh install, and on an upgraded one that has finished its
+// switch, all of them. Until the switch every system keeps the health the
+// upgrade found it with, and after a late switch (SwitchHealthWhenDrained) so
+// does each system the upgrade marked that is not evaluated yet, so none reads
+// healthy before the shipped rules have run on it. A system with no health
+// written yet, such as one created since the upgrade, is always written.
+func (p *PG) systemsToRecord(ctx context.Context, q txQuerier, ids []string) ([]string, error) {
+	// Never cached here: inside the flip's own transaction this reads its
+	// uncommitted switch, so only a committed answer is held (NewPG,
+	// SwitchHealthWhenDrained).
+	if p.healthSwitched.Load() {
+		return ids, nil
 	}
-	rows, err := q.Query(ctx, `
-		select distinct s.id, s.name from system_slot_assignment ra join system s on s.id = ra.system_id
-		where ra.component_id = any($1::uuid[]) order by 2`, ids)
+	rows, err := q.Query(ctx, `select t.s::text from unnest($1::uuid[]) with ordinality as t(s, n)
+		where not exists (select 1 from system_health_switch w where w.mode = 'slots'
+				or exists (select 1 from system_event_rule_due d where d.system_id = t.s and `+upgradeMarkSQL+`))
+		   or not exists (select 1 from property p where p.system_id = t.s and p.instance = '' and p.provenance = 'calculated'
+				and p.property_type_id = (select id from property_type_in_effect() property_type where name = $2::text))
+		order by n`, ids, healthKey)
 	if err != nil {
-		return nil, fmt.Errorf("storage: systems staffed by %d components: %w", len(ids), err)
+		return nil, fmt.Errorf("storage: systems whose health comes from their alarms: %w", err)
 	}
-	defer rows.Close()
-	return scanOwnerRefs(rows, "systems staffed by")
+	return scanNames(rows, "systems whose health comes from their alarms")
+}
+
+// keptHealthReason says why a system's health is not worked out from its
+// alarms yet, "" when it is.
+func (p *PG) keptHealthReason(ctx context.Context, q querier, systemID string) (string, error) {
+	if p.healthSwitched.Load() {
+		return "", nil
+	}
+	var waiting, marked bool
+	if err := q.QueryRow(ctx, `select exists (select 1 from system_health_switch w where w.mode = 'slots'),
+		exists (select 1 from system_health_switch w join system_event_rule_due d on `+upgradeMarkSQL+` where d.system_id = $1::uuid)`, systemID).Scan(&waiting, &marked); err != nil {
+		return "", fmt.Errorf("storage: read the health switch: %w", err)
+	}
+	switch {
+	case waiting:
+		return "kept from before the upgrade until the system rules have run on every system", nil
+	case marked:
+		return "kept from before the upgrade until the system rules have run on this system", nil
+	}
+	return "", nil
+}
+
+// learnHealthSwitch holds health as coming from alarms when the committed
+// switch says so, so a fresh or switched install skips the read from its
+// first recompute. A database not migrated yet holds nothing.
+func (p *PG) learnHealthSwitch(ctx context.Context) {
+	if done, err := healthSwitchDone(ctx, p.pool); err == nil && done {
+		p.healthSwitched.Store(true)
+	}
 }

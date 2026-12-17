@@ -42,7 +42,7 @@ import SystemTypeSelect from "./SystemTypeSelect";
 import MembershipsField from "./MembershipsField";
 import MoveEntity from "./MoveEntity";
 import type { PickerOption } from "./ui/Picker";
-import { Plus } from "./icons";
+import { Plus, RefreshCw } from "./icons";
 import { bucketPhrase, nameBucket, penIncomplete } from "../lib/namegen";
 import { createFieldFocus, type FormProblem } from "../lib/form_problems";
 import { labelDraftQuery, nameRefused, recoverFromMovedName, useLabelDraft } from "../lib/labeldraft";
@@ -167,9 +167,10 @@ export default function EntityForm(props: {
     return hit ? entityLabel(hit) : handle;
   };
 
+  // The list read this form finds its row in.
+  const list = () => (props.kind === "system" ? systems : props.kind === "location" ? locations : components);
   const row = createMemo<Record<string, unknown> | undefined>(() => {
-    const list = props.kind === "system" ? systems.data : props.kind === "location" ? locations.data : components.data;
-    return (list as { id: string }[] | undefined)?.find((r) => r.id === props.id) as Record<string, unknown> | undefined;
+    return (list().data as { id: string }[] | undefined)?.find((r) => r.id === props.id) as Record<string, unknown> | undefined;
   });
   const raw = () => row() as { id: string; name: string; label?: string; label_generated?: boolean } | undefined;
 
@@ -427,7 +428,19 @@ export default function EntityForm(props: {
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
       </Show>
-      <Show when={raw()} fallback={<div class="skeleton h-24 w-full" />}>
+      <Show
+        when={raw()}
+        fallback={
+          <Show when={list().error} fallback={<div class="skeleton h-24 w-full" />}>
+            {(e) => (
+              <div role="alert" class="alert alert-error alert-soft text-sm">
+                <span>Could not read this {props.kind}: {describeError(e())}</span>
+                <Button size="xs" icon={RefreshCw} loading={list().isFetching} onClick={() => list().refetch()}>Retry</Button>
+              </div>
+            )}
+          </Show>
+        }
+      >
         <div class={SECTION}>
           <span class={EYEBROW}>Identity</span>
           <Show

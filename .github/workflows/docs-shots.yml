@@ -118,6 +118,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+      - uses: ./.github/actions/docker-mirror
       # make docs-shots builds the lab (make: the image and the binary, with only
       # Docker), so the job needs no Go toolchain.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

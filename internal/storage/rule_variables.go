@@ -514,6 +514,15 @@ func (p *PG) reprimeReaders(ctx context.Context, tx pgx.Tx, name string, comps f
 	if err := marks(); err != nil {
 		return err
 	}
+	ids := make([]string, len(rs))
+	for i, r := range rs {
+		ids[i] = r.ID
+	}
+	return p.settlingRules(ctx, tx, ids, func(ctx context.Context) error { return p.reprime(ctx, tx, rs, name, comps) })
+}
+
+// reprime is reprimeReaders' evaluation, of the rules rs it holds.
+func (p *PG) reprime(ctx context.Context, tx pgx.Tx, rs []EventRule, name string, comps func(ruleID string) ([]string, error)) error {
 	var now time.Time
 	m := newRuleMatcher(p, nil)
 	for _, r := range rs {
@@ -564,7 +573,7 @@ func (p *PG) markVariableSystemsDue(ctx context.Context, tx pgx.Tx, name, kind, 
 		return nil // a system's cascade holds no component
 	}
 	rows, err := tx.Query(ctx, `select distinct s.id::text from system s
-		join system_event_rule_binding b on b.system_id = s.id or b.standard_id = s.standard_id
+		join system_event_rule_binding b on (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 		where `+systemsUnderSQL(kind)+`
 		  and b.rule_id in (select rule_id from system_event_rule_variable_read where variable_name = $1)
 		order by 1`, name, nullIfEmpty(ownerID))
@@ -575,7 +584,7 @@ func (p *PG) markVariableSystemsDue(ctx context.Context, tx pgx.Tx, name, kind, 
 	if err != nil {
 		return err
 	}
-	return p.markStandardRulesDue(ctx, tx, ids...)
+	return p.markSystemsChanged(ctx, tx, ids...)
 }
 
 // criteriaVariables holds the variables a write's criteria read to the
@@ -742,7 +751,7 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 		}
 		if len(movedSystems) > 0 {
 			srows, err := tx.Query(ctx, `select distinct s.id::text from system s
-				join system_event_rule_binding b on b.system_id = s.id or b.standard_id = s.standard_id
+				join system_event_rule_binding b on (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
 				where s.id = any($1::uuid[]) and b.rule_id in (select rule_id from system_event_rule_variable_read)
 				order by 1`, movedSystems)
 			if err != nil {
@@ -752,7 +761,7 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 			if err != nil {
 				return err
 			}
-			if err := p.markStandardRulesDue(ctx, tx, ids...); err != nil {
+			if err := p.markSystemsChanged(ctx, tx, ids...); err != nil {
 				return err
 			}
 		}

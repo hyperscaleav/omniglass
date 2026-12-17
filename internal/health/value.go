@@ -12,17 +12,13 @@ type Value int
 
 // The order IS the severity ranking: Worse and RollUp compare these values
 // directly, so a new value is inserted at its rank rather than appended.
-// Incomplete sits between Healthy and Degraded because a commissioning gap is
-// worth surfacing above a clean system and worth burying under anything
-// actually broken.
+// Incomplete keeps its rank between Healthy and Degraded, so an old row reads
+// as it did.
 const (
 	Healthy Value = iota
-	// Incomplete is a slot short of quorum because the hardware was never
-	// installed, rather than because installed hardware is failing. No alarm
-	// will ever fire for it: nothing exists yet to alarm. It is deliberately
-	// not a failure, because most of a real fleet is mid-commissioning for
-	// months and folding that into Outage paints the whole canvas red and
-	// teaches an operator to ignore it.
+	// Incomplete is read from history only (#3645): a system short of parts
+	// nobody put in recorded it before the system-incomplete rule raised a
+	// Warning for that instead. Nothing computes it now.
 	Incomplete
 	Degraded
 	Outage
@@ -57,8 +53,8 @@ func ParseValue(s string) Value {
 }
 
 // Worse returns the more severe of two health values. Rollup is worst-wins at
-// every level: one slot in outage puts its system in outage regardless of how
-// many other slots are fine.
+// every level: one outage alarm puts its system in outage regardless of how
+// many lesser ones are open beside it.
 func Worse(a, b Value) Value {
 	if a > b {
 		return a
@@ -66,54 +62,29 @@ func Worse(a, b Value) Value {
 	return b
 }
 
-// ImpactValue maps a slot's declared impact to the value an impaired slot
-// contributes. An unrecognized impact is Degraded rather than Healthy: an
-// impaired slot should never be silently harmless because of a bad value.
-func ImpactValue(impact string) Value {
-	switch impact {
-	case "outage":
-		return Outage
-	case "none":
-		return Healthy
-	default:
-		return Degraded
-	}
-}
-
-// Component is a component as the rollup sees it: only its own current
-// health, from its active alarms. An alarm impairs a component wholesale
-// now (#626): there is no per-capability degradation left to resolve, so a
-// component's own state is the whole of what a slot it occupies can see.
+// Component is a member of a slot as the slot's counts see it: its own
+// health, from its open alarms.
 type Component struct {
 	Name  string
 	Value Value
-	// Cause is why it is what it is (#3102): what SystemCause reads.
-	Cause Cause
 }
 
-// Occupies reports whether this component currently satisfies a slot it
-// fills: a component whose own health is Outage (down) cannot be counted
-// toward a slot's quorum, regardless of which slot asked or which alarm is
-// behind it. A Degraded component still occupies: severity is how loudly to
-// page somebody, not a second threshold for staffing, so an info or warning
-// alarm never shorts a slot by itself. This is the mechanism by which a
-// high-severity alarm reaches a system: impair the component down to Outage, and
-// every slot it occupies loses one occupant.
+// Occupies reports whether this member works: no open alarm on it means
+// outage. A degraded member still works, so it still counts.
 func (c Component) Occupies() bool {
 	return c.Value != Outage
 }
 
-// Slot is a slot as the rollup sees it: how many occupants it needs, what its
-// failure means, and who was assigned to it.
+// Slot is a slot and who was put in it. A slot says how many members it
+// needs; what a fault in it means is a rule's job (#3645).
 type Slot struct {
 	Name     string
 	Quorum   int
-	Impact   string
 	Assigned []Component
 }
 
-// Satisfying counts the assigned components that currently occupy the slot
-// (their own health is not Outage).
+// Satisfying counts the members that work: none of their open alarms means
+// outage.
 func (r Slot) Satisfying() int {
 	n := 0
 	for _, c := range r.Assigned {
@@ -124,71 +95,46 @@ func (r Slot) Satisfying() int {
 	return n
 }
 
-// want is the quorum floor Impaired, Short, and Spare all measure against. A
-// quorum of zero or less is treated as one: a slot that wants nobody is not
-// a slot.
-func (r Slot) want() int {
-	if r.Quorum < 1 {
-		return 1
+// Healthy counts the members with no open alarm that means outage or
+// degraded.
+func (r Slot) Healthy() int {
+	n := 0
+	for _, c := range r.Assigned {
+		if c.Value < Degraded {
+			n++
+		}
 	}
-	return r.Quorum
+	return n
 }
 
-// Impaired reports whether the slot has fallen below its quorum.
+// want is how many members the slot needs. Zero is an optional slot: the
+// system does not need it.
+func (r Slot) want() int {
+	return max(r.Quorum, 0)
+}
+
+// Impaired reports whether fewer members work than the slot needs. An
+// optional slot never is.
 func (r Slot) Impaired() bool {
 	return r.Satisfying() < r.want()
 }
 
-// Short is how many more occupants the slot needs to reach quorum; zero
-// once it does.
+// Filled reports whether enough members were put in the slot, working or
+// not.
+func (r Slot) Filled() bool {
+	return len(r.Assigned) >= r.want()
+}
+
+// Short is how many more working members the slot needs to reach quorum;
+// zero once it does.
 func (r Slot) Short() int {
-	if n := r.want() - r.Satisfying(); n > 0 {
-		return n
-	}
-	return 0
+	return max(r.want()-r.Satisfying(), 0)
 }
 
-// Spare is how many occupants the slot has beyond quorum, the depth it has
-// left before losing one would impair it; zero at or below quorum.
+// Spare is how many working members the slot has beyond quorum; zero at or
+// below it.
 func (r Slot) Spare() int {
-	if n := r.Satisfying() - r.want(); n > 0 {
-		return n
-	}
-	return 0
-}
-
-// Down counts the assigned components that are not currently occupying the
-// slot, which after #626 is exactly those whose own health is Outage.
-func (r Slot) Down() int {
-	return len(r.Assigned) - r.Satisfying()
-}
-
-// Contributes is the health this slot hands its system, and it distinguishes
-// two different ways of being short.
-//
-// A slot whose assigned hardware is FAILING contributes what the slot declared
-// that failure means: its Impact. A slot that is short because the hardware was
-// never installed contributes Incomplete instead. Impact answers "what does it
-// mean when this breaks", and an empty slot has not broken; treating the two
-// alike would let a room that was never commissioned page somebody.
-//
-// The failing case is tested first, so a slot that is BOTH under-installed and
-// partly alarming reports the live failure. That is the worse of the two by
-// rank, and the actionable one: somebody is already on their way to the missing
-// box, and nobody is on their way to the dead one.
-// A slot that declares its own failure harmless (impact none) declares its own
-// absence harmless too: reporting Incomplete for one would put a permanent
-// commissioning gap on every confidence monitor nobody ever intends to staff,
-// which is the same saturation Incomplete exists to prevent. An unrecognized
-// impact still reads as a gap rather than harmless, matching ImpactValue.
-func (r Slot) Contributes() Value {
-	if r.Down() > 0 && r.Impaired() {
-		return ImpactValue(r.Impact)
-	}
-	if len(r.Assigned) < r.want() && ImpactValue(r.Impact) != Healthy {
-		return Incomplete
-	}
-	return Healthy
+	return max(r.Satisfying()-r.want(), 0)
 }
 
 // Alternate is one way a choice can be satisfied: a named group of slots that
@@ -202,21 +148,36 @@ type Alternate struct {
 	Slots []Slot
 }
 
-// Fraction is the share of this alternate's slots that are at quorum (not
-// Impaired). An alternate with no slots is 0, never vacuously satisfied: a
-// choice cannot be answered by a group that declares nothing, so a naive
-// "count satisfied == count total" (0 == 0) must not read as fully satisfied.
-func (a Alternate) Fraction() float64 {
-	if len(a.Slots) == 0 {
-		return 0
-	}
-	n := 0
+// share is the part of the alternate's needed slots (quorum above zero) that
+// ok holds for. An alternate that needs nothing is 0, never all of nothing:
+// a choice cannot be answered by a group that asks for nothing.
+func (a Alternate) share(ok func(Slot) bool) float64 {
+	needed, n := 0, 0
 	for _, r := range a.Slots {
-		if !r.Impaired() {
+		if r.want() == 0 {
+			continue
+		}
+		needed++
+		if ok(r) {
 			n++
 		}
 	}
-	return float64(n) / float64(len(a.Slots))
+	if needed == 0 {
+		return 0
+	}
+	return float64(n) / float64(needed)
+}
+
+// Installed is the share of the slots this alternate needs that had enough
+// members put in them, working or not.
+func (a Alternate) Installed() float64 {
+	return a.share(Slot.Filled)
+}
+
+// Fraction is the share of the slots this alternate needs that have enough
+// working members.
+func (a Alternate) Fraction() float64 {
+	return a.share(func(r Slot) bool { return !r.Impaired() })
 }
 
 // Choice is an exclusive-or group: a system satisfies it through exactly one
@@ -230,68 +191,27 @@ type Choice struct {
 	Alternates []Alternate
 }
 
-// Active returns the best-satisfied alternate (the highest Fraction), ties
-// broken by declaration order (the earlier one wins, checked with strict
-// greater-than so a later tie never displaces it). An alternate with no
-// slots is skipped entirely, never eligible to be active: see Fraction.
-// False when every alternate is empty, so the choice has nothing to be
-// active about.
+// Active is the alternate the system was built to: the one most filled
+// (Installed), then the one with the most working slots (Fraction), then the
+// one declared first. What was put in comes first so a fault never hands the
+// choice to another alternate: a dead video bar is still how the system was
+// built, and its empty parts-built alternate must not hide the outage. An
+// alternate with no slots is never active. False when every alternate is
+// empty.
 func (c Choice) Active() (Alternate, bool) {
-	best := -1.0
 	var active Alternate
 	found := false
 	for _, alt := range c.Alternates {
 		if len(alt.Slots) == 0 {
 			continue
 		}
-		if f := alt.Fraction(); f > best {
-			best = f
-			active = alt
-			found = true
+		switch {
+		case !found, alt.Installed() > active.Installed(),
+			alt.Installed() == active.Installed() && alt.Fraction() > active.Fraction():
+			active, found = alt, true
 		}
 	}
 	return active, found
-}
-
-// Contributes is the health this choice hands its system: the worst-wins
-// fold of its active alternate's own slots, the same per-slot impact fold an
-// unconditional slot set gets. Winning the choice does not make an
-// alternate's own slots immune to their own impact: an active alternate that
-// is itself short still contributes what its short slots declare. A choice
-// with no non-empty alternate (nothing declared on either side) contributes
-// nothing, the same as a system with no slots.
-func (c Choice) Contributes() Value {
-	active, ok := c.Active()
-	if !ok {
-		return Healthy
-	}
-	v := Healthy
-	for _, r := range active.Slots {
-		v = Worse(v, r.Contributes())
-	}
-	return v
-}
-
-// SystemValueWith rolls a system's slots into one health value, worst-wins,
-// across two kinds of input: unconditional slots that always count, and
-// choices where only the best-satisfied alternate's slots count (#626).
-// SystemValue is the special case with no choices.
-func SystemValueWith(unconditional []Slot, choices []Choice) Value {
-	v := Healthy
-	for _, r := range unconditional {
-		v = Worse(v, r.Contributes())
-	}
-	for _, c := range choices {
-		v = Worse(v, c.Contributes())
-	}
-	return v
-}
-
-// SystemValue rolls a system's slots into one health value, worst-wins. A
-// system with no slots is Healthy: nothing has been claimed about it, and
-// claiming otherwise would paint every unmodelled system as broken.
-func SystemValue(slots []Slot) Value {
-	return SystemValueWith(slots, nil)
 }
 
 // RollUp folds already-computed child values into a parent, worst-wins. It is
@@ -320,18 +240,18 @@ func ValidEffect(s string) bool {
 }
 
 // The ranks the pre-#2558 rule split on, kept only to derive the effect of a
-// custom level created without one: below warning is none, below high is
-// degraded, else outage.
+// custom level created without one: below average is none (a warning no longer
+// changes health, #3645), below high is degraded, else outage.
 const (
-	warningRank = 20
+	averageRank = 30
 	highRank    = 40
 )
 
 // DefaultEffect derives a level's health effect from its rank for a custom
-// level that did not declare one, by the old floors.
+// level that did not declare one.
 func DefaultEffect(rank int) string {
 	switch {
-	case rank < warningRank:
+	case rank < averageRank:
 		return EffectNone
 	case rank < highRank:
 		return EffectDegraded

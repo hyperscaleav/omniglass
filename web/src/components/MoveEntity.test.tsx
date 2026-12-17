@@ -79,7 +79,11 @@ describe("MoveEntity", () => {
 
   it("moves a component to another system by leaving the old one, freeing the slot it held", async () => {
     applySteps.mockResolvedValue(undefined);
-    systemSlots.mockImplementation(async (s: string) => (s === "sys-a" ? [{ name: "dsp", label: "DSP", assigned: 1, assigned_to: ["dsp-1"], quorum: 1 }] : []));
+    systemSlots.mockImplementation(async (s: string) => (s === "sys-a" ? [
+      { name: "dsp", label: "DSP", assigned: 1, assigned_to: ["dsp-1"], quorum: 1 },
+      // A child system of the same name is not this component.
+      { name: "half", label: "Half", assigned: 1, assigned_to: ["dsp-1"], quorum: 1, holds: "systems" },
+    ] : []));
     mount({ systems: [{ value: "sys-a", label: "Boardroom A" }, { value: "sys-b", label: "Boardroom B" }], members: [member("sys-a", true)] });
     openPanel();
     fireEvent.click(screen.getByRole("radio", { name: "Another system" }));
@@ -100,6 +104,7 @@ describe("MoveEntity", () => {
     systemSlots.mockImplementation(async (s: string) => (s === "sys-b" ? [
       { name: "mics", label: "Mics", assigned: 1, capacity: 2, quorum: 1, assigned_to: [] },
       { name: "dsp", label: "DSP", assigned: 1, capacity: 1, quorum: 1, assigned_to: ["other"] },
+      { name: "half", label: "Half", assigned: 0, quorum: 1, assigned_to: [], holds: "systems" },
     ] : []));
     mount({ systems: [{ value: "sys-b", label: "Boardroom B" }], members: [member("sys-a", true)] });
     openPanel();
@@ -109,6 +114,8 @@ describe("MoveEntity", () => {
     fireEvent.input(slot, { target: { value: "" } });
     const options = await screen.findAllByRole("option");
     expect(options.find((o) => o.textContent?.startsWith("DSP"))?.getAttribute("aria-disabled")).toBe("true");
+    // A slot that holds systems takes no component.
+    expect(options.some((o) => o.textContent?.startsWith("Half"))).toBe(false);
     await pickInPicker(slot, "Mics");
     fireEvent.click(screen.getByRole("button", { name: "Move" }));
     await waitFor(() => expect(applySteps).toHaveBeenCalled());

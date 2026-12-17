@@ -1,9 +1,13 @@
 package scripts
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // These drive scripts/ci-changes.sh, which the changes job in test.yml runs to
@@ -92,6 +96,54 @@ func TestCIChangesRunsEverythingWhenADraftIsMarkedReady(t *testing.T) {
 	for _, k := range []string{"docs", "go", "web", "gen", "image"} {
 		if got[k] != "true" {
 			t.Errorf("%s = %s, want true", k, got[k])
+		}
+	}
+}
+
+// The changes action asks GitHub whether a PR its event calls a draft still is
+// one (#3711). A push and "ready for review" seconds apart leave the push's run
+// standing, and its event says draft: e2e and smoke-lab then passed without
+// running on a PR that was ready.
+func TestCIChangesAsksWhetherADraftStillIsOne(t *testing.T) {
+	requireTools(t)
+	b, err := os.ReadFile("../.github/actions/changes/action.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var action struct {
+		Runs struct {
+			Steps []struct{ Run string }
+		}
+	}
+	if err := yaml.Unmarshal(b, &action); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	fake := `#!/usr/bin/env bash
+case "$2" in
+  repos/o/r/pulls/7/files) echo internal/a.go ;;
+  repos/o/r/pulls/7) printf '{"draft":%s}' "$NOW" | jq "$4" ;;
+  *) echo "fake gh: unexpected: $*" >&2; exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ event, now, image string }{
+		{"true", "false", "true"},
+		{"true", "true", "false"},
+		{"false", "false", "true"},
+	} {
+		cmd := exec.Command("bash", "-c", action.Runs.Steps[0].Run)
+		cmd.Dir = ".."
+		cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "GITHUB_OUTPUT="+filepath.Join(t.TempDir(), "out"),
+			"EVENT=pull_request", "ACTION=synchronize", "REPO=o/r", "NUMBER=7", "DRAFT="+tc.event, "NOW="+tc.now)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("the changes action: %v\n%s", err, out)
+		}
+		if !strings.Contains(string(out), "image="+tc.image+"\n") {
+			t.Errorf("draft in the event %s, now %s: want image=%s, got\n%s", tc.event, tc.now, tc.image, out)
 		}
 	}
 }

@@ -80,7 +80,7 @@ func TestFleetViewAPI(t *testing.T) {
 	c.do(ownerTok, http.MethodPost, "/standards", map[string]any{"name": "hq-room", "label": "HQ Room"}, http.StatusCreated)
 	c.do(ownerTok, http.MethodPatch, "/standards/local/hq-room/slots/table-mic", map[string]any{
 		"label": "Table Microphone", "quorum": 1,
-		"accepted_types": []string{"video-bar"}, "impact": "outage",
+		"accepted_types": []string{"video-bar"},
 	}, http.StatusOK)
 	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": "hq-1", "standard_id": "hq-room", "location": "hq-r1"}, http.StatusCreated)
 	bar := storagetest.MintProduct(t, ctx, gw, "video-bar")
@@ -189,10 +189,12 @@ func TestFleetViewAPI(t *testing.T) {
 	c.do(ownerTok, http.MethodPost, "/components/bar-1/alarms", map[string]any{
 		"severity": "high", "message": "no route to host",
 	}, http.StatusCreated)
+	tick(t, ctx, gw)
 
 	v = view(ownerTok)
-	if v.OpenAlarms == nil || *v.OpenAlarms != 1 {
-		t.Errorf("open_alarms after one raise = %v, want 1", v.OpenAlarms)
+	// bar-1's alarm and the component-outage alarm it set off on the system (#3697).
+	if v.OpenAlarms == nil || *v.OpenAlarms != 2 {
+		t.Errorf("open_alarms after one raise = %v, want 2", v.OpenAlarms)
 	}
 	if got := v.Systems[0].Dots[0].Verdict; got != "outage" {
 		t.Errorf("dot verdict after a high alarm = %q, want outage", got)

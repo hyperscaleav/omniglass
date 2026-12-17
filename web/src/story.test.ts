@@ -112,6 +112,14 @@ describe("checkBody", () => {
     expect(checkBody(body).join("\n")).toContain(`keep it to ${MAX_VISIBLE_LINES}`);
   });
 
+  it("reads a fold inside the details as part of the details", () => {
+    const inner = ["<details><summary>Plan</summary>", "", "a plan", "", "</details>"];
+    const nested = good(SUMMARY).replace("- detail 2 with", [...inner, "- detail 2 with"].join("\n"));
+    expect(checkBody(nested)).toEqual([]);
+    const unfolded = good(SUMMARY).replace("<details><summary>Details for reviewers</summary>", inner.join("\n"));
+    expect(checkBody(unfolded).join("\n")).toContain("lines show before the fold");
+  });
+
   it("reads the summary before the first heading, label or list", () => {
     expect(summaryOf(`${SUMMARY}\n\n## Scope\nmore`)).toBe(SUMMARY);
     expect(summaryOf(`<!-- a template note -->\n${SUMMARY}\n- a list`)).toBe(SUMMARY);

@@ -133,3 +133,34 @@ func TestAQueuedForkPRIsSkippedAsOnItsPR(t *testing.T) {
 		t.Fatalf("a queued fork PR planned mode %q, want skip: %v", got["mode"], got)
 	}
 }
+
+// prEvent is a pull_request event that says the PR is a draft, or is not.
+func prEvent(draft, headRepo, author string) map[string]string {
+	return map[string]string{"EVENT": "pull_request", "ACTION": "synchronize", "NUMBER": "3694", "HEAD_SHA": queueSHA,
+		"DRAFT": draft, "HEAD_REPO": headRepo, "AUTHOR": author, "BASE_REF": "main", "SETTING": "oneshot", "DEEP": "false"}
+}
+
+// A push and "ready for review" seconds apart start two runs, and the second
+// cancels the first. When that is the push's, its event still calls the PR a
+// draft, so the step asks GitHub (#3711): a PR that is ready by then is
+// reviewed, not skipped to a green check, and one that is still a draft is not.
+func TestADraftIsSkippedOnlyWhileItIsOne(t *testing.T) {
+	const repo, author = "hyperscaleav/omniglass", "hyperscale-agent[bot]"
+	for _, tc := range []struct {
+		what, event, now, want string
+	}{
+		{"a draft in the event, ready by now", "true", `{"isDraft":false}`, "review"},
+		{"still a draft", "true", `{"isDraft":true}`, "skip"},
+		{"not a draft", "false", `{}`, "review"},
+	} {
+		if got := runPlan(t, prEvent(tc.event, repo, author), tc.now); got["mode"] != tc.want {
+			t.Errorf("%s: mode %q, want %s", tc.what, got["mode"], tc.want)
+		}
+	}
+	// A fork or Dependabot run has no token to ask with, and is skipped anyway.
+	for _, env := range []map[string]string{prEvent("true", "outsider/omniglass", "outsider"), prEvent("true", repo, "dependabot[bot]")} {
+		if got := runPlan(t, env, "not JSON: nobody may ask"); got["mode"] != "skip" {
+			t.Errorf("%s on %s: mode %q, want skip", env["AUTHOR"], env["HEAD_REPO"], got["mode"])
+		}
+	}
+}

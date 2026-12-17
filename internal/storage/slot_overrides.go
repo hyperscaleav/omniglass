@@ -2,19 +2,86 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
-// SetSlotOverride sets (expectedInput non-nil) or withdraws (nil) a system's
-// override of one of its slots' expected input (#3206): the system's side of
-// a standard's slot (or of its own), so the override survives a change of the
+// SlotOverrideSpec is a write of a system's override of one of its slots
+// (#3206, #3656): each field set when non-nil and left as it is when nil, and
+// the fields Withdraw names returned to the declaration's. So setting one
+// never drops another.
+type SlotOverrideSpec struct {
+	// ExpectedInput is the input the slot is expected to show here.
+	ExpectedInput *string
+	// Quorum is how many members the slot needs here: 0 for none, and no
+	// more than the slot's capacity.
+	Quorum *int
+	// Withdraw names the fields withdrawn: expected_input, quorum.
+	Withdraw []string
+}
+
+// The fields a slot override holds, by their API names.
+const (
+	SlotOverrideExpectedInput = "expected_input"
+	SlotOverrideQuorum        = "quorum"
+)
+
+// ErrSlotOverrideInvalid is an override the slot cannot take: a quorum below
+// 0 or above the slot's capacity, or a field to withdraw that an override
+// does not hold.
+var ErrSlotOverrideInvalid = errors.New("storage: the slot cannot take this override")
+
+// slotOverrideRow is a system's override of one slot as stored: nil inherits.
+type slotOverrideRow struct {
+	ExpectedInput *string `json:"expected_input,omitempty"`
+	Quorum        *int    `json:"quorum,omitempty"`
+}
+
+func (o slotOverrideRow) empty() bool {
+	return o.ExpectedInput == nil && o.Quorum == nil
+}
+
+// apply is the row ov makes of o, or why the slot cannot take it.
+func (o slotOverrideRow) apply(ov SlotOverrideSpec, capacity *int) (slotOverrideRow, error) {
+	for _, f := range ov.Withdraw {
+		switch f {
+		case SlotOverrideExpectedInput:
+			o.ExpectedInput = nil
+		case SlotOverrideQuorum:
+			o.Quorum = nil
+		default:
+			return o, fmt.Errorf("%w: %q is not a field a slot override holds (expected_input, quorum)", ErrSlotOverrideInvalid, f)
+		}
+	}
+	if ov.ExpectedInput != nil {
+		o.ExpectedInput = ov.ExpectedInput
+	}
+	if ov.Quorum != nil {
+		if *ov.Quorum < 0 {
+			return o, fmt.Errorf("%w: a quorum of %d is below 0", ErrSlotOverrideInvalid, *ov.Quorum)
+		}
+		if capacity != nil && *ov.Quorum > *capacity {
+			return o, fmt.Errorf("%w: a quorum of %d is above the slot's capacity of %d", ErrSlotOverrideInvalid, *ov.Quorum, *capacity)
+		}
+		o.Quorum = ov.Quorum
+	}
+	return o, nil
+}
+
+// SetSlotOverride writes a system's override of one of its slots (#3206,
+// #3656): its expected input and quorum, each set and withdrawn on its own
+// (SlotOverrideSpec), so the override survives a change of the
 // declaration's default, as a contract property's does. Audited; read and
 // action are the caller's system:read and system:update sets (a system it
 // may read but not update is ErrSystemForbidden). An unknown slot is
-// ErrSlotNotFound.
-func (p *PG) SetSlotOverride(ctx context.Context, actorID, systemName, slotName string, expectedInput *string, read, action scope.Set) error {
+// ErrSlotNotFound, an override it cannot take ErrSlotOverrideInvalid. The
+// system's rules are marked due: a quorum moves when a fault in the slot
+// matters, and whether the slot is short.
+func (p *PG) SetSlotOverride(ctx context.Context, actorID, systemName, slotName string, ov SlotOverrideSpec, read, action scope.Set) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin slot override: %w", err)
@@ -28,28 +95,58 @@ func (p *PG) SetSlotOverride(ctx context.Context, actorID, systemName, slotName 
 	if err != nil {
 		return err
 	}
-	var before *string
-	_ = tx.QueryRow(ctx, `select expected_input from system_slot_override where system_id = $1::uuid and slot_id = $2`, sys.ID, slotID).Scan(&before)
-	if expectedInput == nil {
+	var capacity *int
+	// FOR SHARE holds the capacity until commit, so a declaration lowering it
+	// waits and then sees this override (quorumOverridesFit).
+	if err := tx.QueryRow(ctx, `select capacity from system_slot where id = $1 for share`, slotID).Scan(&capacity); err != nil {
+		return fmt.Errorf("storage: read slot %s/%s: %w", systemName, slotName, err)
+	}
+	// FOR UPDATE locks nothing while no row exists, so two first writes to
+	// one slot would each read none and the later one would drop the
+	// other's field. The lock on (system, slot) is taken before the read.
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "slot-override:"+sys.ID+"/"+slotID); err != nil {
+		return fmt.Errorf("storage: lock slot override %s/%s: %w", systemName, slotName, err)
+	}
+	var before slotOverrideRow
+	err = tx.QueryRow(ctx, `select expected_input, quorum from system_slot_override where system_id = $1::uuid and slot_id = $2 for update`,
+		sys.ID, slotID).Scan(&before.ExpectedInput, &before.Quorum)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("storage: read slot override %s/%s: %w", systemName, slotName, err)
+	}
+	if p.slotOverrideRead != nil {
+		p.slotOverrideRead()
+	}
+	after, err := before.apply(ov, capacity)
+	if err != nil {
+		return err
+	}
+	if after.empty() {
 		if _, err := tx.Exec(ctx, `delete from system_slot_override where system_id = $1::uuid and slot_id = $2`, sys.ID, slotID); err != nil {
 			return fmt.Errorf("storage: withdraw slot override %s/%s: %w", systemName, slotName, err)
 		}
-	} else if _, err := tx.Exec(ctx, `insert into system_slot_override (system_id, slot_id, expected_input) values ($1::uuid, $2, $3)
-		on conflict (system_id, slot_id) do update set expected_input = excluded.expected_input, updated_at = now()`,
-		sys.ID, slotID, *expectedInput); err != nil {
+	} else if _, err := tx.Exec(ctx, `insert into system_slot_override (system_id, slot_id, expected_input, quorum) values ($1::uuid, $2, $3, $4)
+		on conflict (system_id, slot_id) do update set expected_input = excluded.expected_input,
+			quorum = excluded.quorum, updated_at = now()`,
+		sys.ID, slotID, after.ExpectedInput, after.Quorum); err != nil {
 		return fmt.Errorf("storage: set slot override %s/%s: %w", systemName, slotName, err)
 	}
-	image := func(v *string) map[string]any {
+	image := func(o slotOverrideRow) map[string]any {
 		m := map[string]any{"system": sys.Name, "slot": slotName}
-		if v != nil {
-			m["expected_input"] = *v
+		if o.ExpectedInput != nil {
+			m[SlotOverrideExpectedInput] = *o.ExpectedInput
+		}
+		if o.Quorum != nil {
+			m[SlotOverrideQuorum] = *o.Quorum
 		}
 		return m
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "system_slot_override", slotID, image(before), image(expectedInput)); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "update", "system_slot_override", slotID, image(before), image(after)); err != nil {
 		return err
 	}
-	if err := p.markStandardRulesDue(ctx, tx, sys.ID); err != nil {
+	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
+		return err
+	}
+	if err := p.recomputeChain(ctx, tx, nil, []ownerRef{{ID: sys.ID, Name: sys.Name}}, nil); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -106,11 +203,36 @@ func (p *PG) SetAssignmentRoute(ctx context.Context, actorID, systemName, slotNa
 	if err := writeAuditRes(ctx, tx, actorID, "update", "system_slot_assignment", slotID, before, after); err != nil {
 		return err
 	}
-	if err := p.markStandardRulesDue(ctx, tx, sys.ID); err != nil {
+	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit set route: %w", err)
 	}
 	return nil
+}
+
+// quorumOverridesFit refuses a capacity below any system's quorum override
+// of the slot, listing every such system, the highest quorum first, fleet-wide
+// (the API names only those the caller may read, #1216).
+func quorumOverridesFit(ctx context.Context, tx pgx.Tx, slotID, label string, capacity int) error {
+	rows, err := tx.Query(ctx, `
+		select s.id, s.name, o.quorum from system_slot_override o
+		  join system s on s.id = o.system_id
+		 where o.slot_id = $1 and o.quorum > $2
+		 order by o.quorum desc, s.name, s.id`, slotID, capacity)
+	if err != nil {
+		return fmt.Errorf("storage: quorum override precheck %s: %w", slotID, err)
+	}
+	excess, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (CapacityExcess, error) {
+		var e CapacityExcess
+		return e, r.Scan(&e.SystemID, &e.System, &e.Have)
+	})
+	if err != nil {
+		return fmt.Errorf("storage: quorum override precheck %s: %w", slotID, err)
+	}
+	if len(excess) == 0 {
+		return nil
+	}
+	return &QuorumOverrideShortfall{Slot: label, System: excess[0].System, Quorum: excess[0].Have, Want: capacity, Exceeding: excess}
 }

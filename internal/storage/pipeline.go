@@ -142,7 +142,9 @@ func (pl *Pipeline) SystemTick(ctx context.Context) error {
 		pl.lastKeep = now
 	}
 	pl.e.evaluateSystems(ctx, ids, now)
-	return nil
+	// An upgraded install flips to health from alarms once the marks its
+	// upgrade made have drained (#3656).
+	return p.SwitchHealthWhenDrained(ctx)
 }
 
 // CalcTick is one pass of the server's tick: the component event rules, then

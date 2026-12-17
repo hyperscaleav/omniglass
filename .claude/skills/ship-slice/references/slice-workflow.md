@@ -68,6 +68,10 @@ Not a vibe at each gate, a check:
   `regression-test: none (<reason>)`, with a non-empty reason. The reviewer treats that reason as a claim
   to refute: a bug a test can reproduce is a blocking finding. The check only sees that a test changed,
   not that it would have caught the bug.
+- **A changed query shows its cost.** The `query-cost` check fails a PR that changes a query, an index or a
+  migration unless its body shows the table `make query-cost` prints, measured with 1,000 items or
+  more, or carries a line of its own, `query-cost: none (<reason>)`. The check only sees that a table is
+  there; the reviewer reads the query itself ([agents in CI](../../contribute/references/agents-in-ci.md#the-query-check)).
 - **Review verifies behavior to the outcome,** not just the call site.
 
 ## The thin-cut discipline

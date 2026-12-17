@@ -88,7 +88,7 @@ func TestImpairingASimulatedDeviceShowsInCollection(t *testing.T) {
 	if err := gw.UpsertStandard(ctx, storage.Standard{Name: "impair-std", Label: "Impair standard"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.SetSystemSlot(ctx, "", "standard", "impair-std", storage.SystemSlotSpec{Name: "target", Quorum: 1, Impact: "outage"}); err != nil {
+	if _, err := gw.SetSystemSlot(ctx, "", "standard", "impair-std", storage.SystemSlotSpec{Name: "target", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	std := "impair-std"

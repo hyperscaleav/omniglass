@@ -109,19 +109,54 @@ type Alarm struct {
 	SystemID   string
 	SystemName string
 	// Slots are the slots a system alarm names, each with the member it
-	// evaluated; a member outside the reader's component read is left unnamed
-	// (its slot still is). Nil on a component's alarm.
+	// evaluated, and the members in no slot it names; a member outside the
+	// reader's component read is left unnamed (its slot still is). Nil on a
+	// component's alarm.
 	Slots []AlarmSlot
 }
 
 // AlarmSlot is one slot a system alarm is about, and the member in it the
 // rule evaluated (#3204): ComponentID and ComponentName are empty when the
 // reader may not read that member, or the member has since been deleted.
+//
+// A slot that holds systems names a child system instead (#3657):
+// ChildSystemID and ChildSystemName, empty when the reader may not read the
+// child. One row names at most one member. An empty Slot names a member that
+// fills no slot (#3696).
 type AlarmSlot struct {
-	Slot          string
-	ComponentID   string
-	ComponentName string
+	Slot            string
+	ComponentID     string
+	ComponentName   string
+	ChildSystemID   string
+	ChildSystemName string
 }
+
+// member is the id of the member the slot row names, a component's or a
+// child system's, "" for none.
+func (s AlarmSlot) member() string {
+	if s.ChildSystemID != "" {
+		return s.ChildSystemID
+	}
+	return s.ComponentID
+}
+
+// alarmSlotArgs spreads slot rows over insertAlarmSlotsSQL's arrays.
+func alarmSlotArgs(alarmID string, slots []AlarmSlot) (a, s, c []string, k []bool) {
+	for _, sl := range slots {
+		a, s, c, k = append(a, alarmID), append(s, sl.Slot), append(c, sl.member()), append(k, sl.ChildSystemID != "")
+	}
+	return a, s, c, k
+}
+
+// insertAlarmSlotsSQL writes alarm_slot rows from four arrays bound at $1:
+// the alarm, the slot, the member ("" for none) and whether the member is a
+// child system. A member read back from a firing's identity (slot=id) comes
+// without its kind, so an id that is a system's is taken as a child's.
+const insertAlarmSlotsSQL = `insert into alarm_slot (alarm_id, slot_name, component_id, child_system_id)
+	select t.a::uuid, t.s, case when not x.child then m.id end, case when x.child then m.id end
+	from unnest($1::text[], $2::text[], $3::text[], $4::bool[]) as t(a, s, c, k)
+	cross join lateral (select nullif(t.c, '')::uuid as id) m
+	cross join lateral (select t.k or exists (select 1 from system sy where sy.id = m.id) as child) x`
 
 // Active reports whether the alarm is still raised.
 func (a Alarm) Active() bool { return a.ClearedAt == nil }
@@ -624,7 +659,7 @@ func optTime(t time.Time) any {
 // the system's members and health reads follow, #3032 and #3021): it is
 // injected into the query, so an alarm on a member the caller cannot read is
 // never fetched.
-func (p *PG) ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int, compRead scope.Set) ([]Alarm, error) {
+func (p *PG) ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int, compRead, sysRead scope.Set) ([]Alarm, error) {
 	if err := checkScopeWiring(compRead, "component"); err != nil {
 		return nil, err
 	}
@@ -665,7 +700,7 @@ func (p *PG) ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRan
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return out, p.attachAlarmSlots(ctx, p.pool, out, compRead)
+	return out, p.attachAlarmSlots(ctx, p.pool, out, compRead, sysRead)
 }
 
 // ListFleetAlarms returns the active alarms across every component the caller
@@ -816,7 +851,7 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 	if err := p.attachAlarmLocations(ctx, out); err != nil {
 		return nil, "", err
 	}
-	if err := p.attachAlarmSlots(ctx, p.pool, out, read); err != nil {
+	if err := p.attachAlarmSlots(ctx, p.pool, out, read, systemRead); err != nil {
 		return nil, "", err
 	}
 	return out, next, nil

@@ -14,7 +14,7 @@ import (
 // The write mask at the storage layer (#666): SetSystemSlot writes the fields
 // spec.Write names, and when the caller names none (every caller that predates
 // the mask), the fields the spec itself populated. The declaration used to
-// wholesale-replace most of the row, which is what took impact and
+// wholesale-replace most of the row, which is what took
 // position_labels with it on an unrelated edit (#639) and left capacity with no
 // clear path at all (#638).
 
@@ -35,12 +35,10 @@ func slotMaskGateway(t *testing.T) (*storage.PG, context.Context, scope.Set) {
 	return gw, ctx, scope.Set{All: true}
 }
 
-// TestUnrelatedEditLeavesTheRestOfTheDeclarationAlone is #639, both halves at
-// once: an edit that carries only a label must not reset the impact to
-// degraded (which moves the system's verdict rollup with no visible field and
-// no warning) and must not drop the position labels. capacity and the typed
-// slot go with them, so the whole declaration now reads one way instead of
-// field by field.
+// TestUnrelatedEditLeavesTheRestOfTheDeclarationAlone is #639: an edit that
+// carries only a label must not put the quorum back to 1 (which would change the
+// system's health with no visible field and no warning) and must not drop the
+// position labels, the capacity or the typed slot.
 func TestUnrelatedEditLeavesTheRestOfTheDeclarationAlone(t *testing.T) {
 	t.Parallel()
 	gw, ctx, all := slotMaskGateway(t)
@@ -51,7 +49,7 @@ func TestUnrelatedEditLeavesTheRestOfTheDeclarationAlone(t *testing.T) {
 	pinned := storagetest.MintProduct(t, ctx, gw, "display").Name
 	cap3 := 3
 	if _, err := gw.SetSystemSlot(ctx, "", "system", "mask-preserve-sys", storage.SystemSlotSpec{
-		Name: "main-display", Label: "Main Display", Quorum: 2, Impact: "outage",
+		Name: "main-display", Label: "Main Display", Quorum: new(2),
 		Capacity: &cap3, PositionLabels: []string{"left", "right"},
 		AcceptedTypes: []string{"display"}, PinnedProducts: []string{pinned},
 	}); err != nil {
@@ -66,10 +64,6 @@ func TestUnrelatedEditLeavesTheRestOfTheDeclarationAlone(t *testing.T) {
 	}
 	if r.Label != "Main Display (renamed)" {
 		t.Fatalf("label = %q, want the edit to take", r.Label)
-	}
-	if r.Impact != "outage" {
-		t.Fatalf("impact after an edit that never mentions it = %q, want outage: an omitted impact "+
-			"falling back to degraded silently downgrades the system's verdict (#639)", r.Impact)
 	}
 	if len(r.PositionLabels) != 2 || r.PositionLabels[0] != "left" {
 		t.Fatalf("position_labels after an unrelated edit = %v, want [left right] (#639)", r.PositionLabels)
@@ -101,7 +95,7 @@ func TestExplicitMaskClearsCapacity(t *testing.T) {
 
 	cap3 := 3
 	if _, err := gw.SetSystemSlot(ctx, "", "system", "mask-clear-sys", storage.SystemSlotSpec{
-		Name: "main-display", Label: "Main Display", Impact: "outage", Capacity: &cap3,
+		Name: "main-display", Label: "Main Display", Capacity: &cap3,
 	}); err != nil {
 		t.Fatalf("declare with capacity: %v", err)
 	}
@@ -117,7 +111,7 @@ func TestExplicitMaskClearsCapacity(t *testing.T) {
 		t.Fatalf("capacity = %v, want it cleared back to unbounded: a masked field carrying its "+
 			"zero value clears (#638)", *r.Capacity)
 	}
-	if r.Impact != "outage" || r.Label != "Main Display" {
+	if r.Quorum != 1 || r.Label != "Main Display" {
 		t.Fatalf("slot after a capacity-only mask = %+v, want every other field untouched", r)
 	}
 }
@@ -168,7 +162,7 @@ func TestStarMaskReplacesTheWholeDeclaration(t *testing.T) {
 	}
 	cap3 := 3
 	if _, err := gw.SetSystemSlot(ctx, "", "system", "mask-star-sys", storage.SystemSlotSpec{
-		Name: "main-display", Label: "Main Display", Quorum: 2, Impact: "outage", Capacity: &cap3,
+		Name: "main-display", Label: "Main Display", Quorum: new(2), Capacity: &cap3,
 		PositionLabels: []string{"left", "right"}, AcceptedTypes: []string{"display"},
 	}); err != nil {
 		t.Fatalf("declare: %v", err)
@@ -184,7 +178,7 @@ func TestStarMaskReplacesTheWholeDeclaration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("full replacement: %v", err)
 	}
-	if r.Impact != "degraded" || r.Quorum != 1 || r.Capacity != nil ||
+	if r.Quorum != 1 || r.Capacity != nil ||
 		len(r.PositionLabels) != 0 || len(r.AcceptedTypes) != 0 {
 		t.Fatalf("slot after a full replacement = %+v, want every omitted field back to its default", r)
 	}
@@ -204,7 +198,7 @@ func TestMaskedCreateTakesDefaultsForWhatItDoesNotName(t *testing.T) {
 	}
 	cap5 := 5
 	r, err := gw.SetSystemSlot(ctx, "", "system", "mask-create-sys", storage.SystemSlotSpec{
-		Name: "main-display", Label: "Main Display", Quorum: 4, Impact: "outage", Capacity: &cap5,
+		Name: "main-display", Label: "Main Display", Quorum: new(4), Capacity: &cap5,
 		Write: updatemask.Of(storage.SlotFieldLabel),
 	})
 	if err != nil {
@@ -213,7 +207,7 @@ func TestMaskedCreateTakesDefaultsForWhatItDoesNotName(t *testing.T) {
 	if r.Label != "Main Display" {
 		t.Fatalf("label = %q, want the one field the mask named", r.Label)
 	}
-	if r.Quorum != 1 || r.Impact != "degraded" || r.Capacity != nil {
+	if r.Quorum != 1 || r.Capacity != nil {
 		t.Fatalf("masked create = %+v, want the unnamed fields on their defaults, not on the body's values", r)
 	}
 }
@@ -227,7 +221,7 @@ func TestAnEmptyMaskWritesNothing(t *testing.T) {
 		t.Fatalf("create system: %v", err)
 	}
 	if _, err := gw.SetSystemSlot(ctx, "", "system", "mask-empty-sys", storage.SystemSlotSpec{
-		Name: "main-display", Label: "Main Display", Quorum: 2, Impact: "outage",
+		Name: "main-display", Label: "Main Display", Quorum: new(2),
 	}); err != nil {
 		t.Fatalf("declare: %v", err)
 	}
@@ -236,12 +230,12 @@ func TestAnEmptyMaskWritesNothing(t *testing.T) {
 		t.Fatalf("resolve an empty mask: %v", err)
 	}
 	r, err := gw.SetSystemSlot(ctx, "", "system", "mask-empty-sys", storage.SystemSlotSpec{
-		Name: "main-display", Label: "Ignored", Quorum: 9, Impact: "none", Write: empty,
+		Name: "main-display", Label: "Ignored", Quorum: new(0), Write: empty,
 	})
 	if err != nil {
 		t.Fatalf("write with an empty mask: %v", err)
 	}
-	if r.Label != "Main Display" || r.Quorum != 2 || r.Impact != "outage" {
+	if r.Label != "Main Display" || r.Quorum != 2 {
 		t.Fatalf("slot after an empty mask = %+v, want it exactly as declared", r)
 	}
 }
