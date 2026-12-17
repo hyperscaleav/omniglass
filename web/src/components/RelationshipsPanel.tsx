@@ -4,6 +4,7 @@ import type { JSX } from "@solidjs/web";
 import { useRead, revalidated } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
+import Freshness, { LastReported, type FreshnessState } from "./Freshness";
 import SystemName from "./SystemName";
 import Truncate from "./ui/Truncate";
 import Tooltip from "./ui/Tooltip";
@@ -274,29 +275,37 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     }
   }
 
-  // The words after a row's sentence, in the API's own words for presence. An
-  // observed row says when its service last reported the record while it is
-  // live, and when it went missing once it is. A managed row says nothing
-  // while it is live. A row whose service is not heard says so, since then
-  // its record cannot be told.
-  const status = (row: PanelRow): { text: string; warn?: boolean } | undefined => {
+  // How fresh a row is. A row that is fresh says nothing: its time is on its
+  // name's tip. A managed row has no reports of its own to be late with. A
+  // service that is not heard can tell nothing about any of its rows, so its
+  // own page says that once, and only the other end's page marks the row.
+  const freshness = (row: PanelRow): FreshnessState => {
     const r = row.rel;
-    if (r.type !== "observation") {
-      if (r.presence === "missing") return { text: "missing", warn: true };
-      if (r.presence === "never_reported") return { text: "not reported yet" };
-      return undefined;
-    }
-    const reported = r.last_reported_at ? `last reported ${rel(r.last_reported_at, now())}` : undefined;
-    switch (r.presence) {
-      case "missing":
-        return { text: r.missing_since ? `missing since ${rel(r.missing_since, now())}` : "missing", warn: true };
-      case "never_reported":
-        return { text: "not reported yet" };
-      case "unknown":
-        return { text: reported ? `${reported}, service not heard` : "service not heard" };
-      default:
-        return { text: reported ?? "not reported yet" };
-    }
+    if (r.presence === "missing") return "missing";
+    if (r.presence === "never_reported") return "never";
+    if (r.type !== "observation") return "fresh";
+    if (!r.last_reported_at) return "never";
+    return r.presence === "unknown" && row.side === "downstream" ? "late" : "fresh";
+  };
+  const notHeard = createMemo(() => rows().some((r) => r.side === "upstream" && r.rel.presence === "unknown"));
+  // The last time it reported on anything, for the line that says it is not heard.
+  const lastOfAll = createMemo(() =>
+    rows()
+      .filter((r) => r.side === "upstream")
+      .map((r) => r.rel.last_reported_at ?? "")
+      .reduce((a, b) => (Date.parse(b) > (Date.parse(a) || 0) ? b : a), ""),
+  );
+
+  // What a name's tip says: the ID its service uses, and when it last reported.
+  const nameTip = (row: PanelRow) => {
+    const id = instanceTip(row);
+    const at = row.rel.last_reported_at;
+    return (id || at) && (
+      <span class="flex flex-col gap-0.5">
+        <Show when={id}><span class="break-all">{id}</span></Show>
+        <Show when={at}>{(t) => <LastReported at={t()} now={now()} />}</Show>
+      </span>
+    );
   };
 
   const failure = () => relsQ.error ?? unmatchedQ.error;
@@ -307,7 +316,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
       <section data-testid="relationships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
         <Eyebrow
           label="Relationships"
-          hint="What this is joined to. A service, such as a meeting platform, observes things: it reports on each, and the values land on that component or system. A service can also manage a component: its commands go through the service. Each row says who, and when it was last reported. Point at a name for the ID the service uses. Making or ending one needs update on both ends."
+          hint="What this is joined to. A service, such as a meeting platform, observes things: it reports on each, and the values land on that component or system. A service can also manage a component: its commands go through the service. A row says nothing about time while it is fresh. Point at a name for when it was last reported and the ID the service uses. Making or ending one needs update on both ends."
           right={
             <Show when={isService()}>
               <span class="text-xs tabular-nums text-muted">{counts()}</span>
@@ -334,6 +343,13 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
           />
         </Show>
 
+        <Show when={notHeard()}>
+          <p data-testid="service-not-heard" class="mt-3 text-xs text-muted">
+            This service is not heard, so what is below may be out of date.
+            <Show when={lastOfAll()}>{(at) => <Freshness class="ml-2" state="late" at={at()} now={now()} />}</Show>
+          </p>
+        </Show>
+
         <Show when={rows().length + hidden() > 0}>
           <div class="mt-3 flex flex-col gap-4">
             {groups.map((g) => (
@@ -348,16 +364,21 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                           <li data-testid={`relationship-${id}`} class="flex min-h-6 items-start gap-x-2">
                             <span class="min-w-0 flex-1">
                               {capital(row().verb)}{" "}
-                              <Tooltip as="a" content={instanceTip(row())} href={withBase(endHref(row().other.kind, row().other.id))} class="font-medium hover:underline">
+                              <Tooltip as="a" content={nameTip(row())} href={withBase(endHref(row().other.kind, row().other.id))} class="font-medium hover:underline">
                                 <Show when={row().other.kind === "system" || addressOf(row())} fallback={otherLabel(row())}>
                                   <SystemName label={otherLabel(row())} address={addressOf(row())} />
                                 </Show>
                               </Tooltip>
                               <Show when={row().port}>{(p) => <> on port <span class="font-data text-xs">{p()}</span></>}</Show>
                               <Show when={details().get(id)}>{(d) => <span class="ml-1.5 font-data text-xs text-muted break-all">{d()}</span>}</Show>
-                              <Show when={status(row())}>
-                                {(s) => <span class={`ml-2 text-xs ${s().warn ? "text-warning" : "text-faint"}`}>{s().text}</span>}
-                              </Show>
+                              <Freshness
+                                class="ml-2"
+                                state={freshness(row())}
+                                at={row().rel.last_reported_at}
+                                since={row().rel.missing_since}
+                                why={freshness(row()) === "late" ? `${otherLabel(row())} is not heard, so this may be out of date.` : undefined}
+                                now={now()}
+                              />
                             </span>
                             <span class="flex shrink-0 items-center gap-1">
                               <Show when={canManage(row())}>
