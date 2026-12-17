@@ -302,24 +302,31 @@ names the other end:
 The other end reads by its label (its name when it has none) and links to its page. On a service's page a
 system also reads with its location and a component with the system it is in, so five components called
 Conferencing Bar can be told apart. Two lines that would still read the same also show the name, or the
-ID when one component is linked twice. Point at a name, or move to it with the keyboard, to see the ID the
-service uses for it. A component driven through a control processor's port reads
-**on port 3**. When a service both observes and manages one component, there are two lines, one for each
-fact, so each has its own time and its own **End**. An observed line ends with its state in the API's
-words: **last reported 7s ago** while the service lists it, **missing since 5m ago** (in the warning tone)
-once the service stops listing it, **not reported yet** when it never has, and **last reported 2m ago,
-service not heard** when the service itself is silent, since then nobody can tell. A managed
-line says nothing while the service lists it, and **missing** or **not reported yet** when it is not. A relationship whose other end you cannot read is counted ("and 2
-more you cannot see"), never named. A page with none shows no panel.
+ID when one component is linked twice. A component driven through a control processor's port reads **on
+port 3**. When a service both observes and manages one component, there are two lines, one for each fact,
+so each has its own **End**. A relationship whose other end you cannot read is counted ("and 2 more you
+cannot see"), never named. A page with none shows no panel.
 
-A service's page lists what it observes and manages the same way, and adds **Unmatched** under
-them: everything it reports on that is not linked yet, with the ID the service uses, how many times it was
-heard and when it was last heard. When its driver has match lines, each row also says **what it is** (its
-make and model, serial number and so on, as the service says them) and why it is **not linked**, such as "No
-component has serial number SN1" or "Two components have serial number SN2", with a link to each one you can
-see. Without match lines, the row lists which values the service sent instead. A service can report on hundreds of things, so each list
-shows the first 25 and a **Show more** button. Once there are more than a dozen rows, a filter appears
-that looks in each ID, name and label, and in the location or system beside the name.
+A line says nothing about time while all is well. Point at a name, or move to it with the keyboard, to
+see when the service last reported it and the ID the service uses for it. A line says more only when
+something is off:
+
+- **missing 5m** (in the warning tone): the service stopped listing it five minutes ago.
+- **not reported yet**: the service has never reported it.
+- A clock and an age, such as **2m** (in the warning tone): the service itself is not heard, so nobody can
+  tell. The service's own page says this once, at the top of the panel, and not on every line.
+
+A service's page lists what it observes and manages under two headings, **Systems** and **Components**, each
+with how many there are. A component it both observes and manages counts once. A heading with nothing under
+it does not show. What the page itself relies on, such as **Observed by UCC Platform**, comes first with no
+heading, since that is always a component. Under them comes **Unmatched**: everything it reports on that is
+not linked yet, with the ID the service uses, how many times it was heard and when it was last heard. When
+its driver has match lines, each row also says **what it is** (its make and model, serial number and so on, as
+the service says them) and why it is **not linked**, such as "No component has serial number SN1" or "Two
+components have serial number SN2", with a link to each one you can see. Without match lines, the row lists
+which values the service sent instead. A service can report on hundreds of things, so Systems and Components each start with 10 lines and Unmatched with 25, and each has
+its own **Show more** button. Once there are more than a dozen rows, one filter for all of them appears. It
+looks in each ID, name and label, and in the location or system beside the name.
 
 You can make and end relationships from a service's page, with the same two update permissions the API
 asks for (update on this page and on the other end):
@@ -332,9 +339,9 @@ asks for (update on this page and on the other end):
 - The X on any line ends that one fact after a confirm. Values already landed stay. An ended observation
   puts it back under Unmatched.
 
-A line made by a match says **matched** in small print, and pointing at it says on which value. If the match
-would no longer make that link, the line says so in the warning tone, with the component it finds now. Ending a matched
-line ends what the service manages through it too, and the match will not link the two again.
+When a match made the link, pointing at the name also says so, and on which value. If the match would no
+longer make that link, the line says so in the warning tone, with the component it finds now. Ending a line a
+match made ends what the service manages through it too, and the match will not link the two again.
 
 When the server says no, the panel says why in plain words: **Not allowed** (a permission you lack on one
 end), **Not found** (it is gone, or outside what you can see) or **Not a valid relationship** (the rules
