@@ -131,3 +131,45 @@ func TestARunReportRecordsItsBuild(t *testing.T) {
 		t.Errorf("read back build %+v, %v; want %+v", got.Build, err, want)
 	}
 }
+
+// The hash covers the files an evaluation runs through beside the passes
+// themselves: how a system's rules are read and evaluated together, how an
+// alarm opens, clears and is explained, and the health it moves. Each pattern
+// still names a file, so a file renamed or split fails here instead of
+// dropping out of the hash unseen.
+func TestEvaluatorHashCoversWhatAnEvaluationRuns(t *testing.T) {
+	t.Parallel()
+	root := findRoot()
+	if root == "" {
+		t.Fatal("the test does not run inside the repository")
+	}
+	covered := map[string]bool{}
+	for _, src := range evaluatorSource {
+		for _, p := range src.Patterns {
+			found, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(src.Dir), p))
+			if err != nil {
+				t.Fatal(err)
+			}
+			n := 0
+			for _, f := range found {
+				if !strings.HasSuffix(f, "_test.go") {
+					covered[src.Dir+"/"+filepath.Base(f)] = true
+					n++
+				}
+			}
+			if n == 0 {
+				t.Errorf("%s/%s names no source file", src.Dir, p)
+			}
+		}
+	}
+	for _, f := range []string{
+		"system_event_rule_batch.go", "system_event_rule_bindings.go", "system_rule_slots.go",
+		"alarms.go", "system_alarms.go", "alarm_correlation.go",
+		"health.go", "health_batch.go",
+		"event_due.go", "rule_judge.go", "rule_window.go",
+	} {
+		if !covered["internal/storage/"+f] {
+			t.Errorf("the evaluator's hash leaves out internal/storage/%s", f)
+		}
+	}
+}
