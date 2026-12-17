@@ -4,7 +4,7 @@ import { keyPrefix, revalidated, useRead, useReads } from "../lib/read";
 import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
 import DependenciesPanel from "./DependenciesPanel";
-import IdentitiesPanel from "./IdentitiesPanel";
+import RelationshipsPanel from "./RelationshipsPanel";
 import SystemName from "./SystemName";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
@@ -563,13 +563,13 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 </section>
               )}
             </Show>
-            {/* A service's records (#1389, #3633): the ones it observes and
-                the unmatched ones. It renders nothing on a component that
-                reports only on itself. */}
+            {/* What observes or manages it, and a service's records, observed
+                and unmatched (#3633). Nothing renders on a quiet component. */}
             <Show when={component()}>
               {(c) => (
-                <IdentitiesPanel
-                  component={c().id}
+                <RelationshipsPanel
+                  kind="component"
+                  id={c().id}
                   canUpdate={can(me.data, "component", "update") && (Array.isArray(c().actions) ? c().actions!.includes("update") : true)}
                 />
               )}

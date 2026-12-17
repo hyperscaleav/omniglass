@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { downstreamChoices, observedRecords, recordRowKey, refusalWords, type Relationship } from "./service_records";
+import { downstreamChoices, recordRowKey, refusalWords } from "./service_records";
 import { uuidFor } from "./testids";
 import type { Me } from "./auth";
 import type { System } from "./systems";
@@ -62,17 +62,5 @@ describe("refusalWords", () => {
 describe("recordRowKey", () => {
   it("keeps a key and a value apart even when one holds the other's separator", () => {
     expect(recordRowKey("a", "b c")).not.toBe(recordRowKey("a b", "c"));
-  });
-});
-
-describe("observedRecords", () => {
-  const service = uuidFor("service");
-  const row = (over: Partial<Relationship>) => ({ id: uuidFor("r"), type: "observation", upstream_id: service, ...over }) as Relationship;
-
-  it("keeps the component's own observations, not the relationships that point at it or of another type", () => {
-    const mine = row({ value: "R-1" });
-    const list = [mine, row({ upstream_id: uuidFor("other") }), row({ type: "management" })];
-    expect(observedRecords({ component: "ucc", relationships: list, hidden_upstreams: 0, hidden_downstreams: 0 }, service)).toEqual([mine]);
-    expect(observedRecords({ component: "ucc", relationships: null, hidden_upstreams: 0, hidden_downstreams: 0 }, service)).toEqual([]);
   });
 });

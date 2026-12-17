@@ -1,5 +1,5 @@
 import { api } from "../api/client";
-import type { CreateRelationshipInputBody, ListComponentRelationshipsOutputBody, UnmatchedRecordBody, UnmatchedRecordsOutputBody } from "../api/api.gen";
+import type { CreateRelationshipInputBody, UnmatchedRecordBody, UnmatchedRecordsOutputBody } from "../api/api.gen";
 import { can, type Me } from "./auth";
 import { entityLabel } from "./entities";
 import type { Component } from "./components";
@@ -19,23 +19,11 @@ import { query } from "@solidjs/router";
 // relationship writes onto both ends, so it takes update on both.
 
 export type { Relationship };
-export type ComponentRelationships = ListComponentRelationshipsOutputBody;
 export type UnmatchedRecord = UnmatchedRecordBody;
 export type UnmatchedRecords = UnmatchedRecordsOutputBody;
 export type DownstreamKind = CreateRelationshipInputBody["downstream_kind"];
 
-export const componentRelationshipsQuery = query(listComponentRelationships, "component-relationships");
 export const unmatchedRecordsQuery = query(listUnmatchedRecords, "unmatched-records");
-
-// listComponentRelationships asks for observations only: the hidden counts then
-// count records the reader cannot see, not components the service manages.
-export async function listComponentRelationships(component: string): Promise<ComponentRelationships> {
-  const { data, error } = await api.GET("/components/{name}/relationships", {
-    params: { path: { name: component }, query: { type: "observation" } },
-  });
-  if (error) throw error;
-  return data as ComponentRelationships;
-}
 
 export async function listUnmatchedRecords(component: string): Promise<UnmatchedRecords> {
   const { data, error } = await api.GET("/components/{name}/unmatched", { params: { path: { name: component } } });
@@ -43,16 +31,23 @@ export async function listUnmatchedRecords(component: string): Promise<Unmatched
   return data as UnmatchedRecords;
 }
 
-// observedRecords is the records this component observes, out of everything it
-// is joined to: the list also holds the relationships that point at it.
-export const observedRecords = (r: ComponentRelationships | undefined, componentId: string): Relationship[] =>
-  (r?.relationships ?? []).filter((x) => x.type === "observation" && x.upstream_id === componentId);
-
 // observe makes the relationship from one record to what it is about, each end
 // addressed by its uuid so two that share a name never collide (ADR-0062).
 export async function observe(component: string, key: string, value: string, downstreamKind: DownstreamKind, downstream: string): Promise<Relationship> {
   const { data, error } = await api.POST("/relationships", {
     body: { type: "observation", upstream: component, key, value, downstream_kind: downstreamKind, downstream },
+  });
+  if (error) throw error;
+  return data as Relationship;
+}
+
+// manage makes the management relationship from a service to a component, on
+// a record it lists: commands for that component can then go through the
+// service. A management relationship takes a component at its downstream end
+// only, and the same two update permissions as an observation.
+export async function manage(component: string, key: string, value: string, downstream: string): Promise<Relationship> {
+  const { data, error } = await api.POST("/relationships", {
+    body: { type: "management", upstream: component, key, value, downstream_kind: "component", downstream },
   });
   if (error) throw error;
   return data as Relationship;
@@ -68,10 +63,10 @@ export async function endRelationship(id: string): Promise<void> {
 // open picker and focus when a fresh read lands.
 export const recordRowKey = (key: string, value: string) => `${key}\u0000${value}`;
 
-// mayUpdateDownstream is whether the caller may write onto one system or
+// mayUpdateEnd is whether the caller may write onto one system or
 // component: the kind's update permission, and the row's own actions
 // (scope-aware) when the row carries them.
-export const mayUpdateDownstream = (me: Me | null | undefined, kind: DownstreamKind, actions?: string[]) =>
+export const mayUpdateEnd = (me: Me | null | undefined, kind: DownstreamKind, actions?: string[]) =>
   can(me, kind, "update") && (Array.isArray(actions) ? actions.includes("update") : true);
 
 // downstreamChoices is what the picker offers: the systems and components the
@@ -79,7 +74,7 @@ export const mayUpdateDownstream = (me: Me | null | undefined, kind: DownstreamK
 // it), each kind sorted by what it reads as. The server has the last word; this
 // only keeps the picker from offering one it would refuse.
 export function downstreamChoices(systems: System[], components: Component[], serviceId: string, me: Me | null | undefined) {
-  const may = (kind: DownstreamKind, actions?: string[]) => mayUpdateDownstream(me, kind, actions);
+  const may = (kind: DownstreamKind, actions?: string[]) => mayUpdateEnd(me, kind, actions);
   const byLabel = (a: { name: string; label?: string }, b: { name: string; label?: string }) => entityLabel(a).localeCompare(entityLabel(b));
   return {
     systems: systems.filter((s) => may("system", s.actions)).sort(byLabel),

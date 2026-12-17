@@ -23,3 +23,24 @@ export function systemWithAddress(system: Labelled, location: Labelled | null | 
   const address = systemAddress(system, location);
   return address ? `${entityLabel(system)} · ${address}` : entityLabel(system);
 }
+
+// componentAddress is the same idea for a component in a list of them (#3633).
+// A product's generated label repeats across a fleet (five "Conferencing Bar"),
+// and what tells two apart is the system each one is in. One in no system the
+// reader sees reads with its location instead. The two lists come as maps by id,
+// since a list asks this once a row.
+type ById = ReadonlyMap<string, Labelled>;
+export function componentAddress(
+  component: Labelled & { system_id?: string; location_id?: string },
+  systems: ById,
+  locations: ById,
+): string | undefined {
+  const system = component.system_id ? systems.get(component.system_id) : undefined;
+  const place = system ?? (component.location_id ? locations.get(component.location_id) : undefined);
+  return systemAddress(component, place);
+}
+
+export function componentWithAddress(component: Labelled & { system_id?: string; location_id?: string }, systems: ById, locations: ById): string {
+  const address = componentAddress(component, systems, locations);
+  return address ? `${entityLabel(component)} · ${address}` : entityLabel(component);
+}
