@@ -508,7 +508,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		if sampleCount(v) > 0 {
 			rows := s.deriveSamples(v, r.bind, reg, identities, t)
 			group.Metrics, group.Properties, group.Events = rows.Metrics, rows.Properties, rows.Events
-			group.Fanned, group.Unmatched = rows.Fanned, rows.Unmatched
+			group.Fanned, group.Unmatched, group.Records = rows.Fanned, rows.Unmatched, rows.Records
 		}
 		batch.Groups = append(batch.Groups, group)
 	}
@@ -810,7 +810,7 @@ func (s *Server) land(ctx context.Context, id string, ev *ogv1.TelemetryBatch, b
 		}
 		rows := s.deriveSamples(ev, bind, reg, identities, &batch.Tally)
 		batch.Metrics, batch.Properties, batch.Events = rows.Metrics, rows.Properties, rows.Events
-		batch.Fanned, batch.Unmatched = rows.Fanned, rows.Unmatched
+		batch.Fanned, batch.Unmatched, batch.Records = rows.Fanned, rows.Unmatched, rows.Records
 	}
 	// The endpoint delivered this batch, whatever the sinks kept of it: an
 	// instanced series, an unchanged property the guard skipped, a sample a
@@ -846,6 +846,7 @@ type sampleRows struct {
 	Events     []storage.EventWrite
 	Fanned     *storage.FannedRows
 	Unmatched  []storage.UnmatchedRecordWrite
+	Records    []storage.ServiceRecordWrite
 }
 
 // deriveSamples derives one batch's samples under bind. Each lane derives
@@ -870,7 +871,7 @@ func (s *Server) deriveSamples(ev *ogv1.TelemetryBatch, bind ingestBinding, reg 
 		Events:     deriveEvents(own, bind.Arc, *bind.SampleOwner, reg, bind.Writer, t),
 	}
 	if fanned != nil {
-		rows.Fanned, rows.Unmatched = s.fanOut(fanned, bind, reg, identities[bind.ObservedBy], t)
+		rows.Fanned, rows.Unmatched, rows.Records = s.fanOut(fanned, bind, reg, identities[bind.ObservedBy], t)
 	}
 	return rows
 }
@@ -910,17 +911,18 @@ func (s *Server) resolveIdentities(ctx context.Context, wants map[string][]stora
 }
 
 // fanOut derives a batch's samples about other owners from res, what their
-// service's records are about: the rows that land (nil when none), and the
-// unmatched records, which no relationship names. A batch with no service to
+// service's records are about: the rows that land (nil when none), the
+// unmatched records, which no relationship names, and the fields of each
+// record that some driver compares (#3760). A batch with no service to
 // resolve against lands none of them, nor does one whose service resolved
 // nothing: those count unidentified in t, one with no relationship unmatched
 // (#1641).
-func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg collection.Catalog, res *storage.IdentityResolution, t *delivery.Tally) (*storage.FannedRows, []storage.UnmatchedRecordWrite) {
+func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg collection.Catalog, res *storage.IdentityResolution, t *delivery.Tally) (*storage.FannedRows, []storage.UnmatchedRecordWrite, []storage.ServiceRecordWrite) {
 	n := sampleCount(fanned)
 	if bind.ObservedBy == "" {
 		slog.Warn("identified samples on a batch with no observing component, dropped", "facility", "ingest", "samples", n)
 		tallySamples(t, fanned, delivery.Unidentified)
-		return nil, nil
+		return nil, nil, nil
 	}
 	if res == nil {
 		// The observing component is no component any longer, or nothing the batch named
@@ -928,7 +930,7 @@ func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg col
 		slog.Warn("identified samples dropped: no observing component to resolve them on, or no valid identity",
 			"facility", "ingest", "observed_by", bind.ObservedBy, "samples", n)
 		tallySamples(t, fanned, delivery.Unidentified)
-		return nil, nil
+		return nil, nil, nil
 	}
 	plan := planFanOut(fanned, bind.ObservedBy, res.ObservedByName, bind.ObservedByEndpoint, res.Owners, reg, time.Now().UTC(), t)
 	var rows *storage.FannedRows
@@ -945,7 +947,7 @@ func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg col
 	if plan.invalid > 0 {
 		slog.Warn("samples naming no valid identity dropped", "facility", "ingest", "observed_by", res.ObservedByName, "samples", plan.invalid)
 	}
-	return rows, plan.unmatched
+	return rows, plan.unmatched, plan.records
 }
 
 // tallySamples counts every sample of ev, by its lane's kind, under o.

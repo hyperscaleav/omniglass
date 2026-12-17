@@ -2,6 +2,7 @@ package bus
 
 import (
 	"cmp"
+	"encoding/json"
 	"log/slog"
 	"slices"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 )
@@ -119,10 +121,12 @@ const maxKeysCarried = 32
 
 // fanPlan is what the fan-out derives from one batch's identified samples:
 // the rows that land on what their records are about, the unmatched records
-// no relationship names, and how many samples named no valid record.
+// no relationship names, the fields of each record a driver compares, and how
+// many samples named no valid record.
 type fanPlan struct {
 	rows      storage.FannedRows
 	unmatched []storage.UnmatchedRecordWrite
+	records   []storage.ServiceRecordWrite
 	invalid   int
 }
 
@@ -189,6 +193,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 		}
 		return b
 	}
+	keep := newRecordFields(observedByID, reg)
 	route := func(kind delivery.Kind, id *ogv1.Identity, name string, known bool) (storage.IdentityOwner, bool) {
 		k, ok := identityKey(id)
 		if !ok {
@@ -196,6 +201,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 			t.Add(kind, delivery.Unidentified, 1)
 			return storage.IdentityOwner{}, false
 		}
+		keep.named(k)
 		o, ok := owners[k]
 		if !ok {
 			hear(k, name, known)
@@ -213,6 +219,9 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 	}
 	for _, s := range fanned.GetProperties() {
 		_, known := reg.PropertyIn(s.GetNamespace(), s.GetName())
+		if k, ok := identityKey(s.GetIdentity()); ok {
+			keep.add(k, s)
+		}
 		if o, ok := route(delivery.Property, s.GetIdentity(), s.GetName(), known); ok {
 			b := sub(o)
 			b.Properties = append(b.Properties, &ogv1.PropertySample{Namespace: s.GetNamespace(), Name: s.GetName(), Instance: s.GetInstance(), ValueJson: s.GetValueJson(), Ts: s.GetTs()})
@@ -241,7 +250,56 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 		p.unmatched = append(p.unmatched, storage.UnmatchedRecordWrite{ObservedByID: observedByID, Key: k.Key, Value: k.Value,
 			Count: h.count, FirstAt: h.first, LastAt: h.last, Keys: keys})
 	}
+	p.records = keep.writes
 	return p
+}
+
+// recordFields gathers the fields of each record a batch names that some
+// driver matches records by (#3760), whether or not the record is placed: the
+// matching pass reads them once the batch has landed.
+type recordFields struct {
+	service string
+	reg     collection.Catalog
+	at      map[storage.IdentityKey]int
+	writes  []storage.ServiceRecordWrite
+}
+
+func newRecordFields(service string, reg collection.Catalog) *recordFields {
+	return &recordFields{service: service, reg: reg, at: map[storage.IdentityKey]int{}}
+}
+
+// named keeps a record's own ID when that is a field some driver compares.
+func (f *recordFields) named(k storage.IdentityKey) {
+	if f.reg.Compared(k.Key) {
+		f.of(k)[k.Key] = k.Value
+	}
+}
+
+// add keeps one property of a record when it is one compared. A value its
+// type refuses is no value, and neither is one on an instance, which is about
+// a part of the thing.
+func (f *recordFields) add(k storage.IdentityKey, s *ogv1.PropertySample) {
+	if !f.reg.Compared(s.GetName()) || s.GetInstance() != "" {
+		return
+	}
+	pt, ok := f.reg.PropertyIn(s.GetNamespace(), s.GetName())
+	if bare, _ := f.reg.Property(s.GetName()); !ok || bare.Namespace != pt.Namespace {
+		return
+	}
+	if raw := json.RawMessage(s.GetValueJson()); key.ValidateValue(pt.DataType, raw, pt.Validation) == nil {
+		f.of(k)[s.GetName()] = propertyText(raw)
+	}
+}
+
+// of is a record's fields, made the first time it has one.
+func (f *recordFields) of(k storage.IdentityKey) map[string]string {
+	i, ok := f.at[k]
+	if !ok {
+		i = len(f.writes)
+		f.at[k] = i
+		f.writes = append(f.writes, storage.ServiceRecordWrite{ServiceID: f.service, Key: k.Key, Value: k.Value, Fields: map[string]string{}})
+	}
+	return f.writes[i].Fields
 }
 
 // unmatchedWarnWindow is how often the ingest warns about one service's

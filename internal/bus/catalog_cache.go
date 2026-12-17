@@ -111,7 +111,11 @@ func (c *catalogCache) get(ctx context.Context, store Store, batches ...*ogv1.Te
 	if err != nil {
 		return collection.Catalog{}, nil, err
 	}
-	c.reg = collection.NewCatalog(metricTypes, properties, eventTypes)
+	compared, err := store.ComparedRecordFields(ctx)
+	if err != nil {
+		return collection.Catalog{}, nil, err
+	}
+	c.reg = collection.NewCatalog(metricTypes, properties, eventTypes).WithCompared(compared)
 	c.targeted = targeted
 	c.fingerprint = fp
 	c.checkedAt, c.unknown = at, nil

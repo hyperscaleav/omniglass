@@ -713,6 +713,26 @@ collection: {
     key_id: uuid {constraint: foreign_key}
     upstream_component_id: uuid {constraint: foreign_key}
   }
+  match_due: {
+    shape: sql_table
+    id: bigint {constraint: primary_key}
+  }
+  match_key: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+  }
+  match_value: {
+    shape: sql_table
+    declared: boolean {constraint: primary_key}
+    key_id: uuid {constraint: primary_key}
+    owner_id: uuid {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
+  observation_match: {
+    shape: sql_table
+    relationship_id: uuid {constraint: primary_key}
+  }
   observation_relationship: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -780,6 +800,20 @@ collection: {
   relationship_type: {
     shape: sql_table
     name: text {constraint: primary_key}
+  }
+  service_record: {
+    shape: sql_table
+    key_id: uuid {constraint: primary_key}
+    service_id: uuid {constraint: primary_key}
+    value: text {constraint: primary_key}
+    field_key_id: uuid {constraint: foreign_key}
+  }
+  service_record_field: {
+    shape: sql_table
+    field_key_id: uuid {constraint: primary_key}
+    key_id: uuid {constraint: primary_key}
+    service_id: uuid {constraint: primary_key}
+    value: text {constraint: primary_key}
   }
   sim_impairment: {
     shape: sql_table
@@ -949,6 +983,11 @@ collection.deleted_endpoint_instance.component_id -> fleet.component.id
 collection.management_relationship.downstream_component_id -> fleet.component.id
 collection.management_relationship.key_id -> telemetry.property_type.id
 collection.management_relationship.upstream_component_id -> fleet.component.id
+collection.match_key.id -> telemetry.property_type.id
+collection.match_value.component_id -> fleet.component.id
+collection.match_value.key_id -> collection.match_key.id
+collection.match_value.system_id -> fleet.system.id
+collection.observation_match.relationship_id -> collection.observation_relationship.id
 collection.observation_relationship.downstream_component_id -> fleet.component.id
 collection.observation_relationship.downstream_system_id -> fleet.system.id
 collection.observation_relationship.key_id -> telemetry.property_type.id
@@ -968,6 +1007,13 @@ collection.property_observed.outpost_id -> collection.outpost.user_id
 collection.property_observed.property_type_id -> telemetry.property_type.id
 collection.property_observed.system_id -> fleet.system.id
 collection.record_presence_watch.component_id -> fleet.component.id
+collection.service_record.field_key_id -> telemetry.property_type.id
+collection.service_record.key_id -> telemetry.property_type.id
+collection.service_record.service_id -> fleet.component.id
+collection.service_record_field.field_key_id -> telemetry.property_type.id
+collection.service_record_field.key_id -> collection.service_record.key_id
+collection.service_record_field.service_id -> collection.service_record.service_id
+collection.service_record_field.value -> collection.service_record.value
 collection.sim_impairment.component_id -> fleet.component.id
 collection.table_instance.endpoint_id -> collection.table_read.endpoint_id
 collection.table_instance.function_name -> collection.table_read.function_name

@@ -27,6 +27,7 @@ type IngestGroup struct {
 	LogLines   []LogLineWrite
 	Fanned     *FannedRows
 	Unmatched  []UnmatchedRecordWrite
+	Records    []ServiceRecordWrite
 	// SeenEndpoint is the endpoint that delivered the group's task, stamped
 	// seen (endpoint_live) in the batch's transaction unless the group is
 	// refused (#933, #1928). Empty stamps nothing.
@@ -100,7 +101,7 @@ type landGroup struct {
 func (b IngestBatch) groups() []landGroup {
 	out := make([]landGroup, 0, len(b.Groups)+1)
 	top := IngestGroup{Writer: b.Writer, Metrics: b.Metrics, Properties: b.Properties, Events: b.Events,
-		LogLines: b.LogLines, Fanned: b.Fanned, Unmatched: b.Unmatched}
+		LogLines: b.LogLines, Fanned: b.Fanned, Unmatched: b.Unmatched, Records: b.Records}
 	if top.carries() {
 		out = append(out, landGroup{IngestGroup: top, index: -1, whole: true})
 	}
@@ -113,7 +114,7 @@ func (b IngestBatch) groups() []landGroup {
 // carries reports whether the group has any row to land.
 func (g IngestGroup) carries() bool {
 	f := g.Fanned != nil && (len(g.Fanned.Metrics)+len(g.Fanned.Properties)+len(g.Fanned.Events) > 0)
-	return f || len(g.Metrics)+len(g.Properties)+len(g.Events)+len(g.LogLines)+len(g.Unmatched) > 0
+	return f || len(g.Metrics)+len(g.Properties)+len(g.Events)+len(g.LogLines)+len(g.Unmatched)+len(g.Records) > 0
 }
 
 // allMetrics is every metric sample the batch carries, its groups' and

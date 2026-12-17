@@ -48,6 +48,9 @@ type IngestBatch struct {
 	// (#1282), kept in the service's unmatched records in the batch's
 	// transaction, so a redelivery counts nothing twice.
 	Unmatched []UnmatchedRecordWrite
+	// Records is each record the batch named and its fields a driver
+	// compares (#3760), kept only where one changed.
+	Records []ServiceRecordWrite
 	// Fanned is the batch's values that land on the systems and components a
 	// service observes (#1282, ADR-1282), landed in the same transaction
 	// under the fan-out writer. Nil on a batch that names no placed record,
@@ -552,6 +555,7 @@ func (p *PG) landGroups(ctx context.Context, tx pgx.Tx, groups []landGroup) (coa
 	var events []eventSet
 	var lines []LogLineWrite
 	var unmatched []UnmatchedRecordWrite
+	var records []ServiceRecordWrite
 	for _, g := range groups {
 		if len(g.Properties) > 0 {
 			props = append(props, propertySet{w: g.Writer, evs: g.Properties})
@@ -575,6 +579,7 @@ func (p *PG) landGroups(ctx context.Context, tx pgx.Tx, groups []landGroup) (coa
 		}
 		lines = append(lines, g.LogLines...)
 		unmatched = append(unmatched, g.Unmatched...)
+		records = append(records, g.Records...)
 	}
 	for _, sets := range byWriteIdentity(props, func(s propertySet) KeyWriter { return s.w }) {
 		n, err := p.writePropertySets(ctx, tx, sets, true)
@@ -602,6 +607,9 @@ func (p *PG) landGroups(ctx context.Context, tx pgx.Tx, groups []landGroup) (coa
 		if err := writeUnmatchedRecords(ctx, tx, mergeUnmatched(unmatched)); err != nil {
 			return 0, err
 		}
+	}
+	if err := writeServiceRecords(ctx, tx, records); err != nil {
+		return 0, err
 	}
 	return coalesced, nil
 }

@@ -332,6 +332,24 @@
       "labelled": false
     },
     {
+      "table": "match_due",
+      "shape": "id only",
+      "reason": "one mark per write the matching pass has to look at again (#3760); its work list, never named",
+      "labelled": false
+    },
+    {
+      "table": "match_key",
+      "shape": "id only",
+      "reason": "a property type some driver matches records by (#3760), keyed by its uuid; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "match_value",
+      "shape": "id only",
+      "reason": "what a component or system says of itself for a field drivers compare (#3760), keyed by owner, field and who said it; looked up by value, never addressed by name",
+      "labelled": false
+    },
+    {
       "table": "metric",
       "shape": "id only",
       "labelled": false
@@ -421,6 +439,12 @@
       "reason": "keyed by the hash of a minted refresh token (#2073), not a name: it is spent by its one refresh and pruned when its credential rotates",
       "labelled": false,
       "no_label": "no operator surface of its own: only the refresh grant reads a refresh token"
+    },
+    {
+      "table": "observation_match",
+      "shape": "id only",
+      "reason": "what a link made by a match stands on (#3760), keyed by the link; read through it, never addressed by name",
+      "labelled": false
     },
     {
       "table": "observation_relationship",
@@ -595,6 +619,18 @@
       "shape": "key-bearing",
       "proved_elsewhere": "seeded only, no create path on the gateway",
       "labelled": true
+    },
+    {
+      "table": "service_record",
+      "shape": "id only",
+      "reason": "a record a service reported and what its driver's match found for it (#3760), one row per service, key and value; read through the service, never addressed by name",
+      "labelled": false
+    },
+    {
+      "table": "service_record_field",
+      "shape": "id only",
+      "reason": "one field a service's record said (#3760), keyed by the record and the field; looked up by value, never addressed by name",
+      "labelled": false
     },
     {
       "table": "setting_binding",

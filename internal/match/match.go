@@ -35,6 +35,9 @@ type Line struct {
 	// candidate field is on a component of the system, else on the candidate.
 	Lookup  Equal
 	Members bool
+	// Whole says the lookup is all the line asks, so a candidate it finds
+	// needs no further evaluation.
+	Whole bool
 	// RecordKeys and CandidateKeys are every field the line reads on each
 	// side, sorted.
 	RecordKeys, CandidateKeys []string
@@ -100,9 +103,10 @@ func Compile(source, kind string) (*Line, error) {
 		return nil, err
 	}
 	l.RecordKeys, l.CandidateKeys, l.ownKeys = sorted(w.record), sorted(append(w.members, w.own...)), sorted(w.own)
-	for _, n := range conjuncts(root) {
-		if e, members, ok := equalOf(n); ok {
-			l.Lookup, l.Members = e, members
+	parts := conjuncts(root)
+	for _, n := range parts {
+		if e, members, whole, ok := equalOf(n); ok {
+			l.Lookup, l.Members, l.Whole = e, members, whole && len(parts) == 1
 			return l, nil
 		}
 	}
@@ -213,26 +217,28 @@ func conjuncts(n ast.Node) []ast.Node {
 
 // equalOf reads one conjunct as an equals between the record and the
 // candidate, or an any over the system's members whose predicate holds one.
-func equalOf(n ast.Node) (e Equal, members, ok bool) {
+// whole says the equals is all there is of it.
+func equalOf(n ast.Node) (e Equal, members, whole, ok bool) {
 	if b, isAny := n.(*ast.BuiltinNode); isAny && b.Name == "any" && len(b.Arguments) == 2 {
 		list, isList := b.Arguments[0].(*ast.IdentifierNode)
 		pred, isPred := b.Arguments[1].(*ast.PredicateNode)
 		if !isList || list.Value != "members" || !isPred {
-			return Equal{}, false, false
+			return Equal{}, false, false, false
 		}
-		for _, c := range conjuncts(pred.Node) {
+		parts := conjuncts(pred.Node)
+		for _, c := range parts {
 			if e, ok := pair(c, "#"); ok {
-				return e, true, true
+				return e, true, len(parts) == 1, true
 			}
 		}
-		return Equal{}, false, false
+		return Equal{}, false, false, false
 	}
 	for _, side := range []string{relationship.KindComponent, relationship.KindSystem} {
 		if e, ok := pair(n, side); ok {
-			return e, false, true
+			return e, false, true, true
 		}
 	}
-	return Equal{}, false, false
+	return Equal{}, false, false, false
 }
 
 // pair reads n as record["a"] == <side>["b"], either way round.

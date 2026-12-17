@@ -86,12 +86,18 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 		ids, keys, values, counts, firsts, lasts, carried); err != nil {
 		return fmt.Errorf("storage: record unmatched records: %w", err)
 	}
+	// What a record let go of said of itself goes with it, unless it is linked.
 	if _, err := tx.Exec(ctx, `
-		delete from unmatched_record u using (
+		with gone as (delete from unmatched_record u using (
 			select observed_by_id, key_id, value, row_number() over (partition by observed_by_id order by last_heard_at desc, value) as n
 			from unmatched_record where observed_by_id = any($1::uuid[])) r
 		where u.observed_by_id = r.observed_by_id and u.key_id = r.key_id and u.value = r.value
-			and (r.n > $2 or u.last_heard_at < now() - $3::interval)`,
+			and (r.n > $2 or u.last_heard_at < now() - $3::interval)
+		returning u.observed_by_id, u.key_id, u.value)
+		delete from service_record s using gone g
+		where s.service_id = g.observed_by_id and s.key_id = g.key_id and s.value = g.value
+			and not exists (select 1 from observation_relationship r where r.upstream_component_id = s.service_id
+				and r.key_id = s.key_id and r.value = s.value and r.ended_at is null)`,
 		observers, UnmatchedBound, UnmatchedMaxAge.String()); err != nil {
 		return fmt.Errorf("storage: hold the unmatched records to their bound: %w", err)
 	}

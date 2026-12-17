@@ -807,6 +807,13 @@ type Gateway interface {
 	RecordUnclaimedSources(ctx context.Context, us []UnclaimedSource) error
 	ListUnclaimedSources(ctx context.Context) ([]UnclaimedSource, error)
 	ClaimUnclaimedSource(ctx context.Context, host, transport, source string) (bool, error)
+	// MatchRecords links each record a service reports to the component or
+	// system its driver's match lines say it is (#3760), in system mode, over
+	// what changed since it last ran.
+	MatchRecords(ctx context.Context) (MatchResult, error)
+	// ComparedRecordFields is the fields kept with each record a service
+	// reports, for the ingest to keep beside its catalog.
+	ComparedRecordFields(ctx context.Context) (map[string]bool, error)
 	// ListUnmatchedRecords reads the records a service reported that no
 	// relationship names (#1282, #3633), scoped by component read on it.
 	ListUnmatchedRecords(ctx context.Context, serviceRef string, read scope.Set) ([]UnmatchedRecord, error)

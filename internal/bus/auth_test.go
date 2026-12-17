@@ -67,6 +67,14 @@ func (f fakeStore) GetOutpost(context.Context, string, scope.Set) (*storage.Outp
 func (f fakeStore) RecordHeardAges(context.Context) (int, error) {
 	return 0, nil
 }
+func (f fakeStore) MatchRecords(context.Context) (storage.MatchResult, error) {
+	return storage.MatchResult{}, nil
+}
+
+func (f fakeStore) ComparedRecordFields(context.Context) (map[string]bool, error) {
+	return nil, nil
+}
+
 func (f fakeStore) RecordPresencePass(context.Context) (int, error) {
 	return 0, nil
 }

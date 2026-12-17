@@ -146,6 +146,9 @@ func (p *PG) upsertDriver(ctx context.Context, d Driver, lock bool) error {
 	if err := rederiveDriverTasks(ctx, tx, id); err != nil {
 		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
 	}
+	if err := syncMatchKeys(ctx, tx); err != nil {
+		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+	}
 	if err := announceOutpostsOf(ctx, tx, driverSpecOutpostsSQL, id, prior); err != nil {
 		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
 	}
@@ -226,6 +229,9 @@ func (p *PG) CreateDriver(ctx context.Context, actorID string, d Driver) (*Drive
 		}
 		return nil, fmt.Errorf("storage: insert driver %q: %w", d.Name, err)
 	}
+	if err := syncMatchKeys(ctx, tx); err != nil {
+		return nil, err
+	}
 	if err := writeAuditRes(ctx, tx, actorID, "create", "driver", d.ID, nil, d); err != nil {
 		return nil, err
 	}
@@ -297,6 +303,9 @@ func (p *PG) UpdateDriver(ctx context.Context, actorID, id string, patch DriverP
 		return nil, fmt.Errorf("storage: update driver %q: %w", id, err)
 	}
 	if err := rederiveDriverTasks(ctx, tx, d.ID); err != nil {
+		return nil, err
+	}
+	if err := syncMatchKeys(ctx, tx); err != nil {
 		return nil, err
 	}
 	// A command type's delay was accepted on a target a driver reads as a

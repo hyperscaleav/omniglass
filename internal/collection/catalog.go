@@ -35,7 +35,20 @@ type Catalog struct {
 	// shadowed are names an official row holds in one catalog and an
 	// operator's row holds in another: the operator's resolves (#1307).
 	shadowed []string
+	// compared is the fields kept with each record a service reports (#3760).
+	compared map[string]bool
 }
+
+// WithCompared is the catalog with the fields kept of each record a service
+// reports (storage.ComparedRecordFields).
+func (c Catalog) WithCompared(fields map[string]bool) Catalog {
+	c.compared = fields
+	return c
+}
+
+// Compared reports whether a record's field is kept with it, because some
+// driver matches records by it.
+func (c Catalog) Compared(name string) bool { return c.compared[name] }
 
 // NewCatalog snapshots the collectable vocabulary per lane: the metric lane
 // (metric_type), the property lane (property_type), and the event lane

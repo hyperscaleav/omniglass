@@ -422,7 +422,7 @@ var clockLease time.Duration
 // the clock that holds their leases in Postgres (ADR-0419).
 func (s *Server) startClock() error {
 	s.clock = clock.New(clock.Config{Leases: s.store, Holder: clockHolder(), Lease: clockLease})
-	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startHeardAge, s.startRecordPresence, s.startCommandHealth, s.startRuleReconcile, s.startWorklistNudge, s.startDiscovery, s.startCapacityForecast} {
+	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startHeardAge, s.startRecordPresence, s.startRecordMatch, s.startCommandHealth, s.startRuleReconcile, s.startWorklistNudge, s.startDiscovery, s.startCapacityForecast} {
 		if err := start(); err != nil {
 			return fmt.Errorf("bus: clock: %w", err)
 		}

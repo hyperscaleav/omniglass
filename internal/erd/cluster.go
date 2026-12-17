@@ -90,6 +90,10 @@ var Subsystems = []Cluster{
 		// what was last written for each owner and service, the services whose
 		// records can go missing with time, and when that pass last ran.
 		"record_presence_state", "record_presence_watch", "record_presence_pass",
+		// A driver's match (#3760): the fields drivers compare, their values on
+		// components and systems, each record a service reported with the same
+		// fields and what was found for it, and what to look at again.
+		"match_key", "match_value", "service_record", "service_record_field", "match_due", "observation_match",
 		// table_read and table_instance are which rows each table a task
 		// reads last saw (#2886, ADR-2877): a table row is live while the
 		// latest complete read of its table saw it.

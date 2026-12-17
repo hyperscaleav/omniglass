@@ -649,20 +649,57 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
 	}
-	if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, before.ID); err != nil {
-		return fmt.Errorf("storage: end relationship: %w", err)
+	ending := []*Relationship{before}
+	if before.Type == relationship.TypeObservation && before.By == relationship.ByMatch {
+		beside, err := managedByTheSameMatch(ctx, tx, before)
+		if err != nil {
+			return err
+		}
+		ending = append(ending, beside...)
 	}
-	after, err := readRelationship(ctx, tx, before.Type, before.ID)
-	if err != nil {
-		return fmt.Errorf("storage: read ended relationship: %w", err)
-	}
-	if err := writeAuditRes(ctx, tx, actorID, "delete", "relationship", before.ID, before.audit(), after.audit()); err != nil {
-		return err
+	for _, was := range ending {
+		if _, err := tx.Exec(ctx, `update `+relationshipTable(was.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, was.ID); err != nil {
+			return fmt.Errorf("storage: end relationship: %w", err)
+		}
+		after, err := readRelationship(ctx, tx, was.Type, was.ID)
+		if err != nil {
+			return fmt.Errorf("storage: read ended relationship: %w", err)
+		}
+		if err := writeAuditRes(ctx, tx, actorID, "delete", "relationship", was.ID, was.audit(), after.audit()); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit end relationship: %w", err)
 	}
 	return nil
+}
+
+// managedByTheSameMatch is the live management relationship a match made
+// beside an observation (#3760): the same two components, on the same record.
+// A person who says the match was wrong says it of both, so they end
+// together, and the caller has already been let write both ends.
+func managedByTheSameMatch(ctx context.Context, tx pgx.Tx, obs *Relationship) ([]*Relationship, error) {
+	rows, err := tx.Query(ctx, `select m.id::text from management_relationship m join observation_relationship o on o.id = $1
+		where m.upstream_component_id = o.upstream_component_id and m.downstream_component_id = o.downstream_component_id
+			and m.key_id = o.key_id and m.value = o.value and m.by = '`+relationship.ByMatch+`' and m.ended_at is null
+		for update of m`, obs.ID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: what the match manages: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("storage: what the match manages: %w", err)
+	}
+	out := make([]*Relationship, 0, len(ids))
+	for _, id := range ids {
+		m, err := readRelationship(ctx, tx, relationship.TypeManagement, id)
+		if err != nil {
+			return nil, fmt.Errorf("storage: what the match manages: %w", err)
+		}
+		out = append(out, m)
+	}
+	return out, nil
 }
 
 // PurgeRelationship removes an ended relationship and every history row of
