@@ -151,8 +151,8 @@ power source powers, one line an outlet: `{ from: power, outlet: 1, slots: [main
 names the slot the PDU fills (its first component when the slot holds several), the outlet as the PDU
 numbers it from 1, and the slots whose every component that outlet powers. It is the room's one
 wiring declaration: the seed records each line as a `power`
-[dependency](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges) of the fed components, and each site's simulator is handed
-those dependencies, so the outlet a console command switches is the outlet the simulator darkens. A
+[relationship](/concepts/telemetry/commands/#the-hold-set-follows-power-and-host-relationships) of the fed components, and each site's simulator is handed
+those relationships, so the outlet a console command switches is the outlet the simulator darkens. A
 feed's source must be a product whose simulated component has outlets, and each slot it powers one the
 standard fills, not the source's own, once per outlet. The corporate conference room's PDU powers
 its rack as its outlets' load reads it: outlet 1 the display, the bar and the codec, outlet 2 the

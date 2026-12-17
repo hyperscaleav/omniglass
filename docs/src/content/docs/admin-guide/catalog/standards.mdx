@@ -389,8 +389,8 @@ mismatch explains the no-picture it causes. When both fire on a slot and member 
 routing alarm is the **root** and the no-picture alarm is **caused** by it, grouped under it, its
 notifications written suppressed. The room's health cause still reads `own`, since the root is on the
 room itself; the same root model a
-parent's outage gives its dependents
-([alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
+upstream's outage gives its downstream components
+([alarms and actions](/concepts/health-and-alarms/alarms-actions/#an-upstreams-outage-explains-its-downstreams-alarms)).
 Fix the route and the picture still missing, and the no-picture alarm becomes a root of its own,
 announced as raised. Correlation is by declaration only, never inferred from timing.
 

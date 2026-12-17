@@ -264,7 +264,7 @@ Operators combine by union across grants, an inclusive grant winning over an exc
 **A location grant reads and creates what is placed in it**
 A subtree location grant carrying `system:read` or `component:read` also reaches the systems and
 components whose placement is in that subtree, and their create. Every read derived from a
-component's scope (its alarms, notifications, dependencies) follows through the same filter. The
+component's scope (its alarms, notifications, relationships) follows through the same filter. The
 same reach covers the **endpoints** on those components, for read and create, so the device a
 location grant creates can be commissioned to collect
 ([ADR-2687](/developer/architecture/decisions/adr-2687/));

@@ -60,7 +60,7 @@ goes to the server component's log lines, not an event row.
 | single sign-on re-check | the provider's recheck interval | the clock | redeems each link's refresh token, each link claimed in Postgres first |
 | outbound heartbeat | the heartbeat interval | the clock | sends one beat per deployment, after a [liveness check](/developer/architecture/self-monitoring/#what-an-alarm-inside-the-platform-cannot-see) |
 | worklist nudge forwarder | on change | the clock, long-running | forwards each announced worklist change to its outpost |
-| switch port discovery | 1 min | the clock | opens and withdraws proposed switch port dependencies, never an edge |
+| switch port discovery | 1 min | the clock | opens and withdraws proposed switch port connections, never a silent change |
 
 The pattern that makes absence visible is the **age**: rather than a timer that fires when something
 stops, a loop writes how long it has been since something happened, as an ordinary metric, and an

@@ -70,12 +70,12 @@ omniglass component command issue power-1 --command-type set-outlet --params '{"
 A command intends its value in the canonical unit (`set-volume` intends a ratio, `0.41`), and the
 driver's command binding scales it to the device's own range on the way out.
 
-### The hold set follows dependency edges
+### The hold set follows power and host relationships
 
 A disruptive delivery carries a **hold set**: the endpoints the command takes down. The outpost
 closes each one's [gate](/concepts/collection/outposts/#implicit-reachability) with reason `disrupted`
 before it sends. The server computes the set with one pure function over the live
-[power and host relationships](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits):
+[power and host relationships](/concepts/fleet/core-entities/#what-a-component-relies-on-apart-from-where-it-sits):
 
 - **A reboot** holds the target's in-band endpoints and those of every component it **hosts**,
   transitively. An **out-of-band** endpoint (a BMC, a management port) answers through a reboot, so
