@@ -71,7 +71,9 @@ func recordReadServices(reads []recordRead) []string {
 // markRecordsLeftOut sets missing_since, at the landing's own time, on each
 // live record of the service on the read's key that the read left out and
 // that is not missing already. One statement for each read, writing only the
-// rows that change. A record never reported has no live row, so it stays
+// rows that change. The listed values are a hashed anti-join, not a compare
+// against each value for each record: a plan made without the values (a
+// generic one) cannot hash an `<> all` array. A record never reported has no live row, so it stays
 // never reported.
 func markRecordsLeftOut(ctx context.Context, tx pgx.Tx, reads []recordRead) error {
 	for _, r := range reads {
@@ -83,7 +85,8 @@ func markRecordsLeftOut(ctx context.Context, tx pgx.Tx, reads []recordRead) erro
 			from observation_relationship r
 			where l.relationship_id = r.id and r.upstream_component_id = $1::uuid and r.ended_at is null
 			  and r.key_id = (select t.id from property_type_in_effect() t where t.name = $2)
-			  and l.missing_since is null and r.value <> all($3::text[])`, r.service, r.read.Key, values); err != nil {
+			  and l.missing_since is null
+			  and not exists (select 1 from unnest($3::text[]) v where v = r.value)`, r.service, r.read.Key, values); err != nil {
 			return fmt.Errorf("storage: land batch: mark the records the read of %s left out: %w", r.read.Key, err)
 		}
 	}
