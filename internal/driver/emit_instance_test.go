@@ -138,7 +138,7 @@ func TestAnIdentifiedFunctionRefusesAnInstanceSuffix(t *testing.T) {
 	s := identifiedHTTPSpec()
 	s.Polls[len(s.Polls)-1].Emits[0].Name = "call-state[line-1]"
 	err := s.Validate(identityCatalog())
-	if err == nil || !strings.Contains(err.Error(), `"call-state[line-1]"`) || !strings.Contains(err.Error(), "identity") {
+	if err == nil || !strings.Contains(err.Error(), `"call-state[line-1]"`) || !strings.Contains(err.Error(), "record_key") {
 		t.Fatalf("an identified poll emitting call-state[line-1] = %v, want a refusal naming the emit and the identity", err)
 	}
 }

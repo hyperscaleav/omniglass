@@ -363,7 +363,7 @@ func contractLanes(t *testing.T) map[string]string {
 // contractBake is a poll as attach bakes it into a task spec: the request, the
 // records and identity, and each emit with its catalog lane.
 func contractBake(drv string, p driver.Poll, lanes map[string]string) (*driver.BakedFunction, error) {
-	fn := &driver.BakedFunction{Driver: drv, Function: p.Name, Request: &p.Request, Records: p.Records, Identity: p.Identity, Instance: p.Instance}
+	fn := &driver.BakedFunction{Driver: drv, Function: p.Name, Request: &p.Request, Records: p.Records, RecordKey: p.RecordKey, Instance: p.Instance}
 	sched := p.Schedule
 	fn.Schedule = &sched
 	for _, em := range p.Emits {

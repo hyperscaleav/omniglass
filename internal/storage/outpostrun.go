@@ -192,12 +192,12 @@ func (p *PG) PlanDriverPreview(ctx context.Context, actorID string, in PreviewIn
 		if err != nil {
 			return nil, err
 		}
-		if err := bakeIdentity(poll.Identity, cat); err != nil {
+		if err := bakeIdentity(poll.RecordKey, cat); err != nil {
 			return nil, err
 		}
 		sched, req := poll.Schedule, poll.Request
 		baked, err := json.Marshal(driver.BakedFunction{Driver: d.Name, Version: d.Version, Function: poll.Name, Schedule: &sched, Request: &req, Emits: emits,
-			Records: poll.Records, Identity: poll.Identity, Instance: poll.Instance})
+			Records: poll.Records, RecordKey: poll.RecordKey, Instance: poll.Instance})
 		if err != nil {
 			return nil, fmt.Errorf("storage: marshal preview task: %w", err)
 		}

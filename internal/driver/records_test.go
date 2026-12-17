@@ -22,10 +22,10 @@ const roomList = `{"rooms":[{"id":"r1","state":"in-call"},{"id":"r2","state":"id
 func roomsFunction() *driver.BakedFunction {
 	return &driver.BakedFunction{
 		Driver: "ucc-api", Function: "rooms",
-		Request:  &driver.Request{Path: "/rooms"},
-		Records:  "rooms",
-		Identity: &driver.IdentitySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "id"}},
-		Emits:    []driver.BakedEmit{{Name: "call-state", Lane: driver.LaneProperty, Extract: driver.Extract{JSONPath: "state"}}},
+		Request:   &driver.Request{Path: "/rooms"},
+		Records:   "rooms",
+		RecordKey: &driver.RecordKeySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "id"}},
+		Emits:     []driver.BakedEmit{{Name: "call-state", Lane: driver.LaneProperty, Extract: driver.Extract{JSONPath: "state"}}},
 	}
 }
 
@@ -155,7 +155,7 @@ func TestAnIdentityValueIsBounded(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			body := `{"rooms":[{"id":` + id + `,"state":"idle"}]}`
 			emitted, faults := roomsFunction().Interpret(jsonPayload(body), time.Now())
-			if len(emitted) != 0 || len(faults) != 1 || !strings.Contains(faults[0].Error(), "identity") {
+			if len(emitted) != 0 || len(faults) != 1 || !strings.Contains(faults[0].Error(), "record_key") {
 				t.Fatalf("emitted %+v faults %v, want nothing and an identity fault", emitted, faults)
 			}
 		})
@@ -178,10 +178,10 @@ func TestAFunctionWithoutIdentityBakesUnchanged(t *testing.T) {
 	if string(b) != want {
 		t.Fatalf("baked\n %s\nwant\n %s", b, want)
 	}
-	fn.Records, fn.Identity = "rooms", &driver.IdentitySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "id"}}
+	fn.Records, fn.RecordKey = "rooms", &driver.RecordKeySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "id"}}
 	b, _ = json.Marshal(fn)
 	back, err := driver.ParseBaked(b)
-	if err != nil || back.Records != "rooms" || back.Identity == nil || back.Identity.Key != "ucc-room-id" || back.Identity.Extract.JSONPath != "id" {
+	if err != nil || back.Records != "rooms" || back.RecordKey == nil || back.RecordKey.Key != "ucc-room-id" || back.RecordKey.Extract.JSONPath != "id" {
 		t.Fatalf("an identified function round-trips to %+v (%v)", back, err)
 	}
 }
@@ -202,10 +202,10 @@ func identifiedHTTPSpec() *driver.Spec {
 	s := httpSpec()
 	s.Polls = append(s.Polls, driver.Poll{
 		Name: "rooms", Schedule: driver.Schedule{Every: "30s"},
-		Request:  driver.Request{Path: "/rooms"},
-		Records:  "rooms",
-		Identity: &driver.IdentitySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "id"}},
-		Emits:    []driver.Emit{{Name: "call-state", Extract: driver.Extract{JSONPath: "state"}}},
+		Request:   driver.Request{Path: "/rooms"},
+		Records:   "rooms",
+		RecordKey: &driver.RecordKeySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "id"}},
+		Emits:     []driver.Emit{{Name: "call-state", Extract: driver.Extract{JSONPath: "state"}}},
 	})
 	return s
 }
@@ -213,7 +213,7 @@ func identifiedHTTPSpec() *driver.Spec {
 func identifiedWebhookSpec() *driver.Spec {
 	s := webhookSpec()
 	s.Listeners[0].Records = "rooms"
-	s.Listeners[0].Identity = &driver.IdentitySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "room"}}
+	s.Listeners[0].RecordKey = &driver.RecordKeySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "room"}}
 	return s
 }
 
@@ -238,22 +238,22 @@ func TestIdentityAndRecordsRefusals(t *testing.T) {
 	}{
 		{"an unregistered key", func() *driver.Spec {
 			s := identifiedHTTPSpec()
-			s.Polls[3].Identity.Key = "zoom-room-id"
+			s.Polls[3].RecordKey.Key = "zoom-room-id"
 			return s
 		}, "zoom-room-id"},
 		{"a metric key", func() *driver.Spec {
 			s := identifiedHTTPSpec()
-			s.Polls[3].Identity.Key = "volume"
+			s.Polls[3].RecordKey.Key = "volume"
 			return s
 		}, "property"},
 		{"an event key", func() *driver.Spec {
 			s := identifiedHTTPSpec()
-			s.Polls[3].Identity.Key = "call-started"
+			s.Polls[3].RecordKey.Key = "call-started"
 			return s
 		}, "property"},
 		{"a reserved key", func() *driver.Spec {
 			s := identifiedHTTPSpec()
-			s.Polls[3].Identity.Key = "collection-failed"
+			s.Polls[3].RecordKey.Key = "collection-failed"
 			return s
 		}, "collection-failed"},
 		{"a calc-owned key", func() *driver.Spec {
@@ -262,28 +262,28 @@ func TestIdentityAndRecordsRefusals(t *testing.T) {
 		}, "calc"},
 		{"no key", func() *driver.Spec {
 			s := identifiedHTTPSpec()
-			s.Polls[3].Identity.Key = ""
+			s.Polls[3].RecordKey.Key = ""
 			return s
-		}, "identity"},
+		}, "record_key"},
 		{"no extract", func() *driver.Spec {
 			s := identifiedHTTPSpec()
-			s.Polls[3].Identity.Extract = driver.Extract{}
+			s.Polls[3].RecordKey.Extract = driver.Extract{}
 			return s
-		}, "identity"},
+		}, "record_key"},
 		{"an identity read by oid over http", func() *driver.Spec {
 			s := identifiedHTTPSpec()
-			s.Polls[3].Identity.Extract = driver.Extract{OID: "1.3.6"}
+			s.Polls[3].RecordKey.Extract = driver.Extract{OID: "1.3.6"}
 			return s
-		}, "identity"},
+		}, "record_key"},
 		{"an identity read by key off a json webhook", func() *driver.Spec {
 			s := identifiedWebhookSpec()
-			s.Listeners[0].Identity.Extract = driver.Extract{Key: "room"}
+			s.Listeners[0].RecordKey.Extract = driver.Extract{Key: "room"}
 			return s
-		}, "identity"},
+		}, "record_key"},
 		{"records over xml", func() *driver.Spec {
 			s := identifiedHTTPSpec()
 			s.Polls[3].Request.Format = driver.FormatXML
-			s.Polls[3].Identity.Extract = driver.Extract{XPath: "//id"}
+			s.Polls[3].RecordKey.Extract = driver.Extract{XPath: "//id"}
 			s.Polls[3].Emits[0].Extract = driver.Extract{XPath: "//state"}
 			return s
 		}, "records"},
@@ -296,7 +296,7 @@ func TestIdentityAndRecordsRefusals(t *testing.T) {
 			s := identifiedWebhookSpec()
 			s.Session.Webhook.Format = driver.FormatForm
 			s.Listeners[0].Match = driver.Match{Header: &driver.HeaderMatch{Name: "X-UCC-Event", Equals: "meeting.started"}}
-			s.Listeners[0].Identity.Extract = driver.Extract{Key: "room"}
+			s.Listeners[0].RecordKey.Extract = driver.Extract{Key: "room"}
 			s.Listeners[0].Emits = []driver.Emit{{Name: "call-started", Message: &driver.Field{Value: "Meeting started"}}}
 			return s
 		}, "records"},
@@ -392,7 +392,7 @@ func TestRecordFaultsCollapseToOnePerFunction(t *testing.T) {
 		t.Fatalf("faults %v, want one for the identity and one for the emit", faults)
 	}
 	id, em := faults[0].Error(), faults[1].Error()
-	if !strings.Contains(id, `identity "ucc-room-id" missed on 10 of 30 records (records 1, 4, 7, 10, 13, 16, 19, 22, 25, 28)`) {
+	if !strings.Contains(id, `record_key "ucc-room-id" missed on 10 of 30 records (records 1, 4, 7, 10, 13, 16, 19, 22, 25, 28)`) {
 		t.Fatalf("identity fault %q", id)
 	}
 	if !strings.Contains(em, `emit "call-state" faulted on 10 of 30 records (records 2, 5, 8, 11, 14, 17, 20, 23, 26, 29)`) {
@@ -443,14 +443,14 @@ func TestRecordsAreCapped(t *testing.T) {
 // review); one emitting only log lines need not.
 func TestRecordsWithoutIdentityRefused(t *testing.T) {
 	s := identifiedHTTPSpec()
-	s.Polls[3].Identity = nil
+	s.Polls[3].RecordKey = nil
 	s.Polls[3].Row = "room"
 	if err := s.Validate(identityCatalog()); err != nil {
 		t.Fatalf("a records poll with no identity (a table) refused: %v", err)
 	}
 	w := identifiedWebhookSpec()
-	w.Listeners[0].Identity = nil
-	if err := w.Validate(identityCatalog()); err == nil || !strings.Contains(err.Error(), "identity") || !strings.Contains(err.Error(), "records") {
+	w.Listeners[0].RecordKey = nil
+	if err := w.Validate(identityCatalog()); err == nil || !strings.Contains(err.Error(), "record_key") || !strings.Contains(err.Error(), "records") {
 		t.Fatalf("err = %v, want a listener's records without an identity refused", err)
 	}
 	if err := w.Validate(nil); err == nil {

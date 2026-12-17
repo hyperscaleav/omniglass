@@ -87,7 +87,7 @@ name or the instance is empty (`[intake]`, `fan-speed[]`), a bracket does not cl
 `fan-speed]x[`), the brackets nest or repeat (`fan[a][b]`), the instance carries surrounding space,
 a control character or more than 256 bytes, or it names a transport
 (`fan-speed[snmp]`: an endpoint is a value's observer, its `source`, never one of its instances). It is
-one grammar on every lane of every poll and listener. A function with an `identity` refuses a
+one grammar on every lane of every poll and listener. A function with a `record_key` refuses a
 suffix, since its records fan out to each owner's own value. A static instance is live while the
 driver's spec still emits it: drop `fan-speed[exhaust]` from the spec and exhaust leaves every
 owner-level read, the fan's history kept.
@@ -101,10 +101,10 @@ polls:
       - { name: "fan-speed[intake]", extract: { regex: "INTAKE (\\d+)" } }
       - { name: "fan-speed[exhaust]", extract: { regex: "EXHAUST (\\d+)" } }
 ```
-A poll that reads `records` with no `identity` reads a **table** on its own component: each element
+A poll that reads `records` with no `record_key` reads a **table** on its own component: each element
 of the array is a row, and each row is an instance of every emit's type, the endpoint that read it in
-`source` ([records and identity](/admin-guide/catalog/drivers/#records-and-identity-one-answer-about-many-owners) is the
-fan-out an `identity` makes instead). `instance: { jsonpath: <field> }` names each row by a field of
+`source` ([records and record keys](/admin-guide/catalog/drivers/#records-and-record-keys-one-answer-about-many-owners) is the
+fan-out a `record_key` makes instead). `instance: { jsonpath: <field> }` names each row by a field of
 its own record; with no `instance`, a row is named by its index in the read (`0`, `1`, ...).
 
 ```yaml
@@ -127,7 +127,7 @@ read land as `<name>#<index>` (`lag#0`, `lag#2`) with a fault naming the duplica
 counts as complete. The save refuses an `instance` with no `records`, an `instance` read by anything
 but one `jsonpath`, and a table emit with a `name[instance]` suffix (the row is its instance).
 
-A poll declaring both an `identity` and an `instance` reads an **identified table**
+A poll declaring both a `record_key` and an `instance` reads an **identified table**
 ([ADR-2865](/developer/architecture/decisions/adr-2865/),
 amending ADR-2877 point 11): each record goes to the owner its observation relationship names, and
 lands there at the instance its `instance` field names, so one poll lands a room's two cameras as two
@@ -136,7 +136,7 @@ a name shared within one owner lands as `<name>#<index>`, the index its position
 with a fault. No complete read is accounted for an identified table, so its rows are not tracked
 missing or ended and it takes no `expiry`: a row a read stops listing holds its last value, live to the
 owner's reads, until the poll stops emitting the key or the relationship ends. The lab's `ucc-rooms` driver reads each
-room's peripherals this way (`records: peripherals`, `identity` the room, `instance: { jsonpath: id }`).
+room's peripherals this way (`records: peripherals`, `record_key` the room, `instance: { jsonpath: id }`).
 
 A row instance is **live** while the latest complete read of its table saw it: a read that no longer
 lists `exhaust` takes exhaust out of every owner-level read, its history kept, and a later read that
@@ -146,12 +146,12 @@ which rows are live. A spec that stops reading the table, or stops emitting the 
 rows live. A row the latest complete read lacks is **missing** from that read, and **ends** once the
 table's `expiry` has passed since it was last observed: a duration on the poll, a minute to a year
 (`expiry: 168h`), 7 days when absent, declared only on a poll that reads a table (records with no
-`identity`, or a walk). A row seen again, missing or ended, is live on the series it had
+`record_key`, or a walk). A row seen again, missing or ended, is live on the series it had
 ([the lifecycle](/concepts/telemetry/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)).
 A component holds at most 4,096 instances of a key from its tables; a read's new rows past that are
 refused with a fault naming `max_instances`.
 
-A poll that reads a table (a walk, or records with no `identity`) must declare `row`, the noun one
+A poll that reads a table (a walk, or records with no `record_key`) must declare `row`, the noun one
 row is (`row: port`, `row: outlet`), and the save refuses it with a message naming the poll when it
 is missing. A poll that names rows another way (static instances, or an identified table) may declare
 one; a poll that names none may omit it. The console names the table's first column, its counts, its remove confirm and the alarm rule's

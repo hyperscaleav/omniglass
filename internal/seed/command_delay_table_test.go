@@ -66,7 +66,7 @@ func tableKeys(specs []map[string]any) map[string]bool {
 			req, _ := poll["request"].(map[string]any)
 			_, walk := req["walk"]
 			_, records := poll["records"]
-			_, identity := poll["identity"]
+			_, identity := poll["record_key"]
 			if !(walk || records) || identity {
 				continue
 			}

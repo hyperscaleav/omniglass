@@ -401,14 +401,14 @@ type Poll struct {
 	Name     string   `json:"name"`
 	Schedule Schedule `json:"schedule"`
 	Request  Request  `json:"request"`
-	// Records and Identity read a response about many owners (#1386): see
-	// Listener. Records with no identity read a table on the poll's own
+	// Records and RecordKey read a response about many owners (#1386): see
+	// Listener. Records with no record key read a table on the poll's own
 	// component (#2886, ADR-2877 point 3): each record is a row, and each
 	// row an instance of every emit's type, named by Instance (a jsonpath
 	// into the record) when declared, else by its index in the read.
-	Records  string        `json:"records,omitempty"`
-	Identity *IdentitySpec `json:"identity,omitempty"`
-	Instance *Extract      `json:"instance,omitempty"`
+	Records   string         `json:"records,omitempty"`
+	RecordKey *RecordKeySpec `json:"record_key,omitempty"`
+	Instance  *Extract       `json:"instance,omitempty"`
 	// Expiry is how long after a missing row of the poll's table was last
 	// observed it ends (#2887, ADR-2877 point 4): a duration, a minute to a
 	// year, declared only on a poll that reads a table; DefaultTableExpiry
@@ -452,7 +452,7 @@ const (
 // ReadsTable reports whether the poll reads a table on its own component
 // (#2886, #2853): records with no identity, or an snmp walk.
 func (p Poll) ReadsTable() bool {
-	return (p.Records != "" && p.Identity == nil) || p.Request.Walk != nil
+	return (p.Records != "" && p.RecordKey == nil) || p.Request.Walk != nil
 }
 
 // ReadsIdentifiedTable reports whether the poll reads an identified table
@@ -460,7 +460,7 @@ func (p Poll) ReadsTable() bool {
 // instance, each record a row of the table of the owner its identity names.
 // No complete read is accounted for it, so its rows take no expiry.
 func (p Poll) ReadsIdentifiedTable() bool {
-	return p.Records != "" && p.Identity != nil && p.Instance != nil
+	return p.Records != "" && p.RecordKey != nil && p.Instance != nil
 }
 
 // ExpiryOr is the poll's table expiry: the declared one, else
@@ -479,7 +479,7 @@ func validateExpiry(p Poll) error {
 		return nil
 	}
 	if !p.ReadsTable() {
-		return fmt.Errorf("driver: poll %q declares an expiry and reads no table: an expiry says when a missing row of a table ends, so declare it on a poll reading records with no identity, or a walk", p.Name)
+		return fmt.Errorf("driver: poll %q declares an expiry and reads no table: an expiry says when a missing row of a table ends, so declare it on a poll reading records with no record_key, or a walk", p.Name)
 	}
 	d, err := time.ParseDuration(p.Expiry)
 	if err != nil || d < MinTableExpiry || d > MaxTableExpiry {
@@ -528,13 +528,13 @@ func emitsStatic(emits []Emit) bool {
 	return false
 }
 
-// IdentitySpec is a function's identity (#1386, ADR-1282): the match key (a
+// RecordKeySpec is a function's record key (#1386, ADR-1282, #3633): the match key (a
 // registered property type, such as a cloud service's room id) and the
 // extract that reads its value off each record. Every metric, property and
 // event a record yields carries the identity it read, which the server
 // resolves only against the bindings of the observing component the batch is confined
 // to; a log line carries none.
-type IdentitySpec struct {
+type RecordKeySpec struct {
 	Key     string  `json:"key"`
 	Extract Extract `json:"extract"`
 }
@@ -572,10 +572,10 @@ type Listener struct {
 	// and the function's emits and identity read once per record. Absent,
 	// the whole payload is the one record.
 	Records string `json:"records,omitempty"`
-	// Identity names each record's owner-side identity (#1386); absent,
-	// samples carry none and land on the observing component as before.
-	Identity *IdentitySpec `json:"identity,omitempty"`
-	Emits    []Emit        `json:"emits"`
+	// RecordKey names how each record is found in the service (#1386, #3633);
+	// absent, samples carry none and land on the observing component as before.
+	RecordKey *RecordKeySpec `json:"record_key,omitempty"`
+	Emits     []Emit         `json:"emits"`
 	// Log is whether a message this listener claims also lands as its raw
 	// log line (decision 5 of #1146): true when absent, on a push transport
 	// alone, so the component's own words stay searchable; false where a
@@ -912,7 +912,7 @@ func (s *Spec) Validate(cat Catalog) error {
 		if err := validateExpiry(p); err != nil {
 			return err
 		}
-		if err := validateIdentity("poll", p.Name, p.Identity, p.Records, p.Emits, cat); err != nil {
+		if err := validateRecordKey("poll", p.Name, p.RecordKey, p.Records, p.Emits, cat); err != nil {
 			return err
 		}
 		if p.Records != "" && (!IsHTTP(s.Transport) || p.Request.FormatOf() != FormatJSON) {
@@ -998,7 +998,7 @@ func (s *Spec) Validate(cat Catalog) error {
 		if err := validateEmits("listener", l.Name, l.Emits, cat); err != nil {
 			return err
 		}
-		if err := validateIdentity("listener", l.Name, l.Identity, l.Records, l.Emits, cat); err != nil {
+		if err := validateRecordKey("listener", l.Name, l.RecordKey, l.Records, l.Emits, cat); err != nil {
 			return err
 		}
 		if l.Records != "" && (stream == nil || stream.FormatOf() != FormatJSON) {
@@ -1008,13 +1008,13 @@ func (s *Spec) Validate(cat Catalog) error {
 			}
 			return fmt.Errorf("driver: listener %q declares records, which read an array out of a JSON body; a %s is not one (records ride a webhook or an http stream of format json)", l.Name, body)
 		}
-		if stream != nil && l.Identity != nil {
-			what := fmt.Sprintf("listener %q identity %q", l.Name, l.Identity.Key)
+		if stream != nil && l.RecordKey != nil {
+			what := fmt.Sprintf("listener %q record_key %q", l.Name, l.RecordKey.Key)
 			var err error
 			if transport.IsPush(s.Transport) {
-				err = checkWebhookEmit(what, l.Identity.Extract, stream.FormatOf())
+				err = checkWebhookEmit(what, l.RecordKey.Extract, stream.FormatOf())
 			} else {
-				err = checkHTTPEmit(what, l.Identity.Extract, *stream)
+				err = checkHTTPEmit(what, l.RecordKey.Extract, *stream)
 			}
 			if err != nil {
 				return err
@@ -1194,7 +1194,7 @@ func validateTable(p Poll) error {
 			return fmt.Errorf("driver: poll %q instance reads a row's name by one jsonpath into its record (instance: { jsonpath: <field> })", p.Name)
 		}
 	}
-	if p.Records == "" || p.Identity != nil {
+	if p.Records == "" || p.RecordKey != nil {
 		return nil
 	}
 	for _, em := range p.Emits {
@@ -1205,23 +1205,23 @@ func validateTable(p Poll) error {
 	return nil
 }
 
-// validateIdentity holds a function's identity and records to their shape
-// (#1386, ADR-1282): the identity names a key and reads it through exactly
+// validateRecordKey holds a function's record key and records to their shape
+// (#1386, ADR-1282): the record key names a key and reads it through exactly
 // one extract, records is a dotted path with no empty step, and a function
-// reading records with any sample emit declares an identity. With a
+// reading records with any sample emit declares a record key. With a
 // catalog the key must be a registered property type a driver may write (a
 // collected key, ADR-0161), since the server resolves it against bindings
 // keyed by property type; without one, structure only. The transport binding
-// of the identity's extract is the caller's, as an emit's is.
-func validateIdentity(family, fn string, id *IdentitySpec, records string, emits []Emit, cat Catalog) error {
+// of the record key's extract is the caller's, as an emit's is.
+func validateRecordKey(family, fn string, id *RecordKeySpec, records string, emits []Emit, cat Catalog) error {
 	if records != "" && id == nil && family != "poll" {
-		// Without an identity every record's samples would land on one
+		// Without a record key every record's samples would land on one
 		// observing component series, each record overwriting the last. A poll's
 		// records with no identity are a table instead (validateTable): a
 		// complete read of every row, which a pushed message is not.
 		for _, em := range emits {
 			if em.Log == nil {
-				return fmt.Errorf("driver: %s %q declares records and emits %q with no identity, so every record would land on the one observing component series; declare an identity, or emit only log lines", family, fn, em.Name)
+				return fmt.Errorf("driver: %s %q declares records and emits %q with no record_key, so every record would land on the one observing component series; declare a record_key, or emit only log lines", family, fn, em.Name)
 			}
 		}
 	}
@@ -1240,21 +1240,21 @@ func validateIdentity(family, fn string, id *IdentitySpec, records string, emits
 	// instance key (ADR-2865), never by an emit's static suffix: refused.
 	for _, em := range emits {
 		if _, instance, err := SplitEmitName(em.Name); err == nil && instance != "" {
-			return fmt.Errorf("driver: %s %q emit %q names an instance, and an identified function fans each record out to its owner's own value; drop the instance or the identity", family, fn, em.Name)
+			return fmt.Errorf("driver: %s %q emit %q names an instance, and an identified function fans each record out to its owner's own value; drop the instance or the record_key", family, fn, em.Name)
 		}
 	}
 	if strings.TrimSpace(id.Key) == "" {
-		return fmt.Errorf("driver: %s %q identity names no key (a registered property type)", family, fn)
+		return fmt.Errorf("driver: %s %q record_key names no key (a registered property type)", family, fn)
 	}
 	if err := emittable(id.Key); err != nil {
-		return fmt.Errorf("driver: %s %q identity may not be keyed by %w", family, fn, err)
+		return fmt.Errorf("driver: %s %q record_key may not be keyed by %w", family, fn, err)
 	}
 	if n := id.Extract.count(); n != 1 {
-		return fmt.Errorf("driver: %s %q identity %q needs exactly one extract kind, has %d", family, fn, id.Key, n)
+		return fmt.Errorf("driver: %s %q record_key %q needs exactly one extract kind, has %d", family, fn, id.Key, n)
 	}
 	if id.Extract.Regex != "" {
 		if _, err := regexp.Compile(id.Extract.Regex); err != nil {
-			return fmt.Errorf("driver: %s %q identity %q has an uncompilable regex: %v", family, fn, id.Key, err)
+			return fmt.Errorf("driver: %s %q record_key %q has an uncompilable regex: %v", family, fn, id.Key, err)
 		}
 	}
 	if cat == nil {
@@ -1262,13 +1262,13 @@ func validateIdentity(family, fn string, id *IdentitySpec, records string, emits
 	}
 	lane, ok := cat.LaneOf(id.Key)
 	if !ok {
-		return fmt.Errorf("driver: %s %q identity key %q is not a registered property type", family, fn, id.Key)
+		return fmt.Errorf("driver: %s %q record_key key %q is not a registered property type", family, fn, id.Key)
 	}
 	if lane != LaneProperty {
-		return fmt.Errorf("driver: %s %q identity key %q is a %s type; an identity key is a registered property type", family, fn, id.Key, lane)
+		return fmt.Errorf("driver: %s %q record_key key %q is a %s type; a record key is a registered property type", family, fn, id.Key, lane)
 	}
 	if c := cat.WriterClass(id.Key); c != writerclass.Collected {
-		return fmt.Errorf("driver: %s %q identity may not be keyed by %q: %s", family, fn, id.Key, writerclass.Refusal(c, id.Key, writerclass.Outpost, ""))
+		return fmt.Errorf("driver: %s %q record_key may not be keyed by %q: %s", family, fn, id.Key, writerclass.Refusal(c, id.Key, writerclass.Outpost, ""))
 	}
 	return nil
 }
@@ -1612,8 +1612,8 @@ func checkPollShape(tr string, p Poll) error {
 		}
 	}
 	// The identity is read off the same answer, held to the same binding.
-	if p.Identity != nil {
-		all = append(all, located{"identity " + p.Identity.Key, p.Identity.Extract})
+	if p.RecordKey != nil {
+		all = append(all, located{"record_key " + p.RecordKey.Key, p.RecordKey.Extract})
 	}
 	switch tr {
 	case "snmp":

@@ -1353,7 +1353,7 @@ drivers:
               cursor_param: next_page_token
               max_pages: 400
           records: recordings
-          identity: { key: recording-room-id, extract: { jsonpath: id } }
+          record_key: { key: recording-room-id, extract: { jsonpath: id } }
           emits:
             - { name: active-recording-count, extract: { jsonpath: in_progress } }
             - { name: queue-depth, extract: { jsonpath: queue_depth } }
@@ -1604,7 +1604,7 @@ drivers:
         # system, counted as an unmatched record.
         - name: room-meeting-started
           match: { header: { name: X-UCC-Event, equals: room.meeting.started } }
-          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
             - name: call-started
               message: { value: "Meeting started" }
@@ -1614,7 +1614,7 @@ drivers:
             - { name: call-state, extract: { jsonpath: event }, transform: { map: { meeting.started: active } } }
         - name: room-meeting-ended
           match: { header: { name: X-UCC-Event, equals: room.meeting.ended } }
-          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
             - name: call-ended
               message: { value: "Meeting ended" }
@@ -1625,7 +1625,7 @@ drivers:
         # participant, not the headcount (the dashboard poll reads that).
         - name: room-participant-joined
           match: { header: { name: X-UCC-Event, equals: room.participant.joined } }
-          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
             - name: participant-joined
               message: { extract: { jsonpath: payload.object.participant.user_name } }
@@ -1633,7 +1633,7 @@ drivers:
                 meeting: { extract: { jsonpath: payload.object.uuid } }
         - name: room-participant-left
           match: { header: { name: X-UCC-Event, equals: room.participant.left } }
-          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
             - name: participant-left
               message: { extract: { jsonpath: payload.object.participant.user_name } }
@@ -1643,7 +1643,7 @@ drivers:
         # device by its id, which lands on the component bound to it.
         - name: device-status-changed
           match: { header: { name: X-UCC-Event, equals: device.status.changed } }
-          identity: { key: ucc-device-id, extract: { jsonpath: device_id } }
+          record_key: { key: ucc-device-id, extract: { jsonpath: device_id } }
           emits:
             - { name: platform-state, extract: { jsonpath: status } }
         # A room issue post (#2865), in the shape a real platform's reference
@@ -1652,7 +1652,7 @@ drivers:
         # the room it concerns as attributes.
         - name: room-issue
           match: { header: { name: X-UCC-Event, equals: room.issue } }
-          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: payload.object.id } }
           emits:
             - name: room-issue
               message: { extract: { jsonpath: payload.object.issue } }
@@ -1663,7 +1663,7 @@ drivers:
         - name: rooms-state
           match: { header: { name: X-UCC-Event, equals: rooms.state } }
           records: rooms
-          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: room_id } }
           emits:
             - { name: call-state, extract: { jsonpath: state }, transform: { map: { in-call: active, idle: idle } } }
   - id: scheduling-service-api
@@ -1706,7 +1706,7 @@ drivers:
               cursor_param: next_page_token
               max_pages: 400
           records: rooms
-          identity: { key: sched-room-id, extract: { jsonpath: id } }
+          record_key: { key: sched-room-id, extract: { jsonpath: id } }
           emits:
             - { name: booking-state, extract: { jsonpath: state } }
             - { name: booking-count, extract: { jsonpath: remaining } }
@@ -1841,7 +1841,7 @@ drivers:
               cursor_param: next_page_token
               max_pages: 400
           records: rooms
-          identity: { key: ucc-room-id, extract: { jsonpath: id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: id } }
           emits:
             - { name: room-status, extract: { jsonpath: status }, transform: { map: { Available: available, InMeeting: in-meeting, Offline: offline, UnderConstruction: under-construction } } }
             - { name: call-state, extract: { jsonpath: status }, transform: { map: { InMeeting: active, Available: idle, Offline: idle, UnderConstruction: idle } } }
@@ -1857,7 +1857,7 @@ drivers:
               cursor_param: next_page_token
               max_pages: 400
           records: rooms
-          identity: { key: ucc-room-id, extract: { jsonpath: id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: id } }
           emits:
             - { name: platform-health, extract: { jsonpath: health } }
             # The issues are a list; the path reads scalars, so a regex over the
@@ -1887,7 +1887,7 @@ drivers:
               # dedicated ones): sized past the 4,000 rooms the pages hold.
               max_records: 50000
           records: peripherals
-          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: room_id } }
           instance: { jsonpath: id }
           row: peripheral
           emits:
@@ -1907,7 +1907,7 @@ drivers:
               max_pages: 600
               max_records: 50000
           records: devices
-          identity: { key: ucc-device-id, extract: { jsonpath: device_id } }
+          record_key: { key: ucc-device-id, extract: { jsonpath: device_id } }
           emits:
             - { name: platform-state, extract: { jsonpath: device_status }, transform: { map: { "1": online, "0": offline, "-1": offline } } }
             - { name: model-number, extract: { jsonpath: model } }
@@ -1929,6 +1929,6 @@ drivers:
               max_pages: 600
               max_records: 50000
           records: volumes
-          identity: { key: ucc-device-id, extract: { jsonpath: device_id } }
+          record_key: { key: ucc-device-id, extract: { jsonpath: device_id } }
           emits:
             - { name: volume, extract: { jsonpath: volume }, transform: { scale: 0.01 } }

@@ -21,7 +21,7 @@ func TestNewtronCoreDriverReadsTheSelectedSourcePerOutput(t *testing.T) {
 	if poll.Request.Line != "GET ROUTES" || poll.Row != "output" {
 		t.Fatalf("routes poll asks %q for rows of %q, want GET ROUTES and output", poll.Request.Line, poll.Row)
 	}
-	got, faults := bake(poll.Name, poll.Records, poll.Identity, poll.Emits).Interpret(
+	got, faults := bake(poll.Name, poll.Records, poll.RecordKey, poll.Emits).Interpret(
 		driver.Payload{Text: "ROUTES out1=hdmi1 out2=hdmi2 out3=dp1 out4=hdmi1"}, time.Now())
 	if len(faults) > 0 {
 		t.Fatalf("faulted: %v", faults)

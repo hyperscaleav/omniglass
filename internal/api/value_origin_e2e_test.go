@@ -39,7 +39,7 @@ type originBody struct {
 var originSpec = []byte(`{"version": 1, "transport": "http",
 	"inputs": [{"name": "host", "kind": "string", "required": true}],
 	"polls": [{"name": "rooms", "schedule": {"every": "30s"}, "request": {"path": "/api/rooms"},
-		"records": "rooms", "identity": {"key": "ucc-room-id", "extract": {"jsonpath": "id"}},
+		"records": "rooms", "record_key": {"key": "ucc-room-id", "extract": {"jsonpath": "id"}},
 		"emits": [{"name": "participant-count", "extract": {"jsonpath": "n"}},
 			{"name": "call-state", "extract": {"jsonpath": "s"}},
 			{"name": "call-started", "message": {"value": "Meeting started"}}]}]}`)
