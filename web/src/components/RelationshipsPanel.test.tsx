@@ -364,6 +364,14 @@ describe("RelationshipsPanel", () => {
         expect(q.getByTestId("relationships").textContent).not.toMatch(/record/i);
       });
 
+      it("keeps a serial number on one line, so it can be read and compared whole", async () => {
+        const reason = "Three components have serial number SN-4BE6B5B0E6";
+        const q = await mount({ rels: bound, unmatched: inbox({ ...codec9, match: { ...codec9.match, reason } }) });
+        const u = q.getByTestId("unmatched-ucc-device-id-dev-9");
+        expect(flat(u)).toContain(reason);
+        expect(within(u).getByText("SN-4BE6B5B0E6").className).toContain("whitespace-nowrap");
+      });
+
       it("finds an unmatched thing by its serial number", async () => {
         const many = Array.from({ length: 13 }, (_, i) => ({ ...annex, value: `zr-${i}` }));
         const q = await mount({ rels: bound, unmatched: inbox(codec9, ...many) });

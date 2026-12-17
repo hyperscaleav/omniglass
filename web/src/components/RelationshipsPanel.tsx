@@ -88,6 +88,11 @@ const stableKeys = { equals: (a: string[], b: string[]) => a.length === b.length
 
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
+// A browser breaks a line at a hyphen, which would cut a serial number in two.
+// A longer word than this may break, since it would not fit its column.
+const WHOLE_WORD_MAX = 32;
+const whole = (word: string) => word.includes("-") && word.length <= WHOLE_WORD_MAX;
+
 // MatchReason is what the driver's match found, in the server's words, with a
 // link to each thing it found that the caller can read. The rest are counted.
 function MatchReason(props: { match: RecordMatch }): JSX.Element {
@@ -95,7 +100,9 @@ function MatchReason(props: { match: RecordMatch }): JSX.Element {
   const others = () => props.match.found - found().length;
   return (
     <>
-      {props.match.reason}
+      <For each={(props.match.reason ?? "").split(" ")}>
+        {(word, i) => <>{i() > 0 ? " " : ""}<Show when={whole(word)} fallback={word}><span class="whitespace-nowrap">{word}</span></Show></>}
+      </For>
       <Show when={found().length > 0}>
         {": "}
         <For each={found()}>
