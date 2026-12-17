@@ -1,0 +1,12 @@
+title: Badges in one list look like one set
+description: Every badge has the same clear box, so a grey one no longer looks out of line beside a red or yellow one.
+steps:
+  - goto: /severity-levels
+    caption: Open Severity levels.
+  - wait: { text: Looks like, timeout: 30000 }
+    caption: Every level now has the same clear box, from Disaster to Info.
+    poster: true
+  - goto: /alarms
+    caption: Open Alarms.
+  - wait: { selector: '[data-testid="alarm-queue"] [data-severity]', timeout: 60000 }
+    caption: The severities line up down the list.
