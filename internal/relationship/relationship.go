@@ -31,6 +31,7 @@ const (
 // The relationship types this binary builds. Each phase of #3624 adds its own.
 const (
 	TypeObservation = "observation"
+	TypeManagement  = "management"
 )
 
 // The ways a relationship is made, its by column.

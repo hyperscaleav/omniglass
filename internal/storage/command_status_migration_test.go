@@ -2,11 +2,13 @@ package storage_test
 
 import (
 	"context"
+	"io/fs"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/db"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -133,13 +135,10 @@ func TestIntendedLineageNamesCommand(t *testing.T) {
 	// property: an intended row carries its command; the event is optional.
 	mustExec(t, conn, `insert into property (owner_kind, component_id, property_type_id, provenance, value, command_id)
 		values ('component', $1, $2, 'intended', to_jsonb('hdmi2'::text), $3)`, f.compID, f.ptID, cmdID)
-	// An intended row with only event lineage is the old shape; refused now.
-	if _, err := conn.Exec(ctx,
-		`insert into property (owner_kind, component_id, property_type_id, provenance, value, event_id)
-		 values ('component', $1, $2, 'intended', to_jsonb('hdmi2'::text), $3)`, f.compID, f.ptID, f.evID); err == nil ||
-		!strings.Contains(err.Error(), "property_lineage_check") {
-		t.Errorf("event-only intended property error = %v, want property_lineage_check violation", err)
-	}
+	// An intended row may name no command: what is left once its command is
+	// gone (#3633). Its value is history either way.
+	mustExec(t, conn, `insert into property (owner_kind, component_id, property_type_id, provenance, value, event_id)
+		values ('component', $1, $2, 'intended', to_jsonb('hdmi2'::text), $3)`, f.compID, f.ptID, f.evID)
 	// Command lineage belongs to the intended arm only.
 	if _, err := conn.Exec(ctx,
 		`insert into property (owner_kind, component_id, property_type_id, provenance, value, command_id)
@@ -155,20 +154,115 @@ func TestIntendedLineageNamesCommand(t *testing.T) {
 	}
 
 	// metric: the same lineage on the numeric lane, whose intended rows are
-	// its declared tier (#1275): one names its command, one naming only an
-	// event is refused, and the hot tier, where observed samples live, has no
+	// its declared tier (#1275): one names its command, or none once that
+	// command is gone (#3633), and the hot tier, where observed samples live, has no
 	// command lineage to carry at all.
 	mustExec(t, conn, storagetest.WideMetricInsert(`owner_kind, component_id, metric_type_id, provenance, value, command_id`,
 		`values ('component', $1::uuid, $2::uuid, 'intended', 50, $3::bigint)`), f.compID, f.mtID, cmdID)
-	if _, err := conn.Exec(ctx, storagetest.WideMetricInsert(`owner_kind, component_id, metric_type_id, provenance, value, event_id`,
-		`values ('component', $1::uuid, $2::uuid, 'intended', 50, $3::bigint)`), f.compID, f.mtID, f.evID); err == nil ||
-		!strings.Contains(err.Error(), "command_id") {
-		t.Errorf("event-only intended metric error = %v, want metric_declared's command_id NOT NULL violation", err)
-	}
+	mustExec(t, conn, storagetest.WideMetricInsert(`owner_kind, component_id, metric_type_id, provenance, value, event_id`,
+		`values ('component', $1::uuid, $2::uuid, 'intended', 50, $3::bigint)`), f.compID, f.mtID, f.evID)
 	var hotLineage bool
 	if err := conn.QueryRow(ctx, `select exists (select 1 from information_schema.columns
 		where table_name = 'metric' and column_name in ('command_id', 'event_id'))`).Scan(&hotLineage); err != nil || hotLineage {
 		t.Errorf("the metric hot tier carries command or event lineage (%v), want none", err)
+	}
+}
+
+// A command's intended values outlive it (#3633): its row goes when its
+// component is deleted, and a value it set on another owner stays on that
+// owner, its command link cleared. A command outlives the component that sent
+// it the same way, and what it held goes with it.
+func TestACommandsValuesOutliveIt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	conn := connectMigrated(t)
+	f := newCommandFixture(t, conn)
+	var sender, other string
+	for name, id := range map[string]*string{"sender": &sender, "other": &other} {
+		if err := conn.QueryRow(ctx, `insert into component (name, product_id) select $1, product_id from component where id = $2 returning id`, name, f.compID).Scan(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var cmdID int64
+	if err := conn.QueryRow(ctx, `insert into command (owner_kind, component_id, command_type_id, caused_event_id,
+			relationship_type, relationship_id, target_kind, target_id, via_component_id)
+		values ('component', $1, $2, $3, 'management', uuidv7(), 'component', $4, $5) returning id`, f.compID, f.ctID, f.evID, other, sender).Scan(&cmdID); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, conn, `insert into command_hold (command_id, component_id) values ($1, $2)`, cmdID, f.compID)
+	mustExec(t, conn, `insert into property (owner_kind, component_id, property_type_id, provenance, value, command_id)
+		values ('component', $1, $2, 'intended', to_jsonb('hdmi2'::text), $3)`, other, f.ptID, cmdID)
+	mustExec(t, conn, storagetest.WideMetricInsert(`owner_kind, component_id, metric_type_id, provenance, value, command_id`,
+		`values ('component', $1::uuid, $2::uuid, 'intended', 50, $3::bigint)`), other, f.mtID, cmdID)
+
+	mustExec(t, conn, `delete from component where id = $1`, sender)
+	var cleared bool
+	if err := conn.QueryRow(ctx, `select via_component_id is null and relationship_id is not null from command where id = $1`, cmdID).Scan(&cleared); err != nil || !cleared {
+		t.Fatalf("after the sender's delete the command reads cleared %v, %v; want it kept with no sender", cleared, err)
+	}
+	mustExec(t, conn, `delete from component where id = $1`, f.compID)
+	for what, q := range map[string]struct {
+		sql  string
+		want int
+	}{
+		"the command":         {`select count(*) from command where id = $1`, 0},
+		"its hold":            {`select count(*) from command_hold where command_id = $1`, 0},
+		"the property it set": {`select count(*) from property where component_id = '` + other + `' and provenance = 'intended' and command_id is null and $1::bigint > 0`, 1},
+		"the metric it set": {`select count(*) from metric_declared d join metric_series s on s.id = d.series_id
+			where s.component_id = '` + other + `' and d.command_id is null and $1::bigint > 0`, 1},
+	} {
+		var n int
+		if err := conn.QueryRow(ctx, q.sql, cmdID).Scan(&n); err != nil || n != q.want {
+			t.Errorf("%s: %d rows, %v; want %d", what, n, err, q.want)
+		}
+	}
+}
+
+// The management and routed command migrations run a second time over rows
+// written since change nothing (#3633).
+func TestTheRoutedCommandMigrationsRunTwiceChangeNothing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	conn := connectMigrated(t)
+	f := newCommandFixture(t, conn)
+	var manager string
+	if err := conn.QueryRow(ctx, `insert into component (name, product_id) select 'manager', product_id from component where id = $1 returning id`, f.compID).Scan(&manager); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, conn, `with r as (insert into management_relationship (upstream_component_id, upstream_instance, downstream_component_id, by)
+			values ($1, 'com-1', $2, 'hand') returning id),
+		c as (insert into command (owner_kind, component_id, command_type_id, caused_event_id, relationship_type, relationship_id, target_kind, target_id, via_component_id)
+			select 'component', $2, $3, $4, 'management', r.id, 'component', $2, $1 from r returning id)
+		insert into command_hold (command_id, component_id) select c.id, $2 from c`, manager, f.compID, f.ctID, f.evID)
+	snapshot := func() string {
+		t.Helper()
+		var s string
+		if err := conn.QueryRow(ctx, `select (select string_agg(r::text, '|' order by r.id) from management_relationship r)
+			|| (select string_agg(h::text, '|' order by h.id) from relationship_history h)
+			|| (select string_agg(c::text, '|' order by c.id) from command c)
+			|| (select string_agg(h::text, '|' order by h.id) from command_hold h)
+			|| (select string_agg(conrelid::regclass || conname || pg_get_constraintdef(oid), '|' order by conrelid::regclass::text, conname) from pg_constraint
+				where conrelid::regclass::text in ('command', 'command_hold', 'management_relationship', 'property', 'metric_declared'))
+			|| (select string_agg(indexdef, '|' order by indexdef) from pg_indexes
+				where tablename in ('command', 'command_hold', 'management_relationship', 'property', 'metric_declared'))
+			|| pg_get_viewdef('relationship'::regclass)`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	before := snapshot()
+	for _, name := range []string{"20261217055501_relationship_management.sql", "20261217055502_relationship_view_management.sql", "20261217055503_routed_command.sql"} {
+		raw, err := fs.ReadFile(db.FS, "migrations/"+name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+		if _, err := conn.Exec(ctx, up); err != nil {
+			t.Fatalf("%s a second time: %v", name, err)
+		}
+	}
+	if after := snapshot(); after != before {
+		t.Errorf("the second run changed something\nbefore %s\nafter  %s", before, after)
 	}
 }
 

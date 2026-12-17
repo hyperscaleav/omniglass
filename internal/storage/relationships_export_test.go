@@ -5,7 +5,7 @@ package storage
 // when downstreamKind is set, for the external tests that run and plan them
 // (#3632).
 func ExportRelationshipsSQL(downstreamKind, downstreamID string, sc RelationshipScopes) (rows, hidden string, args []any) {
-	q := fleetRelationshipsQuery("", "", downstreamKind, downstreamID, sc)
+	q, _ := fleetRelationshipsQuery("", "", "", downstreamKind, downstreamID, sc)
 	return q.Rows, q.Hidden, q.Args
 }
 

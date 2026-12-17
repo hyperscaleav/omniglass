@@ -90,6 +90,12 @@
       "labelled": false
     },
     {
+      "table": "command_hold",
+      "shape": "id only",
+      "reason": "a component a command sent through another holds while it takes it down (#3633), keyed by command and component; read through its command, never named",
+      "labelled": false
+    },
+    {
       "table": "command_type",
       "shape": "keyspace",
       "reason": "set-input, a command name",
@@ -318,6 +324,12 @@
       "reason": "the username analogue for kind=machine: unique like one (#563), on its own rule rather than the entity name rule; a user route takes it beside the uuid, and a word that is both a username and a service name addresses neither (#1133)",
       "labelled": false,
       "no_label": "the identifier IS what every surface shows: userIdent resolves a service user to service.name, and it cannot resolve to a label, which is optional and not unique"
+    },
+    {
+      "table": "management_relationship",
+      "shape": "id only",
+      "reason": "a component managing another on one record or port (#3633); a relationship has no name, so it is addressed by its uuid",
+      "labelled": false
     },
     {
       "table": "metric",
