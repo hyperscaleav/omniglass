@@ -24,6 +24,15 @@ describe("ValueOrigin", () => {
     expect(el.getAttribute("data-origin-kind")).toBe("polled");
   });
 
+  it("links the service by its label, not its name, when it has one (#3739)", () => {
+    const id = "00000000-0000-4000-8000-000000000002";
+    inRouter(() => <ValueOrigin origin={{ ...fanned, observed_by: { name: "hq-meeting-1", label: "Meeting Platform", id } }} />);
+    const a = screen.getByTestId("value-origin-observer") as HTMLAnchorElement;
+    expect(a.textContent).toBe("Meeting Platform");
+    expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}$`));
+    expect(document.body.textContent).not.toContain("hq-meeting-1");
+  });
+
   it("links the service's name when the reader may view it, and leaves plain text when not", () => {
     const id = "00000000-0000-4000-8000-000000000001";
     inRouter(() => <ValueOrigin origin={{ ...fanned, observed_by: { name: "Meeting Platform", id } }} />);

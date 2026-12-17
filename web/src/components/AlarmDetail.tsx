@@ -1,3 +1,4 @@
+import { entityLabel } from "../lib/entities";
 import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { componentAlarmsLive, isSystemAlarm, slotWords, systemAlarmsLive, type Alarm } from "../lib/alarms";
@@ -100,10 +101,10 @@ export default function AlarmDetail(props: {
         <Show when={(a().observed_by ?? []).length > 0}>
           <div class="col-span-2">
             <KVStacked
-              label="Reported through"
+              label="Observed by"
               value={
                 <span data-testid="alarm-observed-by" class="flex flex-wrap gap-x-3 gap-y-1">
-                  <For each={a().observed_by ?? []}>{(r) => <Name href={r.id ? endHref("component", r.id) : undefined}>{r.name}</Name>}</For>
+                  <For each={a().observed_by ?? []}>{(r) => <Name href={r.id ? endHref("component", r.id) : undefined}>{entityLabel({ label: r.label, name: r.name })}</Name>}</For>
                 </span>
               }
             />

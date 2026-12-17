@@ -341,7 +341,7 @@ what the rule acted on.
 
 The alarm reads (`GET /alarms`, `GET /components/{name}/alarms`, `GET /systems/{name}/alarms` and the
 alarm bodies the acknowledge and snooze routes return) show it as `observed_by`, a list of names with
-ids. A reader who may not read a service (`component:read`) sees its name and not its id, as a value's
+labels and ids. A reader who may not read a service (`component:read`) sees its name and not its id, as a value's
 `observed_by` goes.
 
 ## Data that came through a service, seen from both sides
@@ -350,11 +350,14 @@ When a service reports on a component or a system, the data sits on the page of 
 about. The service's own page shows it too, so you can read it from either end.
 
 - **Where it landed.** Every value, event and log line read says which service it came through, as
-  `observed_by`: a name and an id. The console shows the name as a link to that service, on a value's origin, an alarm, and a log line in the Timeline (`through UCC Platform`). A reader
-  who may not view the service (`component:read`) sees the name and no id, so there is no link.
+  `observed_by`: a name, a label and an id. The console reads it the same way everywhere: "observed by
+  UCC Platform", the label (the name when it has none) as a link to that service, on a value's origin,
+  an alarm, and a log line in the Timeline. A reader who may not view the service (`component:read`)
+  sees the name and label and no id, so there is no link.
 - **What a service reported on others.** The service's page lists the newest value of each thing it
   reported, and its events and log lines, each named and linked to the component or system it
-  landed on. The Telemetry tab holds the values. The Timeline holds the events and lines, over the
+  landed on, by its label with its address beside it, as the Relationships panel names an end (the
+  API sends `owner` and `owner_label`). The Telemetry tab holds the values. The Timeline holds the events and lines, over the
   range the page shows.
 - **Both ends must be viewable.** The service and the thing it reported on are each checked against
   what the reader may view. A row on something the reader may not view is not named. It is

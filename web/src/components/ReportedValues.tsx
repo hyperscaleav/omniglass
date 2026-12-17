@@ -8,6 +8,8 @@ import { useRead } from "../lib/read";
 import { entityLabel } from "../lib/entities";
 import { fmtTime } from "../lib/format";
 import Eyebrow from "./Eyebrow";
+import SystemName from "./SystemName";
+import { useOwnerAddress } from "../lib/owner_address";
 
 // ReportedValues (#3739) is the table on a service's Telemetry tab of what it
 // reports on others: the newest value of each thing it sent in about a
@@ -17,9 +19,14 @@ import Eyebrow from "./Eyebrow";
 // quiet state takes no space); what the reader may not view is counted, never
 // named.
 
-// OwnerLink names the place a value landed and links to it.
-export function OwnerLink(props: { kind: string; id: string; name: string }): JSX.Element {
-  return <a href={withBase(endHref(props.kind, props.id))} class="link font-data text-xs">{props.name}</a>;
+// OwnerLink names the place a value landed by its label, with its address
+// beside it (the same pieces the Relationships panel uses), and links to it.
+export function OwnerLink(props: { kind: string; id: string; name: string; label?: string; address?: string }): JSX.Element {
+  return (
+    <a href={withBase(endHref(props.kind, props.id))} class="link text-xs">
+      <SystemName label={entityLabel({ label: props.label, name: props.name })} address={props.address} />
+    </a>
+  );
 }
 
 const show = (v: unknown): string => (v === "" || v == null ? "none" : typeof v === "string" ? v : JSON.stringify(v));
@@ -27,6 +34,7 @@ const show = (v: unknown): string => (v === "" || v == null ? "none" : typeof v 
 export default function ReportedValues(props: { component: string }): JSX.Element {
   const read = useRead(reportedValuesQuery, () => [props.component] as const, { retry: false });
   const rows = () => read.data?.rows ?? [];
+  const addressOf = useOwnerAddress(() => rows().length > 0);
   const hidden = () => read.data?.hidden ?? 0;
   // Two rows for one key on one place are two endpoints of the service: the
   // endpoint is what tells them apart, so it shows only then.
@@ -40,7 +48,7 @@ export default function ReportedValues(props: { component: string }): JSX.Elemen
   return (
     <Show when={rows().length > 0 || hidden() > 0}>
       <section data-testid="reported-values" class="flex min-w-0 flex-col gap-1 pt-4 text-sm">
-        <Eyebrow label="Reported on others" hint="Values this service sent in about other components and systems. Each one also shows on the page it landed on, through this service." />
+        <Eyebrow label="Reported on others" hint="Values this service sent in about other components and systems. Each one also shows on the page it landed on, observed by this service." />
         <Show when={rows().length > 0}>
           <div class="overflow-x-auto">
             <table class="table table-sm w-full" aria-label="Values reported on others">
@@ -51,7 +59,7 @@ export default function ReportedValues(props: { component: string }): JSX.Elemen
                 <For each={rows()}>
                   {(r) => (
                     <tr data-testid="reported-value-row" class={r.relationship_ended ? "text-faint" : ""}>
-                      <td><OwnerLink kind={r.owner_kind} id={r.owner_id} name={r.owner} /></td>
+                      <td><OwnerLink kind={r.owner_kind} id={r.owner_id} name={r.owner} label={r.owner_label} address={addressOf(r.owner_kind, r.owner_id)} /></td>
                       <td class="font-data text-xs">{entityLabel({ name: r.key, label: r.label })}{r.instance ? ` (${r.instance})` : ""}<Show when={r.endpoint && (twins().get(keyOf(r)) ?? 0) > 1}><span data-testid="reported-endpoint" class="text-faint">{` via ${r.endpoint}`}</span></Show></td>
                       <td class="font-data text-xs">{show(r.value)}{r.unit ? ` ${r.unit}` : ""}</td>
                       <td class="whitespace-nowrap text-xs text-muted">{fmtTime(r.ts)}<Show when={r.relationship_ended}><span data-testid="reported-ended">{", relationship ended"}</span></Show></td>

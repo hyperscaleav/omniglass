@@ -1,3 +1,4 @@
+import { entityLabel } from "../lib/entities";
 import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
@@ -40,13 +41,14 @@ const lineClass = "inline-block max-w-full cursor-help truncate align-baseline t
 // hold, the text is drawn as it came.
 export function nameLinked(text: string, o: ValueOriginData): JSX.Element {
   const ref = o.observed_by;
-  const at = ref?.id ? text.indexOf(ref.name) : -1;
+  const shown = ref ? entityLabel({ label: ref.label, name: ref.name }) : "";
+  const at = ref?.id ? text.indexOf(shown) : -1;
   if (!ref?.id || at < 0) return text;
   return (
     <>
       {text.slice(0, at)}
-      <a href={withBase(endHref("component", ref.id))} data-testid="value-origin-observer" class="font-data underline decoration-base-content/40 underline-offset-2 hover:decoration-current focus-visible:ring-1 focus-visible:ring-primary/60">{ref.name}</a>
-      {text.slice(at + ref.name.length)}
+      <a href={withBase(endHref("component", ref.id))} data-testid="value-origin-observer" class="underline decoration-base-content/40 underline-offset-2 hover:decoration-current focus-visible:ring-1 focus-visible:ring-primary/60">{shown}</a>
+      {text.slice(at + shown.length)}
     </>
   );
 }

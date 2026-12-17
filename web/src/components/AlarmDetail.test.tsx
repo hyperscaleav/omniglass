@@ -56,12 +56,14 @@ describe("an alarm in the side panel", () => {
 
   it("names the services its rule read through, linked when the reader may view them (#3739)", async () => {
     const PID = "33333333-3333-4333-8333-333333333333";
-    await mount({ ...onComponent, observed_by: [{ name: "ucc-platform", id: PID }, { name: "hidden-platform" }] } as Alarm);
+    await mount({ ...onComponent, observed_by: [{ name: "ucc-platform", label: "UCC Platform", id: PID }, { name: "hidden-platform", label: "Hidden Platform" }] } as Alarm);
     const box = screen.getByTestId("alarm-observed-by");
-    expect(screen.getByText("Reported through")).toBeTruthy();
+    expect(screen.getByText("Observed by")).toBeTruthy();
     expect(box.querySelectorAll("a")).toHaveLength(1);
     expect(box.querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${PID}$`));
-    expect(box.textContent).toContain("hidden-platform");
+    expect(box.textContent).toContain("Hidden Platform");
+    expect(box.textContent).toContain("UCC Platform");
+    expect(box.textContent).not.toContain("ucc-platform");
   });
 
   it("keeps what the row knew when the record cannot be read", async () => {

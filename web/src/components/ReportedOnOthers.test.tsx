@@ -14,12 +14,20 @@ const CODEC = uuidFor("codec-1");
 const BOARDROOM = uuidFor("boardroom-a");
 const T = "2026-12-17T10:00:00Z";
 
-const value = { kind: "metric", key: "participant-count", label: "Participants", owner_kind: "component", owner: "Codec 1", owner_id: CODEC, ts: T, value: 7, unit: "people" };
-const sysValue = { kind: "property", key: "meeting-active", owner_kind: "system", owner: "Boardroom A", owner_id: BOARDROOM, ts: T, value: "yes" };
+const value = { kind: "metric", key: "participant-count", label: "Participants", owner_kind: "component", owner: "codec-1", owner_label: "Codec One", owner_id: CODEC, ts: T, value: 7, unit: "people" };
+const sysValue = { kind: "property", key: "meeting-active", owner_kind: "system", owner: "boardroom-a", owner_label: "Boardroom A", owner_id: BOARDROOM, ts: T, value: "yes" };
+
+// The lists a row's address comes from, as the Relationships panel reads them.
+const SITE = uuidFor("site-1");
+const lists = {
+  "/components": { components: [{ id: CODEC, name: "codec-1", label: "Codec One", system_id: BOARDROOM }] },
+  "/systems": { systems: [{ id: BOARDROOM, name: "boardroom-a", label: "Boardroom A", location_id: SITE }] },
+  "/locations": { locations: [{ id: SITE, name: "hq", label: "Headquarters" }] },
+};
 
 describe("ReportedValues", () => {
   it("lists each value with a link to where it landed, and counts what the reader cannot see", async () => {
-    const server = serve({ "/components/{name}/reported/values": { component: "ucc", values: [value, sysValue], total: 2, hidden: 12 } });
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [value, sysValue], total: 2, hidden: 12 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
     const rows = q.getAllByTestId("reported-value-row");
@@ -31,11 +39,24 @@ describe("ReportedValues", () => {
     expect(q.getByTestId("reported-hidden").textContent).toBe("and 12 more you cannot see");
   });
 
+  it("names where a value landed by its label with the address beside it, never the internal name (#3739)", async () => {
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [value, sysValue], total: 2, hidden: 0 } });
+    const q = render(() => <ReportedValues component="ucc" />);
+    await server.settle();
+    const rows = q.getAllByTestId("reported-value-row");
+    expect(rows[0].textContent).toContain("Codec One");
+    expect(rows[0].textContent).toContain("Boardroom A");
+    expect(rows[0].textContent).not.toContain("codec-1");
+    expect(rows[1].textContent).toContain("Boardroom A");
+    expect(rows[1].textContent).toContain("Headquarters");
+    expect(rows[1].textContent).not.toContain("boardroom-a");
+  });
+
   it("says which endpoint two rows of one key came through, and marks a value whose relationship ended", async () => {
     const twinA = { ...sysValue, endpoint: "https", value: "idle" };
     const twinB = { ...sysValue, endpoint: "webhook", value: "active" };
     const old = { ...value, key: "old-key", label: "Old", relationship_ended: true };
-    const server = serve({ "/components/{name}/reported/values": { component: "ucc", values: [twinA, twinB, old], total: 3, hidden: 0 } });
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [twinA, twinB, old], total: 3, hidden: 0 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
     const rows = q.getAllByTestId("reported-value-row");
@@ -47,7 +68,7 @@ describe("ReportedValues", () => {
   });
 
   it("says only the count when every row is out of view", async () => {
-    const server = serve({ "/components/{name}/reported/values": { component: "ucc", values: null, total: 0, hidden: 3 } });
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: null, total: 0, hidden: 3 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
     expect(q.queryByTestId("reported-value-row")).toBeNull();
@@ -55,7 +76,7 @@ describe("ReportedValues", () => {
   });
 
   it("draws nothing for a component that reported nothing on others", async () => {
-    const server = serve({ "/components/{name}/reported/values": { component: "ucc", values: null, total: 0, hidden: 0 } });
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: null, total: 0, hidden: 0 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
     expect(q.queryByTestId("reported-values")).toBeNull();
@@ -65,8 +86,9 @@ describe("ReportedValues", () => {
 describe("ReportedEvents", () => {
   it("merges events and lines newest first, each linked to where it landed", async () => {
     const server = serve({
-      "/components/{name}/reported/events": { component: "ucc", events: [{ key: "call-started", message: "Weekly sync", owner_kind: "system", owner: "Boardroom A", owner_id: BOARDROOM, ts: "2026-12-17T09:00:00Z" }], hidden: 1 },
-      "/components/{name}/reported/logs": { component: "ucc", logs: [{ message: "codec rebooted", owner_kind: "component", owner: "Codec 1", owner_id: CODEC, ts: T }], hidden: 2 },
+      ...lists,
+      "/components/{name}/reported/events": { component: "ucc", events: [{ key: "call-started", message: "Weekly sync", owner_kind: "system", owner: "boardroom-a", owner_label: "Boardroom A", owner_id: BOARDROOM, ts: "2026-12-17T09:00:00Z" }], hidden: 1 },
+      "/components/{name}/reported/logs": { component: "ucc", logs: [{ message: "codec rebooted", owner_kind: "component", owner: "codec-1", owner_label: "Codec One", owner_id: CODEC, ts: T }], hidden: 2 },
     });
     const q = render(() => <ReportedEvents component="ucc" range={DEFAULT_RANGE} />);
     await server.settle();
@@ -80,6 +102,7 @@ describe("ReportedEvents", () => {
 
   it("draws nothing when there is nothing", async () => {
     const server = serve({
+      ...lists,
       "/components/{name}/reported/events": { component: "ucc", events: null, hidden: 0 },
       "/components/{name}/reported/logs": { component: "ucc", logs: null, hidden: 0 },
     });
@@ -92,13 +115,13 @@ describe("ReportedEvents", () => {
 describe("ObservedByLink", () => {
   it("links the service when the reader may view it, names it when not, and draws nothing for a line the component reported itself", async () => {
     const { default: ObservedByLink } = await import("./ObservedByLink");
-    const a = render(() => <ObservedByLink by={{ name: "ucc-platform", id: CODEC }} />);
-    expect(a.getByTestId("observed-by").textContent).toBe("through ucc-platform");
+    const a = render(() => <ObservedByLink by={{ name: "ucc-platform", label: "UCC Platform", id: CODEC }} />);
+    expect(a.getByTestId("observed-by").textContent).toBe("observed by UCC Platform");
     expect(a.getByRole("link").getAttribute("href")).toMatch(new RegExp(`/components/${CODEC}$`));
     a.unmount();
     const b = render(() => <ObservedByLink by={{ name: "ucc-platform" }} />);
     expect(b.queryByRole("link")).toBeNull();
-    expect(b.getByTestId("observed-by").textContent).toBe("through ucc-platform");
+    expect(b.getByTestId("observed-by").textContent).toBe("observed by ucc-platform");
     b.unmount();
     const c = render(() => <ObservedByLink />);
     expect(c.queryByTestId("observed-by")).toBeNull();
