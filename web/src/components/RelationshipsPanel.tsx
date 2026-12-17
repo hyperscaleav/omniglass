@@ -277,7 +277,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
 
   // How fresh a row is. A row that is fresh says nothing: its time is on its
   // name's tip. A managed row has no reports of its own to be late with. A
-  // service that is not heard can tell nothing about any of its rows, so its
+  // service that has gone quiet can tell nothing about any of its rows, so its
   // own page says that once, and only the other end's page marks the row.
   const freshness = (row: PanelRow): FreshnessState => {
     const r = row.rel;
@@ -288,7 +288,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     return r.presence === "unknown" && row.side === "downstream" ? "late" : "fresh";
   };
   const notHeard = createMemo(() => rows().some((r) => r.side === "upstream" && r.rel.presence === "unknown"));
-  // The last time it reported on anything, for the line that says it is not heard.
+  // The last time it reported on anything, for the line that says it has gone quiet.
   const lastOfAll = createMemo(() =>
     rows()
       .filter((r) => r.side === "upstream")
@@ -302,7 +302,13 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     const at = row.rel.last_reported_at;
     return (id || at) && (
       <span class="flex flex-col gap-0.5">
-        <Show when={id}><span class="break-all">{id}</span></Show>
+        <Show when={id}>
+          {(tip) => (
+            <span>
+              {tip().label} <span class="inline-block break-all font-data text-[11px]">{tip().id}</span>
+            </span>
+          )}
+        </Show>
         <Show when={at}>{(t) => <LastReported at={t()} now={now()} />}</Show>
       </span>
     );
@@ -344,8 +350,8 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
         </Show>
 
         <Show when={notHeard()}>
-          <p data-testid="service-not-heard" class="mt-3 text-xs text-muted">
-            This service is not heard, so what is below may be out of date.
+          <p data-testid="service-quiet" class="mt-3 text-xs text-muted">
+            This service has gone quiet, so what is below may be out of date.
             <Show when={lastOfAll()}>{(at) => <Freshness class="ml-2" state="late" at={at()} now={now()} />}</Show>
           </p>
         </Show>
@@ -376,7 +382,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                 state={freshness(row())}
                                 at={row().rel.last_reported_at}
                                 since={row().rel.missing_since}
-                                why={freshness(row()) === "late" ? `${otherLabel(row())} is not heard, so this may be out of date.` : undefined}
+                                why={freshness(row()) === "late" ? `${otherLabel(row())} has gone quiet, so this may be out of date.` : undefined}
                                 now={now()}
                               />
                             </span>

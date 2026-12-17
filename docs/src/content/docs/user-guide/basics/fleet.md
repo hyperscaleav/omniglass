@@ -513,7 +513,7 @@ Each line is a sentence from this page's side: **Observed by UCC Platform** on a
 Codec** on the platform. Point at the name to see when the service last reported it and the ID the
 service uses for it, for when you have to find it in the service's own console. A line shows a time only
 when something is off: **missing 5m** when the service stopped listing it, or a clock and an age when the
-service itself is not heard. On a service, **Systems** and **Components** are listed apart, each with how
+service itself has gone quiet. On a service, **Systems** and **Components** are listed apart, each with how
 many there are.
 A relationship whose other end you cannot read is counted (**and 2 more you cannot see**), never named.
 **Unmatched**, on a service, lists what it reports on that is not linked to a system or component yet:

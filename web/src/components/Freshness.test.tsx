@@ -23,14 +23,14 @@ describe("Freshness", () => {
   });
 
   it("shows a clock and a short age once late, in words for a screen reader, with why and when on focus", async () => {
-    const q = render(() => <Freshness state="late" at={ago(240)} now={FROZEN_NOW} why="UCC Platform is not heard." />);
+    const q = render(() => <Freshness state="late" at={ago(240)} now={FROZEN_NOW} why="UCC Platform has gone quiet." />);
     const mark = q.getByTestId("freshness");
     expect(mark.textContent).toBe("4m");
     expect(mark.querySelector("svg")).not.toBeNull();
     expect(mark.className).toContain("text-warning");
-    expect(mark.getAttribute("aria-label")).toBe("Last reported 4m ago. UCC Platform is not heard.");
+    expect(mark.getAttribute("aria-label")).toBe("Last reported 4m ago. UCC Platform has gone quiet.");
     const tip = await tipOf(mark);
-    expect(tip).toContain("UCC Platform is not heard.");
+    expect(tip).toContain("UCC Platform has gone quiet.");
     expect(tip).toContain("Last reported 4m ago");
     expect(tip).toContain(fmtTime(ago(240)));
   });

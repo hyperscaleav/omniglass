@@ -54,7 +54,7 @@ export default function Freshness(p: {
           tabIndex={0}
           data-testid="freshness"
           aria-label={spoken()}
-          class={`inline-flex items-center gap-1 whitespace-nowrap text-xs tabular-nums text-warning ${p.class ?? ""}`}
+          class={`inline-flex items-baseline gap-1 whitespace-nowrap text-xs tabular-nums text-warning ${p.class ?? ""}`}
           content={
             (p.why || p.at) && (
               <span class="flex flex-col gap-0.5">
@@ -64,7 +64,7 @@ export default function Freshness(p: {
             )
           }
         >
-          <Show when={p.state === "late"}><Clock size={12} /></Show>
+          <Show when={p.state === "late"}><span class="self-center"><Clock size={12} /></span></Show>
           {words()}
         </Tooltip>
       </Match>

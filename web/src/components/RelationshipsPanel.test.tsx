@@ -158,29 +158,29 @@ describe("RelationshipsPanel", () => {
       expect(flat(row(n, never))).toContain("not reported yet");
     });
 
-    it("marks a row late when its service is not heard, and says so", async () => {
+    it("marks a row late when its service has gone quiet, and says so", async () => {
       const unknown = rel("dev-42", { last_reported_at: ago(120), presence: "unknown" });
       const q = await mount({ id: CODEC, rels: { relationships: [unknown] } });
       const mark = within(row(q, unknown)).getByTestId("freshness");
       expect(mark.textContent).toBe("2m");
-      expect(mark.getAttribute("aria-label")).toContain("UCC Platform is not heard");
+      expect(mark.getAttribute("aria-label")).toContain("UCC Platform has gone quiet");
       cleanup();
       const none = rel("dev-43", { presence: "unknown" });
       const n = await mount({ id: CODEC, rels: { relationships: [none] } });
       expect(flat(row(n, none))).toContain("not reported yet");
     });
 
-    it("says once on the service's own page that it is not heard, not on every row", async () => {
+    it("says once on the service's own page that it has gone quiet, not on every row", async () => {
       const a = rel("dev-42", { last_reported_at: ago(300), presence: "unknown" });
       const b = onSystem("R-1", "annex", "Annex", { last_reported_at: ago(240), presence: "unknown" });
       const q = await mount({ rels: { relationships: [a, b] } });
       const panel = within(q.getByTestId("relationships"));
       expect(panel.getAllByTestId("freshness")).toHaveLength(1);
-      expect(panel.getByTestId("service-not-heard").textContent).toContain("This service is not heard");
+      expect(panel.getByTestId("service-quiet").textContent).toContain("This service has gone quiet");
       expect(panel.getByTestId("freshness").textContent).toBe("4m");
       cleanup();
       const ok = await mount({ rels: { relationships: [rel("dev-42", { last_reported_at: ago(7), presence: "live" })] } });
-      expect(ok.queryByTestId("service-not-heard")).toBeNull();
+      expect(ok.queryByTestId("service-quiet")).toBeNull();
     });
 
     it("says nothing on a managed row that is live, and the same words for the others", async () => {
