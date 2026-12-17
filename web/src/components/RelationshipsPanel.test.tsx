@@ -249,6 +249,12 @@ describe("RelationshipsPanel", () => {
       expect(flat(unmatched)).toContain("last 40s ago");
       expect(within(unmatched).getByText("participant-count")).toBeTruthy();
       cleanup();
+      const wide = await mount({ rels: bound, unmatched: inbox({ ...annex, keys_carried: ["a", "b", "c", "d", "e", "f"] }) });
+      const row = wide.getByTestId("unmatched-ucc-room-id-zr-annex-1");
+      expect(within(row).getByText("d")).toBeTruthy();
+      expect(within(row).queryByText("e")).toBeNull();
+      expect(within(row).getByText("+2 more")).toBeTruthy();
+      cleanup();
       const none = await mount({ rels: bound, unmatched: inbox() });
       expect(none.queryByTestId("unmatched-records")).toBeNull();
       expect(none.container.textContent).not.toContain("Unmatched");

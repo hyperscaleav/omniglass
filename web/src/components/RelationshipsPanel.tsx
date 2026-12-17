@@ -6,6 +6,7 @@ import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import SystemName from "./SystemName";
 import Truncate from "./ui/Truncate";
+import Tooltip from "./ui/Tooltip";
 import { Check, Plus, RefreshCw, X } from "./icons";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { describeError, rel } from "../lib/format";
@@ -71,6 +72,8 @@ import {
 
 const PAGE = 25;
 const FILTER_FROM = 12;
+// A record can carry a dozen keys; the row names the first few and the tip the rest.
+const KEYS_SHOWN = 4;
 
 const stableKeys = { equals: (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]) };
 
@@ -273,7 +276,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
               {(id) => (
                 <Show when={rowById().get(id)}>
                   {(row) => (
-                    <li data-testid={`relationship-${id}`} class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <li data-testid={`relationship-${id}`} class="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1">
                       <span class="min-w-0">
                         {capital(row().verb)}{" "}
                         <a href={withBase(endHref(row().other.kind, row().other.id))} class="font-medium hover:underline">
@@ -351,9 +354,14 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                 </td>
                                 <td>
                                   <span class="flex flex-wrap gap-1">
-                                    <For each={u().keys_carried ?? []}>
+                                    <For each={(u().keys_carried ?? []).slice(0, KEYS_SHOWN)}>
                                       {(k) => <span class="badge badge-ghost badge-sm font-data">{k}</span>}
                                     </For>
+                                    <Show when={(u().keys_carried ?? []).length > KEYS_SHOWN}>
+                                      <Tooltip as="span" content={(u().keys_carried ?? []).join(", ")} class="badge badge-ghost badge-sm">
+                                        +{(u().keys_carried ?? []).length - KEYS_SHOWN} more
+                                      </Tooltip>
+                                    </Show>
                                   </span>
                                 </td>
                                 <Show when={props.canUpdate}>
