@@ -20,6 +20,29 @@ components:
         - proposal
         - dependency
       type: object
+    AcceptRelationshipProposalOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/AcceptRelationshipProposalOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        ended:
+          $ref: "#/components/schemas/RelationshipBody"
+          description: "The relationship that ended because the component moved: its one connection or host on another row of the same upstream. Absent when none did"
+        proposal:
+          $ref: "#/components/schemas/RelationshipProposalBody"
+          description: The proposal, now accepted
+        relationship:
+          $ref: "#/components/schemas/RelationshipBody"
+          description: The relationship it made
+      required:
+        - proposal
+        - relationship
+      type: object
     AcceptedStruct:
       additionalProperties: false
       properties:
@@ -4837,37 +4860,50 @@ components:
           format: uri
           readOnly: true
           type: string
+        carries:
+          description: "What a signal relationship carries: media, audio or control. A signal must say, and no other type does"
+          type: string
         downstream:
-          description: "Name, uuid or dotted address of the downstream: the system or component the record describes, or the component managed"
+          description: "Name, uuid or dotted address of the downstream: the component that is powered, connected, hosted, sent a signal or managed, or the system or component the record describes"
           examples:
-            - hq.west.level-2.boardroom-a.$sys.av
+            - display-1
           minLength: 1
           type: string
+        downstream_instance:
+          description: "The row of the downstream it is on: the power supply an outlet feeds, or the input a signal goes to. Only power and signal have one"
+          examples:
+            - psu-1
+          type: string
         downstream_kind:
-          description: "What kind of thing the downstream is: a system or a component for an observation, a component for a management relationship"
+          description: "What kind of thing the downstream is: a component, or for an observation a system or a component"
           enum:
             - component
             - system
           type: string
         key:
-          description: "The record's key: a registered property type naming what kind of id the value is"
+          description: "The record's key, for an observation or a management relationship: a registered property type naming what kind of id the value is, such as ucc-room-id"
+          type: string
+        quorum_group:
+          description: "A name for upstreams that cover for each other: the downstream needs one of the group working. Power, connection and signal only, 1 to 64 characters"
           examples:
-            - ucc-room-id
+            - supplies
           type: string
         type:
-          description: "The relationship type: observation (a service reports on a system) or management (a component sends another its commands)"
+          description: "The relationship type: power, connection, host, signal, observation or management (GET /relationship-types says what each allows)"
           examples:
-            - observation
+            - power
           minLength: 1
           type: string
         upstream:
-          description: "Name, uuid or dotted address of the upstream: the service component that reports the record, or the component that manages"
+          description: "Name, uuid or dotted address of the upstream: the PDU, switch, frame or source, the service that reports the record, or the component that manages"
           examples:
-            - ucc-platform
+            - pdu-1
           minLength: 1
           type: string
         upstream_instance:
-          description: "The row of the upstream it is on: a record is its value (the default when omitted); for a management relationship on a port, the port, sent without key and value"
+          description: "The row of the upstream it is on: an outlet, port, output or card slot. A power relationship must name one. On a record it is the value (the default when omitted); for a management relationship on a port it is the port, sent without key and value"
+          examples:
+            - "3"
           type: string
         upstream_kind:
           description: What kind of thing the upstream is; component when omitted
@@ -4876,9 +4912,7 @@ components:
             - system
           type: string
         value:
-          description: "The record's value: the service's own id for the system or component, 1 to 256 characters"
-          examples:
-            - room-17c-415a
+          description: "The record's value, for an observation or a management relationship: the service's own id for the system or component, 1 to 256 characters"
           maxLength: 256
           type: string
       required:
@@ -8798,11 +8832,11 @@ components:
           description: The component, as addressed
           type: string
         hidden_downstreams:
-          description: "How many more live relationships this component is the upstream of, such as the records it observes, whose downstream is outside the caller's read: counted, never named"
+          description: "How many more live relationships this component is the upstream of, such as what it powers or the records it observes, whose downstream is outside the caller's read: counted, never named"
           format: int64
           type: integer
         hidden_upstreams:
-          description: "How many more live relationships this component is the downstream of, such as a service that observes it, whose upstream is outside the caller's read: counted, never named"
+          description: "How many more live relationships this component is the downstream of, such as the switch it is connected to or a service that observes it, whose upstream is outside the caller's read: counted, never named"
           format: int64
           type: integer
         relationships:
@@ -9532,6 +9566,31 @@ components:
             - "null"
       required:
         - properties
+      type: object
+    ListRelationshipProposalsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListRelationshipProposalsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        hidden:
+          description: "How many more proposals there are whose other end is outside the caller's read: counted, never named"
+          format: int64
+          type: integer
+        proposals:
+          description: "The proposals whose both ends the caller can read: open first, then by upstream, its row and downstream"
+          items:
+            $ref: "#/components/schemas/RelationshipProposalBody"
+          type:
+            - array
+            - "null"
+      required:
+        - proposals
+        - hidden
       type: object
     ListRelationshipTypesOutputBody:
       additionalProperties: false
@@ -13843,18 +13902,25 @@ components:
             - derived
             - seed
           type: string
+        carries:
+          description: What a signal relationship carries; absent for every other type
+          enum:
+            - media
+            - audio
+            - control
+          type: string
         created_at:
           description: When the relationship was made
           format: date-time
           type: string
         downstream:
-          description: "Name of the downstream end, the thing the relationship points to: the system or component observed, or the component managed"
+          description: "Name of the downstream end, the thing the relationship points to: the system or component observed, or the component that is powered, connected, hosted, sent a signal or managed"
           type: string
         downstream_id:
           description: The downstream's uuid, the address to navigate by
           type: string
         downstream_instance:
-          description: The row of the downstream the relationship is on, when its type names one
+          description: The row of the downstream the relationship is on, such as the power supply an outlet feeds; absent when it names none
           type: string
         downstream_kind:
           description: What kind of thing the downstream is
@@ -13864,6 +13930,9 @@ components:
           type: string
         downstream_label:
           description: What an operator reads for the downstream; absent when it has no label, and the name stands in
+          type: string
+        downstream_row:
+          description: What the downstream's driver calls that row, such as supply or input; absent when no driver of the downstream reads it
           type: string
         downstream_verb:
           description: How the type reads from the downstream end, such as observed by
@@ -13876,18 +13945,18 @@ components:
           description: "The relationship's uuid, its address: a relationship has no name"
           type: string
         key:
-          description: "The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id); absent for a management relationship on a port"
+          description: "The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id); absent when the relationship is not on a record"
           type: string
         last_reported_at:
           description: For an observation, when the service last reported the record; absent until it has
           format: date-time
           type: string
         missing_since:
-          description: For an observation, since when the record has been missing; absent while it is not
+          description: Since when the row has been missing; absent while it is not
           format: date-time
           type: string
         presence:
-          description: "What the service says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the service has reported it, unknown while the service is not heard"
+          description: "What the upstream says of the row the relationship is on: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. Absent for a live relationship on no row"
           enum:
             - live
             - missing
@@ -13895,17 +13964,20 @@ components:
             - never_reported
             - unknown
           type: string
+        quorum_group:
+          description: The group of upstreams this one is in. The downstream needs one of a group working, so two power supplies in one group cover for each other. Absent when it is in none
+          type: string
         type:
           description: The relationship type, such as observation (GET /relationship-types lists them)
           type: string
         upstream:
-          description: "Name of the upstream end, the thing the relationship starts from: the service that observes, or the component that manages"
+          description: "Name of the upstream end, the thing the relationship starts from: the service that observes, or the component that powers, connects, hosts, sends a signal to or manages the other"
           type: string
         upstream_id:
           description: The upstream's uuid, the address to navigate by
           type: string
         upstream_instance:
-          description: "The row of the upstream the relationship is on: a record, named by its value, or for a management relationship a port"
+          description: "The row of the upstream the relationship is on: a record, named by its value, or an outlet, port, output or card slot; absent when it names none"
           type: string
         upstream_kind:
           description: What kind of thing the upstream is
@@ -13916,11 +13988,14 @@ components:
         upstream_label:
           description: What an operator reads for the upstream; absent when it has no label, and the name stands in
           type: string
+        upstream_row:
+          description: What the upstream's driver calls that row, such as outlet or port; absent when no driver of the upstream reads it
+          type: string
         upstream_verb:
           description: How the type reads from the upstream end, such as observes
           type: string
         value:
-          description: "The record's value: the service's own id for what it observes or manages; absent for a management relationship on a port"
+          description: "The record's value: the service's own id for what it observes or manages; absent when the relationship is not on a record"
           type: string
       required:
         - id
@@ -13930,13 +14005,11 @@ components:
         - upstream
         - upstream_kind
         - upstream_id
-        - upstream_instance
         - downstream
         - downstream_kind
         - downstream_id
         - by
         - created_at
-        - presence
       type: object
     RelationshipOnDeleteBody:
       additionalProperties: false
@@ -13958,6 +14031,115 @@ components:
       required:
         - upstream
         - downstream
+      type: object
+    RelationshipProposalBody:
+      additionalProperties: false
+      description: A relationship Omniglass found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/RelationshipProposalBody.json
+          format: uri
+          readOnly: true
+          type: string
+        carries:
+          description: What a proposed signal carries; absent for every other type
+          enum:
+            - media
+            - audio
+            - control
+          type: string
+        decided_at:
+          description: When an operator accepted or dismissed it; absent while open
+          format: date-time
+          type: string
+        downstream:
+          description: Name of the component or system the relationship would point to
+          type: string
+        downstream_id:
+          description: The downstream's uuid, the address to navigate by
+          type: string
+        downstream_instance:
+          description: The row of the downstream it would be on, such as a power supply; absent when it names none
+          type: string
+        downstream_kind:
+          description: What kind of thing the downstream is
+          enum:
+            - component
+            - system
+          type: string
+        downstream_label:
+          description: What an operator reads for the downstream; absent when it has no label, and the name stands in
+          type: string
+        downstream_row:
+          description: What the downstream's driver calls that row, such as supply; absent when no driver of the downstream reads it
+          type: string
+        evidence:
+          description: The table entries behind the proposal
+          items:
+            $ref: "#/components/schemas/ProposalEvidenceBody"
+          type:
+            - array
+            - "null"
+        id:
+          description: The proposal's uuid, the address its :accept and :dismiss take
+          type: string
+        key:
+          description: The record's key, when the relationship would be on a record; absent otherwise
+          type: string
+        observed_at:
+          description: When the source last found it
+          format: date-time
+          type: string
+        proposed_at:
+          description: When the source first proposed it
+          format: date-time
+          type: string
+        source:
+          description: "What proposed it, such as switch-tables: the upstream's LLDP neighbor and forwarding tables"
+          type: string
+        state:
+          description: "open (waiting for an operator), accepted (its relationship was made) or dismissed (turned down: this exact relationship is not proposed again)"
+          enum:
+            - open
+            - accepted
+            - dismissed
+          type: string
+        type:
+          description: The type of the relationship proposed, such as connection (GET /relationship-types lists them)
+          type: string
+        upstream:
+          description: Name of the component the relationship would start from, such as the switch
+          type: string
+        upstream_id:
+          description: The upstream's uuid, the address to navigate by
+          type: string
+        upstream_instance:
+          description: The row of the upstream it would be on, such as the switch's port; absent when it names none
+          type: string
+        upstream_label:
+          description: What an operator reads for the upstream; absent when it has no label, and the name stands in
+          type: string
+        upstream_row:
+          description: What the upstream's driver calls that row, such as port; absent when no driver of the upstream reads it
+          type: string
+        value:
+          description: The record's value, when the relationship would be on a record; absent otherwise
+          type: string
+      required:
+        - id
+        - type
+        - upstream
+        - upstream_id
+        - downstream
+        - downstream_kind
+        - downstream_id
+        - source
+        - state
+        - evidence
+        - proposed_at
+        - observed_at
       type: object
     RelationshipTypeBody:
       additionalProperties: false
@@ -13988,7 +14170,7 @@ components:
           description: How the downstream reads, such as observed by
           type: string
         extra_columns:
-          description: The type's own fields beyond every relationship's, such as key and value
+          description: The type's own fields beyond every relationship's, such as carries on a signal, or key and value on a record
           items:
             type: string
           type:
@@ -14020,8 +14202,11 @@ components:
         quorum_allowed:
           description: Whether a relationship of this type may join a quorum group
           type: boolean
+        upstream_instance_required:
+          description: Whether a relationship of this type must name the row of the upstream it is on
+          type: boolean
         upstream_instances:
-          description: The kinds of row an upstream instance names, such as records
+          description: The kinds of row an upstream instance names, such as outlets, ports or records
           items:
             type: string
           type:
@@ -14050,6 +14235,7 @@ components:
         - upstream_kinds
         - downstream_kinds
         - upstream_instances
+        - upstream_instance_required
         - downstream_instances
         - extra_columns
         - upstream_permission
@@ -24402,7 +24588,7 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/relationships:
     get:
-      description: "This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404."
+      description: "This component's live relationships of every type, at either end: what it powers, connects, hosts, sends a signal to, observes and manages, and what does so to it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404."
       operationId: list-component-relationships
       parameters:
         - description: Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -29519,9 +29705,124 @@ paths:
       summary: Set a property type's retention window
       x-omniglass-permission: property_type:update
       x-omniglass-platform-permission: platform:update
+  /relationship-proposals:
+    get:
+      description: "The relationships a source found evidence for, waiting for an operator or already decided, such as a component plugged into a switch's port, with the table entries that say so. A proposal is never applied on its own: :accept makes its relationship, :dismiss turns it down. A proposal is listed when the caller can read both its ends; one whose downstream it can read and whose upstream it cannot is counted in hidden, never named. A component outside the caller's read is a non-disclosing 404. Gated by component:read or system:read."
+      operationId: list-relationship-proposals
+      parameters:
+        - description: Only proposals in this state; absent, every state (open first)
+          explode: false
+          in: query
+          name: state
+          schema:
+            description: Only proposals in this state; absent, every state (open first)
+            enum:
+              - open
+              - accepted
+              - dismissed
+            examples:
+              - open
+            type: string
+        - description: Only proposals of this relationship type
+          explode: false
+          in: query
+          name: type
+          schema:
+            description: Only proposals of this relationship type
+            examples:
+              - connection
+            type: string
+        - description: Only proposals with this component at either end, by name, uuid or dotted address; hidden then counts only these
+          explode: false
+          in: query
+          name: component
+          schema:
+            description: Only proposals with this component at either end, by name, uuid or dotted address; hidden then counts only these
+            examples:
+              - boi-17c-300-sw
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListRelationshipProposalsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List proposed relationships
+      x-omniglass-alternate-permission: system:read
+      x-omniglass-mcp: {}
+      x-omniglass-permission: component:read
+  /relationship-proposals/{id}:accept:
+    post:
+      description: Makes the proposal's relationship as POST /relationships would, held to the same rules and refused for the same reasons, and marks the proposal accepted, with an audit row for each. A component found on another port of the switch it is connected to has moved, so its one connection there ends and is returned in ended; a host works the same way. When the component has two there, or its one is in a quorum group, nothing ends. A decided proposal is a 409. Gated by component:update or system:update, and it needs on the downstream and the upstream what making the relationship does. A proposal with an end outside the caller's read is a non-disclosing 404.
+      operationId: accept-relationship-proposal
+      parameters:
+        - description: The proposal's uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The proposal's uuid
+            examples:
+              - 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptRelationshipProposalOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Accept a proposed relationship, making it
+      x-omniglass-alternate-permission: system:update
+      x-omniglass-mcp: {}
+      x-omniglass-permission: component:update
+  /relationship-proposals/{id}:dismiss:
+    post:
+      description: "Turns the proposal down: nothing is made, the proposal stays listed as dismissed, and that exact relationship is not proposed again. The same component found on another port is a new proposal. Audited. A decided proposal is a 409. Gated by component:update or system:update, and it needs on the downstream and the upstream what making the relationship does. A proposal with an end outside the caller's read is a non-disclosing 404."
+      operationId: dismiss-relationship-proposal
+      parameters:
+        - description: The proposal's uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The proposal's uuid
+            examples:
+              - 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RelationshipProposalBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Dismiss a proposed relationship
+      x-omniglass-alternate-permission: system:update
+      x-omniglass-mcp: {}
+      x-omniglass-permission: component:update
   /relationship-types:
     get:
-      description: "Lists every relationship type: its verbs, which kinds its ends may be, its instances, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read."
+      description: "Lists every relationship type: its verbs, which kinds its ends may be, the rows it can be on and whether it must name one, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read."
       operationId: list-relationship-types
       responses:
         "200":
@@ -29541,7 +29842,7 @@ paths:
       x-omniglass-permission: relationship_type:read
   /relationships:
     get:
-      description: The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+      description: The fleet's live relationships, such as a PDU that powers a display or a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
       operationId: list-relationships
       parameters:
         - description: Only relationships of this type, such as observation
@@ -29603,7 +29904,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: component:read
     post:
-      description: "Makes one relationship. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A service does not observe itself (422): its own values already land on it. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. One record has one subject per type: a record or port that already has a live relationship of the type on this upstream is a 409. A management relationship to a system is a 422, since a system takes no command, and one that would close a loop of managers is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records."
+      description: "Makes one relationship. Power, connection, host and signal join two components: a PDU powers a display on one of its outlets, a switch connects a codec on a port, a frame hosts a card in a slot, a source sends its signal to a display. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. The type's row in GET /relationship-types decides what is allowed, and each refusal says which part to change. A part the type does not take, or one it needs and did not get, is a 422. What a live relationship already holds is a 409: the same two ends on the same rows, a second host for one component, a second card in one slot, a record or port that already has its one subject. One that would close a loop of its own type is a 409; a loop across two types is allowed. Gated by component:update or system:update; it also needs update on the downstream, and on the upstream what its type says (upstream_permission): update for power, connection, observation and management, read for host and signal. An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records, and a new relationship takes its own open proposal off GET /relationship-proposals."
       operationId: create-relationship
       requestBody:
         content:
@@ -29630,7 +29931,7 @@ paths:
       x-omniglass-permission: component:update
   /relationships/{id}:
     delete:
-      description: "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable."
+      description: "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs the same on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable."
       operationId: delete-relationship
       parameters:
         - description: The relationship's uuid, as its create or a list answered it

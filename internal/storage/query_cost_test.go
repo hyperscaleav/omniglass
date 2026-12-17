@@ -518,3 +518,71 @@ func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
 		},
 	})
 }
+
+// A switch connects, powers and hosts a large site, each port and outlet a row
+// its driver lists, and everything on it is proposed on another port too
+// (#3634). The fleet's list, the switch's own and the proposals each read
+// their rows, the words for them and their presence in a set number of
+// statements.
+func TestQueryCostOfListingRelationships(t *testing.T) {
+	t.Parallel()
+	var made, named, proposed int
+	querycost.Check(t, querycost.Path{
+		Name: "list the relationships and proposals of a large switch",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), allRelScopes()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'core', (select id from product limit 1)`)
+			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into driver (name, label, version, spec) values ('a-switch', 'a-switch', '1.0.0',
+				'{"version":1,"transport":"snmp","polls":[{"name":"ports","row":"port","schedule":{"every":"30s"},"request":{"walk":{"columns":["1.2"]}},"emits":[{"name":"outlet-state","extract":{"oid":"1.2"}}]}]}')`)
+			db.Exec(t, `insert into endpoint (component, name, transport, driver_id) select c.id, 'snmp', 'snmp', d.id from component c, driver d where c.name = 'core' and d.name = 'a-switch'`)
+			db.Exec(t, `insert into table_read (endpoint_id, function_name, read_at) select id, 'ports', now() from endpoint`)
+			db.Exec(t, `insert into table_instance (endpoint_id, function_name, instance, last_observed_at) select e.id, 'ports', n::text, now() from endpoint e, generate_series(1, $1::int) n`, items)
+			const leaves = ` from component u, component d where u.name = 'core' and d.name like 'leaf-%'`
+			for _, ty := range []string{"power", "connection", "host", "management"} {
+				db.Exec(t, `insert into `+ty+`_relationship (upstream_component_id, upstream_instance, downstream_component_id, by) select u.id, substr(d.name, 6), d.id, 'hand'`+leaves)
+			}
+			db.Exec(t, `insert into signal_relationship (upstream_component_id, upstream_instance, downstream_component_id, carries, by) select u.id, substr(d.name, 6), d.id, 'media', 'hand'`+leaves)
+			db.Exec(t, `insert into relationship_proposal (relationship_type, upstream_component_id, upstream_instance, downstream_component_id, source)
+				select 'connection', u.id, substr(d.name, 6), d.id, 'switch-tables'`+leaves)
+			db.Exec(t, `analyze`)
+			return func() error {
+				fleet, err := gw.ListRelationships(ctx, storage.RelationshipFilter{}, all)
+				if err != nil {
+					return err
+				}
+				core, err := gw.ListComponentRelationships(ctx, "core", "", all)
+				if err != nil {
+					return err
+				}
+				ps, err := gw.ListRelationshipProposals(ctx, storage.RelationshipProposalFilter{Component: "core"}, all)
+				if err != nil {
+					return err
+				}
+				made, named, proposed = len(fleet.Relationships)+len(core.Relationships), 0, len(ps.Proposals)
+				for _, r := range core.Relationships {
+					if r.UpstreamRow == "port" && r.Presence == "live" {
+						named++
+					}
+				}
+				for _, p := range ps.Proposals {
+					if p.UpstreamRow != "port" {
+						proposed--
+					}
+				}
+				return nil
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			// Power and connection are on ports; the type's instances decide
+			// which rows its word comes from.
+			if made != 2*5*items || named < 2*items || proposed != items {
+				t.Errorf("listed %d relationships, %d on a live port, and %d proposals on a port; want %d, at least %d and %d", made, named, proposed, 10*items, 2*items, items)
+			}
+		},
+	})
+}

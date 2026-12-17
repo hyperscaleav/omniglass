@@ -160,7 +160,7 @@ The messages sent, on their way, or failed about alarms, newest first, filtered 
 
 List relationship types
 
-Lists every relationship type: its verbs, which kinds its ends may be, its instances, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.
+Lists every relationship type: its verbs, which kinds its ends may be, the rows it can be on and whether it must name one, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.
 
 - Route: `GET /api/v1/relationship-types`
 - Gate: `relationship_type:read`

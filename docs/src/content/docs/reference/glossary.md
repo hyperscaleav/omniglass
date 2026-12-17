@@ -40,6 +40,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **presence** | Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown). |  |  |  |
 | **record** | One entry a service keeps about something, under the service's own ID, such as a UCC platform's entry for a codec. |  |  |  |
 | **relationship** | How two things in the fleet are joined, such as a UCC platform that observes a system. | `/relationships` |  |  |
+| **relationship proposal** | A relationship Omniglass found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it. | `/relationship-proposals` |  |  |
 | **root alarm** | An alarm that caused others on the components that depend on its own; it pages for them. |  |  |  |
 | **secret** | An encrypted credential set at one level of the fleet and inherited below it. | `/secrets` | `secret` |  |
 | **system** | The unit Omniglass monitors, a set of components in one location that works as one, with one health of its own. | `/systems` | `system` |  |

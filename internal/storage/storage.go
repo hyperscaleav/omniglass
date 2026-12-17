@@ -816,7 +816,7 @@ type Gateway interface {
 	ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityKey) (map[string]*IdentityResolution, error)
 	// Relationships (#3632, Epic #3624): the relationship type catalog the
 	// boot seed reconciles and the API lists, and the relationships made,
-	// listed, ended and purged. Phase 0 builds the observation type.
+	// listed, ended and purged.
 	ReconcileRelationshipTypes(ctx context.Context, types []relationship.Type) error
 	ListRelationshipTypes(ctx context.Context) ([]relationship.Type, error)
 	CreateRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error)
@@ -825,6 +825,11 @@ type Gateway interface {
 	ListComponentRelationships(ctx context.Context, component, relType string, sc RelationshipScopes) (*RelationshipList, error)
 	EndRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error
 	PurgeRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error
+	// Relationship proposals (#3634): relationships a source found evidence
+	// for, accepted or dismissed by whoever may write the relationship.
+	ListRelationshipProposals(ctx context.Context, f RelationshipProposalFilter, sc RelationshipScopes) (*RelationshipProposalList, error)
+	AcceptRelationshipProposal(ctx context.Context, actorID, id string, sc RelationshipScopes) (*AcceptedProposal, error)
+	DismissRelationshipProposal(ctx context.Context, actorID, id string, sc RelationshipScopes) (*RelationshipProposal, error)
 	// ComponentHealth is one component's own verdict, by its id, from its
 	// active alarms: what a component's view reads without the fleet (#934).
 	ComponentHealth(ctx context.Context, componentID string) (string, error)

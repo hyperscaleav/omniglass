@@ -15,9 +15,8 @@ import { entityLabel } from "./entities";
 export type Relationship = RelationshipBody;
 export type SubjectKind = "component" | "system";
 
-// What the panel shows. Observation and management are the only types today;
-// a later phase's types belong to the Dependencies panel until phase 2 merges
-// the two, so a row of another type is left out here.
+// What the panel shows. The other types belong to the Dependencies panel until
+// the two are merged, so a row of another type is left out here.
 const PANEL_TYPES = new Set(["observation", "management"]);
 
 export type SubjectRelationships = {
@@ -78,7 +77,7 @@ export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string):
         verb: r.downstream_verb,
         other: { kind: r.upstream_kind, id: r.upstream_id, name: r.upstream, label: r.upstream_label },
         joint: joint(r),
-        instance: r.value ?? r.upstream_instance,
+        instance: r.value ?? r.upstream_instance ?? "",
       }
     : {
         rel: r,
@@ -86,7 +85,7 @@ export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string):
         verb: r.upstream_verb,
         other: { kind: r.downstream_kind, id: r.downstream_id, name: r.downstream, label: r.downstream_label },
         joint: joint(r),
-        instance: r.value ?? r.upstream_instance,
+        instance: r.value ?? r.upstream_instance ?? "",
       };
 }
 

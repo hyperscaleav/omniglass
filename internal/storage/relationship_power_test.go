@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hyperscaleav/omniglass/internal/relationship"
-	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // The power, connection, host and signal tables and relationship_proposal
@@ -98,38 +97,6 @@ func TestTheTablesHoldWhatTheirTypesAllow(t *testing.T) {
 		if n := f.count(t, `select count(*) from relationship_history where relationship_type = $1 and change = 'deleted' and upstream_name = 'a' and downstream_name <> ''`, ty); n == 0 {
 			t.Errorf("no %s relationship's history says it was deleted, naming both ends", ty)
 		}
-	}
-}
-
-// A relationship of a type that is not open reads nowhere a person looks: its
-// table holds a copy of the dependencies, which their own routes still show
-// (#3634). Making, ending or asking for one is refused as before.
-func TestADependencyTypeReadsNowhereYet(t *testing.T) {
-	t.Parallel()
-	f := managedFixture(t, "pdu-1", "display-1")
-	var id string
-	if err := f.conn.QueryRow(f.ctx, `insert into power_relationship (upstream_component_id, upstream_instance, downstream_component_id, by)
-		values ($1, '3', $2, 'hand') returning id::text`, f.rooms["pdu-1"], f.rooms["display-1"]).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	if l, err := f.gw.ListRelationships(f.ctx, storage.RelationshipFilter{}, allRelScopes()); err != nil || len(l.Relationships) != 0 || l.Hidden != 0 {
-		t.Errorf("the fleet list = %+v, %v; want nothing", l, err)
-	}
-	if l, err := f.gw.ListComponentRelationships(f.ctx, "display-1", "", allRelScopes()); err != nil || len(l.Relationships) != 0 || l.Hidden != 0 {
-		t.Errorf("the display's list = %+v, %v; want nothing", l, err)
-	}
-	if _, err := f.gw.ListRelationships(f.ctx, storage.RelationshipFilter{Type: "power"}, allRelScopes()); !errors.Is(err, storage.ErrRelationshipTypeUnknown) {
-		t.Errorf("asking the fleet for power = %v, want ErrRelationshipTypeUnknown", err)
-	}
-	if _, err := f.gw.ListComponentRelationships(f.ctx, "display-1", "power", allRelScopes()); !errors.Is(err, storage.ErrRelationshipTypeUnknown) {
-		t.Errorf("asking the display for power = %v, want ErrRelationshipTypeUnknown", err)
-	}
-	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, storage.RelationshipSpec{Type: "power", Upstream: "pdu-1", UpstreamInstance: "4",
-		DownstreamKind: "component", Downstream: "display-1"}, allRelScopes()); !errors.Is(err, storage.ErrRelationshipTypeUnknown) {
-		t.Errorf("making one = %v, want ErrRelationshipTypeUnknown", err)
-	}
-	if err := f.gw.EndRelationship(f.ctx, f.actor, id, allRelScopes()); !errors.Is(err, storage.ErrRelationshipNotFound) {
-		t.Errorf("ending one = %v, want ErrRelationshipNotFound", err)
 	}
 }
 

@@ -1,6 +1,6 @@
 ---
 title: Relationships
-description: "How components and systems are tied together: a relationship has two ends and a type, and the two types built so far are a service observing a system or a component, and a component managing another one."
+description: "How components and systems are tied together: what powers, connects, hosts or feeds a component, which service observes it, and which component manages it."
 sidebar:
   order: 104
 ---
@@ -20,11 +20,55 @@ Every relationship has the same parts:
   it (the upstream **observes**, the downstream is **observed by**), what each end may be, and what
   making one costs. `GET /relationship-types` (`relationship_type:read`) lists every type with all of
   those facts; the code holds the list, so it is the same on every install.
-- **An instance**, when the type names one: the row of the upstream the relationship is on.
+- **An instance**, when the type names one: the row of the upstream the relationship is on, such as an
+  outlet or a port. Power and signal can name a row of the downstream too.
 - **How it was made**, in `by`: by hand, from a proposal, by a match, derived, or by a seed.
 
 The words are the same everywhere: a field in the API, a label in the console and a word in these
 pages name the same thing.
+
+## Power, connection, host and signal: what a component relies on
+
+Four types say what a component needs from another component to work. Both ends are components.
+
+| Type | The upstream | The downstream | Row of the upstream | Row of the downstream |
+|---|---|---|---|---|
+| `power` | powers | powered by | an outlet, a port or an output; always named | a power supply |
+| `connection` | connects | connected through | a port, or none | none |
+| `host` | hosts | runs on | a card slot, or none | none |
+| `signal` | sends signal to | gets signal from | an output, or none | an input |
+
+So "Display 1 is powered by PDU 1 on outlet 3" is a `power` relationship. PDU 1 is the upstream, Display
+1 is the downstream, and `3` is the upstream's instance:
+
+```bash
+omniglass relationship create --type power --upstream pdu-1 --upstream-instance 3 \
+  --downstream-kind component --downstream display-1
+```
+
+Two types have a part of their own, and three can join a group:
+
+- **A signal says what it carries** in `carries`: `media`, `audio` or `control`.
+- **Upstreams that cover for each other share a `quorum_group`.** A component with two power supplies
+  has two power relationships. Give both the same group name, and one of the two working is enough.
+  Power, connection and signal can have one.
+
+**What is refused.** Each type's row in `GET /relationship-types` decides, and the answer says what to
+change:
+
+- A part the type does not take, or one it needs and did not get, is refused (422). So is a component
+  that powers, connects, hosts or sends a signal to itself.
+- The same relationship twice is refused (409). Two outlets of one PDU can both feed one component,
+  since those are two relationships.
+- A component has one live host, and a card slot holds one card (409).
+- A relationship that closes a loop of its own type is refused (409): if A powers B and B powers C, then
+  C cannot power A. Loops that need two types are allowed, since a switch can be powered by a PDU that
+  is itself connected through that switch.
+
+**Is the row still there?** When the upstream's driver lists its outlets, ports or slots, the
+relationship says what the driver calls the row (`upstream_row`, such as `outlet`) and whether the
+upstream still reports it (`presence`): `live`, `missing` with `missing_since`, `never_reported`, or
+`unknown` while the upstream is not heard. A relationship that names no row has no presence.
 
 ## Observation: a service observes a system or a component
 
@@ -198,8 +242,8 @@ refused (409). A chain that comes back to where it started is refused too.
 
 A relationship writes onto both of its ends, so making one **costs a write on both**: update on the
 downstream (`system:update` for a system, `component:update` for a component) and the type's permission
-on the upstream (`component:update` for both types so far). An end you cannot read is answered as if it
-does not exist (404);
+on the upstream. That is `component:update` for power, connection, observation and management, and
+`component:read` for host and signal. An end you cannot read is answered as if it does not exist (404);
 an end you can read but not update is refused (403), naming that end's kind.
 
 | What | Route | What it does |
@@ -215,11 +259,33 @@ its history records that it went.
 deleted, with both ends' names as they were then. A relationship outlives neither end's name, so the
 history keeps the names even after an end is gone.
 
+## Proposed relationships
+
+Omniglass can find signs of a relationship, such as a component in a switch's table of neighbors. It
+never makes one on its own. It writes a **relationship proposal**, with the table rows that say so, and
+a person decides.
+
+| What | Route | What it does |
+|---|---|---|
+| List them | `GET /relationship-proposals` | Open ones first. Narrow the list by type, by component, or to the open ones (`?state=open`). |
+| Accept one | `POST /relationship-proposals/{id}:accept` | Makes the relationship, held to the same rules as one made by hand. |
+| Dismiss one | `POST /relationship-proposals/{id}:dismiss` | Makes nothing. That exact relationship is not proposed again. |
+
+- **Deciding costs what making it costs**: the same permissions on both ends. Each decision writes an
+  audit row naming you, and a proposal is decided once (409 after that).
+- **A component that moved.** When you accept a connection or a host, and the same two components have
+  one already on another port or slot, the old one ends. The answer returns it in `ended`. If there are
+  two of them, or the one is in a quorum group, they were put there on purpose and stay.
+- **The same component on another port is a new proposal**, even after you dismissed the first.
+- **Making the relationship by hand** takes its open proposal off the list.
+- A proposal with an upstream you cannot read is counted in `hidden`, never named.
+
 ## Reading relationships
 
 `GET /systems/{name}/relationships` (`system:read`) lists a system's live relationships.
 `GET /components/{name}/relationships` (`component:read`) lists a component's, at either end: what it
-observes or manages, and what observes or manages it (`?type=observation` narrows it to one type, and the panel asks for both). `GET /relationships` lists them across the fleet, filtered by type or by either end. You see a
+powers, connects, hosts, observes or manages, and what does so to it (`?type=power` narrows it to one
+type). `GET /relationships` lists them across the fleet, filtered by type or by either end. You see a
 relationship only when you can read both of its ends. One whose other end is outside your read is
 never named: it is counted in `hidden` instead. A component's list counts each end on its own:
 `hidden_downstreams` for the ones it is the upstream of, such as the records it observes, and
@@ -368,6 +434,70 @@ ids. A reader who may not read a service (`component:read`) sees its name and no
 />
 
 <SchemaTable
+  table="power_relationship"
+  notes={{
+    upstream_component_id: 'The component that gives power, such as a PDU',
+    upstream_instance: 'The outlet, port or output',
+    downstream_component_id: 'The component that is powered',
+    downstream_instance: 'The power supply it feeds; empty when not known',
+    quorum_group: 'The group of upstreams that cover for each other; empty when it is in none',
+    by: 'How the relationship was made: hand, proposal, match, derived or seed',
+    ended_at: 'When it was ended; empty while it is live',
+  }}
+/>
+
+<SchemaTable
+  table="connection_relationship"
+  notes={{
+    upstream_component_id: 'The switch or gateway',
+    upstream_instance: 'The port; empty when not named',
+    downstream_component_id: 'The component reached through it',
+    downstream_instance: 'Always empty for this type',
+    quorum_group: 'The group of upstreams that cover for each other; empty when it is in none',
+    by: 'How the relationship was made: hand, proposal, match, derived or seed',
+    ended_at: 'When it was ended; empty while it is live',
+  }}
+/>
+
+<SchemaTable
+  table="host_relationship"
+  notes={{
+    upstream_component_id: 'The frame or host',
+    upstream_instance: 'The card slot; empty when not named',
+    downstream_component_id: 'The card or component that runs on it',
+    downstream_instance: 'Always empty for this type',
+    by: 'How the relationship was made: hand, proposal, match, derived or seed',
+    ended_at: 'When it was ended; empty while it is live',
+  }}
+/>
+
+<SchemaTable
+  table="signal_relationship"
+  notes={{
+    upstream_component_id: 'The component that sends',
+    upstream_instance: 'The output; empty when not named',
+    downstream_component_id: 'The component that receives',
+    downstream_instance: 'The input; empty when not named',
+    carries: 'What it carries: media, audio or control',
+    quorum_group: 'The group of upstreams that cover for each other; empty when it is in none',
+    by: 'How the relationship was made: hand, proposal, match, derived or seed',
+    ended_at: 'When it was ended; empty while it is live',
+  }}
+/>
+
+<SchemaTable
+  table="relationship_proposal"
+  notes={{
+    relationship_type: 'The type of the relationship proposed',
+    source: 'What proposed it',
+    evidence: 'The table rows that say so',
+    state: 'open, accepted or dismissed',
+    observed_at: 'When the source last found it',
+    decided_at: 'When a person accepted or dismissed it; empty while open',
+  }}
+/>
+
+<SchemaTable
   table="relationship_history"
   notes={{
     change: 'created, updated, ended or deleted',
@@ -378,8 +508,13 @@ ids. A reader who may not read a service (`component:read`) sees its name and no
 
 ## Limits today
 
-- **Observation and management are the only types.** Power, connection, host, signal, containment and
-  assignment relationships, and moving dependencies into relationships, come in later phases of
+- **Alarms, polling and the console still read dependencies.** A power, connection, host or signal
+  relationship is kept and listed, and changes nothing else yet. Make a
+  dependency too when you need its effect. Moving those readers over is part of
+  [#3634](https://github.com/hyperscaleav/omniglass/issues/3634).
+- **Nothing new is proposed yet.** The list holds the proposals that were made for dependencies before
+  the upgrade ([#3634](https://github.com/hyperscaleav/omniglass/issues/3634)).
+- **Containment and assignment are not relationships yet.** They come in later phases of
   [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **Moving a record takes two steps.** You end its relationship, then make the new one. Values that
   arrive in between do not land, and they are not kept to land later. A single step that moves a

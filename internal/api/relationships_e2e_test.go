@@ -184,7 +184,8 @@ func TestRelationshipRoundTripsOverHTTP(t *testing.T) {
 	for _, ty := range types.RelationshipTypes {
 		typeVerbs = append(typeVerbs, ty.Name+"/"+ty.UpstreamVerb+"/"+ty.DownstreamVerb)
 	}
-	if !slices.Equal(typeVerbs, []string{"management/manages/managed by", "observation/observes/observed by"}) {
+	if !slices.Equal(typeVerbs, []string{"connection/connects/connected through", "host/hosts/runs on", "management/manages/managed by",
+		"observation/observes/observed by", "power/powers/powered by", "signal/sends signal to/gets signal from"}) {
 		t.Fatalf("relationship types = %v", typeVerbs)
 	}
 }
