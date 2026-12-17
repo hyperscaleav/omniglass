@@ -255,6 +255,25 @@ func runCalendar(f *spectest.Fake) {
 	}
 }
 
+// A room is on the account because something in it is signed in to the platform
+// (#3760): a sign's room, which holds nothing the platform manages, is not one of
+// its rooms, so no room waits for a match that can never come.
+func TestTheAccountHoldsOnlyRoomsWithAManagedComponent(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	f.RoomsRead = rooms{listed: []spec.ListedComponent{
+		{ID: "dev-a", Name: "bar", Type: "bar", System: "sys-a"},
+		{ID: "dev-b", Name: "camera", Type: "camera", System: "sys-b"},
+	}}
+	runCalendar(f)
+	held, _ := f.Read(pathRooms).(map[string]any)
+	if _, ok := held["sys-a"]; !ok {
+		t.Errorf("the room with a bar is not on the account: %v", held)
+	}
+	if _, ok := held["sys-b"]; ok {
+		t.Errorf("the room with only a camera is on the account: %v", held)
+	}
+}
+
 // The calendar tick reads each placed room off the calendar and announces a boundary
 // once subscribed: nothing for a room it has just learned, a started when a meeting
 // begins, an ended when it ends, and a room it does not place keeps its state.
